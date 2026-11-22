@@ -316,10 +316,10 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .touch .qt-foot .btn:not(.icon-only) { flex: 1 1 100%; }
 
 /* WhoTag: one of the three makers, as a tag of one shape, so a column of them lines up. */
-.who { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: none; color: var(--o-ink-2); font: var(--o-type-small); font-weight: var(--o-font-weight-bold); white-space: nowrap; }
-.who > .icon { width: var(--o-space-12); height: var(--o-space-12); color: var(--o-role-you); }
-.who.director, .who.director > .icon { color: var(--o-role-engine); }
-.who.orrery, .who.orrery > .icon { color: var(--o-ink-3); }
+.whotag { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: none; color: var(--o-ink-2); font: var(--o-type-small); font-weight: var(--o-font-weight-bold); white-space: nowrap; }
+.whotag > .icon { width: var(--o-space-12); height: var(--o-space-12); color: var(--o-role-you); }
+.whotag.director, .whotag.director > .icon { color: var(--o-role-engine); }
+.whotag.orrery, .whotag.orrery > .icon { color: var(--o-ink-3); }
 
 /* The design's log: when, who, what, and under the what, why. Every line has the same columns, so the times and the
    names each form a straight edge. His words stand on his rail; the Director's reason is plain. */
@@ -333,90 +333,92 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .touch .dlog { grid-template-columns: max-content minmax(0, 1fr); }
 .touch .dlog .what, .touch .dlog .lwhy { grid-column: 1 / -1; }
 
-/* ============================================================ 11. What a conversation holds: three alternatives */
+/* ============================================================ 11. A conversation: its subject, its pane, its activity */
 
-/* Rows of the tree in words: a face, a name, its state under the name, and under that what it asks or is doing.
-   Used by A's column, C's overview and the phone's fold. */
+/* The page of a conversation at the desk: its head (the title row, the machine's band, the subject), and under the
+   head the chat and, when one is open, a pane beside it. There is no rail and no strip of tiles. */
+.app > .cwrap { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--o-surface-page); }
+.ccols { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
+.ccols > .page { flex: 1 1 0; }
+.cpane { display: flex; flex: 1.4 1 0; min-width: 0; min-height: 0; background: var(--o-surface-page); }
+.cpane > .page { flex: 1 1 auto; }
+
+/* Subject: "Working on", a face, a name, where it stands, and what it asks. One line; several things are a short
+   list on that line. */
+.subj.work { --subj: var(--o-line-firm); }
+.subj.work.attention { --subj: var(--o-role-attention); }
+.subj.work > .dotgrid, .subj.work > .rim, .subj.work > .gauge, .subj.work > .icon { flex: none; }
+.subj.work .what { color: var(--o-ink-3); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); text-transform: uppercase; }
+.subj.work .nm { flex: none; color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); white-space: nowrap; }
+.subj.work .st { flex: 0 1 auto; color: var(--o-ink-2); }
+.subj.work .st.is-live { color: var(--o-role-live); }
+.subj .ask { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-role-attention); text-overflow: ellipsis; white-space: nowrap; }
+.subj .ask > .icon { flex: none; }
+.subj.work > .end { margin-left: auto; white-space: nowrap; }
+.subj.work.on { background: var(--o-surface-page); }
+.subj.work.on > .end, .subj.many > .end.on { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
+.schip { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: 0 1 auto; min-width: 0; padding: var(--o-space-2) var(--o-space-8); border-radius: var(--o-radius-2); color: var(--o-ink-2); }
+.schip:hover { background: var(--o-surface-raised); }
+.schip > :first-child { flex: none; }
+.schip .nm { flex: none; }
+.schip .st { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schip .q { flex: none; color: var(--o-role-attention); font-weight: var(--o-font-weight-bold); }
+.schip.attention .nm { color: var(--o-role-attention); }
+.schip.on { background: var(--o-surface-page); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-role-focus); }
+.touch .subj.work .st, .touch .subj .ask { white-space: normal; }
+
+/* A pane opened from the subject hangs from the subject's row. The row takes the page's ground and loses its lower
+   edge; one line bounds the chat on its top and its right, and no line lies between the row and the pane. */
+.cwrap.from-sub > .subject { border-bottom: 0; background: var(--o-surface-page); }
+.cwrap.from-sub > .ccols > .page { border-top: var(--o-size-hairline) solid var(--o-line-firm); border-right: var(--o-size-hairline) solid var(--o-line-firm); border-top-right-radius: var(--o-radius-3); }
+/* A pane opened from an activity line is a card of its own beside the chat. */
+.cpane.from-act { margin: var(--o-space-8) var(--o-space-8) var(--o-space-8) 0; overflow: hidden; border: var(--o-size-hairline) solid var(--o-line-firm); border-radius: var(--o-radius-3); }
+@media (max-width: 1249px) {
+  .ccols > .cpane { position: absolute; top: 0; bottom: 0; right: 0; left: calc(var(--o-layout-rail-width) * 2); z-index: var(--o-z-flyout); box-shadow: var(--o-elevation-side-end); }
+  .ccols > .cpane.from-sub { border-left: var(--o-size-hairline) solid var(--o-line-firm); }
+  .ccols > .cpane.from-act { top: var(--o-space-8); bottom: var(--o-space-8); right: var(--o-space-8); margin: 0; }
+  .cwrap.from-sub > .ccols > .page { border-right: 0; border-top-right-radius: 0; }
+}
+
+/* ActivityLines: what is running under the conversation, just above its composer, one line each, in words. */
+.acts { flex: none; padding: var(--o-space-4) var(--o-layout-page-pad-desk) 0; }
+.acts > .col { gap: var(--o-space-2); padding-left: calc(var(--o-layout-gutter-ch) + var(--o-space-16)); }
+.act { display: flex; align-items: center; gap: var(--o-space-8); min-width: 0; min-height: var(--o-size-control-desk); padding: 0 var(--o-space-8); border-radius: var(--o-radius-2); background: var(--o-surface-well); color: var(--o-ink-2); font: var(--o-type-small); }
+.act:hover { background: var(--o-surface-raised); }
+.act > .glyph, .act > .icon { flex: none; }
+.act > .icon { color: var(--o-ink-4); }
+.act .who { flex: none; color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); white-space: nowrap; }
+.act .what { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--o-ink-1); text-overflow: ellipsis; white-space: nowrap; }
+.act .doing { flex: 0 1 28ch; min-width: 0; overflow: hidden; color: var(--o-ink-3); text-overflow: ellipsis; white-space: nowrap; }
+.act .clock { flex: none; color: var(--o-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.act.on { background: var(--o-surface-raised); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-role-focus); }
+.act.more { background: none; color: var(--o-ink-3); }
+.act.more .what { color: var(--o-ink-3); }
+.touch .acts { padding: var(--o-space-4) var(--o-space-8) 0; }
+.touch .acts > .col { padding-left: 0; }
+.touch .act { min-height: var(--o-size-control-touch); }
+.touch .act .doing { display: none; }
+
+/* On touch a record is a sheet over the chat. It rises to just under the conversation's head, so the subject it came
+   from stays in view above it; its own head repeats the subject's face and name. */
+.sheet-scrim.rec { align-items: stretch; padding-top: var(--o-space-24); }
+.sheet.tall { display: flex; flex-direction: column; gap: 0; max-height: none; padding: 0; overflow: hidden; }
+.sheet.tall::before { flex: none; align-self: center; margin: var(--o-space-8) 0 var(--o-space-4); }
+.sheet.tall > * { flex: none; }
+.sheet.tall > .spage { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.rechead .rh1 > .end { flex: none; margin-left: auto; }
+
+/* The overview of a conversation's designs: rows of words, a design's epics under it from a line, as in the inbox. */
 .hgroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-2); padding: var(--o-space-4) 0; }
-.hgroup > .rlabel { padding: 0 var(--o-space-12) var(--o-space-2); overflow: visible; white-space: normal; }
-.hrow { display: grid; grid-template-columns: var(--o-size-gauge) minmax(0, 1fr); column-gap: var(--o-space-8); align-items: center; min-width: 0; padding: var(--o-space-4) var(--o-space-12); border: var(--o-size-hairline) solid transparent; border-left: 0; color: var(--o-ink-2); font: var(--o-type-small); }
+.hgroup > .rlabel { padding: 0 0 var(--o-space-2); overflow: visible; white-space: normal; }
+.hrow { display: grid; grid-template-columns: var(--o-size-gauge) minmax(0, 1fr); column-gap: var(--o-space-8); align-items: center; min-width: 0; padding: var(--o-space-4) var(--o-space-8) var(--o-space-4) 0; border-radius: var(--o-radius-2); color: var(--o-ink-2); font: var(--o-type-small); }
 .hrow:hover { background: var(--o-surface-raised); }
 .hrow > :first-child { grid-row: 1 / span 2; justify-self: center; align-self: start; }
-.hrow .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
+.hrow .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-1); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }
 .hrow .st, .hrow .sub { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-3); }
 .hrow .sub > .icon { display: inline-block; margin-right: var(--o-space-4); vertical-align: text-bottom; }
 .hrow.live .st { color: var(--o-role-live); }
-.hkids { display: grid; grid-template-columns: minmax(0, 1fr); margin-left: var(--o-space-24); border-left: var(--o-size-hairline) solid var(--o-line-firm); }
+.hkids { display: grid; grid-template-columns: minmax(0, 1fr); margin-left: var(--o-space-12); border-left: var(--o-size-hairline) solid var(--o-line-firm); }
 .hkids .hrow { padding-left: var(--o-space-8); }
 .touch .hrow { min-height: var(--o-size-control-touch); }
-
-/* A, the column. As wide as five tiles and a gutter; absent when the conversation holds nothing. */
-.hlist { position: relative; display: flex; flex-direction: column; flex: none; width: calc(var(--o-space-48) * 5 + var(--o-space-24)); min-height: 0; overflow-y: auto; padding: var(--o-space-12) 0; border-left: var(--o-size-hairline) solid var(--o-line-soft); background: var(--o-surface-side); }
-.hl-head { padding: 0 var(--o-space-12) var(--o-space-4); color: var(--o-ink-3); }
-/* With a pane open the column draws the pane's fourth side, and the lit row breaks it: the row is on the pane's
-   ground and carries the outline around itself, as the bar's tab does. */
-.app[data-side="panel"] > .hlist { border-left: 0; }
-.app[data-side="panel"] > .hlist::before { content: ""; position: absolute; top: var(--o-space-8); bottom: var(--o-space-8); left: 0; width: var(--o-size-hairline); background: var(--o-line-firm); }
-.hlist .hrow.on { position: relative; z-index: var(--o-z-sticky); margin-right: var(--o-space-4); border-color: var(--o-line-firm); border-radius: 0 var(--o-radius-2) var(--o-radius-2) 0; background: var(--o-surface-page); }
-.hlist .hkids .hrow.on { margin-left: calc(-1 * (var(--o-space-24) + var(--o-size-hairline))); padding-left: calc(var(--o-space-24) + var(--o-space-8) + var(--o-size-hairline)); }
-/* On touch: one line under the title, unfolding to the tree. */
-.hfold { flex: none; border-bottom: var(--o-size-hairline) solid var(--o-line-soft); background: var(--o-surface-side); }
-.hf-line { display: flex; align-items: center; gap: var(--o-space-8); min-height: var(--o-size-control-touch); padding: 0 var(--o-layout-page-pad-phone); color: var(--o-ink-2); font: var(--o-type-small); }
-.hf-line > .icon { flex: none; color: var(--o-ink-3); }
-.hf-words { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hf-line.on { background: var(--o-surface-page); color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
-.hfold.attention .hf-line > .rlabel { color: var(--o-role-attention); }
-.hf-rows { max-height: calc(var(--o-space-48) * 5); overflow-y: auto; padding-bottom: var(--o-space-8); }
-
-/* B, the shelf. The title, then the shelf, then the conversation and, when one is open, a pane under the shelf. */
-.app > .hwrap { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
-.hcols { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
-.hpane { display: flex; flex: 1.4 1 0; min-width: 0; min-height: 0; border-left: var(--o-size-hairline) solid var(--o-line-firm); background: var(--o-surface-page); }
-.hpane > .page { flex: 1 1 auto; }
-.shelf { display: flex; align-items: flex-end; justify-content: flex-end; gap: var(--o-space-8); flex: none; overflow-x: auto; padding: var(--o-space-4) var(--o-layout-page-pad-desk) 0; background: var(--o-surface-side) linear-gradient(var(--o-line-firm), var(--o-line-firm)) bottom / 100% var(--o-size-hairline) no-repeat; }
-.shelf > .rlabel { flex: none; align-self: center; overflow: visible; }
-.hchip { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: none; min-height: var(--o-size-control-desk); margin-bottom: var(--o-space-4); padding: 0 var(--o-space-8); border: var(--o-size-hairline) solid transparent; border-bottom: 0; border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; color: var(--o-ink-2); font: var(--o-type-small); white-space: nowrap; }
-.hchip:hover { background: var(--o-surface-raised); }
-.hchip b { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
-.hchip .st { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; color: var(--o-ink-3); }
-.hchip > .icon { flex: none; color: var(--o-ink-3); }
-.hchip.live > .icon { color: var(--o-role-live); }
-.hchip .q { color: var(--o-role-attention); font-weight: var(--o-font-weight-bold); }
-.hchip.attention b { color: var(--o-role-attention); }
-/* A design and its epics are one capsule: the parent's chip, then its children, inside one outline. */
-.hcap { display: inline-flex; align-items: flex-end; gap: var(--o-space-2); flex: none; padding: var(--o-space-2) var(--o-space-2) 0; border: var(--o-size-hairline) solid var(--o-line-firm); border-bottom: 0; border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; background: var(--o-surface-well); }
-.hcap > .hchip { margin-bottom: var(--o-space-2); }
-.hcap > .hchip.design { padding-right: var(--o-space-12); border-right: var(--o-size-hairline) solid var(--o-line-soft); border-radius: var(--o-radius-2) 0 0 0; }
-/* The lit chip is the pane's tab: on the pane's ground, standing on the shelf's lower edge. */
-.hchip.on, .hcap > .hchip.on { margin-bottom: 0; padding-bottom: var(--o-space-4); border-color: var(--o-line-firm); border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; background: var(--o-surface-page); }
-.hcap > .hchip.on { padding-bottom: var(--o-space-2); }
-.touch .shelf { justify-content: flex-start; padding-left: var(--o-layout-page-pad-phone); padding-right: var(--o-layout-page-pad-phone); }
-.touch .hchip { min-height: var(--o-size-control-touch); }
-
-/* C, the work pane. One line in the title row says what is held; the pane is a card of its own. */
-.hsum { display: inline-flex; align-items: center; gap: var(--o-space-12); min-width: 0; min-height: var(--o-size-control-desk); padding: 0 var(--o-space-8); overflow: hidden; border-radius: var(--o-radius-2); background: var(--o-surface-well); color: var(--o-ink-2); font: var(--o-type-small); white-space: nowrap; }
-.hsum:hover { background: var(--o-surface-raised); }
-.hsum > .rlabel, .hsum > .icon, .hsum .q { flex: none; overflow: visible; }
-.hsum > .icon { color: var(--o-ink-3); }
-.hs-it { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: 0 1 auto; min-width: 0; }
-.hs-it > :first-child { flex: none; }
-.hs-it b { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
-.hs-it .st { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--o-ink-3); }
-.hsum .q { color: var(--o-role-attention); font-weight: var(--o-font-weight-bold); }
-.hsum.attention { box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-role-attention-line); }
-.hsum.on { background: var(--o-surface-raised); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-role-focus); }
-.touch .hsum { flex-wrap: wrap; min-height: var(--o-size-control-touch); padding: var(--o-space-4) var(--o-space-8); white-space: normal; }
-.app[data-side="panel"] > .page.side.rpanel.alone { padding-right: var(--o-space-8); }
-.rpanel.alone > .rcard { border-right: var(--o-size-hairline) solid var(--o-line-firm); border-radius: var(--o-radius-3); }
 .hl-inpane { display: grid; grid-template-columns: minmax(0, 1fr); }
-.hl-inpane .hgroup > .rlabel, .hl-inpane .hrow { padding-left: 0; }
-.hl-inpane .hkids .hrow { padding-left: var(--o-space-8); }
-.hcrumbs { display: flex; align-items: center; gap: var(--o-space-8); flex: none; min-height: var(--o-size-control-touch); overflow-x: auto; padding: 0 var(--o-layout-page-pad-phone); border-bottom: var(--o-size-hairline) solid var(--o-line-soft); background: var(--o-surface-side); color: var(--o-role-ref); font: var(--o-type-small); white-space: nowrap; }
-.hcrumbs .sep { color: var(--o-ink-4); }
-
-/* Under 1250 a pane lies over the conversation and stops at whatever it belongs to. */
-@media (max-width: 1249px) {
-  .app[data-holds="list"][data-side="panel"] > .page.side.rpanel { right: calc(var(--o-space-48) * 5 + var(--o-space-24)); }
-  .app[data-holds="pane"][data-side="panel"] > .page.side.rpanel { right: 0; }
-  .hcols > .hpane { position: absolute; top: 0; bottom: 0; right: 0; left: calc(var(--o-layout-rail-width) * 2); z-index: var(--o-z-flyout); box-shadow: var(--o-elevation-side-end); }
-}

@@ -406,15 +406,27 @@
     done: (when = '15:03') => ({ state: 'done', what: `· ${when}`, name: 'tidepool', placeholder: 'Ask for a change, or ask why' }),
   };
 
-  // ---------- the action bar ----------
+  // ---------- what the conversation works on, and what runs under it ----------
 
-  // work gives what the conversation holds, for its action bar and its band. grid: a dot per contract. asks: what the
-  // design needs from you, one band line each. live: a step of the design is running (research, a steelman pass).
-  D.work = (o = {}) => ({
-    goal: o.goal,
-    designs: [{ slug: D.SLUG, cap: 'tide', grid: o.grid || [], asks: o.asks || [], live: o.live, state: o.state || 'being worked', go: o.go || 'design-overview' }],
-    epics: (o.epics || []).map((e) => ({ of: D.SLUG, ...e })), agents: o.agents || [], background: o.background || [],
-  });
+  // The steps of the design that run by themselves, as the lines above the composer say them.
+  D.STEPS = {
+    scouts: [{ key: 'scout-publish', who: 'scout', what: 'how a table is published', doing: 'Read tables/publish.go', clock: '1:40' }, { key: 'scout-office', who: 'scout', what: 'where the office receives data', doing: 'Grep office', clock: '1:40' }, { key: 'scout-shift', who: 'scout', what: 'who is on shift', doing: 'Grep rota', clock: '1:39' }],
+    scout: [{ key: 'scout-push', who: 'scout', what: 'how pilots’ phones get pushes', doing: 'Read push/send.go', clock: '0:42' }],
+    discovery: [{ key: 'steelman', who: 'steelman', what: 'discovery · reading the four drafts as one design', clock: '3:12' }],
+    closure: [{ key: 'steelman', who: 'steelman', what: 'closure · checking the revisions against the ledger', clock: '2:07' }],
+  };
+  // work gives what the conversation works on, for the subject in its head, and what runs under it, for the lines above
+  // its composer. grid: a dot per contract. asks: what the design needs from you. live: a step of the design is
+  // running; steps says which, and is taken from the state's words when it is not given.
+  D.work = (o = {}) => {
+    const st = o.state || '';
+    const steps = o.steps || (!o.live ? [] : /discovery/.test(st) ? D.STEPS.discovery : /closure/.test(st) ? D.STEPS.closure : /research/.test(st) ? D.STEPS.scout : []);
+    return {
+      goal: o.goal,
+      designs: [{ slug: D.SLUG, cap: 'tide', grid: o.grid || [], asks: o.asks || [], live: o.live, state: o.state || 'being worked', go: o.go || 'design-overview' }],
+      epics: (o.epics || []).map((e) => ({ of: D.SLUG, ...e })), agents: o.agents || [], background: o.background || [], steps,
+    };
+  };
   const RIM = (reqs, centre) => ({ reqs, centre });
   D.EPICS = {
     feedBuilding: { slug: 'change-feed', state: 'building · 1 of 3 proven', rim: RIM(['proven', 'flight', '']), go: 'design-epics-waiting' },
@@ -438,7 +450,7 @@
 
   // row gives the conversation's row in the inbox, with the design hanging under it and the design's contracts, or
   // their epics, under that. o: { state, l2, l2kind, design: { words, blocker, count, waits, kids, fold, live } }
-  D.ROW_ID = 'rail-design';
+  D.ROW_ID = 'subject-design';
   D.row = (o = {}) => ({
     id: D.ROW_ID, state: o.state || 'waiting', title: D.TITLE, age: o.age || '6m', l2kind: o.l2kind === undefined ? 'asks' : o.l2kind, l2: o.l2 || 'Four contracts are proposed. Accept each in Orrery, or tell me to accept them here.', unseen: o.unseen,
     epics: [{ design: true, id: 'design-overview', slug: D.SLUG, count: o.count || '4 contracts', words: 'design · proposed 6m ago', blocker: 'each contract has something for you', waits: 4, go: 'design-overview',

@@ -286,7 +286,7 @@ session.
 2. The conversation is where he reads and decides. The Director's numbered questions, its digest of each contract and
    its report of what it did are the reading matter. His one-line reply settles several things at once, and the record
    has to take them from his words.
-3. The design on the action bar is the record of that: what was asked and answered, what the steelman found and how
+3. The design, which is the subject in the conversation's head, is the record of that: what was asked and answered, what the steelman found and how
    each finding was handled, the contracts and their order. It is read at a glance far more than it is operated.
 4. Research and both steelman passes run without him and must be visible while they run.
 5. Controls on the page that he has agreed to (options on a decision, Keep and Strike, a disposition on a finding,

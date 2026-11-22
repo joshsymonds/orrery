@@ -2,33 +2,25 @@
 
 Each has its options and what is drawn. The corrections of `[C L2230 63c9ab18]` settled the questions the first
 version asked about starting a design, who starts a steelman pass, splitting, and the confirm on Accept; those are
-gone. Questions 1 and 4 are new with the feedback of `[C L2290 d4bc3c81]`. What I would change in his process is not here: it is in `PROPOSALS.md`.
+gone. Question 4 came with the feedback of `[C L2290 d4bc3c81]`; questions 1, 3 and 6 with the removal of the action
+bar `[C L2397 860e5c06]`. What I would change in his process is not here: it is in `PROPOSALS.md`.
 
-## 1. Which idiom shows what a conversation holds?
+## 1. A conversation steering several designs: is a short list in the head enough?
 
-You found the action bar confusing ("Design" then "Its Epics") and too empty, and one running agent badly said by it
-`[C L2290 d4bc3c81]`. The bar is kept as the baseline, and three alternatives are drawn beside it, each for a
-conversation with one sub-agent, one with a design and three epics, and a busy one. `DECISIONS.md` F5 has what each
-fixes and costs.
+The action bar is gone `[C L2397 860e5c06]`. What a conversation works on is one line in its head. With one design
+that line is the design. With several it is a short list.
 
-- **Baseline, the action bar.** `hold-bar-agent`, `hold-bar-design`, `hold-bar-busy`, `bar-design`
-- **A, a column in words**: the inbox's tree for this conversation, on the right. `hold-list-agent`,
-  `hold-list-design`, `hold-list-busy`, `hold-list-open`
-- **B, a shelf under the title**: one row; a design is a capsule that holds its epics; the lit chip is the pane's tab.
-  `hold-shelf-agent`, `hold-shelf-design`, `hold-shelf-busy`, `hold-shelf-open`
-- **C, one line and one work pane**: a line in the title says what is held and opens a pane that is drilled into.
-  `hold-pane-agent`, `hold-pane-design`, `hold-pane-busy`, `hold-pane-list`, `hold-pane-open`
+- **A short list on the one line, then "all N"** (as drawn): up to three designs with their faces, names and states,
+  the one that asks in attention; "all" opens an overview of them under the subject's row. `subject-many`,
+  `subject-many-open`
+- **The overview is the head**: a conversation with more than one design shows a few lines, one per design. More is
+  seen without a press; the head grows, and the chat starts lower.
+- **One line that only counts**: "Working on 4 designs · 1 asks". The calmest, and it names nothing.
 
-Recommendation: **B, the shelf.**
-
-- It answers all three complaints at once. A conversation that holds nothing shows nothing; one agent is a chip that
-  says what it is for; a design and its epics are one outlined object, so there is no label to decode.
-- It keeps your corrections best. The pane hangs directly under the chip that opened it, which is the plainest form
-  of "this pane belongs to that". Epics stay inside their design.
-- The desk and the phone become one idiom: the phone already has a row of tabs under the title.
-
-What I am unsure of: a busy row scrolls sideways, and several agents share one chip. If you mostly run busy
-conversations, A reads better, at the price of width. C is the calmest and hides the most.
+Recommendation: **as drawn, if several designs is the exception.** If the Director's conversation is normally working
+three or more designs, the line is the wrong size for the job and I would make the second option the default for that
+conversation: one line per design, capped at four. That turns on how you use the Director, which I cannot see from
+the drawings: is one conversation with several designs the normal case, or a busy day?
 
 ## 2. Does a steelman pass that failed, or came back blocked, use up the budget?
 
@@ -41,21 +33,17 @@ One discovery and at most one closure is decided. It does not say what a pass is
 
 Recommendation: **no, for both**. The records hold one blocked verdict in 260 logs, so this is rare either way.
 
-## 3. On the phone, is a row of tabs the right way to join a pane to the action bar?
+## 3. The pane opened from a running thing
 
-Correction 3 asks for the join on every element, on the phone too. At the desk the lit tile and the pane share a
-ground and an outline. The phone has no room for a bar beside a pane.
+A pane opened from the subject hangs from the subject's row. A pane opened from an activity line cannot hang from
+anything: the line is at the foot of the chat and the pane is beside it. Drawn: that pane is a card of its own, the
+line is lit, and the pane's head repeats the line. `activity-open`
 
-- **Tabs under the title: the conversation first, then each thing it holds** (as drawn). Opening a design is changing
-  tab, the lit tab is joined to the page, and the chat tab returns. `bar-design`, `bar-contract`, `bar-epic`,
-  `bar-agents`, `bar-running`
-- **Pages, as round 6**: a tile opens the next page with a back arrow. Simpler, and the link to the bar is lost the
-  moment the page opens, which is the fault he named.
+- **As drawn.**
+- **Open it in the chat**, unfolding under its line, as a tool line unfolds. Nothing has to be joined; a long detail
+  pushes the composer down.
 
-Recommendation: **tabs**, unless question 1 goes to B, which is this same row of tabs on both. Two consequences to
-confirm. The sub-agents and what was left running stop being sheets on
-the phone and become tab pages, so all five kinds open the same way. And an open record has three rows above it: the
-conversation's title, the tabs, and the record's own head. The title could fold while a record is open.
+Recommendation: **as drawn**, and it is the weaker of the two joins. Say if it reads as unattached.
 
 ## 4. Question threads: three things to settle
 
@@ -86,17 +74,16 @@ Correction 6 asks for "a view of work that is being done from the contract persp
 
 Recommendation: **as drawn**. The rim on each row of the overview is the summary; the contract is the detail.
 
-## 6. More than three epics of one design: one tile of dots, or a tile each?
+## 6. Are epics seen enough?
 
-Round 6 folds a group of more than three into one tile of dots with a picker. A design's epics now hang from the
-design's tile, whose own face is already one dot per contract.
+With the bar, each epic had a tile beside the chat. Now a design's epics are in the subject's words ("4 contracts ·
+1 released · 2 building"), in the inbox's tree, and in the design once it is open.
 
-- **One tile of dots, as round 6** (as drawn). `rail-design-epics`, `bar-epic`, `bar-many`
-- **A tile each, always**, since they are the design's children and each has a rim worth seeing. Six contracts would
-  be six tiles.
+- **As drawn**: words in the subject; the design's face is a dot per contract in its epic's colour.
+- **A mark per epic on the subject's line**, after the words: the requirement rims, small. More is seen at a glance;
+  the line gets long with six contracts.
 
-Recommendation: **as drawn**, and I am not sure. The two faces of dots, one above the other, say nearly the same
-thing; a tile each up to five might read better.
+Recommendation: **as drawn**. `subject-design-epics`
 
 ## 7. What happens to contracts that exist without a design?
 

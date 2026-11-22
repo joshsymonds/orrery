@@ -22,7 +22,7 @@
 
   // who draws a WhoTag: one of the three makers as a tag of one shape, so a column of them lines up. The Director's
   // is in the engine's colour; yours and orreryd's differ by icon and ink only.
-  O.who = (who) => { const [ic, name] = MAKER[who] || MAKER.orrery; return `<span class="${cls('who', MAKER[who] ? who : 'orrery')}">${icon(ic)}<span>${name}</span></span>`; };
+  O.who = (who) => { const [ic, name] = MAKER[who] || MAKER.orrery; return `<span class="${cls('whotag', MAKER[who] ? who : 'orrery')}">${icon(ic)}<span>${name}</span></span>`; };
 
   // flags draws what a row may carry beside its words: that the Director is writing it now, and the version that
   // changed it. Nothing else is marked on a line: where a row came from is said in words, in its own cell.
@@ -44,7 +44,7 @@
   const RATE = { limited: '', serious: 'live', severe: 'bad' };
   O.careChip = (rating) => O.chip(rating, RATE[rating] || '');
 
-  // designFace draws a design's face, as its tile has it: one dot per contract, or its icon before it has any.
+  // designFace draws a design's face, as the subject has it: one dot per contract, or its icon before it has any.
   O.designFace = (grid) => (grid && grid.length ? `<span class="${cls('dotgrid', grid.length === 1 ? 'c1' : grid.length <= 4 ? 'c2' : '')}">${each(grid.slice(0, 9), (d) => `<i class="${esc(d || 'quiet')}"></i>`)}</span>` : icon('design'));
 
   // ---------- the stage strip ----------
@@ -386,7 +386,7 @@
   O.designBody = (d) => {
     const lede = `<section class="lede" aria-label="what you asked for">${when(d.problem, () => O.inote(d.problem, 'error'))}${when(d.delegated, () => O.delegated(d.delegated))}`
       + `<div class="idea"><span class="lbl">What you asked for</span><p class="summary">${md(d.idea)}</p>${when(d.ideaFrom, () => `<span class="why">${esc(d.ideaFrom)}</span>`)}</div><div class="doors">`
-      + `${when(d.conversation, () => `<a class="door" href="${O.go(d.conversationGo || 'rail-design')}">${icon('chat')}<b>Worked in</b><span>${esc(d.conversation)}</span>${icon('chevronRight')}</a>`)}</div></section>`;
+      + `${when(d.conversation, () => `<a class="door" href="${O.go(d.conversationGo || 'subject-design')}">${icon('chat')}<b>Worked in</b><span>${esc(d.conversation)}</span>${icon('chevronRight')}</a>`)}</div></section>`;
     const now = when(d.now || (d.needs && d.needs.length), () => sec('Now', { rest: d.asOf }, `${when(d.now, () => `<p class="now-sentence">${md(d.now)}</p>`)}${O.needs(d.needs)}${d.nowExtra || ''}`));
     const decided = when(d.decided, () => sec('Decided for you', { n: d.decided.length }, O.decided(d.decided)));
     const contracts = when(d.contracts && d.contracts.length, () => sec(d.contractsName || 'Contracts', { id: 'contracts', n: d.contractsNote || d.contracts.length }, `${O.orderMap(d.contracts, { cur: d.cur })}${O.contractRows(d.contracts, { cur: d.cur })}${d.contractsAfter || ''}`));
@@ -402,32 +402,28 @@
   // designPills draws a design's state as pills: what it is doing, and what it needs.
   O.designPills = (d) => each(d.pills, ([text, tone]) => O.pill(text, tone));
 
-  // recordPage draws a record that hangs from the action bar. At the desk it is the pane beside the conversation, and
-  // its head opens with its tile's face and group name. On touch it is the conversation's own page with another tab
-  // lit: the title row is the conversation's, the bar's tabs are under it with this record's tab joined to the page,
-  // and the record's own head follows. An alternative to the bar gives its own strip (O.barNow.strip). p: { label, kind, face, on, here, up, upGo, close, state, cmds, menu, note,
-  //   band, body, foot, over, scrollTo }
+  // recordPage draws a record opened from a conversation's subject, or the detail of something running. At the desk
+  // it is the pane beside the chat, and its head begins with the same words and face the subject has, so the pane says
+  // what it came from. On touch it is a sheet over the chat, under the conversation's head, with the same head of its
+  // own. p: { label, kind, face, here, up, upGo, close, state, cmds, menu, note, band, body, foot, over, scrollTo, raw }
   O.recordPage = (p) => {
     const body = p.raw ? p.body : `<div class="spage"${attrs({ 'data-scroll-to': p.scrollTo })}><div class="inner">${p.body}</div></div>`;
     if (!O.touch()) {
       const title = O.recordTitle({ kind: p.kind, face: p.face, up: p.upGo, close: p.close, crumbs: p.up ? [{ t: p.up, go: p.upGo }] : [], here: p.here, one: true, state: p.state, cmds: p.cmds, menu: p.menu, note: p.note });
       return O.page({ label: p.label, class: 'rpage', title, pinned: p.band || '', body, foot: p.foot || '', over: p.over });
     }
-    const bar = O.barNow || {};
-    const head = `<div class="rechead"><div class="rh1"><span class="pane-kind">${p.face || ''}<span class="rlabel">${esc(p.kind)}</span></span>${when(p.up, () => `<a class="up" href="${O.go(p.upGo)}">${esc(p.up)}</a><span class="sep">/</span>`)}<b class="nm">${esc(p.here)}</b></div>${when(p.state, () => `<div class="rh2">${p.state}</div>`)}</div>`;
-    return O.page({
-      label: p.label, title: O.titleRow({ back: 'inbox-design', dir: bar.dir || 'tidepool', here: bar.title || O.W.D.TITLE, one: true, note: p.note }),
-      pinned: (bar.strip !== undefined ? bar.strip : O.tileStrip(bar.work || {}, p.on || bar.on, { chat: bar.chat })) + head + (p.band || ''), body, foot: p.foot || '', over: p.over,
-    });
+    const head = `<div class="rechead"><div class="rh1"><span class="pane-kind">${p.face || ''}<span class="rlabel">${esc(p.kind)}</span></span>${when(p.up, () => `<a class="up" href="${O.go(p.upGo)}">${esc(p.up)}</a><span class="sep">/</span>`)}<b class="nm">${esc(p.here)}</b>`
+      + `<span class="end">${O.iconBtn('close', 'Close', { go: p.close })}</span></div>${when(p.state, () => `<div class="rh2">${p.state}</div>`)}</div>`;
+    return `<div class="sheet-scrim rec"><section class="sheet tall" role="dialog" aria-label="${esc(p.label)}">${head}${when(p.note, () => `<div class="page-note">${O.inote(p.note, 'error')}</div>`)}${p.band || ''}${body}${p.foot || ''}</section></div>${p.over || ''}`;
   };
 
-  // designPage draws a design's page. o: { close, over, foot, grid (its tile's dots) }
+  // designPage draws a design's page. o: { close, over, foot, grid (the dots of its face) }
   O.designPage = (d, o = {}) => {
     const body = d.unavailable
       ? `<div class="blank">${O.inote(d.unavailable, d.loading ? '' : 'error')}${when(!d.loading, () => O.btn('Try again', { icon: 'retry' }))}</div>`
       : O.designBody(d);
     return O.recordPage({
-      label: 'design', kind: 'design', face: O.designFace(o.grid || d.grid || (d.contracts || []).map(O.dotOf)), on: d.slug, here: d.slug, close: o.close || 'rail-design',
+      label: 'design', kind: o.kind || 'working on', face: O.designFace(o.grid || d.grid || (d.contracts || []).map(O.dotOf)), here: d.slug, close: o.close || 'subject-design',
       state: O.designPills(d), note: d.cmdError, body, over: o.over, scrollTo: d.scrollTo, foot: o.foot,
     });
   };

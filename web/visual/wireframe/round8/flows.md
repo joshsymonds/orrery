@@ -15,20 +15,21 @@ Three records, one conversation.
 
 The conversation is where he reads and decides. Its Director asks with a recommendation; each question is a thread of
 its own, with its own box, in the conversation and in the design; he answers in it, or presses Accept. The design is
-the record of that, on the conversation's action bar. Every decision can be made by talking.
+the record of that, and the subject in the conversation's head. Every decision can be made by talking.
 
 | | desk, 1250 and wider | desk under 1250 | phone, and the web under 760 |
 |---|---|---|---|
-| the action bar | the right rail: named groups of tiles | the same | a row of tabs under the title: the conversation first, then each thing it holds |
-| a pane | beside the conversation, joined to its lit tile | lies over the conversation, still joined to its tile; Close or `]` returns | the page under the lit tab; the chat tab returns |
-| a contract | in its design's pane, one level down | the same | the same tab, one level down |
+| what it works on | the subject, one line under the title | the same | the same line under the title |
+| what runs under it | a line above the composer for each thing running | the same | the same, without what each is reading |
+| a pane | beside the chat, hanging from the subject's row | lies over the chat, still under the subject's row; Close or `]` returns | a sheet over the chat, under the conversation's head |
+| a contract | in its design's pane, one level down | the same | in the same sheet, one level down |
 | the start order | a small map, and a row per contract | the same | the rows only, in start order |
 
 ## 1. A design appears
 
 - A conversation is already about a problem. He says to design it ("Agreed, let's brainstorm this."), or the
   conversation proposes to and he agrees. The Director starts the design with a tool; one line in the transcript
-  records it; the design is a tile on this conversation's action bar. `design-said`
+  records it; the design is the subject in this conversation's head. `design-said`
 - He restates nothing. The Director writes what was asked for from the conversation and the design says where it came
   from. `design-first-moment`
 - Nothing else starts a design: no form, no entry in New, no kind of session.
@@ -36,7 +37,8 @@ the record of that, on the conversation's action bar. Every decision can be made
 ## 2. Research and questions
 
 - The Director starts research by itself and says so. Each step is a row in the design: its question, then its answer
-  in a line, or what it is doing while it runs. The design's tile and its row in the inbox show a step running.
+  in a line, or what it is doing while it runs. A running step is also a line above the composer, and a row in the
+  inbox.
   `design-research`
 - He reads research as the Director's bullets in the conversation. A row opens to the report itself: each claim with
   its file and line, what was not found and what was checked, what was not inspected, the rows that came from it.
@@ -117,7 +119,7 @@ the record of that, on the conversation's action bar. Every decision can be made
 - The epic's pane says which design and contract it came from. `epic-from-design`
 - When an epic ends short and another cannot start, the Director asks him in the conversation only if nobody along the
   chain can settle it. `design-epic-gaps`, `successor-set-aside`
-- The same tree everywhere: conversation, design, epic. `rail-design`, `rail-design-epics`, `project-design`,
+- The same tree in the inbox and on the project's page: conversation, design, epic. `project-design`,
   `project-design-epics`, `inbox-design`, `inbox-design-epics`
 
 ## 9. Delegated work
@@ -127,26 +129,24 @@ the record of that, on the conversation's action bar. Every decision can be made
 - He reads the result as the Director's report in the conversation. The design lists every decision made for him by
   kind, each with the Director's reason. `delegated-read-after`, `delegated-contract`, `delegated-ledger`
 
-## 10. What a conversation holds
+## 10. A conversation's subject and its activity
 
-The action bar is the baseline. Three alternatives are drawn beside it for the owner to compare; `QUESTIONS.md` 1
-recommends one. Each is drawn for a conversation with one running sub-agent, one with a design and three epics, and a
-busy one.
+The action bar is gone. The chat is the page.
 
-- Baseline. `hold-bar-agent`, `hold-bar-design`, `hold-bar-busy`
-- A, a column in words. `hold-list-agent`, `hold-list-design`, `hold-list-busy`, `hold-list-open`
-- B, a shelf under the title. `hold-shelf-agent`, `hold-shelf-design`, `hold-shelf-busy`, `hold-shelf-open`
-- C, one line and one work pane. `hold-pane-agent`, `hold-pane-design`, `hold-pane-busy`, `hold-pane-list`,
-  `hold-pane-open`
+- A conversation that works on nothing has no subject, and with nothing running, no line. `subject-none`
+- What it works on is the subject under its title: "Working on", a face, a name, where it stands, what it asks.
+  `subject-design`, `subject-design-epics`
+- Pressing the subject opens the design beside the chat; the pane hangs from the subject's row. `subject-open`
+- A contract and an epic are reached through their design, in the same pane. `subject-contract`, `subject-epic`
+- An epic steered without a design is the subject the same way. `subject-epic-alone`
+- Several designs are a short list on the line, and "all" opens an overview of them. `subject-many`,
+  `subject-many-open`
+- What runs under the conversation is a line above the composer for each thing: who, what it is doing, for how long.
+  `activity-one`, `activity-several`
+- Pressing a line opens its detail beside the chat. `activity-open`
+- When it ends, or fails, its line goes and it is a line in the conversation. `activity-ended`, `activity-failed`
 
-The baseline's own states:
-
-
-- At rest the bar names its groups: the design, its epics hanging from it, the sub-agents, what was left running.
-  `bar-all`
-- A tile opens its pane, and the lit tile is the pane's tab: one ground, one outline, the pane's head beginning with
-  the tile's face and group. `bar-design`, `bar-contract`, `bar-epic`, `bar-epic-one`, `bar-agents`, `bar-running`
-- A group of more than three is one tile of dots with a picker. `bar-many`
+The old bar, to compare: `baseline-bar-agent`, `baseline-bar-design`, `baseline-bar-open`.
 
 ## Notices, and where each lands
 

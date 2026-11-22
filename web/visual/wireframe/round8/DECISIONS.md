@@ -3,9 +3,11 @@
 Round 8 draws how a piece of work goes from an idea in a conversation to accepted contracts that run as epics, for the
 web at the desk, the web under 1250 and under 760, and the Android app. It is a proposal: nothing here is built.
 
-This is the third version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it; he reviewed
+This is the fourth version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it; he reviewed
 the second (`5e34f5298`), said "Otherwise this looks really good.", and asked for five more things
-`[C L2290 d4bc3c81]`, which are under "The owner's feedback on the second version" below. Of the first he said
+`[C L2290 d4bc3c81]`, which are under "The owner's feedback on the second version" below; he reviewed the third (`ce3f2c2de`) and
+removed the action bar `[C L2397 860e5c06]`, which is under "The owner's decision on the action bar". Of the first
+he said
 `[C L2230 63c9ab18]`: "this just seems to have little to do with how my actual process of reading designs and
 interacting with agents works … I am fine suggesting improvements to it but they cannot be snuck in via designs."
 So the round now stands on three documents, in this order:
@@ -26,8 +28,16 @@ letters is at the top of that file.
 Open `index.html` (the board lists every scenario with its id and basis), `desk.html#<id>`, `narrow.html#<id>` (the
 desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Left and right arrows page through.
 
-110 scenarios: 108 drawn for the desk, 108 for the phone. `node lint-css.mjs` holds the sheets to the tokens. Neither
-script takes a picture.
+101 scenarios: 99 drawn for the desk, 100 for the phone. Three scripts check them, and none takes a picture:
+
+- `node check.mjs` runs every page's scripts without a browser, draws every scenario, and holds the drawings to the
+  corrections.
+- `node lint-css.mjs` holds the sheets to the tokens.
+- `PLAYWRIGHT_CORE=<node_modules> node overflow.mjs` opens every page in a headless browser and reads lengths from the
+  DOM. It fails when a page is wider than its window, when an element ends past the window with nothing clipping it,
+  or when content spills out of its box. It measures every drawing at 1440, 1100 and 1000 for the desk and 412 for the
+  phone, every frame with the wireframe's bar at 1440 and 1100, and the board and the catalogue: 997 pages. It
+  writes nothing.
 
 ## The owner's corrections
 
@@ -45,7 +55,7 @@ inside a conversation, and by converting a conversation.
 
 Now: a design appears because a conversation starts working on one. He says so in the conversation ("Agreed, let's
 brainstorm this.", as at `[D2 L4251 9504336e]`), the Director records it with a tool, one line in the transcript says
-it happened, and the design is a tile on that conversation's action bar. `design-said`, `design-first-moment`. The New
+it happened, and the design is the subject in that conversation's head (D1). `design-said`, `design-first-moment`. The New
 panel, a project's page and the inbox have nothing about designs to start. The fault was in the brief, which said
 there is no special session kind and then asked for start flows.
 
@@ -64,34 +74,20 @@ result as the Director's report in the conversation. `delegated-told`, `delegate
 `delegated-ledger`. No decision made for him is ever recorded as his, which is the thing he minded
 `[D2 L3982 0eef785b]`.
 
-### C3. A pane must visibly belong to its element of the action bar
+### C3. A pane must visibly belong to what opened it
 
 "it's impossible to determine that a pane on the right is linked to the action bar, the double line is confusing and
 not sufficient. Fix that now, this should be more clearly part of the action bar (and that should apply to all action
 bar elements)." `[C L2230 63c9ab18]`. Earlier, of the same thing: "it is unclear that the right-hand stuff is a child
 or related to the left" `[D1 L1321 99092806]`.
 
-Before: the pane was a card with its own border beside the bar, the bar had its own edge (the double line), and the
-lit tile wore a small coloured mark.
+The second and third versions answered this on the action bar: the lit tile was a tab and the pane its page. He has
+since removed the bar (D1 below). The correction stands as a rule for whatever opens a pane, and `check.mjs` holds
+every drawing to it:
 
-Now the lit tile is a tab and the pane is its page:
-
-- **One ground.** The lit tile takes the pane's ground, not the bar's.
-- **One outline.** The pane has no edge of its own toward the bar. The bar draws that edge, as tall as the pane, and it
-  stops at the lit tile; the tile carries the outline around its other three sides. Tile and pane are one shape, and no
-  second line lies between them.
-- **One name.** The pane's head begins with the tile's own face (a design's dots, an epic's rim, the agent or shell
-  icon) and the tile's group name, before anything else.
-- **Every element.** Design, a contract inside its design's pane, an epic with its own tile, an epic of a group of
-  dots, the sub-agents, what was left running. `bar-all`, `bar-design`, `bar-contract`, `bar-epic`, `bar-epic-one`,
-  `bar-agents`, `bar-running`, `bar-many`.
-- **Under 1250** the pane lies over the conversation and stays joined to its tile: the bar is never covered.
-- **On touch** the bar is a row of tabs under the title. The first tab is the conversation; then each thing it holds.
-  The lit tab stands on the strip's lower edge on the page's ground, and the page's head repeats its face and name.
-  The two lists round 6 opened as sheets on touch are tab pages now, so every element opens the same way.
-
-The catalogue has `ActionBar`, `PaneTab`, `PaneHead` and `TabStrip`, each kind in each state. It builds on
-`round7/head-and-rail.html`: the head and the collapsed inbox are as round 7 chose them.
+- exactly one thing is lit as what the pane came from;
+- the pane's head begins with the face and the words of that thing;
+- a pane opened from the subject hangs from the subject's row, with no line between them.
 
 ### C4. The Director runs the passes; every question can be settled by talking
 
@@ -105,7 +101,7 @@ page.
 
 Now:
 
-- Research, discovery and closure start by themselves and are visible while they run: on the design's tile, in the
+- Research, discovery and closure start by themselves and are visible while they run: as a line above the composer, in the
   stage strip, in the budget, in the inbox. No page has a control that starts one. `design-research`,
   `steelman-running`, `closure-running`. When a pass fails or comes back blocked the Director runs it again and says
   so. `steelman-failed`, `steelman-blocked`, `closure-blocked`, `research-failed`.
@@ -142,8 +138,8 @@ Now:
 
 - **In the design**, an accepted contract's row leads with its epic's mark, and the epic hangs under the row on its own
   line, with its running steps. `design-epics-waiting`, `design-epics-running`, `design-epics-released`.
-- **On the action bar**, the epics of a design's contracts are a group named "its epics" that hangs from the design's
-  tile by a line, with no rule between them. `rail-design-epics`.
+- **In the conversation's head**, epics are part of their design's line and are reached through it; they have no
+  place of their own (D1 below). `subject-design-epics`, `subject-epic`.
 - **In the inbox**, the tree is conversation, design, epic, step. `inbox-design`, `inbox-design-epics`.
 - **On a project's page**, an epic that came from a design is a line of the design's card, never a card beside it.
   `project-design-epics`.
@@ -230,25 +226,88 @@ Every line now has the same four parts in the same columns: when (mono), who, wh
 colour, his and orreryd's differ by icon and ink. His words stand on his rail; the Director's reason is plain. On the
 phone the when and the who share the first line. One answer is one line: "Settled Q1, Q2 and Q4" became three.
 
-### F5. The action bar: alternatives to compare
+### F5. The action bar: alternatives, none chosen
 
 "'Design' => 'Its Epics' in the action bar is confusing, and overall the action bar is just too empty. Right now in
 this session it has one running agent (I think?) but this just seems like a bad way to express this. We might need a
 better visual idiom than the action bar unfortunately..."
 
-The bar is not replaced. It is kept as the baseline group, and three alternatives are drawn beside it, each its own
-group, each for the same three conversations (one running sub-agent; a design with three epics; a busy one) and once
-with a pane open. Each is marked "ALTERNATIVE" in the frame. All four keep his corrections: a design visibly linked to
-its epics, epics as its children, and a pane that belongs to what opened it. `QUESTIONS.md` 1 recommends B.
+The third version (`ce3f2c2de`) kept the bar as a baseline and drew three alternatives beside it: a column in words,
+a shelf of tabs under the title, and one line with one work pane. None worked for him, and they are removed. What
+replaced the bar is D1.
 
-| | what it is | what it fixes | what it costs |
-|---|---|---|---|
-| **Baseline: the action bar** `hold-bar-agent`, `hold-bar-design`, `hold-bar-busy`, `bar-design` | A rail of tiles in named groups; the lit tile is the pane's tab. | Nothing new. Each design is now followed by its own epics. | A full-height rail for one tile. Icons and a count say little: one agent is a "1". "design" then "its epics" has to be decoded. |
-| **A, the column** `hold-list-agent`, `hold-list-design`, `hold-list-busy`, `hold-list-open` | A column of words on the right: the inbox's tree for this conversation. The lit row is on the pane's ground and breaks the column's edge. | Parent and child read as in the inbox. An agent is a row that says what it is for and what it is reading. No column when nothing is held. | 264 of width whenever anything is held; with a pane open there are three columns and the conversation is the narrowest. A column for one row is still mostly empty. |
-| **B, the shelf** `hold-shelf-agent`, `hold-shelf-design`, `hold-shelf-busy`, `hold-shelf-open` | One row under the title. A design is a capsule holding its epics; the lit chip is a tab standing on the row's edge, directly above its pane. | Nothing is ever empty: no row when nothing is held, one chip in words for one agent. The link is containment, with no label to decode. The pane hangs from its tab. Desk and phone are one idiom. | A row of height when anything is held (it replaces the band's ask lines, so often none). A busy row scrolls sideways. Several agents are one chip, so each one's work is a press away. |
-| **C, the work pane** `hold-pane-agent`, `hold-pane-design`, `hold-pane-busy`, `hold-pane-list`, `hold-pane-open` | One line in the title row says what is held; it opens one pane, which lists everything and is drilled into. | The least chrome: nothing beside or under the conversation. One agent is a phrase in the title. | Epics are not seen until the pane is open. Moving between two things goes through the list. With no tile to join, the pane's belonging rests on a lit line and a trail of names. |
+## The owner's decision on the action bar
 
-The catalogue has `HoldsColumn`, `HoldsFold`, `HoldsShelf`, `HoldsLine` and `HoldsCrumbs`.
+### D1. The action bar is gone; its parts are on the page
+
+His diagnosis: "The problem with the action bar is a lot of dead space for something pretty opaque (for example, here
+the only running thing is an agent and it isn't clear what it is for all the space it eats). So maybe it should be
+tabs at the top. But the tabs at the top is wrong because the most important thing about a conversation is its
+director view/chat." `[C L2379 3bfbe984]`. His decision, on the coordinator's proposal: "I agree with your
+recommendation. Let's try axing the action bar and adding its components to pages directly." `[C L2397 860e5c06]`.
+
+It is the default now, on the desk, under 1250 and on the phone. Every scenario that drew the bar or its pane draws
+this instead.
+
+**The chat is the page.** A conversation's page is its title row, the machine's band, the chat and the composer. No
+rail stands beside it and no strip of tiles or tabs lies over it. A conversation that works on nothing and has nothing
+running shows nothing more. `subject-none`
+
+**What it works on is the subject in its head.** Under the title: "Working on", the thing's face, its name, where it
+stands in words, and what it asks of him when it asks. `subject-design`, `subject-design-epics`
+
+- Pressing it opens the design beside the chat. The pane hangs from the subject's row: the row runs across the top of
+  the chat and the pane, no line lies between the row and the pane, and one line bounds the chat on its top and right.
+  The subject is lit and says "open beside"; the pane's head begins with the same face and "working on".
+  `subject-open`
+- Contracts and epics are reached through their design, as the inbox's tree has them. The subject stays lit, and the
+  pane's head says the way. `subject-contract`, `subject-epic`
+- An epic steered without a design is the subject the same way. `subject-epic-alone`
+- Under 1250 the pane lies over the chat, still under the subject's row.
+- On the phone the pane is a sheet over the chat. It rises to just under the conversation's head, so the lit subject
+  stays in view above it, and its own head repeats the subject's face and name.
+
+**What runs is a line above the composer.** A step of the design (a scout, a steelman pass), a sub-agent or a shell is
+one line that says who it is, what it is doing in words, and for how long. `activity-one`, `activity-several`
+
+- Nothing running: no line, and no room taken.
+- More than three fold to a count, so the composer never leaves the screen.
+- When one ends its line goes, and it is an ordinary line in the conversation where it ended, as a tool result is. A
+  failure is the same: a red line in the conversation, with what was done about it after. `activity-ended`,
+  `activity-failed`
+- Pressing a line opens its detail beside the chat, or as a sheet on the phone. The line is lit and the pane's head
+  repeats it. That pane is a card of its own: it came from the foot of the chat, so it does not hang from the head.
+  `activity-open`
+
+**What this fixes.** His three complaints. No dead space: nothing is drawn for nothing. Not opaque: one agent is a
+sentence, and a design is its name and state. The chat stays first: everything else is a line of the head or of the
+foot.
+
+**What it costs.** Epics are no longer seen at a glance beside the chat; they are in the subject's words ("1 released
+· 2 building"), in the inbox's tree, and one press away. A conversation with several designs needs a list (D2).
+
+### D2. A conversation steering several designs
+
+The Director's own conversation may work several designs at once. Drawn: the subject is a short list on its one line,
+up to three designs, each with its face, name and state, then "and 1 more · all 4", which opens an overview of them
+under the subject's row. The overview is the inbox's tree for this conversation: each design, and its epics under it.
+`subject-many`, `subject-many-open`. Whether that is enough is `QUESTIONS.md` 1.
+
+### D3. Starts-after lines run only inside one design
+
+"Yes, within-a-design only at this point." `[C L2397 860e5c06]`. A contract may start after other contracts of the
+same design, never after a contract of another design. Two designs in one conversation are independent of each other,
+and the overview in D2 draws no order between them.
+
+### D4. A baseline is kept, small
+
+Three scenarios draw the old bar, marked BASELINE, for the same conversations as `activity-one`,
+`subject-design-epics` and `subject-open`: `baseline-bar-agent`, `baseline-bar-design`, `baseline-bar-open`. Its code
+is in `js/baseline.js` and nothing else draws from it. `check.mjs` fails any other scenario that draws a rail of
+tiles or a strip of tabs.
+
+The catalogue has `Subject` and `ActivityLines` in every state, `PaneHead` and `DesignsOverview`. `ActionBar`, `Tile`,
+`PaneTab` and `TabStrip` are gone from it.
 
 ## What research took out as well
 
@@ -326,9 +385,20 @@ prose with reasons, and nothing on a notification accepts. `notice-design`, `and
 
 ## What changed in the scenario list
 
-First version: 111 scenarios. Second: 92 (45 removed, 26 added). This version: 110 (19 added, 1 removed).
+First version: 111 scenarios. Second: 92 (45 removed, 26 added). Third: 110 (19 added, 1 removed). This version: 101
+(17 added, 26 removed).
 
-Since the second version. Added: `question-accept`, `question-typing`, `question-not-option`; `hold-bar-agent`,
+Since the third version. Added: `subject-none`, `subject-design`, `subject-design-epics`, `subject-open`,
+`subject-contract`, `subject-epic`, `subject-epic-alone`, `subject-many`, `subject-many-open`; `activity-one`,
+`activity-several`, `activity-open`, `activity-ended`, `activity-failed`; `baseline-bar-agent`, `baseline-bar-design`,
+`baseline-bar-open`. Removed: `rail-design`, `rail-design-epics` (now `subject-design`, `subject-design-epics`);
+`bar-all`, `bar-design`, `bar-contract`, `bar-epic`, `bar-epic-one`, `bar-agents`, `bar-running`, `bar-many`; and the
+three alternative groups, `hold-bar-agent`, `hold-bar-design`, `hold-bar-busy`, `hold-list-agent`, `hold-list-design`,
+`hold-list-busy`, `hold-list-open`, `hold-shelf-agent`, `hold-shelf-design`, `hold-shelf-busy`, `hold-shelf-open`,
+`hold-pane-agent`, `hold-pane-design`, `hold-pane-busy`, `hold-pane-list`, `hold-pane-open`. Every scenario with a
+pane was redrawn: the pane hangs from the subject, and on the phone it is a sheet.
+
+From the second version to the third. Added: `question-accept`, `question-typing`, `question-not-option`; `hold-bar-agent`,
 `hold-bar-design`, `hold-bar-busy`; `hold-list-agent`, `hold-list-design`, `hold-list-busy`, `hold-list-open`;
 `hold-shelf-agent`, `hold-shelf-design`, `hold-shelf-busy`, `hold-shelf-open`; `hold-pane-agent`, `hold-pane-design`,
 `hold-pane-busy`, `hold-pane-list`, `hold-pane-open`. Removed: `design-question-page`, whose option controls are now
@@ -363,15 +433,16 @@ Added: `design-said`; `design-question-page` (since removed); `steelman-running`
 
 | earlier | round 8 |
 |---|---|
-| Round 6: the rail's groups are contract, epics, agents, running. | design, its epics, agents, running. A contract is in its design's pane. |
-| Round 6: a pane is a card beside the rail; the lit tile has a mark. | The lit tile is the pane's tab: one ground, one outline, and the pane's head begins with the tile's face and group. |
-| Round 6: on touch a tile opens a page or a sheet. | On touch the bar is a row of tabs, the conversation first; every element is a tab page. |
+| Round 6: a right rail of tiles in groups: contract, epics, agents, running. | No rail. The subject in the head for what is worked on; a line above the composer for what runs. |
+| Round 6: a pane is a card beside the rail; the lit tile has a mark. | A pane opened from the subject hangs from the subject's row; its head begins with the subject's face and words. |
+| Round 6: on touch a tile opens a page or a sheet. | On touch the subject opens a sheet over the chat, under the conversation's head. |
+| Round 6: sub-agents and what was left running are tiles with a count. | Each is a line above the composer that says what it is doing. |
 | Round 6: an epic's mark is a gauge of tasks. | The requirement rim he chose in orrery-legible-epics, wherever a design's epic is drawn. |
 | Round 6: an epic hangs under its conversation. | An epic that came from a design hangs under the design, which hangs under the conversation. |
 | Round 6: a ContractBlock in the transcript. | A DesignBlock: started, answered, recorded, split, steelman, proposed, accepted, set aside, delegated, refused. |
 | Round 6: the Ask, one question with options, pick then confirm. | A QuestionThread: the Ask with its own thread, its own answer box and Accept, in the transcript and in the design. |
 | Round 6: machine text is whatever a component's font says. | One guard rule names it, and check.mjs holds drawings to it. |
-| Round 6: `contract-to-accept`, `convo-contract`. | `contract-proposed`, `rail-design`. |
+| Round 6: `contract-to-accept`, `convo-contract`. | `contract-proposed`, `subject-design`. |
 | Round 6: one face. | Two. |
 | Round 7: the head (A4) and the collapsed inbox (B2c). | Kept as drawn. |
 

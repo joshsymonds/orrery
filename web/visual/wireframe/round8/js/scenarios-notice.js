@@ -41,7 +41,7 @@
 
   const convo = (head) => D.convo({ ...D.propConvo({ here: undefined }), head });
   notice('phone-head-design', 'The phone’s folded header when a design needs him', 'round 6 flows.md 2 (the folded header) · PROCESS.md 12',
-    'Folded, the header is one line of the action bar’s badges. When a design needs him the line turns peach and says so in words. It does not open by itself.', () => ({
+    'Reading back, the phone’s header folds to the title and the subject. The subject is one line already, so nothing of it is lost: when a design needs him it is in attention and says what. It does not open by itself.', () => ({
       phone: () => convo('scrolled'),
     }), { desk: null, differs: ['The web under 760 folds the same way.'] });
 

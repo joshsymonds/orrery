@@ -16,7 +16,7 @@
   const rsConvo = { items: D.talk('research', 6), work: D.work({ live: true, state: 'researching', asks: [{ name: D.SLUG, asks: '4 questions open, each with its own box', act: 'Open', go: 'design-questions' }] }), here: D.SLUG, dock: D.DOCK.working('Read', 'push/send.go', '0:42') };
   const open = (key, running = true) => D.researchAll({ running }).map((r) => (r.name === D.research[key].name ? { ...r, open: true } : r));
   grow('design-research', 'Research, running by itself', 'PROCESS.md 2 · correction 4 [C L2230 63c9ab18]',
-    'The Director sends out read-only scouts without being asked and says so in the conversation. Each is a row in the design: its question, then its answer in a line, or what it is doing while it runs. The design’s tile carries the running dot, and the inbox shows the design under its conversation, so a step of a design is never invisible, which is what he could not see before [T L748]. There is no control that starts research.', () => ({
+    'The Director sends out read-only scouts without being asked and says so in the conversation. Each is a row in the design: its question, then its answer in a line, or what it is doing while it runs. Each running scout is also a line above the composer, and the inbox shows the design under its conversation, so a step of a design is never invisible, which is what he could not see before [T L748]. There is no control that starts research.', () => ({
       convo: rsConvo, record: () => O.designPage(rs()),
     }));
   grow('research-report', 'A research report, opened', 'PROCESS.md 2 · agreed [C L310], [C L580 queued]',
@@ -49,7 +49,7 @@
   grow('design-questions', 'The Director asks: each question is its own thread', `PROCESS.md 3 · ${FB}`,
     'The Director still asks in the conversation, two to four at a time, each with its options and a recommendation, and the turn ends on them without the blocking question tool. What changed is the shape: each question is its own block with its own answer box, so he never answers “1. Yes. 2. Yes.” in one message. The same four threads are in the design under Questions, drawn from the same data. Each has Accept, which takes the recommendation and is the same as typing it.', () => ({
       convo: qc(four('asks')), record: () => O.designPage(qd(four('asks'))), phone: () => D.convo(qc(four('asks'))),
-    }), { differs: ['On touch this is the conversation’s own tab; the design’s tab holds the same four threads.'] });
+    }), { differs: ['On touch this is the conversation; the design, opened from the subject as a sheet, holds the same four threads.'] });
   const acc1 = () => four('asks', { Q1: D.SETTLED.Q1() });
   grow('question-accept', 'Accept takes the recommendation', FB,
     'He presses Accept on Q1 in the conversation. It settles at once, with no turn of the Director’s: the block folds to one line that says what was recorded, that he settled it, and how. The design shows the same line at the same moment, and one line in the transcript tells the Director it is his answer to Q1. The other three are untouched.', () => ({

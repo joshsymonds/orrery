@@ -38,7 +38,7 @@
   ], { cell: 200 });
   comp('LengthMeter', 'a contract’s length above its checks. A warning from 41 lines, a stronger one from 61, never a refusal', [
     ['Ok', O.lengthMeter(31), 'row'], ['Long', O.lengthMeter(46), 'row'], ['VeryLong', O.lengthMeter(84), 'row'], ['Bare', O.lengthMeter(46, { bare: true }), 'row'],
-  ], { cell: 260 });
+  ], { cell: 340 });
   const rim = (reqs, centre, big) => O.rim({ reqs, centre, big });
   comp('RequirementRim', 'an epic’s mark: one segment for each requirement in the contract’s order, in its state’s colour; the centre says how many are proven, or whose move it is', [
     ['NotStarted', rim(['', '', '', '']), 'row'], ['OneBeingWorked', rim(['flight', '', '', '']), 'row'], ['OneProven', rim(['proven', 'flight', 'flight', '']), 'row'], ['HeldOnYou', rim(['proven', 'held', 'flight', ''], 'ask'), 'row'],
@@ -46,71 +46,44 @@
     ['Large', rim(['proven', 'flight', 'flight', ''], '', true), 'row'], ['LargeAsks', rim(['proven', 'held', 'flight', ''], 'ask', true), 'row'], ['LargeDone', rim(['proven', 'proven', 'proven', 'proven'], 'done', true), 'row'],
   ], { cell: 150 });
 
-  // ---------- the action bar and its pane ----------
-  h2('The action bar and its pane', 'The baseline. The lit tile is a tab and the pane is its page: one ground, one unbroken outline. The pane’s head begins with the tile’s own face and group name. This holds for every element of the bar.');
-  const full = (over = {}) => D.work({ grid: D.grid(A.running), state: '1 released · 2 building', epics: D.epicsOf(A.running), agents: D.AGENTS, background: D.SHELLS, ...over });
-  const one3 = () => D.work({ grid: ['live'], state: 'office-alerts is building', epics: [E.officeBuilding], agents: D.AGENTS, background: D.SHELLS });
-  const paneOf = (work, on, kind, face, here, crumbs = []) => `<div class="app" data-inbox="rail" data-side="panel">${O.sidePanel({ label: kind, page: O.page({ class: 'rpage', title: O.recordTitle({ kind, face, crumbs, here, one: true, close: 'bar-all' }), body: '<div class="spage"><div class="inner"><p class="inote"><span>the pane’s page</span></p></div></div>' }) })}${O.workRail(work, on)}</div>`;
-  const railOf = (work, on, side = 'rail') => `<div class="app" data-inbox="rail" data-side="${side}"><span class="grow"></span>${O.workRail(work, on)}</div>`;
-  comp('ActionBar', 'what a conversation holds, in named groups: its design, the design’s epics hanging from it, its sub-agents, what it left running', [
-    ['Empty', railOf({}), 'side flush tall'], ['DesignOnly', railOf(D.work({ live: true })), 'side flush tall'], ['DesignNeedsYou', railOf(D.work({ grid: D.grid(D.PROPOSED), asks: D.PROP_ASK })), 'side flush tall'],
-    ['DesignAndItsEpic', railOf(one3()), 'side flush tall'], ['DesignAndItsEpics', railOf(D.work({ grid: ['live', 'quiet', 'quiet'], epics: [E.feedBuilding, E.officeWaiting, E.pilotsWaiting] })), 'side flush tall'], ['Everything', railOf(full()), 'side flush tall'],
-  ], { cell: 150 });
-  comp('Tile', 'a design’s tile: one dot per contract, in the contract’s colour; a question mark while anything in it waits on you; a yellow dot while one of its steps runs', [
-    ['DesignNoContracts', railOf(D.work({})), 'side flush'], ['DesignStepRunning', railOf(D.work({ live: true, grid: ['draft', 'draft', 'draft', 'draft'] })), 'side flush'], ['DesignNeedsYou', railOf(D.work({ grid: D.grid(D.PROPOSED), asks: D.PROP_ASK })), 'side flush'],
-    ['DesignBuilding', railOf(D.work({ grid: D.grid(A.running) })), 'side flush'], ['DesignReleased', railOf(D.work({ grid: D.grid(A.released) })), 'side flush'], ['DesignOfOne', railOf(D.work({ grid: ['attention'], asks: D.PROP_ASK })), 'side flush'],
-  ], { cell: 150 });
-  comp('PaneTab', 'the lit tile joined to its pane, for each kind of element', [
-    ['Design', paneOf(full(), D.SLUG, 'design', O.designFace(D.grid(A.running)), D.SLUG), 'flush tall'],
-    ['Contract', paneOf(full(), D.SLUG, 'design', O.designFace(D.grid(A.running)), 'office-alerts', [{ t: D.SLUG, go: 'design-overview' }]), 'flush tall'],
-    ['EpicOwnTile', paneOf(one3(), 'office-alerts', 'epic', O.rim(E.officeBuilding.rim), 'office-alerts', [{ t: D.SLUG, go: 'design-overview' }]), 'flush tall'],
-    ['EpicInGroup', paneOf(full(), 'office-alerts', 'epic', O.rim(E.officeBuilding.rim), 'office-alerts', [{ t: D.SLUG, go: 'design-overview' }]), 'flush tall'],
-    ['Agents', paneOf(full(), 'agents', 'agents', icon('agent'), 'Sub-agents'), 'flush tall'], ['Running', paneOf(full(), 'running', 'running', icon('shell'), 'Left running'), 'flush tall'],
-  ], { cell: 520 });
-  comp('PaneHead', 'a pane’s head: the tile’s face and group name, then where it is and its commands', [
-    ['Design', O.recordTitle({ kind: 'design', face: O.designFace(D.grid(D.PROPOSED)), close: 'bar-all', here: D.SLUG, one: true, state: O.pill('4 contracts proposed', 'attention') }), 'flush'],
-    ['Contract', O.recordTitle({ kind: 'design', face: O.designFace(D.grid(D.PROPOSED)), close: 'bar-all', crumbs: [{ t: D.SLUG, go: 'design-overview' }], here: 'office-alerts', one: true, state: O.pill('proposed · v1 · 6m', 'attention') }), 'flush'],
-    ['Epic', O.recordTitle({ kind: 'epic', face: O.rim(E.officeBuilding.rim), close: 'bar-all', crumbs: [{ t: D.SLUG, go: 'design-overview' }], here: 'office-alerts', one: true, state: O.pill('building · 16m', 'live') }), 'flush'],
-    ['Agents', O.recordTitle({ kind: 'agents', face: icon('agent'), close: 'bar-all', here: 'Sub-agents', one: true }), 'flush'], ['Running', O.recordTitle({ kind: 'running', face: icon('shell'), close: 'bar-all', here: 'Left running', one: true }), 'flush'],
+  // ---------- a conversation's subject and its activity ----------
+  h2('A conversation’s subject and its activity', 'The action bar is gone. What a conversation works on is the subject in its head; what runs under it is a line above its composer. Neither takes room when there is nothing to say. The baseline scenarios still draw the old bar; it is no longer a component.');
+  const runWork = (over = {}) => D.work({ grid: D.grid(A.running), state: '1 released · 2 building', epics: D.epicsOf(A.running), ...over });
+  const MANY = { designs: [{ slug: D.SLUG, grid: D.grid(A.running), asks: [], state: '1 released · 2 building' }, { slug: 'quiet-hours', grid: [], asks: [{ asks: '2 questions open' }], state: 'questions asked' },
+    { slug: 'berth-board', grid: ['draft', 'draft', 'draft'], asks: [], live: true, state: 'steelman: discovery running' }, { slug: 'port-names', grid: ['draft'], asks: [], state: 'drafting' }], epics: D.epicsOf(A.running).map((e) => ({ of: D.SLUG, ...e })) };
+  const none = '<p class="inote"><span>nothing is drawn: a conversation that works on nothing has no subject</span></p>';
+  comp('Subject', 'under the title: what the conversation is working on, on one line. Pressing it opens the thing beside the chat', [
+    ['NoSubject', O.subject({}) || none], ['DesignJustStarted', O.subject(D.work({ live: true, state: 'started just now' })), 'flush'], ['DesignAsks', O.subject(D.work({ state: 'questions', asks: [{ asks: '4 questions open, each with its own box' }] })), 'flush'],
+    ['DesignStepRunning', O.subject(D.work({ grid: ['draft', 'draft', 'draft', 'draft'], live: true, state: 'steelman: discovery running' })), 'flush'], ['DesignProposed', O.subject(D.work({ grid: D.grid(D.PROPOSED), state: '4 contracts proposed', asks: D.PROP_ASK })), 'flush'],
+    ['DesignWithEpics', O.subject(runWork()), 'flush'], ['DesignOpenBeside', O.subject(runWork(), { on: D.SLUG }), 'flush'], ['EpicOfTheDesignOpen', O.subject(runWork(), { on: 'office-alerts' }), 'flush'], ['DesignReleased', O.subject(D.work({ grid: D.grid(A.released), state: '4 released' })), 'flush'],
+    ['EpicWithoutADesign', O.subject(W.workRota), 'flush'], ['EpicWithoutADesignOpen', O.subject(W.workRota, { on: 'rota-export' }), 'flush'],
+    ['SeveralDesigns', O.subject(MANY), 'flush'], ['SeveralOneOpen', O.subject(MANY, { on: 'quiet-hours' }), 'flush'], ['SeveralAllOpen', O.subject(MANY, { on: 'all' }), 'flush'],
+    ['WithAGoal', O.subject({ ...runWork(), goal: 'Every port’s tide table change reaches the office within a minute.' }), 'flush'],
+  ], { cell: 760 });
+  comp('Subject', 'the same on touch', [['Design', O.subject(runWork()), 'flush'], ['DesignAsks', O.subject(D.work({ grid: D.grid(D.PROPOSED), state: '4 contracts proposed', asks: D.PROP_ASK })), 'flush'], ['OpenBelow', O.subject(runWork(), { on: D.SLUG }), 'flush'], ['SeveralDesigns', O.subject(MANY), 'flush']], { cell: 420, touch: true });
+  const acts = (w, o) => O.activity(O.activityOf(w), o) || '<p class="inote"><span>nothing is drawn: nothing is running</span></p>';
+  const AG = W.agents[0];
+  comp('ActivityLines', 'just above the composer: one line for each thing running, saying who it is, what it is doing, and for how long', [
+    ['NothingRunning', acts({})], ['OneAgent', acts({ agents: [AG] }), 'flush'], ['OneStep', acts({ steps: D.STEPS.discovery }), 'flush'], ['OneShell', acts({ background: D.SHELLS }), 'flush'],
+    ['Several', acts({ steps: D.STEPS.scouts }), 'flush'], ['MoreThanThree', acts({ steps: D.STEPS.scouts, agents: D.AGENTS, background: D.SHELLS }), 'flush'], ['OneOpenBeside', acts({ agents: [AG, W.agents[1]] }, { on: AG.desc }), 'flush'],
   ], { cell: 620 });
-  const strip = (work, on) => O.tileStrip(work, on);
-  const rechead = (kind, face, up, here, state) => `<div class="rechead"><div class="rh1"><span class="pane-kind">${face}<span class="rlabel">${esc(kind)}</span></span>${up ? `<a class="up" href="#">${esc(up)}</a><span class="sep">/</span>` : ''}<b class="nm">${esc(here)}</b></div>${state ? `<div class="rh2">${state}</div>` : ''}</div>`;
-  comp('TabStrip', 'on touch the action bar is a row of tabs: the conversation, then each thing it holds. The lit tab is joined to the page under it', [
-    ['Chat', strip(full(), undefined), 'flush'], ['Design', strip(full(), D.SLUG) + rechead('design', O.designFace(D.grid(A.running)), '', D.SLUG, O.pill('2 building', 'live')), 'flush'],
-    ['Contract', strip(full(), D.SLUG) + rechead('design', O.designFace(D.grid(A.running)), D.SLUG, 'office-alerts', O.pill('accepted · v2', 'ok')), 'flush'],
-    ['Epic', strip(one3(), 'office-alerts') + rechead('epic', O.rim(E.officeBuilding.rim), D.SLUG, 'office-alerts', O.pill('building · 16m', 'live')), 'flush'],
-    ['EpicInGroup', strip(full(), 'office-alerts') + rechead('epic', O.rim(E.officeBuilding.rim), D.SLUG, 'office-alerts', O.pill('building · 16m', 'live')), 'flush'],
-    ['Agents', strip(full(), 'agents') + rechead('agents', icon('agent'), '', 'Sub-agents', ''), 'flush'], ['Running', strip(full(), 'running') + rechead('running', icon('shell'), '', 'Left running', ''), 'flush'],
-  ], { cell: 420, touch: true });
+  comp('ActivityLines', 'when a thing ends it has no line: it is a line in the conversation where it ended', [
+    ['Ended', one({ k: 'task', type: 'agent', agent: 'Explore', desc: 'Find every caller of keeperFor', status: 'done' })], ['Failed', one({ k: 'task', type: 'agent', agent: 'reviewer', desc: 'Review the query change', status: 'failed' })], ['Stopped', one({ k: 'task', type: 'shell', desc: 'pnpm dev --port 5173', status: 'stopped' })],
+    ['StepEnded', one({ k: 'stepend', at: '13:06', agent: 'research · publisher hash', end: 'returned', summary: '`tables/publish.go` writes the table, then one content hash per table.', stats: { time: '3m 12s' } })],
+    ['StepFailed', one({ k: 'stepend', at: '13:11', agent: 'research · office volume', end: 'failed', summary: 'How many tables change on a normal day?', reason: 'The step ended with no report: the API refused the request.', stats: { time: '0m 40s' } })],
+  ], { cell: 560 });
+  comp('ActivityLines', 'the same on touch: who, what for, and how long', [['OneAgent', acts({ agents: [AG] }), 'flush'], ['MoreThanThree', acts({ steps: D.STEPS.scouts, agents: D.AGENTS }), 'flush']], { cell: 420, touch: true });
+  comp('PaneHead', 'a pane’s head: the face and the words of what it came from, then where it is and its commands', [
+    ['Design', O.recordTitle({ kind: 'working on', face: O.designFace(D.grid(D.PROPOSED)), close: 'subject-design', here: D.SLUG, one: true, state: O.pill('4 contracts proposed', 'attention') }), 'flush'],
+    ['Contract', O.recordTitle({ kind: 'working on', face: O.designFace(D.grid(D.PROPOSED)), close: 'subject-design', crumbs: [{ t: D.SLUG, go: 'design-overview' }], here: 'office-alerts', one: true, state: O.pill('proposed · v1 · 6m', 'attention') }), 'flush'],
+    ['EpicOfADesign', O.recordTitle({ kind: 'working on', face: O.rim(E.officeBuilding.rim), close: 'subject-open', crumbs: [{ t: D.SLUG, go: 'design-overview' }], here: 'office-alerts', one: true, state: O.pill('building · 16m', 'live') }), 'flush'],
+    ['SeveralDesigns', O.recordTitle({ kind: 'working on', face: icon('design'), close: 'subject-many', here: '4 things', one: true }), 'flush'],
+    ['SomethingRunning', O.recordTitle({ kind: 'running', face: O.stateGlyph('working'), close: 'activity-one', here: 'Explore · Find every caller of keeperFor', one: true, state: O.pill('running · 2:11', 'live') }), 'flush'],
+  ], { cell: 620 });
+  comp('DesignsOverview', 'what a conversation with several designs opens from its subject: each design, and its epics under it from a line', [['Default', `<div class="hl-inpane">${O.holdRows(MANY)}</div>`]], { cell: 520 });
   comp('TitleRow', 'round 7 (A4): the project, the title at body size, the context before Find and More, the machine in its own band', [
     ['Conversation', O.titleRow({ dir: 'tidepool', here: D.TITLE, strip: W.strip(W.ctx.low), cmds: O.convoCmds() }), 'flush'],
   ], { cell: 760 });
-  comp('SubjectBand', 'under the title: one line for each thing the conversation holds that waits on you, in words', [
-    ['QuestionsAsked', O.subject(D.work({ asks: [{ name: D.SLUG, asks: '4 questions open, each with its own box', act: 'Open', go: 'design-questions' }] })), 'flush'],
-    ['SteelmanBack', O.subject(D.work({ asks: [{ name: D.SLUG, icon: 'steel', asks: 'the steelman is back: 2 questions, each with its own box', act: 'Open', go: 'steelman-returned' }] })), 'flush'],
-    ['Proposed', O.subject(D.work({ asks: D.PROP_ASK })), 'flush'], ['OpenOnRight', O.subject(D.work({ asks: D.PROP_ASK }), D.SLUG), 'flush'],
-  ], { cell: 520 });
-
-  // ---------- alternatives to the action bar ----------
-  h2('What a conversation holds: three alternatives', 'To compare with the action bar above. None replaces it. Each is drawn from the same data: a design with the epics that came from it, sub-agents, what was left running.');
-  const three = () => D.work({ grid: ['ok', 'live', 'live'], state: '1 released · 2 building', epics: [E.feedReleased, E.officeBuilding, E.pilotsBuilding] });
-  const oneAgent = { agents: [W.agents[0]] };
-  const HELDRIM = { reqs: ['proven', 'held', 'flight', ''], centre: 'ask' };
-  const busy = () => ({ designs: [{ slug: D.SLUG, grid: ['ok', 'attention', 'live', 'quiet'], asks: [{ asks: 'office-alerts asks you a question' }], state: '1 released · 2 building · 1 waits', go: 'design-epics-running' }, { slug: 'port-names', grid: ['draft'], asks: [], live: true, state: 'drafting 1 contract', go: 'design-drafting' }],
-    epics: [E.feedReleased, { ...E.officeBuilding, rim: HELDRIM, state: 'building · held on a question', asks: 'asks: is a retry the office did receive a repeat?' }, E.pilotsBuilding, E.historyWaiting].map((e) => ({ of: D.SLUG, ...e })), agents: D.AGENTS, background: D.SHELLS });
-  const colOf = (w, on, side = 'rail') => `<div class="app" data-inbox="rail" data-side="${side}" data-holds="list"><span class="grow"></span>${O.holdList(w, on)}</div>`;
-  comp('HoldsColumn', 'alternative A: a column of words, the inbox’s tree for one conversation. Absent when nothing is held', [
-    ['OneAgent', colOf(oneAgent), 'side flush'], ['DesignWithThreeEpics', colOf(three()), 'side flush'], ['Busy', colOf(busy()), 'side flush'], ['EpicLit', colOf(three(), 'office-alerts', 'panel'), 'side flush'], ['DesignLit', colOf(three(), D.SLUG, 'panel'), 'side flush'],
-  ], { cell: 290 });
-  comp('HoldsFold', 'alternative A on touch: one line under the title, unfolding to the tree', [['Folded', O.holdFold(three()), 'flush'], ['Unfolded', O.holdFold(busy(), { open: true }), 'flush'], ['NamesTheOpenRecord', O.holdFold(three(), { on: true, onWords: 'tide-alerts › office-alerts' }), 'flush']], { cell: 420, touch: true });
-  comp('HoldsShelf', 'alternative B: a row under the title. A design is a capsule that holds its epics; the lit chip is the pane’s tab. Absent when nothing is held', [
-    ['OneAgent', O.shelf(oneAgent), 'flush'], ['DesignWithThreeEpics', O.shelf(three()), 'flush'], ['Busy', O.shelf(busy()), 'flush'], ['EpicLit', O.shelf(three(), 'office-alerts'), 'flush'], ['DesignLit', O.shelf(three(), D.SLUG), 'flush'], ['AgentsLit', O.shelf(busy(), 'agents'), 'flush'],
-  ], { cell: 760 });
-  comp('HoldsShelf', 'the same on touch', [['DesignWithThreeEpics', O.shelf(three()), 'flush'], ['EpicLit', O.shelf(three(), 'office-alerts'), 'flush']], { cell: 420, touch: true });
-  comp('HoldsLine', 'alternative C: one line in the title row that says what is held, and opens the work pane', [
-    ['OneAgent', O.holdSum(oneAgent), 'row'], ['DesignWithThreeEpics', O.holdSum(three()), 'row'], ['Busy', O.holdSum(busy()), 'row'], ['PaneOpen', O.holdSum(three(), true), 'row'],
-  ], { cell: 620 });
-  comp('HoldsCrumbs', 'alternative C on touch: where in the work pane a record is', [['Epic', O.holdCrumbs([{ t: 'everything', go: 'hold-pane-list' }, { t: D.SLUG, go: 'hold-pane-list' }, { t: 'office-alerts', go: 'hold-pane-open' }]), 'flush']], { cell: 420, touch: true });
 
   // ---------- the conversation ----------
   h2('In the conversation', 'The conversation is where he reads and decides. These are the lines the design leaves in it.');

@@ -51,7 +51,7 @@
     { k: 'design', v: 'refused', text: 'This conversation cannot change tide-alerts: another conversation works it.', slug: D.SLUG, go: 'design-overview' },
     { k: 'reply', at: '15:20', md: ['I can read tide-alerts but not change it: it is worked from “Why a pilot saw yesterday’s tide table”. Say the row there and its Director will add it.'] }];
   edge('design-two-convos', 'A second conversation touches a design', 'round 6 flows.md 6 (an epic has one steerer)',
-    'A design is worked from one conversation, as an epic is steered from one. Any other conversation can read it; a change it tries is refused, and the refusal names the conversation that works the design. The design is not on this conversation’s action bar, because it is not this conversation’s.', () => ({
+    'A design is worked from one conversation, as an epic is steered from one. Any other conversation can read it; a change it tries is refused, and the refusal names the conversation that works the design. The design is not this conversation’s subject, because it is not this conversation’s.', () => ({
       desk: () => O.desk({ inboxState: 'rail', open: D.ROW_ID, pages: [D.convo({ title: OTHER, items: otherItems(), work: {}, dock: D.DOCK.done('15:20') })] }),
       phone: () => D.convo({ title: OTHER, items: otherItems(), work: {}, dock: D.DOCK.done('15:20') }),
     }));
@@ -71,11 +71,11 @@
   // ---------- a design that cannot be read ----------
 
   edge('design-loading', 'A design while it loads', 'round 6 flows.md 4 (epic-loading)',
-    'The pane opens joined to its tile at once and says it is loading. The conversation beside it is not held up.', () => ({
+    'The pane opens under the subject at once and says it is loading. The conversation beside it is not held up.', () => ({
       convo: D.propConvo(), record: () => O.designPage(D.design({ pills: [], unavailable: 'Loading tide-alerts…', loading: true }), { grid: D.grid(D.PROPOSED) }),
     }));
   edge('design-unavailable', 'A design that cannot be read', 'round 6 flows.md 4 (epic-unavailable)',
-    'If the record cannot be read the pane says so in a sentence and offers to try again. The tile and the band keep what they last knew.', () => ({
+    'If the record cannot be read the pane says so in a sentence and offers to try again. The subject keeps what it last knew.', () => ({
       convo: D.propConvo(), record: () => O.designPage(D.design({ pills: [], unavailable: 'The server could not read this design’s record. Nothing was lost; it is the reading that failed.' }), { grid: D.grid(D.PROPOSED) }),
     }));
 })();

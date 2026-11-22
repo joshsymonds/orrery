@@ -15,35 +15,37 @@
   // convo draws the conversation that works the design: the middle of every desk scenario.
   D.convo = (c = {}) => O.convoPage({
     title: { dir: 'tidepool', here: c.title || D.TITLE, strip: W.strip(c.ctx || W.ctx.low), cmds: O.convoCmds(), menu: c.titleMenu },
-    work: c.work === undefined ? D.work() : c.work, on: c.on, here: c.here, panel: c.panel, pick: c.pick, items: c.items || D.talk('research'), dock: c.dock === undefined ? D.DOCK.done() : c.dock,
+    work: c.work === undefined ? D.work() : c.work, on: c.on, paneKind: c.paneKind, allGo: c.allGo, panel: c.panel, activity: c.activity, items: c.items || D.talk('research'), dock: c.dock === undefined ? D.DOCK.done() : c.dock,
     ended: c.ended, notices: c.notices, over: c.over, head: c.head, reader: c.reader, band: c.band,
   });
 
-  // pair draws the desk: the conversation in the middle, and a pane open beside it, joined to its tile on the action
-  // bar, when there is one.
+  // pair draws the desk: the conversation, and a pane open beside its chat when there is one. A pane opened from the
+  // subject hangs from the subject's row; o.paneKind 'act' is the detail of something running.
   D.pair = (convo, panel, o = {}) => O.desk({
     inboxState: o.inbox || 'rail', open: D.ROW_ID, side: panel ? 'panel' : 'rail', over: o.over,
-    pages: [D.convo({ ...convo, on: panel ? o.on || D.SLUG : undefined, panel: panel ? (panel.html || O.sidePanel(panel)) : '' })],
+    pages: [D.convo({ ...convo, on: panel ? o.on || D.SLUG : undefined, paneKind: o.paneKind, panel: panel ? O.sidePane({ kind: o.paneKind, label: panel.label, page: panel.page }) : '' })],
   });
 
   // reg gives a group's register. basis says where the drawing comes from (see frame.js). make() returns what the
   // scenario draws, and is called in the frame that draws it:
-  //   { convo (the conversation's data), record (a function drawing the pane's page), label, on (the lit tile),
-  //     desk (a function drawing the whole desk), deskOver, phone (a function drawing the phone's page, when it is not
-  //     the record), phoneOver }
+  //   { convo (the conversation's data), record (a function drawing the pane's page), label, on (the thing of the
+  //     subject, or the activity line, the pane came from), paneKind, desk (a function drawing the whole desk),
+  //     deskOver, phone (a function drawing the phone's page, when it is not the conversation with the record as a
+  //     sheet over it), phoneOver }
   // extra: { differs, narrow, desk: null, phone: null }
   D.reg = (group) => (id, title, basis, note, make, extra = {}) => O.scenario({
     id, group, title, basis, note, differs: extra.differs, narrow: extra.narrow,
     desk: extra.desk === null ? undefined : () => {
       const m = make();
       if (m.desk) return m.desk();
-      return D.pair(m.convo || {}, m.record ? { label: m.label || 'design', page: m.record() } : null, { over: m.deskOver ? m.deskOver() : undefined, on: m.on });
+      return D.pair(m.convo || {}, m.record ? { label: m.label || 'design', page: m.record() } : null, { over: m.deskOver ? m.deskOver() : undefined, on: m.on, paneKind: m.paneKind });
     },
     phone: extra.phone === null ? undefined : () => {
       const m = make();
-      // What the phone's tab strip shows over a record: the conversation's action bar, with this record's tab lit.
-      O.barNow = { work: m.convo && m.convo.work !== undefined ? m.convo.work : D.work(), on: m.on || D.SLUG, chat: m.chat || 'rail-design', title: (m.convo && m.convo.title) || D.TITLE };
-      return O.screen(m.phone ? m.phone() : m.record(), { over: m.phoneOver ? m.phoneOver() : undefined });
+      const over = m.phoneOver ? m.phoneOver() : '';
+      if (m.phone) return O.screen(m.phone(), { over });
+      // On touch a record is a sheet over the chat, under the conversation's head, where its subject is lit.
+      return O.screen(D.convo({ ...(m.convo || {}), on: m.on || D.SLUG, paneKind: m.paneKind, over: m.record() + over }));
     },
   });
 
@@ -88,7 +90,7 @@
     pilots: { state: 'proposed', version: 1, blocker: 'read “can’t be undone”: the first real push', go: 'contract-irreversible' },
     history: { state: 'proposed', version: 1, blocker: 'nobody asked for it: keep or strike', go: 'contract-addition-whole' },
   };
-  // grid gives a design's tile face for a set of contract states: a dot per contract.
+  // grid gives a design's face for a set of contract states: a dot per contract.
   D.grid = (states) => D.list(states).map(O.dotOf);
 
   // After acceptance each contract's row is its epic: the rim, how many requirements are proven, and the epic hanging
@@ -121,7 +123,7 @@
     pilots: acc('gaps', 1, E.pilotsGaps, { short: 'ended with gaps', blocker: 'R1 was not proven: the rota service refused test calls', told: 'The Director told you in the conversation, 17:40, with two ways on' }),
     history: acc('blocked', 1, E.historyBlocked, { short: 'cannot start', blocker: 'starts after pilot-push, which ended with gaps' }),
   };
-  // epicsOf gives the action bar's epics for a set of accepted states.
+  // epicsOf gives the design's epics for a set of accepted states.
   D.epicsOf = (states) => D.KEYS.map((k) => ({ slug: states[k].epicRow.slug, state: states[k].epicRow.words, rim: states[k].rim, go: states[k].epicRow.go, asks: states[k].asks }));
 
   // ---------- the design, proposed ----------
@@ -176,7 +178,7 @@
   D.epicOffice = (over = {}) => ({
     dir: 'tidepool', slug: 'office-alerts', summary: D.BASE.office.title, rim: E.officeBuilding.rim,
     design: 'tide-alerts · contract 2 of 4 · started after change-feed released', designGo: 'design-epics-running',
-    contract: 'accepted 15:12 · v2 · severe care · 4 requirements', contractGo: 'contract-work', conversation: D.CONVO, conversationGo: 'rail-design-epics',
+    contract: 'accepted 15:12 · v2 · severe care · 4 requirements', contractGo: 'contract-work', conversation: D.CONVO, conversationGo: 'subject-design-epics',
     controls: { pause: true, stop: true }, asOf: 'as of 16:14', state: 'building · 16m', tone: 'live',
     track: [{ name: 'Contract', state: 'done', words: 'accepted 15:12' }, { name: 'Build', state: 'now', words: '1 of 4 tasks done' }, { name: 'Review', state: 'ahead' }, { name: 'Release', state: 'ahead' }, { name: 'Report', state: 'ahead' }],
     now: 'Two tasks are being worked on.',

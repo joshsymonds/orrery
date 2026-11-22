@@ -28,7 +28,7 @@
     + `<div class="facts"><span>Level of care ${c.care ? O.careChip(c.care) : '<span class="ink-4">not yet rated</span>'}${when(c.careBy, () => ` <span class="ink-3">set by</span> ${each(c.careBy, (id) => O.idc(id))}`)}</span>`
     + `<span>Decisions needed: <b class="${c.open ? 'is-attention' : 'ink-1'}">${c.open || 'none'}</b></span>${when(c.lines, () => O.lengthMeter(c.lines))}</div>`
     + `${when(c.record || c.acceptedBy || c.asideBy, () => `<div class="facts"><span class="ink-3">${esc(c.record || '')}</span>${when(c.commit, () => O.commit(c.commit))}${when(c.acceptedBy, () => O.by(c.acceptedBy, { verb: 'Accepted', at: c.acceptedAt, reason: c.acceptedWords }))}${when(c.asideBy, () => O.by(c.asideBy, { verb: 'Set aside', at: c.asideAt, reason: c.asideWords }))}</div>`)}`
-    + `<div class="facts rec"><span class="by-line">${icon('chat')}<span>written by the Director in <a class="link" href="${O.go('rail-design')}">${esc(c.writer || O.W.D.CONVO)}</a></span></span>`
+    + `<div class="facts rec"><span class="by-line">${icon('chat')}<span>written by the Director in <a class="link" href="${O.go('subject-design')}">${esc(c.writer || O.W.D.CONVO)}</a></span></span>`
     + `${when(c.versions && c.versions.length, () => `<a class="link" href="${O.go(o.versions ? 'contract-proposed' : 'contract-versions')}">${icon(o.versions ? 'chevronDown' : 'chevronRight')}${c.versions.length} ${c.versions.length === 1 ? 'version' : 'versions'}</a>`)}`
     + `${O.afterChips(c)}`
     + `${when(c.epic, () => `<a class="link" href="${O.go(c.epicGo || 'epic-from-design')}">${icon('pools')}its epic · ${esc(c.epic)}</a>`)}</div>`
@@ -210,13 +210,13 @@
 
   // contractPage draws a contract's page, in its design's pane. c: the contract. o: { design (for the band), bar (the
   //   AcceptBar's data), versions, work (the work, once accepted), say, unread, qChat, close, over, top (html above
-  //   the sections), delegated, notice, grid (the design's tile face) }
+  //   the sections), delegated, notice, grid (the dots of the design's face) }
   O.contractPage = (c, o = {}) => {
     const [word, tone] = O.CSTATE[c.pill || c.state] || [c.state, ''];
     const slug = o.design ? o.design.slug : O.W.D.SLUG;
     return O.recordPage({
-      label: 'contract', kind: 'design', face: O.designFace(o.grid || (o.design ? o.design.contracts.map(O.dotOf) : [])), on: slug,
-      up: slug, upGo: o.upGo || 'design-overview', here: c.name, close: o.close || 'rail-design',
+      label: 'contract', kind: 'working on', face: O.designFace(o.grid || (o.design ? o.design.contracts.map(O.dotOf) : [])),
+      up: slug, upGo: o.upGo || 'design-overview', here: c.name, close: o.close || 'subject-design',
       state: O.pill(c.pillWords || `${word}${c.version ? ` · v${c.version}` : ''}${c.age ? ` · ${c.age}` : ''}`, tone), note: o.note,
       band: when(o.design, () => O.contractBand(o.design, c.name)),
       body: `${when(o.delegated, () => O.delegated(o.delegated))}${when(o.notice, () => o.notice)}${O.dline(c, o)}${when(o.work, () => O.contractWork(o.work))}${o.top || ''}${O.contractBody(c, o)}`,

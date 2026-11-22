@@ -5,10 +5,11 @@
 // (undefined, NaN, [object Object]), when its tags do not close in order, or when a link names a scenario that neither
 // round 8 nor round 6 draws. It also holds the drawings to the owner's corrections of round 8: no control that starts
 // a design, a goal-file run, research or a steelman pass; nothing that splits a contract or moves a row; every pane
-// joined to a lit tile of the action bar and headed by that tile's group; every scenario with a basis, and a proposal
-// only in the proposals group. And it holds machine text to the mono: the guard rule in css/type.css must name code,
+// joined to exactly one lit thing it came from and headed by that thing's face and words; no action bar outside the
+// baseline group; every scenario with a basis, and a proposal only in the proposals group. And it holds machine text to the mono: the guard rule in css/type.css must name code,
 // pre, kbd and samp, be the only font marked important, and cover every text in a drawing that reads as code. It judges
-// nothing about how a drawing looks: that is the owner's eye.
+// nothing about how a drawing looks: that is the owner's eye. It has no layout, so it cannot tell whether a page is wider
+// than its window: overflow.mjs measures that, in a headless browser, from the DOM and without a picture.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -100,17 +101,21 @@ const GONE = [
   [/Read these first/, 'a read-first list, which he turned down [G L2169]'],
 ];
 // corrections holds one drawing to the corrections that can be read from its markup.
-const corrections = (where, html, frame) => {
+const corrections = (where, html, frame, baseline) => {
   for (const [pattern, why] of GONE) { const m = html.match(pattern); if (m) fail(where, `holds “${m[0]}”: ${why}`); }
+  // The action bar is gone: no rail of tiles at the desk, no strip of tiles or tabs on touch. Only the baseline group
+  // still draws it, to compare with.
+  if (!baseline) { const m = html.match(/class="(rail end|tilestrip[^"]*|rgroup[^"]*)"/); if (m) fail(where, `draws the action bar (${m[1]}), which the owner removed [C L2397 860e5c06]`); }
   if (frame === 'desk' && html.includes('data-side="panel"')) {
     const lit = (html.match(/\sdata-lit[\s>]/g) || []).length;
     if (lit !== 1) fail(where, `a pane is open and ${lit} things are lit as what opened it: exactly one is (correction 3)`);
-    if (!html.includes('class="pane-kind"')) fail(where, 'a pane is open and its head does not begin with its tile’s face and group (correction 3)');
+    if (!html.includes('class="pane-kind"')) fail(where, 'a pane is open and its head does not begin with the face and words of what it came from (correction 3)');
   }
   if (frame === 'phone' && (html.includes('class="tilestrip tabs"') || html.includes('class="rechead"'))) {
+    if (html.includes('class="rechead"') && !baseline && !html.includes('class="sheet tall"')) fail(where, 'a record is open on touch and is not a sheet over the chat');
     const lit = (html.match(/\sdata-lit[\s>]/g) || []).length;
     if (lit !== 1) fail(where, `${lit} things are lit as what the page under them belongs to: exactly one is (correction 3)`);
-    if (html.includes('class="rechead"') && !html.includes('class="pane-kind"')) fail(where, 'a record is open under the tabs and its head does not begin with its tab’s face and group (correction 3)');
+    if (html.includes('class="rechead"') && !html.includes('class="pane-kind"')) fail(where, 'a record is open and its head does not begin with the face and words of what it came from (correction 3)');
   }
 };
 
@@ -180,7 +185,7 @@ for (const frame of ['desk', 'phone']) {
     if ((s.group === O.PROPOSALS) !== /^proposal P\d/.test(s.basis || '')) fail(s.id, 'a proposal is drawn outside the proposals group, or the group holds something that is not one');
     if (!s.desk && !s.phone) fail(s.id, 'has no drawing');
     if (!s[frame]) continue;
-    try { const html = s[frame](); inspect(`${frame} ${s.id}`, html, ids); corrections(`${frame} ${s.id}`, html, frame); const mt = machineText(html); if (mt) fail(`${frame} ${s.id}`, mt); drawn += 1; } catch (e) { fail(`${frame} ${s.id}`, `threw: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
+    try { const html = s[frame](); inspect(`${frame} ${s.id}`, html, ids); corrections(`${frame} ${s.id}`, html, frame, s.group === O.BASELINE); const mt = machineText(html); if (mt) fail(`${frame} ${s.id}`, mt); drawn += 1; } catch (e) { fail(`${frame} ${s.id}`, `threw: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
   }
 }
 
@@ -210,7 +215,9 @@ for (const [page, slot] of [['index.html', '[data-board]'], ['catalog.html', '[d
 // Every scenario the documents name must be one the board lists. DECISIONS.md also lists, by name, the scenarios the
 // owner's corrections removed; those names are given here so that naming them is not a fault, and drawing one is.
 const REMOVED = { 'DECISIONS.md': [
-  'design-question-page',
+  'design-question-page', 'rail-design', 'rail-design-epics', 'bar-all', 'bar-design', 'bar-contract', 'bar-epic', 'bar-epic-one', 'bar-agents', 'bar-running', 'bar-many',
+  'hold-bar-agent', 'hold-bar-design', 'hold-bar-busy', 'hold-list-agent', 'hold-list-design', 'hold-list-busy', 'hold-list-open', 'hold-shelf-agent', 'hold-shelf-design', 'hold-shelf-busy',
+  'hold-shelf-open', 'hold-pane-agent', 'hold-pane-design', 'hold-pane-busy', 'hold-pane-list', 'hold-pane-open',
   'closure-confirm', 'closure-residual', 'closure-risk-form', 'contract-accept-confirm', 'contract-before-steelman', 'design-approach-picked',
   'design-convo-archive', 'design-handover', 'design-question-other', 'design-question-picked', 'design-set-aside', 'design-taken-over',
   'edge-add', 'edge-added', 'finding-defer', 'finding-dispose', 'finding-open', 'goal-contract', 'goal-ledger', 'goal-read-after', 'goal-running',
@@ -222,7 +229,7 @@ for (const id of Object.values(REMOVED).flat()) if (idsSeen.has(id)) fail('check
 for (const doc of ['flows.md', 'DECISIONS.md', 'BACKLOG.md', 'QUESTIONS.md', 'PROPOSALS.md']) {
   if (!fs.existsSync(path.join(here, doc))) { fail(doc, 'is missing'); continue; }
   for (const [, id] of read(doc).matchAll(/`([a-z]+(?:-[a-z0-9]+)+)`/g)) {
-    if (/^(start|design|research|steelman|finding|ledger|closure|split|edge|row|contract|rail|project|inbox|goal|notice|android|phone|successor|delegated|bar|proposal|hold|question)-/.test(id) && !idsSeen.has(id) && !known6.has(id) && !(REMOVED[doc] || []).includes(id)) fail(doc, `names the scenario ${id}, which is not drawn`);
+    if (/^(start|design|research|steelman|finding|ledger|closure|split|edge|row|contract|rail|project|inbox|goal|notice|android|phone|successor|delegated|bar|proposal|hold|question|subject|activity|baseline)-/.test(id) && !idsSeen.has(id) && !known6.has(id) && !(REMOVED[doc] || []).includes(id)) fail(doc, `names the scenario ${id}, which is not drawn`);
   }
 }
 

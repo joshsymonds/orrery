@@ -169,7 +169,8 @@ Scenarios: `contract-proposed`, `contract-irreversible`, `contract-ready`, `cont
 
 ### B12. The order, and epics that wait
 
-Edges on the design: from, to, the reason. Written by the Director's tools; no client call. Accept creates the epic,
+Edges on the design: from, to, the reason. **Both ends are contracts of the same design**: an edge across two designs
+is refused `[C L2397 860e5c06]`. Written by the Director's tools; no client call. Accept creates the epic,
 steered from the design's conversation. **Orrery holds an epic until every epic it starts after has released**, which
 a timer in a Director's pane does today (`PROCESS.md` 5). An epic whose predecessor was set aside or ended short is
 "cannot start"; the Director is told as an event.
@@ -180,13 +181,13 @@ Scenarios: `design-split`, `design-overview`, `design-epics-waiting`, `design-ep
 ### B13. A design's epics, and requirements with their work
 
 - An epic names the design and the contract it came from. `Epics.List` and `Designs.List` carry that both ways, so
-  the inbox, the project's page and the action bar can hang an epic under its design.
+  the inbox and the project's page can hang an epic under its design, and a conversation's subject can count them.
 - **Per requirement**: its state (proven, being worked, held, failed, not reached), the tasks that work it, and its
   red and green proof. The requirement rim is drawn from this. `orrery-legible-epics` asks for the rim; the contract's
   view of the work needs the same data keyed by the contract's requirement ids.
 
-Scenarios: `contract-work`, `epic-from-design`, `rail-design-epics`, `inbox-design-epics`, `project-design-epics`,
-`bar-epic`, `bar-epic-one`.
+Scenarios: `contract-work`, `epic-from-design`, `subject-design-epics`, `subject-epic`, `inbox-design-epics`,
+`project-design-epics`.
 
 ### B14. Length
 
@@ -229,11 +230,11 @@ Scenarios: every conversation beside a design.
 
 `Designs.List` carries, per design, what a row draws without a `Get`: its stage, whether a step of it is running, how
 many things wait on him, and each contract's name, state, version, what it needs and, once accepted, its epic with its
-requirement states. The action bar, the band, the inbox and the project's page are filters of it. This is also what
+requirement states. The subject in a conversation's head, the inbox and the project's page are filters of it. This is also what
 makes a design's steps visible before any contract is accepted.
 
-Scenarios: `rail-design`, `rail-design-epics`, `inbox-design`, `inbox-design-epics`, `inbox-design-waiting`,
-`project-design`, `project-design-epics`, `phone-head-design`, `bar-all`.
+Scenarios: `subject-design`, `subject-design-epics`, `subject-many`, `inbox-design`, `inbox-design-epics`,
+`inbox-design-waiting`, `project-design`, `project-design-epics`, `phone-head-design`.
 
 ### B20. Notices
 
@@ -253,24 +254,32 @@ into Orrery. No drawing reads `~/.gambit`, a Gambit skill or a Gambit file.
 
 ## Clients
 
-### T1. The action bar's tab and pane
+### T1. The subject, the pane and the activity lines
 
-- **Desk**: the pane has no edge toward the bar; the bar draws it and the lit tile breaks it
-  (`css/components.css`, "A pane is one thing from the action bar"). The pane's head begins with the tile's face and
-  group (`PaneHead`). `web/src/work.ts` and the pane's chrome.
-- **Android and the web under 760**: the tile strip becomes a row of tabs with the conversation first; a record opens
-  under its lit tab, and its head repeats the tab's face and group (`TabStrip`, `RecordHead`). The two lists stop
-  being sheets. `WorkModel.kt`, `TileStrip.kt`.
+The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
 
-Scenarios: `bar-all`, `bar-design`, `bar-contract`, `bar-epic`, `bar-epic-one`, `bar-agents`, `bar-running`,
-`bar-many`.
+- **The rail and the tile strip go.** `web/src/work.ts`, `WorkModel.kt`, `TileStrip.kt` and the rail's styles.
+- **The subject.** One line under a conversation's title, built from what the conversation works on: its designs (name,
+  contract count, state in words, what it asks) and the epics it steers without a design. Nearly all of it is in
+  B19's list. New: the state in words has to be one phrase the server gives, so the desk, the phone and the inbox say
+  the same thing.
+- **The pane.** At the desk it opens under the subject's row and hangs from it; under 1250 it lies over the chat; on
+  Android and the web under 760 it is a sheet over the chat, under the head.
+- **Activity lines.** What is running under a conversation, in start order, each with who it is, **what it is doing in
+  words**, and when it started. Sub-agents and shells are in the session's state today, with a description and an
+  activity. Two things are new:
+  - a design's steps (research, a steelman pass) must be served as the conversation's running things, with words for
+    what each is for ("how a table is published", "discovery · reading the four drafts"), which is B3 and B9 plus a
+    field;
+  - a line needs words even when the agent gave none, so the server falls back to the step's or the agent's brief,
+    first line.
+- **The detail of a running thing**: its brief and its last tool lines. A step has this today (`step_status`); a
+  sub-agent's is in the session's transcript.
+- **Ending.** A thing that ends is already a line in the transcript (a step's end, a finished task). Nothing new.
 
-### T2. What a conversation holds
-
-If an alternative to the action bar is chosen (`QUESTIONS.md` 1), `web/src/work.ts`, `WorkModel.kt` and
-`TileStrip.kt` change to it; the data is the same. `js/holds.js` and section 11 of `css/design.css` draw all three.
-
-Scenarios: `hold-list-open`, `hold-shelf-open`, `hold-pane-open`.
+Scenarios: `subject-none`, `subject-design`, `subject-open`, `subject-contract`, `subject-epic`, `subject-epic-alone`,
+`subject-many`, `subject-many-open`, `activity-one`, `activity-several`, `activity-open`, `activity-ended`,
+`activity-failed`.
 
 ### T2a. Machine text
 
@@ -290,7 +299,7 @@ the web and Android, and Android needs an Inter subset in `res/font`. `css/type.
 
 ### T4. What today's clients change
 
-- The rail's `contract` group becomes `design`, and a design's epics become a group that hangs from it.
+- The rail and its groups go; a conversation gains a subject and activity lines (T1).
 - The contract page is drawn from rows; an accepted contract gains the view of the work.
 - The design's page, and the design's lines in a transcript, are new.
 - The requirement rim replaces the gauge wherever an epic is marked.

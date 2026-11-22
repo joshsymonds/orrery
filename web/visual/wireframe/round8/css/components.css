@@ -206,7 +206,7 @@
 .plus { color: var(--o-role-ok); }
 .minus { color: var(--o-role-bad); }
 .block > .head .lbl { flex: none; color: var(--rail); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); text-transform: uppercase; }
-.block > .head .who { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
+.block > .head .who { min-width: 0; overflow: hidden; color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); text-overflow: ellipsis; white-space: nowrap; }
 .block > .head .end { display: inline-flex; align-items: center; gap: var(--o-space-8); margin-left: auto; flex: none; }
 .block > .head .at { display: none; }
 .touch .block > .head .at { display: inline; }
@@ -967,7 +967,9 @@ a.litem:hover, button.litem:hover { background: var(--o-surface-well); }
 .app[data-inbox="rail"] > .rail.start, .app[data-inbox="flyout"] > .rail.start { display: flex; }
 .app > .page.side { display: none; }
 .app > .rail.end { display: flex; }
-/* A pane is one thing from the action bar opened beside the conversation. Round 8: the pane and its lit tile are one
+/* Baseline only, from here to the tab strip: the action bar the owner removed, kept for the three baseline scenarios.
+   What replaced it is section 11 of design.css.
+   A pane is one thing from the action bar opened beside the conversation. Round 8: the pane and its lit tile are one
    shape. The pane is a card on the bar's ground with no edge toward the bar; the bar draws that edge itself, and the
    lit tile breaks it: the tile takes the pane's ground and carries the outline around itself. One width for every
    kind, so the conversation narrows once, when a pane opens, and never moves between panes. */

@@ -17,7 +17,7 @@
   // ---------- discovery ----------
 
   steel('steelman-running', 'Discovery, running by itself', 'PROCESS.md 6 · correction 4 [C L2230 63c9ab18]',
-    'When the drafts are whole the Director starts discovery and says so; it does not ask. The pass is visible while it runs: on the design’s tile, in the stage strip, and in the budget, with exactly what it is reading and for how long. He once could not tell whether it was running [T L748]. There is no Run button anywhere.', () => ({
+    'When the drafts are whole the Director starts discovery and says so; it does not ask. The pass is visible while it runs: as a line above the composer, in the subject’s words, in the stage strip, and in the budget, with exactly what it is reading and for how long. He once could not tell whether it was running [T L748]. There is no Run button anywhere.', () => ({
       convo: { items: D.talk('split', 3).concat([stepLine('3:12')]), work: work({ live: true, state: 'steelman: discovery running' }), here: D.SLUG, dock: D.DOCK.working('design_steelman', 'discovery · the four drafts', '3:12') },
       record: () => O.designPage(base({ tone: 'live', pills: [['steelman: discovery · 3:12', 'live']], stageWords: D.words('Steelman', 'discovery running · 3:12'), now: 'The steelman’s discovery is reading the four drafts as one design. The Director started it when the drafts were whole.', steelman: D.steel.running() })),
     }));

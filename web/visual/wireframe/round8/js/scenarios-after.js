@@ -1,5 +1,6 @@
 // Round 8 wireframe: after acceptance. Each accepted contract is an epic, and the epics are the design's children:
-// under its contract on the design's page, under the design on the action bar, in the inbox and on the project's page.
+// under its contract on the design's page, in the inbox and on the project's page. In the conversation's head they
+// are part of the design's line, and are reached through the design.
 // The work is also read from the contract's side: each requirement, and how the work on it stands.
 (() => {
   'use strict';
@@ -52,23 +53,13 @@
       record: () => O.contractPage(accepted(), { design: band(), work: D.workOffice(), bar: { state: 'accepted', version: 2, by: 'you', at: '15:12', via: 'the conversation', words: 'Accept office-alerts and pilot-push.', epicGo: 'epic-from-design' } }),
     }), { differs: ['On touch each requirement is a short block: its text, its state, then its tasks on a line of their own.'] });
   after('epic-from-design', 'An epic that came from a design', 'correction 6 [C L2230 63c9ab18] · round 6 flows.md 4',
-    'The epic’s pane is round 6’s. Its head now says where it came from: the design’s name leads its own, and its first door is the design, saying which contract of how many it is and what it started after. Its second door is the contract, which opens on the requirement view. On the action bar its tile sits in the group that hangs from the design’s tile.', () => ({
+    'The epic’s pane is round 6’s. Its head now says where it came from: the design’s name leads its own, and its first door is the design, saying which contract of how many it is and what it started after. Its second door is the contract, which opens on the requirement view. It has no place of its own in the conversation’s head: it is reached through its design.', () => ({
       convo: { ...workConvo('office-alerts') }, on: 'office-alerts', label: 'epic',
-      record: () => O.epicPage(D.epicOffice({ up: D.SLUG }), { record: true, close: 'rail-design-epics' }),
+      record: () => O.epicPage(D.epicOffice({ up: D.SLUG }), { record: true, close: 'subject-design-epics' }),
     }));
 
-  // ---------- on the action bar ----------
-
-  const railConvo = D.propConvo({ here: undefined });
-  after('rail-design', 'The design on its conversation’s action bar', 'PROCESS.md 1 [C L580 queued] · round 6 flows.md 2 (the right rail)',
-    '“It can appear in the right like other action bar items.” The design is the first group on the action bar: one tile, a dot for each of its contracts in the contract’s colour, a question mark while anything in it waits on him, a yellow dot while one of its steps runs. Its contracts are not tiles; they are in its pane. The band under the title says in one line what the design needs.', () => ({
-      convo: railConvo, phone: () => D.convo(railConvo),
-    }), { differs: ['On touch the action bar is the row of tabs under the band: the conversation first, then the design.'], narrow: 'Under 1250 the action bar is the same; a pane opened from it lies over the conversation, still joined to its tile.' });
+  const railConvo = D.propConvo();
   const epicsConvo = () => runConvo();
-  after('rail-design-epics', 'The action bar after acceptance: the design, and its epics under it', 'correction 6 [C L2230 63c9ab18]',
-    'The epics of a design’s contracts are that design’s children on the action bar: their group is named “its epics” and hangs from the design’s tile by a line, with no rule between them. Four is more than three, so they are one tile of dots, as round 6 draws a large group. The design’s own tile stays: its dots are now the epics’ colours.', () => ({
-      convo: { ...epicsConvo(), here: undefined }, phone: () => D.convo({ ...epicsConvo(), here: undefined }),
-    }));
 
   // ---------- on the project's page ----------
 

@@ -113,7 +113,7 @@
     }),
     // DesignBlock (round 8): what the conversation did to its design, one line each: started it, recorded your answers
     // from what you said, got the steelman back, proposed contracts, took your acceptance from your words. The design
-    // itself is a tile on the action bar and its pane. v: 'started' | 'recorded' | 'asked' | 'steelman' | 'proposed' | 'accepted' |
+    // itself is the conversation's subject, and the pane it opens. v: 'started' | 'recorded' | 'asked' | 'steelman' | 'proposed' | 'accepted' |
     // 'aside' | 'refused' | 'delegated'.
     design: (it) => {
       const tone = { started: 'engine', recorded: 'you', asked: 'attention', steelman: it.attention ? 'attention' : 'engine', proposed: 'attention', accepted: 'ok', aside: 'quiet', refused: 'bad', delegated: 'engine' }[it.v] || 'engine';

@@ -1,4 +1,4 @@
-// Round 8 wireframe: round 6's epic pages, with the pane's head (its tile's face and group name) and a door to the
+// Round 8 wireframe: round 6's epic pages, with the pane's head (the face and words of the subject it came from) and a door to the
 // design an epic came from.
 // Round 6 wireframe: the epic's pages. One page per epic, in the epic's own order; a contract; a task's phases.
 (() => {
@@ -165,14 +165,14 @@
     return `<div class="spage" ${e.scrollTo ? `data-scroll-to="${esc(e.scrollTo)}"` : ''}><div class="inner">${lede}${O.track(e.track)}${now}${activity}${build}${reqs}${review}${release}${report}${e.after || ''}</div></div>`;
   };
 
-  // epicPage draws the epic's page for the frame it is in. At the desk it is the panel its tile opens beside the
-  // conversation that steers it (o.record, o.close: the conversation with the panel shut). o.kind, o.face, o.crumbs:
-  // what its pane's head begins with, when it is not the epic's own tile (the alternatives to the action bar).
+  // epicPage draws the epic's page for the frame it is in. At the desk it is the pane opened beside the chat of the
+  // conversation that steers it (o.record, o.close: the conversation with the pane shut). o.kind, o.face, o.crumbs:
+  // what its pane's head begins with, when it is not the conversation's subject.
   O.epicPage = (e, o = {}) => {
     const touch = O.touch();
-    // Round 8: opened from the action bar on touch, it is the conversation's page with the epic's tab lit.
-    if (touch && o.record) return O.recordPage({ label: 'epic', kind: o.kind || 'epic', face: o.face || (e.rim ? O.rim(e.rim) : O.gauge(e.gauge)), on: e.slug, up: e.up, upGo: e.designGo || 'design-epics-running', here: e.slug, state: O.epicState(e), raw: true, body: O.epicBody(e), foot: `<div class="cmdbar">${O.btn('Pause', { icon: 'pause' })}${O.btn('Stop…', { variant: 'danger' })}</div>`, over: o.over });
-    const title = !touch && o.record ? O.recordTitle({ kind: o.kind || 'epic', face: o.face || (e.rim ? O.rim(e.rim) : O.gauge(e.gauge)), close: o.close, crumbs: o.crumbs || (e.up ? [{ t: e.up, go: e.designGo || 'design-epics-running' }] : []), here: e.slug, one: true, state: O.epicState(e), cmds: O.epicCmds(e), menu: o.menu, note: e.cmdError }) : O.titleRow({
+    // Round 8: opened from the conversation's subject on touch, it is a sheet over the chat.
+    if (touch && o.record) return O.recordPage({ label: 'epic', kind: o.kind || 'working on', face: o.face || (e.rim ? O.rim(e.rim) : O.gauge(e.gauge)), close: o.close, up: e.up, upGo: e.designGo || 'design-epics-running', here: e.slug, state: O.epicState(e), raw: true, body: O.epicBody(e), foot: `<div class="cmdbar">${O.btn('Pause', { icon: 'pause' })}${O.btn('Stop…', { variant: 'danger' })}</div>`, over: o.over });
+    const title = !touch && o.record ? O.recordTitle({ kind: o.kind || 'working on', face: o.face || (e.rim ? O.rim(e.rim) : O.gauge(e.gauge)), close: o.close, crumbs: o.crumbs || (e.up ? [{ t: e.up, go: e.designGo || 'design-epics-running' }] : []), here: e.slug, one: true, state: O.epicState(e), cmds: O.epicCmds(e), menu: o.menu, note: e.cmdError }) : O.titleRow({
       toggle: !touch && o.toggle !== false, waiting: 6, back: touch ? 'inbox-home' : undefined,
       dir: e.dir, here: e.slug, one: true,
       state: O.epicState(e), cmds: O.epicCmds(e), menu: o.menu, strip: O.W.strip(null), noStrip: touch, note: e.cmdError,
