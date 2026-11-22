@@ -3,11 +3,13 @@
 Round 8 draws how a piece of work goes from an idea in a conversation to accepted contracts that run as epics, for the
 web at the desk, the web under 1250 and under 760, and the Android app. It is a proposal: nothing here is built.
 
-This is the fifth version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it; he reviewed
+This is the sixth version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it; he reviewed
 the second (`5e34f5298`), said "Otherwise this looks really good.", and asked for five more things
 `[C L2290 d4bc3c81]`, which are under "The owner's feedback on the second version" below; he reviewed the third (`ce3f2c2de`) and
 removed the action bar `[C L2397 860e5c06]`, which is under "The owner's decision on the action bar"; he reviewed
-the fourth (`750ddb7bd`), liked it, and named three faults `[C L2458 96efcda0]`, which are D5. Of the first he said
+the fourth (`750ddb7bd`), liked it, and named three faults `[C L2458 96efcda0]`, which are D5; of the fifth
+(`52f759eef`) he kept the bracket's shape and rejected its colour `[C L2488 7487fffb]`, which is D6. Of the first he
+said
 `[C L2230 63c9ab18]`: "this just seems to have little to do with how my actual process of reading designs and
 interacting with agents works … I am fine suggesting improvements to it but they cannot be snuck in via designs."
 So the round now stands on three documents, in this order:
@@ -28,7 +30,7 @@ letters is at the top of that file.
 Open `index.html` (the board lists every scenario with its id and basis), `desk.html#<id>`, `narrow.html#<id>` (the
 desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Left and right arrows page through.
 
-101 scenarios: 99 drawn for the desk, 100 for the phone. Three scripts check them, and none takes a picture:
+104 scenarios: 102 drawn for the desk, 103 for the phone. Three scripts check them, and none takes a picture:
 
 - `node check.mjs` runs every page's scripts without a browser, draws every scenario, and holds the drawings to the
   corrections.
@@ -36,7 +38,7 @@ desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Lef
 - `PLAYWRIGHT_CORE=<node_modules> node overflow.mjs` opens every page in a headless browser and reads lengths from the
   DOM. It fails when a page is wider than its window, when an element ends past the window with nothing clipping it,
   or when content spills out of its box. It measures every drawing at 1440, 1100 and 1000 for the desk and 412 for the
-  phone, every frame with the wireframe's bar at 1440 and 1100, and the board and the catalogue: 997 pages. It
+  phone, every frame with the wireframe's bar at 1440 and 1100, and the board and the catalogue: 1027 pages. It
   writes nothing.
 
 ## The owner's corrections
@@ -271,8 +273,8 @@ one line that says who it is, what it is doing in words, and for how long. `acti
 - When one ends its line goes, and it is an ordinary line in the conversation where it ended, as a tool result is. A
   failure is the same: a red line in the conversation, with what was done about it after. `activity-ended`,
   `activity-failed`
-- Pressing a line opens its detail beside the chat, or as a sheet on the phone. The line is lit in the focus colour,
-  and the pane is a card on the side's ground with a spine in that colour. It came from the foot of the chat, so it
+- Pressing a line opens its detail beside the chat, or as a sheet on the phone. The line is lit in the bracket's
+  colour (D6), and the pane is a card on the side's ground with a spine in that colour. It came from the foot of the chat, so it
   cannot sit in the subject's bracket. `activity-open`
 
 **What this fixes.** His three complaints. No dead space: nothing is drawn for nothing. Not opaque: one agent is a
@@ -315,13 +317,12 @@ changes:
 **1. The pane is a different surface from the chat.** The chat is on the page's ground. A pane is on the side's
 ground, the one the inbox is on, which is the darkest surface the system has. That holds beside the chat, over it
 under 1250 (where it also casts the side's shadow), and for the phone's sheet. Before, both were on the page's ground
-with a hairline between them. Only tokens the system has are used: `surface-side`, `role-focus`, `ink-on-accent`,
-`radius-3`, `space-8`, `elevation-side-end`. None was missing.
+with a hairline between them. Only tokens the system has are used: `surface-side`, `surface-raised`, `radius-3`,
+`space-8`, `elevation-side-end`. None was missing.
 
 **2. What carries the link between the subject and its pane.** A bracket, in one colour, with no words:
 
-- While the pane is open the subject's row is a **band** in the focus colour, the colour the system already uses for
-  what is open or current.
+- While the pane is open the subject's row is a **band**. Its colour is D6.
 - The band goes on **down the pane's left side as a spine and under the pane as a foot**. The pane sits inside the
   bracket with its inner corners rounded; the chat is outside it, its near corner rounded where the band turns down.
 - On the band, the thing that is open is a **pill on the pane's own ground**: its face and its name. With several
@@ -331,7 +332,7 @@ with a hairline between them. Only tokens the system has are used: `surface-side
 It is the same on the desk, under 1250 and on the phone, where the sheet fills the page under the conversation's head
 and the band is directly above it. `subject-open`, `subject-contract`, `subject-epic`, `subject-epic-alone`,
 `subject-many-open`. A pane opened from an activity line cannot be bracketed, since its line is at the chat's foot: its
-line is lit in the same colour and the pane has a spine in it. `activity-open`
+line is lit in the bracket's colour and the pane has a spine in it. `activity-open`
 
 **3. "open beside" is removed.** It was a label of the subject's state at the end of its row, not a control: the whole
 row is the control. It did nothing that pressing the subject does not do, and now that the band says the subject is
@@ -340,6 +341,31 @@ subject, which was the same label for the other state. What is left: a closed su
 that opens something does; an open one is the band, and pressing it again shuts the pane, as Close in the pane's head
 does. The inbox row's More was also labelled "Archive, open beside…" for a menu that has no such item; its label now
 names what the menu holds.
+
+### D6. The bracket's colour
+
+"Hideous! Hah. Color choice needs to be a bit better." `[C L2488 7487fffb]`. The shape stays: band, spine, foot and
+pill. The fifth version filled it with the focus colour at full strength and set dark ink on it, which made it the
+loudest thing on the page and broke the system's own rule: "One loud thing. A page has at most one, and it is the
+Ask." (`../../system/SYSTEM.md`, principle 6).
+
+The colour now comes from the system's surfaces. Three candidates are drawn, each for the same open pane on the desk
+and the phone, in the group marked COMPARE. The first is the default in every scenario until he picks.
+
+| | tokens | what it is in the system | scenario |
+|---|---|---|---|
+| **Raised** (default) | `surface-raised` for the bracket; `ink-1`, `ink-2` on it; the pill on `surface-side` | "Lifted: your block, the open row, a button, a chip, an option." The system's ground for an open row. | `compare-bracket-raised` |
+| Tint | `role-focus-fill` over `surface-page` for the bracket; `role-focus-line` as a hairline around the pane; `ink-1`, `ink-2` | The system's tint: a role colour at a tenth, outlined at a third. Focus is "your hand is here". | `compare-bracket-tint` |
+| Firm | `surface-pressed` for the bracket (the colour of `line-firm`); `ink-1`, `ink-2` | "A control's or an overlay's outline", drawn thick. | `compare-bracket-firm` |
+
+Why raised is recommended: the subject with its pane open is an open row, and the system already says what an open
+row looks like. It has no hue, so it cannot compete with the Ask's peach or with a state's colour, and what the
+subject asks keeps its attention colour on the band. The link is then carried by the shape, by the pill on the pane's
+ground, and by three surfaces in a fixed order: the page for the chat, raised for the bracket, the side for the pane.
+
+A pane opened from an activity line uses the same colour for its lit line and its spine. `check.mjs` cannot judge a
+colour. `overflow.mjs` checks only that the band and the bracket around the pane have the same computed ground, and
+that the pane's ground is not the chat's.
 
 ## What research took out as well
 
@@ -420,7 +446,10 @@ prose with reasons, and nothing on a notification accepts. `notice-design`, `and
 First version: 111 scenarios. Second: 92 (45 removed, 26 added). Third: 110 (19 added, 1 removed). This version: 101
 (17 added, 26 removed).
 
-Since the third version. Added: `subject-none`, `subject-design`, `subject-design-epics`, `subject-open`,
+Since the fourth version. Added: `compare-bracket-raised`, `compare-bracket-tint`, `compare-bracket-firm`, for the
+colour of the bracket (D6): 104 scenarios.
+
+From the third version to the fourth. Added: `subject-none`, `subject-design`, `subject-design-epics`, `subject-open`,
 `subject-contract`, `subject-epic`, `subject-epic-alone`, `subject-many`, `subject-many-open`; `activity-one`,
 `activity-several`, `activity-open`, `activity-ended`, `activity-failed`; `baseline-bar-agent`, `baseline-bar-design`,
 `baseline-bar-open`. Removed: `rail-design`, `rail-design-epics` (now `subject-design`, `subject-design-epics`);

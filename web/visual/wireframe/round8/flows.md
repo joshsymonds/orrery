@@ -148,6 +148,9 @@ The action bar is gone. The chat is the page.
 - Pressing a line opens its detail beside the chat. `activity-open`
 - When it ends, or fails, its line goes and it is a line in the conversation. `activity-ended`, `activity-failed`
 
+The bracket's colour, three candidates: `compare-bracket-raised` (the default), `compare-bracket-tint`,
+`compare-bracket-firm`.
+
 The old bar, to compare: `baseline-bar-agent`, `baseline-bar-design`, `baseline-bar-open`.
 
 ## Notices, and where each lands

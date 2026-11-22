@@ -3,7 +3,7 @@
 Each has its options and what is drawn. The corrections of `[C L2230 63c9ab18]` settled the questions the first
 version asked about starting a design, who starts a steelman pass, splitting, and the confirm on Accept; those are
 gone. Question 4 came with the feedback of `[C L2290 d4bc3c81]`; questions 1, 3 and 6 with the removal of the action
-bar `[C L2397 860e5c06]`. What I would change in his process is not here: it is in `PROPOSALS.md`.
+bar `[C L2397 860e5c06]`; 3a with `[C L2488 7487fffb]`. What I would change in his process is not here: it is in `PROPOSALS.md`.
 
 ## 1. A conversation steering several designs: is a short list in the head enough?
 
@@ -37,7 +37,7 @@ Recommendation: **no, for both**. The records hold one blocked verdict in 260 lo
 
 A pane opened from the subject sits in the subject's bracket. A pane opened from an activity line cannot: the line
 is at the foot of the chat and the pane is beside it. Drawn: that pane is a card of its own on the side's ground, the
-line is lit in the focus colour, and the pane has a spine in that colour. `activity-open`
+line is lit in the bracket's colour, and the pane has a spine in that colour. `activity-open`
 
 - **As drawn.**
 - **Open it in the chat**, unfolding under its line, as a tool line unfolds. Nothing has to be joined; a long detail
@@ -45,16 +45,21 @@ line is lit in the focus colour, and the pane has a spine in that colour. `activ
 
 Recommendation: **as drawn**, and it is the weaker of the two joins. Say if it reads as unattached.
 
-## 3a. How strong should the bracket be?
+## 3a. What colour is the bracket?
 
-The band, the spine and the foot are the focus colour at full strength, with dark ink on the band. That is what makes
-the link readable without reading, and it is the loudest thing on the page while a pane is open. `subject-open`
+The bracket (the subject's band, the spine down the pane's side, the foot under it) carries the link between a subject
+and its open pane. Its first colour, the focus colour at full strength, was wrong `[C L2488 7487fffb]`. Only your eye
+can pick the next one, so three are drawn for the same open pane, on the desk and the phone:
 
-- **Full strength** (as drawn).
-- **The same shape in the focus colour's line strength**, about a third as strong. Calmer, and the pill on the band
-  stands out less.
+- **`surface-raised`** (the default everywhere): the system's ground for an open row. No hue. `compare-bracket-raised`
+- **`role-focus-fill` over `surface-page`, outlined with `role-focus-line`**: the system's tint of the focus colour.
+  A faint hue. `compare-bracket-tint`
+- **`surface-pressed`**: the colour of a firm line, drawn thick. No hue, and the strongest of the three.
+  `compare-bracket-firm`
 
-Recommendation: **as drawn**. It is one token to change if it shouts.
+Recommendation: **`surface-raised`**. It is what the system already means by "open", and without a hue it cannot be
+the loud thing on a page. If it is too quiet to carry the link, take `surface-pressed` before the tint: the tint's
+hairline is thin where the spine needs to be seen.
 
 ## 4. Question threads: three things to settle
 

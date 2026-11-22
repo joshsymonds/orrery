@@ -369,23 +369,29 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .spill { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: none; min-width: 0; }
 .spill > :first-child { flex: none; }
 
-/* The bracket. While a pane opened from the subject is open, the subject's row is a band in the focus colour; the
-   band goes on down the pane's left side as a spine and under the pane as a foot, so the pane sits inside a bracket
-   that begins at its subject. The chat is outside it, with its near corner rounded where the band turns down. Nothing
-   says "open" in words: the bracket is the link, and it is the same on the desk, under 1250 and on touch. */
+/* The bracket. While a pane opened from the subject is open, the subject's row is a band; the band goes on down the
+   pane's left side as a spine and under the pane as a foot, so the pane sits inside a bracket that begins at its
+   subject. The chat is outside it, with its near corner rounded where the band turns down. Nothing says "open" in
+   words: the bracket is the link, and it is the same on the desk, under 1250 and on touch.
+   Its colour is the raised surface, the system's ground for "the open row" (SYSTEM.md, Surfaces and lines), with the
+   ordinary inks on it: it is lifted from the page and has no hue, so it is never the loud thing on a page. --bracket
+   is the bracket's ground and --bracket-line a flat colour for where it has to be a line. The comparison group draws
+   two other candidates by setting data-bracket on the frame. */
+:root { --bracket: var(--o-surface-raised); --bracket-line: var(--o-surface-raised); }
+[data-bracket="tint"] { --bracket: linear-gradient(var(--o-role-focus-fill), var(--o-role-focus-fill)) var(--o-surface-page); --bracket-line: var(--o-role-focus-line); }
+[data-bracket="firm"] { --bracket: var(--o-surface-pressed); --bracket-line: var(--o-surface-pressed); }
 .subject.open { border-bottom: 0; background: none; }
-.subject.open > .subj.work { --subj: var(--o-role-focus); background: var(--o-role-focus); color: var(--o-ink-on-accent); }
-.subject.open > .subj.work .what, .subject.open > .subj.work .st, .subject.open > .subj.work .st.is-live, .subject.open > .subj.work .ask, .subject.open > .subj.work .nm, .subject.open > .subj.work .q, .subject.open > .subj.work > .end { color: var(--o-ink-on-accent); }
+.subject.open > .subj.work { background: var(--bracket); }
+.subject.open > .subj.work:not(.attention) { --subj: var(--bracket-line); }
 .subject.open > .subj.work .schip:hover { background: none; }
-.subject.open > .subj.work.on > .spill, .subject.open .schip.on, .subject.open > .subj.many > .end.on { padding: var(--o-space-2) var(--o-space-12) var(--o-space-2) var(--o-space-8); border-radius: var(--o-radius-round); background: var(--o-surface-side); }
-.subject.open > .subj.work.on > .spill .nm, .subject.open .schip.on .nm, .subject.open .schip.on .st, .subject.open > .subj.many > .end.on { color: var(--o-ink-1); }
-.cwrap.from-sub > .ccols { background: var(--o-role-focus); }
+.subject.open > .subj.work.on > .spill, .subject.open .schip.on, .subject.open > .subj.many > .end.on { padding: var(--o-space-2) var(--o-space-12) var(--o-space-2) var(--o-space-8); border-radius: var(--o-radius-round); background: var(--o-surface-side); color: var(--o-ink-1); }
+.cwrap.from-sub > .ccols { background: var(--bracket); }
 .cwrap.from-sub > .ccols > .page { overflow: hidden; border-top-right-radius: var(--o-radius-3); }
-.cpane.from-sub { padding: 0 0 var(--o-space-8) var(--o-space-8); background: var(--o-role-focus); }
-.cpane.from-sub > .page { overflow: hidden; border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); }
+.cpane.from-sub { padding: 0 0 var(--o-space-8) var(--o-space-8); background: var(--bracket); }
+.cpane.from-sub > .page { overflow: hidden; border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); box-shadow: 0 0 0 var(--o-size-hairline) var(--bracket-line); }
 /* A pane opened from an activity line is a card of its own beside the chat, with a spine in the colour of its lit
    line. It cannot sit in a bracket: its line is at the chat's foot. */
-.cpane.from-act { margin: var(--o-space-8) var(--o-space-8) var(--o-space-8) 0; padding-left: var(--o-space-8); overflow: hidden; border-radius: var(--o-radius-3); background: var(--o-role-focus); }
+.cpane.from-act { margin: var(--o-space-8) var(--o-space-8) var(--o-space-8) 0; padding-left: var(--o-space-8); overflow: hidden; border-radius: var(--o-radius-3); background: var(--bracket); }
 .cpane.from-act > .page { border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); }
 @media (max-width: 1249px) {
   .ccols > .cpane { position: absolute; top: 0; bottom: 0; right: 0; left: calc(var(--o-layout-rail-width) * 2); z-index: var(--o-z-flyout); box-shadow: var(--o-elevation-side-end); }
@@ -403,8 +409,7 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .act .what { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--o-ink-1); text-overflow: ellipsis; white-space: nowrap; }
 .act .doing { flex: 0 1 28ch; min-width: 0; overflow: hidden; color: var(--o-ink-3); text-overflow: ellipsis; white-space: nowrap; }
 .act .clock { flex: none; color: var(--o-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.act.on, .act.on:hover { background: var(--o-role-focus); }
-.act.on .who, .act.on .what, .act.on .doing, .act.on .clock, .act.on > .icon { color: var(--o-ink-on-accent); }
+.act.on, .act.on:hover { background: var(--bracket); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-line-firm); }
 .act.more { background: none; color: var(--o-ink-3); }
 .act.more .what { color: var(--o-ink-3); }
 .touch .acts { padding: var(--o-space-4) var(--o-space-8) 0; }
@@ -415,10 +420,10 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 /* On touch a record is a sheet over the chat, on the side's ground. One opened from the subject fills the page under
    the conversation's head and sits in the subject's bracket: the band above it, a spine down its left, a foot under
    it. One opened from an activity line is a sheet with a gap above it and the same spine. */
-.sheet-scrim.rec { align-items: stretch; padding: 0 0 var(--o-space-8) var(--o-space-8); background: var(--o-role-focus); }
+.sheet-scrim.rec { align-items: stretch; padding: 0 0 var(--o-space-8) var(--o-space-8); background: var(--bracket); }
 .sheet-scrim.rec.act { padding: var(--o-space-24) 0 0; background: var(--o-scrim); }
-.sheet.tall { display: flex; flex-direction: column; gap: 0; max-height: none; padding: 0; overflow: hidden; border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); background: var(--o-surface-side); box-shadow: none; }
-.sheet-scrim.rec.act > .sheet.tall { border-left: var(--o-space-8) solid var(--o-role-focus); border-radius: var(--o-radius-3) var(--o-radius-3) 0 0; }
+.sheet.tall { display: flex; flex-direction: column; gap: 0; max-height: none; padding: 0; overflow: hidden; border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); background: var(--o-surface-side); box-shadow: 0 0 0 var(--o-size-hairline) var(--bracket-line); }
+.sheet-scrim.rec.act > .sheet.tall { border-left: var(--o-space-8) solid var(--bracket-line); border-radius: var(--o-radius-3) var(--o-radius-3) 0 0; }
 .sheet.tall::before { display: none; }
 .sheet.tall > * { flex: none; }
 .sheet.tall > .spage { flex: 1 1 auto; min-height: 0; overflow-y: auto; }

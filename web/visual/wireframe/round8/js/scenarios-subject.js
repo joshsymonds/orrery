@@ -37,7 +37,7 @@
   const NARROW = 'Under 1250 the pane lies over the chat from the right edge, inside the same bracket: the band above it, the spine down its left, the foot under it.';
   const DIFF = ['On touch the record is a sheet over the chat, on the side’s ground, in the same bracket: the subject’s band directly above it, a spine down its left edge, a foot under it.'];
   head('subject-open', 'The design, open from the subject', `${CH} · correction 3 [C L2230 63c9ab18]`,
-    'Pressing the subject opens the design beside the chat. Two things then say, without a word, that this pane is that subject. The subject’s row becomes a band in the focus colour, and the band goes on down the pane’s left side and under it: the pane sits in a bracket that begins at its subject, and the chat is outside it, its near corner rounded where the band turns down. And the pane is on the side’s ground, the inbox’s, which is darker than the chat’s, so it reads as another surface. On the band the design is a pill on that same ground. Pressing the subject again, or Close in the pane, shuts it.', () => ({
+    'Pressing the subject opens the design beside the chat. Two things then say, without a word, that this pane is that subject. The subject’s row becomes a band on the raised surface, the system’s ground for an open row, and the band goes on down the pane’s left side and under it: the pane sits in a bracket that begins at its subject, and the chat is outside it, its near corner rounded where the band turns down. And the pane is on the side’s ground, the inbox’s, which is darker than the chat’s, so it reads as another surface. On the band the design is a pill on that same ground. Pressing the subject again, or Close in the pane, shuts it.', () => ({
       convo: runConvo(), record: () => O.designPage(built(), { close: 'subject-design-epics' }),
     }), { narrow: NARROW, differs: DIFF });
   head('subject-contract', 'A contract, reached through its design', `${CH} · correction 6 [C L2230 63c9ab18]`,
@@ -92,7 +92,7 @@
   const DETAIL = { kind: 'agent', who: 'Explore', what: 'Find every caller of keeperFor', doing: 'Grep keeperFor\\(', clock: '2:11', brief: 'Find every caller of `keeperFor` in `internal/` and say which of them pass a week and which a day.', under: 'Started by this conversation’s turn at 14:20. The turn waits on it.',
     lines: [{ name: 'Glob', arg: 'internal/**/*.go', note: '212 files' }, { name: 'Grep', arg: 'keeperFor\\(', note: '9 matches' }, { name: 'Read', arg: 'internal/rota/keeper.go', status: 'running', clock: '0:04' }] };
   head('activity-open', 'Opening a running thing', CH,
-    'Pressing a line opens its detail beside the chat: what it is for, and what it is doing now, as tool lines. The line is lit in the focus colour, and the pane is a card on the side’s ground with a spine in that same colour; its head repeats the line: its glyph, “running”, who and what. It cannot sit in a bracket, since its line is at the foot of the chat.', () => ({
+    'Pressing a line opens its detail beside the chat: what it is for, and what it is doing now, as tool lines. The line is lit on the raised surface, and the pane is a card on the side’s ground with a spine of that surface; its head repeats the line: its glyph, “running”, who and what. It cannot sit in a bracket, since its line is at the foot of the chat.', () => ({
       desk: () => O.desk({ inboxState: 'rail', open: 'convo-working', side: 'panel', pages: [oneLamp({ on: AGENT.desc, paneKind: 'act', panel: O.sidePane({ kind: 'act', label: 'running now', page: O.activityPage(DETAIL, { close: 'activity-one' }) }) })] }),
       phone: () => oneLamp({ on: AGENT.desc, paneKind: 'act', over: O.activityPage(DETAIL, { close: 'activity-one' }) }),
     }), { narrow: 'Under 1250 the detail lies over the chat from the right edge; the lit line stays under it at the chat’s foot.', differs: ['On touch the detail is a sheet over the chat.'] });
@@ -108,6 +108,22 @@
       desk: () => O.desk({ inboxState: 'rail', open: 'convo-working', pages: [oneLamp({ items: failedItems, work: { agents: [{ ...W.agents[1], clock: '0:06', activity: 'Read query.go' }] }, dock: { ...W.lampDock, tool: 'Agent', what: 'Review the query change', clock: '0:06' } })] }),
       phone: () => oneLamp({ items: failedItems, work: { agents: [{ ...W.agents[1], clock: '0:06', activity: 'Read query.go' }] }, dock: { ...W.lampDock, tool: 'Agent', what: 'Review the query change', clock: '0:06' } }),
     }));
+
+  // ---------- compare: the colour of the bracket ----------
+
+  // The same open pane three times: the default, then two other candidates, each named by its tokens. A candidate is
+  // drawn by naming it on the frame (data-bracket), which sets the bracket's two variables in css/design.css.
+  const cmp = D.reg(O.COMPARE);
+  const CB = 'owner’s review [C L2488 7487fffb] · QUESTIONS.md 3a';
+  const tinted = (html, name, open) => (name ? html.replace(open, `${open.slice(0, -7)}data-bracket="${name}" class="`) : html);
+  [['raised', '', 'the default: surface-raised, with ink-1 and ink-2 on it', 'The bracket is the raised surface, the ground the system gives “the open row”, with the ordinary inks on it. It has no hue: it is lifted from the page and darker than nothing around it, so the link is carried by the shape and by the pill on the pane’s ground. This is the default in every scenario.'],
+    ['tint', 'tint', 'role-focus-fill over surface-page, outlined with role-focus-line', 'The bracket is the system’s tint of the focus colour: the fill at a tenth over the page’s ground, and a hairline at a third around the pane. It says “your hand is here” in the colour the focus outline has, and is the faintest of the three.'],
+    ['firm', 'firm', 'surface-pressed, the colour of line-firm, with ink-1 and ink-2 on it', 'The bracket is the pressed surface, which is also the colour of a firm line: it reads as one thick outline running from the subject around the pane. No hue; the strongest of the three against the page.']]
+    .forEach(([id, name, tokens, note]) => cmp(`compare-bracket-${id}`, `The bracket in ${tokens.split(',')[0].replace('the default: ', '')}`, CB,
+      `${note} Tokens: ${tokens}.`, () => ({
+        desk: () => tinted(D.pair(runConvo(), { label: 'design', page: O.designPage(built(), { close: 'subject-design-epics' }) }, {}), name, '<div class="'),
+        phone: () => tinted(D.convo({ ...runConvo(), on: D.SLUG, over: O.designPage(built(), { close: 'subject-design-epics' }) }), name, '<section class="'),
+      }), { narrow: 'Under 1250 the pane lies over the chat in the same bracket, in this colour.', differs: ['On touch the sheet sits in the same bracket, in this colour.'] }));
 
   // ---------- baseline: the action bar this replaced ----------
 

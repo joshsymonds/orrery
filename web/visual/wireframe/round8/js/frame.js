@@ -27,7 +27,10 @@
   // The action bar that this replaced is kept in one small group, to compare with.
   O.HEAD = 'A conversation’s subject and its activity';
   O.BASELINE = 'Baseline: the action bar this replaced';
-  O.GROUPS = ['A design appears', 'The design growing', 'The steelman', 'Contracts of a design', 'A contract', 'After acceptance', 'Delegated work', O.HEAD, 'Notices and attention', 'Errors and edge cases', O.BASELINE, O.PROPOSALS];
+  // A choice only the owner's eye can make is drawn as a few scenarios side by side: the default first, then the
+  // other candidates.
+  O.COMPARE = 'Compare: the colour of the bracket';
+  O.GROUPS = ['A design appears', 'The design growing', 'The steelman', 'Contracts of a design', 'A contract', 'After acceptance', 'Delegated work', O.HEAD, O.COMPARE, 'Notices and attention', 'Errors and edge cases', O.BASELINE, O.PROPOSALS];
 
   const params = () => {
     const [id, ...rest] = location.hash.replace(/^#/, '').split('&');
@@ -54,6 +57,7 @@
       + `<select data-wf-pick aria-label="scenario">${each(groups, ([g, list]) => `<optgroup label="${esc(g)}">${each(list, (s) => `<option value="${esc(s.id)}"${s === current ? ' selected' : ''}>${esc(s.title)}</option>`)}</optgroup>`)}</select>`
       + `${when(current && current.group === O.PROPOSALS, () => '<span class="wf-prop" title="A proposal: not his process, and not a default">PROPOSAL</span>')}`
       + `${when(current && current.group === O.BASELINE, () => '<span class="wf-prop alt" title="The old action bar, kept to compare with what replaced it">BASELINE</span>')}`
+      + `${when(current && current.group === O.COMPARE, () => '<span class="wf-prop alt" title="One of three candidates for the colour of the bracket; the first is the default">COMPARE</span>')}`
       + `<span class="wf-note">${esc(current ? `${at + 1} of ${withDrawing.length} · ${current.id} · from ${current.basis} · ${current.note || ''}` : '')}</span>`
       + `<span class="wf-right">${when(current && !current.phone, () => '<span>no phone drawing</span>')}${when(current && !current.desk, () => '<span>no desk drawing</span>')}<a href="#" data-wf-face>${mono ? 'type: all mono, as round 6' : 'type: Inter and mono'}</a></span>`;
   };
@@ -61,7 +65,7 @@
   const none = (frame, id) => `<div class="wf-none"><p>${id ? `No ${drawingOf(frame)} drawing is registered for “${esc(id)}”.` : 'Pick a scenario.'}</p><p><a href="index.html">The board lists every one.</a></p></div>`;
 
   // sideNotes draws what stands beside the phone: the scenario, and where the narrow web differs.
-  const sideNotes = (s) => `<h1>${esc(s.title)}</h1>${when(s.group === O.PROPOSALS, () => '<p class="wf-prop">PROPOSAL · not his process</p>')}${when(s.group === O.BASELINE, () => '<p class="wf-prop alt">BASELINE · the old action bar, to compare</p>')}<p>${esc(s.note || '')}</p><p>From: ${esc(s.basis)}</p>`
+  const sideNotes = (s) => `<h1>${esc(s.title)}</h1>${when(s.group === O.PROPOSALS, () => '<p class="wf-prop">PROPOSAL · not his process</p>')}${when(s.group === O.BASELINE, () => '<p class="wf-prop alt">BASELINE · the old action bar, to compare</p>')}${when(s.group === O.COMPARE, () => '<p class="wf-prop alt">COMPARE · three candidates; the first is the default</p>')}<p>${esc(s.note || '')}</p><p>From: ${esc(s.basis)}</p>`
     + `<h2>Android and the web under 760</h2>`
     + (s.differs && s.differs.length
       ? `<ul>${each(s.differs, (d) => `<li>${O.md(d)}</li>`)}</ul>`

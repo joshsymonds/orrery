@@ -225,7 +225,7 @@
   // subject draws the Subject under a conversation's title row: its goal, when it has one, and what it is working on.
   // One thing is one line: "Working on", its face, its name, where it stands in words, and what it asks of you, if
   // anything. Several are a short list on that line, with the way to all of them. Pressing a thing opens it beside the
-  // chat; pressing it again shuts the pane. While a pane is open the row is a band in the focus colour, and the band
+  // chat; pressing it again shuts the pane. While a pane is open the row is a band on the raised surface, and the band
   // goes on down the pane's side and under it: the pane is held in a bracket that begins at its subject. A
   // conversation that works on nothing has no subject.
   // o: { on (the thing whose pane is open, or 'all' for the overview of several), allGo }
