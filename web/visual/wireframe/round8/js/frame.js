@@ -53,7 +53,7 @@
       + `<span class="wf-step"><a href="#${esc(prev ? prev.id : '')}" aria-label="previous scenario">‹</a><a href="#${esc(next ? next.id : '')}" aria-label="next scenario">›</a></span>`
       + `<select data-wf-pick aria-label="scenario">${each(groups, ([g, list]) => `<optgroup label="${esc(g)}">${each(list, (s) => `<option value="${esc(s.id)}"${s === current ? ' selected' : ''}>${esc(s.title)}</option>`)}</optgroup>`)}</select>`
       + `${when(current && current.group === O.PROPOSALS, () => '<span class="wf-prop">PROPOSAL · not his process</span>')}`
-      + `${when(current && O.ALTS.includes(current.group), () => '<span class="wf-prop alt">ALTERNATIVE · to compare with the action bar</span>')}`
+      + `${when(current && O.ALTS.includes(current.group), () => '<span class="wf-prop alt" title="An alternative to compare with the action bar">ALTERNATIVE</span>')}`
       + `<span class="wf-note">${esc(current ? `${at + 1} of ${withDrawing.length} · ${current.id} · from ${current.basis} · ${current.note || ''}` : '')}</span>`
       + `<span class="wf-right">${when(current && !current.phone, () => '<span>no phone drawing</span>')}${when(current && !current.desk, () => '<span>no desk drawing</span>')}<a href="#" data-wf-face>${mono ? 'type: all mono, as round 6' : 'type: Inter and mono'}</a></span>`;
   };
