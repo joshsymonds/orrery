@@ -556,3 +556,8 @@ Added: `design-said`; `design-question-page` (since removed); `steelman-running`
 ## Not drawn here
 
 A task's page and a worker's session are round 6's and unchanged. A design's epics link to them.
+
+## D8. Every contract of a design is asked for; only rows can be additions
+
+Owner, reviewing round 8 (2026-11-22): "I asked for all contracts as part of the design though -- not necessarily by name but because they are part of the design." Splitting a design into contracts is the Director's, so a contract is never "nobody asked for it" as a whole, and no contract waits on a keep-or-strike of itself. What can trace to nothing he said is a row inside a contract (a requirement, mechanism, check or release step), and that row is his to keep or strike, row by row, as on any contract. alert-history is therefore one of the four contracts like the others; its one added row is failed sends listed as well as sent ones, and striking it removes R2. The whole-contract scenario became `history-added-row`, and "held for you" is gone from the drawings: "held" keeps its one meaning, an epic waiting on the contracts it starts after. The Director's split message no longer gives a line count as the reason to split; it gives where each contract can start (D4, his call that splits follow dependency lines).
+

@@ -126,7 +126,7 @@ Scenarios: `contract-failures`, `contract-versions`.
 An added row has an id. `contract_keep` and `contract_strike` for the Director, carrying his words or, under a
 delegation, its reason. The same as client calls (the second way). Today both only put words on the composer.
 
-Scenarios: `contract-additions`, `contract-addition-kept`, `contract-addition-struck`, `contract-addition-whole`,
+Scenarios: `contract-additions`, `contract-addition-kept`, `contract-addition-struck`, `history-added-row`,
 `delegated-contract`.
 
 ### B9. The steelman's passes

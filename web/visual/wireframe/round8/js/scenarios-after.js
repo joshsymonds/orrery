@@ -11,7 +11,7 @@
   const E = D.EPICS;
 
   const LOG = [{ at: '15:14', by: 'you', text: 'Accepted alert-history v1, in the app. Its epic waits for office-alerts and pilot-push.' }, { at: '15:12', by: 'you', text: 'Accepted office-alerts v2 and pilot-push v1, in the conversation. Their epics wait for change-feed.', reason: 'Accept office-alerts and pilot-push.' },
-    { at: '15:09', by: 'you', text: 'Kept office-alerts **A1** and alert-history **A1**.', reason: 'Keep the retry. And keep the history, they asked twice.' }, { at: '15:06', by: 'you', text: 'Settled **Q3** from your reply. office-alerts became v2.', reason: 'Two days then.' }, D.LOG.acceptFeed];
+    { at: '15:09', by: 'you', text: 'Kept office-alerts **A1** and alert-history **A1**.', reason: 'Keep the retry. And list the failed sends too.' }, { at: '15:06', by: 'you', text: 'Settled **Q3** from your reply. office-alerts became v2.', reason: 'Two days then.' }, D.LOG.acceptFeed];
   const base = (states, over = {}) => D.design({ stage: 'done', tone: 'live', contractsName: 'Contracts and their epics', contracts: D.list(states), ...D.FULL(), questions: D.QS.all(), log: LOG, logMore: '9', scrollTo: '#contracts', ...over });
   const builtConvo = (states, part, tail, over = {}) => ({ items: D.talk(part, tail), work: D.work({ grid: D.grid(states), state: over.state || 'all accepted', epics: D.epicsOf(states), asks: over.asks }), here: D.SLUG, dock: D.DOCK.done(over.when || '15:14') });
 

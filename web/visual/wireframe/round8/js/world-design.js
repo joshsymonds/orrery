@@ -164,7 +164,7 @@
       key: 'history', name: 'alert-history', title: 'The office can look back at every alert that was sent.', care: 'limited', careBy: ['F1'], lines: 12, after: [{ name: 'office-alerts', why: 'It lists what office-alerts R1 sends.' }, { name: 'pilot-push', why: 'It lists what pilot-push R1 sends.' }],
       intent: 'A place where the office can see what was sent, to whom and when.',
       failures: [{ id: 'F1', text: 'The history showed an alert that was never sent.', rating: 'limited', verb: 'prevent', response: 'a row is written only after a send returns.' }],
-      additions: [{ id: 'A1', where: 'R1, R2', what: 'A history of alerts: this whole contract.', why: 'The office asked “did you send it?” twice during the stale-table report.', cost: 'One table and one page.' }],
+      additions: [{ id: 'A1', where: 'R2', what: 'Failed sends are listed too, not only alerts that were sent.', why: 'When the office asks “did you send it?”, a failure is the answer it most needs.', cost: 'One column and one test.' }],
       reqs: [
         { id: 'R1', text: 'Every alert sent is listed with its time and who received it.', test: 'TestHistoryListsSends', cmd: 'go test ./history -run ListsSends', proves: 'A send and its row agree.' },
         { id: 'R2', text: 'An alert that failed to send is listed as failed.', test: 'TestHistoryListsFailures', cmd: 'go test ./history -run ListsFailures', proves: 'A failure is not shown as sent.' },
@@ -326,7 +326,7 @@
       { k: 'tools', list: [{ name: 'contract_row', arg: 'F2 An alert named the wrong port, and a pilot was sent to it. · severe' }, { name: 'contract_row', arg: 'R1 A changed table alerts the office within a minute.' }, { name: 'contract_row', arg: 'R2 One table makes one alert.', status: 'running', clock: '0:04' }] },
     ],
     split: [
-      { k: 'reply', at: '13:57', md: ['Written as one contract this is 84 lines at severe care, so it is four contracts that together keep the whole of it:', { table: { head: ['contract', 'what it holds', 'starts'], rows: [['**change-feed**', 'a change is recorded, with what changed', 'first'], ['**office-alerts**', 'the office hears within a minute', 'after change-feed'], ['**pilot-push**', 'pilots on shift get a push', 'after change-feed'], ['**alert-history**', 'the office can look back; nobody asked for this, so the whole contract is listed as an addition', 'after both senders']] } }, 'The steelman reads all four as one design next. I’ll bring you only what needs your call.'] },
+      { k: 'reply', at: '13:57', md: ['This is four contracts, cut where each can start: the senders need the change feed first, and the history needs both senders.', { table: { head: ['contract', 'what it holds', 'starts'], rows: [['**change-feed**', 'a change is recorded, with what changed', 'first'], ['**office-alerts**', 'the office hears within a minute', 'after change-feed'], ['**pilot-push**', 'pilots on shift get a push', 'after change-feed'], ['**alert-history**', 'the office can look back at what was sent', 'after both senders']] } }, 'The steelman reads all four as one design next. I’ll bring you only what needs your call.'] },
       { k: 'design', v: 'started', label: 'Design', text: 'Split into four contracts.', more: 'change-feed · office-alerts · pilot-push · alert-history', slug: D.SLUG, go: 'design-split' },
     ],
     steelman: [
@@ -348,7 +348,7 @@
     proposed: [
       { k: 'tools', list: [{ name: 'contract_propose', arg: 'change-feed · office-alerts · pilot-push · alert-history' }] },
       { k: 'design', v: 'proposed', text: 'Proposed four contracts, v1 each.', more: 'change-feed · office-alerts · pilot-push · alert-history', slug: D.SLUG, go: 'design-overview' },
-      { k: 'reply', at: '15:03', md: ['Closure is ready, and all four contracts are proposed.', { ul: ['**change-feed** (care: serious), 3 requirements: a changed table is recorded within a second; an unchanged one records nothing; a change missed while down is recorded on start and sent late.', '**office-alerts** (care: severe), 4 requirements: the office hears within a minute; one alert per table and channel; the alert names the table’s own port; a failed send is retried three times. **Its last step cannot be undone:** alerts are turned on for the harbour office.', '**pilot-push** (care: severe), 2 requirements: a pilot on today’s rota gets a push on every device; one off shift gets nothing. It rests on the rota service, which research could not see. **Its last step cannot be undone:** the first real push.', '**alert-history** (care: limited), 2 requirements. Nobody asked for it; it is one row to keep or strike.'] }, 'Still yours: Q3 on office-alerts (every change, or the next two days), which has its box on the contract; the retry row on office-alerts; and the history. Accept each in Orrery, or tell me to accept them here.'] },
+      { k: 'reply', at: '15:03', md: ['Closure is ready, and all four contracts are proposed.', { ul: ['**change-feed** (care: serious), 3 requirements: a changed table is recorded within a second; an unchanged one records nothing; a change missed while down is recorded on start and sent late.', '**office-alerts** (care: severe), 4 requirements: the office hears within a minute; one alert per table and channel; the alert names the table’s own port; a failed send is retried three times. **Its last step cannot be undone:** alerts are turned on for the harbour office.', '**pilot-push** (care: severe), 2 requirements: a pilot on today’s rota gets a push on every device; one off shift gets nothing. It rests on the rota service, which research could not see. **Its last step cannot be undone:** the first real push.', '**alert-history** (care: limited), 2 requirements. One row traces to nothing you said, listing failed sends too: keep it or strike it.'] }, 'Still yours: Q3 on office-alerts (every change, or the next two days), which has its box on the contract; the retry row on office-alerts; and the history. Accept each in Orrery, or tell me to accept them here.'] },
     ],
     accepted: [
       { k: 'design', v: 'accepted', text: 'You accepted change-feed v1, in the app.', more: 'its epic started', slug: 'change-feed', go: 'contract-accepted' },
@@ -360,8 +360,8 @@
       { k: 'design', v: 'recorded', label: 'Recorded', text: 'office-alerts is now v2: R1 says the next two days.', slug: 'office-alerts', go: 'contract-decision-answered' },
     ],
     kept: [
-      { k: 'you', at: '15:09', text: ['Keep the retry. And keep the history, they asked twice.'] },
-      { k: 'tools', list: [{ name: 'contract_keep', arg: 'office-alerts A1 · kept · “Keep the retry.”' }, { name: 'contract_keep', arg: 'alert-history A1 · kept · “And keep the history, they asked twice.”' }] },
+      { k: 'you', at: '15:09', text: ['Keep the retry. And list the failed sends too.'] },
+      { k: 'tools', list: [{ name: 'contract_keep', arg: 'office-alerts A1 · kept · “Keep the retry.”' }, { name: 'contract_keep', arg: 'alert-history A1 · kept · “And list the failed sends too.”' }] },
       { k: 'design', v: 'recorded', label: 'Recorded', text: 'Both added rows kept, from your reply.', more: 'office-alerts A1 · alert-history A1', slug: D.SLUG, go: 'contract-addition-kept' },
     ],
     acceptChat: [
@@ -458,7 +458,7 @@
         { id: 'contract-ready', slug: 'change-feed', contract: true, count: 'v1', words: 'contract · proposed · serious care', blocker: 'Nothing left: accept it here, or say so', go: 'contract-ready' },
         { id: 'contract-proposed', slug: 'office-alerts', contract: true, count: 'v1', words: 'contract · proposed · severe care', blocker: '1 decision · 1 added row · a step that cannot be undone', go: 'contract-proposed' },
         { id: 'contract-irreversible', slug: 'pilot-push', contract: true, count: 'v1', words: 'contract · proposed · severe care', blocker: 'A step that cannot be undone: the first real push', go: 'contract-irreversible' },
-        { id: 'contract-addition-whole', slug: 'alert-history', contract: true, count: 'v1', words: 'contract · proposed · limited care', blocker: 'Nobody asked for it: keep or strike', go: 'contract-addition-whole' },
+        { id: 'history-added-row', slug: 'alert-history', contract: true, count: 'v1', words: 'contract · proposed · limited care', blocker: '1 added row: keep or strike', go: 'history-added-row' },
       ], ...(o.design || {}) }],
   });
   // The inbox's directories, with this conversation in tidepool where round 6's contract conversation was.

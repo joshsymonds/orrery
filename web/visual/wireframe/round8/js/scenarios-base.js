@@ -88,7 +88,7 @@
     feed: { state: 'ready', version: 1, go: 'contract-ready' },
     office: { state: 'proposed', version: 1, blocker: '1 decision · 1 added row · read “can’t be undone”', go: 'contract-proposed' },
     pilots: { state: 'proposed', version: 1, blocker: 'read “can’t be undone”: the first real push', go: 'contract-irreversible' },
-    history: { state: 'proposed', version: 1, blocker: 'nobody asked for it: keep or strike', go: 'contract-addition-whole' },
+    history: { state: 'proposed', version: 1, blocker: '1 added row: keep or strike', go: 'history-added-row' },
   };
   // grid gives a design's face for a set of contract states: a dot per contract.
   D.grid = (states) => D.list(states).map(O.dotOf);
@@ -137,7 +137,7 @@
       { icon: 'doc', text: '**change-feed** has nothing left: accept it', act: 'Read', go: 'contract-ready' },
       { icon: 'question', ids: ['Q3'], text: '**office-alerts**: every change, or only the next two days? Also one added row, and a step that cannot be undone', act: 'Read and decide', go: 'contract-proposed' },
       { icon: 'warn', text: '**pilot-push**: its last step cannot be undone: the first real push', act: 'Read', go: 'contract-irreversible' },
-      { icon: 'plus', text: '**alert-history**: nobody asked for it. Keep it or strike it', act: 'Decide', go: 'contract-addition-whole' },
+      { icon: 'plus', ids: ['A1'], text: '**alert-history**: one added row, failed sends listed too. Keep it or strike it', act: 'Decide', go: 'history-added-row' },
     ],
     contracts: D.list(D.PROPOSED), contractsNote: '4 proposed · 0 accepted', ...D.FULL(), questions: D.QS.decided(),
     log: D.log('start', 'q124', 'approach', 'split', 'discovery', 'd1236', 'q56', 'closure', 'proposed'), ...over,

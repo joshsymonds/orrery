@@ -58,7 +58,7 @@
 
   // ---------- a contract set aside while another starts after it ----------
 
-  const ASIDE = { ...D.PROPOSED, feed: D.AFTER.waiting.feed, office: D.AFTER.waiting.office, pilots: { state: 'aside', version: 1, go: 'contract-set-aside' }, history: { state: 'proposed', version: 1, blocker: 'starts after pilot-push, which is set aside', go: 'contract-addition-whole' } };
+  const ASIDE = { ...D.PROPOSED, feed: D.AFTER.waiting.feed, office: D.AFTER.waiting.office, pilots: { state: 'aside', version: 1, go: 'contract-set-aside' }, history: { state: 'proposed', version: 1, blocker: 'starts after pilot-push, which is set aside', go: 'history-added-row' } };
   edge('successor-set-aside', 'A contract set aside while another starts after it', 'PROCESS.md 5 · round 6 flows.md 7',
     'He said “leave the pilots out for now.” pilot-push is set aside, and alert-history was to start after it. The design shows the broken line and says so on alert-history’s row; the Director says in the conversation what it will do about it. The order is the Director’s to change, so nothing on the page changes it.', () => ({
       convo: { items: [{ k: 'you', at: '15:16', text: ['Leave the pilots out for now.'] }, { k: 'tools', list: [{ name: 'contract_set_aside', arg: 'pilot-push v1 · for you · “Leave the pilots out for now.”' }] }, { k: 'design', v: 'aside', text: 'Set pilot-push aside, from your reply.', slug: 'pilot-push', go: 'contract-set-aside' },

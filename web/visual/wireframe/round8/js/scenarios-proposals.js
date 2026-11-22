@@ -15,7 +15,7 @@
     }), { differs: ['On touch the confirm is a sheet over the contract.'] });
 
   const digest = (key, left) => { const c = D.BASE[key]; return { reqs: c.reqs, steps: c.steps, left }; };
-  const rows = () => { const list = D.list(D.PROPOSED); const left = { feed: [], office: ['1 decision (Q3)', '1 added row (A1)'], pilots: [], history: ['1 added row (A1): the whole contract'] }; D.KEYS.forEach((k, i) => { list[i].digest = digest(k, left[k]); }); return list; };
+  const rows = () => { const list = D.list(D.PROPOSED); const left = { feed: [], office: ['1 decision (Q3)', '1 added row (A1)'], pilots: [], history: ['1 added row (A1)'] }; D.KEYS.forEach((k, i) => { list[i].digest = digest(k, left[k]); }); return list; };
   prop('proposal-digest', 'Proposal P2: the digest, drawn from the record', 'proposal P2 (PROPOSALS.md)',
     'Not his process: today the digest is prose the Director writes in the conversation. Here each contract’s row in the design opens to the same digest, built from the contract’s own rows: its requirements in a line each, its steps that cannot be undone, and what is left for him.', () => ({
       convo: D.propConvo(), record: () => O.designPage(D.overview({ contracts: rows(), scrollTo: '#contracts' })),

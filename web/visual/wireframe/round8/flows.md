@@ -95,7 +95,7 @@ the record of that, and the subject in the conversation's head. Every decision c
 - A decision the contract carries is the question's own thread, on the contract. Settled, the row it concerns changes
   as the next version. `contract-decisions`, `contract-decision-answered`
 - A row nobody asked for is kept or struck, in the conversation or on the row. `contract-additions`,
-  `contract-addition-kept`, `contract-addition-struck`, `contract-addition-whole`
+  `contract-addition-kept`, `contract-addition-struck`, `history-added-row`
 - A row's Talk puts the row on the next message. `contract-talk`
 - At severe care, the steps that cannot be undone must have been on screen before Accept. `contract-irreversible`
 - A long contract says so and refuses nothing. `contract-long`

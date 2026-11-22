@@ -66,9 +66,9 @@
       record: () => page(D.office2({ state: 'revising' }, { A1: { state: 'struck', by: 'you', at: '15:09', reason: 'Strike the retry.', struckNote: 'R4 exists only for this row. The Director is removing it, as v3.' }, R4: { pending: 'removing' } }), { states: { ...D.PROPOSED, office: { state: 'revising', version: 2, go: 'contract-revising' } }, bar: { state: 'revising', version: 2 }, scrollTo: '[aria-label="Things you did not ask for"]' }),
     }));
   const history = (over = {}, marks = {}) => D.contract('history', { state: 'proposed', version: 1, age: '6m', open: 0, record: 'v1 · proposed 15:03, after the steelman’s closure', versions: D.VERS1(), questions: [], ...over }, { A1: { asked: '15:03' }, ...marks });
-  con('contract-addition-whole', 'A whole contract nobody asked for', 'PROCESS.md 5 [D2 L4564] · PROCESS.md 8',
-    'alert-history came from the research, not from him. The Director said so when it split the work, and the contract says so as its one added row: keeping the row keeps the contract, and striking it sets the whole contract aside.', () => ({
-      convo: convo('alert-history'), record: () => page(history(), { bar: { state: 'closed', left: ['1 added row (A1): the whole contract'], name: 'alert-history', version: 1 } }),
+  con('history-added-row', 'alert-history with one added row', 'PROCESS.md 5 [D2 L4564] · PROCESS.md 8 · owner, round 8 review',
+    'alert-history is one of the design’s four contracts, and like the others it is asked for because it is part of the design: splitting is the Director’s. Its one added row, listing failed sends as well as sent ones, traces to nothing he said, so that row is his to keep or strike. Striking it removes R2 and nothing else.', () => ({
+      convo: convo('alert-history'), record: () => page(history(), { bar: { state: 'closed', left: ['1 added row (A1)'], name: 'alert-history', version: 1 } }),
     }));
   con('contract-talk', 'Talking about one row', 'round 6 flows.md 7',
     'A row’s one control puts the row on the next message as what the message is about, as round 6 has it. He can as well name the row by its id: the Director reads “R4” in a reply the same way.', () => ({
@@ -135,6 +135,6 @@
     }));
   con('contract-reopened', 'Reopened', 'round 6 flows.md 7',
     'Reopen proposes the same version again. Its log keeps both: when it was set aside and with what words, and when it was reopened.', () => ({
-      convo: convo('alert-history'), record: () => page(history({ record: 'v1 · set aside 15:10 · reopened 15:40' }), { bar: { state: 'closed', left: ['1 added row (A1): the whole contract'], name: 'alert-history', version: 1 }, notice: O.inote('Reopened 15:40. It was set aside at 15:10: “Not now. The office can ask us.”') }),
+      convo: convo('alert-history'), record: () => page(history({ record: 'v1 · set aside 15:10 · reopened 15:40' }), { bar: { state: 'closed', left: ['1 added row (A1)'], name: 'alert-history', version: 1 }, notice: O.inote('Reopened 15:40. It was set aside at 15:10: “Not now. The office can ask us.”') }),
     }));
 })();
