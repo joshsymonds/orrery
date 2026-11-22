@@ -97,6 +97,8 @@ body.bare .device { width: 100%; height: 100%; border-radius: 0; outline: 0; box
 /* The catalogue draws parts of a page outside the page: a section of a contract keeps the page's own gaps. */
 .wf-cat .cellbox section { gap: 12px; }
 .wf-cat .cellbox section.dline { gap: 8px; }
+/* A page drawn inside a cell is still a page: a column whose title row sits on its body, not a grid with gaps. */
+.wf-cat .cellbox section.page { display: flex; gap: 0; }
 .wf-cat .cellbox .app { height: auto; background: none; }
 .wf-cat .wf-lede { max-width: 88ch; color: var(--o-ink-2); font: var(--o-type-small); }
 .wf-cat .wf-lede a { color: var(--o-role-ref); }
@@ -108,3 +110,6 @@ body.bare .device { width: 100%; height: 100%; border-radius: 0; outline: 0; box
 /* A catalogue cell that holds a whole action bar, or a bar with its pane: tall enough to show the join. */
 .wf-cat .cell > .cellbox.tall .app { height: 380px; }
 .wf-cat .cell > .cellbox.tall .app > .grow { flex: 1 1 auto; }
+/* An alternative to compare with the baseline: marked in the engine's colour, apart from a proposal's. */
+.wf-prop.alt { background: var(--o-role-engine-fill); color: var(--o-role-engine); }
+.wf-board tr.alt td.id { color: var(--o-role-engine); }

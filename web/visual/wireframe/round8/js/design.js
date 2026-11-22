@@ -20,6 +20,10 @@
       + when(o.reason, () => `<span class="why">${who === 'you' ? `“${md(o.reason)}”` : md(o.reason)}</span>`);
   };
 
+  // who draws a WhoTag: one of the three makers as a tag of one shape, so a column of them lines up. The Director's
+  // is in the engine's colour; yours and orreryd's differ by icon and ink only.
+  O.who = (who) => { const [ic, name] = MAKER[who] || MAKER.orrery; return `<span class="${cls('who', MAKER[who] ? who : 'orrery')}">${icon(ic)}<span>${name}</span></span>`; };
+
   // flags draws what a row may carry beside its words: that the Director is writing it now, and the version that
   // changed it. Nothing else is marked on a line: where a row came from is said in words, in its own cell.
   O.flags = (row) => [
@@ -73,7 +77,7 @@
   // what was not inspected, and the rows of the design that came from it.
   O.report = (r) => `<div class="checks-list report">`
     + `<span class="k">Answer</span><span class="${cls(r.answer === 'NOT FOUND' && 'is-attention')}">${r.answer === 'NOT FOUND' ? `<b>NOT FOUND.</b> ${md(r.answerMore || '')}` : md(r.answer)}</span>`
-    + `${when(r.evidence && r.evidence.length, () => `<span class="k">Evidence</span><span class="evs">${each(r.evidence, (e) => `<span class="ev">${e.notFound ? `${O.chip('NOT FOUND', 'attention')} <span>${esc(e.what)}</span><span class="ck">checked: <code>${esc(e.checked)}</code></span>` : `<code>${esc(e.at)}</code><span>${esc(e.text)}</span>`}</span>`)}</span>`)}`
+    + `${when(r.evidence && r.evidence.length, () => `<span class="k">Evidence</span><span class="evs">${each(r.evidence, (e) => `<span class="ev">${e.notFound ? `${O.chip('NOT FOUND', 'attention')} <span>${esc(e.what)}</span><span class="ck">checked: <code>${esc(e.checked)}</code></span>` : `<code>${esc(e.at)}</code><code class="src">${esc(e.text)}</code>`}</span>`)}</span>`)}`
     + `${when(r.notInspected, () => `<span class="k">Not inspected</span><span>${md(r.notInspected)}</span>`)}`
     + `${when(r.repro, () => `<span class="k">Reproduction</span><span><code>${esc(r.repro)}</code>${when(r.reproNote, () => ` <span class="ink-3">${esc(r.reproNote)}</span>`)}</span>`)}`
     + `${when(r.blocked, () => `<span class="k">Blocked</span><span class="is-attention">${md(r.blocked)}</span>`)}`
@@ -86,7 +90,7 @@
   O.researchList = (list) => O.tbl('auto minmax(0, 1fr) auto', null, (list || []).map((r) => {
     const [glyph, word] = RESEARCH[r.state] || RESEARCH.returned;
     const nf = r.answer === 'NOT FOUND' || (r.evidence || []).some((e) => e.notFound);
-    const line2 = r.state === 'running' ? `<span class="is-live">${esc(r.doing || 'reading')}</span>`
+    const line2 = r.state === 'running' ? `<span class="is-live mach">${esc(r.doing || 'reading')}</span>`
       : r.state === 'blocked' ? `<span class="is-attention">Blocked: ${esc(r.blockedShort || 'a required action was not performed')}</span>`
         : r.state === 'failed' ? `<span class="is-bad">The step failed: ${esc(r.errorShort || 'no report')}</span>`
           : r.answer === 'NOT FOUND' ? `<span class="is-attention">NOT FOUND.</span> ${esc(r.answerMore || '')}` : md(r.answer || '');
@@ -100,31 +104,47 @@
 
   // ---------- questions ----------
 
-  // qline draws a settled question as one line: who settled it, the question, what was recorded, and the words it was
-  // taken from. q: { id, q, short, answer, by, words (what he typed), reason (the Director's), at }
-  O.qline = (q) => `<div class="${cls('ask', 'folded', 'qline', q.by === 'director' && 'convo')}"><span class="lbl">${q.by === 'director' ? 'The Director settled' : 'You settled'}</span>${O.idc(q.id)}<span class="qq">${md(q.short || q.q)}</span><b class="qa">${md(q.answer)}</b>`
-    + `${when(q.at, () => `<span class="ink-3">· ${esc(q.at)}</span>`)}${when(q.words, () => `<span class="why">from your reply: “${md(q.words)}”</span>`)}${when(q.reason, () => `<span class="why">${md(q.reason)}</span>`)}</div>`;
+  // qthread draws a QuestionThread: one question with its own small conversation. It is drawn in two places from the
+  // same data, where the Director asked it in the conversation and in the design (or the contract that carries it),
+  // and an answer given in either shows in both. It builds on round 6's Ask: the same rail and ground, the options
+  // listed with the recommended one marked. Under them is the thread: what he typed about this question and what the
+  // Director said back; then an answer box of its own, and Accept, which takes the recommendation and is the same as
+  // typing it. He never has to answer several questions in one message.
+  // q: { id, n, asked, q, more, short, contract, concerns, opts: [{ name, desc, rec, why }],
+  //   thread: [{ by: 'you' | 'director', at, where: 'the conversation' | 'the design', text }],
+  //   draft (what is typed in its box), focused, sending, error, waiting (the Director is reading what he typed),
+  //   answer, by: 'you' | 'director', at, how: 'accepted' | 'answer' | 'reply', where, words, reason, openThread }
+  // o: { where: 'convo' | 'design', convoGo, designGo (the scenario that draws the other place) }
+  O.qthread = (q, o = {}) => {
+    const here = o.where === 'convo' ? 'convo' : 'design';
+    const thread = q.thread || [];
+    const rec = (q.opts || []).find((x) => x.rec);
+    const msgs = () => `<div class="qt-thread" aria-label="about ${esc(q.id)}">${each(thread, (m) => `<div class="${cls('qt-msg', m.by === 'director' ? 'director' : 'you')}">${O.who(m.by)}<span class="at">${esc(m.at)}${when(m.where, () => ` · in ${esc(m.where)}`)}</span><span class="tx">${md(m.text)}</span></div>`)}</div>`;
+    const other = `<a class="link qt-other" href="${O.go(here === 'convo' ? (o.designGo || 'design-questions-answered') : (o.convoGo || 'design-questions'))}">${here === 'convo' ? 'also in the design' : 'also in the conversation'}</a>`;
+    if (q.answer) {
+      const how = q.by === 'director' ? md(q.reason || '')
+        : q.how === 'accepted' ? `you accepted the recommendation, in ${esc(q.where || 'the conversation')}`
+          : q.how === 'reply' ? `from your reply in the conversation: “${md(q.words || '')}”`
+            : `from your answer in ${esc(q.where || 'the conversation')}: “${md(q.words || '')}”`;
+      return `<div class="${cls('ask', 'folded', 'qline', 'qthread', q.by === 'director' && 'convo')}"${attrs({ id: here === 'design' ? q.id : undefined })}><span class="lbl">${q.by === 'director' ? 'The Director settled' : 'You settled'}</span>${O.idc(q.id)}<span class="qq">${md(q.short || q.q)}</span><b class="qa">${md(q.answer)}</b>`
+        + `${when(q.at, () => `<span class="ink-3">· ${esc(q.at)}</span>`)}<span class="why">${how}</span>`
+        + `${when(thread.length, () => `<button class="fold-line">${icon(q.openThread ? 'chevronDown' : 'chevronRight')}<span>${thread.length} ${thread.length === 1 ? 'message' : 'messages'} about it</span></button>${when(q.openThread, msgs)}`)}</div>`;
+    }
+    const state = q.waiting ? O.chip('the Director is reading your answer', 'live')
+      : thread.length && thread[thread.length - 1].by === 'director' ? O.chip('the Director answered you', 'attention') : '';
+    const box = `<div class="qt-foot"><div class="${cls('field', 'qt-box', q.focused && 'focused')}">${q.draft ? `${esc(q.draft)}${when(q.focused, '<span class="caret"></span>')}` : `${when(q.focused, '<span class="caret"></span>')}<span class="ink-4">Answer ${esc(q.id)}, or ask about it</span>`}</div>`
+      + `${O.btn('Send', { variant: q.draft ? 'primary' : '', icon: 'send', iconOnly: true, state: q.draft && !q.sending ? '' : 'disabled', tip: `Send as your answer to ${q.id}` })}`
+      + `${when(rec, () => O.btn(`Accept: ${rec.name}`, { variant: q.draft ? '' : 'primary', icon: 'check', state: q.sending ? 'disabled' : '', tip: 'Takes the recommendation. The same as typing it.' }))}${when(q.sending, '<span class="inote">sending…</span>')}</div>`;
+    return `<section class="ask qthread"${attrs({ id: here === 'design' ? q.id : undefined, 'aria-label': `question ${q.id}` })}>`
+      + `<div class="head"><span class="lbl">Asks you</span>${O.idc(q.id)}<span class="cut">the Director · ${esc(q.asked || '')}${when(q.contract, () => ` · ${esc(q.contract)}`)}</span><span class="end">${state}${other}</span></div>`
+      + `<div class="q prose"><p>${md(q.q)}</p>${when(q.more, () => `<p class="qmore">${md(q.more)}</p>`)}</div>`
+      + `${when(q.concerns && q.concerns.length, () => `<div class="ctx-chips">${each(q.concerns, (id) => `<span class="chip">concerns ${O.idc(id)}</span>`)}</div>`)}`
+      + `${when(q.opts && q.opts.length, () => `<div class="opts qopts">${each(q.opts, (x, i) => `<button class="opt" title="Answers ${esc(q.id)} with this"><span class="kbd attn">${'abcdef'[i]}</span><span class="nm">${md(x.name)}</span>${when(x.rec, () => O.chip('recommended'))}${when(x.desc, () => `<span class="ds">${md(x.desc)}</span>`)}${when(x.rec && x.why, () => `<span class="ds">Why: ${md(x.why)}</span>`)}</button>`)}</div>`)}`
+      + `${when(thread.length, msgs)}${box}${when(q.error, () => O.inote(q.error, 'error'))}</section>`;
+  };
 
-  // qopen draws an open question as the design keeps it: asked in the conversation, where it is answered. If he asked
-  // back, it says so. A quiet control answers it here instead. q: { id, n, asked, q, contract, back, backAt }
-  O.qopen = (q, o = {}) => `<div class="qopen" id="${esc(q.id)}"><div class="qh">${icon('question')}${O.idc(q.id)}<span class="qq">${md(q.q)}</span></div>`
-    + `<div class="qm"><span>asked in the conversation ${esc(q.asked || '')}${when(q.n, () => `, question ${q.n}`)}${when(q.contract, () => ` · ${esc(q.contract)}`)}</span>`
-    + `${when(q.back, () => `<span class="why">you asked back ${esc(q.backAt || '')}: “${md(q.back)}”</span>`)}`
-    + `<span class="end"><a class="link" href="${O.go(o.chat || 'design-questions')}">Answer in the conversation</a>${O.ctl('or here', 'chevronDown', { tip: 'Its options, as controls' })}</span></div></div>`;
-
-  // question draws an open question's options as controls: the Ask, pick then confirm, with the line that will be
-  // recorded. It is the second way to answer; the first is a reply in the conversation.
-  O.question = (q, o = {}) => O.ask({
-    variant: 'epic', who: `${q.design || 'tide-alerts'} · ${q.id}${q.contract ? ` · ${q.contract}` : ''} · asked in the conversation ${q.asked || ''}`,
-    q: [q.q, ...(q.more ? [q.more] : [])], chips: (q.concerns || []).length ? q.concerns.map((id) => `concerns ${id}`) : undefined,
-    opts: q.opts, picked: o.picked, other: o.other, state: o.state, error: o.error, otherHint: 'Say it in your own words, as you would in the conversation.',
-    record: o.picked !== undefined ? `${q.id} you: ${q.opts[o.picked].name}` : typeof o.other === 'string' ? `${q.id} you: ${o.other}` : undefined,
-  });
-
-  // questionList draws the design's questions: the open ones first, then the settled ones. o.open: the id of the one
-  // whose options are drawn open on the page.
-  O.questionList = (list, o = {}) => each((list || []).filter((q) => !q.answer), (q) => (o.open === q.id ? O.question(q, o) : O.qopen(q, o)))
-    + each((list || []).filter((q) => q.answer), O.qline);
+  // questionList draws questions as threads: the open ones first, then the settled ones.
+  O.questionList = (list, o = {}) => each((list || []).filter((q) => !q.answer), (q) => O.qthread(q, o)) + each((list || []).filter((q) => q.answer), (q) => O.qthread(q, o));
 
   // ---------- approaches ----------
 
@@ -184,8 +204,8 @@
     const folded = o.fold !== undefined ? o.fold : settled && !form && !f.closure && !f.open;
     const reasonLabel = disp === 'rejected' && f.by !== 'you' ? 'Rejected because: ' : disp === 'deferred' ? 'Deferred until ' : '';
     const head = `<div class="fh">${O.idc(f.id)}<span class="imp">${md(f.impact)}</span><span class="end">${when(o.frozen, () => icon('lock', 'frozen'))}<span class="${cls('chip', tone)}">${icon(ic)}${esc(word)}</span></span></div>`;
-    const who = when(settled, () => `<div class="fwho">${O.by(f.by || 'director', { verb: word[0].toUpperCase() + word.slice(1), at: f.at })}${when(f.reason, () => `<span class="why">${f.by === 'you' ? `from your reply: “${md(f.reason)}”` : `${reasonLabel}${md(f.reason)}`}</span>`)}${when(f.revised, () => `<span class="why">${icon('edit')}${md(f.revised)}</span>`)}</div>`);
-    const waits = when(!settled && f.question && !form, () => `<div class="fwho"><span class="why">${icon('question')}Waits on ${O.idc(f.question)}, asked in the conversation. The Director recommends an answer there.</span></div>`);
+    const who = when(settled, () => `<div class="fwho">${O.by(f.by || 'director', { verb: word[0].toUpperCase() + word.slice(1), at: f.at })}${when(f.reason, () => `<span class="why">${f.by === 'you' ? md(f.reason) : `${reasonLabel}${md(f.reason)}`}</span>`)}${when(f.revised, () => `<span class="why">${icon('edit')}${md(f.revised)}</span>`)}</div>`);
+    const waits = when(!settled && f.question && !form, () => `<div class="fwho"><span class="why">${icon('question')}Waits on ${O.idc(f.question)}, which has its own box under Questions and in the conversation. The Director recommends an answer.</span></div>`);
     const body = when(!folded, () => `<div class="checks-list fb">`
       + `<span class="k">Affects</span><span>${each(f.affects, (a) => `<span class="chip">${icon('doc')}${esc(a.c)}</span> ${each(a.rows, (id) => `${O.idc(id)} `)}`)}</span>`
       + `<span class="k">Evidence</span><span class="mono">${esc(f.evidence)}</span>`
@@ -327,9 +347,11 @@
 
   // ---------- the log ----------
 
-  // dlog draws the design's log: what was decided, when, and by whom, newest first. Every line names its maker; a line
-  // of yours quotes the words it was taken from. list: [{ at, by, text, reason }]
-  O.dlog = (list, more) => `<div class="happen dlog">${each(list, (h) => `<div class="h"><span class="at">${esc(h.at)}</span><span>${h.by ? `${O.by(h.by)} ` : ''}${md(h.text)}${when(h.reason, () => ` <span class="why">${h.by === 'you' ? `“${md(h.reason)}”` : md(h.reason)}</span>`)}</span></div>`)}</div>`
+  // dlog draws the design's log, newest first. Every line has the same four parts in the same places: when, who (a
+  // WhoTag, so the names line up), what was done, and under it why: his words on his rail, or the Director's reason.
+  // On touch the when and the who share the first line and the rest follows under them. list: [{ at, by, text, reason }]
+  O.dlog = (list, more) => `<div class="dlog" role="list">${each(list, (h) => `<div class="lg" role="listitem"><span class="at">${esc(h.at)}</span>${O.who(h.by || 'orrery')}<span class="what">${md(h.text)}</span>`
+    + `${when(h.reason, () => `<span class="${cls('lwhy', h.by === 'you' && 'said')}">${h.by === 'you' ? `“${md(h.reason)}”` : md(h.reason)}</span>`)}</div>`)}</div>`
     + when(more, () => `<button class="fold-line">${icon('chevronRight')}<span>${esc(more)} earlier</span></button>`);
 
   // ---------- delegated work ----------
@@ -360,7 +382,7 @@
   // designBody draws a design's page, newest stage first: what was asked for, the stage strip, now and what waits on
   // you, the contracts, the steelman, the approach, the questions, the research, the log. A part that does not exist
   // yet is not drawn. d: { slug, idea, ideaFrom, conversation, delegated, stage, tone, stageWords, now, needs,
-  //   contracts, contractsName, contractsNote, contractsAfter, steelman, approaches, questions, qOpen, research, log, logMore, decided, problem }
+  //   contracts, contractsName, contractsNote, contractsAfter, steelman, approaches, questions, qChat, research, log, logMore, decided, problem }
   O.designBody = (d) => {
     const lede = `<section class="lede" aria-label="what you asked for">${when(d.problem, () => O.inote(d.problem, 'error'))}${when(d.delegated, () => O.delegated(d.delegated))}`
       + `<div class="idea"><span class="lbl">What you asked for</span><p class="summary">${md(d.idea)}</p>${when(d.ideaFrom, () => `<span class="why">${esc(d.ideaFrom)}</span>`)}</div><div class="doors">`
@@ -371,7 +393,7 @@
     const steel = when(d.steelman, () => sec('Steelman', { variant: d.steelmanAttention ? 'attention' : '', n: d.steelmanNote }, O.steelman(d.steelman)));
     const appr = when(d.approaches, () => sec('Approach', { n: d.approaches.chosen === undefined ? `${d.approaches.list.length} compared` : undefined }, O.approaches(d.approaches)));
     const open = (d.questions || []).filter((q) => !q.answer).length;
-    const qs = when(d.questions && d.questions.length, () => sec('Questions', { variant: open ? 'attention' : '', n: `${d.questions.length - open} of ${d.questions.length} settled` }, O.questionList(d.questions, { open: d.qOpen, picked: d.qPicked, other: d.qOther, chat: d.qChat })));
+    const qs = when(d.questions && d.questions.length, () => sec('Questions', { variant: open ? 'attention' : '', n: `${d.questions.length - open} of ${d.questions.length} settled` }, O.questionList(d.questions, { where: 'design', convoGo: d.qChat })));
     const research = when(d.research && d.research.length, () => sec('Research', { n: d.researchNote }, O.researchList(d.research)));
     const log = when(d.log && d.log.length, () => sec('Log', {}, O.dlog(d.log, d.logMore)));
     return `${lede}${O.dtrack(d.stage, d.tone, d.stageWords)}${now}${decided}${contracts}${steel}${appr}${qs}${research}${log}${d.after || ''}`;
@@ -383,7 +405,7 @@
   // recordPage draws a record that hangs from the action bar. At the desk it is the pane beside the conversation, and
   // its head opens with its tile's face and group name. On touch it is the conversation's own page with another tab
   // lit: the title row is the conversation's, the bar's tabs are under it with this record's tab joined to the page,
-  // and the record's own head follows. p: { label, kind, face, on, here, up, upGo, close, state, cmds, menu, note,
+  // and the record's own head follows. An alternative to the bar gives its own strip (O.barNow.strip). p: { label, kind, face, on, here, up, upGo, close, state, cmds, menu, note,
   //   band, body, foot, over, scrollTo }
   O.recordPage = (p) => {
     const body = p.raw ? p.body : `<div class="spage"${attrs({ 'data-scroll-to': p.scrollTo })}><div class="inner">${p.body}</div></div>`;
@@ -395,7 +417,7 @@
     const head = `<div class="rechead"><div class="rh1"><span class="pane-kind">${p.face || ''}<span class="rlabel">${esc(p.kind)}</span></span>${when(p.up, () => `<a class="up" href="${O.go(p.upGo)}">${esc(p.up)}</a><span class="sep">/</span>`)}<b class="nm">${esc(p.here)}</b></div>${when(p.state, () => `<div class="rh2">${p.state}</div>`)}</div>`;
     return O.page({
       label: p.label, title: O.titleRow({ back: 'inbox-design', dir: bar.dir || 'tidepool', here: bar.title || O.W.D.TITLE, one: true, note: p.note }),
-      pinned: O.tileStrip(bar.work || {}, p.on || bar.on, { chat: bar.chat }) + head + (p.band || ''), body, foot: p.foot || '', over: p.over,
+      pinned: (bar.strip !== undefined ? bar.strip : O.tileStrip(bar.work || {}, p.on || bar.on, { chat: bar.chat })) + head + (p.band || ''), body, foot: p.foot || '', over: p.over,
     });
   };
 

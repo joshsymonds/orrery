@@ -88,6 +88,10 @@ session.
 - He does not want a Director to use the blocking question tool: "do not use the question tool since it blocks you from
   directing in this pane" `[H L9846 6e03dbc7]`; "Do not use the AskQuestion tool or block the main thread here"
   `[E L6593 26713ff6]`.
+- After the second version of round 8 he asked for more than one message can give: "is it possible to have a text box
+  in the design view, AND a similar text box in the conversation view? … a sub-conversation … so I don't have to answer
+  like: 1. Yes. 2. Yes. … Might also be nice just to have an 'Accept' button that does the same thing."
+  `[C L2290 d4bc3c81]`. That is a wish for the product, not how he has worked so far.
 - On controls: when the Director proposed "Decisions get real option buttons with the recommended one marked" on the
   page `[C L310 b7827613]`, he answered "6. Seems reasonable." `[C L580 queued]`. After round 8 he ranked them: "the
   Director can present the questions to you as well (or tell you to find the design questions in the design). Either way

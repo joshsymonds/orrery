@@ -70,14 +70,15 @@
   // a section that is not written yet is not drawn, and the one being written says so. c: { state, intent, failures,
   //   additions, reqs, premises, exclusions, approach, alternatives, steps, then, questions, checks, writing (the
   //   section being written), refusals: [{ row | section, why }], frozen }
-  // o: { say, unread, qOpen (the question whose options are drawn open), qPicked, qOther, qState, qError }
+  // o: { say, unread, qChat (the scenario its threads' conversation is drawn in) }
   O.contractBody = (c, o = {}) => {
     const drafting = c.state === 'drafting';
     const frozen = c.state === 'accepted' || c.state === 'aside' || c.frozen;
     const deciding = !frozen && !drafting;
     const ctl = { ...o, frozen };
-    const refusal = (id) => { const r = (c.refusals || []).find((x) => x.row === id); return r ? O.inote(`Refused by the checks: ${r.why}`, 'error') : ''; };
-    const secRefusal = (key) => { const r = (c.refusals || []).find((x) => x.section === key); return r ? O.inote(`Refused by the checks: ${r.why}`, 'error') : ''; };
+    const refused = (why) => `<p class="inote error">${icon('warn')}<span>Refused by the checks: ${md(why)}</span></p>`;
+    const refusal = (id) => { const r = (c.refusals || []).find((x) => x.row === id); return r ? refused(r.why) : ''; };
+    const secRefusal = (key) => { const r = (c.refusals || []).find((x) => x.section === key); return r ? refused(r.why) : ''; };
     const rowClass = (row) => cls(row.struck && 'struck', row.pending && 'pending', row.attention && 'attn', o.say === row.id && 'hover', (c.refusals || []).some((x) => x.row === row.id) && 'refused');
     const s = (name, so, body) => {
       const writing = c.writing === name;
@@ -111,7 +112,7 @@
       when(has(c.reqs), () => O.tbl('auto minmax(0, 1.2fr) minmax(0, 1fr)', ['', 'must be true', 'how we’ll know'], c.reqs.map((r) => ({
         class: rowClass(r), anchor: r.id,
         cells: [`<span>${O.idc(r.id)}</span>`, `<span class="strong wide">${md(r.text)} ${O.flags(r)}</span>`,
-          `<span class="wide">${r.test ? `${esc(r.test)} passes: ${code(r.cmd)}${when(r.proves, () => `<span class="proves">${md(r.proves)}</span>`)}` : '<span class="is-bad">no evidence named</span>'} ${rowCtl(r, ctl)}</span>`],
+          `<span class="wide">${r.test ? `${code(r.test)} passes: ${code(r.cmd)}${when(r.proves, () => `<span class="proves">${md(r.proves)}</span>`)}` : '<span class="is-bad">no evidence named</span>'} ${rowCtl(r, ctl)}</span>`],
         detail: refusal(r.id),
       })), 'auto minmax(0, 1fr)'))));
 
@@ -137,16 +138,16 @@
       rest: unread ? '<span class="unread">read this before Accept</span>' : deciding && irreversible.length && o.unread === false ? '<span class="ink-3">you read this</span>' : '',
     }, when(has(c.steps), () => O.tbl('auto minmax(0, 1.4fr) minmax(0, 1fr) auto', ['', 'step', 'target', 'undo'], c.steps.map((x, i) => ({
       class: cls(x.undo === 'none' && 'undo-none', rowClass(x)),
-      cells: [`<span class="id">${i + 1}</span>`, `<span class="strong wide">${md(x.step)} ${O.flags(x)}</span>`, `<span class="wide">${esc(x.target)}</span>`, `<span>${x.undo === 'none' ? O.chip('none: cannot be undone', 'bad', 'warn') : esc(x.undo)}</span>`],
+      cells: [`<span class="id">${i + 1}</span>`, `<span class="strong wide">${md(x.step)} ${O.flags(x)}</span>`, `<span class="wide">${md(x.target)}</span>`, `<span>${x.undo === 'none' ? O.chip('none: cannot be undone', 'bad', 'warn') : esc(x.undo)}</span>`],
       detail: refusal(`step${i + 1}`),
     })), 'auto minmax(0, 1fr) auto') + when(c.then, () => `<p class="inote"><span>Then: ${md(c.then)}</span></p>`) + secRefusal('steps'))));
 
     const openQs = (c.questions || []).filter((q) => !q.answer);
     const doneQs = (c.questions || []).filter((q) => q.answer);
     const decisions = when(!drafting || has(c.questions), () => s('Decisions I need from you', { n: deciding && openQs.length ? openQs.length : undefined, variant: deciding && openQs.length ? 'attention' : '' },
-      (deciding ? O.questionList(openQs, { open: o.qOpen, picked: o.qPicked, other: o.qOther, state: o.qState, error: o.qError, chat: o.qChat }) : '')
+      (deciding ? O.questionList(openQs, { where: 'design', convoGo: o.qChat }) : '')
       + (!openQs.length ? `<p class="inote ok">${icon('check')}<span>None${doneQs.length ? '. Settled:' : '.'}</span></p>` : when(doneQs.length, () => '<p class="inote"><span>Settled:</span></p>'))
-      + each(doneQs, O.qline)));
+      + O.questionList(doneQs, { where: 'design', convoGo: o.qChat })));
 
     const k = c.checks;
     const checks = when(k, () => s('Checks the machines run', {}, `<div class="checks-list"><span class="k">Done</span><span>${md(k.done)}</span>`
@@ -208,7 +209,7 @@
     + `<nav class="tstrip" aria-label="this design's contracts">${each(d.contracts, (c) => { const [word, tone] = O.CSTATE[c.state] || [c.state, '']; return `<a class="${cls('tchip', 'cchip', cur === c.name && 'cur')}" href="${O.go(c.go || 'contract-proposed')}"${attrs({ 'aria-current': cur === c.name ? 'page' : undefined })}>${when(c.rim, () => O.rim(c.rim))}<span>${esc(c.name)}</span><span class="${cls('st', tone && `is-${tone}`)}">${esc(c.short || word)}</span></a>`; })}</nav></div>`;
 
   // contractPage draws a contract's page, in its design's pane. c: the contract. o: { design (for the band), bar (the
-  //   AcceptBar's data), versions, work (the work, once accepted), say, unread, qOpen, close, over, top (html above
+  //   AcceptBar's data), versions, work (the work, once accepted), say, unread, qChat, close, over, top (html above
   //   the sections), delegated, notice, grid (the design's tile face) }
   O.contractPage = (c, o = {}) => {
     const [word, tone] = O.CSTATE[c.pill || c.state] || [c.state, ''];

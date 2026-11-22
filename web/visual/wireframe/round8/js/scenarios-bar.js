@@ -6,7 +6,7 @@
   'use strict';
   const { W } = O;
   const D = W.D;
-  const bar = D.reg('The action bar and its pane');
+  const bar = D.reg(O.BASELINE);
   const E = D.EPICS;
   const A = D.AFTER;
   const BASIS = 'correction 3 [C L2230 63c9ab18] · PROCESS.md 11 [D1 L1321] · round7/head-and-rail.html';

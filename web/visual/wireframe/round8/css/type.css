@@ -12,7 +12,7 @@
 
 :root {
   --o-font-read: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  /* Inter's bold is drawn at 600; the mono has only 400 and 700, so the same token gives it 700. QUESTIONS, 7. */
+  /* Inter's bold is drawn at 600; the mono has only 400 and 700, so the same token gives it 700. */
   --o-font-weight-bold: 600;
 
   /* The machine's two levels keep round 6's numbers. */
@@ -40,15 +40,21 @@ html[data-face="mono"] {
 }
 
 /* Machine text. Each of these is machinery wherever it appears. */
-code, kbd, samp, pre, .kbd, .idc, .commit, .lang,
-.line, .opened, .log, .it > .at, .tr .id,
-.strip, .meter, .ctx,
-.row .l2 .name, .statebar .what .name, .statebar .clock,
-.record code, .mono { font-family: var(--o-font-mono); }
+.it > .at, .tr .id, .strip, .meter, .ctx,
+.row .l2 .name, .statebar .what .name, .statebar .clock { font-family: var(--o-font-mono); }
 .line, .opened:not(.prosey), .log, .it > .at, .strip, .meter, .ctx { font: var(--o-type-small-mono); }
 .meter .name, .ctx .name { font: var(--o-type-label); }
 pre, pre code { font: var(--o-type-small-mono); }
+
+/* The machine guard. Code, a command, a path, an id or a diff is set in Orrery Mono wherever it stands and whatever
+   a component's own font says: this is the one rule in the sheets that is marked important, so no later or more
+   specific rule can hand one of these to the reading face. check.mjs reads this list: it fails if code, pre, kbd or
+   samp is missing from it, if any other font declaration is marked important, and if a drawing holds text that reads
+   as code outside every element the list names. To set new machine text, give it one of these classes; .mach changes
+   the face and nothing else. */
+code, kbd, samp, pre, pre *, .kbd, .idc, .commit, .lang, .line, .opened:not(.prosey), .log, .mono, .mach, .path,
+.record code, .statebar .what { font-family: var(--o-font-mono) !important; }
 /* Inline code sits in a line of Inter: a touch smaller, so its x-height matches the words around it. */
-.prose code, .block code, .opt code, .tr code, .summary code, .ask code { font-size: 0.92em; }
+.prose code, .block code, .opt code, .tr code, .summary code, .ask code, .inote code, .finding code, .checks-list code, .qt-msg code, .lg code { font-size: 0.92em; }
 /* A clock or an age is read as a number: Inter's tabular figures keep a running clock from shifting. */
 .row .age, .statebar .clock, .tr .end, .pill, .chip { font-variant-numeric: tabular-nums; }

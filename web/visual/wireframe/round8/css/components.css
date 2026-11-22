@@ -242,7 +242,7 @@ a.block:hover, .block.hover { --ground: var(--o-surface-raised); }
 .prose li::marker { color: var(--o-prose-marker); }
 .prose code, .block code, .opt code { padding: 0 var(--o-space-4); border-radius: var(--o-radius-1); background: var(--o-surface-well); color: var(--o-prose-code); }
 .block.you code, .opt code { background: var(--o-surface-page); }
-.prose pre { padding: var(--o-space-12) var(--o-space-16); border-radius: var(--o-radius-2); background: var(--o-surface-well); color: var(--o-ink-1); font: var(--o-type-small); overflow-x: auto; }
+.prose pre { padding: var(--o-space-12) var(--o-space-16); border-radius: var(--o-radius-2); background: var(--o-surface-well); color: var(--o-ink-1); font: var(--o-type-small-mono); overflow-x: auto; }
 .prose pre code { padding: 0; background: none; color: var(--o-ink-1); }
 .tok-k { color: var(--o-syntax-keyword); }
 .tok-s { color: var(--o-syntax-string); }
@@ -336,7 +336,7 @@ button.line { width: 100%; }
 .ask > .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-12); }
 .ask .record { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--o-space-4); }
 .ask .record .t-label { color: var(--o-ink-3); }
-.ask .record code { display: block; overflow-wrap: anywhere; padding: var(--o-space-4) var(--o-space-8); border-radius: var(--o-radius-1); background: var(--o-surface-well); color: var(--o-ink-2); font: var(--o-type-small); }
+.ask .record code { display: block; overflow-wrap: anywhere; padding: var(--o-space-4) var(--o-space-8); border-radius: var(--o-radius-1); background: var(--o-surface-well); color: var(--o-ink-2); font: var(--o-type-small-mono); }
 /* An Ask that is over folds to one line. */
 .ask.folded { display: flex; align-items: baseline; gap: var(--o-space-8); padding: var(--o-space-8) var(--o-space-12); border-left-color: var(--o-role-ok); border-radius: 0 var(--o-radius-2) var(--o-radius-2) 0; background: var(--o-surface-well); box-shadow: none; font: var(--o-type-small); color: var(--o-ink-2); }
 .ask.folded .lbl { color: var(--o-role-ok); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); text-transform: uppercase; }

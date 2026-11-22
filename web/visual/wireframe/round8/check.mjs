@@ -6,7 +6,9 @@
 // round 8 nor round 6 draws. It also holds the drawings to the owner's corrections of round 8: no control that starts
 // a design, a goal-file run, research or a steelman pass; nothing that splits a contract or moves a row; every pane
 // joined to a lit tile of the action bar and headed by that tile's group; every scenario with a basis, and a proposal
-// only in the proposals group. It judges nothing about how a drawing looks: that is the owner's eye.
+// only in the proposals group. And it holds machine text to the mono: the guard rule in css/type.css must name code,
+// pre, kbd and samp, be the only font marked important, and cover every text in a drawing that reads as code. It judges
+// nothing about how a drawing looks: that is the owner's eye.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -101,15 +103,66 @@ const GONE = [
 const corrections = (where, html, frame) => {
   for (const [pattern, why] of GONE) { const m = html.match(pattern); if (m) fail(where, `holds “${m[0]}”: ${why}`); }
   if (frame === 'desk' && html.includes('data-side="panel"')) {
-    const lit = (html.match(/class="tile-w[^"]*\bon\b/g) || []).length;
-    if (lit !== 1) fail(where, `a pane is open and ${lit} tiles of the action bar are lit: exactly one is its tab (correction 3)`);
+    const lit = (html.match(/\sdata-lit[\s>]/g) || []).length;
+    if (lit !== 1) fail(where, `a pane is open and ${lit} things are lit as what opened it: exactly one is (correction 3)`);
     if (!html.includes('class="pane-kind"')) fail(where, 'a pane is open and its head does not begin with its tile’s face and group (correction 3)');
   }
-  if (frame === 'phone' && html.includes('class="tilestrip tabs"')) {
-    const lit = (html.match(/class="tile-w[^"]*\bon\b/g) || []).length;
-    if (lit !== 1) fail(where, `the tab strip has ${lit} lit tabs: exactly one is joined to the page (correction 3)`);
+  if (frame === 'phone' && (html.includes('class="tilestrip tabs"') || html.includes('class="rechead"'))) {
+    const lit = (html.match(/\sdata-lit[\s>]/g) || []).length;
+    if (lit !== 1) fail(where, `${lit} things are lit as what the page under them belongs to: exactly one is (correction 3)`);
     if (html.includes('class="rechead"') && !html.includes('class="pane-kind"')) fail(where, 'a record is open under the tabs and its head does not begin with its tab’s face and group (correction 3)');
   }
+};
+
+// ---------- machine text is never in the reading face ----------
+
+// The guard is one rule in css/type.css: a list of selectors whose font-family is the mono, marked important.
+const sheets = ['css/base.css', 'css/components.css', 'css/type.css', 'css/design.css', 'css/wire.css'].map((f) => [f, read(f).replace(/\/\*[\s\S]*?\*\//g, '')]);
+const guardRule = sheets.find(([f]) => f === 'css/type.css')[1].match(/([^{}]+)\{\s*font-family:\s*var\(--o-font-mono\)\s*!important;?\s*\}/);
+if (!guardRule) fail('css/type.css', 'has no machine guard: a rule that sets font-family to the mono, marked important');
+// A guard selector is a chain of simple parts: a tag, a class, a class with one :not(.class), or *.
+const guard = guardRule ? guardRule[1].split(',').map((sel) => sel.trim().split(/\s*>\s*|\s+/).map((part) => {
+  const m = part.match(/^(\*|[a-z]+)?(?:\.([\w-]+))?(?::not\(\.([\w-]+)\))?$/);
+  if (!m) { fail('css/type.css', `the machine guard has a selector check.mjs cannot read: ${sel.trim()}`); return { never: true }; }
+  return { tag: m[1] && m[1] !== '*' ? m[1] : '', cls: m[2] || '', not: m[3] || '' };
+})) : [];
+for (const tag of ['code', 'pre', 'kbd', 'samp']) if (!guard.some((chain) => chain.length === 1 && chain[0].tag === tag && !chain[0].cls)) fail('css/type.css', `the machine guard does not name ${tag}`);
+for (const [file, css] of sheets) {
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/font(-family)?\s*:[^;]*!important/.test(m[2]) && !(guardRule && m[0].trim() === guardRule[0].trim())) fail(file, `marks a font important outside the machine guard: ${m[1].trim().slice(0, 80)}`);
+  }
+}
+const partFits = (part, el) => !part.never && (!part.tag || part.tag === el.tag) && (!part.cls || el.classes.includes(part.cls)) && (!part.not || !el.classes.includes(part.not));
+// inMachine says whether an element with these ancestors (outermost first, itself last) inherits the guard's face.
+const inMachine = (stack) => guard.some((chain) => {
+  for (let end = stack.length - 1; end >= 0; end -= 1) {
+    if (!partFits(chain[chain.length - 1], stack[end])) continue;
+    let at = end - 1; let ok = true;
+    for (let k = chain.length - 2; k >= 0 && ok; k -= 1) { while (at >= 0 && !partFits(chain[k], stack[at])) at -= 1; if (at < 0) ok = false; else at -= 1; }
+    if (ok) return true;
+  }
+  return false;
+});
+// Text that reads as code: an assignment, a call, a file with its extension, a test's name, a command, a path.
+const CODEY = /:=|\w\.\w+\(|\b\w+\(\)|\b[\w./~-]*\w\.(?:go|toml|ts|tsx|kt|json|db|mjs|js|css|proto)\b|\bgo test\b|\brg -n\b|\bsqlite3\b|\bTest[A-Z]\w+|(?:^|[\s(])~\/\w|\borigin\/main\b|(?:^|\s)\.\/[a-z]\w+/;
+const unescape = (t) => t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+// machineText reports the first text in a drawing that reads as code and stands outside every machine element.
+const machineText = (html) => {
+  const stack = [];
+  let last = 0; let skip = 0;
+  for (const m of html.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:"[^"]*"|'[^']*'|[^'">])*?)(\/?)>/g)) {
+    const text = unescape(html.slice(last, m.index));
+    last = m.index + m[0].length;
+    if (!skip && text.trim() && CODEY.test(text) && !inMachine(stack)) return `“${text.trim().slice(0, 70)}” reads as code and is set in the reading face (in <${stack.length ? `${stack[stack.length - 1].tag} class="${stack[stack.length - 1].classes.join(' ')}"` : 'nothing'}>)`;
+    const [, close, name, rest, selfClose] = m;
+    const tag = name.toLowerCase();
+    if (selfClose || VOID.has(tag)) continue;
+    if (close) { const top = stack.pop(); if (top && (top.tag === 'svg' || top.tag === 'title')) skip -= 1; continue; }
+    if (tag === 'svg' || tag === 'title') skip += 1;
+    const c = rest.match(/\sclass="([^"]*)"/);
+    stack.push({ tag, classes: c ? c[1].split(/\s+/).filter(Boolean) : [] });
+  }
+  return '';
 };
 
 let drawn = 0;
@@ -127,7 +180,7 @@ for (const frame of ['desk', 'phone']) {
     if ((s.group === O.PROPOSALS) !== /^proposal P\d/.test(s.basis || '')) fail(s.id, 'a proposal is drawn outside the proposals group, or the group holds something that is not one');
     if (!s.desk && !s.phone) fail(s.id, 'has no drawing');
     if (!s[frame]) continue;
-    try { const html = s[frame](); inspect(`${frame} ${s.id}`, html, ids); corrections(`${frame} ${s.id}`, html, frame); drawn += 1; } catch (e) { fail(`${frame} ${s.id}`, `threw: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
+    try { const html = s[frame](); inspect(`${frame} ${s.id}`, html, ids); corrections(`${frame} ${s.id}`, html, frame); const mt = machineText(html); if (mt) fail(`${frame} ${s.id}`, mt); drawn += 1; } catch (e) { fail(`${frame} ${s.id}`, `threw: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
   }
 }
 
@@ -150,12 +203,14 @@ for (const [page, slot] of [['index.html', '[data-board]'], ['catalog.html', '[d
   try {
     const { O, slots } = run(here, scriptsOf(page), page === 'index.html' ? 'board' : 'catalog');
     inspect(page, slots[slot] && slots[slot].innerHTML, new Set([...O.scenarios.map((s) => s.id)]));
+    if (page === 'catalog.html') { const mt = machineText(slots[slot].innerHTML); if (mt) fail(page, mt); }
   } catch (e) { fail(page, `its scripts threw: ${e.stack.split('\n').slice(0, 4).join(' | ')}`); }
 }
 
 // Every scenario the documents name must be one the board lists. DECISIONS.md also lists, by name, the scenarios the
 // owner's corrections removed; those names are given here so that naming them is not a fault, and drawing one is.
 const REMOVED = { 'DECISIONS.md': [
+  'design-question-page',
   'closure-confirm', 'closure-residual', 'closure-risk-form', 'contract-accept-confirm', 'contract-before-steelman', 'design-approach-picked',
   'design-convo-archive', 'design-handover', 'design-question-other', 'design-question-picked', 'design-set-aside', 'design-taken-over',
   'edge-add', 'edge-added', 'finding-defer', 'finding-dispose', 'finding-open', 'goal-contract', 'goal-ledger', 'goal-read-after', 'goal-running',
@@ -167,7 +222,7 @@ for (const id of Object.values(REMOVED).flat()) if (idsSeen.has(id)) fail('check
 for (const doc of ['flows.md', 'DECISIONS.md', 'BACKLOG.md', 'QUESTIONS.md', 'PROPOSALS.md']) {
   if (!fs.existsSync(path.join(here, doc))) { fail(doc, 'is missing'); continue; }
   for (const [, id] of read(doc).matchAll(/`([a-z]+(?:-[a-z0-9]+)+)`/g)) {
-    if (/^(start|design|research|steelman|finding|ledger|closure|split|edge|row|contract|rail|project|inbox|goal|notice|android|phone|successor|delegated|bar|proposal)-/.test(id) && !idsSeen.has(id) && !known6.has(id) && !(REMOVED[doc] || []).includes(id)) fail(doc, `names the scenario ${id}, which is not drawn`);
+    if (/^(start|design|research|steelman|finding|ledger|closure|split|edge|row|contract|rail|project|inbox|goal|notice|android|phone|successor|delegated|bar|proposal|hold|question)-/.test(id) && !idsSeen.has(id) && !known6.has(id) && !(REMOVED[doc] || []).includes(id)) fail(doc, `names the scenario ${id}, which is not drawn`);
   }
 }
 

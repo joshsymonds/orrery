@@ -66,7 +66,7 @@
   D.words = (stage, now, over = {}) => { const w = {}; const at = stage === 'done' ? 6 : O.DESIGN_STAGES.indexOf(stage); O.DESIGN_STAGES.forEach((s, i) => { if (i < at) w[s] = D.WORDS[s]; }); if (stage !== 'done') w[stage] = now; return { ...w, ...over }; };
 
   // The steelman's section at each moment. The Director runs both passes; nothing here starts one.
-  const satisfied = (id) => ({ D1: 'change-feed R2 compares the content hash.', D2: 'office-alerts F1 and R2 and pilot-push R1 say per channel.', D3: 'office-alerts R3’s test runs in ./alerts.', D4: 'change-feed R3 sends a missed change late, marked late.' }[id]);
+  const satisfied = (id) => ({ D1: 'change-feed R2 compares the content hash.', D2: 'office-alerts F1 and R2 and pilot-push R1 say per channel.', D3: 'office-alerts R3’s test runs in `./alerts`.', D4: 'change-feed R3 sends a missed change late, marked late.' }[id]);
   const closed = () => D.disposed(D.DISPOSED).map((f) => (f.disp === 'adopted' ? { ...f, closure: { state: 'satisfied', text: satisfied(f.id) } } : f));
   D.steel = {
     running: () => ({ budget: D.BUDGET.running, discovery: { state: 'running', clock: '3:12', read: D.READ1 } }),

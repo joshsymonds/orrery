@@ -3,7 +3,9 @@
 Round 8 draws how a piece of work goes from an idea in a conversation to accepted contracts that run as epics, for the
 web at the desk, the web under 1250 and under 760, and the Android app. It is a proposal: nothing here is built.
 
-This is the second version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it
+This is the third version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it; he reviewed
+the second (`5e34f5298`), said "Otherwise this looks really good.", and asked for five more things
+`[C L2290 d4bc3c81]`, which are under "The owner's feedback on the second version" below. Of the first he said
 `[C L2230 63c9ab18]`: "this just seems to have little to do with how my actual process of reading designs and
 interacting with agents works … I am fine suggesting improvements to it but they cannot be snuck in via designs."
 So the round now stands on three documents, in this order:
@@ -24,7 +26,7 @@ letters is at the top of that file.
 Open `index.html` (the board lists every scenario with its id and basis), `desk.html#<id>`, `narrow.html#<id>` (the
 desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Left and right arrows page through.
 
-92 scenarios: 90 drawn for the desk, 90 for the phone. `node lint-css.mjs` holds the sheets to the tokens. Neither
+110 scenarios: 108 drawn for the desk, 108 for the phone. `node lint-css.mjs` holds the sheets to the tokens. Neither
 script takes a picture.
 
 ## The owner's corrections
@@ -107,14 +109,15 @@ Now:
   stage strip, in the budget, in the inbox. No page has a control that starts one. `design-research`,
   `steelman-running`, `closure-running`. When a pass fails or comes back blocked the Director runs it again and says
   so. `steelman-failed`, `steelman-blocked`, `closure-blocked`, `research-failed`.
-- The Director asks in the conversation, in numbered prose with a recommendation, as `PROCESS.md` 3 finds, and he
-  answers in a line each. The Director records each answer with a tool that carries his words; the design shows the
-  answer, that he settled it, and the words. `design-questions`, `design-questions-answered`, `steelman-returned`,
-  `steelman-decided`, `contract-decision-answered`, `contract-addition-kept`, `contract-accept-chat`.
+- The Director asks in the conversation, with a recommendation, as `PROCESS.md` 3 finds, and he answers in words.
+  Each answer is recorded with his words; the design shows the answer, that he settled it, and the words. Since his
+  feedback on the second version each question has its own thread and box (F2 below). `design-questions`,
+  `design-questions-answered`, `steelman-returned`, `steelman-decided`, `contract-decision-answered`,
+  `contract-addition-kept`, `contract-accept-chat`.
 - An answer that is a question back settles nothing, and the design says he asked back. `design-questions-answered`.
-- The option controls stay as the second way, folded behind "or here", because he agreed to them before the round
-  (`[C L310 b7827613]`, "6. Seems reasonable." `[C L580 queued]`; `[C L1925 82d1de5e]`, "Agreed on all."
-  `[C L1976 0b8c6660]`) and ranked them second after it. `design-question-page`, `finding-on-page`.
+- A finding's own control stays as the second way, because he agreed to it before the round (`[C L310 b7827613]`,
+  "6. Seems reasonable." `[C L580 queued]`; `[C L1925 82d1de5e]`, "Agreed on all." `[C L1976 0b8c6660]`) and ranked
+  such controls second after it. `finding-on-page`. A question's option controls became part of its thread (F2).
 
 ### C5. No split screen
 
@@ -157,6 +160,95 @@ view uses the same five states, so a segment of the mark and a row of the view a
 
 Relayed by the coordinator with the corrections: Inter looks good; keep the type. Inter for reading text and Orrery Mono for machine text, as decided on 2026-11-21: 15/21 body,
 13/18 small, 18/24 title, 28/34 display, a read measure of 70ch. Nothing changed.
+
+## The owner's feedback on the second version
+
+All of it is one message, `[C L2290 d4bc3c81]`. "Otherwise this looks really good."
+
+### F1. The catalogue: a title too far from its text
+
+"the title of action bar elements is too far away from its text … the wireframes look correct, so you can just ignore
+this one". The cause was the catalogue's own sheet: `.wf-cat section` made every `section` a grid with gaps, and a
+pane's page is a `section`, so inside a cell its title row was pushed off its body. One rule in `css/wire.css` makes a
+page inside a cell a page again. No component changed.
+
+### F2. Each question is its own small conversation
+
+"is it possible to have a text box in the design view, AND a similar text box in the conversation view? … a
+sub-conversation … so I don't have to answer like: 1. Yes. 2. Yes. … Might also be nice just to have an 'Accept' button
+that does the same thing."
+
+Drawn as `QuestionThread`, which is round 6's Ask grown a thread:
+
+- **One block per question**, with the question, its options with the recommended one marked, and under them its own
+  thread, its own answer box, and Accept.
+- **In two places from one record.** The Director's message that asks is followed in the transcript by a block of its
+  questions; the design lists the same threads under Questions, and a contract lists the ones it carries under
+  "Decisions I need from you". An answer in either place shows in both. `design-questions`
+- **Accept takes the recommendation** and is the same as typing it. It settles at once, with no turn of the
+  Director's. `question-accept`
+- **Typing** in a question's box is his answer to that question and to nothing else. An option's row puts that option
+  in the box. `question-typing`
+- **Back and forth.** A question back does not settle it: the Director answers in the same thread, the block says so
+  in attention, and the box stays. `design-questions-answered`, `contract-decisions`
+- **Not an option.** The Director reads what he typed, says in the thread what it took it as, and records that with
+  his words. `question-not-option`
+- **Settled**, the block is one line: the answer, that he settled it, how (accepted the recommendation, or his words
+  quoted, and in which place), with the thread folded behind it. `contract-decision-answered`
+- **The Director is told** by one line in the transcript per answer ("Answered · Q1 settled: as guessed"), and sees it
+  as his answer to that question. `steelman-decided`
+- A reply in the conversation's own box still works, and is recorded as "from your reply in the conversation".
+
+The steelman's choices are questions, so they are threads too. `steelman-returned`. What this needs from the server is
+`BACKLOG.md` B4.
+
+### F3. Code is in Orrery Mono, and cannot fall back to Inter
+
+"`hash := sha256.Sum256(body)` needs to be in my nice monospace font, and other similar code blocks."
+
+Three faults were found, and one cause under them:
+
+- A research report's evidence line was a plain `span`. It is `code` now.
+- A fenced code block in a reply (`.prose pre`) and the recorded line of an Ask (`.ask .record code`) took the small
+  reading token, because their rules were more specific than the rule that named them machine text.
+- A test's name, a release target, a live tool line in the inbox, an agent's activity and several paths in prose were
+  not marked as code at all.
+
+The cause was that machine text was declared by a rule any later or more specific `font` could override. It is now
+one guard rule in `css/type.css`, the only font declaration in the sheets marked important: `code`, `pre`, `kbd`,
+`samp`, and the classes for ids, commits, tool lines, logs, paths and commands. `node check.mjs` fails if the guard
+loses one of the four tags, if any other font is marked important, or if a drawing holds text that reads as code (an
+assignment, a call, a file with its extension, a test's name, a command, a path) outside every element the guard
+names. Every place it found is fixed, and putting the first fault back makes it fail.
+
+### F4. The log's lines
+
+"The tag is good but the lines are kind of jumbled and the ones without a tag don't look as great."
+
+Every line now has the same four parts in the same columns: when (mono), who, what, and under the what, why. Who is a
+`WhoTag` of one shape for all three makers, so the names form a straight edge; the Director's is in the engine's
+colour, his and orreryd's differ by icon and ink. His words stand on his rail; the Director's reason is plain. On the
+phone the when and the who share the first line. One answer is one line: "Settled Q1, Q2 and Q4" became three.
+
+### F5. The action bar: alternatives to compare
+
+"'Design' => 'Its Epics' in the action bar is confusing, and overall the action bar is just too empty. Right now in
+this session it has one running agent (I think?) but this just seems like a bad way to express this. We might need a
+better visual idiom than the action bar unfortunately..."
+
+The bar is not replaced. It is kept as the baseline group, and three alternatives are drawn beside it, each its own
+group, each for the same three conversations (one running sub-agent; a design with three epics; a busy one) and once
+with a pane open. Each is marked "ALTERNATIVE" in the frame. All four keep his corrections: a design visibly linked to
+its epics, epics as its children, and a pane that belongs to what opened it. `QUESTIONS.md` 1 recommends B.
+
+| | what it is | what it fixes | what it costs |
+|---|---|---|---|
+| **Baseline: the action bar** `hold-bar-agent`, `hold-bar-design`, `hold-bar-busy`, `bar-design` | A rail of tiles in named groups; the lit tile is the pane's tab. | Nothing new. Each design is now followed by its own epics. | A full-height rail for one tile. Icons and a count say little: one agent is a "1". "design" then "its epics" has to be decoded. |
+| **A, the column** `hold-list-agent`, `hold-list-design`, `hold-list-busy`, `hold-list-open` | A column of words on the right: the inbox's tree for this conversation. The lit row is on the pane's ground and breaks the column's edge. | Parent and child read as in the inbox. An agent is a row that says what it is for and what it is reading. No column when nothing is held. | 264 of width whenever anything is held; with a pane open there are three columns and the conversation is the narrowest. A column for one row is still mostly empty. |
+| **B, the shelf** `hold-shelf-agent`, `hold-shelf-design`, `hold-shelf-busy`, `hold-shelf-open` | One row under the title. A design is a capsule holding its epics; the lit chip is a tab standing on the row's edge, directly above its pane. | Nothing is ever empty: no row when nothing is held, one chip in words for one agent. The link is containment, with no label to decode. The pane hangs from its tab. Desk and phone are one idiom. | A row of height when anything is held (it replaces the band's ask lines, so often none). A busy row scrolls sideways. Several agents are one chip, so each one's work is a press away. |
+| **C, the work pane** `hold-pane-agent`, `hold-pane-design`, `hold-pane-busy`, `hold-pane-list`, `hold-pane-open` | One line in the title row says what is held; it opens one pane, which lists everything and is drilled into. | The least chrome: nothing beside or under the conversation. One agent is a phrase in the title. | Epics are not seen until the pane is open. Moving between two things goes through the list. With no tile to join, the pane's belonging rests on a lit line and a trail of names. |
+
+The catalogue has `HoldsColumn`, `HoldsFold`, `HoldsShelf`, `HoldsLine` and `HoldsCrumbs`.
 
 ## What research took out as well
 
@@ -234,7 +326,16 @@ prose with reasons, and nothing on a notification accepts. `notice-design`, `and
 
 ## What changed in the scenario list
 
-First version: 111 scenarios. This version: 92. Removed 45, added 26.
+First version: 111 scenarios. Second: 92 (45 removed, 26 added). This version: 110 (19 added, 1 removed).
+
+Since the second version. Added: `question-accept`, `question-typing`, `question-not-option`; `hold-bar-agent`,
+`hold-bar-design`, `hold-bar-busy`; `hold-list-agent`, `hold-list-design`, `hold-list-busy`, `hold-list-open`;
+`hold-shelf-agent`, `hold-shelf-design`, `hold-shelf-busy`, `hold-shelf-open`; `hold-pane-agent`, `hold-pane-design`,
+`hold-pane-busy`, `hold-pane-list`, `hold-pane-open`. Removed: `design-question-page`, whose option controls are now
+part of every question's thread. Redrawn with threads: `design-questions`, `design-questions-answered`,
+`steelman-returned`, `steelman-decided`, `contract-decisions`, `contract-decision-answered`.
+
+From the first version to the second:
 
 Removed, by correction:
 
@@ -252,7 +353,7 @@ Removed, by correction:
   `design-taken-over`, `design-convo-archive`, `design-set-aside`. `phone-accept` and `phone-accepted` are the phone
   drawings of `contract-ready` and `contract-accepted`.
 
-Added: `design-said`; `design-question-page`; `steelman-running`, `steelman-returned`, `steelman-decided`,
+Added: `design-said`; `design-question-page` (since removed); `steelman-running`, `steelman-returned`, `steelman-decided`,
 `finding-on-page`, `closure-accepted-risk`; `design-split`; `contract-accept-chat`; `contract-work`,
 `epic-from-design`; `delegated-told`, `delegated-read-after`, `delegated-contract`, `delegated-ledger`; `bar-all`,
 `bar-design`, `bar-contract`, `bar-epic`, `bar-epic-one`, `bar-agents`, `bar-running`, `bar-many`;
@@ -267,7 +368,9 @@ Added: `design-said`; `design-question-page`; `steelman-running`, `steelman-retu
 | Round 6: on touch a tile opens a page or a sheet. | On touch the bar is a row of tabs, the conversation first; every element is a tab page. |
 | Round 6: an epic's mark is a gauge of tasks. | The requirement rim he chose in orrery-legible-epics, wherever a design's epic is drawn. |
 | Round 6: an epic hangs under its conversation. | An epic that came from a design hangs under the design, which hangs under the conversation. |
-| Round 6: a ContractBlock in the transcript. | A DesignBlock: started, recorded, split, steelman, proposed, accepted, set aside, delegated, refused. |
+| Round 6: a ContractBlock in the transcript. | A DesignBlock: started, answered, recorded, split, steelman, proposed, accepted, set aside, delegated, refused. |
+| Round 6: the Ask, one question with options, pick then confirm. | A QuestionThread: the Ask with its own thread, its own answer box and Accept, in the transcript and in the design. |
+| Round 6: machine text is whatever a component's font says. | One guard rule names it, and check.mjs holds drawings to it. |
 | Round 6: `contract-to-accept`, `convo-contract`. | `contract-proposed`, `rail-design`. |
 | Round 6: one face. | Two. |
 | Round 7: the head (A4) and the collapsed inbox (B2c). | Kept as drawn. |

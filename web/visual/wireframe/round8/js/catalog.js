@@ -47,7 +47,7 @@
   ], { cell: 150 });
 
   // ---------- the action bar and its pane ----------
-  h2('The action bar and its pane', 'The lit tile is a tab and the pane is its page: one ground, one unbroken outline. The pane’s head begins with the tile’s own face and group name. This holds for every element of the bar.');
+  h2('The action bar and its pane', 'The baseline. The lit tile is a tab and the pane is its page: one ground, one unbroken outline. The pane’s head begins with the tile’s own face and group name. This holds for every element of the bar.');
   const full = (over = {}) => D.work({ grid: D.grid(A.running), state: '1 released · 2 building', epics: D.epicsOf(A.running), agents: D.AGENTS, background: D.SHELLS, ...over });
   const one3 = () => D.work({ grid: ['live'], state: 'office-alerts is building', epics: [E.officeBuilding], agents: D.AGENTS, background: D.SHELLS });
   const paneOf = (work, on, kind, face, here, crumbs = []) => `<div class="app" data-inbox="rail" data-side="panel">${O.sidePanel({ label: kind, page: O.page({ class: 'rpage', title: O.recordTitle({ kind, face, crumbs, here, one: true, close: 'bar-all' }), body: '<div class="spage"><div class="inner"><p class="inote"><span>the pane’s page</span></p></div></div>' }) })}${O.workRail(work, on)}</div>`;
@@ -86,16 +86,39 @@
     ['Conversation', O.titleRow({ dir: 'tidepool', here: D.TITLE, strip: W.strip(W.ctx.low), cmds: O.convoCmds() }), 'flush'],
   ], { cell: 760 });
   comp('SubjectBand', 'under the title: one line for each thing the conversation holds that waits on you, in words', [
-    ['QuestionsAsked', O.subject(D.work({ asks: [{ name: D.SLUG, asks: '4 questions, asked at 13:04: answer by number', act: 'Open', go: 'design-questions' }] })), 'flush'],
-    ['SteelmanBack', O.subject(D.work({ asks: [{ name: D.SLUG, icon: 'steel', asks: 'the steelman is back: 2 decisions, answer by number', act: 'Open', go: 'steelman-returned' }] })), 'flush'],
+    ['QuestionsAsked', O.subject(D.work({ asks: [{ name: D.SLUG, asks: '4 questions open, each with its own box', act: 'Open', go: 'design-questions' }] })), 'flush'],
+    ['SteelmanBack', O.subject(D.work({ asks: [{ name: D.SLUG, icon: 'steel', asks: 'the steelman is back: 2 questions, each with its own box', act: 'Open', go: 'steelman-returned' }] })), 'flush'],
     ['Proposed', O.subject(D.work({ asks: D.PROP_ASK })), 'flush'], ['OpenOnRight', O.subject(D.work({ asks: D.PROP_ASK }), D.SLUG), 'flush'],
   ], { cell: 520 });
+
+  // ---------- alternatives to the action bar ----------
+  h2('What a conversation holds: three alternatives', 'To compare with the action bar above. None replaces it. Each is drawn from the same data: a design with the epics that came from it, sub-agents, what was left running.');
+  const three = () => D.work({ grid: ['ok', 'live', 'live'], state: '1 released · 2 building', epics: [E.feedReleased, E.officeBuilding, E.pilotsBuilding] });
+  const oneAgent = { agents: [W.agents[0]] };
+  const HELDRIM = { reqs: ['proven', 'held', 'flight', ''], centre: 'ask' };
+  const busy = () => ({ designs: [{ slug: D.SLUG, grid: ['ok', 'attention', 'live', 'quiet'], asks: [{ asks: 'office-alerts asks you a question' }], state: '1 released · 2 building · 1 waits', go: 'design-epics-running' }, { slug: 'port-names', grid: ['draft'], asks: [], live: true, state: 'drafting 1 contract', go: 'design-drafting' }],
+    epics: [E.feedReleased, { ...E.officeBuilding, rim: HELDRIM, state: 'building · held on a question', asks: 'asks: is a retry the office did receive a repeat?' }, E.pilotsBuilding, E.historyWaiting].map((e) => ({ of: D.SLUG, ...e })), agents: D.AGENTS, background: D.SHELLS });
+  const colOf = (w, on, side = 'rail') => `<div class="app" data-inbox="rail" data-side="${side}" data-holds="list"><span class="grow"></span>${O.holdList(w, on)}</div>`;
+  comp('HoldsColumn', 'alternative A: a column of words, the inbox’s tree for one conversation. Absent when nothing is held', [
+    ['OneAgent', colOf(oneAgent), 'side flush'], ['DesignWithThreeEpics', colOf(three()), 'side flush'], ['Busy', colOf(busy()), 'side flush'], ['EpicLit', colOf(three(), 'office-alerts', 'panel'), 'side flush'], ['DesignLit', colOf(three(), D.SLUG, 'panel'), 'side flush'],
+  ], { cell: 290 });
+  comp('HoldsFold', 'alternative A on touch: one line under the title, unfolding to the tree', [['Folded', O.holdFold(three()), 'flush'], ['Unfolded', O.holdFold(busy(), { open: true }), 'flush'], ['NamesTheOpenRecord', O.holdFold(three(), { on: true, onWords: 'tide-alerts › office-alerts' }), 'flush']], { cell: 420, touch: true });
+  comp('HoldsShelf', 'alternative B: a row under the title. A design is a capsule that holds its epics; the lit chip is the pane’s tab. Absent when nothing is held', [
+    ['OneAgent', O.shelf(oneAgent), 'flush'], ['DesignWithThreeEpics', O.shelf(three()), 'flush'], ['Busy', O.shelf(busy()), 'flush'], ['EpicLit', O.shelf(three(), 'office-alerts'), 'flush'], ['DesignLit', O.shelf(three(), D.SLUG), 'flush'], ['AgentsLit', O.shelf(busy(), 'agents'), 'flush'],
+  ], { cell: 760 });
+  comp('HoldsShelf', 'the same on touch', [['DesignWithThreeEpics', O.shelf(three()), 'flush'], ['EpicLit', O.shelf(three(), 'office-alerts'), 'flush']], { cell: 420, touch: true });
+  comp('HoldsLine', 'alternative C: one line in the title row that says what is held, and opens the work pane', [
+    ['OneAgent', O.holdSum(oneAgent), 'row'], ['DesignWithThreeEpics', O.holdSum(three()), 'row'], ['Busy', O.holdSum(busy()), 'row'], ['PaneOpen', O.holdSum(three(), true), 'row'],
+  ], { cell: 620 });
+  comp('HoldsCrumbs', 'alternative C on touch: where in the work pane a record is', [['Epic', O.holdCrumbs([{ t: 'everything', go: 'hold-pane-list' }, { t: D.SLUG, go: 'hold-pane-list' }, { t: 'office-alerts', go: 'hold-pane-open' }]), 'flush']], { cell: 420, touch: true });
 
   // ---------- the conversation ----------
   h2('In the conversation', 'The conversation is where he reads and decides. These are the lines the design leaves in it.');
   comp('DesignBlock', 'one line in the transcript for each thing the Director did to the design', [
     ['Started', one({ k: 'design', v: 'started', text: 'Started a design from this conversation.', slug: D.SLUG, go: 'design-first-moment' })],
-    ['Recorded', one({ k: 'design', v: 'recorded', label: 'Recorded', text: 'Q1, Q2 and Q4 settled from your reply.', more: 'Q3 is still open: you asked back', slug: D.SLUG, go: 'design-questions-answered' })],
+    ['Answered', one({ k: 'design', v: 'recorded', label: 'Answered', text: 'Q1 settled: as guessed.', more: 'you accepted the recommendation', slug: 'Q1', go: 'design-questions-answered' })],
+    ['DirectorAnsweredInAThread', one({ k: 'design', v: 'asked', label: 'Question', text: 'Q3 is still open: the Director answered what you asked, in its thread.', slug: 'Q3', go: 'design-questions-answered' })],
+    ['Recorded', one({ k: 'design', v: 'recorded', label: 'Recorded', text: 'office-alerts is now v2: R1 says the next two days.', slug: 'office-alerts', go: 'contract-decision-answered' })],
     ['Split', one({ k: 'design', v: 'started', label: 'Design', text: 'Split into four contracts.', more: 'change-feed · office-alerts · pilot-push · alert-history', slug: D.SLUG, go: 'design-split' })],
     ['SteelmanNeedsYou', one({ k: 'design', v: 'steelman', attention: true, label: 'Steelman', text: 'Discovery returned: needs your decision.', more: '6 findings · 2 are choices', slug: D.SLUG, go: 'steelman-returned' })],
     ['SteelmanReady', one({ k: 'design', v: 'steelman', label: 'Steelman', text: 'Closure returned: ready.', slug: D.SLUG, go: 'closure-ready' })],
@@ -106,12 +129,15 @@
     ['Delegated', one({ k: 'design', v: 'delegated', label: 'Delegated', text: 'You handed this design’s decisions to the Director.', more: 'in your words, 13:58', slug: D.SLUG, go: 'delegated-told' })],
     ['Refused', one({ k: 'design', v: 'refused', text: 'This conversation cannot change tide-alerts: another conversation works it.', slug: D.SLUG, go: 'design-two-convos' })],
   ], { cell: 560 });
+  comp('QuestionsBlock', 'the questions a message of the Director’s asks, each a QuestionThread, in the transcript where they were asked', [
+    ['TwoOpen', one(D.qblock(['Q5', 'Q6'], D.qNow('steelman')))], ['OneSettledOneOpen', one(D.qblock(['Q5', 'Q6'], { ...D.qNow('steelman'), Q5: S.Q5() }))], ['BothSettled', one(D.qblock(['Q5', 'Q6'], D.qNow('decided')))],
+  ], { cell: 620 });
   comp('EpicEventBlock', 'round 6’s line from an epic, now led by the epic’s rim', [
     ['Created', one({ k: 'epicevent', v: 'created', text: 'Created the epic from the accepted contract.', slug: 'change-feed', rim: { reqs: ['', '', ''] }, go: 'design-epics-waiting' })],
     ['Released', one({ k: 'epicevent', v: 'release', text: 'Released v0.47.0. office-alerts and pilot-push have started.', slug: 'change-feed', rim: E.feedReleased.rim, go: 'design-epics-running' })],
   ], { cell: 560 });
-  comp('Dock', 'the reply box when the turn ended on the Director’s questions, and with a row as what the message is about', [
-    ['AnswerByNumber', O.dock(D.DOCK.waiting).replace('class="dock"', 'class="dock flat"')],
+  comp('Dock', 'the conversation’s own reply box when the turn ended on questions that each have a box, and with a row as what the message is about', [
+    ['QuestionsHaveTheirOwnBoxes', O.dock(D.DOCK.waiting).replace('class="dock"', 'class="dock flat"')],
     ['AboutARow', O.dock({ state: 'done', what: '· 15:03', name: 'tidepool', about: '<b>office-alerts R4</b> · A failed send is retried three times.', focused: true, draft: 'Three is arbitrary. What does the office’s endpoint do on a retry?' }).replace('class="dock"', 'class="dock flat"')],
   ], { cell: 560 });
   comp('EndedBar', 'where the dock was, when the conversation ended with its design open', [['DesignOpen', O.endedBar({ when: '· 2d ago', text: 'This conversation has ended, and tide-alerts is still open: four contracts are proposed. Continue it in a new conversation, which starts with the design and its log.', acts: O.btn('Continue in a new conversation', { variant: 'primary', icon: 'plus' }) }).replace('class="dock"', 'class="dock flat"')]], { cell: 560 });
@@ -158,21 +184,28 @@
   comp('ResearchReport', 'a report, opened: the answer, each claim with its file and line or its NOT FOUND, what was not inspected, what it became', [
     ['Found', O.report(R.hash)], ['FoundAndNotFound', O.report(R.office)], ['NotFound', O.report(R.shift)], ['Blocked', O.report(R.stale)], ['Failed', O.report(R.failed)],
   ], { cell: 620 });
-  comp('OpenQuestion', 'a question as the design keeps it while it is open: where it was asked, and the two ways to answer', [
-    ['Asked', O.qopen(D.Q.Q2)], ['OnAContract', O.qopen(D.Q.Q3)], ['YouAskedBack', O.qopen(D.Q3_ASKED_BACK)], ['FromAFinding', O.qopen(D.Q.Q5)],
-  ], { cell: 560 });
-  comp('QuestionLine', 'a settled question: the answer, who settled it, and the words it was taken from', [
-    ['You', O.qline(S.Q2())], ['YouNotAnOption', O.qline(D.answered(D.Q.Q2, 'The office, and the pilot of each ship due in the next six hours', 'you', { at: '13:21', words: '2. Office, and whoever is bringing a ship in over the next six hours.' }))],
-    ['Director', O.qline(D.answered(D.Q.Q3, 'The next two days only', 'director', { at: '14:22', reason: 'The office plans two days out, and fewer alerts is the stabler choice.' }))],
-  ], { cell: 560 });
-  comp('Question', 'second way: a question’s options as controls. Pick, then confirm; the line that will be recorded is shown first', [
-    ['Open', O.question(D.Q.Q3)], ['Picked', O.question(D.Q.Q3, { picked: 0 })], ['SomethingElse', O.question(D.Q.Q3, { other: 'The next two days, and any table for today.' })],
-    ['Sending', O.question(D.Q.Q3, { picked: 0, state: 'sending' })], ['Error', O.question(D.Q.Q3, { picked: 0, state: 'error', error: 'Not recorded: the server did not answer. Your choice is kept; try again.' })],
-  ], { cell: 560 });
+  const T = (q, where = 'design') => O.qthread(q, { where });
+  const BACK = D.Q3_ASKED_BACK;
+  comp('QuestionThread', 'one question with its own small conversation, its own answer box, and Accept, which takes the recommendation. The same block in the transcript and in the design; an answer in either shows in both', [
+    ['Open', T(D.Q.Q2)], ['OpenInTheConversation', T(D.Q.Q2, 'convo')], ['OnAContract', T(D.Q.Q3)], ['FromAFinding', T(D.Q.Q5)],
+    ['Typing', T({ ...D.Q.Q2, draft: 'Office and the pilots on shift.', focused: true })], ['Sending', T({ ...D.Q.Q2, draft: 'Office and the pilots on shift.', sending: true })],
+    ['DirectorIsReading', T({ ...D.Q.Q4, waiting: true, thread: [{ by: 'you', at: '13:21', where: 'the conversation', text: 'However many.' }] })],
+    ['YouAskedDirectorAnswered', T(BACK)], ['AnswerAfterAskingBack', T({ ...BACK, draft: 'Two days then.', focused: true })],
+    ['NotRecorded', T({ ...D.Q.Q2, draft: 'Office and the pilots on shift.', error: 'Not recorded: the server did not answer. Your words are kept; send again.' })],
+    ['SettledByAccept', T(S.Q1())], ['SettledFromYourAnswer', T(S.Q2())], ['SettledFromAReplyInTheConversation', T(D.answered(D.Q.Q2, 'The office and the pilots on shift', 'you', { at: '13:21', how: 'reply', words: '2. Office and the pilots.' }))],
+    ['SettledThreadFolded', T(S.Q4())], ['SettledThreadOpen', T({ ...S.Q3(), openThread: true })],
+    ['SettledByDirector', T(D.answered(D.Q.Q3, 'The next two days only', 'director', { at: '14:22', reason: 'The office plans two days out, and fewer alerts is the stabler choice.' }))],
+  ], { cell: 620 });
+  comp('QuestionThread', 'the same on touch', [['Open', T(D.Q.Q3)], ['YouAskedDirectorAnswered', T(BACK)], ['SettledThreadOpen', T({ ...S.Q3(), openThread: true })]], { cell: 420, touch: true });
   comp('ApproachCompare', 'two or three ways to do it, the same facts for each. A record: the choice is made in the conversation', [
     ['Compared', O.approaches({ ...D.approaches, asked: '13:28' })], ['Chosen', O.approaches(D.CHOSEN)], ['ChosenByDirector', O.approaches({ ...D.approaches, chosen: 0, by: 'director', at: '14:01', reason: 'It is the only one that can send a missed change late.' })],
   ], { cell: 760 });
-  comp('Log', 'the design’s log: what was decided, when, and by whom', [['Default', O.dlog(D.log('start', 'q124', 'approach', 'split', 'discovery', 'd1236', 'q56'), '4')]], { cell: 620 });
+  comp('WhoTag', 'one of the three makers, as a tag of one shape, so a column of them lines up', [['You', O.who('you'), 'row'], ['Director', O.who('director'), 'row'], ['Orreryd', O.who('orrery'), 'row']], { cell: 180 });
+  comp('Log', 'the design’s log. Every line has the same columns: when, who, what, and under the what, why', [
+    ['Default', O.dlog(D.log('start', 'q124', 'approach', 'split', 'discovery', 'd1236', 'q56'), '4')],
+    ['OneLineEach', O.dlog([{ at: '14:20', by: 'director', text: 'Adopted **D1**, **D2** and **D3**; deferred **D6**.', reason: 'Each needs only the text changed, or adds a row nobody asked for.' }, { at: '14:20', by: 'orrery', text: 'The steelman’s discovery returned: needs your decision · 6 findings.' }, { at: '13:19', by: 'you', text: 'Settled **Q1**: as guessed. You accepted the recommendation.' }, { at: '13:21', by: 'you', text: 'Settled **Q4**: let the research decide.', reason: 'However many.' }])],
+  ], { cell: 620 });
+  comp('Log', 'the same on touch: when and who on one line, then what, then why', [['Default', O.dlog(D.log('split', 'discovery', 'd1236', 'q56'))]], { cell: 420, touch: true });
 
   // ---------- the steelman ----------
   h2('The steelman', 'Both passes are run by the Director. No component here starts one.');
@@ -189,7 +222,7 @@
   comp('Finding', 'one numbered finding and its one disposition, with who gave it', [
     ['AdoptedByDirector', f(0, D.DISPOSED.D1)], ['AdoptedOpened', f(0, D.DISPOSED.D1, { fold: false })], ['WaitsOnAQuestion', f(3, { question: 'Q5' })], ['AdoptedByYou', f(3, D.DISPOSED.D4)], ['RejectedByYou', f(4, D.DISPOSED.D5)], ['DeferredByDirector', f(5, D.DISPOSED.D6)],
     ['Frozen', f(0, D.DISPOSED.D1, { frozen: true })], ['ClosureSatisfied', f(0, { ...D.DISPOSED.D1, closure: { state: 'satisfied', text: 'change-feed R2 compares the content hash.' } }, { frozen: true })],
-    ['StillOpenRevisedAfter', f(2, { ...D.DISPOSED.D3, closure: { state: 'open', text: 'Its command still runs ./pilotpush.' }, after: { state: 'revised', by: 'director', words: 'The command now runs ./alerts. Revised 15:02; the budget is spent.' } }, { frozen: true })],
+    ['StillOpenRevisedAfter', f(2, { ...D.DISPOSED.D3, closure: { state: 'open', text: 'Its command still runs `./pilotpush`.' }, after: { state: 'revised', by: 'director', words: 'The command now runs `./alerts`. Revised 15:02; the budget is spent.' } }, { frozen: true })],
     ['StillOpenAcceptedRisk', f(1, { ...D.DISPOSED.D2, closure: { state: 'open', text: 'pilot-push’s title does not say “per channel”.' }, after: { state: 'risk', by: 'director', words: 'The requirement is what is tested; the title is not.' } }, { frozen: true })],
     ['SecondWayRejectForm', f(4, { question: 'Q6', form: 'reject', draft: 'They asked for both devices.' })], ['SecondWayDeferForm', f(5, { form: 'defer', draft: 'the history holds a year of rows.' })],
   ], { cell: 620 });
@@ -250,9 +283,9 @@
     ['RequirementBeingRemoved', sect(office({ state: 'revising' }, { R4: { pending: 'removing' } }), {}, NAMES[3])], ['RequirementTalkLit', sect(office(), { say: 'R4' }, NAMES[3])],
     ['AssumptionsNotFound', sect(D.contract('pilots', { state: 'proposed' }), {}, NAMES[4])],
     ['StepsUnread', sect(office(), { unread: true }, NAMES[7])], ['StepsRead', sect(office(), { unread: false }, NAMES[7])], ['StepsAccepted', sect(office({ state: 'accepted' }), {}, NAMES[7])],
-    ['DecisionOpen', sect(office(), {}, NAMES[8])], ['DecisionSecondWay', sect(office(), { qOpen: 'Q3', qPicked: 0 }, NAMES[8])], ['DecisionSettledInYourWords', sect(D.office2(), {}, NAMES[8])],
+    ['DecisionOpen', sect(office(), {}, NAMES[8])], ['DecisionSettledInYourWords', sect(D.office2(), {}, NAMES[8])],
     ['DecisionSettledByDirector', sect(office({ state: 'accepted', questions: [D.answered(D.Q.Q3, 'The next two days only', 'director', { at: '14:22', reason: 'The office plans two days out, and fewer alerts is the stabler choice.' })] }), {}, NAMES[8])], ['DecisionsNone', sect(office({ questions: [] }), {}, NAMES[8])],
-    ['ChecksRefused', sect(office({ refusals: [{ section: 'checks', why: 'the gate “check” is not named in .orrery/project.toml.' }] }), {}, NAMES[9])],
+    ['ChecksRefused', sect(office({ refusals: [{ section: 'checks', why: 'the gate “check” is not named in `.orrery/project.toml`.' }] }), {}, NAMES[9])],
   ], { cell: 760 });
   comp('AcceptBar', 'the bar at a contract’s foot: what is left and Accept, or what was done and how. Accept is one press', [
     ['Drafting', O.acceptBar({ state: 'drafting' }), 'flush'], ['Closed', O.acceptBar({ state: 'closed', left: D.OFFICE_LEFT }), 'flush'], ['Revising', O.acceptBar({ state: 'revising', version: 1 }), 'flush'], ['Ready', O.acceptBar({ state: 'ready', version: 1 }), 'flush'],

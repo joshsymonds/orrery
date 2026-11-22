@@ -11,9 +11,9 @@
 
   const rs = (over = {}) => D.design({ stage: 'Research', tone: 'live', pills: [['research · 4m', 'live'], ['4 questions for you', 'attention']], stageWords: { Research: '3 back · 1 running · 1 blocked', Questions: '4 asked in the conversation' },
     now: 'Three scouts are back, one is still reading, and one could not run. Four questions are open in the conversation.',
-    needs: [{ icon: 'question', ids: ['Q1', 'Q2', 'Q3', 'Q4'], text: 'asked in the conversation at 13:04', act: 'Answer there', go: 'design-questions' }],
+    needs: [{ icon: 'question', ids: ['Q1', 'Q2', 'Q3', 'Q4'], text: 'each has its own box under Questions', act: 'Go to them', go: 'design-questions' }],
     questions: D.QS.asked(), research: D.researchAll({ running: true }), researchNote: '3 returned · 1 running · 1 blocked', log: D.log('start'), scrollTo: '#research', ...over });
-  const rsConvo = { items: D.talk('research', 6), work: D.work({ live: true, state: 'researching', asks: [{ name: D.SLUG, asks: '4 questions, asked at 13:04', act: 'Open', go: 'design-questions' }] }), here: D.SLUG, dock: D.DOCK.working('Read', 'push/send.go', '0:42') };
+  const rsConvo = { items: D.talk('research', 6), work: D.work({ live: true, state: 'researching', asks: [{ name: D.SLUG, asks: '4 questions open, each with its own box', act: 'Open', go: 'design-questions' }] }), here: D.SLUG, dock: D.DOCK.working('Read', 'push/send.go', '0:42') };
   const open = (key, running = true) => D.researchAll({ running }).map((r) => (r.name === D.research[key].name ? { ...r, open: true } : r));
   grow('design-research', 'Research, running by itself', 'PROCESS.md 2 · correction 4 [C L2230 63c9ab18]',
     'The Director sends out read-only scouts without being asked and says so in the conversation. Each is a row in the design: its question, then its answer in a line, or what it is doing while it runs. The design’s tile carries the running dot, and the inbox shows the design under its conversation, so a step of a design is never invisible, which is what he could not see before [T L748]. There is no control that starts research.', () => ({
@@ -34,27 +34,46 @@
 
   // ---------- questions ----------
 
-  const qs = (over = {}) => D.design({ stage: 'Questions', tone: 'attention', pills: [['4 questions for you', 'attention']], stageWords: D.words('Questions', '4 asked · 0 settled', { Research: '4 back · 1 blocked' }),
-    now: 'The research is back. Four questions are open; the Director asked them in the conversation and goes on drafting what does not depend on them.',
-    needs: [{ icon: 'question', ids: ['Q1', 'Q2', 'Q3', 'Q4'], text: 'asked in the conversation at 13:04, each with a recommendation', act: 'Answer there', go: 'design-questions' }],
-    questions: D.QS.asked(), research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start'), scrollTo: '#questions', ...over });
-  const qConvo = { items: D.talk('research', 5), work: D.work({ state: '4 questions for you', asks: [{ name: D.SLUG, asks: '4 questions, asked at 13:04: answer by number', act: 'Open', go: 'design-questions' }] }), here: D.SLUG, dock: D.DOCK.waiting };
-  grow('design-questions', 'The Director asks, in the conversation', 'PROCESS.md 3',
-    'Questions are asked in prose, numbered, two to four at a time, each with its options and a recommendation. They are in the conversation, where he answers, and the turn ends on them without the blocking question tool. The design keeps each one as a row that says where it was asked; the band and the tile say four things wait on him.', () => ({
-      convo: qConvo, record: () => O.designPage(qs()),
+  const FB = 'owner’s feedback [C L2290 d4bc3c81]';
+  const IDS = ['Q1', 'Q2', 'Q3', 'Q4'];
+  const INTRO = D.TALK.asks[1];
+  const early = (q) => (q.id === 'Q3' ? { ...q, contract: undefined, concerns: [] } : q);
+  // qs gives the four questions at a moment, as both places draw them. over replaces any by id.
+  const four = (upTo, over = {}) => { const now = { ...D.qNow(upTo), ...over }; return Object.fromEntries(IDS.map((id) => [id, early(now[id])])); };
+  const listOf = (map) => IDS.map((id) => map[id]);
+  const qd = (map, over = {}) => D.design({ stage: 'Research', tone: 'attention', pills: [['research · 2m', 'live'], ['4 questions for you', 'attention']], stageWords: { Research: '3 scouts out', Questions: '4 asked · 0 settled' },
+    now: 'Three scouts are out, and four questions are open. Each has its own box here and in the conversation.',
+    needs: [{ icon: 'question', ids: IDS, text: 'each has its own box under Questions', act: 'Go to them', go: 'design-questions' }],
+    questions: listOf(map), qChat: 'design-questions', research: D.researchAll({ running: true }).slice(2).map((r) => ({ ...r, state: 'running', clock: '1:40', doing: 'reading', answer: '', evidence: [], age: '' })), researchNote: '3 running', log: D.log('start'), scrollTo: '#questions', ...over });
+  const qc = (map, tail = [], dock = D.DOCK.waiting) => ({ items: [INTRO, D.qblock(IDS, map, 'design-questions'), ...tail], work: D.work({ live: true, state: '4 questions for you', asks: [{ name: D.SLUG, asks: `${listOf(map).filter((q) => !q.answer).length} questions open, each with its own box`, act: 'Open', go: 'design-questions' }] }), here: D.SLUG, dock, reader: { scroll: 'start' } });
+  grow('design-questions', 'The Director asks: each question is its own thread', `PROCESS.md 3 · ${FB}`,
+    'The Director still asks in the conversation, two to four at a time, each with its options and a recommendation, and the turn ends on them without the blocking question tool. What changed is the shape: each question is its own block with its own answer box, so he never answers “1. Yes. 2. Yes.” in one message. The same four threads are in the design under Questions, drawn from the same data. Each has Accept, which takes the recommendation and is the same as typing it.', () => ({
+      convo: qc(four('asks')), record: () => O.designPage(qd(four('asks'))), phone: () => D.convo(qc(four('asks'))),
+    }), { differs: ['On touch this is the conversation’s own tab; the design’s tab holds the same four threads.'] });
+  const acc1 = () => four('asks', { Q1: D.SETTLED.Q1() });
+  grow('question-accept', 'Accept takes the recommendation', FB,
+    'He presses Accept on Q1 in the conversation. It settles at once, with no turn of the Director’s: the block folds to one line that says what was recorded, that he settled it, and how. The design shows the same line at the same moment, and one line in the transcript tells the Director it is his answer to Q1. The other three are untouched.', () => ({
+      convo: qc(acc1(), [D.TALK.answered[0]]), record: () => O.designPage(qd(acc1(), { pills: [['research · 2m', 'live'], ['3 questions for you', 'attention']], stageWords: { Research: '3 scouts out', Questions: '4 asked · 1 settled' }, now: 'Q1 is settled. Three questions are open.', log: [D.LOG.q124[0], ...D.log('start')] })),
     }));
-  const ans = (over = {}) => D.design({ stage: 'Questions', tone: 'attention', pills: [['Q3 is open', 'attention']], stageWords: D.words('Questions', '3 of 4 settled · Q3: you asked back', { Research: '4 back · 1 blocked' }),
-    now: 'Three questions are settled from your reply. On Q3 you asked back; the Director answered, and it stays open until you say.',
-    needs: [{ icon: 'question', ids: ['Q3'], text: 'Every change, or only the next two days? The Director answered your question at 13:22', act: 'Answer there', go: 'design-questions-answered' }],
-    questions: D.QS.answered(), qChat: 'design-questions-answered', research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start', 'q124'), scrollTo: '#questions', ...over });
-  const aConvo = { items: D.talk('answered', 4), work: D.work({ state: 'Q3 is open', asks: [{ name: D.SLUG, asks: 'Q3: every change, or only the next two days?', act: 'Open', go: 'design-questions-answered' }] }), here: D.SLUG, dock: D.DOCK.done('13:22') };
-  grow('design-questions-answered', 'He answers in one message; the record takes it from his words', 'PROCESS.md 3 · correction 4 [C L2230 63c9ab18]',
-    'One reply, by number, a few words each. The Director records each answer with a tool, and one line in the transcript says what was recorded. In the design each settled question shows the answer, that he settled it, and the words it was taken from, exactly as typed. His third line was a question back, so Q3 is not settled: it says he asked back, and stays open. Nothing is ever recorded as his that he did not say [D2 L3982].', () => ({
+  const typing = () => four('asks', { Q1: D.SETTLED.Q1(), Q2: { ...D.Q.Q2, draft: 'Office and the pilots on shift.', focused: true } });
+  grow('question-typing', 'Typing an answer in the design', FB,
+    'The box under a question is the same in the design as in the conversation. Here he types his answer to Q2 in the design. Send makes it his answer to Q2 and nothing else; the Director reads it as that. While there is a draft, Send is the lit control and Accept steps back.', () => ({
+      convo: qc(acc1(), [D.TALK.answered[0]]), record: () => O.designPage(qd(typing(), { pills: [['research · 2m', 'live'], ['3 questions for you', 'attention']], stageWords: { Research: '3 scouts out', Questions: '4 asked · 1 settled' }, now: 'Q1 is settled. Three questions are open.', scrollTo: '#Q2', log: [D.LOG.q124[0], ...D.log('start')] })),
+    }));
+  const ansMap = () => four('answered');
+  const ans = (over = {}) => D.design({ stage: 'Questions', tone: 'attention', pills: [['Q3 is open', 'attention']], stageWords: D.words('Questions', '3 of 4 settled · Q3: the Director answered you', { Research: '4 back · 1 blocked' }),
+    now: 'Three questions are settled, each in its own thread. On Q3 you asked something; the Director answered there, and it stays open until you say.',
+    needs: [{ icon: 'question', ids: ['Q3'], text: 'Every change, or only the next two days? The Director answered what you asked, 13:22', act: 'Go to it', go: 'design-questions-answered' }],
+    questions: listOf(ansMap()), qChat: 'design-questions-answered', research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start', 'q124'), scrollTo: '#questions', ...over });
+  const aConvo = { items: [INTRO, D.qblock(IDS, ansMap(), 'design-questions-answered'), ...D.TALK.answered], work: D.work({ state: 'Q3 is open', asks: [{ name: D.SLUG, asks: 'Q3: the Director answered what you asked', act: 'Open', go: 'design-questions-answered' }] }), here: D.SLUG, dock: D.DOCK.done('13:22'), reader: { scroll: 'start' } };
+  grow('design-questions-answered', 'A question can go back and forth before it settles', `PROCESS.md 3 · ${FB}`,
+    'He often answers with a question, or with something that is none of the options. Each thread takes that. On Q3 he asked what the office does today; the Director answered in the same thread, the block says so in attention, and its box is still there. Nothing is recorded as his answer until he gives one [D2 L3982]. Three other questions settled meanwhile, each on its own: one by Accept in the conversation, one typed in the design, one typed in the conversation.', () => ({
       convo: aConvo, record: () => O.designPage(ans()),
     }));
-  grow('design-question-page', 'The second way: a question’s options on the page', 'agreed [C L310], [C L580 queued] · ranked second by correction 4 [C L2230 63c9ab18]',
-    'Every question can be settled by talking. Its options are also controls in the design: “or here” opens them, pick and confirm, and the line that will be recorded is shown first. Answering here tells the Director, as a reply would. It is the second way, so it is folded until asked for.', () => ({
-      convo: aConvo, record: () => O.designPage(ans({ qOpen: 'Q3', qPicked: 0 })),
+  const open4 = () => ({ ...ansMap(), Q4: { ...D.SETTLED.Q4(), openThread: true } });
+  grow('question-not-option', 'An answer that is none of the options', `PROCESS.md 3 [D2 L4596] · ${FB}`,
+    '“However many.” is not one of Q4’s options. The Director reads it, says in the thread what it took it as, and records that with his words. The settled line keeps the thread behind it, so what he said and how it was read stay together. Had the reading been wrong, he would say so in the same box.', () => ({
+      convo: { ...aConvo, items: [INTRO, D.qblock(IDS, open4(), 'question-not-option'), ...D.TALK.answered] }, record: () => O.designPage(ans({ questions: listOf(open4()), qChat: 'question-not-option', scrollTo: '#Q4' })),
     }));
 
   // ---------- approaches ----------

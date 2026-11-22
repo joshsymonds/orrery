@@ -63,22 +63,35 @@ call. The return's schema is Gambit's `contracts/schemas/scout.json` today.
 
 Scenarios: `design-research`, `research-report`, `research-not-found`, `research-blocked`, `research-failed`.
 
-### B4. Questions, settled from his words
+### B4. Questions: a thread each, an answer call, and how the Director is told
 
-A question on the design: id, its number in the message that asked it, when it was asked, text, options each with what
-it does, the recommendation and its reason, the rows it concerns and the contract that carries it.
+A question on the design: id, when it was asked, text, options each with what it does, the recommendation and its
+reason, the rows it concerns and the contract that carries it. `design_ask` is how the Director records the questions
+a message of its asks; the message and its questions are linked, so the transcript can draw them as one block.
 
-- `design_ask`: the Director records the questions it is about to ask in prose.
-- `design_answer`: the Director records an answer **with the words it was taken from**, and who settled it: him, or
-  the Director under a delegation. An answer that is none of the options is recorded as the words. A line that is a
-  question back is recorded as "asked back", and the question stays open.
-- A client call to answer: an option or free text (the second way). It records the same thing and tells the Director
-  as an event.
+**A thread per question.** An ordered list of messages on the question: who (him or the Director), when, from which
+place (the conversation or the design), and the text. It is served with the question, so both places draw the same
+thread, and it is watched, so a message in one place appears in the other.
 
-Today's `ContractDecision` has option names only, no "by", no words, and no call.
+**An answer call**, for any client: `AnswerQuestion(question, kind, text)`.
 
-Scenarios: `design-questions`, `design-questions-answered`, `design-question-page`, `contract-decisions`,
-`contract-decision-answered`, `steelman-returned`, `steelman-decided`.
+- `accept`: takes the recommendation. Orrery settles the question at once, records "accepted the recommendation" and
+  the place, and no turn of the Director's is needed.
+- `option`: one of the options by name. The same, with that option.
+- `words`: free text. Orrery appends it to the thread and does not settle anything.
+
+**How the Director is told.** Every call becomes an event to the conversation, addressed to the question: "your
+answer to Q3: …". After `accept` or `option` the event says the question is settled. After `words` the Director reads
+it as his answer to that question and does one of two things with a tool: `design_answer` (settle it, with the answer
+it took and his words), or `design_reply` (append its own message to the thread, leaving the question open). A reply
+in the conversation's own box that answers questions is settled the same way, recorded as "from your reply".
+
+A question that an answer leaves stale is refused with why. Each settled answer is one line in the transcript.
+
+Today's `ContractDecision` has option names only, no "by", no words, no thread, and no call.
+
+Scenarios: `design-questions`, `question-accept`, `question-typing`, `design-questions-answered`,
+`question-not-option`, `contract-decisions`, `contract-decision-answered`, `steelman-returned`, `steelman-decided`.
 
 ### B5. Approaches
 
@@ -121,7 +134,7 @@ Scenarios: `contract-additions`, `contract-addition-kept`, `contract-addition-st
 Discovery and closure as records on the design: state, step, verdict, each returned field (strongest case, strongest
 alternative, coverage, what was not inspected, the delta closure was given, its required action, its concerns), and
 exactly what the pass read. The budget enforced: one discovery, at most one closure, with a failed or blocked pass not
-counted (QUESTIONS 1). Started by the Director's tool (`design_steelman`); no client call. Closure skipped is a
+counted (QUESTIONS 2). Started by the Director's tool (`design_steelman`); no client call. Closure skipped is a
 recorded fact with the Director's reason. The return's schema is Gambit's `contracts/schemas/steelman.json` today.
 
 Scenarios: `steelman-running`, `steelman-returned`, `steelman-ready`, `steelman-revise`, `steelman-blocked`,
@@ -231,7 +244,7 @@ Scenarios: `notice-design`, `notice-centre-design`, `android-design-notification
 
 ### B21. Contracts that exist already
 
-A contract proposed before designs existed has none. See QUESTIONS 6.
+A contract proposed before designs existed has none. See QUESTIONS 7.
 
 ### B22. Nothing from Gambit
 
@@ -252,7 +265,20 @@ into Orrery. No drawing reads `~/.gambit`, a Gambit skill or a Gambit file.
 Scenarios: `bar-all`, `bar-design`, `bar-contract`, `bar-epic`, `bar-epic-one`, `bar-agents`, `bar-running`,
 `bar-many`.
 
-### T2. Two faces in the tokens
+### T2. What a conversation holds
+
+If an alternative to the action bar is chosen (`QUESTIONS.md` 1), `web/src/work.ts`, `WorkModel.kt` and
+`TileStrip.kt` change to it; the data is the same. `js/holds.js` and section 11 of `css/design.css` draw all three.
+
+Scenarios: `hold-list-open`, `hold-shelf-open`, `hold-pane-open`.
+
+### T2a. Machine text
+
+The token change for two faces needs a list of what is machine text that no component's own font can override. Here
+it is the guard rule in `css/type.css`. On Android it is the mono style applied to code, ids, commands and paths by
+kind, not per screen.
+
+### T2b. Two faces in the tokens
 
 `tokens.json` gains a reading face and a face per type level: Inter at 13/18, 15/21, 18/24 and 28/34; mono kept for
 the label and for a machine small and body; a read measure of 70ch; the bold weight. `gen-tokens.mjs` writes them for

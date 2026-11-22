@@ -16,7 +16,7 @@
   // ---------- reading it ----------
 
   con('contract-proposed', 'A proposed contract', 'PROCESS.md 7 · round 6 flows.md 7 · agreed [C L1925], [C L1976]',
-    'The contract is the document he approved: one page, headings that are questions, tables, plain words. The line under its name says what is approved, the level of care and the row that set it, how many decisions are open and its length. What is his to settle is in attention where it stands in the document: one added row, the steps that cannot be undone, one decision. There is no list of rows to read first and no mark on a line for where it came from: he turned both down [G L2169]. The foot says what is left; each can be said in the conversation.', () => ({
+    'The contract is the document he approved: one page, headings that are questions, tables, plain words. The line under its name says what is approved, the level of care and the row that set it, how many decisions are open and its length. What is his to settle is in attention where it stands in the document: one added row, the steps that cannot be undone, one decision with its own box. There is no list of rows to read first and no mark on a line for where it came from: he turned both down [G L2169]. The foot says what is left.', () => ({
       convo: convo('office-alerts'), record: () => page(D.office(), { bar: closedBar(), unread: true }),
     }), { differs: ['On touch the foot’s bar adds Talk about it, which opens the conversation with this contract as what the message is about.'] });
   con('contract-versions', 'A contract’s versions', 'round 6 flows.md 7',
@@ -41,14 +41,14 @@
 
   // ---------- deciding ----------
 
-  con('contract-decisions', 'A decision the contract needs', 'PROCESS.md 3 · correction 4 [C L2230 63c9ab18]',
-    'A decision is a question of the design that this contract carries. It says where it was asked and what he asked back, and the first way to settle it is a line in the conversation. Its options as controls are behind “or here”.', () => ({
-      convo: convo('office-alerts'), record: () => page(D.office(), { bar: closedBar(), unread: true, scrollTo: '[aria-label="Decisions I need from you"]', qChat: 'contract-decision-answered' }),
+  con('contract-decisions', 'A decision the contract needs', 'PROCESS.md 3 · owner’s feedback [C L2290 d4bc3c81]',
+    'A decision is a question of the design that this contract carries, so it is the same thread here: the question, its options, what he asked about it and what the Director answered, and its own box with Accept. He is typing his answer in it.', () => ({
+      convo: convo('office-alerts'), record: () => page(D.office({ questions: [{ ...D.Q3_ASKED_BACK, draft: 'Two days then.', focused: true }] }), { bar: closedBar(), unread: true, scrollTo: '[aria-label="Decisions I need from you"]', qChat: 'design-questions-answered' }),
     }));
-  con('contract-decision-answered', 'He settles it in three words', 'PROCESS.md 3 · correction 4 [C L2230 63c9ab18]',
-    '“Two days then.” The Director records the answer with a tool and revises the row it concerns, as v2. The decision is folded to one line: his answer, that he settled it, and the words it was taken from. R1 says which version changed it.', () => ({
+  con('contract-decision-answered', 'He settles it in three words', 'PROCESS.md 3 · owner’s feedback [C L2290 d4bc3c81]',
+    '“Two days then.”, typed in the question’s box on the contract. The Director reads it as his answer to Q3, records it and revises the row it concerns, as v2, and says so in the thread. The decision folds to one line with the whole thread behind it, drawn open here: his question, the Director’s answer, his decision, what was recorded. R1 says which version changed it.', () => ({
       convo: convo('office-alerts', { items: D.talk('q3', 4), dock: D.DOCK.done('15:07') }),
-      record: () => page(D.office2(), { states: { ...D.PROPOSED, office: { ...D.PROPOSED.office, version: 2, blocker: '1 added row · read “can’t be undone”' } }, bar: { ...closedBar(['1 added row (A1)', 'read “can’t be undone”']), version: 2 }, unread: true, scrollTo: '[aria-label="Decisions I need from you"]' }),
+      record: () => page(D.office2({ questions: [{ ...S.Q3(), openThread: true }] }), { states: { ...D.PROPOSED, office: { ...D.PROPOSED.office, version: 2, blocker: '1 added row · read “can’t be undone”' } }, bar: { ...closedBar(['1 added row (A1)', 'read “can’t be undone”']), version: 2 }, unread: true, scrollTo: '[aria-label="Decisions I need from you"]', qChat: 'design-questions-answered' }),
     }));
   con('contract-additions', 'A row nobody asked for', 'PROCESS.md 8 [H L9846], decisions.md:14 · agreed [C L310], [C L580 queued]',
     'Anything the Director added is listed in its own section with why and what it costs, and is his to keep or strike. He usually says it in the conversation (“Sure yes, add it.”); Keep and Strike are also on the row.', () => ({

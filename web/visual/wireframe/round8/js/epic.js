@@ -166,12 +166,13 @@
   };
 
   // epicPage draws the epic's page for the frame it is in. At the desk it is the panel its tile opens beside the
-  // conversation that steers it (o.record, o.close: the conversation with the panel shut).
+  // conversation that steers it (o.record, o.close: the conversation with the panel shut). o.kind, o.face, o.crumbs:
+  // what its pane's head begins with, when it is not the epic's own tile (the alternatives to the action bar).
   O.epicPage = (e, o = {}) => {
     const touch = O.touch();
     // Round 8: opened from the action bar on touch, it is the conversation's page with the epic's tab lit.
-    if (touch && o.record) return O.recordPage({ label: 'epic', kind: 'epic', face: e.rim ? O.rim(e.rim) : O.gauge(e.gauge), on: e.slug, up: e.up, upGo: e.designGo || 'design-epics-running', here: e.slug, state: O.epicState(e), raw: true, body: O.epicBody(e), foot: `<div class="cmdbar">${O.btn('Pause', { icon: 'pause' })}${O.btn('Stop…', { variant: 'danger' })}</div>`, over: o.over });
-    const title = !touch && o.record ? O.recordTitle({ kind: 'epic', face: e.rim ? O.rim(e.rim) : O.gauge(e.gauge), close: o.close, crumbs: e.up ? [{ t: e.up, go: e.designGo || 'design-epics-running' }] : [], here: e.slug, one: true, state: O.epicState(e), cmds: O.epicCmds(e), menu: o.menu, note: e.cmdError }) : O.titleRow({
+    if (touch && o.record) return O.recordPage({ label: 'epic', kind: o.kind || 'epic', face: o.face || (e.rim ? O.rim(e.rim) : O.gauge(e.gauge)), on: e.slug, up: e.up, upGo: e.designGo || 'design-epics-running', here: e.slug, state: O.epicState(e), raw: true, body: O.epicBody(e), foot: `<div class="cmdbar">${O.btn('Pause', { icon: 'pause' })}${O.btn('Stop…', { variant: 'danger' })}</div>`, over: o.over });
+    const title = !touch && o.record ? O.recordTitle({ kind: o.kind || 'epic', face: o.face || (e.rim ? O.rim(e.rim) : O.gauge(e.gauge)), close: o.close, crumbs: o.crumbs || (e.up ? [{ t: e.up, go: e.designGo || 'design-epics-running' }] : []), here: e.slug, one: true, state: O.epicState(e), cmds: O.epicCmds(e), menu: o.menu, note: e.cmdError }) : O.titleRow({
       toggle: !touch && o.toggle !== false, waiting: 6, back: touch ? 'inbox-home' : undefined,
       dir: e.dir, here: e.slug, one: true,
       state: O.epicState(e), cmds: O.epicCmds(e), menu: o.menu, strip: O.W.strip(null), noStrip: touch, note: e.cmdError,

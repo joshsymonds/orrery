@@ -13,10 +13,9 @@ Three records, one conversation.
 | Contract | What am I agreeing to, and once accepted, how does the work on each requirement stand? | `contract-*` |
 | Epic | What is being built from a contract I accepted? | round 6's `epic-*`; here `design-epics-*`, `epic-from-design` |
 
-The conversation is where he reads and decides. Its Director asks in numbered prose with a recommendation; he answers
-in a line each; the Director records each answer with a tool that carries his words. The design is the record of that,
-on the conversation's action bar. Every decision can be made by talking. Where a control exists on a page, it is the
-second way to do what a sentence does.
+The conversation is where he reads and decides. Its Director asks with a recommendation; each question is a thread of
+its own, with its own box, in the conversation and in the design; he answers in it, or presses Accept. The design is
+the record of that, on the conversation's action bar. Every decision can be made by talking.
 
 | | desk, 1250 and wider | desk under 1250 | phone, and the web under 760 |
 |---|---|---|---|
@@ -43,11 +42,14 @@ second way to do what a sentence does.
   its file and line, what was not found and what was checked, what was not inspected, the rows that came from it.
   `research-report`, `research-not-found`, `research-blocked`
 - A step that failed says so, and the Director starts it again. `research-failed`
-- The Director asks two to four questions at a time, in the conversation, numbered, each with a recommendation. The
-  design lists them as open and says where they were asked. `design-questions`
-- He answers in one message, by number. Each answer the Director takes is recorded with his words. A line that is a
-  question back settles nothing; the design says he asked back. `design-questions-answered`
-- The second way: a question's options as controls in the design, behind "or here". `design-question-page`
+- The Director asks two to four questions at a time. Its message is followed by a block of them, each a thread with
+  its options, its own answer box and Accept. The design lists the same threads. `design-questions`
+- Accept takes the recommendation and settles the question at once, in both places. `question-accept`
+- He types an answer in a question's box, in the conversation or in the design. `question-typing`
+- A question back settles nothing: the Director answers in the same thread, and the box stays.
+  `design-questions-answered`
+- An answer that is none of the options is read by the Director, which says in the thread what it took it as.
+  `question-not-option`
 
 ## 3. The approach and the first draft
 
@@ -70,8 +72,8 @@ second way to do what a sentence does.
 - It returns. The Director adopts every finding that only needs the text changed, defers what would add something
   nobody asked for, and brings him the choices in the conversation, numbered, its recommendation first. The ledger
   shows every finding with who decided it. `steelman-returned`, `steelman-revise`, `steelman-ready`
-- He answers in one message. The findings that were choices take their dispositions from his answers, with his words.
-  `steelman-decided`
+- Each choice is a question thread. He answers each in its own box or with Accept, and the finding that waited on it
+  takes its disposition from the answer. `steelman-decided`
 - The second way: a finding decided where it is read, with a reason or a boundary. `finding-on-page`
 - The Director revises and starts closure. The ledger freezes. `closure-running`
 - Closure is ready, and the Director proposes the contracts. `closure-ready`
@@ -88,8 +90,8 @@ second way to do what a sentence does.
 - A contract is one page of ten sections, drawn from its rows. What is his to settle is in attention where it stands.
   `contract-proposed`, `contract-failures`, `contract-assumptions`
 - Its versions, and which pass read each. `contract-versions`, `contract-revising`
-- A decision the contract carries is settled by a line in the conversation; the row it concerns changes as the next
-  version. `contract-decisions`, `contract-decision-answered`
+- A decision the contract carries is the question's own thread, on the contract. Settled, the row it concerns changes
+  as the next version. `contract-decisions`, `contract-decision-answered`
 - A row nobody asked for is kept or struck, in the conversation or on the row. `contract-additions`,
   `contract-addition-kept`, `contract-addition-struck`, `contract-addition-whole`
 - A row's Talk puts the row on the next message. `contract-talk`
@@ -125,7 +127,20 @@ second way to do what a sentence does.
 - He reads the result as the Director's report in the conversation. The design lists every decision made for him by
   kind, each with the Director's reason. `delegated-read-after`, `delegated-contract`, `delegated-ledger`
 
-## 10. The action bar and its pane
+## 10. What a conversation holds
+
+The action bar is the baseline. Three alternatives are drawn beside it for the owner to compare; `QUESTIONS.md` 1
+recommends one. Each is drawn for a conversation with one running sub-agent, one with a design and three epics, and a
+busy one.
+
+- Baseline. `hold-bar-agent`, `hold-bar-design`, `hold-bar-busy`
+- A, a column in words. `hold-list-agent`, `hold-list-design`, `hold-list-busy`, `hold-list-open`
+- B, a shelf under the title. `hold-shelf-agent`, `hold-shelf-design`, `hold-shelf-busy`, `hold-shelf-open`
+- C, one line and one work pane. `hold-pane-agent`, `hold-pane-design`, `hold-pane-busy`, `hold-pane-list`,
+  `hold-pane-open`
+
+The baseline's own states:
+
 
 - At rest the bar names its groups: the design, its epics hanging from it, the sub-agents, what was left running.
   `bar-all`

@@ -113,11 +113,11 @@
     }),
     // DesignBlock (round 8): what the conversation did to its design, one line each: started it, recorded your answers
     // from what you said, got the steelman back, proposed contracts, took your acceptance from your words. The design
-    // itself is a tile on the action bar and its pane. v: 'started' | 'recorded' | 'steelman' | 'proposed' | 'accepted' |
+    // itself is a tile on the action bar and its pane. v: 'started' | 'recorded' | 'asked' | 'steelman' | 'proposed' | 'accepted' |
     // 'aside' | 'refused' | 'delegated'.
     design: (it) => {
-      const tone = { started: 'engine', recorded: 'you', steelman: it.attention ? 'attention' : 'engine', proposed: 'attention', accepted: 'ok', aside: 'quiet', refused: 'bad', delegated: 'engine' }[it.v] || 'engine';
-      const ic = { started: 'design', recorded: 'person', steelman: 'steel', proposed: 'doc', accepted: 'check', aside: 'archive', refused: 'cross', delegated: 'agent' }[it.v] || 'design';
+      const tone = { started: 'engine', recorded: 'you', asked: 'attention', steelman: it.attention ? 'attention' : 'engine', proposed: 'attention', accepted: 'ok', aside: 'quiet', refused: 'bad', delegated: 'engine' }[it.v] || 'engine';
+      const ic = { started: 'design', recorded: 'person', asked: 'question', steelman: 'steel', proposed: 'doc', accepted: 'check', aside: 'archive', refused: 'cross', delegated: 'agent' }[it.v] || 'design';
       return O.block({ tone, oneline: true, icon: ic, label: it.label || 'Design', go: it.go, body: `${esc(it.text)}${when(it.more, () => ` <span class="ink-3">· ${esc(it.more)}</span>`)}`, end: `<span class="link">${esc(it.slug)}</span> ${icon('chevronRight')}` });
     },
     // Reply: the only plain full-width text. No rail, no surface.
@@ -150,6 +150,9 @@
         + when(it.open, () => `<div class="opened prosey">${esc(it.text)}</div>`);
     },
     ask: (it) => O.ask(it),
+    // QuestionsBlock (round 8): the questions a message of the Director's asks, each a QuestionThread with its own
+    // answer box. The same threads are in the design; an answer in either place shows in both.
+    questions: (it) => `<div class="qthreads">${each(it.list, (q) => O.qthread(q, { where: 'convo', designGo: it.designGo }))}</div>`,
   };
 
   // toolLine draws one ToolLine. t: { name, arg, status: '' | 'failed' | 'running', clock, open, result }
