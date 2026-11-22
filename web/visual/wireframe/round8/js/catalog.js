@@ -81,10 +81,11 @@
     ['SomethingRunning', O.recordTitle({ kind: 'running', face: O.stateGlyph('working'), close: 'activity-one', here: 'Explore · Find every caller of keeperFor', one: true, state: O.pill('running · 2:11', 'live') }), 'flush'],
   ], { cell: 620 });
   comp('DesignsOverview', 'what a conversation with several designs opens from its subject: each design, and its epics under it from a line', [['Default', `<div class="hl-inpane">${O.holdRows(MANY)}</div>`]], { cell: 520 });
-  comp('TitleRow', 'round 7 (A4): the project, the title at body size, the context before Find and More, the machine in its own band', [
-    ['Conversation', O.titleRow({ dir: 'tidepool', here: D.TITLE, strip: W.strip(W.ctx.low), cmds: O.convoCmds() }), 'flush'],
-  ], { cell: 760 });
-
+  const headTitle = { dir: 'tidepool', here: D.TITLE, strip: W.strip(W.ctx.low), cmds: O.convoCmds() };
+  comp('Head', 'a conversation’s head, whole. Three rows at most, each one idea: where you are and what you can do here; the machine; what the conversation is working on. A control is raised and says what it is; information is plain. The phone’s head is drawn by the scenarios: its title row is another shape', [
+    ['WorksOnNothing', O.titleRow(headTitle), 'flush'], ['WorksOnADesign', O.titleRow(headTitle) + O.subject(runWork()), 'flush'], ['DesignOpen', O.titleRow(headTitle) + O.subject(runWork(), { on: D.SLUG }), 'flush'],
+    ['ContextHigh', O.titleRow({ ...headTitle, strip: W.strip(W.ctx.high, { hot: true }) }) + O.subject(runWork()), 'flush'], ['AnotherHost', O.titleRow({ ...headTitle, strip: W.strip(W.ctx.low, { other: true, host: 'brine' }) }), 'flush'],
+  ], { cell: 900 });
   // ---------- the conversation ----------
   h2('In the conversation', 'The conversation is where he reads and decides. These are the lines the design leaves in it.');
   comp('DesignBlock', 'one line in the transcript for each thing the Director did to the design', [

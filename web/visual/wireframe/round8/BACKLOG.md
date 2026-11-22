@@ -258,6 +258,8 @@ into Orrery. No drawing reads `~/.gambit`, a Gambit skill or a Gambit file.
 
 The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
 
+- **The head.** Find and More are buttons with a word; opening a conversation in its own window moves into More; the
+  machine's row is led by the word "machine"; on the phone the host is named once. No new data.
 - **The rail and the tile strip go.** `web/src/work.ts`, `WorkModel.kt`, `TileStrip.kt` and the rail's styles.
 - **The subject.** One line under a conversation's title, built from what the conversation works on: its designs (name,
   contract count, state in words, what it asks) and the epics it steers without a design. Nearly all of it is in

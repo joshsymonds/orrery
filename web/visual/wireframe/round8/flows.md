@@ -134,10 +134,13 @@ the record of that, and the subject in the conversation's head. Every decision c
 The action bar is gone. The chat is the page.
 
 - A conversation that works on nothing has no subject, and with nothing running, no line. `subject-none`
-- What it works on is the subject under its title: "Working on", a face, a name, where it stands, what it asks.
-  `subject-design`, `subject-design-epics`
-- Pressing the subject opens the design beside the chat. The subject's row becomes a band that goes on down the pane's
-  side and under it, so the pane sits in a bracket that begins at its subject. Pressing the subject again shuts it.
+- Its head is three rows at most, each one idea: the project, the title, the context, Find and More; the machine; and
+  the subject. A control is raised and says what it is; information is plain.
+- What it works on is the subject under its title: "Working on", then a pill with the thing's face and name, then
+  where it stands and what it asks. The pill is the control. `subject-design`, `subject-design-epics`
+- Pressing the pill opens the design beside the chat, and its chevron turns down. The subject's row becomes a band that
+  goes on down the pane's side and under it, so the pane sits in a bracket that begins at its subject. Pressing the
+  pill again shuts it.
   `subject-open`
 - A contract and an epic are reached through their design, in the same pane. `subject-contract`, `subject-epic`
 - An epic steered without a design is the subject the same way. `subject-epic-alone`

@@ -3,13 +3,13 @@
 Round 8 draws how a piece of work goes from an idea in a conversation to accepted contracts that run as epics, for the
 web at the desk, the web under 1250 and under 760, and the Android app. It is a proposal: nothing here is built.
 
-This is the sixth version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it; he reviewed
+This is the seventh version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it; he reviewed
 the second (`5e34f5298`), said "Otherwise this looks really good.", and asked for five more things
 `[C L2290 d4bc3c81]`, which are under "The owner's feedback on the second version" below; he reviewed the third (`ce3f2c2de`) and
 removed the action bar `[C L2397 860e5c06]`, which is under "The owner's decision on the action bar"; he reviewed
 the fourth (`750ddb7bd`), liked it, and named three faults `[C L2458 96efcda0]`, which are D5; of the fifth
-(`52f759eef`) he kept the bracket's shape and rejected its colour `[C L2488 7487fffb]`, which is D6. Of the first he
-said
+(`52f759eef`) he kept the bracket's shape and rejected its colour `[C L2488 7487fffb]`, which is D6; of the sixth
+(`0631441cb`) he said the head was unclear `[C L2514 a88f560b]`, which is D7. Of the first he said
 `[C L2230 63c9ab18]`: "this just seems to have little to do with how my actual process of reading designs and
 interacting with agents works … I am fine suggesting improvements to it but they cannot be snuck in via designs."
 So the round now stands on three documents, in this order:
@@ -337,9 +337,8 @@ line is lit in the bracket's colour and the pane has a spine in it. `activity-op
 **3. "open beside" is removed.** It was a label of the subject's state at the end of its row, not a control: the whole
 row is the control. It did nothing that pressing the subject does not do, and now that the band says the subject is
 open, it said nothing either. With it went its phone form, "open below", and the word "Open" at the end of the closed
-subject, which was the same label for the other state. What is left: a closed subject ends in a chevron, as every row
-that opens something does; an open one is the band, and pressing it again shuts the pane, as Close in the pane's head
-does. The inbox row's More was also labelled "Archive, open beside…" for a menu that has no such item; its label now
+subject, which was the same label for the other state. What is left is in D7: the subject's pill is its one control,
+and its chevron says its state. The inbox row's More was also labelled "Archive, open beside…" for a menu that has no such item; its label now
 names what the menu holds.
 
 ### D6. The bracket's colour
@@ -366,6 +365,53 @@ ground, and by three surfaces in a fixed order: the page for the chat, raised fo
 A pane opened from an activity line uses the same colour for its lit line and its spine. `check.mjs` cannot judge a
 colour. `overflow.mjs` checks only that the band and the bracket around the pane have the same computed ground, and
 that the pane's ground is not the chat's.
+
+### D7. The head: what is in it, why, and what is pressed
+
+"The top toolbar design still kind of sucks. It's not clear what's there and why, why it needs to be there, or how
+actionable it is." `[C L2514 a88f560b]`. Read as the conversation's head: everything above the chat.
+
+**The inventory, before.** Three rows at the desk and under 1250 (the title row, the machine's band, the subject), and
+the same three on the phone.
+
+| element | what it shows | why it is in the head | pressing it | now |
+|---|---|---|---|---|
+| Project | the project's name, in the place colour | He chose it: "the project first, drawn as the inbox draws a project's name" (`../round7/head-and-rail.html`, A4). It says where this conversation is. | opens the project's page | kept; a link, as before |
+| Title | the conversation's title | It is what the page is. | nothing | kept; information |
+| Context | how full this conversation's context is | He chose its place: "The context stays in the title row before Find and More" (round 7, A4), after "Context and the machine meters are victims" (`../round6/DECISIONS.md:249`). It is about this conversation, so it is in this conversation's row. | nothing; its tip gives the numbers | kept; information |
+| Find | a magnifier, no word | Used while reading this conversation. | opens the find bar | kept; now a raised button that says Find, with its key |
+| Open in a new window | a bare icon | Not needed at hand: it is done once in a while. | opens the conversation in its own window | **moved into More** |
+| More | three dots, no word. He had said "the triple dots … are unclear" (`../round6/DECISIONS.md:272`). | The things done once in a while. | opens the menu | kept; now a raised button that says More; its tip names what it holds |
+| The machine | the host's name and its meters: cpu, ram, disk, net | His decisions: "Host meters stay in the phone's header" (`../round6/DECISIONS.md:184`), and the band itself, chosen as A4 in round 7. It is about the host the session runs on. | nothing; `m` and More hide it | kept; **now led by the word "machine"**, so the row says what it is |
+| Host, on the phone's title | "on halyard" after the project | It named the host a second time, above the machine's row. | nothing | **removed** while the machine's row is drawn; kept only when that row is folded away |
+| Back, More on the phone | bare icons | Back is the way out; More as above. | back; the menu | kept; now raised |
+| Goal | the session's goal, when it has one | What the conversation is for (round 6, the goal heads the band). | nothing | kept; drawn only when there is a goal, in the subject's band |
+| Subject | "Working on", a face, a name, where it stands, what it asks, and a chevron at the row's end | His choice: the bar's parts on the page `[C L2397 860e5c06]`. | the whole row opened the design, and nothing showed which part was the control | kept; **the control is now one pill** |
+
+**What changed.**
+
+- **One control left the title row.** Open in a new window is in More. The row's controls are Find and More.
+- **Every control in the head is raised and says what it is.** Find and More are buttons with a word; Back and More on
+  the phone are raised; a pane's Close and New window are buttons with a word. No control in a conversation's title
+  row is a bare icon, and `check.mjs` fails one that is.
+- **The subject has one control, and it looks like one.** The pill, with the thing's face and name on the raised
+  ground a button has, ends in a chevron: right when pressing will open the thing beside the chat, down when it is
+  open and pressing will shut it. "Working on" before it and the state after it are information on the row's ground.
+  The row is no longer a link, and `check.mjs` fails it if it becomes one. With several designs each is a pill, and
+  "all N" is one more.
+- **Every row begins by saying what it is.** The title row begins with the project. The machine's row begins with
+  "machine". The subject begins with "working on".
+- **The host is named once** on the phone.
+
+**The rule, on every surface.** Information is text or a meter on the row's own ground and is never raised. A control
+is raised (the ground a button has), rounded, and carries a word or a chevron for what it does. A link to a place is
+in the place colour.
+
+**The rows were not merged.** Each carries one idea: where you are and what you can do here; the machine; what the
+conversation is working on. Two merges were possible and both go against something he chose: the machine into the
+title row (round 7 moved it out, because usage and context ran into each other), and the machine below the subject
+(round 7's A6, not chosen; and the bracket needs the subject to be the last row above the pane). Whether the
+machine's row should be there at all when nothing is wrong is `QUESTIONS.md` 3b.
 
 ## What research took out as well
 

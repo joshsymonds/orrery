@@ -355,19 +355,19 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .subj.work .st.is-live { color: var(--o-role-live); }
 .subj .ask { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-role-attention); text-overflow: ellipsis; white-space: nowrap; }
 .subj .ask > .icon { flex: none; }
-.subj.work > .end { margin-left: auto; white-space: nowrap; }
-.schip { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: 0 1 auto; min-width: 0; padding: var(--o-space-2) var(--o-space-8); border-radius: var(--o-radius-2); color: var(--o-ink-2); }
-.schip:hover { background: var(--o-surface-raised); }
-.schip > :first-child { flex: none; }
-.schip .nm { flex: none; }
-.schip .st { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.schip .q { flex: none; color: var(--o-role-attention); font-weight: var(--o-font-weight-bold); }
-.schip.attention .nm { color: var(--o-role-attention); }
+.sitem { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: 0 1 auto; min-width: 0; }
 .touch .subj.work .st, .touch .subj .ask { white-space: normal; }
 
-/* The pill: a thing's face and name. On the band it is the thing whose pane is open, on the page's ground. */
-.spill { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: none; min-width: 0; }
+/* The pill is the subject's control, and looks like one: a thing's face and name on the raised ground a button has,
+   ending in a chevron for what pressing does. The words beside it are information, on the row's own ground. */
+.spill { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: none; min-width: 0; min-height: calc(var(--o-size-control-desk) - var(--o-space-8)); padding: 0 var(--o-space-8); border-radius: var(--o-radius-round); background: var(--o-surface-raised); color: var(--o-ink-1); }
+.spill:hover { background: var(--o-surface-pressed); }
 .spill > :first-child { flex: none; }
+.spill > .icon:last-child { flex: none; color: var(--o-ink-3); }
+.spill.attention .nm { color: var(--o-role-attention); }
+.touch .spill { min-height: calc(var(--o-size-control-touch) - var(--o-space-12)); }
+/* A row's label says what the row is: "machine", "working on". It is never pressed. */
+.rowlabel { flex: none; color: var(--o-ink-3); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); text-transform: uppercase; }
 
 /* The bracket. While a pane opened from the subject is open, the subject's row is a band; the band goes on down the
    pane's left side as a spine and under the pane as a foot, so the pane sits inside a bracket that begins at its
@@ -383,8 +383,9 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .subject.open { border-bottom: 0; background: none; }
 .subject.open > .subj.work { background: var(--bracket); }
 .subject.open > .subj.work:not(.attention) { --subj: var(--bracket-line); }
-.subject.open > .subj.work .schip:hover { background: none; }
-.subject.open > .subj.work.on > .spill, .subject.open .schip.on, .subject.open > .subj.many > .end.on { padding: var(--o-space-2) var(--o-space-12) var(--o-space-2) var(--o-space-8); border-radius: var(--o-radius-round); background: var(--o-surface-side); color: var(--o-ink-1); }
+/* On the band the open thing's pill is on the pane's ground; the others stay raised, a step above the band. */
+.subject.open .spill { background: var(--o-surface-pressed); }
+.subject.open .spill.on, .subject.open .spill.on:hover { background: var(--o-surface-side); }
 .cwrap.from-sub > .ccols { background: var(--bracket); }
 .cwrap.from-sub > .ccols > .page { overflow: hidden; border-top-right-radius: var(--o-radius-3); }
 .cpane.from-sub { padding: 0 0 var(--o-space-8) var(--o-space-8); background: var(--bracket); }

@@ -106,6 +106,10 @@ const corrections = (where, html, frame, baseline) => {
   for (const [pattern, why] of GONE) { const m = html.match(pattern); if (m) fail(where, `holds “${m[0]}”: ${why}`); }
   // The action bar is gone: no rail of tiles at the desk, no strip of tiles or tabs on touch. Only the baseline group
   // still draws it, to compare with.
+  // In a conversation's head a control looks like one and information does not: the subject's row is not itself a
+  // link (its pill is), and the title row's controls are raised buttons with a word, never a bare icon.
+  if (html.includes('<a class="subj')) fail(where, 'the subject’s whole row is a link: only its pill is the control');
+  if (!baseline) for (const m of html.matchAll(/<header class="titlerow head7">[\s\S]*?<\/header>/g)) if (/class="btn quiet icon-only"/.test(m[0])) fail(where, 'a conversation’s title row holds a bare icon as a control: each says what it is in a word');
   if (!baseline) { const m = html.match(/class="(rail end|tilestrip[^"]*|rgroup[^"]*)"/); if (m) fail(where, `draws the action bar (${m[1]}), which the owner removed [C L2397 860e5c06]`); }
   if (frame === 'desk' && html.includes('data-side="panel"')) {
     const lit = (html.match(/\sdata-lit[\s>]/g) || []).length;

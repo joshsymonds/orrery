@@ -22,7 +22,7 @@
 
   const propConvo = () => D.propConvo();
   head('subject-design', 'The subject: what this conversation is working on', `${CH} · PROCESS.md 1 [C L580 queued]`,
-    'A conversation that works a design says so in its head, under the title: “Working on”, the design’s face (a dot for each contract, in the contract’s colour), its name, and where it stands in words. When something in it waits on him the line is in attention and says what. It is one line, and it is the way in: pressing it opens the design beside the chat.', () => ({
+    'A conversation that works a design says so in its head, under the title: “Working on”, the design’s face (a dot for each contract, in the contract’s colour), its name, and where it stands in words. When something in it waits on him the line is in attention and says what. It is one line. One thing on it is pressed, and looks it: the pill with the design’s face and name, raised like a button, ending in a chevron that points where the design will open. The label before it and the words after it are information.', () => ({
       convo: propConvo(), phone: () => D.convo(propConvo()),
     }), { narrow: 'Under 1250 the subject is the same line; its words shorten before its name does.', differs: ['On touch the subject is the line under the title, and wraps to a second line when its words are long.'] });
 
@@ -37,7 +37,7 @@
   const NARROW = 'Under 1250 the pane lies over the chat from the right edge, inside the same bracket: the band above it, the spine down its left, the foot under it.';
   const DIFF = ['On touch the record is a sheet over the chat, on the side’s ground, in the same bracket: the subject’s band directly above it, a spine down its left edge, a foot under it.'];
   head('subject-open', 'The design, open from the subject', `${CH} · correction 3 [C L2230 63c9ab18]`,
-    'Pressing the subject opens the design beside the chat. Two things then say, without a word, that this pane is that subject. The subject’s row becomes a band on the raised surface, the system’s ground for an open row, and the band goes on down the pane’s left side and under it: the pane sits in a bracket that begins at its subject, and the chat is outside it, its near corner rounded where the band turns down. And the pane is on the side’s ground, the inbox’s, which is darker than the chat’s, so it reads as another surface. On the band the design is a pill on that same ground. Pressing the subject again, or Close in the pane, shuts it.', () => ({
+    'Pressing the subject opens the design beside the chat. Two things then say, without a word, that this pane is that subject. The subject’s row becomes a band on the raised surface, the system’s ground for an open row, and the band goes on down the pane’s left side and under it: the pane sits in a bracket that begins at its subject, and the chat is outside it, its near corner rounded where the band turns down. And the pane is on the side’s ground, the inbox’s, which is darker than the chat’s, so it reads as another surface. On the band the design’s pill is on that same ground, and its chevron points down: it is open. Pressing the pill again, or Close in the pane, shuts it.', () => ({
       convo: runConvo(), record: () => O.designPage(built(), { close: 'subject-design-epics' }),
     }), { narrow: NARROW, differs: DIFF });
   head('subject-contract', 'A contract, reached through its design', `${CH} · correction 6 [C L2230 63c9ab18]`,

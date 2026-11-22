@@ -3,7 +3,7 @@
 Each has its options and what is drawn. The corrections of `[C L2230 63c9ab18]` settled the questions the first
 version asked about starting a design, who starts a steelman pass, splitting, and the confirm on Accept; those are
 gone. Question 4 came with the feedback of `[C L2290 d4bc3c81]`; questions 1, 3 and 6 with the removal of the action
-bar `[C L2397 860e5c06]`; 3a with `[C L2488 7487fffb]`. What I would change in his process is not here: it is in `PROPOSALS.md`.
+bar `[C L2397 860e5c06]`; 3a with `[C L2488 7487fffb]`; 3b with `[C L2514 a88f560b]`. What I would change in his process is not here: it is in `PROPOSALS.md`.
 
 ## 1. A conversation steering several designs: is a short list in the head enough?
 
@@ -60,6 +60,23 @@ can pick the next one, so three are drawn for the same open pane, on the desk an
 Recommendation: **`surface-raised`**. It is what the system already means by "open", and without a hue it cannot be
 the loud thing on a page. If it is too quiet to carry the link, take `surface-pressed` before the tint: the tint's
 hairline is thin where the spine needs to be seen.
+
+## 3b. Does the machine's row belong in every conversation's head?
+
+"It's not clear what's there and why, why it needs to be there" `[C L2514 a88f560b]`. I read "the top toolbar" as the
+conversation's head. Two of its three rows are about the conversation. The third, the machine, is about the host, and
+it is the same in every conversation on that host. You chose it twice: "Host meters stay in the phone's header"
+(`../round6/DECISIONS.md:184`) and the band itself (round 7, A4). So it is kept, and now begins with the word
+"machine". The choice is yours to reopen:
+
+- **Always there** (as drawn, your earlier decision).
+- **There only when something is at warn or crit.** Otherwise the head is two rows, and `m` or More shows it. The
+  meters keep their colours when shown.
+- **Out of the conversation, into the inbox's foot**, since it is about the host and not this conversation. The
+  collapsed inbox has no room for it, and the phone would need another place.
+
+Recommendation: **only when something is at warn or crit.** It answers "why it needs to be there" directly: it is
+there when the machine needs you. I have not drawn it, because it reverses two things you decided.
 
 ## 4. Question threads: three things to settle
 

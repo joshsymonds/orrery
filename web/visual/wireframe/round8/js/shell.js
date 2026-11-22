@@ -101,7 +101,9 @@
     if (!s) return '';
     const touch = O.touch();
     // Round 7 (A4): at the desk this is the machine band, on the inbox's ground, and the context is in the title row.
-    return `<div class="${touch ? 'strip' : 'strip mband'}" aria-label="${touch ? 'host and context' : 'the machine'}">${when(s.host, () => `<span class="host">${icon('host')}${esc(s.host)}</span>`)}`
+    // Round 8: it says what it is in a word, "machine", before the host's name. It is information: nothing in it is
+    // pressed.
+    return `<div class="${touch ? 'strip' : 'strip mband'}" aria-label="the machine this conversation runs on"><span class="rowlabel">machine</span>${when(s.host, () => `<span class="host">${icon('host')}${esc(s.host)}</span>`)}`
       + `${when(s.other, '<span class="other">on another host: no meters</span>')}`
       + `${each(s.stats, (m, i) => O.meter({ series: (i % 5) + 1, ...m }, touch))}</div>`;
   };
@@ -115,13 +117,16 @@
     const touch = O.touch();
     if (touch) {
       if (t.folded) return '';
-      return `<header class="titlerow"><div class="line1"><span class="lead">${O.iconBtn('back', 'Back', { go: t.back || 'inbox-home' })}</span>`
-        + `<div class="heading"><span class="dirline">${esc([[...(t.crumbs || []).map((c) => c.t), t.dir].filter(Boolean).join(' / '), t.strip && t.strip.host ? `on ${t.strip.host}` : ''].filter(Boolean).join(' · '))}</span><span class="${cls('here', t.one && 'one')}">${esc(t.here)}</span></div>`
-        + `${when(t.strip && t.strip.ctx, () => O.ctx(t.strip.ctx, { bare: true }))}${when(t.touchCmds !== false, () => O.iconBtn('more', 'More'))}</div>`
+      // Round 8: Back and More are raised, as every control of a head is. The host is named once: by the machine's
+      // row while that is drawn, and after the project only when it is folded away.
+      const host = t.strip && t.strip.host && t.noStrip ? `on ${t.strip.host}` : '';
+      return `<header class="titlerow"><div class="line1"><span class="lead">${O.iconBtn('back', 'Back', { variant: '', go: t.back || 'inbox-home' })}</span>`
+        + `<div class="heading"><span class="dirline">${esc([[...(t.crumbs || []).map((c) => c.t), t.dir].filter(Boolean).join(' / '), host].filter(Boolean).join(' · '))}</span><span class="${cls('here', t.one && 'one')}">${esc(t.here)}</span></div>`
+        + `${when(t.strip && t.strip.ctx, () => O.ctx(t.strip.ctx, { bare: true }))}${when(t.touchCmds !== false, () => O.iconBtn('more', 'More: find, open in a new window, archive, hide the machine', { variant: '', go: 'more-menu' }))}</div>`
         + `${when(t.state, () => `<div class="line1 state">${t.state}</div>`)}`
         + `${when(t.strip && !t.noStrip, () => O.strip(t.strip))}</header>${when(t.note, () => `<div class="page-note">${O.inote(t.note, 'error')}</div>`)}`;
     }
-    const lead = when(t.back, () => O.iconBtn('back', 'Back', { tip: 'Back  h', tipSide: 'right', go: t.back }));
+    const lead = when(t.back, () => O.iconBtn('back', 'Back', { variant: '', tip: 'Back  h', tipSide: 'right', go: t.back }));
     // Round 7 (A4): a page with a machine (a conversation, a project) heads with the project as the inbox draws a
     // project's name, then the title at body size; the context sits before Find and More; the machine is a band of its
     // own under the row. A record in a panel keeps round 6's crumbs.
@@ -138,10 +143,11 @@
       + when(t.note, () => `<div class="page-note">${O.inote(t.note, 'error')}</div>`);
   };
 
-  // The commands a conversation's title row carries at the desk: find, a window of its own, and the rest behind More.
-  O.convoCmds = () => `${O.iconBtn('search', 'Find in this conversation', { tip: 'Find  /', tipSide: 'left', go: 'convo-find' })}`
-    + `${O.iconBtn('open', 'Open in a new window', { tipSide: 'left' })}`
-    + `${O.iconBtn('more', 'Archive, hide meters, keys', { tipSide: 'left', go: 'more-menu' })}`;
+  // The controls a conversation's title row carries at the desk: Find and More, each a raised button that says what it
+  // is in a word. Round 8: opening the conversation in a window of its own moved into More, with the other things done
+  // once in a while.
+  O.convoCmds = () => `${O.btn('Find', { icon: 'search', kbd: '/', tip: 'Find in this conversation', tipSide: 'left', go: 'convo-find' })}`
+    + `${O.btn('More', { icon: 'more', tip: 'Open in a new window, archive, hide the machine, keys', tipSide: 'left', go: 'more-menu' })}`;
 
   // epicPin draws an EpicPin. p: { slug, gauge, words, blocker, go }
   O.epicPin = (p) => `<a class="epic-pin" href="${O.go(p.go)}">${O.gauge(p.gauge)}<span class="slug">${esc(p.slug)}</span><span class="words">${esc(p.words)}</span>`
@@ -224,8 +230,8 @@
 
   // subject draws the Subject under a conversation's title row: its goal, when it has one, and what it is working on.
   // One thing is one line: "Working on", its face, its name, where it stands in words, and what it asks of you, if
-  // anything. Several are a short list on that line, with the way to all of them. Pressing a thing opens it beside the
-  // chat; pressing it again shuts the pane. While a pane is open the row is a band on the raised surface, and the band
+  // anything. Several are a short list on that line, with the way to all of them. Pressing a thing's pill opens it
+  // beside the chat; pressing it again shuts the pane. While a pane is open the row is a band on the raised surface, and the band
   // goes on down the pane's side and under it: the pane is held in a bracket that begins at its subject. A
   // conversation that works on nothing has no subject.
   // o: { on (the thing whose pane is open, or 'all' for the overview of several), allGo }
@@ -236,24 +242,24 @@
     const touch = O.touch();
     const isOn = (t) => !!o.on && (t.key === o.on || t.kids.includes(o.on));
     const words = (t) => `<span class="${cls('st', t.live && 'is-live')}">${esc(t.words)}</span>${when(t.ask, () => `<span class="ask">${icon('question')}${esc(t.ask)}</span>`)}`;
-    // The thing whose pane is open is a pill on the band: its face and its name on the page's ground. Nothing else
-    // marks it, and no words say that it is open: the band wraps the pane.
-    const pill = (t) => `<span class="spill">${t.face}<b class="nm">${esc(t.name)}</b></span>`;
+    // The pill is the subject's one control: a thing's face and name on a raised ground, ending in a chevron that
+    // says what pressing it does. Right: it opens the thing beside the chat. Down: it is open, and pressing shuts it.
+    // Everything else on the row is information and is not pressed.
+    const pill = (t, on) => `<a class="${cls('spill', t.ask && 'attention', on && 'on')}" href="${O.go(t.go || 'subject-open')}" aria-expanded="${on}"${attrs({ title: on ? 'Close it' : 'Open it beside the chat' })}${lit(on)}>${t.face}<b class="nm">${esc(t.name)}</b>${icon(on ? 'chevronDown' : 'chevronRight')}</a>`;
     let row = '';
     let open = false;
     if (things.length === 1) {
       const t = things[0];
       open = isOn(t);
-      row = `<a class="${cls('subj', 'work', t.ask && 'attention', open && 'on')}" href="${O.go(t.go || 'subject-open')}" aria-expanded="${open}"${lit(open)}><span class="what">Working on</span>${pill(t)}${words(t)}`
-        + `${when(!open, () => `<span class="end">${icon('chevronRight')}</span>`)}</a>`;
+      row = `<div class="${cls('subj', 'work', t.ask && 'attention')}"><span class="what">Working on</span>${pill(t, open)}${words(t)}</div>`;
     } else if (things.length) {
       const cap = touch ? 1 : 3;
       const all = o.on === 'all';
       const asks = things.filter((t) => t.ask).length;
       open = all || things.some(isOn);
       row = `<div class="${cls('subj', 'work', 'many', asks && 'attention')}"><span class="what">Working on</span>`
-        + each(things.slice(0, cap), (t) => `<a class="${cls('schip', t.ask && 'attention', isOn(t) && 'on')}" href="${O.go(t.go || 'subject-open')}" aria-expanded="${isOn(t)}"${attrs({ title: t.ask || t.words })}${lit(isOn(t))}>${pill(t)}<span class="st">${esc(t.words)}</span>${when(t.ask, () => '<span class="q">?</span>')}</a>`)
-        + `<a class="${cls('end', all && 'on')}" href="${O.go(o.allGo || 'subject-many-open')}" aria-expanded="${all}"${lit(all)}>${things.length > cap ? `and ${things.length - cap} more · ` : ''}all ${things.length}${when(!all, () => icon('chevronRight'))}</a></div>`;
+        + each(things.slice(0, cap), (t) => `<span class="sitem">${pill(t, isOn(t))}${words(t)}</span>`)
+        + `<a class="${cls('spill', 'all', all && 'on')}" href="${O.go(o.allGo || 'subject-many-open')}" aria-expanded="${all}"${attrs({ title: all ? 'Close the list' : 'Open the list of all of them beside the chat' })}${lit(all)}><b class="nm">${things.length > cap ? `and ${things.length - cap} more · ` : ''}all ${things.length}</b>${icon(all ? 'chevronDown' : 'chevronRight')}</a></div>`;
     }
     return `<div class="${cls('subject', open && 'open')}" aria-label="what this conversation is for, and what it is working on">${when(goal, () => `<div class="subj goal">${icon('goal')}<span class="what">Goal</span><span class="st">${esc(goal)}</span></div>`)}${row}</div>`;
   };
@@ -320,7 +326,7 @@
   // Round 8: it opens with the face and the group name its tile has on the action bar (t.kind, t.face), so the pane
   // says which tile it belongs to in the tile's own words.
   O.recordTitle = (t) => O.titleRow({ ...t, paneKind: t.kind, paneFace: t.face, state: undefined, line2: t.state, toggle: false, back: t.up, crumbs: t.crumbs || [], dir: undefined, noStrip: true,
-    cmds: `${t.cmds || ''}${when(t.window !== false, () => O.iconBtn('open', 'Open in a new window', { tipSide: 'left' }))}${O.iconBtn('close', 'Close the panel', { tip: 'Close  ]', tipSide: 'left', go: t.close })}` });
+    cmds: `${t.cmds || ''}${when(t.window !== false, () => O.btn('New window', { icon: 'open', tip: 'Open this in a window of its own', tipSide: 'left' }))}${O.btn('Close', { icon: 'close', kbd: ']', tip: 'Close the pane', tipSide: 'left', go: t.close })}` });
 
   // endedBar stands where the dock was when the conversation steering a live epic has ended. The epic is never left
   // without one: the first way on continues in a new conversation that starts with the contract and the epic's log.
