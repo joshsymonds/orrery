@@ -1,0 +1,113 @@
+// Round 8 wireframe: the scenario registry and the frame that shows one, after round 6's. A scenario is one screen in
+// one state. It has a drawing for the desk, for the phone, or for both; the board lists every one.
+//
+// Three frames: desk (the web at 1250 and wider), narrow (the same desk drawing in a 1000 px window, where a panel lies
+// over its conversation), and phone (Android, and the web under 760, with the differences listed beside the device).
+(() => {
+  'use strict';
+  const { esc, each, when } = O;
+
+  O.scenarios = [];
+  // scenario registers one: { id, group, title, note, desk, phone, differs, narrow }.
+  //   desk, phone: functions that return the screen's HTML. Leave one out when that client has no such screen.
+  //   differs: where the web under 760 differs from the Android app on this screen, as a list of sentences.
+  //   narrow: what the desk under 1250 does differently here, in a sentence, when it is more than the panel lying over
+  //   the conversation.
+  O.scenario = (s) => {
+    if (O.scenarios.some((have) => have.id === s.id)) throw new Error(`scenario ${s.id} is registered twice`);
+    O.scenarios.push(s);
+  };
+  O.GROUPS = ['Starting a design', 'The design growing', 'The steelman', 'Contracts of a design', 'A contract', 'After acceptance', 'A goal-file run', 'Notices and attention', 'Errors and edge cases'];
+
+  const params = () => {
+    const [id, ...rest] = location.hash.replace(/^#/, '').split('&');
+    return { id: decodeURIComponent(id || ''), flags: new Set(rest) };
+  };
+
+  // The drawing a frame shows: the narrow frame shows the desk's.
+  const drawingOf = (frame) => (frame === 'phone' ? 'phone' : 'desk');
+
+  // bar draws the wireframe bar: where you are, the scenario picker, and the other pages.
+  const bar = (frame, current) => {
+    const kind = drawingOf(frame);
+    const withDrawing = O.scenarios.filter((s) => s[kind]);
+    const at = withDrawing.indexOf(current);
+    const prev = withDrawing[(at - 1 + withDrawing.length) % withDrawing.length];
+    const next = withDrawing[(at + 1) % withDrawing.length];
+    const groups = O.GROUPS.map((g) => [g, withDrawing.filter((s) => s.group === g)]).filter(([, list]) => list.length);
+    const mono = document.documentElement.dataset.face === 'mono';
+    const link = (to, label) => `<a class="${frame === to ? 'on' : ''}" href="${to}.html#${esc(current && current[drawingOf(to)] ? current.id : '')}">${label}</a>`;
+    return `<span class="wf-l">WIREFRAME · ROUND 8</span>`
+      + `<a href="index.html">board</a>${link('desk', 'desk')}${link('narrow', 'narrow')}${link('phone', 'phone')}`
+      + `<a href="catalog.html">catalogue</a>`
+      + `<span class="wf-step"><a href="#${esc(prev ? prev.id : '')}" aria-label="previous scenario">‹</a><a href="#${esc(next ? next.id : '')}" aria-label="next scenario">›</a></span>`
+      + `<select data-wf-pick aria-label="scenario">${each(groups, ([g, list]) => `<optgroup label="${esc(g)}">${each(list, (s) => `<option value="${esc(s.id)}"${s === current ? ' selected' : ''}>${esc(s.title)}</option>`)}</optgroup>`)}</select>`
+      + `<span class="wf-note">${esc(current ? `${at + 1} of ${withDrawing.length} · ${current.id} · ${current.note || ''}` : '')}</span>`
+      + `<span class="wf-right">${when(current && !current.phone, () => '<span>no phone drawing</span>')}${when(current && !current.desk, () => '<span>no desk drawing</span>')}<a href="#" data-wf-face>${mono ? 'type: all mono, as round 6' : 'type: Inter and mono'}</a></span>`;
+  };
+
+  const none = (frame, id) => `<div class="wf-none"><p>${id ? `No ${drawingOf(frame)} drawing is registered for “${esc(id)}”.` : 'Pick a scenario.'}</p><p><a href="index.html">The board lists every one.</a></p></div>`;
+
+  // sideNotes draws what stands beside the phone: the scenario, and where the narrow web differs.
+  const sideNotes = (s) => `<h1>${esc(s.title)}</h1><p>${esc(s.note || '')}</p>`
+    + `<h2>Android and the web under 760</h2>`
+    + (s.differs && s.differs.length
+      ? `<ul>${each(s.differs, (d) => `<li>${O.md(d)}</li>`)}</ul>`
+      : `<p>The same screen on both. Android adds the system's back gesture; the web has a Back button in the title row.</p>`)
+    + when(s.desk, () => `<p><a class="link" href="desk.html#${esc(s.id)}">The same scenario at the desk ›</a></p>`);
+
+  // show draws the scenario the hash names into the frame's stage.
+  O.show = () => {
+    const frame = O.frame;
+    const kind = drawingOf(frame);
+    const { id, flags } = params();
+    document.body.classList.toggle('bare', flags.has('bare'));
+    if (flags.has('mono')) document.documentElement.dataset.face = 'mono';
+    const withDrawing = O.scenarios.filter((s) => s[kind]);
+    const current = O.scenarios.find((s) => s.id === id) || (id ? null : withDrawing[0]);
+    const stage = document.querySelector('[data-stage]');
+    document.querySelector('[data-wf-bar]').innerHTML = bar(frame, current);
+    if (frame === 'narrow') {
+      // The desk's drawing in a window 1000 wide, so the rules for under 1250 apply to it as they would in the client.
+      const face = document.documentElement.dataset.face === 'mono' ? '&mono' : '';
+      stage.innerHTML = current && current.desk
+        ? `<iframe title="${esc(current.title)} at 1000 px" src="desk.html#${encodeURIComponent(current.id)}&bare${face}"></iframe>`
+          + `<p class="wf-under">${esc(current.narrow || 'Under 1250 a panel lies over its conversation from the right edge; Close, or ], returns to the conversation, which never moved.')}</p>`
+        : none(frame, id);
+    } else {
+      stage.innerHTML = current && current[kind] ? current[kind]() : none(frame, id);
+    }
+    const side = document.querySelector('[data-wf-notes]');
+    if (side) side.innerHTML = current ? sideNotes(current) : '';
+    document.title = `${current ? current.title : 'orrery'} · round 8 ${frame}`;
+    // A scenario that names an element to scroll to the end shows its newest content, as a live reader does.
+    stage.querySelectorAll('[data-scroll="end"]').forEach((el) => { el.scrollTop = el.scrollHeight; });
+    stage.querySelectorAll('[data-scroll-to]').forEach((el) => { const to = el.querySelector(el.dataset.scrollTo); if (to) el.scrollTop = to.offsetTop - 24; });
+  };
+
+  O.start = () => {
+    window.addEventListener('hashchange', O.show);
+    document.addEventListener('change', (e) => { if (e.target.matches('[data-wf-pick]')) location.hash = e.target.value; });
+    document.addEventListener('click', (e) => {
+      const face = e.target.closest('[data-wf-face]');
+      if (face) {
+        e.preventDefault();
+        const root = document.documentElement;
+        if (root.dataset.face === 'mono') delete root.dataset.face; else root.dataset.face = 'mono';
+        O.show();
+        return;
+      }
+      // A control with nothing to open does nothing; the wireframe is a drawing, not the app.
+      const dead = e.target.closest('a[href="#"], button');
+      if (dead && dead.tagName === 'A') e.preventDefault();
+    });
+    // Left and right step through the scenarios, so the whole set can be paged like slides.
+    document.addEventListener('keydown', (e) => {
+      if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const step = document.querySelectorAll('.wf-step a')[e.key === 'ArrowLeft' ? 0 : 1];
+      if (step) location.hash = step.getAttribute('href').slice(1);
+    });
+    O.show();
+  };
+})();

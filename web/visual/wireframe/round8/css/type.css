@@ -1,0 +1,54 @@
+/* Round 8: two faces. The owner's decision of 2026-11-21: Inter for reading text, Orrery Mono (Maple Mono) for machine
+   text. This sheet stands in for the token change that decision needs (BACKLOG, T1): it redefines the type variables
+   that ../../system/tokens.css sets for one face, and names the machine's levels. Like tokens.css, it is where
+   lengths are written; lint-css.mjs reads the names it defines and holds every other sheet to them.
+
+   Reading text (Inter): chat prose on both sides, the composer, titles, summaries, the Now sentence, a contract's
+   text, notices, buttons, chips. Machine text (mono): code, tool lines, paths, ids (R3, F2, D4, Q1), uppercase section
+   labels, the gutter's times, meters. */
+
+@font-face { font-family: "Inter"; src: url("../fonts/inter.woff") format("woff"); font-weight: 100 900; font-style: normal; font-display: block; }
+@font-face { font-family: "Inter"; src: url("../fonts/inter-Italic.woff") format("woff"); font-weight: 100 900; font-style: italic; font-display: block; }
+
+:root {
+  --o-font-read: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Inter's bold is drawn at 600; the mono has only 400 and 700, so the same token gives it 700. QUESTIONS, 7. */
+  --o-font-weight-bold: 600;
+
+  /* The machine's two levels keep round 6's numbers. */
+  --o-type-small-mono: var(--o-font-weight-regular) 13px/20px var(--o-font-mono);
+  --o-type-body-mono: var(--o-font-weight-regular) 15px/24px var(--o-font-mono);
+
+  /* Reading levels: the same five sizes, Inter's line heights. The label stays mono. */
+  --o-type-small: var(--o-font-weight-regular) 13px/18px var(--o-font-read);
+  --o-type-body: var(--o-font-weight-regular) 15px/21px var(--o-font-read);
+  --o-type-title: var(--o-font-weight-bold) 18px/24px var(--o-font-read);
+  --o-type-display: var(--o-font-weight-bold) 28px/34px var(--o-font-read);
+
+  /* A read measure near 70 characters; the gutter still holds a mono clock. */
+  --o-layout-read-measure-ch: 70ch;
+}
+
+/* The bar's "type" link sets round 6's one face back, to compare. */
+html[data-face="mono"] {
+  --o-font-weight-bold: 700;
+  --o-type-small: var(--o-font-weight-regular) 13px/20px var(--o-font-mono);
+  --o-type-body: var(--o-font-weight-regular) 15px/24px var(--o-font-mono);
+  --o-type-title: var(--o-font-weight-bold) 18px/28px var(--o-font-mono);
+  --o-type-display: var(--o-font-weight-bold) 28px/36px var(--o-font-mono);
+  --o-layout-read-measure-ch: 88ch;
+}
+
+/* Machine text. Each of these is machinery wherever it appears. */
+code, kbd, samp, pre, .kbd, .idc, .commit, .lang,
+.line, .opened, .log, .it > .at, .tr .id,
+.strip, .meter, .ctx,
+.row .l2 .name, .statebar .what .name, .statebar .clock,
+.record code, .mono { font-family: var(--o-font-mono); }
+.line, .opened:not(.prosey), .log, .it > .at, .strip, .meter, .ctx { font: var(--o-type-small-mono); }
+.meter .name, .ctx .name { font: var(--o-type-label); }
+pre, pre code { font: var(--o-type-small-mono); }
+/* Inline code sits in a line of Inter: a touch smaller, so its x-height matches the words around it. */
+.prose code, .block code, .opt code, .tr code, .summary code, .ask code { font-size: 0.92em; }
+/* A clock or an age is read as a number: Inter's tabular figures keep a running clock from shifting. */
+.row .age, .statebar .clock, .tr .end, .pill, .chip { font-variant-numeric: tabular-nums; }
