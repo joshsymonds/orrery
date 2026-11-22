@@ -71,11 +71,11 @@
   // ---------- a design that cannot be read ----------
 
   edge('design-loading', 'A design while it loads', 'round 6 flows.md 4 (epic-loading)',
-    'The pane opens under the subject at once and says it is loading. The conversation beside it is not held up.', () => ({
+    'The pane opens under the head at once and says it is loading. The conversation beside it is not held up.', () => ({
       convo: D.propConvo(), record: () => O.designPage(D.design({ pills: [], unavailable: 'Loading tide-alerts…', loading: true }), { grid: D.grid(D.PROPOSED) }),
     }));
   edge('design-unavailable', 'A design that cannot be read', 'round 6 flows.md 4 (epic-unavailable)',
-    'If the record cannot be read the pane says so in a sentence and offers to try again. The subject keeps what it last knew.', () => ({
+    'If the record cannot be read the pane says so in a sentence and offers to try again. The title keeps the design’s name.', () => ({
       convo: D.propConvo(), record: () => O.designPage(D.design({ pills: [], unavailable: 'The server could not read this design’s record. Nothing was lost; it is the reading that failed.' }), { grid: D.grid(D.PROPOSED) }),
     }));
 })();

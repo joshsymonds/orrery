@@ -261,12 +261,12 @@ The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
 - **The head.** Find and More are buttons with a word; opening a conversation in its own window moves into More; the
   machine's row is led by the word "machine"; on the phone the host is named once. No new data.
 - **The rail and the tile strip go.** `web/src/work.ts`, `WorkModel.kt`, `TileStrip.kt` and the rail's styles.
-- **The subject.** One line under a conversation's title, built from what the conversation works on: its designs (name,
-  contract count, state in words, what it asks) and the epics it steers without a design. Nearly all of it is in
-  B19's list. New: the state in words has to be one phrase the server gives, so the desk, the phone and the inbox say
-  the same thing.
-- **The pane.** It is on the side's ground. While it is open the subject's row is a band on the raised surface that goes
-  on down the pane's left side and under it. Under 1250 it lies over the chat; on Android and the web under 760 it is
+- **What it works on, in the title.** A conversation's title row names what it works on after its title: each design
+  and each epic steered without one, as its face and its name (D9). Nearly all of it is in B19's list. The state in
+  words, one phrase the server gives so the desk, the phone and the inbox say the same thing, is now read in the
+  pane's head and the inbox, not in the conversation's head.
+- **The pane.** It is on the side's ground. While it is open the name is lit and a band on the raised surface runs
+  under the head, down the pane's left side and under it. Under 1250 it lies over the chat; on Android and the web under 760 it is
   a sheet over the chat, under the band. No token is missing: it uses `surface-side`, `surface-raised`, `radius-3`,
   `space-8` and `elevation-side-end`. If one of the other two candidates is chosen (`QUESTIONS.md` 3a) it is still
   existing tokens.

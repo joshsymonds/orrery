@@ -5,17 +5,14 @@ version asked about starting a design, who starts a steelman pass, splitting, an
 gone. Question 4 came with the feedback of `[C L2290 d4bc3c81]`; questions 1, 3 and 6 with the removal of the action
 bar `[C L2397 860e5c06]`; 3a with `[C L2488 7487fffb]`; 3b with `[C L2514 a88f560b]`. What I would change in his process is not here: it is in `PROPOSALS.md`.
 
-## 1. A conversation steering several designs: is a short list in the head enough?
+## 1. A conversation steering several designs: are two names and "+N" in the title enough?
 
-The action bar is gone `[C L2397 860e5c06]`. What a conversation works on is one line in its head. With one design
-that line is the design. With several it is a short list.
+The action bar is gone `[C L2397 860e5c06]`, and so is the "Working on" row (D9). What a conversation works on is
+named in its title row. With one design the title names it. With several it names two, then "+N".
 
-- **A short list on the one line, then "all N"** (as drawn): up to three designs with their faces, names and states,
-  the one that asks in attention; "all" opens an overview of them under the subject's row. `subject-many`,
-  `subject-many-open`
-- **The overview is the head**: a conversation with more than one design shows a few lines, one per design. More is
-  seen without a press; the head grows, and the chat starts lower.
-- **One line that only counts**: "Working on 4 designs · 1 asks". The calmest, and it names nothing.
+- **Two names, then "+N"** (as drawn; one on the phone): "+N" opens the list of all of them beside the chat.
+  `subject-many`, `subject-many-open`
+- **A count only**: "4 designs" after the title, opening the list. The calmest, and it names nothing.
 
 Recommendation: **as drawn, if several designs is the exception.** If the Director's conversation is normally working
 three or more designs, the line is the wrong size for the job and I would make the second option the default for that
@@ -35,7 +32,7 @@ Recommendation: **no, for both**. The records hold one blocked verdict in 260 lo
 
 ## 3. The pane opened from a running thing
 
-A pane opened from the subject sits in the subject's bracket. A pane opened from an activity line cannot: the line
+A pane opened from a name in the title sits in the bracket that begins at the name. A pane opened from an activity line cannot: the line
 is at the foot of the chat and the pane is beside it. Drawn: that pane is a card of its own on the side's ground, the
 line is lit in the bracket's colour, and the pane has a spine in that colour. `activity-open`
 
@@ -47,8 +44,8 @@ Recommendation: **as drawn**, and it is the weaker of the two joins. Say if it r
 
 ## 3a. What colour is the bracket?
 
-The bracket (the subject's band, the spine down the pane's side, the foot under it) carries the link between a subject
-and its open pane. Its first colour, the focus colour at full strength, was wrong `[C L2488 7487fffb]`. Only your eye
+The bracket (the lit name in the title, the band under the head, the spine down the pane's side, the foot under it)
+carries the link between a name in the title and its open pane. Its first colour, the focus colour at full strength, was wrong `[C L2488 7487fffb]`. Only your eye
 can pick the next one, so three are drawn for the same open pane, on the desk and the phone:
 
 - **`surface-raised`** (the default everywhere): the system's ground for an open row. No hue. `compare-bracket-raised`
@@ -109,11 +106,11 @@ Recommendation: **as drawn**. The rim on each row of the overview is the summary
 
 ## 6. Are epics seen enough?
 
-With the bar, each epic had a tile beside the chat. Now a design's epics are in the subject's words ("4 contracts ·
-1 released · 2 building"), in the inbox's tree, and in the design once it is open.
+With the bar, each epic had a tile beside the chat. Now a design's epics are in its face in the title (a dot per contract, in its epic's colour), in the inbox's tree, and
+in the design once it is open, whose head says "1 released · 2 building".
 
-- **As drawn**: words in the subject; the design's face is a dot per contract in its epic's colour.
-- **A mark per epic on the subject's line**, after the words: the requirement rims, small. More is seen at a glance;
+- **As drawn**: the design's face in the title, a dot per contract in its epic's colour; the words in its pane.
+- **A mark per epic in the title**, after the design's name: the requirement rims, small. More is seen at a glance;
   the line gets long with six contracts.
 
 Recommendation: **as drawn**. `subject-design-epics`

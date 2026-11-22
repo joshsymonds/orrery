@@ -20,7 +20,7 @@
   });
 
   // pair draws the desk: the conversation, and a pane open beside its chat when there is one. A pane opened from the
-  // subject hangs from the subject's row; o.paneKind 'act' is the detail of something running.
+  // title's work link sits in the bracket that begins at the name; o.paneKind 'act' is the detail of something running.
   D.pair = (convo, panel, o = {}) => O.desk({
     inboxState: o.inbox || 'rail', open: D.ROW_ID, side: panel ? 'panel' : 'rail', over: o.over,
     pages: [D.convo({ ...convo, on: panel ? o.on || D.SLUG : undefined, paneKind: o.paneKind, panel: panel ? O.sidePane({ kind: o.paneKind, label: panel.label, page: panel.page }) : '' })],
@@ -44,7 +44,7 @@
       const m = make();
       const over = m.phoneOver ? m.phoneOver() : '';
       if (m.phone) return O.screen(m.phone(), { over });
-      // On touch a record is a sheet over the chat, under the conversation's head, where its subject is lit.
+      // On touch a record is a sheet over the chat, under the conversation's head, where its name is lit in the title.
       return O.screen(D.convo({ ...(m.convo || {}), on: m.on || D.SLUG, paneKind: m.paneKind, over: m.record() + over }));
     },
   });

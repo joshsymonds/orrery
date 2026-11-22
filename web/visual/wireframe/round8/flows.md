@@ -15,13 +15,13 @@ Three records, one conversation.
 
 The conversation is where he reads and decides. Its Director asks with a recommendation; each question is a thread of
 its own, with its own box, in the conversation and in the design; he answers in it, or presses Accept. The design is
-the record of that, and the subject in the conversation's head. Every decision can be made by talking.
+the record of that, and its name is in the conversation's title. Every decision can be made by talking.
 
 | | desk, 1250 and wider | desk under 1250 | phone, and the web under 760 |
 |---|---|---|---|
-| what it works on | the subject, one line under the title | the same | the same line under the title |
+| what it works on | its name in the title row, after the title: a plain link | the same | after the project, over the title |
 | what runs under it | a line above the composer for each thing running | the same | the same, without what each is reading |
-| a pane | beside the chat, on the side's ground, inside the subject's bracket | lies over the chat, in the same bracket; Close or `]` returns | a sheet over the chat, in the same bracket, under the subject's band |
+| a pane | beside the chat, on the side's ground, in the bracket that begins at the lit name | lies over the chat, in the same bracket; Close or `]` returns | a sheet over the chat, in the same bracket, under the band |
 | a contract | in its design's pane, one level down | the same | in the same sheet, one level down |
 | the start order | a small map, and a row per contract | the same | the rows only, in start order |
 
@@ -29,7 +29,7 @@ the record of that, and the subject in the conversation's head. Every decision c
 
 - A conversation is already about a problem. He says to design it ("Agreed, let's brainstorm this."), or the
   conversation proposes to and he agrees. The Director starts the design with a tool; one line in the transcript
-  records it; the design is the subject in this conversation's head. `design-said`
+  records it; from then on the conversation's title names the design. `design-said`
 - He restates nothing. The Director writes what was asked for from the conversation and the design says where it came
   from. `design-first-moment`
 - Nothing else starts a design: no form, no entry in New, no kind of session.
@@ -129,23 +129,22 @@ the record of that, and the subject in the conversation's head. Every decision c
 - He reads the result as the Director's report in the conversation. The design lists every decision made for him by
   kind, each with the Director's reason. `delegated-read-after`, `delegated-contract`, `delegated-ledger`
 
-## 10. A conversation's subject and its activity
+## 10. What a conversation works on, and its activity
 
 The action bar is gone. The chat is the page.
 
-- A conversation that works on nothing has no subject, and with nothing running, no line. `subject-none`
-- Its head is three rows at most, each one idea: the project, the title, the context, Find and More; the machine; and
-  the subject. A control is raised and says what it is; information is plain.
-- What it works on is the subject under its title: "Working on", then a pill with the thing's face and name, then
-  where it stands and what it asks. The pill is the control. `subject-design`, `subject-design-epics`
-- Pressing the pill opens the design beside the chat, and its chevron turns down. The subject's row becomes a band that
-  goes on down the pane's side and under it, so the pane sits in a bracket that begins at its subject. Pressing the
-  pill again shuts it.
-  `subject-open`
+- A conversation that works on nothing names nothing in its title, and with nothing running, has no line. `subject-none`
+- Its head is two rows at most, each one idea: the project, the title and what it works on, the context, Find and
+  More; then the machine. A control is raised and says what it is, or is a plain link; information is plain.
+- What it works on is named in the title row after the title: the thing's face and its name, a plain link, with no
+  row of its own, no pill, no chevron, no state and no asks (D9). Where it stands is read in its pane; what it asks
+  reaches him in the chat and the inbox. `subject-design`, `subject-design-epics`
+- Pressing the name opens the design beside the chat. The name is lit, and a band under the head goes on down the
+  pane's side and under it, so the pane sits in a bracket that begins at the name. Pressing the name again, or Close,
+  shuts it. `subject-open`
 - A contract and an epic are reached through their design, in the same pane. `subject-contract`, `subject-epic`
-- An epic steered without a design is the subject the same way. `subject-epic-alone`
-- Several designs are a short list on the line, and "all" opens an overview of them. `subject-many`,
-  `subject-many-open`
+- An epic steered without a design is named in the title the same way. `subject-epic-alone`
+- Several designs: two names, then "+N", which opens the list of all of them. `subject-many`, `subject-many-open`
 - What runs under the conversation is a line above the composer for each thing: who, what it is doing, for how long.
   `activity-one`, `activity-several`
 - Pressing a line opens its detail beside the chat. `activity-open`

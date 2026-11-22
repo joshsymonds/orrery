@@ -49,7 +49,7 @@
   grow('design-questions', 'The Director asks: each question is its own thread', `PROCESS.md 3 · ${FB}`,
     'The Director still asks in the conversation, two to four at a time, each with its options and a recommendation, and the turn ends on them without the blocking question tool. What changed is the shape: each question is its own block with its own answer box, so he never answers “1. Yes. 2. Yes.” in one message. The same four threads are in the design under Questions, drawn from the same data. Each has Accept, which takes the recommendation and is the same as typing it.', () => ({
       convo: qc(four('asks')), record: () => O.designPage(qd(four('asks'))), phone: () => D.convo(qc(four('asks'))),
-    }), { differs: ['On touch this is the conversation; the design, opened from the subject as a sheet, holds the same four threads.'] });
+    }), { differs: ['On touch this is the conversation; the design, opened from its name in the title as a sheet, holds the same four threads.'] });
   const acc1 = () => four('asks', { Q1: D.SETTLED.Q1() });
   grow('question-accept', 'Accept takes the recommendation', FB,
     'He presses Accept on Q1 in the conversation. It settles at once, with no turn of the Director’s: the block folds to one line that says what was recorded, that he settled it, and how. The design shows the same line at the same moment, and one line in the transcript tells the Director it is his answer to Q1. The other three are untouched.', () => ({

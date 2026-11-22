@@ -121,7 +121,7 @@
       // row while that is drawn, and after the project only when it is folded away.
       const host = t.strip && t.strip.host && t.noStrip ? `on ${t.strip.host}` : '';
       return `<header class="titlerow"><div class="line1"><span class="lead">${O.iconBtn('back', 'Back', { variant: '', go: t.back || 'inbox-home' })}</span>`
-        + `<div class="heading"><span class="dirline">${esc([[...(t.crumbs || []).map((c) => c.t), t.dir].filter(Boolean).join(' / '), host].filter(Boolean).join(' · '))}</span><span class="${cls('here', t.one && 'one')}">${esc(t.here)}</span></div>`
+        + `<div class="heading"><span class="dirrow"><span class="dirline">${esc([[...(t.crumbs || []).map((c) => c.t), t.dir].filter(Boolean).join(' / '), host].filter(Boolean).join(' · '))}</span>${when(t.work, () => `<span class="sep">·</span>${t.work}`)}</span><span class="${cls('here', t.one && 'one')}">${esc(t.here)}</span></div>`
         + `${when(t.strip && t.strip.ctx, () => O.ctx(t.strip.ctx, { bare: true }))}${when(t.touchCmds !== false, () => O.iconBtn('more', 'More: find, open in a new window, archive, hide the machine', { variant: '', go: 'more-menu' }))}</div>`
         + `${when(t.state, () => `<div class="line1 state">${t.state}</div>`)}`
         + `${when(t.strip && !t.noStrip, () => O.strip(t.strip))}</header>${when(t.note, () => `<div class="page-note">${O.inote(t.note, 'error')}</div>`)}`;
@@ -133,7 +133,7 @@
     const head7 = !t.noStrip && !!t.strip;
     const crumbs = head7
       ? `<nav class="crumbs nt" aria-label="where you are">${each(t.crumbs, (c) => `${c.go ? `<a class="proj" href="${O.go(c.go)}">${esc(c.t)}</a>` : `<span class="proj">${esc(c.t)}</span>`}<span class="sep">›</span>`)}`
-        + `${when(t.dir, () => `<a class="proj" href="${O.go('project-design')}">${esc(t.dir)}</a><span class="sep">›</span>`)}<h1 class="here2" title="${esc(t.here)}">${esc(t.here)}</h1></nav>`
+        + `${when(t.dir, () => `<a class="proj" href="${O.go('project-design')}">${esc(t.dir)}</a><span class="sep">›</span>`)}<h1 class="here2" title="${esc(t.here)}">${esc(t.here)}</h1>${when(t.work, () => `<span class="sep">·</span>${t.work}`)}</nav>`
       : `<nav class="crumbs" aria-label="where you are">${each(t.crumbs, (c, i) => `${c.go ? `<a class="${cls('crumb', i === 0 && 'dir')}" href="${O.go(c.go)}">${esc(c.t)}</a>` : `<span class="${cls('crumb', i === 0 && 'dir')}">${esc(c.t)}</span>`}<span class="crumb sep">/</span>`)}`
         + `${when(t.dir, () => `<span class="crumb dir">${esc(t.dir)}</span><span class="crumb sep">/</span>`)}<h1 class="crumb here" title="${esc(t.here)}">${esc(t.here)}</h1></nav>`;
     const pane = when(t.paneKind, () => `<span class="pane-kind">${t.paneFace || ''}<span class="rlabel">${esc(t.paneKind)}</span></span>`);
@@ -228,40 +228,36 @@
     ...h.loose.map((e) => ({ key: e.slug, kids: [], face: e.rim ? O.rim(e.rim) : O.gauge(e.gauge), name: e.slug, words: e.state || '', ask: askOf(e), go: e.go })),
   ];
 
-  // subject draws the Subject under a conversation's title row: its goal, when it has one, and what it is working on.
-  // One thing is one line: "Working on", its face, its name, where it stands in words, and what it asks of you, if
-  // anything. Several are a short list on that line, with the way to all of them. Pressing a thing's pill opens it
-  // beside the chat; pressing it again shuts the pane. While a pane is open the row is a band on the raised surface, and the band
-  // goes on down the pane's side and under it: the pane is held in a bracket that begins at its subject. A
-  // conversation that works on nothing has no subject.
-  // o: { on (the thing whose pane is open, or 'all' for the overview of several), allGo }
-  O.subject = (w, o = {}) => {
+  // workLinks draws what a conversation is working on as it reads in its title row, after the conversation's own title:
+  // each design, or epic steered without one, as its face and its name, a plain link that opens it beside the chat.
+  // No "Working on" row, no pill, no chevron, no state and no asks: where a thing stands is read in its pane, and what
+  // it asks of him reaches him in the chat and the inbox (D9). Two names at the desk and one on touch, then "+N", which
+  // opens the list of all of them. While a thing's pane is open its name is lit on the bracket's ground: the bracket
+  // begins at the name. o: { on (the thing whose pane is open, or 'all' for the list), allGo }
+  O.workLinks = (w, o = {}) => {
     const things = thingsOf(O.holdsOf(w));
-    const goal = w && w.goal;
-    if (!goal && !things.length) return '';
-    const touch = O.touch();
+    if (!things.length) return '';
+    const cap = O.touch() ? 1 : 2;
     const isOn = (t) => !!o.on && (t.key === o.on || t.kids.includes(o.on));
-    const words = (t) => `<span class="${cls('st', t.live && 'is-live')}">${esc(t.words)}</span>${when(t.ask, () => `<span class="ask">${icon('question')}${esc(t.ask)}</span>`)}`;
-    // The pill is the subject's one control: a thing's face and name on a raised ground, ending in a chevron that
-    // says what pressing it does. Right: it opens the thing beside the chat. Down: it is open, and pressing shuts it.
-    // Everything else on the row is information and is not pressed.
-    const pill = (t, on) => `<a class="${cls('spill', t.ask && 'attention', on && 'on')}" href="${O.go(t.go || 'subject-open')}" aria-expanded="${on}"${attrs({ title: on ? 'Close it' : 'Open it beside the chat' })}${lit(on)}>${t.face}<b class="nm">${esc(t.name)}</b>${icon(on ? 'chevronDown' : 'chevronRight')}</a>`;
-    let row = '';
-    let open = false;
-    if (things.length === 1) {
-      const t = things[0];
-      open = isOn(t);
-      row = `<div class="${cls('subj', 'work', t.ask && 'attention')}"><span class="what">Working on</span>${pill(t, open)}${words(t)}</div>`;
-    } else if (things.length) {
-      const cap = touch ? 1 : 3;
-      const all = o.on === 'all';
-      const asks = things.filter((t) => t.ask).length;
-      open = all || things.some(isOn);
-      row = `<div class="${cls('subj', 'work', 'many', asks && 'attention')}"><span class="what">Working on</span>`
-        + each(things.slice(0, cap), (t) => `<span class="sitem">${pill(t, isOn(t))}${words(t)}</span>`)
-        + `<a class="${cls('spill', 'all', all && 'on')}" href="${O.go(o.allGo || 'subject-many-open')}" aria-expanded="${all}"${attrs({ title: all ? 'Close the list' : 'Open the list of all of them beside the chat' })}${lit(all)}><b class="nm">${things.length > cap ? `and ${things.length - cap} more · ` : ''}all ${things.length}</b>${icon(all ? 'chevronDown' : 'chevronRight')}</a></div>`;
-    }
-    return `<div class="${cls('subject', open && 'open')}" aria-label="what this conversation is for, and what it is working on">${when(goal, () => `<div class="subj goal">${icon('goal')}<span class="what">Goal</span><span class="st">${esc(goal)}</span></div>`)}${row}</div>`;
+    const link = (t) => { const on = isOn(t); return `<a class="${cls('wlink', on && 'on')}" href="${O.go(on ? 'subject-design' : (t.go || 'subject-open'))}" aria-expanded="${on}"${attrs({ title: on ? `Close ${t.name}` : `Open ${t.name} beside the chat` })}${lit(on)}>${t.face}<span class="nm">${esc(t.name)}</span></a>`; };
+    const all = o.on === 'all';
+    const more = things.length > cap
+      ? `<a class="${cls('wlink', 'all', all && 'on')}" href="${O.go(o.allGo || 'subject-many-open')}" aria-expanded="${all}"${attrs({ title: `All ${things.length} things this conversation is working on` })}${lit(all)}><span class="nm">+${things.length - cap}</span></a>`
+      : '';
+    return `<span class="wlinks" aria-label="what this conversation is working on">${each(things.slice(0, cap), link)}${more}</span>`;
+  };
+  // workOpen reports whether a pane opened from the title's work links is open: then the bracket's band runs under the
+  // head and down the pane.
+  const workOpen = (w, o = {}) => !!o.on && (o.on === 'all' || thingsOf(O.holdsOf(w)).some((t) => t.key === o.on || t.kids.includes(o.on)));
+
+  // subject draws what sits under a conversation's head besides the title row: its goal, when it has one, and while a
+  // pane opened from a work link is open, the band at the top of the bracket that holds the pane. It draws nothing when
+  // there is neither. o: { on }
+  O.subject = (w, o = {}) => {
+    const goal = w && w.goal;
+    const open = workOpen(w, o);
+    if (!goal && !open) return '';
+    return `<div class="${cls('subject', open && 'open')}">${when(goal, () => `<div class="subj goal">${icon('goal')}<span class="what">Goal</span><span class="st">${esc(goal)}</span></div>`)}${when(open, () => '<div class="wband" aria-hidden="true"></div>')}</div>`;
   };
 
   // hrow draws one thing a conversation works on as a row of words: its face, its name, where it stands, and under
@@ -333,8 +329,8 @@
   O.endedBar = (e) => `<div class="dock"><div class="col"><div class="dock-box ended" data-state="stopped">${O.stateBar({ state: 'stopped', word: 'ended', what: e.when, controls: '' })}`
     + `<div class="ended-body"><p>${esc(e.text)}</p><div class="acts">${e.acts || O.btn('Continue in a new conversation', { variant: 'primary', icon: 'plus', go: 'epic-moved' }) + O.btn('Steer from another…', { variant: 'quiet', go: 'epic-handover' })}</div></div></div></div></div>`;
 
-  // convoPage draws a conversation's page. Its head is the title row, the machine's band, and the subject: its goal and
-  // what it is working on. Under the head is the chat, which is the page: the reader, the activity lines for what is
+  // convoPage draws a conversation's page. Its head is the title row, which names what the conversation is working on
+  // after its title (workLinks), the machine's band, and its goal when it has one. Under the head is the chat, which is the page: the reader, the activity lines for what is
   // running, and the dock. There is no rail and no strip of tiles. At the desk a pane opens beside the chat, under the
   // head; on touch it is a sheet over the chat, under the head, so the subject it came from stays in view above it.
   // c: { title, band, work (what it works on and what runs under it; null for neither), on (the thing whose pane is
@@ -348,14 +344,15 @@
     const act = c.paneKind === 'act';
     const lines = c.activity !== undefined ? c.activity : O.activityOf(c.work);
     const foot = c.ended ? O.endedBar(c.ended) : O.activity(lines, { on: act ? c.on : undefined }) + (c.dock === null ? '' : O.dock(c.dock || {}));
-    const subject = O.subject(c.work, { on: act ? undefined : c.on, allGo: c.allGo });
+    const subject = O.subject(c.work, { on: act ? undefined : c.on });
+    const title = { ...c.title, work: O.workLinks(c.work, { on: act ? undefined : c.on, allGo: c.allGo }) };
     const body = O.reader(c.items || [], c.reader || {});
     if (touch) {
       return O.page({ class: c.class, label: c.label || 'conversation', notices: c.notices, over: c.over,
-        title: O.titleRow(head === 'open' ? c.title : { ...c.title, noStrip: true, folded: head === 'keyboard' }),
+        title: O.titleRow(head === 'open' ? title : { ...title, noStrip: true, folded: head === 'keyboard' }),
         pinned: (c.band || '') + (head === 'keyboard' ? '' : subject) + when(c.find, () => O.findBar(c.find)), body, foot });
     }
-    return `<div class="${cls('cwrap', c.panel && (act ? 'from-act' : 'from-sub'))}">${O.titleRow(c.title)}${subject}<div class="ccols">`
+    return `<div class="${cls('cwrap', c.panel && (act ? 'from-act' : 'from-sub'))}">${O.titleRow(title)}${subject}<div class="ccols">`
       + O.page({ class: c.class, label: c.label || 'conversation', notices: c.notices, over: c.over, pinned: (c.band || '') + when(c.find, () => O.findBar(c.find)), body, foot })
       + `${c.panel || ''}</div></div>`;
   };

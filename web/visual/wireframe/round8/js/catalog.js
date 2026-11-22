@@ -47,20 +47,24 @@
   ], { cell: 150 });
 
   // ---------- a conversation's subject and its activity ----------
-  h2('A conversation’s subject and its activity', 'The action bar is gone. What a conversation works on is the subject in its head; what runs under it is a line above its composer. Neither takes room when there is nothing to say. The baseline scenarios still draw the old bar; it is no longer a component.');
+  h2('What a conversation works on, and its activity', 'The action bar is gone. What a conversation works on is a link in its title; what runs under it is a line above its composer. Neither takes room when there is nothing to say. The baseline scenarios still draw the old bar; it is no longer a component.');
   const runWork = (over = {}) => D.work({ grid: D.grid(A.running), state: '1 released · 2 building', epics: D.epicsOf(A.running), ...over });
   const MANY = { designs: [{ slug: D.SLUG, grid: D.grid(A.running), asks: [], state: '1 released · 2 building' }, { slug: 'quiet-hours', grid: [], asks: [{ asks: '2 questions open' }], state: 'questions asked' },
     { slug: 'berth-board', grid: ['draft', 'draft', 'draft'], asks: [], live: true, state: 'steelman: discovery running' }, { slug: 'port-names', grid: ['draft'], asks: [], state: 'drafting' }], epics: D.epicsOf(A.running).map((e) => ({ of: D.SLUG, ...e })) };
-  const none = '<p class="inote"><span>nothing is drawn: a conversation that works on nothing has no subject</span></p>';
-  comp('Subject', 'under the title: what the conversation is working on, on one line. Pressing it opens the thing beside the chat; while it is open the row is a band on the raised surface, the top of the bracket that holds the pane', [
-    ['NoSubject', O.subject({}) || none], ['DesignJustStarted', O.subject(D.work({ live: true, state: 'started just now' })), 'flush'], ['DesignAsks', O.subject(D.work({ state: 'questions', asks: [{ asks: '4 questions open, each with its own box' }] })), 'flush'],
-    ['DesignStepRunning', O.subject(D.work({ grid: ['draft', 'draft', 'draft', 'draft'], live: true, state: 'steelman: discovery running' })), 'flush'], ['DesignProposed', O.subject(D.work({ grid: D.grid(D.PROPOSED), state: '4 contracts proposed', asks: D.PROP_ASK })), 'flush'],
-    ['DesignWithEpics', O.subject(runWork()), 'flush'], ['DesignOpen', O.subject(runWork(), { on: D.SLUG }), 'flush'], ['EpicOfTheDesignOpen', O.subject(runWork(), { on: 'office-alerts' }), 'flush'], ['DesignReleased', O.subject(D.work({ grid: D.grid(A.released), state: '4 released' })), 'flush'],
-    ['EpicWithoutADesign', O.subject(W.workRota), 'flush'], ['EpicWithoutADesignOpen', O.subject(W.workRota, { on: 'rota-export' }), 'flush'],
-    ['SeveralDesigns', O.subject(MANY), 'flush'], ['SeveralOneOpen', O.subject(MANY, { on: 'quiet-hours' }), 'flush'], ['SeveralAllOpen', O.subject(MANY, { on: 'all' }), 'flush'],
-    ['WithAGoal', O.subject({ ...runWork(), goal: 'Every port’s tide table change reaches the office within a minute.' }), 'flush'],
-  ], { cell: 760 });
-  comp('Subject', 'the same on touch', [['Design', O.subject(runWork()), 'flush'], ['DesignAsks', O.subject(D.work({ grid: D.grid(D.PROPOSED), state: '4 contracts proposed', asks: D.PROP_ASK })), 'flush'], ['DesignOpen', O.subject(runWork(), { on: D.SLUG }), 'flush'], ['SeveralDesigns', O.subject(MANY), 'flush']], { cell: 420, touch: true });
+  // A work link is drawn where it lives: in a conversation's title row, after the title, with the band under the head
+  // while its pane is open.
+  const wtitle = { dir: 'tidepool', here: D.TITLE, strip: W.strip(W.ctx.low), cmds: O.convoCmds() };
+  const head = (w, o = {}) => O.titleRow({ ...wtitle, work: O.workLinks(w, o) }) + O.subject(w, o);
+  comp('WorkLink', 'what the conversation is working on, in its title row after the title: a face and a name, a plain link that opens it beside the chat. No row of its own, no pill, no chevron, no state and no asks: where it stands is read in its pane, and what it asks reaches him in the chat and the inbox. While its pane is open the name is lit and the band under the head begins the bracket that holds the pane', [
+    ['WorksOnNothing', head({}), 'flush'], ['OneDesign', head(D.work({ grid: D.grid(D.PROPOSED), state: '4 contracts proposed', asks: D.PROP_ASK })), 'flush'],
+    ['DesignWithEpics', head(runWork()), 'flush'], ['DesignOpen', head(runWork(), { on: D.SLUG }), 'flush'], ['EpicOfTheDesignOpen', head(runWork(), { on: 'office-alerts' }), 'flush'],
+    ['EpicWithoutADesign', head(W.workRota), 'flush'], ['EpicWithoutADesignOpen', head(W.workRota, { on: 'rota-export' }), 'flush'],
+    ['SeveralDesigns', head(MANY), 'flush'], ['SeveralOneOpen', head(MANY, { on: 'quiet-hours' }), 'flush'], ['SeveralAllOpen', head(MANY, { on: 'all' }), 'flush'],
+    ['WithAGoal', head({ ...runWork(), goal: 'Every port’s tide table change reaches the office within a minute.' }), 'flush'],
+  ], { cell: 900 });
+  // The phone's title row is another shape, so its cells are drawn as the phone frame draws them.
+  const asTouch = (f) => { const was = O.frame; O.frame = 'phone'; try { return f(); } finally { O.frame = was; } };
+  comp('WorkLink', 'the same on touch: after the project, one name and then +N', asTouch(() => [['OneDesign', head(runWork()), 'flush'], ['DesignOpen', head(runWork(), { on: D.SLUG }), 'flush'], ['SeveralDesigns', head(MANY), 'flush']]), { cell: 420, touch: true });
   const acts = (w, o) => O.activity(O.activityOf(w), o) || '<p class="inote"><span>nothing is drawn: nothing is running</span></p>';
   const AG = W.agents[0];
   comp('ActivityLines', 'just above the composer: one line for each thing running, saying who it is, what it is doing, and for how long', [
@@ -82,9 +86,9 @@
   ], { cell: 620 });
   comp('DesignsOverview', 'what a conversation with several designs opens from its subject: each design, and its epics under it from a line', [['Default', `<div class="hl-inpane">${O.holdRows(MANY)}</div>`]], { cell: 520 });
   const headTitle = { dir: 'tidepool', here: D.TITLE, strip: W.strip(W.ctx.low), cmds: O.convoCmds() };
-  comp('Head', 'a conversation’s head, whole. Three rows at most, each one idea: where you are and what you can do here; the machine; what the conversation is working on. A control is raised and says what it is; information is plain. The phone’s head is drawn by the scenarios: its title row is another shape', [
-    ['WorksOnNothing', O.titleRow(headTitle), 'flush'], ['WorksOnADesign', O.titleRow(headTitle) + O.subject(runWork()), 'flush'], ['DesignOpen', O.titleRow(headTitle) + O.subject(runWork(), { on: D.SLUG }), 'flush'],
-    ['ContextHigh', O.titleRow({ ...headTitle, strip: W.strip(W.ctx.high, { hot: true }) }) + O.subject(runWork()), 'flush'], ['AnotherHost', O.titleRow({ ...headTitle, strip: W.strip(W.ctx.low, { other: true, host: 'brine' }) }), 'flush'],
+  comp('Head', 'a conversation’s head, whole. Two rows at most, each one idea: where you are, what the conversation is working on, and what you can do here; then the machine. A control is raised and says what it is; information is plain. The phone’s head is drawn by the scenarios: its title row is another shape', [
+    ['WorksOnNothing', O.titleRow(headTitle), 'flush'], ['WorksOnADesign', O.titleRow({ ...headTitle, work: O.workLinks(runWork()) }), 'flush'], ['DesignOpen', O.titleRow({ ...headTitle, work: O.workLinks(runWork(), { on: D.SLUG }) }) + O.subject(runWork(), { on: D.SLUG }), 'flush'],
+    ['ContextHigh', O.titleRow({ ...headTitle, strip: W.strip(W.ctx.high, { hot: true }), work: O.workLinks(runWork()) }), 'flush'], ['AnotherHost', O.titleRow({ ...headTitle, strip: W.strip(W.ctx.low, { other: true, host: 'brine' }) }), 'flush'],
   ], { cell: 900 });
   // ---------- the conversation ----------
   h2('In the conversation', 'The conversation is where he reads and decides. These are the lines the design leaves in it.');

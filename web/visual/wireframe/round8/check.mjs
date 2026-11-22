@@ -100,15 +100,16 @@ const GONE = [
   [/Split off|Split this contract|Move to another contract|Also hold in another contract|Move this row/, 'a control that splits a contract or moves a row (correction 5)'],
   [/Read these first/, 'a read-first list, which he turned down [G L2169]'],
   [/open beside|open below/, 'a label for the subject’s state that does nothing pressing the subject does not do [C L2458 96efcda0]'],
+  [/class="what">Working on|class="spill/, 'a “Working on” row or its pill, which the owner found meaningless and dropdown-like: what a conversation works on is a link in its title (D9)'],
 ];
 // corrections holds one drawing to the corrections that can be read from its markup.
 const corrections = (where, html, frame, baseline) => {
   for (const [pattern, why] of GONE) { const m = html.match(pattern); if (m) fail(where, `holds “${m[0]}”: ${why}`); }
   // The action bar is gone: no rail of tiles at the desk, no strip of tiles or tabs on touch. Only the baseline group
   // still draws it, to compare with.
-  // In a conversation's head a control looks like one and information does not: the subject's row is not itself a
-  // link (its pill is), and the title row's controls are raised buttons with a word, never a bare icon.
-  if (html.includes('<a class="subj')) fail(where, 'the subject’s whole row is a link: only its pill is the control');
+  // In a conversation's head a control looks like one and information does not: the title row's controls are raised
+  // buttons with a word, never a bare icon, and what it works on is a plain link that neither drops down nor alerts.
+  for (const m of html.matchAll(/<a class="wlink[^"]*"[^>]*>[\s\S]*?<\/a>/g)) if (/chevron|class="ask"/.test(m[0])) fail(where, 'a work link in the title carries a chevron or an ask: it is a plain link (D9)');
   if (!baseline) for (const m of html.matchAll(/<header class="titlerow head7">[\s\S]*?<\/header>/g)) if (/class="btn quiet icon-only"/.test(m[0])) fail(where, 'a conversation’s title row holds a bare icon as a control: each says what it is in a word');
   if (!baseline) { const m = html.match(/class="(rail end|tilestrip[^"]*|rgroup[^"]*)"/); if (m) fail(where, `draws the action bar (${m[1]}), which the owner removed [C L2397 860e5c06]`); }
   if (frame === 'desk' && html.includes('data-side="panel"')) {

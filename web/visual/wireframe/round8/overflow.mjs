@@ -14,7 +14,8 @@
 //   an element ends to the right of the window and nothing between it and the page clips or scrolls it;
 //   an element's content is wider than its own box and the box lets it spill (overflow is visible).
 // It also reads two grounds, since check.mjs has no styles: a pane must be on a different ground from the chat, and a
-// pane opened from the subject must be held by a bracket in the colour of the subject's band.
+// pane opened from the title's work link must be held by a bracket in the colour of the band under the head, and the
+// lit name must be on that ground.
 // check.mjs cannot see any of this: it has no layout. Run both before a commit.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -51,9 +52,11 @@ const measure = () => {
   const chat = document.querySelector('.ccols > .page, .app.touch > .page');
   const pane = document.querySelector('.cpane > .page, .sheet.tall');
   if (chat && pane && ground(chat) === ground(pane)) out.push(`the pane is on the chat's ground (${ground(pane)})`);
-  const band = document.querySelector('.subject.open > .subj.work');
+  const band = document.querySelector('.subject.open > .wband');
+  const name8 = document.querySelector('.wlink.on');
   const bracket = document.querySelector('.cpane.from-sub, .sheet-scrim.rec:not(.act)');
-  if (bracket && (!band || ground(band) !== ground(bracket))) out.push(`a pane opened from the subject is not held by a bracket in the subject's colour`);
+  if (bracket && (!band || ground(band) !== ground(bracket))) out.push(`a pane opened from the title's work link is not held by a bracket in the band's colour`);
+  if (bracket && name8 && ground(name8) !== ground(bracket)) out.push(`the lit work link is not on the bracket's ground`);
   return out;
 };
 

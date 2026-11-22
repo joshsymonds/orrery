@@ -561,3 +561,22 @@ A task's page and a worker's session are round 6's and unchanged. A design's epi
 
 Owner, reviewing round 8 (2026-11-22): "I asked for all contracts as part of the design though -- not necessarily by name but because they are part of the design." Splitting a design into contracts is the Director's, so a contract is never "nobody asked for it" as a whole, and no contract waits on a keep-or-strike of itself. What can trace to nothing he said is a row inside a contract (a requirement, mechanism, check or release step), and that row is his to keep or strike, row by row, as on any contract. alert-history is therefore one of the four contracts like the others; its one added row is failed sends listed as well as sent ones, and striking it removes R2. The whole-contract scenario became `history-added-row`, and "held for you" is gone from the drawings: "held" keeps its one meaning, an epic waiting on the contracts it starts after. The Director's split message no longer gives a line count as the reason to split; it gives where each contract can start (D4, his call that splits follow dependency lines).
 
+## D9. What a conversation works on is a link in its title, not a row
+
+Owner, reviewing round 8 (2026-11-22): the alert on the "Working on" row was "unnecessary and confusing"; "the 'Working
+on' thing has not been thought through very well from a UI/UX perspective. Also it's a dropdown? The UI idea of the
+stuff around it is fine but the title bar is meaningless." He agreed to this replacement.
+
+- The row is gone. What a conversation works on is named in its title row after its title, as the thing's face and its
+  name: a plain link. No pill and no chevron, which read as a dropdown; no state words; no asks. Two names at the desk
+  and one on the phone, then "+N", which opens the list of all of them.
+- What a design asks of him is not in the head at all. It already reaches him twice: the Director asks in the chat,
+  with a question thread to answer in, and the inbox row turns to waiting on him. A third copy in the head was noise.
+- Where a design stands is read in its pane's head and in the inbox.
+- The bracket begins at the name: while its pane is open the name is lit on the bracket's ground (surface-raised by
+  default), and a band of that ground runs under the head, down the pane's left side and under it. The machine's band
+  lies between the title and the bracket's band, which is the one weak spot; QUESTIONS.md 3b asks whether the machine
+  row stays in every head.
+- check.mjs fails a "Working on" row or its pill, and a work link that carries a chevron or an ask; overflow.mjs checks
+  that the lit name and the band are on the bracket's ground. Supersedes the subject row of D1, D5 and D7.
+
