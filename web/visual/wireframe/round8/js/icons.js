@@ -44,18 +44,12 @@
     person: ['M8 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4'],
     question: ['M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3M8 11.3v.2'],
     host: ['M3 3h10v4H3zM3 9h10v4H3zM5.5 5h.5M5.5 11h.5'],
-    // Round 8: a design (contracts and the order between them), a steelman pass, a frozen ledger, a move, what to read
-    // first, a file, a link in the start order, and an unticked and a ticked box.
+    // Round 8: a design (contracts and the order between them), a steelman pass, a frozen ledger, and a link in the
+    // start order.
     design: ['M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 4h1.5c2 0 2 4 4.5 4M5 12h1.5c2 0 2-4 4.5-4'],
     steel: ['M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4zM5.8 8l1.6 1.6 2.9-3.2'],
     lock: ['M4.5 7.5h7V13h-7zM6 7.5V5.5a2 2 0 0 1 4 0v2'],
-    arrow: ['M3 8h10M9.5 4.5 13 8l-3.5 3.5'],
-    eye: ['M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 6.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z'],
-    file: ['M4 2h5l3 3v9H4zM9 2v3h3'],
     after: ['M3 3v6a2 2 0 0 0 2 2h8M10 8l3 3-3 3'],
-    box: ['M3.5 3.5h9v9h-9z'],
-    boxOn: ['M3.5 3.5h9v9h-9zM5.6 8.2l1.8 1.8 3.2-3.6'],
-    ruler: ['M2 5.5h12v5H2zM5 5.5v2M8 5.5v3M11 5.5v2'],
   };
 
   // icon draws a named icon at the icon size. label, when given, is its accessible name; without one it is hidden.

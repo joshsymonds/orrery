@@ -1,3 +1,4 @@
+// Round 8 wireframe: round 6's primitives, with the requirement rim added (O.rim).
 // Round 6 wireframe: the primitives. Each function draws one component of SYSTEM.md part 8.1 and nothing else.
 (() => {
   'use strict';
@@ -96,6 +97,24 @@
     const label = g.total ? `${g.done || 0} of ${g.total} tasks done` : 'no tasks yet';
     return `<svg class="gauge" viewBox="0 0 24 24" role="img" aria-label="${esc(label)}"${attrs({ 'data-tone': g.tone })}><title>${esc(label)}</title>`
       + `<circle class="planned" cx="12" cy="12" r="9"${g.total ? '' : ' stroke-dasharray="2 3"'}/>${arc('started', started)}${arc('done', done)}${inner}</svg>`;
+  };
+
+  // rim draws a RequirementRim (round 8): an epic's mark as the owner chose it in orrery-legible-epics. One segment per
+  // requirement, in the contract's order, toned by its state; the centre says whose move it is, or how many are proven.
+  // r: { reqs: ['proven' | 'flight' | 'held' | 'failed' | ''], centre: 'ask' | 'pause' | 'done' | '', big }
+  O.rim = (r) => {
+    const reqs = r.reqs && r.reqs.length ? r.reqs : [''];
+    const n = reqs.length;
+    const seg = 100 / n;
+    const gap = n > 1 ? Math.min(6, seg / 3) : 0;
+    const arcs = reqs.map((s, i) => `<circle class="${cls('seg', s || 'none')}" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${(seg - gap).toFixed(1)} ${(100 - seg + gap).toFixed(1)}" stroke-dashoffset="${(-(i * seg + gap / 2)).toFixed(1)}" transform="rotate(-90 12 12)"/>`).join('');
+    const proven = reqs.filter((s) => s === 'proven').length;
+    const centre = r.centre === 'ask' ? '<text class="rc ask" x="12" y="16" text-anchor="middle">?</text>'
+      : r.centre === 'pause' ? '<path class="rc" d="M10 9v6M14 9v6"/>'
+        : r.centre === 'done' ? '<path class="rc done" d="M8.6 12.3l2.3 2.3 4.4-4.9"/>'
+          : r.reqs && r.reqs.length ? `<text class="rc" x="12" y="16" text-anchor="middle">${proven}</text>` : '';
+    const label = r.reqs && r.reqs.length ? `${proven} of ${n} requirements proven${r.centre === 'ask' ? ', and it asks you' : ''}` : 'no requirements yet';
+    return `<svg class="${cls('rim', r.big && 'big')}" viewBox="0 0 24 24" role="img" aria-label="${esc(label)}"><title>${esc(label)}</title>${arcs}${centre}</svg>`;
   };
 
   // pips draws Pips: one cell per phase, each a tone ('' for a phase not reached).

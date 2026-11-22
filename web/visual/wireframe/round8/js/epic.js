@@ -1,3 +1,5 @@
+// Round 8 wireframe: round 6's epic pages, with the pane's head (its tile's face and group name) and a door to the
+// design an epic came from.
 // Round 6 wireframe: the epic's pages. One page per epic, in the epic's own order; a contract; a task's phases.
 (() => {
   'use strict';
@@ -144,6 +146,7 @@
     const LOOK = { Now: ['clock', 'live'], 'Just happened': ['retry', '1'], Tasks: ['pools', '4'], Requirements: ['check', 'ok'], Review: ['search', '2'], Release: ['open', 'engine'], Report: ['doc', '5'] };
     const sec = (name, o, body) => `<section aria-label="${esc(name)}">${O.sec(name, { icon: (LOOK[name] || [])[0], hue: (LOOK[name] || [])[1], ...o })}${body}</section>`;
     const lede = `<section class="lede" aria-label="summary">${when(e.problem, () => O.inote(e.problem, 'error'))}<p class="summary">${esc(e.summary)}</p><div class="doors">`
+      + `${when(e.design, () => `<a class="door" href="${O.go(e.designGo || 'design-epics-running')}">${icon('design')}<b>Design</b><span>${esc(e.design)}</span>${icon('chevronRight')}</a>`)}`
       + `${when(e.contract, () => `<a class="door" href="${O.go(e.contractGo || 'contract-accepted')}">${icon('doc')}<b>Contract</b><span>${esc(e.contract)}</span>${icon('chevronRight')}</a>`)}`
       + `${when(e.conversation, () => `<a class="door" href="${O.go(e.conversationGo || 'convo-epic')}">${icon('chat')}<b>Steered from</b><span>${esc(e.conversation)}</span>${icon('chevronRight')}</a>`)}</div></section>`;
     const now = when(e.now || e.ask || e.running, () => sec('Now', { rest: e.asOf }, `${when(e.now, () => `<p class="now-sentence">${md(e.now)}</p>`)}${when(e.ask, () => O.ask(e.ask))}${e.nowExtra || ''}`
@@ -166,7 +169,9 @@
   // conversation that steers it (o.record, o.close: the conversation with the panel shut).
   O.epicPage = (e, o = {}) => {
     const touch = O.touch();
-    const title = !touch && o.record ? O.recordTitle({ close: o.close, here: e.slug, one: true, state: O.epicState(e), cmds: O.epicCmds(e), menu: o.menu, note: e.cmdError }) : O.titleRow({
+    // Round 8: opened from the action bar on touch, it is the conversation's page with the epic's tab lit.
+    if (touch && o.record) return O.recordPage({ label: 'epic', kind: 'epic', face: e.rim ? O.rim(e.rim) : O.gauge(e.gauge), on: e.slug, up: e.up, upGo: e.designGo || 'design-epics-running', here: e.slug, state: O.epicState(e), raw: true, body: O.epicBody(e), foot: `<div class="cmdbar">${O.btn('Pause', { icon: 'pause' })}${O.btn('Stop…', { variant: 'danger' })}</div>`, over: o.over });
+    const title = !touch && o.record ? O.recordTitle({ kind: 'epic', face: e.rim ? O.rim(e.rim) : O.gauge(e.gauge), close: o.close, crumbs: e.up ? [{ t: e.up, go: e.designGo || 'design-epics-running' }] : [], here: e.slug, one: true, state: O.epicState(e), cmds: O.epicCmds(e), menu: o.menu, note: e.cmdError }) : O.titleRow({
       toggle: !touch && o.toggle !== false, waiting: 6, back: touch ? 'inbox-home' : undefined,
       dir: e.dir, here: e.slug, one: true,
       state: O.epicState(e), cmds: O.epicCmds(e), menu: o.menu, strip: O.W.strip(null), noStrip: touch, note: e.cmdError,
@@ -175,7 +180,7 @@
       ? `<div class="blank">${O.inote(e.unavailable, e.loading ? '' : 'error')}${when(!e.loading, () => O.btn('Try again', { icon: 'retry' }))}</div>`
       : O.epicBody(e);
     const foot = when(touch && !e.unavailable, () => `<div class="cmdbar">${O.btn('Talk to the session that steers it', { icon: 'chat', class: 'grow', go: 'epic-talk' })}${O.iconBtn('more', 'Pause, stop')}</div>`);
-    return O.page({ label: 'epic', class: !touch && o.record ? 'rpage' : '', title, body, foot, notices: o.notices, over: o.over });
+    return O.page({ label: 'epic', class: !touch && o.record ? 'rpage' : '', title, pinned: o.pinned || '', body, foot: o.foot !== undefined ? o.foot : foot, notices: o.notices, over: o.over });
   };
 
   // subPage draws a page under an epic: a contract, a phase, with the crumbs back up.

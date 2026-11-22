@@ -1,5 +1,6 @@
-// Round 8 wireframe: the board. Every scenario, by group, with its id and a link to each frame that draws it: the
-// desk, the desk under 1250, and the phone; and where the web under 760 differs from the phone's drawing.
+// Round 8 wireframe: the board. Every scenario, by group, with its id, where its drawing comes from, and a link to
+// each frame that draws it: the desk, the desk under 1250, and the phone; and where the web under 760 differs from the
+// phone's drawing. The last group is proposals: things the owner has not agreed to, drawn apart and marked.
 (() => {
   'use strict';
   const { esc, each } = O;
@@ -8,22 +9,24 @@
   if (stray.length) throw new Error(`scenarios in no known group: ${stray.map((s) => s.id).join(', ')}`);
   const desk = O.scenarios.filter((s) => s.desk).length;
   const phone = O.scenarios.filter((s) => s.phone).length;
+  const proposals = O.scenarios.filter((s) => s.group === O.PROPOSALS).length;
   const link = (s, frame, kind, word) => (s[kind] ? `<a href="${frame}.html#${esc(s.id)}">${word}</a>` : `<span>no ${word}</span>`);
   const narrowWeb = (s) => (!s.phone ? '' : s.differs && s.differs.length ? each(s.differs, (d) => `${O.md(d)} `) : '<span class="ink-4">as the phone</span>');
   document.querySelector('[data-board]').innerHTML = `<h1>orrery, round 8: the contract stage</h1>`
-    + `<p class="wf-lede">How a piece of work goes from an idea in a conversation to accepted contracts that run as epics, drawn for the web at the desk, the web under 1250 and under 760, and the Android app: ${O.scenarios.length} scenarios, ${desk} drawn for the desk and ${phone} for the phone, from round 6’s components and tokens with round 7’s head and rail. `
-    + `Open <a href="desk.html">the desk</a>, <a href="narrow.html">the desk under 1250</a> or <a href="phone.html">the phone</a> and page with the arrow keys; <a href="catalog.html">the catalogue</a> shows every component round 8 adds or changes, in each state. `
-    + `What was decided and why is in <a href="DECISIONS.md">DECISIONS.md</a>; the flows are in <a href="flows.md">flows.md</a>; what the server does not have yet is in <a href="BACKLOG.md">BACKLOG.md</a>; what only the owner can decide is in <a href="QUESTIONS.md">QUESTIONS.md</a>.</p>`
+    + `<p class="wf-lede">How a piece of work goes from an idea in a conversation to accepted contracts that run as epics, drawn for the web at the desk, the web under 1250 and under 760, and the Android app: ${O.scenarios.length} scenarios, ${desk} drawn for the desk and ${phone} for the phone. `
+    + `This is the round revised after the owner’s review. <a href="PROCESS.md">PROCESS.md</a> is how he works a design today, from his own transcripts and records, every claim cited; the drawings follow it. <a href="PROPOSALS.md">PROPOSALS.md</a> is what I would change in that process; none of it is drawn as a default, and the ${proposals} proposals that are drawn are in the last group, marked. Each scenario says where its drawing comes from.</p>`
+    + `<p class="wf-lede">Open <a href="desk.html">the desk</a>, <a href="narrow.html">the desk under 1250</a> or <a href="phone.html">the phone</a> and page with the arrow keys; <a href="catalog.html">the catalogue</a> shows every component round 8 adds or changes, in each state. `
+    + `What was decided and why, and each of the owner’s corrections with its source, is in <a href="DECISIONS.md">DECISIONS.md</a>; the flows are in <a href="flows.md">flows.md</a>; what the server does not have yet is in <a href="BACKLOG.md">BACKLOG.md</a>; what only the owner can decide is in <a href="QUESTIONS.md">QUESTIONS.md</a>.</p>`
     + `<div class="cards">${each([
-      ['A design is above the epic', 'One idea, worked in an ordinary conversation, becomes a design: its research, its questions, one steelman ledger, and one or more contracts with a start order between them.'],
-      ['The record is the document', 'A contract’s page is drawn from its rows. A row keeps one id for life, across the whole design, so a move, a finding and a “from” mark always point at the same thing.'],
-      ['Read these first', 'Every row that deserves a second look is marked where it is and counted at the top: not asked for, cannot be undone, rests on a NOT FOUND, changed since a version, decided by the conversation.'],
-      ['One discovery, at most one closure', 'The budget is two cells that say in words whether each pass is left, running, used, or will not be used. A pass that failed or came back blocked read nothing and is still left.'],
-      ['Yours is yours; the conversation’s is marked', 'Every decision says who made it. In a goal-file run each one the conversation made for you carries its reason and a dot until you have looked.'],
-      ['Decided on the page', 'A decision is option controls with the recommended one marked; an added row is Keep or Strike on its row; a finding is Adopt, Reject with a reason, or Defer with a boundary. Each can also be said in words.'],
-      ['Accepted one at a time', 'Each contract is accepted on its own and becomes an epic at once. Orrery holds the epic until what it starts after has released; when that cannot happen, it asks you and never guesses.'],
+      ['A design is not a kind of session', 'A conversation that is already about a problem starts working a design when he says so. The design is then a tile on that conversation’s action bar, like anything else it holds. Nothing else starts one.'],
+      ['The conversation is where he reads and decides', 'The Director asks in numbered prose with a recommendation; he answers in a line each. The record takes each answer from his words and quotes them. Every decision can be made by talking.'],
+      ['The Director runs the passes', 'Research, the steelman’s discovery and its closure start by themselves and are visible while they run. No page has a control that starts one.'],
+      ['The Director divides the work', 'How many contracts, which row goes where, and what starts after what are the Director’s, said in the conversation. The design shows the contracts and their order and edits neither.'],
+      ['A pane is its tile’s page', 'The lit tile of the action bar is a tab: it shares the pane’s ground and one outline runs around both. The pane’s head begins with the tile’s face and group name. Every element of the bar opens the same way.'],
+      ['Epics are a design’s children', 'Under their contract in the design, hanging from the design’s tile on the action bar, under the design in the inbox and on the project’s page. An accepted contract opens on the work, requirement by requirement.'],
+      ['Who decided is always said', 'You, the Director, or orreryd. Work he delegated shows his own words of delegation, and each decision made under them carries the Director’s name and reason.'],
     ], ([t, d]) => `<div class="card"><b>${esc(t)}</b><span>${esc(d)}</span></div>`)}</div>`
-    + each(groups, ([g, list]) => `<section><h2>${esc(g)}</h2><table><thead><tr><th>scenario</th><th>what it shows</th><th>open</th><th>the web under 760</th></tr></thead><tbody>`
-      + each(list, (s) => `<tr><td class="id">${esc(s.title)}<code>${esc(s.id)}</code></td><td>${esc(s.note || '')}</td><td class="links">${link(s, 'desk', 'desk', 'desk')} · ${link(s, 'narrow', 'desk', 'narrow')} · ${link(s, 'phone', 'phone', 'phone')}</td><td class="narrow">${narrowWeb(s)}</td></tr>`)
+    + each(groups, ([g, list]) => `<section><h2>${esc(g)}${g === O.PROPOSALS ? ' <span class="wf-prop">NOT DEFAULTS</span>' : ''}</h2><table><thead><tr><th>scenario</th><th>what it shows</th><th>from</th><th>open</th><th>the web under 760</th></tr></thead><tbody>`
+      + each(list, (s) => `<tr${g === O.PROPOSALS ? ' class="prop"' : ''}><td class="id">${esc(s.title)}<code>${esc(s.id)}</code></td><td>${esc(s.note || '')}</td><td class="basis">${esc(s.basis)}</td><td class="links">${link(s, 'desk', 'desk', 'desk')} · ${link(s, 'narrow', 'desk', 'narrow')} · ${link(s, 'phone', 'phone', 'phone')}</td><td class="narrow">${narrowWeb(s)}</td></tr>`)
       + `</tbody></table></section>`);
 })();

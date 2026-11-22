@@ -967,22 +967,24 @@ a.litem:hover, button.litem:hover { background: var(--o-surface-well); }
 .app[data-inbox="rail"] > .rail.start, .app[data-inbox="flyout"] > .rail.start { display: flex; }
 .app > .page.side { display: none; }
 .app > .rail.end { display: flex; }
-/* A panel is one thing from the right rail opened beside the conversation: on the rail's ground, the thing inset as a
-   card whose top edge takes its colour, so it reads as its lit tile opened. One width for every kind, so the
-   conversation narrows once, when a panel opens, and never moves between panels. */
-.app[data-side="panel"] > .page.side.rpanel { display: flex; flex: 1.4 1 0; width: auto; padding-top: var(--o-space-8); background: var(--o-surface-side); }
-.rcard { display: flex; flex: 1 1 auto; min-height: 0; margin: 0 var(--o-space-8) var(--o-space-8); overflow: hidden; border: var(--o-size-hairline) solid var(--o-line-firm); border-radius: var(--o-radius-3); background: var(--o-surface-page); }
+/* A pane is one thing from the action bar opened beside the conversation. Round 8: the pane and its lit tile are one
+   shape. The pane is a card on the bar's ground with no edge toward the bar; the bar draws that edge itself, and the
+   lit tile breaks it: the tile takes the pane's ground and carries the outline around itself. One width for every
+   kind, so the conversation narrows once, when a pane opens, and never moves between panes. */
+.app[data-side="panel"] > .page.side.rpanel { display: flex; flex: 1.4 1 0; width: auto; padding: var(--o-space-8) 0 var(--o-space-8) var(--o-space-8); background: var(--o-surface-side); }
+.rcard { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; border: var(--o-size-hairline) solid var(--o-line-firm); border-right: 0; border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); background: var(--o-surface-page); }
 .rcard > .page { flex: 1 1 auto; }
-.rcard.attention { border-top: var(--o-size-rail) solid var(--o-role-attention); }
-.rcard.live { border-top: var(--o-size-rail) solid var(--o-role-live); }
-.rcard.engine { border-top: var(--o-size-rail) solid var(--o-role-engine); }
 .plist { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-4); }
 .plist > .inote { margin-bottom: var(--o-space-8); }
-/* The lit tile: the one whose panel is open, marked on the edge it opens from, in its colour. */
-.rail.end .tile-w.on::before { content: ""; position: absolute; top: var(--o-space-8); left: calc(var(--o-space-4) * -1); width: var(--o-size-rail); height: var(--o-space-24); border-radius: var(--o-radius-round); background: var(--o-role-focus); }
-.rail.end .tile-w.on.attention::before { background: var(--o-role-attention); }
-.rail.end .tile-w.on.live::before { background: var(--o-role-live); }
-.rail.end .tile-w.on.engine::before { background: var(--o-role-engine); }
+/* The action bar's own edge while a pane is open: the pane's fourth side, as tall as the pane. */
+.app > .rail.end { position: relative; }
+.app[data-side="panel"] > .rail.end { border-left: 0; }
+.app[data-side="panel"] > .rail.end::before { content: ""; position: absolute; top: var(--o-space-8); bottom: var(--o-space-8); left: 0; width: var(--o-size-hairline); background: var(--o-line-firm); }
+/* The lit tile is the pane's tab: on the pane's ground, flush with the bar's inner edge so it covers that edge, and
+   outlined on its other three sides. Its face and its name are what the pane's head begins with. */
+.rail.end .tile-w.on { z-index: var(--o-z-sticky); justify-self: stretch; width: auto; margin-right: var(--o-space-4); padding: var(--o-space-4) 0; border: var(--o-size-hairline) solid var(--o-line-firm); border-left: 0; border-radius: 0 var(--o-radius-2) var(--o-radius-2) 0; background: var(--o-surface-page); }
+.rail.end .tile-w.on .tile, .tilestrip .tile-w.on .tile { background: none; box-shadow: none; }
+.tile-w.on .cap { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
 @media (max-width: 1249px) {
   .app[data-side="panel"] > .page.side.rpanel { position: absolute; top: 0; bottom: 0; right: var(--o-layout-rail-width); left: calc(var(--o-layout-rail-width) * 2); z-index: var(--o-z-flyout); box-shadow: var(--o-elevation-side-end); }
 }
@@ -990,16 +992,19 @@ a.litem:hover, button.litem:hover { background: var(--o-surface-well); }
 .rail.end { gap: 0; }
 .rgroup { position: relative; display: grid; justify-items: center; gap: var(--o-space-4); width: 100%; padding: var(--o-space-4) 0 var(--o-space-8); }
 .rgroup + .rgroup { border-top: var(--o-size-hairline) solid var(--o-line-soft); padding-top: var(--o-space-8); }
+/* Epics that came from a design hang from the design's tile: no rule between the two groups, and a short line. */
+.rgroup:has(+ .rgroup.kids) { padding-bottom: 0; }
+.rgroup + .rgroup.kids { padding-top: 0; border-top: 0; }
+.rail.end .rgroup.kids::before { content: ""; width: var(--o-size-hairline); height: var(--o-space-12); background: var(--o-line-firm); }
+/* PaneHead: a pane's head begins with its tile's face and its group's name. */
+.pane-kind { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: none; padding-right: var(--o-space-12); border-right: var(--o-size-hairline) solid var(--o-line-soft); color: var(--o-ink-2); }
+.pane-kind > .icon { color: var(--o-ink-2); }
 .rlabel { max-width: 100%; overflow: hidden; color: var(--o-ink-3); font: var(--o-type-label); text-overflow: ellipsis; white-space: nowrap; }
 .dotgrid { display: grid; grid-template-columns: repeat(3, var(--o-space-8)); gap: var(--o-space-4); }
 .dotgrid i { width: var(--o-space-8); height: var(--o-space-8); border-radius: var(--o-radius-round); background: var(--o-ink-4); }
 .dotgrid i.attention { background: var(--o-role-attention); }
 .dotgrid i.live { background: var(--o-role-live); }
 .dotgrid i.engine { background: var(--o-role-engine); }
-.rail.end .tile.cur::before { content: ""; position: absolute; top: var(--o-space-8); left: calc(var(--o-space-8) * -1); width: var(--o-size-rail); height: var(--o-space-24); border-radius: var(--o-radius-round); background: var(--o-role-focus); }
-.rail.end .tile.cur.attention::before { background: var(--o-role-attention); }
-.rail.end .tile.cur.live::before { background: var(--o-role-live); }
-.rail.end .tile.cur.engine::before { background: var(--o-role-engine); }
 .rpick { position: absolute; top: 0; right: calc(100% + var(--o-space-4)); z-index: var(--o-z-menu); display: grid; width: calc(var(--o-space-32) * 10); padding: var(--o-space-4); border-radius: var(--o-radius-2); background: var(--o-surface-overlay); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-line-firm), var(--o-elevation-overlay); }
 .rpick-row { display: grid; grid-template-columns: var(--o-size-gauge) minmax(0, 1fr); align-items: center; gap: 0 var(--o-space-12); padding: var(--o-space-8); border-radius: var(--o-radius-2); }
 .rpick-row:hover { background: var(--o-surface-raised); }
@@ -1017,11 +1022,24 @@ a.litem:hover, button.litem:hover { background: var(--o-surface-well); }
 .compact .cb.attention { color: var(--o-role-attention); font-weight: var(--o-font-weight-bold); }
 .compact .gauge { width: var(--o-size-glyph); height: var(--o-size-glyph); }
 .compact .end { display: inline-flex; align-items: center; gap: var(--o-space-8); margin-left: auto; color: var(--o-ink-3); }
-/* On touch the right rail's groups are a strip under the title row, each its name over its tiles. */
-.tilestrip .rgroup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--o-space-4) var(--o-space-8); width: auto; padding: 0; border: 0; }
+/* On touch the action bar is a row of tabs under the title: the conversation first, then each thing it holds, each
+   group named over its tiles. The strip's lower edge is drawn on its ground, and the lit tab stands on it on the page's
+   ground, so the tab and the page under it are one shape. */
+.tilestrip { display: flex; align-items: flex-end; gap: var(--o-space-12); flex: none; overflow-x: auto; padding: var(--o-space-8) var(--o-layout-page-pad-phone) 0; background: var(--o-surface-side) linear-gradient(var(--o-line-firm), var(--o-line-firm)) bottom / 100% var(--o-size-hairline) no-repeat; }
+.tilestrip .rgroup { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--o-space-4) var(--o-space-4); width: auto; padding: 0; border: 0; }
 .tilestrip .rgroup + .rgroup { padding: 0; border: 0; }
-.tilestrip .rlabel { flex-basis: 100%; }
-.tilestrip { display: flex; align-items: flex-start; gap: var(--o-space-16); flex: none; overflow-x: auto; padding: var(--o-space-8) var(--o-layout-page-pad-phone); border-bottom: var(--o-size-hairline) solid var(--o-line-soft); background: var(--o-surface-side); }
+.tilestrip .rgroup.kids { margin-left: calc(-1 * var(--o-space-8)); }
+.tilestrip .rlabel { flex-basis: 100%; padding-left: var(--o-space-4); }
+.tilestrip .tile-w { padding: var(--o-space-4) var(--o-space-4) var(--o-space-8); border: var(--o-size-hairline) solid transparent; border-bottom: 0; }
+.tilestrip .tile-w.on { border-color: var(--o-line-firm); border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; background: var(--o-surface-page); }
+.tilestrip .fold-head { align-self: center; margin-bottom: var(--o-space-8); }
+/* RecordHead: on touch, the head of the record a tab opened: the tab's face and name, then the record's own. */
+.rechead { display: grid; gap: var(--o-space-8); flex: none; padding: var(--o-space-8) var(--o-layout-page-pad-phone); border-bottom: var(--o-size-hairline) solid var(--o-line-soft); }
+.rechead .rh1 { display: flex; align-items: center; gap: var(--o-space-8); min-width: 0; }
+.rechead .up { flex: none; color: var(--o-role-ref); font: var(--o-type-small); }
+.rechead .sep { flex: none; color: var(--o-ink-4); }
+.rechead .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-1); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }
+.rechead .rh2 { display: flex; flex-wrap: wrap; gap: var(--o-space-4); }
 .subj.goal { --subj: var(--o-series-2); }
 .subj.goal .st { color: var(--o-ink-1); white-space: normal; }
 .subj.goal > .icon { color: var(--o-series-2); }

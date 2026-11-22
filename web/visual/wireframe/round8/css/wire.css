@@ -100,3 +100,11 @@ body.bare .device { width: 100%; height: 100%; border-radius: 0; outline: 0; box
 .wf-cat .cellbox .app { height: auto; background: none; }
 .wf-cat .wf-lede { max-width: 88ch; color: var(--o-ink-2); font: var(--o-type-small); }
 .wf-cat .wf-lede a { color: var(--o-role-ref); }
+
+/* A proposal is marked wherever it is shown. */
+.wf-prop { flex: none; padding: 0 8px; border-radius: 4px; background: var(--o-role-halt-fill); color: var(--o-role-halt); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); }
+.wf-board td.basis { color: var(--o-ink-3); max-width: 30ch; }
+.wf-board tr.prop td.id { color: var(--o-role-halt); }
+/* A catalogue cell that holds a whole action bar, or a bar with its pane: tall enough to show the join. */
+.wf-cat .cell > .cellbox.tall .app { height: 380px; }
+.wf-cat .cell > .cellbox.tall .app > .grow { flex: 1 1 auto; }

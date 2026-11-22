@@ -1,10 +1,11 @@
 // Round 8 wireframe: the synthetic world of the contract stage. It keeps round 6's cast (tidepool, the harbour office,
-// its tide tables) and follows one idea from a sentence in a conversation to four accepted contracts and their epics.
-// Nothing here is real data.
+// its tide tables) and follows one piece of work the way PROCESS.md finds the owner working: a conversation that is
+// already about the problem starts a design; its Director researches, asks in prose, proposes a split, runs the
+// steelman, and proposes four contracts; he answers in a line or two of chat. Nothing here is real data.
 //
-// The design is tide-alerts, in tidepool. Its rows keep one id for life across the whole design: R1 to R11, F1 to F7,
-// P1 to P4, A1 and A2, Q1 to Q5, and the steelman's findings D1 to D6. Its contracts are change-feed, office-alerts,
-// pilot-push and alert-history.
+// The design is tide-alerts, in tidepool. Its contracts are change-feed, office-alerts, pilot-push and alert-history.
+// Each contract numbers its own rows (R1, F1, P1, A1), as his contracts do; a row of another contract is named with
+// it: "office-alerts R3". The design's questions are Q1 to Q6; the steelman's findings are D1 to D6.
 (() => {
   'use strict';
   const W = O.W;
@@ -12,9 +13,10 @@
   W.D = D;
 
   D.SLUG = 'tide-alerts';
-  D.TITLE = 'Tide alerts for the office and the pilots';
+  D.TITLE = 'Why a pilot saw yesterday’s tide table';
   D.CONVO = `tidepool · ${D.TITLE}`;
-  D.IDEA = 'Pilots keep planning berths from stale tide tables. I want the harbour office and the pilots told when a published table changes, and the alert should say what changed.';
+  D.IDEA = 'The harbour office and the pilots on shift are told when a published tide table changes, and what changed, so nobody plans a berth from a stale table.';
+  D.IDEA_FROM = 'written by the Director from this conversation, 13:02';
 
   // ---------- research ----------
 
@@ -26,35 +28,52 @@
     office: { name: 'office endpoint', q: 'Where does the harbour office receive data today?', state: 'returned', age: '13:08',
       answer: 'One HTTPS endpoint, named in `config/office.toml`. Nothing retries a send to it.',
       evidence: [{ at: 'config/office.toml:12', text: 'endpoint = "https://office.harbour.example/in"' }, { notFound: true, what: 'A retry or a timeout for that endpoint.', checked: "rg -n 'office' ./internal ./cmd" }],
-      notInspected: 'The office’s own service: it is not in this repository.', became: [{ id: 'P2', text: 'The office’s endpoint answers within five seconds.', c: 'office-alerts' }, { id: 'A1', text: 'Retry a failed send three times.', c: 'office-alerts' }] },
+      notInspected: 'The office’s own service: it is not in this repository.', became: [{ id: 'P1', text: 'The office’s endpoint answers within five seconds.', c: 'office-alerts' }, { id: 'A1', text: 'Retry a failed send three times.', c: 'office-alerts' }] },
     shift: { name: 'who is on shift', q: 'Which pilots are on shift, and where is that stored?', state: 'returned', age: '13:09',
       answer: 'NOT FOUND', answerMore: 'No rota is stored in this repository.',
       evidence: [{ notFound: true, what: 'A rota, or anything that says who is on shift.', checked: "rg -n 'rota|shift' . ; ls internal/" }],
-      notInspected: 'The rota service the harbour app calls. It is another repository.', became: [{ id: 'P3', text: 'The rota service says who is on shift.', c: 'pilot-push' }] },
+      notInspected: 'The rota service the harbour app calls. It is another repository.', became: [{ id: 'P1', text: 'The rota service says who is on shift. Research found no rota in this repository.', c: 'pilot-push' }] },
     push: { name: 'pilot pushes', q: 'How do pilots’ phones get pushes today?', state: 'running', clock: '0:42', doing: 'Read push/send.go' },
     pushDone: { name: 'pilot pushes', q: 'How do pilots’ phones get pushes today?', state: 'returned', age: '13:12',
-      answer: 'The harbour app’s own push sender, `push/send.go`, one call per device.', evidence: [{ at: 'push/send.go:12', text: 'func Send(ctx, device, title, body) error' }], notInspected: 'Whether a push reaches a phone that is asleep.', became: [{ id: 'P4', text: 'Pilots’ phones already receive pushes from the harbour app.', c: 'pilot-push' }] },
+      answer: 'The harbour app’s own push sender, `push/send.go`, one call per device.', evidence: [{ at: 'push/send.go:12', text: 'func Send(ctx, device, title, body) error' }], notInspected: 'Whether a push reaches a phone that is asleep.', became: [{ id: 'P2', text: 'Pilots’ phones already receive pushes from the harbour app.', c: 'pilot-push' }] },
     stale: { name: 'stale report', q: 'Reproduce the report: a pilot saw yesterday’s table at 06:10.', state: 'blocked', age: '13:10', blockedShort: 'the reproduction writes fixtures, so it was not run',
-      answer: 'Not reproduced.', blocked: 'The reproduction writes fixtures under `tables/testdata`, and research only reads. The command is below; the conversation can hand it to a test run in a scratch workspace.',
+      answer: 'Not reproduced.', blocked: 'The reproduction writes fixtures under `tables/testdata`, and research only reads. The command is below; the Director hands it to a test run in a scratch workspace.',
       repro: 'go test ./tables -run StaleAfterPublish', reproNote: 'not run', notInspected: 'Everything the reproduction would have shown.' },
     failed: { name: 'office volume', q: 'How many tables change on a normal day?', state: 'failed', age: '13:11', errorShort: 'the API refused the request',
-      error: 'The step ended with no report: the API refused the request (529). Nothing was read.' },
+      error: 'The step ended with no report: the API refused the request (529). Nothing was read. The Director has started it again.' },
   };
   D.researchAll = (o = {}) => [o.running ? D.research.push : D.research.pushDone, { ...D.research.stale }, D.research.shift, D.research.office, D.research.hash];
 
   // ---------- questions ----------
 
+  // A question is asked in the conversation, in prose, and kept on the design. n: its number in the message that asked.
   D.Q = {
-    Q1: { id: 'Q1', q: 'Who should hear about a change?', short: 'Who should hear about a change?', opts: [{ name: 'The harbour office only', desc: 'One endpoint. Pilots keep asking the office.' }, { name: 'The office and the pilots on shift', desc: 'The office’s endpoint, and a push to each pilot on today’s rota.', rec: true, why: 'the pilots are the ones who plan a berth from the table.' }, { name: 'Everyone with the harbour app', desc: 'About four hundred phones for every change.' }] },
-    Q2: { id: 'Q2', q: 'How bad would it be if an alert named the wrong port?', short: 'How bad is an alert that names the wrong port?', opts: [{ name: 'Limited', desc: 'Someone notices and it costs a few minutes.' }, { name: 'Serious', desc: 'Real effort to put right, or someone else is affected.' }, { name: 'Severe', desc: 'It cannot be undone, or it harms someone.', rec: true, why: 'a pilot could be sent to the wrong berth.' }] },
-    Q3: { id: 'Q3', contract: 'office-alerts', concerns: ['R4'], q: 'Alert on every change, or only on changes to the next two days’ tables?', short: 'Alert on every change, or only the next two days?', age: '26m',
+    Q1: { id: 'Q1', n: 1, asked: '13:04', q: 'What would you mind going wrong, and how badly?', short: 'What would you mind going wrong, and how badly?',
+      more: 'My guesses: the same alert sent many times, serious; an alert that names the wrong port, severe; a change missed while the watcher was down, serious.',
+      opts: [{ name: 'As guessed', desc: 'The three ratings stand.', rec: true, why: 'a pilot sent to the wrong berth cannot be taken back.' }] },
+    Q2: { id: 'Q2', n: 2, asked: '13:04', q: 'Who should hear about a change?', short: 'Who should hear about a change?',
+      opts: [{ name: 'The harbour office only', desc: 'One endpoint. Pilots keep asking the office.' }, { name: 'The office and the pilots on shift', desc: 'The office’s endpoint, and a push to each pilot on today’s rota.', rec: true, why: 'the pilots are the ones who plan a berth from the table.' }, { name: 'Everyone with the harbour app', desc: 'About four hundred phones for every change.' }] },
+    Q3: { id: 'Q3', n: 3, asked: '13:04', contract: 'office-alerts', concerns: ['R1'], q: 'Alert on every change, or only on changes to the next two days’ tables?', short: 'Every change, or only the next two days?', age: '2h',
       opts: [{ name: 'The next two days only', desc: 'Later tables change often and nobody acts on them yet.', rec: true, why: 'the office plans two days out.' }, { name: 'Every change', desc: 'About forty alerts a day at today’s rate of change.' }] },
-    Q4: { id: 'Q4', contract: 'change-feed', concerns: ['R3', 'D4'], q: 'A change was missed while the watcher was down. Send it late, or only report it?', short: 'A change missed while down: send it late, or report it?', age: '6m',
+    Q4: { id: 'Q4', n: 4, asked: '13:04', q: 'How it splits: I expect three or four contracts. Unless you object, the research decides.', short: 'How many contracts?',
+      opts: [{ name: 'Let the research decide', desc: 'Each part that depends only on the change record becomes its own contract.', rec: true, why: 'each can be read, accepted and built on its own.' }, { name: 'One contract', desc: 'About 84 lines at severe care.' }] },
+    Q5: { id: 'Q5', n: 1, asked: '14:20', from: 'D4', contract: 'change-feed', concerns: ['R3'], q: 'A change was missed while the watcher was down. Send it late, or only report it?', short: 'A change missed while down: send it late, or report it?',
       opts: [{ name: 'Send it late, marked late', desc: 'The office and the pilots get it on start, with the time it should have gone.', rec: true, why: 'a late alert still stops a berth planned from the old table.' }, { name: 'Report it, send nothing', desc: 'The office sees a list of what was missed. Nobody is alerted about an old change.' }] },
-    Q5: { id: 'Q5', q: 'Split this into four contracts?', short: 'Split into four contracts?', more: 'One contract would be 84 lines. Three of the four parts depend only on the change record, so each can be read, accepted and built on its own.',
-      opts: [{ name: 'Four: the change record, the office, the pilots, the history', desc: 'change-feed first; office-alerts and pilot-push after it; alert-history after both.', rec: true, why: 'each line of the split is a real dependency, and the severe row sits in two short contracts.' }, { name: 'Two: the change record, then everything that sends', desc: 'One long sending contract at severe care: 62 lines.' }, { name: 'Keep it one contract', desc: '84 lines at severe care.' }] },
+    Q6: { id: 'Q6', n: 2, asked: '14:20', from: 'D5', contract: 'pilot-push', concerns: ['R1'], q: 'A pilot with a phone and a tablet gets the change twice. Send to both, or to the one used last?', short: 'Two devices: both, or the one used last?',
+      opts: [{ name: 'Both devices', desc: 'As drafted. One push per device.', rec: true, why: 'a push missed on the phone in a locker is worse than one that arrives twice.' }, { name: 'The device used last', desc: 'What the steelman suggests. One push per pilot.' }] },
   };
-  D.answered = (q, i, by = 'you', extra = {}) => ({ ...q, answer: q.opts[i].name, by, ...extra });
+  // answered gives a question as settled. by: 'you' | 'director'. words: what he typed, kept as he typed it.
+  D.answered = (q, answer, by = 'you', extra = {}) => ({ ...q, answer, by, ...extra });
+  D.SETTLED = {
+    Q1: () => D.answered(D.Q.Q1, 'As guessed', 'you', { at: '13:21', words: '1. Agreed. A wrong port is as bad as it gets.' }),
+    Q2: () => D.answered(D.Q.Q2, 'The office and the pilots on shift', 'you', { at: '13:21', words: '2. Office and the pilots on shift.' }),
+    Q3: () => D.answered(D.Q.Q3, 'The next two days only', 'you', { at: '15:06', words: 'Two days then.' }),
+    Q4: () => D.answered(D.Q.Q4, 'Let the research decide', 'you', { at: '13:21', words: '4. However many.' }),
+    Q5: () => D.answered(D.Q.Q5, 'Send it late, marked late', 'you', { at: '14:36', words: '1. Send it late.' }),
+    Q6: () => D.answered(D.Q.Q6, 'Both devices', 'you', { at: '14:36', words: '2. Both, they asked for that.' }),
+  };
+  // Q3 after his first reply: he asked back, so it is still open, and says so.
+  D.Q3_ASKED_BACK = { ...D.Q.Q3, back: '3. What does the office do with a change to next month’s table today?', backAt: '13:21' };
 
   // ---------- approaches ----------
 
@@ -69,11 +88,11 @@
   const CHECKS = (pkg, n) => ({ done: `\`go test ./${pkg}/...\`; then the full gate, \`just check\`.`, evidence: `The ${n} tests named under “how we’ll know”.`, steps: 'Read-only: schema check. Implementer: schema check, then head, ancestry, clean and owned files, then the gate `check`.' });
   const BASE = {
     feed: {
-      key: 'feed', name: 'change-feed', title: 'A published tide table that changes is recorded as a change, with what changed.', care: 'serious', careBy: ['F5'], lines: 22, after: [],
-      intent: 'When a published tide table changes, I want that change kept as a record of its own, with what changed, so anything that tells people can start from it.',
+      key: 'feed', name: 'change-feed', title: 'A published tide table that changes is recorded as a change, with what changed.', care: 'serious', careBy: ['F2'], lines: 22, after: [],
+      intent: 'When a published tide table changes, that change is kept as a record of its own, with what changed, so anything that tells people can start from it.',
       failures: [
         { id: 'F1', text: 'A change was recorded for a table that had not changed.', rating: 'limited', verb: 'prevent', response: 'compare the content hash before recording.' },
-        { id: 'F5', text: 'A change was missed while the watcher was down.', rating: 'serious', verb: 'recover', response: 'replay from the last hash seen, on start.' },
+        { id: 'F2', text: 'A change was missed while the watcher was down.', rating: 'serious', verb: 'recover', response: 'replay from the last hash seen, on start.' },
       ],
       additions: [],
       reqs: [
@@ -89,21 +108,21 @@
       then: 'A real edit to a table leaves one change record.', checks: CHECKS('changes', 'three'),
     },
     office: {
-      key: 'office', name: 'office-alerts', title: 'The harbour office hears within a minute when a published tide table changes.', care: 'severe', careBy: ['F3'], lines: 31, after: [{ name: 'change-feed', why: 'It sends what R1 records.' }],
-      intent: 'Tell the harbour office when a tide table changes after it was published, so nobody there plans a berth from a stale table.',
+      key: 'office', name: 'office-alerts', title: 'The harbour office hears within a minute when a published tide table changes.', care: 'severe', careBy: ['F2'], lines: 31, after: [{ name: 'change-feed', why: 'It sends what change-feed R1 records.' }],
+      intent: 'The harbour office is told when a tide table changes after it was published, so nobody there plans a berth from a stale table.',
       failures: [
-        { id: 'F2', text: 'The office received the same alert many times.', rating: 'serious', verb: 'reduce', response: 'one alert per table; repeats are dropped.' },
-        { id: 'F3', text: 'An alert named the wrong port, and a pilot was sent to it.', rating: 'severe', verb: 'prevent', response: 'the port is read from the table, never from the request.', also: ['pilot-push'] },
-        { id: 'F6', text: 'An alert went out for a table the office had already withdrawn.', rating: 'limited', verb: 'accept', response: 'the office ignores it; a withdrawn table is rare.' },
+        { id: 'F1', text: 'The office received the same alert many times.', rating: 'serious', verb: 'reduce', response: 'one alert per table; repeats are dropped.' },
+        { id: 'F2', text: 'An alert named the wrong port, and a pilot was sent to it.', rating: 'severe', verb: 'prevent', response: 'the port is read from the table, never from the request.' },
+        { id: 'F3', text: 'An alert went out for a table the office had already withdrawn.', rating: 'limited', verb: 'accept', response: 'the office ignores it; a withdrawn table is rare.' },
       ],
-      additions: [{ id: 'A1', where: 'R7', what: 'Retry a failed send three times.', why: 'The office’s endpoint dropped 2 of the last 100 test sends.', cost: 'One file. No new service.', with: ['R7'] }],
+      additions: [{ id: 'A1', where: 'R4', what: 'Retry a failed send three times.', why: 'The office’s endpoint dropped 2 of the last 100 test sends.', cost: 'One file. No new service.' }],
       reqs: [
-        { id: 'R4', text: 'A changed table alerts the office within a minute.', test: 'TestAlertWithinMinute', cmd: 'go test ./alerts -run AlertWithinMinute', proves: 'The send follows the change record, not a timer.' },
-        { id: 'R5', text: 'One table makes one alert.', test: 'TestOneAlertPerTable', cmd: 'go test ./alerts -run OneAlertPerTable', proves: 'A repeat of the same change sends nothing.' },
-        { id: 'R6', text: 'The alert names the table’s own port.', test: 'TestPortFromTable', cmd: 'go test ./alerts -run PortFromTable', proves: 'The port in the alert is the one in the table.' },
-        { id: 'R7', text: 'A failed send is retried three times.', test: 'TestRetryThrice', cmd: 'go test ./alerts -run RetryThrice', proves: 'One dropped send does not lose the alert.', from: ['A1'] },
+        { id: 'R1', text: 'A changed table alerts the office within a minute.', test: 'TestAlertWithinMinute', cmd: 'go test ./alerts -run AlertWithinMinute', proves: 'The send follows the change record, not a timer.' },
+        { id: 'R2', text: 'One table makes one alert.', test: 'TestOneAlertPerTable', cmd: 'go test ./alerts -run OneAlertPerTable', proves: 'A repeat of the same change sends nothing.' },
+        { id: 'R3', text: 'The alert names the table’s own port.', test: 'TestPortFromTable', cmd: 'go test ./alerts -run PortFromTable', proves: 'The port in the alert is the one in the table.' },
+        { id: 'R4', text: 'A failed send is retried three times.', test: 'TestRetryThrice', cmd: 'go test ./alerts -run RetryThrice', proves: 'One dropped send does not lose the alert.' },
       ],
-      premises: [{ id: 'P2', text: 'The office’s endpoint answers within five seconds. Measured over 100 test sends.', ifWrong: 'Sends queue, and R4’s minute is at risk.' }],
+      premises: [{ id: 'P1', text: 'The office’s endpoint answers within five seconds. Measured over 100 test sends.', ifWrong: 'Sends queue, and R1’s minute is at risk.' }],
       exclusions: ['No SMS or email. The office asked for its endpoint only.', 'No change to the office’s own service.'],
       approach: 'A sender reads each change record once and posts one alert per changed table to the office’s endpoint.',
       alternatives: [{ alt: 'Poll each table once a minute.', whyNot: 'Alerts up to a minute late, and a query per port per minute.', reconsider: 'The publisher cannot record a change.' }, { alt: 'Alert from the publisher itself.', whyNot: 'Ties publishing a table to the office’s endpoint being up.', reconsider: 'Never.' }],
@@ -112,20 +131,20 @@
       checks: { ...CHECKS('alerts', 'four'), gate: 'FLOOR · reviewer-ro · 900 s · must: no alert without a change record.' },
     },
     pilots: {
-      key: 'pilots', name: 'pilot-push', title: 'Pilots on shift get the change on their phones.', care: 'severe', careBy: ['F3'], lines: 19, after: [{ name: 'change-feed', why: 'It sends what R1 records.' }],
-      intent: 'Tell the pilots who are on shift when a tide table changes, so none of them plans a berth from the old one.',
+      key: 'pilots', name: 'pilot-push', title: 'Pilots on shift get the change on their phones.', care: 'severe', careBy: ['F1'], lines: 19, after: [{ name: 'change-feed', why: 'It sends what change-feed R1 records.' }],
+      intent: 'The pilots who are on shift are told when a tide table changes, so none of them plans a berth from the old one.',
       failures: [
-        { id: 'F3', text: 'An alert named the wrong port, and a pilot was sent to it.', rating: 'severe', verb: 'prevent', response: 'the port is read from the table, never from the request.', also: ['office-alerts'] },
-        { id: 'F4', text: 'A pilot who was off shift was woken by a push.', rating: 'limited', verb: 'prevent', response: 'only pilots on today’s rota are sent to.' },
+        { id: 'F1', text: 'A push named the wrong port, and a pilot was sent to it.', rating: 'severe', verb: 'prevent', response: 'the port is read from the table, never from the request.' },
+        { id: 'F2', text: 'A pilot who was off shift was woken by a push.', rating: 'limited', verb: 'prevent', response: 'only pilots on today’s rota are sent to.' },
       ],
       additions: [],
       reqs: [
-        { id: 'R8', text: 'A pilot on today’s rota gets the change as a push.', test: 'TestPushToOnShift', cmd: 'go test ./pilotpush -run PushToOnShift', proves: 'Each device of an on-shift pilot is sent to once.' },
-        { id: 'R9', text: 'A pilot who is off shift gets nothing.', test: 'TestNoPushOffShift', cmd: 'go test ./pilotpush -run NoPushOffShift', proves: 'The rota decides who is sent to.' },
+        { id: 'R1', text: 'A pilot on today’s rota gets the change as a push.', test: 'TestPushToOnShift', cmd: 'go test ./pilotpush -run PushToOnShift', proves: 'Each device of an on-shift pilot is sent to once.' },
+        { id: 'R2', text: 'A pilot who is off shift gets nothing.', test: 'TestNoPushOffShift', cmd: 'go test ./pilotpush -run NoPushOffShift', proves: 'The rota decides who is sent to.' },
       ],
       premises: [
-        { id: 'P3', text: 'The rota service says who is on shift. It is not in this repository.', ifWrong: 'pilot-push stops; the office’s alerts are untouched.', survives: false, notFound: 'who is on shift' },
-        { id: 'P4', text: 'Pilots’ phones already receive pushes from the harbour app. Seen at `push/send.go:12`.', ifWrong: 'A push sender is needed first.' },
+        { id: 'P1', text: 'The rota service says who is on shift. Research found no rota in this repository; the harbour app asks a service in another one.', ifWrong: 'pilot-push stops; the office’s alerts are untouched.', survives: false },
+        { id: 'P2', text: 'Pilots’ phones already receive pushes from the harbour app. Seen at `push/send.go:12`.', ifWrong: 'A push sender is needed first.' },
       ],
       exclusions: ['No push to anyone who is not on today’s rota.'],
       approach: 'A second reader of the change record asks the rota service who is on shift and sends one push per device.',
@@ -134,13 +153,13 @@
       then: 'One real change reaches each on-shift pilot’s phone once.', checks: CHECKS('pilotpush', 'two'),
     },
     history: {
-      key: 'history', name: 'alert-history', title: 'The office can look back at every alert that was sent.', care: 'limited', careBy: ['F7'], lines: 12, after: [{ name: 'office-alerts', why: 'It lists what R4 sends.' }, { name: 'pilot-push', why: 'It lists what R8 sends.' }],
+      key: 'history', name: 'alert-history', title: 'The office can look back at every alert that was sent.', care: 'limited', careBy: ['F1'], lines: 12, after: [{ name: 'office-alerts', why: 'It lists what office-alerts R1 sends.' }, { name: 'pilot-push', why: 'It lists what pilot-push R1 sends.' }],
       intent: 'A place where the office can see what was sent, to whom and when.',
-      failures: [{ id: 'F7', text: 'The history showed an alert that was never sent.', rating: 'limited', verb: 'prevent', response: 'a row is written only after a send returns.' }],
-      additions: [{ id: 'A2', where: 'R10', what: 'A history of alerts.', why: 'The office asked “did you send it?” twice during the stale-table report.', cost: 'One table and one page.', with: ['R10', 'R11'] }],
+      failures: [{ id: 'F1', text: 'The history showed an alert that was never sent.', rating: 'limited', verb: 'prevent', response: 'a row is written only after a send returns.' }],
+      additions: [{ id: 'A1', where: 'R1, R2', what: 'A history of alerts: this whole contract.', why: 'The office asked “did you send it?” twice during the stale-table report.', cost: 'One table and one page.' }],
       reqs: [
-        { id: 'R10', text: 'Every alert sent is listed with its time and who received it.', test: 'TestHistoryListsSends', cmd: 'go test ./history -run ListsSends', proves: 'A send and its row agree.', from: ['A2'] },
-        { id: 'R11', text: 'An alert that failed to send is listed as failed.', test: 'TestHistoryListsFailures', cmd: 'go test ./history -run ListsFailures', proves: 'A failure is not shown as sent.', from: ['A2'] },
+        { id: 'R1', text: 'Every alert sent is listed with its time and who received it.', test: 'TestHistoryListsSends', cmd: 'go test ./history -run ListsSends', proves: 'A send and its row agree.' },
+        { id: 'R2', text: 'An alert that failed to send is listed as failed.', test: 'TestHistoryListsFailures', cmd: 'go test ./history -run ListsFailures', proves: 'A failure is not shown as sent.' },
       ],
       premises: [], exclusions: ['No editing or deleting a history row.'],
       approach: 'Each sender writes one row after its send returns; one page lists them newest first.', alternatives: [],
@@ -148,6 +167,7 @@
       then: 'The page lists the last real alert.', checks: CHECKS('history', 'two'),
     },
   };
+  D.BASE = BASE;
   const ROWS = ['failures', 'additions', 'reqs', 'premises', 'steps'];
   // contract gives a fresh copy of one contract: over replaces its fields, marks adds fields to rows by id.
   D.contract = (key, over = {}, marks = {}) => {
@@ -155,13 +175,13 @@
     ROWS.forEach((k) => { c[k] = (c[k] || []).map((r) => (r.id && marks[r.id] ? { ...r, ...marks[r.id] } : r)); });
     return c;
   };
-  // list gives the design's contracts as the rows of its overview, each in the state a scenario names.
+  // list gives the design's contracts as the rows of its overview, each in the state a scenario names. A start-after
+  // says whether it is met (the predecessor released) or broken (it was set aside or ended short).
   D.KEYS = ['feed', 'office', 'pilots', 'history'];
-  // A start-after says whether it is met (the predecessor released) or broken (it was set aside or ended short).
   D.list = (states) => {
     const list = D.KEYS.filter((k) => states[k]).map((k) => {
       const b = BASE[k];
-      return { name: b.name, title: b.title, care: b.care, lines: b.lines, after: JSON.parse(JSON.stringify(b.after)), go: 'contract-proposed', ...states[k] };
+      return { name: b.name, title: b.title, care: b.care, lines: b.lines, reqCount: b.reqs.length, after: JSON.parse(JSON.stringify(b.after)), go: 'contract-proposed', ...states[k] };
     });
     list.forEach((c) => c.after.forEach((a) => {
       const pred = list.find((x) => x.name === a.name);
@@ -176,45 +196,48 @@
 
   // Versions of office-alerts, newest first.
   D.versions = {
-    v1: { n: 1, at: '14:02', by: D.CONVO, what: '<span class="ink-2">First proposed: three ways it could go wrong, one row you did not ask for, four requirements, one decision.</span>', read: 'discovery' },
-    v2: { n: 2, at: '14:41', by: D.CONVO, what: `${O.idc('F2')} one alert per table and channel, where v1 said one per table (from ${O.idc('D2')}). ${O.idc('R5')} says the same. ${O.idc('R6')} gained the test of the port on the office’s path (from ${O.idc('D3')}).`, read: '' },
-    v3: { n: 3, at: '15:06', by: 'you', what: `${O.idc('Q3')} answered: the next two days only. ${O.idc('R4')} now says “for a table in the next two days”. ${O.idc('A1')} kept.`, read: '' },
+    v1: { n: 1, at: '15:03', by: 'the Director', what: '<span class="ink-2">First proposed, after the steelman’s closure: three ways it could go wrong, one row you did not ask for, four requirements, one decision.</span>', read: 'closure' },
+    v2: { n: 2, at: '15:07', by: 'the Director', what: `${O.idc('Q3')} settled by you: the next two days only. ${O.idc('R1')} now says so.`, read: '' },
   };
 
   // ---------- the steelman ----------
 
   D.findings = () => [
-    { id: 'D1', impact: 'A table republished with the same content gets a new publish time, and the draft compares publish times: every republish would be a change.', evidence: 'tables/publish.go:58 · store.Put writes published_at on every call', change: 'R2 compares the content hash, not the publish time.', affects: [{ c: 'change-feed', rows: ['R2', 'F1'] }] },
-    { id: 'D2', impact: '“One alert per table” holds inside each contract but not across them: the office’s alert and the pilots’ push are two alerts for one change, which is what you asked for, and the rows should say so.', evidence: 'office-alerts F2 and R5; pilot-push R8', change: 'F2 and R5 say one alert per table and channel.', affects: [{ c: 'office-alerts', rows: ['F2', 'R5'] }, { c: 'pilot-push', rows: ['R8'] }] },
-    { id: 'D3', impact: 'F3 is rated severe in both contracts, but only pilot-push tests where the port comes from. On the office’s path the port could still be read from the request.', evidence: 'office-alerts R6 names TestPortFromTable in ./pilotpush', change: 'R6’s test runs on the office’s path, in ./alerts.', affects: [{ c: 'office-alerts', rows: ['R6', 'F3'] }] },
-    { id: 'D4', impact: 'R3 says a change missed while down is recorded on start, and nothing says whether it is then sent. A day-old alert could wake every pilot.', evidence: 'change-feed R3; office-alerts R4; pilot-push R8', change: 'Decide: send it late and marked late, or report it and send nothing.', affects: [{ c: 'change-feed', rows: ['R3'] }, { c: 'office-alerts', rows: ['R4'] }, { c: 'pilot-push', rows: ['R8'] }], question: 'Q4' },
-    { id: 'D5', impact: 'pilot-push sends to every device a pilot has. A pilot with a phone and a tablet gets the same change twice, which F2 calls a repeat for the office.', evidence: 'pilot-push R8; push/send.go:12 takes one device per call', change: 'R8 sends to the device the pilot used last, and no other.', affects: [{ c: 'pilot-push', rows: ['R8'] }] },
-    { id: 'D6', impact: 'The history grows without end: nothing drops an old row. At forty alerts a day that is small for years, so this is a note more than a fault.', evidence: 'alert-history R10; no row names a retention', change: 'A row under “Things you did not ask for” that drops history older than a year.', affects: [{ c: 'alert-history', rows: ['R10'] }] },
+    { id: 'D1', impact: 'A table republished with the same content gets a new publish time, and the draft compares publish times: every republish would be a change.', evidence: 'tables/publish.go:58 · store.Put writes published_at on every call', change: 'change-feed R2 compares the content hash, not the publish time.', affects: [{ c: 'change-feed', rows: ['R2', 'F1'] }] },
+    { id: 'D2', impact: '“One alert per table” holds inside each contract but not across them: the office’s alert and the pilots’ push are two alerts for one change, which is what was asked for, and the rows should say so.', evidence: 'office-alerts F1 and R2; pilot-push R1', change: 'office-alerts F1 and R2 say one alert per table and channel.', affects: [{ c: 'office-alerts', rows: ['F1', 'R2'] }, { c: 'pilot-push', rows: ['R1'] }] },
+    { id: 'D3', impact: 'A wrong port is rated severe in both sending contracts, but only pilot-push tests where the port comes from. On the office’s path the port could still be read from the request.', evidence: 'office-alerts R3 names TestPortFromTable in ./pilotpush', change: 'office-alerts R3’s test runs on the office’s path, in ./alerts.', affects: [{ c: 'office-alerts', rows: ['R3', 'F2'] }] },
+    { id: 'D4', impact: 'change-feed R3 says a change missed while down is recorded on start, and nothing says whether it is then sent. A day-old alert could wake every pilot.', evidence: 'change-feed R3; office-alerts R1; pilot-push R1', change: 'A choice: send it late and marked late, or report it and send nothing.', affects: [{ c: 'change-feed', rows: ['R3'] }, { c: 'office-alerts', rows: ['R1'] }, { c: 'pilot-push', rows: ['R1'] }], question: 'Q5' },
+    { id: 'D5', impact: 'pilot-push sends to every device a pilot has. A pilot with a phone and a tablet gets the same change twice, which office-alerts F1 calls a repeat for the office.', evidence: 'pilot-push R1; push/send.go:12 takes one device per call', change: 'pilot-push R1 sends to the device the pilot used last, and no other.', affects: [{ c: 'pilot-push', rows: ['R1'] }], question: 'Q6' },
+    { id: 'D6', impact: 'The history grows without end: nothing drops an old row. At forty alerts a day that is small for years, so this is a note more than a fault.', evidence: 'alert-history R1; no row names a retention', change: 'A row under “Things you did not ask for” that drops history older than a year.', affects: [{ c: 'alert-history', rows: ['R1'] }] },
   ];
   // disposed gives the findings with dispositions set by id. d: { D1: { disp, by, reason, at, revised, ... } }
   D.disposed = (d) => D.findings().map((f) => ({ ...f, ...(d[f.id] || {}) }));
-  D.DISPOSED = {
-    D1: { disp: 'adopted', at: '14:22', revised: 'change-feed v2 changed R2 and F1.' },
-    D2: { disp: 'adopted', at: '14:23', revised: 'office-alerts v2 changed F2 and R5; pilot-push v2 changed R8.' },
-    D3: { disp: 'adopted', at: '14:23', revised: 'office-alerts v2 changed R6.' },
-    D4: { disp: 'adopted', at: '14:36', reason: 'Send it late, marked late (Q4).', revised: 'change-feed v2 changed R3; office-alerts v2 changed R4.' },
-    D5: { disp: 'rejected', at: '14:25', reason: 'Pilots asked for both: a push missed on the phone in a locker is worse than one that arrives twice.' },
-    D6: { disp: 'deferred', at: '14:27', reason: 'the history holds a year of rows. Look again in November 2027.' },
+  // What the Director did by itself when discovery returned: it adopted what only needed the text changed, and
+  // deferred the note. D4 and D5 are choices, so they wait for him.
+  D.DIRECTOR_ONLY = {
+    D1: { disp: 'adopted', by: 'director', at: '14:20', reason: 'The evidence is a line of code and the change is one row.', revised: 'change-feed R2 and F1 changed.' },
+    D2: { disp: 'adopted', by: 'director', at: '14:20', reason: 'It is what you asked for, said plainly.', revised: 'office-alerts F1 and R2 changed; pilot-push R1 changed.' },
+    D3: { disp: 'adopted', by: 'director', at: '14:20', reason: 'A wrong port is the severe row.', revised: 'office-alerts R3 changed.' },
+    D6: { disp: 'deferred', by: 'director', at: '14:20', reason: 'the history holds a year of rows. It adds a row nobody asked for, so it waits.' },
   };
-  D.READ1 = 'change-feed v1, office-alerts v1, pilot-push v1 and alert-history v1';
-  D.READ2 = 'change-feed v2, office-alerts v2, pilot-push v2 and alert-history v1';
+  D.DISPOSED = {
+    ...D.DIRECTOR_ONLY,
+    D4: { disp: 'adopted', by: 'you', at: '14:36', reason: '1. Send it late.', revised: 'change-feed R3 changed; office-alerts R1 changed.' },
+    D5: { disp: 'rejected', by: 'you', at: '14:36', reason: '2. Both, they asked for that.' },
+  };
+  D.READ1 = 'the four drafts: change-feed, office-alerts, pilot-push and alert-history';
+  D.READ2 = 'the four drafts as revised, and the ledger';
   D.discovery = (over = {}) => ({
     state: 'used', verdict: 'NEEDS_DECISION', at: '14:20', read: D.READ1,
     case: ['Every alert starts from one record of one change, so the office and the pilots can never be told different things about the same table, and a change missed while the watcher was down is still there to be sent. The publisher is not touched, so publishing a table cannot fail because the office is down.'],
     alternative: ['Polling each table once a minute needs no change record at all. It wins if the publisher’s write cannot be followed reliably, or if tables come from more than one publisher. Neither is so today: `tables/publish.go` is the only writer.'],
-    decisions: [{ id: 'Q4', text: 'A change missed while down: send it late, or only report it? (from D4)', go: 'steelman-needs-decision' }],
-    coverage: 'Read `tables/`, `config/office.toml` and `push/send.go` at 4f1c2aa, and the four contracts.', notInspected: 'The rota service and the office’s own service; neither is in this repository.',
+    coverage: 'Read `tables/`, `config/office.toml` and `push/send.go` at 4f1c2aa, and the four drafts.', notInspected: 'The rota service and the office’s own service; neither is in this repository.',
     ...over,
   });
   D.closure = (over = {}) => ({
     state: 'used', verdict: 'READY', at: '15:02', read: D.READ2,
-    delta: 'Adopted D1 to D4: `R2` compares the content hash; `F2`, `R5` and `R8` say per channel; `R6` is tested on the office’s path; a missed change is sent late, marked late.',
-    coverage: 'Read the four contracts at the versions named, and the ledger as frozen at 14:50.', ...over,
+    delta: 'D1 to D4 adopted: change-feed `R2` compares the content hash; office-alerts `F1` and `R2` and pilot-push `R1` say per channel; office-alerts `R3` is tested on the office’s path; a missed change is sent late, marked late.',
+    coverage: 'Read the four drafts as revised, and the ledger as frozen at 14:50.', ...over,
   });
   D.BUDGET = {
     none: { discovery: { state: 'left' }, closure: { state: 'left' } },
@@ -222,139 +245,179 @@
     discovered: (v = 'NEEDS_DECISION') => ({ discovery: { state: 'used', at: '14:20', verdict: v }, closure: { state: 'left' } }),
     closing: { discovery: { state: 'used', at: '14:20', verdict: 'NEEDS_DECISION' }, closure: { state: 'running', clock: '2:07' } },
     closed: (v = 'READY') => ({ discovery: { state: 'used', at: '14:20', verdict: 'NEEDS_DECISION' }, closure: { state: 'used', at: '15:02', verdict: v } }),
-    skipped: { discovery: { state: 'used', at: '14:20', verdict: 'REVISE' }, closure: { state: 'unused', why: 'not used: accepted without it' } },
+    skipped: { discovery: { state: 'used', at: '14:20', verdict: 'REVISE' }, closure: { state: 'unused', why: 'not used: nothing was left open' } },
   };
 
   // ---------- the log ----------
 
   D.LOG = {
-    start: { at: '13:02', by: 'you', text: 'Started the design from this conversation.' },
-    q12: { at: '13:21', by: 'you', text: `Answered ${'**Q1**'} the office and the pilots on shift; ${'**Q2**'} severe.` },
-    approach: { at: '13:31', by: 'you', text: 'Chose the approach: a sender on the change record.' },
-    split: { at: '13:57', by: 'you', text: 'Answered **Q5**: four contracts.' },
-    proposed: { at: '14:02', text: 'The conversation proposed change-feed, office-alerts, pilot-push and alert-history, v1 each.' },
-    discovery: { at: '14:20', text: 'The steelman’s discovery returned: needs your decision · 6 findings.' },
-    d13: { at: '14:23', by: 'you', text: 'Adopted **D1**, **D2** and **D3**.' },
-    d5: { at: '14:25', by: 'you', text: 'Rejected **D5**.', reason: 'Pilots asked for both.' },
-    d6: { at: '14:27', by: 'you', text: 'Deferred **D6**.', reason: 'Until the history holds a year of rows.' },
-    q4: { at: '14:36', by: 'you', text: 'Answered **Q4**: send it late, marked late. Adopted **D4**.' },
-    v2: { at: '14:41', text: 'The conversation proposed v2 of change-feed, office-alerts and pilot-push.' },
-    closure: { at: '15:02', text: 'The steelman’s closure returned: ready.' },
-    acceptFeed: { at: '15:04', by: 'you', text: 'Accepted change-feed v2. Its epic started.' },
+    start: { at: '13:02', by: 'director', text: 'Started the design, from what you said at 13:01 and 13:02.' },
+    q124: { at: '13:21', by: 'you', text: 'Settled **Q1**, **Q2** and **Q4** from your reply.', reason: '1. Agreed. A wrong port is as bad as it gets. 2. Office and the pilots on shift. 4. However many.' },
+    approach: { at: '13:31', by: 'you', text: 'Chose the approach: a sender on the change record.', reason: 'Yes, the sender.' },
+    split: { at: '13:57', by: 'director', text: 'Split the draft into four contracts.', reason: 'One contract ran to 84 lines; three parts depend only on the change record. You said “however many”.' },
+    discovery: { at: '14:20', by: 'orrery', text: 'The steelman’s discovery returned: needs your decision · 6 findings.' },
+    d1236: { at: '14:20', by: 'director', text: 'Adopted **D1**, **D2** and **D3**; deferred **D6**.', reason: 'Each needs only the text changed, or adds a row nobody asked for.' },
+    q56: { at: '14:36', by: 'you', text: 'Settled **Q5** and **Q6** from your reply; so **D4** is adopted and **D5** rejected.', reason: '1. Send it late. 2. Both, they asked for that.' },
+    closure: { at: '15:02', by: 'orrery', text: 'The steelman’s closure returned: ready.' },
+    proposed: { at: '15:03', by: 'director', text: 'Proposed change-feed, office-alerts, pilot-push and alert-history, v1 each.' },
+    acceptFeed: { at: '15:04', by: 'you', text: 'Accepted change-feed v1, in the app. Its epic started.' },
   };
   D.log = (...keys) => keys.map((k) => D.LOG[k]).reverse();
 
   // ---------- the conversation ----------
 
   const step = (at, name, summary, time, go) => ({ k: 'stepend', at, agent: `research · ${name}`, end: 'returned', summary, stats: { time }, go });
+  const QUESTIONS_13 = ['Three read-only scouts are out against main: how a table is published, where the office receives data, and who is on shift. While they run, four questions.',
+    '**1. What would you mind going wrong, and how badly?** My guesses: the same alert sent many times, serious; an alert that names the wrong port, severe; a change missed while the watcher was down, serious.',
+    '**2. Who should hear about a change?** (a) the harbour office only; (b) the office and the pilots on shift; (c) everyone with the app. I recommend **(b)**: the pilots are the ones who plan a berth from the table.',
+    '**3. Every change, or only the next two days’ tables?** I recommend the next two days: the office plans two days out, and later tables change often.',
+    '**4. How it splits.** I expect three or four contracts. Unless you object, I’ll let the research decide.'];
   D.TALK = {
+    before: [
+      { k: 'you', at: '12:48', text: ['Why did a pilot see yesterday’s table at 06:10?'] },
+      { k: 'tools', list: [{ name: 'Read', arg: 'tables/publish.go' }, { name: 'Grep', arg: 'published_at', note: '6 matches' }] },
+      { k: 'reply', at: '12:51', md: ['The table was republished at 05:52 and nothing tells anyone. The app shows whatever it last fetched, and the pilot’s phone had fetched at 05:40.'] },
+      { k: 'you', at: '13:01', text: ['So the office and the pilots both need telling when a published table changes, and what changed.'] },
+      { k: 'reply', at: '13:01', md: ['Yes. That is more than a fix: there are two audiences, a send that cannot be taken back, and a question of what happens to a change missed while something was down. I would brainstorm it into contracts.'] },
+    ],
     start: [
-      { k: 'you', at: '13:02', text: [D.IDEA] },
-      { k: 'design', v: 'started', text: 'Started a design from what you asked for.', slug: D.SLUG, go: 'design-first-moment' },
-      { k: 'reply', at: '13:02', md: ['I will read how a table is published and where the office receives data before I ask you anything. Each report lands on the design as it returns.'] },
+      { k: 'you', at: '13:02', text: ['Agreed, let’s brainstorm this.'] },
+      { k: 'tools', list: [{ name: 'design_start', arg: 'tide-alerts' }] },
+      { k: 'design', v: 'started', text: 'Started a design from this conversation.', slug: D.SLUG, go: 'design-first-moment' },
+    ],
+    asks: [
+      { k: 'tools', list: [{ name: 'design_research', arg: 'How is a table published, and what identifies one?' }, { name: 'design_research', arg: 'Where does the harbour office receive data today?' }, { name: 'design_research', arg: 'Which pilots are on shift, and where is that stored?' }, { name: 'design_ask', arg: 'Q1 to Q4' }] },
+      { k: 'reply', at: '13:04', md: QUESTIONS_13 },
     ],
     research: [
-      { k: 'tools', list: [{ name: 'step_start', arg: 'research · How is a table published, and what identifies one?' }, { name: 'step_start', arg: 'research · Where does the harbour office receive data today?' }, { name: 'step_start', arg: 'research · Which pilots are on shift, and where is that stored?' }] },
       step('13:06', 'publisher hash', 'tables/publish.go writes the table, then one content hash per table.', '3m 12s', 'research-report'),
       step('13:08', 'office endpoint', 'One HTTPS endpoint, in config/office.toml. NOT FOUND: any retry for it.', '4m 40s', 'research-report'),
-      step('13:09', 'who is on shift', 'NOT FOUND: no rota is stored in this repository.', '5m 02s', 'research-report'),
-      { k: 'reply', at: '13:10', md: ['Two things I could not find. Nothing retries a send to the office, and nothing here knows who is on shift: the harbour app asks a rota service that lives in another repository. I will carry the second as an assumption, marked as resting on something not found.'] },
-    ],
-    questions: [
-      { k: 'reply', at: '13:15', md: ['Two things only you can tell me before I compare ways to do this. They are on the design: answer there, or tell me here.'] },
-      { k: 'design', v: 'asks', label: 'Design', text: 'Asks you 2 questions.', more: 'Q1 who should hear · Q2 how bad is a wrong port', slug: D.SLUG, go: 'design-questions' },
+      step('13:09', 'who is on shift', 'NOT FOUND: no rota is stored in this repository.', '5m 02s', 'research-not-found'),
+      { k: 'reply', at: '13:10', md: ['All three scouts are back.', { ul: ['**The publisher:** `tables/publish.go:41` writes one content hash per table, so a change is a hash that differs.', '**The office:** one endpoint, `config/office.toml:12`. Nothing retries a send to it.', '**Who is on shift:** not found. No rota is stored here; the harbour app asks a service in another repository. I’ll carry that as an assumption and say so in its row.'] }, 'Your four answers are still open.'] },
     ],
     answered: [
-      { k: 'you', at: '13:21', text: ['The office and the pilots on shift. A wrong port is as bad as it gets: a pilot could be sent to the wrong berth.'] },
-      { k: 'reply', at: '13:21', md: ['Recorded both as yours: **Q1** the office and the pilots on shift, **Q2** severe.'] },
+      { k: 'you', at: '13:21', text: ['1. Agreed. A wrong port is as bad as it gets.', '2. Office and the pilots on shift.', '3. What does the office do with a change to next month’s table today?', '4. However many.'] },
+      { k: 'tools', list: [{ name: 'design_answer', arg: 'Q1 · as guessed · “1. Agreed. A wrong port is as bad as it gets.”' }, { name: 'design_answer', arg: 'Q2 · the office and the pilots on shift' }, { name: 'design_answer', arg: 'Q4 · let the research decide · “4. However many.”' }] },
+      { k: 'design', v: 'recorded', label: 'Recorded', text: 'Q1, Q2 and Q4 settled from your reply.', more: 'Q3 is still open: you asked back', slug: D.SLUG, go: 'design-questions-answered' },
+      { k: 'reply', at: '13:22', md: ['Settled: the three ratings stand, with the wrong port severe; the office and the pilots on shift hear; the research decides the split.', '**On 3:** today nothing reaches the office for any change. Their planner looks two days ahead, so a change to next month’s table would be read by nobody. That is why I recommend the next two days. It stays open until you say.'] },
     ],
     approach: [
-      { k: 'reply', at: '13:28', md: ['Three ways to do it are on the design, side by side. I recommend a sender on the change record: an alert follows its change by seconds, and a change missed while the watcher was down can still be sent.'] },
-      { k: 'design', v: 'asks', text: 'Three approaches to choose from.', more: 'one recommended', slug: D.SLUG, go: 'design-approaches' },
-    ],
-    chosen: [
-      { k: 'design', v: 'accepted', text: 'You chose the approach: a sender on the change record.', slug: D.SLUG, go: 'design-approach-chosen' },
+      { k: 'reply', at: '13:28', md: ['Three ways to do it.', { ul: ['**A. A sender on the change record (recommended).** The publisher’s write records a change; a sender reads each change once. An alert follows its change by seconds, and a missed change can be replayed.', '**B. Poll each table once a minute.** Loses: up to a minute late, and a query per port per minute.', '**C. Alert from the publisher itself.** Loses: publishing then fails whenever the office is down.'] }, 'A, unless you say otherwise.'] },
+      { k: 'you', at: '13:31', text: ['Yes, the sender.'] },
+      { k: 'design', v: 'recorded', label: 'Recorded', text: 'The approach is yours: a sender on the change record.', slug: D.SLUG, go: 'design-approach-chosen' },
     ],
     draft: [
       { k: 'reply', at: '13:33', md: ['Drafting. What could go wrong is written; what will be true when done is next.'] },
-      { k: 'tools', list: [{ name: 'contract_row', arg: 'F3 An alert named the wrong port, and a pilot was sent to it. · severe' }, { name: 'contract_row', arg: 'R4 A changed table alerts the office within a minute.' }, { name: 'contract_row', arg: 'R5 One table makes one alert.', status: 'running', clock: '0:04' }] },
+      { k: 'tools', list: [{ name: 'contract_row', arg: 'F2 An alert named the wrong port, and a pilot was sent to it. · severe' }, { name: 'contract_row', arg: 'R1 A changed table alerts the office within a minute.' }, { name: 'contract_row', arg: 'R2 One table makes one alert.', status: 'running', clock: '0:04' }] },
     ],
     split: [
-      { k: 'reply', at: '13:55', md: ['Written as one contract this is 84 lines at severe care. It divides along what depends on what: the change record first, the office and the pilots each after it, the history after both.'] },
-      { k: 'design', v: 'asks', text: 'Asks: split into four contracts?', more: 'Q5', slug: D.SLUG, go: 'split-proposed' },
-    ],
-    proposed: [
-      { k: 'design', v: 'accepted', text: 'You answered Q5: four contracts.', slug: D.SLUG, go: 'design-overview' },
-      { k: 'design', v: 'proposed', text: 'Proposed four contracts, v1 each.', more: 'change-feed · office-alerts · pilot-push · alert-history', slug: D.SLUG, go: 'design-overview' },
-      { k: 'reply', at: '14:02', md: ['The four contracts are proposed. The steelman has one pass at them before any can be accepted; say when, or start it from the design.'] },
+      { k: 'reply', at: '13:57', md: ['Written as one contract this is 84 lines at severe care, so it is four contracts that together keep the whole of it:', { table: { head: ['contract', 'what it holds', 'starts'], rows: [['**change-feed**', 'a change is recorded, with what changed', 'first'], ['**office-alerts**', 'the office hears within a minute', 'after change-feed'], ['**pilot-push**', 'pilots on shift get a push', 'after change-feed'], ['**alert-history**', 'the office can look back; nobody asked for this, so the whole contract is listed as an addition', 'after both senders']] } }, 'The steelman reads all four as one design next. I’ll bring you only what needs your call.'] },
+      { k: 'design', v: 'started', label: 'Design', text: 'Split into four contracts.', more: 'change-feed · office-alerts · pilot-push · alert-history', slug: D.SLUG, go: 'design-split' },
     ],
     steelman: [
-      { k: 'you', at: '14:05', text: ['Run it.'] },
-      { k: 'tools', list: [{ name: 'steelman_discover', arg: 'tide-alerts · four contracts at v1' }] },
-      { k: 'design', v: 'steelman', attention: true, label: 'Steelman', text: 'Discovery returned: needs your decision.', more: '6 findings · 1 decision', slug: D.SLUG, go: 'steelman-needs-decision' },
-      { k: 'reply', at: '14:20', md: ['Six findings. Four ask for a change I can make once you adopt them; one of those needs your choice first (**Q4**). The other two are yours to judge: whether a pilot’s second device should be skipped, and whether the history needs an end.'] },
+      { k: 'tools', list: [{ name: 'design_steelman', arg: 'discovery · the four drafts' }] },
+      { k: 'design', v: 'steelman', attention: true, label: 'Steelman', text: 'Discovery returned: needs your decision.', more: '6 findings · 2 are choices', slug: D.SLUG, go: 'steelman-returned' },
+      { k: 'reply', at: '14:20', md: ['The steelman is back with six findings. I’m adopting three from the code, since each only needs the text changed (D1 to D3), and deferring one that would add a row nobody asked for (D6).', 'Two decisions for you, my recommendation first:', '**1. A change missed while the watcher was down (D4).** Send it late, marked late. The other way is to report it to the office and send nothing.', '**2. A pilot with two devices gets the change twice (D5).** Keep sending to both. The steelman would send only to the device used last; a push missed on the phone in a locker is worse than one that arrives twice.', 'Reply “agreed” or change either by number.'] },
     ],
-    disposed: [
-      { k: 'you', at: '14:36', text: ['Send it late, marked late.'] },
-      { k: 'tools', list: [{ name: 'contract_revise', arg: 'change-feed · R2, R3, F1' }, { name: 'contract_revise', arg: 'office-alerts · F2, R4, R5, R6' }, { name: 'contract_revise', arg: 'pilot-push · R8' }] },
-      { k: 'design', v: 'proposed', text: 'Proposed v2 of three contracts.', more: 'from D1 to D4', slug: D.SLUG, go: 'contract-versions' },
-      { k: 'reply', at: '14:41', md: ['The four adopted findings are in. One closure pass is left; it would check these revisions against the ledger and nothing else.'] },
+    decided: [
+      { k: 'you', at: '14:36', text: ['1. Send it late.', '2. Both, they asked for that.'] },
+      { k: 'tools', list: [{ name: 'design_answer', arg: 'Q5 · send it late, marked late · “1. Send it late.”' }, { name: 'design_answer', arg: 'Q6 · both devices · “2. Both, they asked for that.”' }, { name: 'design_finding', arg: 'D4 adopted · D5 rejected' }] },
+      { k: 'design', v: 'recorded', label: 'Recorded', text: 'Q5 and Q6 settled from your reply: D4 adopted, D5 rejected.', slug: D.SLUG, go: 'steelman-decided' },
+      { k: 'reply', at: '14:41', md: ['Both are in. The drafts are revised, and the one closure pass is checking the revisions against the ledger.'] },
     ],
     closure: [
-      { k: 'tools', list: [{ name: 'steelman_close', arg: 'tide-alerts · the ledger, and what changed' }] },
+      { k: 'tools', list: [{ name: 'design_steelman', arg: 'closure · the revised drafts and the ledger' }] },
       { k: 'design', v: 'steelman', label: 'Steelman', text: 'Closure returned: ready.', more: 'every adopted finding is satisfied', slug: D.SLUG, go: 'closure-ready' },
-      { k: 'reply', at: '15:02', md: ['Closure is ready. change-feed has nothing left to settle. office-alerts still has one decision, one added row and the step that cannot be undone.'] },
+    ],
+    proposed: [
+      { k: 'tools', list: [{ name: 'contract_propose', arg: 'change-feed · office-alerts · pilot-push · alert-history' }] },
+      { k: 'design', v: 'proposed', text: 'Proposed four contracts, v1 each.', more: 'change-feed · office-alerts · pilot-push · alert-history', slug: D.SLUG, go: 'design-overview' },
+      { k: 'reply', at: '15:03', md: ['Closure is ready, and all four contracts are proposed.', { ul: ['**change-feed** (care: serious), 3 requirements: a changed table is recorded within a second; an unchanged one records nothing; a change missed while down is recorded on start and sent late.', '**office-alerts** (care: severe), 4 requirements: the office hears within a minute; one alert per table and channel; the alert names the table’s own port; a failed send is retried three times. **Its last step cannot be undone:** alerts are turned on for the harbour office.', '**pilot-push** (care: severe), 2 requirements: a pilot on today’s rota gets a push on every device; one off shift gets nothing. It rests on the rota service, which research could not see. **Its last step cannot be undone:** the first real push.', '**alert-history** (care: limited), 2 requirements. Nobody asked for it; it is one row to keep or strike.'] }, 'Still yours: question 3 on office-alerts (every change, or the next two days), the retry row on office-alerts, and the history. Accept each in Orrery, or tell me to accept them here.'] },
     ],
     accepted: [
-      { k: 'design', v: 'accepted', text: 'You accepted change-feed v2.', more: 'its epic started', slug: 'change-feed', go: 'contract-accepted' },
-      { k: 'epicevent', v: 'created', text: 'Created the epic from the accepted contract.', slug: 'change-feed', gauge: { done: 0, started: 0, total: 0, tone: 'live' }, go: 'design-epics-waiting' },
+      { k: 'design', v: 'accepted', text: 'You accepted change-feed v1, in the app.', more: 'its epic started', slug: 'change-feed', go: 'contract-accepted' },
+      { k: 'epicevent', v: 'created', text: 'Created the epic from the accepted contract.', slug: 'change-feed', rim: { reqs: ['', '', ''] }, go: 'design-epics-waiting' },
+    ],
+    q3: [
+      { k: 'you', at: '15:06', text: ['Two days then.'] },
+      { k: 'tools', list: [{ name: 'design_answer', arg: 'Q3 · the next two days only · “Two days then.”' }, { name: 'contract_revise', arg: 'office-alerts v2 · R1' }] },
+      { k: 'design', v: 'recorded', label: 'Recorded', text: 'Q3 settled from your reply. office-alerts is now v2.', slug: 'office-alerts', go: 'contract-decision-answered' },
+    ],
+    kept: [
+      { k: 'you', at: '15:09', text: ['Keep the retry. And keep the history, they asked twice.'] },
+      { k: 'tools', list: [{ name: 'contract_keep', arg: 'office-alerts A1 · kept · “Keep the retry.”' }, { name: 'contract_keep', arg: 'alert-history A1 · kept · “And keep the history, they asked twice.”' }] },
+      { k: 'design', v: 'recorded', label: 'Recorded', text: 'Both added rows kept, from your reply.', more: 'office-alerts A1 · alert-history A1', slug: D.SLUG, go: 'contract-addition-kept' },
+    ],
+    acceptChat: [
+      { k: 'you', at: '15:12', text: ['Accept office-alerts and pilot-push.'] },
+      { k: 'tools', list: [{ name: 'contract_accept', arg: 'office-alerts v2 · for you · “Accept office-alerts and pilot-push.”' }, { name: 'contract_accept', arg: 'pilot-push v1 · for you · “Accept office-alerts and pilot-push.”' }] },
+      { k: 'design', v: 'accepted', text: 'Accepted office-alerts v2 and pilot-push v1, from your reply.', more: 'their epics wait for change-feed', slug: D.SLUG, go: 'contract-accept-chat' },
+      { k: 'reply', at: '15:12', md: ['Both are accepted, as you said. Their epics exist and wait for change-feed to release. alert-history is the one still open.'] },
+    ],
+    allAccepted: [
+      { k: 'design', v: 'accepted', text: 'You accepted alert-history v1, in the app.', more: 'its epic waits for office-alerts and pilot-push', slug: 'alert-history', go: 'design-epics-waiting' },
+    ],
+    released: [
+      { k: 'epicevent', v: 'release', text: 'Released v0.47.0. office-alerts and pilot-push have started.', slug: 'change-feed', rim: { reqs: ['proven', 'proven', 'proven'], centre: 'done' }, go: 'design-epics-running' },
+      { k: 'reply', at: '15:58', md: ['change-feed released as v0.47.0, all three requirements proven. office-alerts and pilot-push started by themselves; alert-history starts when both have released.'] },
     ],
   };
   // talk gives the conversation up to and including a part, as its newest items.
-  const ORDER = ['start', 'research', 'questions', 'answered', 'approach', 'chosen', 'draft', 'split', 'proposed', 'steelman', 'disposed', 'closure', 'accepted'];
+  const ORDER = ['before', 'start', 'asks', 'research', 'answered', 'approach', 'draft', 'split', 'steelman', 'decided', 'closure', 'proposed', 'accepted', 'q3', 'kept', 'acceptChat', 'allAccepted', 'released'];
   D.talk = (upTo, tail = 9) => ORDER.slice(0, ORDER.indexOf(upTo) + 1).flatMap((k) => D.TALK[k]).slice(-tail);
 
   D.DOCK = {
     working: (tool, what, clock) => ({ state: 'working', tool, what, clock, name: 'tidepool' }),
-    waiting: { state: 'waiting', name: 'tidepool', placeholder: 'Answer here, or on the design' },
-    done: (when = '14:41') => ({ state: 'done', what: `· ${when}`, name: 'tidepool', placeholder: 'Ask for a change, or ask why' }),
+    waiting: { state: 'waiting', name: 'tidepool', placeholder: 'Answer by number, or say something else' },
+    done: (when = '15:03') => ({ state: 'done', what: `· ${when}`, name: 'tidepool', placeholder: 'Ask for a change, or ask why' }),
   };
 
-  // ---------- the rail ----------
+  // ---------- the action bar ----------
 
-  // work gives what the conversation holds, for its rail and its band. grid: a dot per contract. asks: what the design
-  // needs from you, one band line each.
+  // work gives what the conversation holds, for its action bar and its band. grid: a dot per contract. asks: what the
+  // design needs from you, one band line each. live: a step of the design is running (research, a steelman pass).
   D.work = (o = {}) => ({
     goal: o.goal,
     designs: [{ slug: D.SLUG, cap: 'tide', grid: o.grid || [], asks: o.asks || [], live: o.live, state: o.state || 'being worked', go: o.go || 'design-overview' }],
-    epics: o.epics || [], agents: o.agents || [], background: o.background || [],
+    epics: (o.epics || []).map((e) => ({ of: D.SLUG, ...e })), agents: o.agents || [], background: o.background || [],
   });
+  const RIM = (reqs, centre) => ({ reqs, centre });
   D.EPICS = {
-    feedBuilding: { slug: 'change-feed', state: 'building · 3 of 5 tasks done', gauge: { done: 3, started: 1, total: 5, tone: 'live' }, go: 'design-epics-waiting' },
-    feedReleased: { slug: 'change-feed', state: 'released v0.47.0', gauge: { done: 5, total: 5, tone: 'ok', inner: 'check' }, go: 'design-epics-running' },
-    officeWaiting: { slug: 'office-alerts', state: 'waits for change-feed to release', gauge: { done: 0, started: 0, total: 0, tone: '' }, go: 'design-epics-waiting' },
-    officeBuilding: { slug: 'office-alerts', state: 'building · 1 of 6 tasks done', gauge: { done: 1, started: 2, total: 6, tone: 'live' }, go: 'design-epics-running' },
-    pilotsBuilding: { slug: 'pilot-push', state: 'building · 0 of 4 tasks done', gauge: { done: 0, started: 2, total: 4, tone: 'live' }, go: 'design-epics-running' },
-    historyWaiting: { slug: 'alert-history', state: 'waits for office-alerts and pilot-push', gauge: { done: 0, started: 0, total: 0, tone: '' }, go: 'design-epics-running' },
+    feedBuilding: { slug: 'change-feed', state: 'building · 1 of 3 proven', rim: RIM(['proven', 'flight', '']), go: 'design-epics-waiting' },
+    feedReleased: { slug: 'change-feed', state: 'released v0.47.0 · 3 of 3 proven', rim: RIM(['proven', 'proven', 'proven'], 'done'), go: 'design-epics-running' },
+    officeWaiting: { slug: 'office-alerts', state: 'waits for change-feed to release', rim: RIM(['', '', '', '']), go: 'design-epics-waiting' },
+    officeBuilding: { slug: 'office-alerts', state: 'building · 1 of 4 proven', rim: RIM(['proven', 'flight', 'flight', '']), go: 'epic-from-design' },
+    pilotsWaiting: { slug: 'pilot-push', state: 'waits for change-feed to release', rim: RIM(['', '']), go: 'design-epics-waiting' },
+    pilotsBuilding: { slug: 'pilot-push', state: 'building · 0 of 2 proven', rim: RIM(['flight', '']), go: 'design-epics-running' },
+    historyWaiting: { slug: 'alert-history', state: 'waits for office-alerts and pilot-push', rim: RIM(['', '']), go: 'design-epics-running' },
+    feedWaitingFirst: { slug: 'change-feed', state: 'building · 0 of 3 proven', rim: RIM(['flight', '', '']), go: 'design-epics-waiting' },
+    pilotsGaps: { slug: 'pilot-push', state: 'ended with gaps · 1 of 2 proven', rim: RIM(['failed', 'proven']), go: 'design-epic-gaps' },
+    officeReleased: { slug: 'office-alerts', state: 'released v0.48.0 · 4 of 4 proven', rim: RIM(['proven', 'proven', 'proven', 'proven'], 'done'), go: 'design-epics-released' },
+    pilotsReleased: { slug: 'pilot-push', state: 'released v0.48.1 · 2 of 2 proven', rim: RIM(['proven', 'proven'], 'done'), go: 'design-epics-released' },
+    historyReleased: { slug: 'alert-history', state: 'released v0.49.0 · 2 of 2 proven', rim: RIM(['proven', 'proven'], 'done'), go: 'design-epics-released' },
+    historyBlocked: { slug: 'alert-history', state: 'cannot start: pilot-push ended with gaps', rim: RIM(['', '']), go: 'design-epic-gaps' },
   };
+  D.AGENTS = [{ desc: 'Read how the harbour app registers a device', agent: 'haiku-high-ro', activity: 'Read push/register.go', clock: '0:31' }, { desc: 'Count tables changed per day last month', agent: 'haiku-high-ro', activity: 'Bash sqlite3 tables.db', clock: '1:02' }];
+  D.SHELLS = [{ desc: 'just dev: the tide tables server on :8088', activity: 'shell', clock: '41:10' }];
 
   // ---------- the inbox and the project ----------
 
-  // row gives the conversation's row in the inbox, with the design hanging under it and the design's contracts under
-  // that. o: { state, l2, l2kind, design: { words, blocker, count, waits, kids, fold, live } }
+  // row gives the conversation's row in the inbox, with the design hanging under it and the design's contracts, or
+  // their epics, under that. o: { state, l2, l2kind, design: { words, blocker, count, waits, kids, fold, live } }
   D.ROW_ID = 'rail-design';
   D.row = (o = {}) => ({
-    id: D.ROW_ID, state: o.state || 'waiting', title: D.TITLE, age: o.age || '6m', l2kind: o.l2kind === undefined ? 'asks' : o.l2kind, l2: o.l2 || 'tide-alerts needs you: 3 contracts', unseen: o.unseen,
-    epics: [{ design: true, id: 'design-overview', slug: D.SLUG, count: o.count || '4 contracts', words: 'design · the steelman is finished', blocker: '3 contracts need you', waits: 3, go: 'design-overview',
+    id: D.ROW_ID, state: o.state || 'waiting', title: D.TITLE, age: o.age || '6m', l2kind: o.l2kind === undefined ? 'asks' : o.l2kind, l2: o.l2 || 'Four contracts are proposed. Accept each in Orrery, or tell me to accept them here.', unseen: o.unseen,
+    epics: [{ design: true, id: 'design-overview', slug: D.SLUG, count: o.count || '4 contracts', words: 'design · proposed 6m ago', blocker: 'each contract has something for you', waits: 4, go: 'design-overview',
       kids: [
-        { id: 'contract-ready', slug: 'change-feed', contract: true, count: 'v2', words: 'contract · ready to accept', blocker: 'Read it and accept it', go: 'contract-ready' },
-        { id: 'contract-proposed', slug: 'office-alerts', contract: true, count: 'v2', words: 'contract · proposed · severe care', blocker: '1 decision · 1 added row · read “can’t be undone”', go: 'contract-proposed' },
-        { id: 'contract-addition-whole', slug: 'alert-history', contract: true, count: 'v1', words: 'contract · proposed · limited care', blocker: '1 added row: keep or strike A2', go: 'contract-addition-whole' },
-      ], fold: 'pilot-push · being revised, nothing for you yet', ...(o.design || {}) }],
+        { id: 'contract-ready', slug: 'change-feed', contract: true, count: 'v1', words: 'contract · proposed · serious care', blocker: 'Nothing left: accept it here, or say so', go: 'contract-ready' },
+        { id: 'contract-proposed', slug: 'office-alerts', contract: true, count: 'v1', words: 'contract · proposed · severe care', blocker: '1 decision · 1 added row · a step that cannot be undone', go: 'contract-proposed' },
+        { id: 'contract-irreversible', slug: 'pilot-push', contract: true, count: 'v1', words: 'contract · proposed · severe care', blocker: 'A step that cannot be undone: the first real push', go: 'contract-irreversible' },
+        { id: 'contract-addition-whole', slug: 'alert-history', contract: true, count: 'v1', words: 'contract · proposed · limited care', blocker: 'Nobody asked for it: keep or strike', go: 'contract-addition-whole' },
+      ], ...(o.design || {}) }],
   });
   // The inbox's directories, with this conversation in tidepool where round 6's contract conversation was.
   const baseDirs = W.dirs;
-  W.attn = { waiting: 8, fresh: 2 };
+  W.attn = { waiting: 9, fresh: 2 };
   W.dirs = (o = {}) => baseDirs(o).map((d) => (d.name !== 'tidepool' ? d : { ...d, rows: d.rows.map((r) => (r.id === 'convo-contract' ? D.row(o.designRow || {}) : r)) }));
   const baseWaiting = W.waitingDirs;
   W.waitingDirs = (o = {}) => baseWaiting().map((d) => (d.name !== 'tidepool' ? d : { ...d, rows: d.rows.map((r) => (r.id === 'convo-contract' ? D.row(o.designRow || {}) : r)) }));

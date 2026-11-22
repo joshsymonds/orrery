@@ -1,5 +1,6 @@
-// Round 8 wireframe: notices and attention. What tells you a design or a contract needs you: a decision, an open
-// finding, a contract ready to accept; at the desk and on the phone.
+// Round 8 wireframe: notices and attention. What tells him a design needs him: the Director's turn ended on questions,
+// the steelman came back with choices, contracts were proposed. Each leads to the conversation or to the design; none
+// adds a new kind of notice.
 (() => {
   'use strict';
   const { W, esc } = O;
@@ -7,46 +8,46 @@
   const notice = D.reg('Notices and attention');
 
   const N = {
-    asks: { tone: 'attention', icon: 'question', dir: 'tidepool', title: 'tide-alerts asks: who should hear about a change?', body: 'Q1 of 2 · it recommends the office and the pilots on shift', when: 'now', act: 'Answer' },
-    steel: { tone: 'attention', icon: 'steel', dir: 'tidepool', title: 'tide-alerts: the steelman returned', body: 'needs your decision · 6 findings to decide · 1 waits on a choice', when: '2m', act: 'Decide' },
-    ready: { tone: 'attention', icon: 'doc', dir: 'tidepool', title: 'change-feed is ready to accept', body: 'tide-alerts · serious care · nothing left to settle', when: '1m', act: 'Read' },
-    left: { tone: 'attention', icon: 'doc', dir: 'tidepool', title: 'office-alerts waits for you', body: 'severe care · 1 decision · 1 added row · a step that cannot be undone', when: '1m', act: 'Read and decide' },
-    started: { tone: 'ok', gauge: { done: 5, total: 5, tone: 'ok', inner: 'check' }, dir: 'tidepool', title: 'change-feed released v0.47.0', body: 'office-alerts and pilot-push have started', when: '15:58', act: 'Open' },
-    stuck: { tone: 'attention', icon: 'warn', dir: 'tidepool', title: 'alert-history cannot start', body: 'it starts after pilot-push, which ended with gaps', when: 'Sat', act: 'Choose' },
-    goal: { tone: '', icon: 'agent', dir: 'tidepool', title: 'A goal-file run finished: tide-alerts', body: '3 contracts accepted, 1 set aside · 21 decisions were made for you', when: '03:03', act: 'Read what it decided' },
-    blocked: { tone: 'bad', icon: 'steel', dir: 'tidepool', title: 'tide-alerts: the steelman came back blocked', body: 'pilot-push has no release steps · the pass is still left', when: '14:11', act: 'Open' },
+    asks: { tone: 'attention', state: 'waiting', dir: 'tidepool', title: 'The Director asks 4 questions about tide-alerts', body: 'Who should hear about a change? · and 3 more, each with a recommendation', when: 'now', act: 'Open the conversation' },
+    steel: { tone: 'attention', icon: 'steel', dir: 'tidepool', title: 'tide-alerts: the steelman is back, with 2 decisions for you', body: 'the Director handled 4 of 6 findings · it asks the other 2 in the conversation', when: '2m', act: 'Open the conversation' },
+    proposed: { tone: 'attention', icon: 'doc', dir: 'tidepool', title: 'tide-alerts: 4 contracts are proposed', body: 'change-feed has nothing left · office-alerts has 1 decision and a step that cannot be undone', when: '1m', act: 'Read' },
+    released: { tone: 'ok', icon: 'check', dir: 'tidepool', title: 'change-feed released v0.47.0', body: 'tide-alerts · office-alerts and pilot-push have started', when: '15:58', act: 'Open' },
+    stuck: { tone: 'attention', icon: 'question', dir: 'tidepool', title: 'tide-alerts: alert-history cannot start', body: 'pilot-push ended with gaps · the Director asks what to do', when: 'Sat', act: 'Open the conversation' },
   };
-  notice('notice-design', 'Notices from a design', 'A design sends a notice for exactly the things that wait on you: a question, a returned steelman with findings to decide, a contract with something left to settle, a contract ready to accept. Each is two lines led by what it is about, in attention, and its action names what you will do there. A release that starts the next epics, and a finished goal-file run, are told quietly.', () => ({
-    desk: () => O.desk({ open: 'convo-working', pages: [O.lampPage({ page: { notices: { list: [N.ready, N.steel, N.asks], more: 2 } } })] }),
-  }), { phone: null });
+  const BASIS = 'round 6 flows.md (where a notification lands) · PROCESS.md 3 · PROCESS.md 10';
+  notice('notice-design', 'Notices from a design', BASIS,
+    'A design sends a notice when it waits on him, and each says where the answer goes. Questions and the steelman’s choices are asked in the conversation, so their action opens the conversation at the message that asks. Proposed contracts open the design. A release that starts the next epics is told quietly.', () => ({
+      desk: () => O.desk({ open: 'convo-working', pages: [O.lampPage({ page: { notices: { list: [N.proposed, N.steel, N.asks], more: 1 } } })] }),
+    }), { phone: null });
 
-  const DAYS = [['Today', [{ ...N.ready, unread: true }, { ...N.left, unread: true }, N.steel, N.asks, N.blocked]], ['Earlier', [{ ...N.goal, unread: true }, N.stuck, N.started]]];
-  notice('notice-centre-design', 'A design’s notices in the centre', 'Every notice collects in the centre by day, read and unread. A design’s notices land where their thing is: a question at its Ask, findings at the ledger, a contract at its page, a finished goal-file run at “Decided without you”.', () => ({
-    desk: () => O.desk({ open: 'convo-working', pages: [O.lampPage({ page: { over: O.noticeCentre(DAYS) } })] }),
-    phone: () => O.page({ label: 'notices', title: O.titleRow({ back: 'inbox-design', here: 'Notices', one: true, touchCmds: false }), body: `<div class="spage"><div class="nlist">${O.noticeList(DAYS)}</div></div>` }),
-  }));
+  const DAYS = [['Today', [{ ...N.proposed, unread: true }, N.steel, N.asks, N.released]], ['Earlier', [N.stuck]]];
+  notice('notice-centre-design', 'A design’s notices in the centre', BASIS,
+    'Every notice collects in the centre by day, read and unread, and lands where its thing is: a question at the message that asked it, proposed contracts at the design.', () => ({
+      desk: () => O.desk({ open: 'convo-working', pages: [O.lampPage({ page: { over: O.noticeCentre(DAYS) } })] }),
+      phone: () => O.page({ label: 'notices', title: O.titleRow({ back: 'inbox-design', here: 'Notices', one: true, touchCmds: false }), body: `<div class="spage"><div class="nlist">${O.noticeList(DAYS)}</div></div>` }),
+    }));
 
   const push = (o) => `<div class="${O.cls('push', o.quiet && 'quiet')}"><div class="app-line">${O.mark()}<span>Orrery · ${esc(o.when)}</span></div><span class="t">${esc(o.title)}</span><span>${esc(o.text)}</span>${o.acts ? `<div class="acts">${o.acts.map((a) => `<span>${esc(a)}</span>`).join('')}</div>` : ''}</div>`;
-  notice('android-design-notifications', 'A design’s notifications in the shade', 'A push’s title is the directory and what is asked. A question carries its options by name, so it can be answered from the shade; findings and a contract carry one action that opens them, because neither is decided unread. Accept is never an action on a notification. Questions and things that cannot start sound; a release and a finished run are silent.', () => ({
-    phone: () => `<div class="shade">`
-      + push({ when: 'now', title: 'tidepool asks: who should hear about a change?', text: 'tide-alerts · question 1 of 2', acts: ['The harbour office only', 'The office and the pilots on shift', 'Open'] })
-      + push({ when: '2m', title: 'tide-alerts: the steelman returned', text: 'needs your decision · 6 findings to decide', acts: ['Open'] })
-      + push({ when: '4m', title: 'change-feed is ready to accept', text: 'tide-alerts · serious care · nothing left to settle', acts: ['Read'] })
-      + push({ when: '4m', title: 'office-alerts waits for you', text: 'severe care · 1 decision · a step that cannot be undone', acts: ['Read'] })
-      + push({ when: 'Sat', title: 'alert-history cannot start', text: 'it starts after pilot-push, which ended with gaps', acts: ['Open'] })
-      + push({ when: '15:58', title: 'change-feed released v0.47.0', text: 'office-alerts and pilot-push have started.', quiet: true })
-      + push({ when: '03:03', title: 'A goal-file run finished: tide-alerts', text: '3 contracts accepted, 1 set aside. 21 decisions were made for you.', acts: ['Read what it decided'], quiet: true })
-      + `</div>`,
-  }), { desk: null, differs: ['The web under 760 has no system notifications; it draws the same notices in the page, as the desk does.'] });
+  notice('android-design-notifications', 'A design’s notifications in the shade', BASIS,
+    'A push’s title is the project and what is asked. The Director’s questions are prose with reasons, so the push carries the first one and opens the conversation; it has no option buttons. Accept is never an action on a notification. Questions and things that cannot start sound; a release is silent.', () => ({
+      phone: () => `<div class="shade">`
+        + push({ when: 'now', title: 'tidepool: the Director asks 4 questions', text: 'tide-alerts · 1. What would you mind going wrong, and how badly? …', acts: ['Open'] })
+        + push({ when: '2m', title: 'tide-alerts: the steelman is back', text: '2 decisions for you · the Director handled the other 4 findings', acts: ['Open'] })
+        + push({ when: '4m', title: 'tide-alerts: 4 contracts are proposed', text: 'change-feed has nothing left · office-alerts has 1 decision', acts: ['Read'] })
+        + push({ when: 'Sat', title: 'tide-alerts: alert-history cannot start', text: 'pilot-push ended with gaps. The Director asks what to do.', acts: ['Open'] })
+        + push({ when: '15:58', title: 'change-feed released v0.47.0', text: 'office-alerts and pilot-push have started.', quiet: true })
+        + `</div>`,
+    }), { desk: null, differs: ['The web under 760 has no system notifications; it draws the same notices in the page, as the desk does.'] });
 
-  const asks = [{ name: 'change-feed', icon: 'doc', slug: 'change-feed', asks: 'ready to accept', act: 'Read', go: 'contract-ready' }, { name: 'office-alerts', icon: 'doc', slug: 'office-alerts', asks: '1 decision · 1 added row · read “can’t be undone”', act: 'Read and decide', go: 'contract-proposed' }, { name: 'alert-history', icon: 'doc', slug: 'alert-history', asks: '1 added row: keep or strike A2', act: 'Decide', go: 'contract-addition-whole' }];
-  const convo = (head) => D.convo({ items: D.talk('closure'), work: D.work({ grid: D.GRID.settling, state: '3 contracts need you', asks }), dock: D.DOCK.done('15:02'), head });
-  notice('phone-head-design', 'The phone’s folded header when a design needs you', 'Folded, the header is one line of the rail’s badges. When a design needs you the line turns peach and says so in words: the design’s name when one thing waits, a count when several do. It does not open by itself.', () => ({
-    phone: () => convo('scrolled'),
-  }), { desk: null, differs: ['The web under 760 folds the same way.'] });
+  const convo = (head) => D.convo({ ...D.propConvo({ here: undefined }), head });
+  notice('phone-head-design', 'The phone’s folded header when a design needs him', 'round 6 flows.md 2 (the folded header) · PROCESS.md 12',
+    'Folded, the header is one line of the action bar’s badges. When a design needs him the line turns peach and says so in words. It does not open by itself.', () => ({
+      phone: () => convo('scrolled'),
+    }), { desk: null, differs: ['The web under 760 folds the same way.'] });
 
-  notice('inbox-design-waiting', 'The inbox narrowed to what waits on you', 'The first chip narrows the tree to what waits on you. A design stays under its conversation with only the contracts that need you; the count on the chip counts each thing once: three in this design.', () => ({
-    desk: () => O.desk({ open: D.ROW_ID, inbox: { filter: 'waiting', dirs: W.waitingDirs() }, pages: [convo()] }),
-    phone: () => O.inbox(W.inbox({ filter: 'waiting', dirs: W.waitingDirs() })),
-  }));
+  notice('inbox-design-waiting', 'The inbox narrowed to what waits on him', 'round 6 flows.md 1 · correction 6 [C L2230 63c9ab18]',
+    'The first chip narrows the tree to what waits on him. A design stays under its conversation with its contracts under it; the chip counts each thing once.', () => ({
+      desk: () => O.desk({ open: D.ROW_ID, inbox: { filter: 'waiting', dirs: W.waitingDirs() }, pages: [convo()] }),
+      phone: () => O.inbox(W.inbox({ filter: 'waiting', dirs: W.waitingDirs() })),
+    }));
 })();

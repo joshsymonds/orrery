@@ -3,7 +3,10 @@
 // It runs every page's scripts against a stand-in for the page, draws every scenario for the desk and the phone, the
 // board and the catalogue, and fails when a script throws, when a drawing holds a value that was never filled in
 // (undefined, NaN, [object Object]), when its tags do not close in order, or when a link names a scenario that neither
-// round 8 nor round 6 draws. It judges nothing about how a drawing looks: that is the owner's eye.
+// round 8 nor round 6 draws. It also holds the drawings to the owner's corrections of round 8: no control that starts
+// a design, a goal-file run, research or a steelman pass; nothing that splits a contract or moves a row; every pane
+// joined to a lit tile of the action bar and headed by that tile's group; every scenario with a basis, and a proposal
+// only in the proposals group. It judges nothing about how a drawing looks: that is the owner's eye.
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -71,9 +74,11 @@ const inspect = (where, html, ids) => {
   if (unbalanced) fail(where, unbalanced);
   const nest = nested(html);
   if (nest) fail(where, nest);
+  // An address inside the drawing itself (a ring's name along its own path) is not a scenario.
+  const own = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
   for (const [, href] of html.matchAll(/href="([^"]*)"/g)) {
     if (href === '#' || href === '') continue;
-    if (href.startsWith('#')) { if (!ids.has(href.slice(1))) fail(where, `links to ${href}, which round 8 does not draw`); continue; }
+    if (href.startsWith('#')) { if (!ids.has(href.slice(1)) && !own.has(href.slice(1))) fail(where, `links to ${href}, which round 8 does not draw`); continue; }
     const six = href.match(/^\.\.\/round6\/(?:desk|phone)\.html#(.+)$/);
     if (six) {
       if (ids.has(six[1])) fail(where, `links to round 6's ${six[1]}, which round 8 draws itself: the link was made before the scenario was registered`);
@@ -82,6 +87,28 @@ const inspect = (where, html, ids) => {
     }
     if (/^(index|desk|phone|narrow|catalog)\.html/.test(href) || href === '../round6/catalog.html' || /\.md$/.test(href) || href.startsWith('../../system/')) continue;
     fail(where, `links to ${href}`);
+  }
+};
+
+// What the owner's corrections took out. A drawing that holds one of these has brought it back.
+const GONE = [
+  [/Run discovery|Run closure|Run it again|Run research|Run again/, 'a control that starts research or a steelman pass: the Director runs them (correction 4)'],
+  [/Run a goal file|goal-file run|goal file run|New design|Start a design|Design session/, 'a way to start a design or a goal-file run (corrections 1 and 2)'],
+  [/Split off|Split this contract|Move to another contract|Also hold in another contract|Move this row/, 'a control that splits a contract or moves a row (correction 5)'],
+  [/Read these first/, 'a read-first list, which he turned down [G L2169]'],
+];
+// corrections holds one drawing to the corrections that can be read from its markup.
+const corrections = (where, html, frame) => {
+  for (const [pattern, why] of GONE) { const m = html.match(pattern); if (m) fail(where, `holds “${m[0]}”: ${why}`); }
+  if (frame === 'desk' && html.includes('data-side="panel"')) {
+    const lit = (html.match(/class="tile-w[^"]*\bon\b/g) || []).length;
+    if (lit !== 1) fail(where, `a pane is open and ${lit} tiles of the action bar are lit: exactly one is its tab (correction 3)`);
+    if (!html.includes('class="pane-kind"')) fail(where, 'a pane is open and its head does not begin with its tile’s face and group (correction 3)');
+  }
+  if (frame === 'phone' && html.includes('class="tilestrip tabs"')) {
+    const lit = (html.match(/class="tile-w[^"]*\bon\b/g) || []).length;
+    if (lit !== 1) fail(where, `the tab strip has ${lit} lit tabs: exactly one is joined to the page (correction 3)`);
+    if (html.includes('class="rechead"') && !html.includes('class="pane-kind"')) fail(where, 'a record is open under the tabs and its head does not begin with its tab’s face and group (correction 3)');
   }
 };
 
@@ -96,9 +123,11 @@ for (const frame of ['desk', 'phone']) {
     idsSeen.add(s.id);
     if (!O.GROUPS.includes(s.group)) fail(s.id, `is in no known group: ${s.group}`);
     if (!s.title || !s.note) fail(s.id, 'has no title or no note');
+    if (!s.basis) fail(s.id, 'names no basis');
+    if ((s.group === O.PROPOSALS) !== /^proposal P\d/.test(s.basis || '')) fail(s.id, 'a proposal is drawn outside the proposals group, or the group holds something that is not one');
     if (!s.desk && !s.phone) fail(s.id, 'has no drawing');
     if (!s[frame]) continue;
-    try { inspect(`${frame} ${s.id}`, s[frame](), ids); drawn += 1; } catch (e) { fail(`${frame} ${s.id}`, `threw: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
+    try { const html = s[frame](); inspect(`${frame} ${s.id}`, html, ids); corrections(`${frame} ${s.id}`, html, frame); drawn += 1; } catch (e) { fail(`${frame} ${s.id}`, `threw: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
   }
 }
 
@@ -124,11 +153,21 @@ for (const [page, slot] of [['index.html', '[data-board]'], ['catalog.html', '[d
   } catch (e) { fail(page, `its scripts threw: ${e.stack.split('\n').slice(0, 4).join(' | ')}`); }
 }
 
-// Every scenario the documents name must be one the board lists.
-for (const doc of ['flows.md', 'DECISIONS.md', 'BACKLOG.md', 'QUESTIONS.md']) {
+// Every scenario the documents name must be one the board lists. DECISIONS.md also lists, by name, the scenarios the
+// owner's corrections removed; those names are given here so that naming them is not a fault, and drawing one is.
+const REMOVED = { 'DECISIONS.md': [
+  'closure-confirm', 'closure-residual', 'closure-risk-form', 'contract-accept-confirm', 'contract-before-steelman', 'design-approach-picked',
+  'design-convo-archive', 'design-handover', 'design-question-other', 'design-question-picked', 'design-set-aside', 'design-taken-over',
+  'edge-add', 'edge-added', 'finding-defer', 'finding-dispose', 'finding-open', 'goal-contract', 'goal-ledger', 'goal-read-after', 'goal-running',
+  'ledger-disposed', 'phone-accept', 'phone-accepted', 'row-hold', 'row-move', 'row-moved', 'split-by-hand', 'split-proposed', 'start-convert',
+  'start-form', 'start-goal', 'start-goal-missing', 'start-in-convo', 'start-new', 'start-project', 'start-refused', 'start-said', 'start-starting',
+  'steelman-cannot-run', 'steelman-discovery-running', 'steelman-needs-decision', 'steelman-not-run', 'steelman-run-confirm', 'successor-warned',
+] };
+for (const id of Object.values(REMOVED).flat()) if (idsSeen.has(id)) fail('check.mjs', `${id} is listed as removed and is drawn`);
+for (const doc of ['flows.md', 'DECISIONS.md', 'BACKLOG.md', 'QUESTIONS.md', 'PROPOSALS.md']) {
   if (!fs.existsSync(path.join(here, doc))) { fail(doc, 'is missing'); continue; }
   for (const [, id] of read(doc).matchAll(/`([a-z]+(?:-[a-z0-9]+)+)`/g)) {
-    if (/^(start|design|research|steelman|finding|ledger|closure|split|edge|row|contract|rail|project|inbox|goal|notice|android|phone|successor)-/.test(id) && !idsSeen.has(id) && !known6.has(id)) fail(doc, `names the scenario ${id}, which is not drawn`);
+    if (/^(start|design|research|steelman|finding|ledger|closure|split|edge|row|contract|rail|project|inbox|goal|notice|android|phone|successor|delegated|bar|proposal)-/.test(id) && !idsSeen.has(id) && !known6.has(id) && !(REMOVED[doc] || []).includes(id)) fail(doc, `names the scenario ${id}, which is not drawn`);
   }
 }
 

@@ -1,6 +1,7 @@
 // Round 8 wireframe: round 6's shell, with round 7's head (the project, then the title, the context before Find and More,
 // and the machine in its own band) and round 7's collapsed inbox (a project's name set along the rail, quiet ones
-// receded), and with a design among the things a conversation holds. Each change is marked "round 8" or "round 7".
+// receded); with a design among the things a conversation holds; and with the action bar's lit tile drawn as the tab
+// its pane hangs from, on the desk and on touch. Each change is marked "round 8" or "round 7".
 // Round 6 wireframe: the shell. The frame, the inbox, the title row with its strip, and what lies over a page:
 // notices, the New panel, the key list, a menu, and on touch a sheet.
 (() => {
@@ -35,7 +36,7 @@
   // contract's mark. e: { id, slug, contract, count, words, blocker, cmds, gauge, steps: [{ held, label, pips, doing }],
   //   more, tail, ended, go }
   O.epicRow = (e, o = {}) => `<a class="${cls('row', 'epic', e.contract && 'contract', e.ended && 'ended', o.cur && 'cur', o.open && 'open')}" href="${O.go(e.go || e.id)}">`
-    + `${e.contract ? `<span class="cmark">${icon('doc')}</span>` : O.gauge(e.gauge)}<span class="title">${esc(e.slug)}</span><span class="age">${esc(e.contract ? e.count || '' : '')}</span>`
+    + `${e.contract ? `<span class="cmark">${icon('doc')}</span>` : e.rim ? O.rim(e.rim) : O.gauge(e.gauge)}<span class="title">${esc(e.slug)}</span><span class="age">${esc(e.contract ? e.count || '' : '')}</span>`
     + `<span class="l2">${esc(e.contract ? e.words : [e.words, e.count].filter(Boolean).join(' · '))}</span>${when(e.blocker, () => `<span class="l3">${icon('question')}${esc(e.blocker)}</span>`)}`
     + `${when(e.cmds, () => `<span class="acts">${e.cmds}</span>`)}</a>`
     + each(e.steps, (s) => `<a class="${cls('row', 'step', s.held && !s.limited && 'held', o.curStep === s.label && 'cur')}" href="${O.go(s.go || 'worker-running')}">${O.stateGlyph(s.limited ? 'limited' : s.held ? 'held' : 'working')}<span class="label">${esc(s.label)}</span>${O.pips(s.pips)}<span class="doing">${esc(s.doing)}</span></a>`)
@@ -129,7 +130,8 @@
         + `${when(t.dir, () => `<a class="proj" href="${O.go('project-design')}">${esc(t.dir)}</a><span class="sep">›</span>`)}<h1 class="here2" title="${esc(t.here)}">${esc(t.here)}</h1></nav>`
       : `<nav class="crumbs" aria-label="where you are">${each(t.crumbs, (c, i) => `${c.go ? `<a class="${cls('crumb', i === 0 && 'dir')}" href="${O.go(c.go)}">${esc(c.t)}</a>` : `<span class="${cls('crumb', i === 0 && 'dir')}">${esc(c.t)}</span>`}<span class="crumb sep">/</span>`)}`
         + `${when(t.dir, () => `<span class="crumb dir">${esc(t.dir)}</span><span class="crumb sep">/</span>`)}<h1 class="crumb here" title="${esc(t.here)}">${esc(t.here)}</h1></nav>`;
-    return `<header class="${cls('titlerow', head7 && 'head7')}"><div class="line1">${when(lead, () => `<span class="lead">${lead}</span>`)}${crumbs}${when(t.state, () => `<span class="state">${t.state}</span>`)}`
+    const pane = when(t.paneKind, () => `<span class="pane-kind">${t.paneFace || ''}<span class="rlabel">${esc(t.paneKind)}</span></span>`);
+    return `<header class="${cls('titlerow', head7 && 'head7')}"><div class="line1">${pane}${when(lead, () => `<span class="lead">${lead}</span>`)}${crumbs}${when(t.state, () => `<span class="state">${t.state}</span>`)}`
       + `${when(head7 && t.strip.ctx, () => O.ctx(t.strip.ctx))}<span class="cmds">${t.cmds || ''}${t.menu || ''}</span></div>${when(t.line2, () => `<div class="line2">${t.line2}</div>`)}</header>`
       + when(head7, () => O.strip(t.strip))
       + when(t.note, () => `<div class="page-note">${O.inote(t.note, 'error')}</div>`);
@@ -170,27 +172,31 @@
     const tag = t.go ? 'a' : 'button';
     const at = attrs({ href: t.go ? O.go(t.go) : undefined, title: t.tip ? undefined : t.title, 'aria-label': t.title, 'data-tip': t.tip, 'data-tip-side': t.tipSide });
     // Round 8: a design's face is one dot per contract, in the contract's colour (t.grid); with none yet, its icon.
-    const face = `${t.mark ? O.mark('tile-mark') : t.grid && t.grid.length ? `<span class="${cls('dotgrid', t.grid.length === 1 ? 'c1' : t.grid.length <= 4 ? 'c2' : '')}">${each(t.grid.slice(0, 9), (d) => `<i class="${esc(d || 'quiet')}"></i>`)}</span>` : t.gauge ? O.gauge(t.gauge) : t.icon ? icon(t.icon) : esc(t.text)}${when(t.n, () => `<span class="${cls('n', t.nKind)}">${esc(t.n)}</span>`)}`
+    const face = `${t.mark ? O.mark('tile-mark') : t.grid && t.grid.length ? `<span class="${cls('dotgrid', t.grid.length === 1 ? 'c1' : t.grid.length <= 4 ? 'c2' : '')}">${each(t.grid.slice(0, 9), (d) => `<i class="${esc(d || 'quiet')}"></i>`)}</span>` : t.rim ? O.rim(t.rim) : t.gauge ? O.gauge(t.gauge) : t.icon ? icon(t.icon) : esc(t.text)}${when(t.n, () => `<span class="${cls('n', t.nKind)}">${esc(t.n)}</span>`)}`
       + `${when(t.dots && t.dots.length, () => `<span class="dots">${each(t.dots, (d) => `<i class="${d}"></i>`)}</span>`)}`;
     const look = cls('tile', t.tone, t.cur && 'cur', t.bare && 'bare', t.mark && 'brand');
-    if (!t.cap) return `<${tag} class="${cls(look, t.showTip && 'show-tip')}"${at}>${face}</${tag}>`;
-    return `<${tag} class="${cls('tile-w', t.on && 'on', t.on && t.tone, t.showTip && 'show-tip')}"${at}><span class="${look}">${face}</span><span class="cap">${esc(t.cap)}</span></${tag}>`;
+    // Round 8: every tile of the action bar is wrapped (t.wrap), named or not, so the lit one can be drawn as the tab its
+    // pane hangs from.
+    if (!t.cap && !t.wrap) return `<${tag} class="${cls(look, t.showTip && 'show-tip')}"${at}>${face}</${tag}>`;
+    return `<${tag} class="${cls('tile-w', t.on && 'on', t.on && t.tone, t.showTip && 'show-tip')}"${at}><span class="${look}">${face}</span>${when(t.cap, () => `<span class="cap">${esc(t.cap)}</span>`)}</${tag}>`;
   };
 
   // ---------- the right rail and its panels ----------
 
   // activitiesOf gives what a conversation steers, as the right rail's tiles, in order: its contract, its epics, its
   // sub-agents, and what it left running. Each opens its own panel beside the conversation.
+  // rimDot gives an epic's dot in a group's tile, from its rim: what its requirements say taken together.
+  const rimDot = (r) => (!r ? '' : r.centre === 'ask' || r.reqs.includes('held') || r.reqs.includes('failed') ? 'attention' : r.reqs.length && r.reqs.every((x) => x === 'proven') ? 'ok' : r.reqs.includes('flight') || r.reqs.includes('proven') ? 'live' : '');
   O.activitiesOf = (w) => {
     if (!w) return [];
     const short = (slug) => slug.split('-')[0];
     return [
       // Round 8: the designs it works come first. A design's contracts are not tiles of their own: they are in its panel.
-      ...(w.designs || []).map((d) => ({ key: d.slug, kind: 'design', icon: 'design', grid: d.grid, tone: d.asks && d.asks.length ? 'attention' : d.live ? 'live' : '', n: d.asks && d.asks.length ? '?' : '', cap: d.cap || d.slug, title: `${d.slug}: ${d.asks && d.asks.length ? d.asks[0].asks : d.state}`, go: d.go })),
+      ...(w.designs || []).map((d) => ({ key: d.slug, kind: 'design', icon: 'design', grid: d.grid, tone: d.asks && d.asks.length ? 'attention' : d.live ? 'live' : '', n: d.asks && d.asks.length ? '?' : '', dots: d.live ? ['live'] : undefined, cap: d.cap || d.slug, title: `${d.slug}: ${d.asks && d.asks.length ? d.asks[0].asks : d.state}`, go: d.go })),
       ...(w.contract ? [{ key: w.contract.slug, kind: 'contract', gauge: w.contract.gauge, tone: 'attention', n: '?', cap: short(w.contract.slug), title: `${w.contract.slug}: a contract waits for you`, go: w.contract.go }] : []),
-      ...(w.epics || []).map((e) => ({ key: e.slug, kind: 'epic', gauge: e.gauge, tone: e.asks ? 'attention' : '', n: e.asks ? '?' : '', cap: short(e.slug), title: `${e.slug}: ${e.asks || e.state}`, go: e.go })),
-      ...(w.agents && w.agents.length ? [{ key: 'agents', kind: 'agents', icon: 'agent', tone: 'live', n: w.agents.length, nKind: 'live', cap: 'agents', title: `${w.agents.length} sub-agents running`, go: 'dock-running' }] : []),
-      ...(w.background && w.background.length ? [{ key: 'running', kind: 'running', icon: 'shell', n: w.background.length, nKind: 'quiet', cap: 'running', title: `${w.background.length} left running`, go: 'dock-background' }] : []),
+      ...(w.epics || []).map((e) => ({ key: e.slug, kind: 'epic', of: e.of, gauge: e.gauge, rim: e.rim, dot: e.asks ? 'attention' : rimDot(e.rim), tone: e.asks ? 'attention' : '', n: e.asks ? '?' : '', cap: short(e.slug), title: `${e.slug}: ${e.asks || e.state}`, go: e.go })),
+      ...(w.agents && w.agents.length ? [{ key: 'agents', kind: 'agents', icon: 'agent', tone: 'live', n: w.agents.length, nKind: 'live', cap: 'agents', title: `${w.agents.length} sub-agents running`, go: 'bar-agents' }] : []),
+      ...(w.background && w.background.length ? [{ key: 'running', kind: 'running', icon: 'shell', n: w.background.length, nKind: 'quiet', cap: 'running', title: `${w.background.length} left running`, go: 'bar-running' }] : []),
     ];
   };
 
@@ -203,40 +209,51 @@
       const g = groups.find((x) => x.kind === a.kind);
       if (g) g.items.push(a); else groups.push({ kind: a.kind, items: [a] });
     });
-    return groups.map((g) => ({ ...g, label: g.kind === 'epic' && g.items.length === 1 ? 'epic' : g.kind === 'design' && g.items.length === 1 ? 'design' : GROUP[g.kind], many: g.items.length > 3 }));
+    // Round 8: epics that came from a design's contracts are that design's children: their group hangs from the design's
+    // tile by a line, and is named for it.
+    return groups.map((g) => {
+      const kids = g.kind === 'epic' && g.items.every((x) => x.of) && groups.some((x) => x.kind === 'design');
+      return { ...g, kids, label: kids ? (g.items.length === 1 ? 'its epic' : 'its epics') : g.kind === 'epic' && g.items.length === 1 ? 'epic' : g.kind === 'design' && g.items.length === 1 ? 'design' : GROUP[g.kind], many: g.items.length > 3 };
+    });
   };
   // groupTile draws a many-thing group as one tile: a grid of dots, one per thing, and a count; it opens a picker.
-  const DOT = { attention: 'attention', live: 'live', engine: 'engine', '': 'quiet' };
+  const DOT = { attention: 'attention', live: 'live', engine: 'engine', ok: 'ok', '': 'quiet' };
   const groupTile = (g, on, o = {}) => {
     const asks = g.items.filter((x) => x.tone === 'attention').length;
     const lit = g.items.find((x) => x.key === on);
-    return `<${o.go ? 'a' : 'button'} class="${cls('tile-w', 'group', lit && 'on', lit && lit.tone)}"${attrs({ href: o.go ? O.go(o.go) : undefined, title: `${g.items.length} ${g.label}: ${g.items.map((x) => x.key).join(', ')}`, 'aria-label': `${g.items.length} ${g.label}` })}>`
-      + `<span class="${cls('tile', asks && 'attention', lit && 'cur')}"><span class="dotgrid">${each(g.items.slice(0, 9), (x) => `<i class="${DOT[x.tone] || 'quiet'}"></i>`)}</span>`
+    return `<${o.go ? 'a' : 'button'} class="${cls('tile-w', 'group', lit && 'on', lit && lit.tone)}"${attrs({ href: o.go ? O.go(o.go) : undefined, title: `${g.items.length} ${g.kids ? 'epics' : g.label}: ${g.items.map((x) => x.key).join(', ')}`, 'aria-label': `${g.items.length} ${g.kids ? 'epics' : g.label}` })}>`
+      + `<span class="${cls('tile', asks && 'attention', lit && 'cur')}"><span class="dotgrid">${each(g.items.slice(0, 9), (x) => `<i class="${DOT[x.dot || x.tone] || 'quiet'}"></i>`)}</span>`
       + `<span class="${cls('n', asks ? '' : 'quiet')}">${asks ? '?' : g.items.length}</span></span><span class="cap">${g.items.length}</span></${o.go ? 'a' : 'button'}>`;
   };
   // railGroup draws one group: its name, then its tiles. A one-thing group of a list (agents, running) is named
   // by its group, so its tile has no word of its own; an epic's or a contract's tile keeps its short name.
-  const railGroup = (g, on, o = {}) => `<div class="${cls('rgroup', g.kind)}"><span class="rlabel">${esc(g.label)}</span>`
-    + `${g.many ? groupTile(g, on, { go: o.pickGo }) : each(g.items, (a) => O.tile({ ...a, cap: a.kind === 'epic' || a.kind === 'contract' || a.kind === 'design' ? a.cap : undefined, cur: a.key === on, on: a.key === on, tipSide: o.tipSide }))}`
+  const railGroup = (g, on, o = {}) => `<div class="${cls('rgroup', g.kind, g.kids && 'kids')}"><span class="rlabel">${esc(g.label)}</span>`
+    + `${g.many ? groupTile(g, on, { go: o.pickGo }) : each(g.items, (a) => O.tile({ ...a, wrap: true, cap: a.kind === 'epic' || a.kind === 'contract' || a.kind === 'design' ? a.cap : undefined, cur: a.key === on, on: a.key === on, tipSide: o.tipSide }))}`
     + `${when(o.pick, () => O.railPicker(g))}</div>`;
 
   // workRail draws the right rail: what the conversation steers, in named groups, always there; the thing whose panel
   // is open lit. With nothing started it is an empty rail, so the reading column is in the same place in every
   // conversation. o.pick: the group whose picker is open.
-  O.workRail = (w, on, o = {}) => `<aside class="rail end" aria-label="what this conversation steers">${each(O.railGroups(w), (g) => railGroup(g, on, { tipSide: 'left', pickGo: 'work-rail-group', pick: o.pick === g.kind }))}</aside>`;
+  O.workRail = (w, on, o = {}) => `<aside class="rail end" aria-label="what this conversation steers">${each(O.railGroups(w), (g) => railGroup(g, on, { tipSide: 'left', pickGo: 'bar-many', pick: o.pick === g.kind }))}</aside>`;
 
   // railPicker draws the picker a group of dots opens: each thing in the group, its state, and the way into its panel.
-  O.railPicker = (g) => `<div class="rpick" role="menu"><div class="menu-head">${g.items.length} ${esc(g.label)}</div>${each(g.items, (x) => `<a class="rpick-row" role="menuitem" href="${O.go(x.go)}">${x.gauge ? O.gauge(x.gauge) : icon(x.icon || 'doc')}<span class="t">${esc(x.key)}</span><span class="${cls('s', x.tone === 'attention' && 'is-attention')}">${esc(x.title.split(': ').slice(1).join(': '))}</span></a>`)}</div>`;
+  O.railPicker = (g) => `<div class="rpick" role="menu"><div class="menu-head">${g.items.length} ${esc(g.kids ? 'epics of the design' : g.label)}</div>${each(g.items, (x) => `<a class="rpick-row" role="menuitem" href="${O.go(x.go)}">${x.rim ? O.rim(x.rim) : x.gauge ? O.gauge(x.gauge) : icon(x.icon || 'doc')}<span class="t">${esc(x.key)}</span><span class="${cls('s', x.tone === 'attention' && 'is-attention')}">${esc(x.title.split(': ').slice(1).join(': '))}</span></a>`)}</div>`;
 
   // tileStrip draws the same groups on touch, as a row under the title row; a tile opens its thing as a page, or a
   // list as a sheet.
   // Its last control folds the header away until you open it again (the same as the folded line's chevron).
-  O.tileStrip = (w, on) => `<nav class="tilestrip" aria-label="what this conversation steers">${each(O.railGroups(w), (g) => railGroup(g, on))}${O.foldHead()}</nav>`;
+  // Round 8: on touch the action bar is a row of tabs. The first is the conversation itself; then each thing it holds.
+  // The lit tab is joined to what is under it, so an opened design, epic or list reads as part of the bar it came from.
+  // o: { chat (the scenario the chat tab opens), fold (draw the control that hides the header) }
+  O.tileStrip = (w, on, o = {}) => `<nav class="tilestrip tabs" aria-label="this conversation, and what it holds">`
+    + `<div class="rgroup chat"><span class="rlabel">chat</span>${O.tile({ icon: 'chat', wrap: true, on: !on, cur: !on, title: 'The conversation', go: o.chat || 'rail-design' })}</div>`
+    + `${each(O.railGroups(w), (g) => railGroup(g, on))}${when(o.fold !== false && !on, () => O.foldHead())}</nav>`;
   O.foldHead = () => `<a class="fold-head" href="${O.go('phone-head-hidden')}" aria-label="Hide the header" title="Hide the header">${icon('chevronUp')}</a>`;
 
   // sidePanel draws one thing opened from the right rail, beside the conversation. It lies on the rail's ground with
   // the thing inset as a card whose top edge takes the thing's colour, so it reads as the lit tile opened.
-  O.sidePanel = (p) => `<aside class="page side rpanel" aria-label="${esc(p.label || 'panel')}"><div class="${cls('rcard', p.tone)}">${p.page}</div></aside>`;
+  // Round 8: the card has no line of its own toward the bar. It and its lit tile share one ground and one outline.
+  O.sidePanel = (p) => `<aside class="page side rpanel" aria-label="${esc(p.label || 'panel')}"><div class="rcard">${p.page}</div></aside>`;
 
   // listPanel draws the panel of one of a conversation's lists: its sub-agents, or what it left running. At the desk it
   // is a side panel; on touch, a sheet.
@@ -246,7 +263,7 @@
   };
   O.listBody = (kind, w) => `<div class="plist"><p class="inote">${esc(LISTS[kind].note(w))}</p>${LISTS[kind].rows(w)}</div>`;
   O.listPanel = (kind, w, close) => O.sidePanel({ label: LISTS[kind].name, tone: LISTS[kind].tone, page: O.page({
-    label: LISTS[kind].name, class: 'rpage', title: O.recordTitle({ here: LISTS[kind].name, one: true, close }), body: `<div class="spage"><div class="inner">${O.listBody(kind, w)}</div></div>`,
+    label: LISTS[kind].name, class: 'rpage', title: O.recordTitle({ kind, face: icon(kind === 'agents' ? 'agent' : 'shell'), here: LISTS[kind].name, one: true, close }), body: `<div class="spage"><div class="inner">${O.listBody(kind, w)}</div></div>`,
   }) });
   O.listSheet = (kind, w) => O.sheet(O.listBody(kind, w), { title: LISTS[kind].name });
 
@@ -266,7 +283,7 @@
     };
     return `<nav class="rail start" aria-label="inbox, collapsed">${O.tile({ mark: true, bare: true, title: 'Expand the inbox', tip: 'Expand the inbox  b', tipSide: 'right', go: 'inbox-design', showTip: i.showTip })}<span class="rail-sep"></span>`
       + `<div class="rail-projects">${each(i.railDirs || i.dirs, vtile)}</div>`
-      + `<span class="spring"></span>${O.tile({ icon: 'plus', tone: 'primary', title: 'New session', go: 'start-new' })}${O.tile({ icon: 'search', bare: true, title: 'Search' })}`
+      + `<span class="spring"></span>${O.tile({ icon: 'plus', tone: 'primary', title: 'New session', go: 'new-empty' })}${O.tile({ icon: 'search', bare: true, title: 'Search' })}`
       + `${O.tile({ icon: 'bell', bare: true, n: i.unread === undefined ? 2 : i.unread, nKind: 'new', title: 'Notices', go: 'notice-design' })}${O.tile({ icon: 'keys', bare: true, title: 'Keys', go: 'keys' })}</nav>`;
   };
 
@@ -297,7 +314,9 @@
 
   // recordTitle is the title row of a thing open in a panel: up a level when it has one (a task's epic), its crumbs,
   // its commands, and Close, which puts the panel back on its tile; its state on the line under them.
-  O.recordTitle = (t) => O.titleRow({ ...t, state: undefined, line2: t.state, toggle: false, back: t.up, crumbs: t.crumbs || [], dir: undefined, noStrip: true,
+  // Round 8: it opens with the face and the group name its tile has on the action bar (t.kind, t.face), so the pane
+  // says which tile it belongs to in the tile's own words.
+  O.recordTitle = (t) => O.titleRow({ ...t, paneKind: t.kind, paneFace: t.face, state: undefined, line2: t.state, toggle: false, back: t.up, crumbs: t.crumbs || [], dir: undefined, noStrip: true,
     cmds: `${t.cmds || ''}${when(t.window !== false, () => O.iconBtn('open', 'Open in a new window', { tipSide: 'left' }))}${O.iconBtn('close', 'Close the panel', { tip: 'Close  ]', tipSide: 'left', go: t.close })}` });
 
   // endedBar stands where the dock was when the conversation steering a live epic has ended. The epic is never left
@@ -318,7 +337,7 @@
     return O.page({
     class: c.class, label: c.label || 'conversation', notices: c.notices, over: c.over,
     title: O.titleRow(open ? c.title : { ...c.title, noStrip: true, folded: head === 'keyboard' }),
-    pinned: (c.band || '') + (open ? O.subject(c.work, c.here || c.on) + when(O.touch() && O.activitiesOf(c.work).length, () => O.tileStrip(c.work, c.on)) : head === 'keyboard' ? '' : O.compactHead(c.work))
+    pinned: (c.band || '') + (open ? O.subject(c.work, c.here || c.on) + when(O.touch() && O.activitiesOf(c.work).length, () => O.tileStrip(c.work, undefined)) : head === 'keyboard' ? '' : O.compactHead(c.work))
       + when(c.find, () => O.findBar(c.find)),
     body: O.reader(c.items || [], c.reader || {}),
     foot: c.ended ? O.endedBar(c.ended) : c.dock === null ? '' : O.dock(c.dock || {}),
@@ -360,11 +379,11 @@
       + `${when(r.design || (r.cards && r.cards.length), () => `<div class="pc-kids">${when(r.design, () => O.designCard(r.design))}${when(r.cards && r.cards.length, () => `<div class="cards">${each(r.cards, O.workCard)}</div>`)}</div>`)}</div>`;
     return O.page({
       label: 'project',
-      title: O.titleRow({ toggle: !touch, waiting: 6, back: touch ? 'inbox-home' : undefined, here: p.name, one: true, cmds: O.btn('New design here', { icon: 'design', go: 'start-project', tip: 'Work an idea into contracts you accept', tipSide: 'left' }) + O.btn('New session here', { icon: 'plus', go: 'new-form' }), strip: O.W.strip(null), noStrip: touch, touchCmds: false, menu: p.menu }),
+      title: O.titleRow({ toggle: !touch, waiting: 6, back: touch ? 'inbox-home' : undefined, here: p.name, one: true, cmds: O.btn('New session here', { icon: 'plus', go: 'new-form' }), strip: O.W.strip(null), noStrip: touch, touchCmds: false, menu: p.menu }),
       body: `<div class="spage"><div class="inner"><section class="proj-head"><span class="path">${esc(p.path)}${when(p.host, () => ` · on ${esc(p.host)}`)}</span><div class="counts">${each(p.counts, ([ic, text, tone]) => `<span class="${tone || ''}">${icon(ic)}${esc(text)}</span>`)}</div></section>`
         + `<section>${O.sec('Conversations', { icon: 'chat', hue: '1', n: p.convos.length })}<div class="pconvs">${each(p.convos, convo)}</div></section>`
         + `${p.after || ''}${when(p.ended, () => `<section><button class="fold-line">${icon('chevronRight')}<span>${esc(p.ended)}</span></button></section>`)}</div></div>`,
-      foot: when(touch, () => `<div class="cmdbar">${O.btn('New design here', { icon: 'design', class: 'grow', go: 'start-project' })}${O.btn('New session here', { icon: 'plus', class: 'grow', go: 'new-form' })}</div>`),
+      foot: when(touch, () => `<div class="cmdbar">${O.btn('New session here', { icon: 'plus', class: 'grow', go: 'new-form' })}</div>`),
       over: p.over,
     });
   };

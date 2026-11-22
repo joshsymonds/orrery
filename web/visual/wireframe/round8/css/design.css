@@ -34,16 +34,13 @@
 
 /* ============================================================ 2. Marks */
 
-/* ByMark: who made a decision. Yours is quiet. The conversation's is in the engine's colour, on its tint: a decision
+/* ByMark: who made a decision. Yours is quiet. The Director's is in the engine's colour, on its tint: a decision
    made for you is the thing to look for. */
 .by { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: none; color: var(--o-ink-3); font: var(--o-type-small); white-space: nowrap; }
 .by > .icon { color: var(--o-role-you); }
 .by.convo { padding: 0 var(--o-space-8) 0 var(--o-space-4); border-radius: var(--o-radius-1); background: var(--o-role-engine-fill); color: var(--o-role-engine); font-weight: var(--o-font-weight-bold); }
 .by.convo > .icon, .by.orrery > .icon { color: var(--o-role-engine); }
 .why { color: var(--o-ink-2); font: var(--o-type-small); }
-/* The dot on a decision the conversation made that you have not looked at; hollow once you have. */
-.udot { display: inline-block; flex: none; align-self: center; width: var(--o-size-dot); height: var(--o-size-dot); border-radius: var(--o-radius-round); background: var(--o-role-new); }
-.udot.seen { background: none; box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-line-firm); }
 /* IdChip: a question takes the fifth series colour; a finding (D, C) stays neutral, since it is not a contract's row. */
 .idc[data-k="Q"] { background: var(--o-series-5-fill); color: var(--o-series-5); }
 .chip > .idc { margin-right: calc(-1 * var(--o-space-4)); }
@@ -52,11 +49,9 @@
 
 /* ============================================================ 3. The design's page */
 
-/* What you asked for: your words, on your rail. From a goal file, on the engine's. */
+/* What you asked for: on your rail, in the Director's words, with where they came from. */
 .idea { display: grid; gap: var(--o-space-4); padding-left: var(--o-space-12); border-left: var(--o-size-rail) solid var(--o-role-you); }
 .idea .lbl { color: var(--o-role-you); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); text-transform: uppercase; }
-.idea.fromgoal { border-left-color: var(--o-role-engine); }
-.idea.fromgoal .lbl { color: var(--o-role-engine); }
 .lede .idea .summary { color: var(--o-ink-1); }
 
 /* Track, with six stages for a design and two for the steelman's budget. */
@@ -105,7 +100,7 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .report .ev .ck code { color: var(--o-ink-2); }
 .touch .report .ev { grid-template-columns: minmax(0, 1fr); }
 
-/* A settled question: one line, wrapping; its reason under it. The conversation's is on the engine's rail. */
+/* A settled question: one line, wrapping; its reason under it. The Director's is on the engine's rail. */
 .ask.folded.qline { flex-wrap: wrap; row-gap: var(--o-space-2); }
 .qline .qq { color: var(--o-ink-2); }
 .qline .qa { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
@@ -116,24 +111,22 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 /* ApproachCompare: two or three ways to do it, the same facts for each, side by side. */
 .appr { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(30ch, 100%), 1fr)); gap: var(--o-space-12); }
 .appr-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--o-space-4); min-width: 0; padding: var(--o-space-12); border-radius: var(--o-radius-2); background: var(--o-surface-raised); color: var(--o-ink-2); font: var(--o-type-small); text-align: left; }
-button.appr-card:hover { background: var(--o-surface-pressed); }
 .appr-card.rec { box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-role-primary-line); }
-.appr-card.picked, .appr-card.chosen { box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-role-focus); }
+.appr-card.chosen { box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-role-focus); }
 .appr-card.lost { background: var(--o-surface-well); box-shadow: none; }
 .appr-card .ah { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-8); margin-bottom: var(--o-space-4); }
 .appr-card .nm { color: var(--o-ink-1); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }
 .appr-card .ak { margin-top: var(--o-space-4); color: var(--o-ink-3); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); text-transform: uppercase; }
 .appr-card .av { color: var(--o-ink-1); }
 .appr-card.lost .av { color: var(--o-ink-2); }
-.appr-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-12); }
-.appr-foot .record, .askq .record { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-4); min-width: 0; }
-.appr-foot .record .t-label, .askq .record .t-label { color: var(--o-ink-3); }
-.appr-foot .record code, .askq .record code { display: block; overflow-wrap: anywhere; padding: var(--o-space-4) var(--o-space-8); border-radius: var(--o-radius-1); background: var(--o-surface-well); color: var(--o-ink-2); font: var(--o-type-small-mono); }
+.askq .record { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-4); min-width: 0; }
+.askq .record .t-label { color: var(--o-ink-3); }
+.askq .record code { display: block; overflow-wrap: anywhere; padding: var(--o-space-4) var(--o-space-8); border-radius: var(--o-radius-1); background: var(--o-surface-well); color: var(--o-ink-2); font: var(--o-type-small-mono); }
 
 /* ============================================================ 4. The steelman */
 
-.runrow, .hintrow, .lennote { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-8) var(--o-space-12); min-width: 0; }
-.runrow > .inote, .hintrow > .inote, .lennote > .inote { flex: 1 1 30ch; min-width: 0; }
+.hintrow, .lennote { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-8) var(--o-space-12); min-width: 0; }
+.hintrow > .inote, .lennote > .inote { flex: 1 1 30ch; min-width: 0; }
 .passline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4) var(--o-space-8); color: var(--o-ink-2); font: var(--o-type-small); }
 .passline b { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
 /* The steelman's own words: a block from someone else, quiet. */
@@ -185,21 +178,11 @@ button.appr-card:hover { background: var(--o-surface-pressed); }
 .omap .edge.broken { stroke: var(--o-role-attention); stroke-dasharray: 3 4; }
 .omap .edge-tip.broken { stroke: var(--o-role-attention); }
 
-/* What a contract starts after: a chip each, its reason its tip. While the order is being changed a chip can be taken
-   off and one can be added. */
+/* What a contract starts after: a chip each, its reason its tip. */
 .afters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4); min-width: 0; font: var(--o-type-small); }
 .chip.after > .icon { color: var(--o-ink-4); }
 .chip.after.ok > .icon, .chip.after.attention > .icon { color: inherit; }
-.chip .x { display: inline-grid; place-items: center; margin-right: calc(-1 * var(--o-space-4)); border-radius: var(--o-radius-1); color: var(--o-ink-3); }
-.chip .x:hover { background: var(--o-surface-pressed); color: var(--o-ink-1); }
-.chip .x .icon { width: var(--o-space-12); height: var(--o-space-12); }
-/* A control in a row that opens a menu under itself. */
-.rowctl { position: relative; display: inline-flex; align-items: center; gap: var(--o-space-4); vertical-align: middle; }
-.rowctl > .menu { position: absolute; top: calc(100% + var(--o-space-4)); right: 0; z-index: var(--o-z-menu); width: max-content; max-width: calc(var(--o-space-48) * 8); font-weight: var(--o-font-weight-regular); text-align: left; text-decoration: none; }
-.menu-item.off { color: var(--o-ink-4); cursor: default; }
-.menu-item.off:hover { background: none; }
-.menu-item.off .icon { color: var(--o-ink-4); }
-/* A contract's mark before it is accepted: the document, in its state's colour. After, its epic's gauge. */
+/* A contract's mark before it is accepted: the document, in its state's colour. After, its epic's rim. */
 .cmark2 { display: grid; place-items: center; width: var(--o-size-gauge); height: var(--o-size-gauge); color: var(--o-ink-3); }
 .cmark2.attention { color: var(--o-role-attention); }
 .cmark2.live { color: var(--o-role-live); }
@@ -225,19 +208,6 @@ button.appr-card:hover { background: var(--o-surface-pressed); }
 .dline .by-line > .icon { flex: none; align-self: center; color: var(--o-role-you); }
 .dline .lennote { padding: var(--o-space-8) var(--o-space-12); border-radius: var(--o-radius-2); background: var(--o-surface-well); }
 
-/* ReadFirst: every row that deserves a second look, counted by kind, each the way to its row. */
-.readfirst { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-2); max-width: var(--o-layout-read-measure-ch); padding: var(--o-space-8) var(--o-space-4) var(--o-space-4); border-radius: var(--o-radius-2); background: var(--o-surface-well); }
-.readfirst > .lbl { display: flex; align-items: center; gap: var(--o-space-8); padding: 0 var(--o-space-8) var(--o-space-4); color: var(--o-ink-3); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); text-transform: uppercase; }
-.rf { display: flex; align-items: center; gap: var(--o-space-8); min-width: 0; min-height: var(--o-size-control-desk); padding: var(--o-space-4) var(--o-space-8); border-radius: var(--o-radius-2); color: var(--o-ink-1); font: var(--o-type-small); }
-.rf:hover { background: var(--o-surface-raised); }
-.rf > .icon { flex: none; color: var(--o-ink-3); }
-.rf.attention > .icon { color: var(--o-role-attention); }
-.rf.bad > .icon, .rf.bad .t { color: var(--o-role-bad); }
-.rf.engine > .icon { color: var(--o-role-engine); }
-.rf .t { flex: 1 1 auto; min-width: 0; }
-.rf .ids { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--o-space-4); flex: 0 1 auto; }
-.touch .rf { min-height: var(--o-size-control-touch); }
-
 /* A row's states. Yours to settle: an attention rail. Being written or revised: a dashed live rail. Refused by the
    checks: a red rail. Struck: crossed out, in the lowest ink, still in view. */
 .tr.attn, .tr.pending, .tr.refused { padding-left: calc(var(--o-space-8) - var(--o-size-rail)); border-left: var(--o-size-rail) solid var(--o-role-attention); }
@@ -256,28 +226,10 @@ button.appr-card:hover { background: var(--o-surface-pressed); }
 .askq > .is-bad, .askq > .is-attention { display: flex; align-items: center; gap: var(--o-space-4); }
 .askq .record, .askq .form-row { margin-top: var(--o-space-4); }
 
-/* SplitForm: the rows of a contract, each a box to tick. */
-.splitform { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-12); }
-.splitform .foot { display: flex; align-items: center; gap: var(--o-space-8); }
-.splitform .foot .end { display: inline-flex; gap: var(--o-space-8); margin-left: auto; }
-.pickgroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-2); }
-.pickgroup > .t-label { padding-bottom: var(--o-space-4); color: var(--o-ink-3); }
-.pickline { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 0 var(--o-space-8); min-height: var(--o-size-control-desk); padding: var(--o-space-4) var(--o-space-8); border-radius: var(--o-radius-2); color: var(--o-ink-2); font: var(--o-type-small); cursor: pointer; }
-.pickline:hover { background: var(--o-surface-raised); }
-.pickline > .icon { color: var(--o-ink-3); }
-.pickline.on { background: var(--o-surface-raised); color: var(--o-ink-1); }
-.pickline.on > .icon { color: var(--o-role-primary); }
-.pickline .note { grid-column: 3; color: var(--o-ink-3); }
-.touch .pickline { min-height: var(--o-size-control-touch); }
-.splitprev { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-8); min-width: 0; }
-.splitprev .ans { display: block; }
+/* ============================================================ 7. Delegated work */
 
-/* ============================================================ 7. Starting, and a goal file */
+/* The banner on a design or a contract whose decisions he handed to the Director: his words, and what was done. */
 
-.swrow { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--o-space-12); padding: var(--o-space-8) var(--o-space-12); border-radius: var(--o-radius-2); background: var(--o-surface-well); color: var(--o-ink-2); font: var(--o-type-small); }
-.swrow b { display: block; color: var(--o-ink-1); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }
-.swrow .ds { display: block; }
-.log.goalfile { margin-left: 0; }
 .brief.goalb { font: var(--o-type-small); }
 .brief.goalb .lbl { display: flex; align-items: center; gap: var(--o-space-8); }
 .brief.goalb code { color: var(--o-prose-code); }
@@ -303,3 +255,49 @@ button.appr-card:hover { background: var(--o-surface-pressed); }
 
 /* A form's foot in a sheet: its one action takes the sheet's width. */
 .sheet .foot .end { display: grid; gap: var(--o-space-8); }
+
+/* ============================================================ 9. Round 8, revised: what the conversation settles */
+
+/* A question still open, as the design keeps it: where it was asked, what he asked back, and the two ways to answer. */
+.qopen { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-4); min-width: 0; padding: var(--o-space-8) var(--o-space-12); border-left: var(--o-size-rail) solid var(--o-role-attention); border-radius: 0 var(--o-radius-2) var(--o-radius-2) 0; background: var(--o-surface-well); }
+.qopen .qh { display: flex; align-items: baseline; gap: var(--o-space-8); min-width: 0; color: var(--o-ink-1); font: var(--o-type-body); }
+.qopen .qh > .icon { flex: none; align-self: center; color: var(--o-role-attention); }
+.qopen .qm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4) var(--o-space-12); color: var(--o-ink-3); font: var(--o-type-small); }
+.qopen .qm .why { flex-basis: 100%; }
+.qopen .qm .end { display: inline-flex; align-items: center; gap: var(--o-space-8); margin-left: auto; }
+.idea .why { color: var(--o-ink-3); }
+.finding .ff.quiet { align-items: center; }
+.by.orrery { color: var(--o-ink-3); }
+
+/* RequirementRim: an epic's mark. One segment for each requirement, in the contract's order, in its state's colour;
+   the centre says how many are proven, that it asks, that it is paused, or that it is done. */
+.rim { flex: none; width: var(--o-size-gauge); height: var(--o-size-gauge); }
+.rim .seg { fill: none; stroke: var(--o-line-firm); stroke-width: 3; }
+.rim .seg.proven { stroke: var(--o-role-ok); }
+.rim .seg.flight { stroke: var(--o-role-live); }
+.rim .seg.held { stroke: var(--o-role-attention); }
+.rim .seg.failed { stroke: var(--o-role-bad); }
+.rim text.rc { fill: var(--o-ink-2); font: var(--o-type-label); }
+.rim text.rc.ask { fill: var(--o-role-attention); font-weight: var(--o-font-weight-bold); }
+.rim path.rc { fill: none; stroke: var(--o-ink-2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rim path.rc.done { stroke: var(--o-role-ok); }
+.rim.big { width: var(--o-space-48); height: var(--o-space-48); }
+.row.epic .rim, .rpick-row > .rim { grid-row: 1 / span 2; }
+.block .head > .rim { width: var(--o-size-glyph); height: var(--o-size-glyph); }
+.cchip > .rim { width: var(--o-size-glyph); height: var(--o-size-glyph); }
+
+/* An epic hanging under its contract in the design. */
+.tr-detail > .steers.kids { margin: 0; }
+.touch .tr-detail > .steers.kids { margin-left: var(--o-space-8); }
+
+/* The work, from the contract's side: the epic's head, then a row for each requirement. */
+.workhead { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--o-space-2) var(--o-space-12); padding: var(--o-space-8); border-radius: var(--o-radius-2); background: var(--o-surface-well); color: var(--o-ink-2); font: var(--o-type-small); }
+.workhead:hover { background: var(--o-surface-raised); }
+.workhead > .rim { grid-row: 1 / span 2; }
+.workhead .wt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-8); color: var(--o-ink-1); font: var(--o-type-body); }
+.workhead .ws { grid-column: 2; }
+.workhead .end { grid-column: 3; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: var(--o-space-4); color: var(--o-role-ref); white-space: nowrap; }
+.tr .tasks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-2); }
+.wtask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4) var(--o-space-8); min-width: 0; }
+.touch .workhead { grid-template-columns: auto minmax(0, 1fr); }
+.touch .workhead .end { grid-column: 2; grid-row: auto; }

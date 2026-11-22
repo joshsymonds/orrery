@@ -1,7 +1,13 @@
-# Round 8: what the drawings need that the server does not have
+# Round 8, revised: what the drawings need that the server does not have
 
 Every place a drawing shows data or offers a control that Orrery cannot serve today, each tied to the scenarios that
-need it. It is a list of needs, not a plan: the order and the split into contracts are for the design that builds it.
+need it. It is a list of needs, not a plan: the order and the division into contracts are for the design that builds
+it.
+
+The owner's corrections `[C L2230 63c9ab18]` changed what is needed. Gone from the first version: any call that starts
+a design from a client, a goal-file start, calls that start a steelman pass from a client, and every call that moves a
+row, holds it in a second contract, splits a contract or edits the start order from a client. New: tools that let the
+Director settle everything from his words, and the link from a design to its epics.
 
 ## What exists today
 
@@ -17,9 +23,12 @@ Checked on `main` at 7f2ae3c3f.
   `contract_set_aside`, `contract_reopen`, `contract_get`, `contract_list` (`internal/stepmcp/contracttools.go`). The
   server's checks refuse a propose or a revise to the caller, and keep nothing of the refusal.
 - Keep and Strike on the web and on Android put "Keep: …" or "Strike: …" on the composer (`web/src/contract.tsx`).
-  Whether the section that cannot be undone was read is kept by the client.
-- `epic_create` takes an accepted contract. Epics have `Move` and `Continue` and one steering conversation. Nothing
-  orders one epic after another.
+  Whether the section that cannot be undone was read is kept by the client, and asked for at severe care only
+  (`web/src/contracts.ts:51-53`).
+- `epic_create` takes an accepted contract. Epics have one steering conversation. Nothing orders one epic after
+  another, and no record groups contracts or epics.
+- The inbox draws a step only under a listed epic, so a step run before a contract is accepted is not drawn at all
+  `[T L771 4fbf5699]`.
 - Research and the steelman run as read-only steps under Gambit's contracts and return Gambit's JSON; nothing ties a
   step to a design, and the ledger is a file under `~/.gambit`.
 
@@ -27,220 +36,235 @@ Checked on `main` at 7f2ae3c3f.
 
 ### B1. The design record
 
-A design: id, repository, name, what was asked for (the words, and whether they came from you or a goal file), its
-stage, its state (open, set aside, with words), the conversation that works it, created and changed. `Designs.List`,
-`Get` and a watch. Set aside and reopen for a whole design.
+A design: id, repository, name, what was asked for and the messages it was written from, its stage, the conversation
+that works it, created and changed. `Designs.List`, `Get` and a watch. It is created by a tool the Director calls
+(`design_start`), from a conversation that already exists. No client call creates one.
 
-Scenarios: `design-first-moment`, `design-overview`, `design-of-one`, `design-set-aside`, `design-loading`,
+Scenarios: `design-said`, `design-first-moment`, `design-overview`, `design-of-one`, `design-loading`,
 `design-unavailable`.
 
-### B2. Starting one
+### B2. The stage's rules reach the conversation from Orrery
 
-A start call that takes a directory, the words and "as a design"; the same from a running session (a tool, and a
-public call for the More menu); and from a goal file by path, checked before anything starts. The rules of the stage
-reach the session from Orrery when a design is attached to it: the ten sections, the ratings, the fixed quality bar,
-when to ask and when to run the steelman. That text lives in Gambit's `skills/brainstorming` today.
+When a conversation starts a design, Orrery gives its Director the rules of the stage: the ten sections, the ratings,
+the fixed quality bar, that questions are asked in prose and never with the blocking question tool
+(`[H L9846 6e03dbc7]`, `[E L6593 26713ff6]`), that the Director runs research and both steelman passes itself, and
+that it adopts findings needing only a text change and brings him the choices. That text lives in Gambit's
+`skills/brainstorming` today.
 
-Scenarios: `start-project`, `start-new`, `start-form`, `start-starting`, `start-refused`, `start-in-convo`,
-`start-convert`, `start-said`, `start-goal`, `start-goal-missing`.
+Scenarios: every scenario with a conversation.
 
-### B3. Research on a design
+### B3. Research on a design, visible while it runs
 
-A research step belongs to a design: its question, its state (running, returned, blocked, failed), and its return as
-fields: the answer or NOT FOUND, each claim with its file and line or with what was looked for and the command that
-looked, what was not inspected, a reproduction command and whether it was run, why it is blocked or failed. The rows
-of the design that cite a report link to it. Run again for a failed one. The return's schema is Gambit's
-`contracts/schemas/scout.json` today.
+A research step belongs to a design: its question, its state (running, returned, blocked, failed, started again), and
+its return as fields: the answer or NOT FOUND, each claim with its file and line or with what was looked for and the
+command that looked, what was not inspected, a reproduction command and whether it was run, why it is blocked or
+failed. The rows that came from a report link to it. Started by the Director's tool (`design_research`); no client
+call. The return's schema is Gambit's `contracts/schemas/scout.json` today.
 
 Scenarios: `design-research`, `research-report`, `research-not-found`, `research-blocked`, `research-failed`.
 
-### B4. Questions, and answering one
+### B4. Questions, settled from his words
 
-A question on the design: id, text, options each with what it does, the recommendation and its reason, the rows it
-concerns and the contract they are in. A tool to ask. **A call to answer**: an option or free text, from any client and
-from a notification's action, recorded with who answered (you or the conversation), when, and the reason or words. The
-conversation is told as an event. A question an answer leaves stale is refused with why. Today's `ContractDecision`
-has option names only, no "by", and no call.
+A question on the design: id, its number in the message that asked it, when it was asked, text, options each with what
+it does, the recommendation and its reason, the rows it concerns and the contract that carries it.
 
-Scenarios: `design-questions`, `design-question-picked`, `design-question-other`, `design-questions-answered`,
-`contract-decisions`, `contract-decision-answered`, `split-proposed`, `steelman-needs-decision`, `goal-running`.
+- `design_ask`: the Director records the questions it is about to ask in prose.
+- `design_answer`: the Director records an answer **with the words it was taken from**, and who settled it: him, or
+  the Director under a delegation. An answer that is none of the options is recorded as the words. A line that is a
+  question back is recorded as "asked back", and the question stays open.
+- A client call to answer: an option or free text (the second way). It records the same thing and tells the Director
+  as an event.
+
+Today's `ContractDecision` has option names only, no "by", no words, and no call.
+
+Scenarios: `design-questions`, `design-questions-answered`, `design-question-page`, `contract-decisions`,
+`contract-decision-answered`, `steelman-returned`, `steelman-decided`.
 
 ### B5. Approaches
 
 The approaches compared: each with its shape, cost, why it wins or where it loses, when to think again, the research it
-rests on; which is recommended; a call to choose, with who chose. It may be a question whose options carry those
-fields.
+rests on; which is recommended; which was chosen, by whom, with the words. Written by the Director's tools.
 
-Scenarios: `design-approaches`, `design-approach-picked`, `design-approach-chosen`.
+Scenarios: `design-approaches`, `design-approach-chosen`.
 
 ### B6. Rows, drafts and working copies
 
-The largest item. A contract's rows are data the conversation writes one at a time, with ids that are unique across the
-design and never reused. A contract is **drafting** until first proposed and has no version. After that a change is a
-**working copy** over the last version, and becomes the next version when proposed. The server's checks run on a
-propose, and **what they refuse is kept** against the row or section it names, so a client can draw it there. The
-record says which section was written last.
+A contract's rows are data the Director writes one at a time (`contract_row`), each numbered within its contract. A
+contract is **drafting** until first proposed and has no version. After that a change is a working copy over the last
+version, and becomes the next version when proposed. The server's checks run on a propose, and **what they refuse is
+kept** against the row or section it names, so a client can draw it there. The record says which section is being
+written and which rows are being changed, added or removed.
 
 Today a propose or a revise replaces the whole body from a file, every write is a version, and a refusal is returned
 to the caller and forgotten.
 
-Scenarios: `contract-drafting`, `contract-failures`, `contract-assumptions`, `contract-revising`, `contract-refused`,
-`contract-versions`.
+Scenarios: `design-drafting`, `contract-drafting`, `contract-revising`, `contract-refused`, `contract-versions`,
+`contract-addition-struck`.
 
-### B7. Where a row came from
+### B7. Who rated, who wrote, which pass read
 
-On a row: the question or finding that shaped it; the research report it rests on when that report said NOT FOUND;
-whether its rating was inferred; who decided it; where it moved from; which other contracts hold it. On a version: who
-wrote it, including you, and which steelman pass read it. Rows a version changed exist today (`changed_rows`).
+On a failure: who rated it and with what words. On a version: who wrote it, and which steelman pass read it. Rows a
+version changed exist today (`changed_rows`).
 
-Scenarios: `contract-proposed`, `contract-versions`, `row-moved`, `goal-contract`, and every Read these first.
+Scenarios: `contract-failures`, `contract-versions`.
 
 ### B8. Keep and Strike
 
-An added row has an id and names the rows that exist only because of it. Calls to keep and to strike, by you or by the
-conversation with its reason. Strike removes the row and its dependants and makes a version.
+An added row has an id. `contract_keep` and `contract_strike` for the Director, carrying his words or, under a
+delegation, its reason. The same as client calls (the second way). Today both only put words on the composer.
 
-Scenarios: `contract-additions`, `contract-addition-kept`, `contract-addition-struck`, `contract-addition-whole`.
+Scenarios: `contract-additions`, `contract-addition-kept`, `contract-addition-struck`, `contract-addition-whole`,
+`delegated-contract`.
 
-### B9. Setting a rating
-
-A call for you to set a failure's rating; the level of care follows. `contract-failures`.
-
-### B10. The steelman's passes
+### B9. The steelman's passes
 
 Discovery and closure as records on the design: state, step, verdict, each returned field (strongest case, strongest
-alternative, decisions, coverage, what was not inspected, the delta closure was given, its required action), and the
-exact versions the pass read. The budget enforced: one discovery, at most one closure, with a failed or blocked pass
-not counted (QUESTIONS 2). Calls to start each, for you and for the conversation; closure refused while a contract is
-a draft; "go on without closure". The return's schema is Gambit's `contracts/schemas/steelman.json` today.
+alternative, coverage, what was not inspected, the delta closure was given, its required action, its concerns), and
+exactly what the pass read. The budget enforced: one discovery, at most one closure, with a failed or blocked pass not
+counted (QUESTIONS 1). Started by the Director's tool (`design_steelman`); no client call. Closure skipped is a
+recorded fact with the Director's reason. The return's schema is Gambit's `contracts/schemas/steelman.json` today.
 
-Scenarios: `steelman-not-run`, `steelman-run-confirm`, `steelman-cannot-run`, `steelman-discovery-running`,
-`steelman-needs-decision`, `steelman-ready`, `steelman-revise`, `steelman-blocked`, `steelman-failed`,
-`closure-confirm`, `closure-running`, `closure-ready`, `closure-blocked`, `closure-skipped`.
+Scenarios: `steelman-running`, `steelman-returned`, `steelman-ready`, `steelman-revise`, `steelman-blocked`,
+`steelman-failed`, `closure-running`, `closure-ready`, `closure-blocked`, `closure-skipped`.
 
-### B11. The ledger
+### B10. The ledger
 
-Findings as records: id, impact, evidence, the smallest change, the contracts and rows affected. A disposition call:
-adopt, reject with a reason, defer with a boundary, open; by you or by the conversation with its reason. The ledger
-frozen when closure starts, or at the first acceptance. Closure's word on each finding. Concerns closure raises, as
-records with C ids. A call for what closure left: have it revised, or accept it as a risk with words. Which versions
-made an adopted finding's change.
+Findings as records: id, impact, evidence, the smallest change, the contracts and rows affected, the question it
+waits on when it is a choice. `design_finding` for the Director: adopt, reject with a reason, defer with a boundary;
+by the Director with its reason, or by him with his words. The same as a client call (the second way). The ledger
+frozen when closure starts or is skipped. Closure's word on each finding. Concerns closure raises, as records. What
+happened to a finding left open: revised after closure, or accepted as a risk, by whom, with the reason.
 
-Scenarios: `finding-dispose`, `finding-defer`, `finding-open`, `ledger-disposed`, `closure-still-open`,
-`closure-concern`, `closure-risk-form`, `closure-residual`, `goal-ledger`.
+Scenarios: `steelman-returned`, `steelman-decided`, `finding-on-page`, `closure-still-open`, `closure-concern`,
+`closure-accepted-risk`, `delegated-ledger`.
 
-### B12. What is left, and Accept's refusals
+### B11. What is left, and Accept
 
-The server says what stands between a contract and acceptance, as a list a client draws: discovery has not returned; a
-finding that affects it is open; something closure left is unsettled; a question that concerns it is unanswered; an
-added row is undecided; the checks refuse it; it is being revised; a step with no undo has not been shown to you.
-`Accept` refuses on any of them with the same words, and on a version older than the newest. The "shown to you" mark is
-kept by the client today; kept on the server it holds across the desk and the phone.
+The server says what stands between a contract and acceptance, as a list a client draws: a question it carries is
+open; an added row is undecided; the checks refuse it; it is being revised; at severe care, the steps that cannot be
+undone have not been shown. `Accept` refuses on any of them with the same words, and on a version older than the
+newest. The "shown to you" mark is kept by the client today; kept on the server it holds across the desk and the
+phone.
 
-Scenarios: `contract-before-steelman`, `contract-proposed`, `contract-irreversible`, `contract-ready`,
-`contract-accept-confirm`, `contract-accept-refused`, `contract-newer`, `phone-accept`, `phone-accepted`.
+`contract_accept` and `contract_set_aside` from the Director carry **for whom and on what words**: for him, with the
+reply quoted; or under a delegation, naming it. The record then says "accepted by you, in the conversation" or
+"accepted by the Director for you", never the wrong one `[D2 L3982 0eef785b]`.
 
-### B13. Start-after, and epics that wait
+Scenarios: `contract-proposed`, `contract-irreversible`, `contract-ready`, `contract-accepted`,
+`contract-accept-chat`, `contract-accept-refused`, `contract-newer`, `contract-set-aside-form`, `contract-set-aside`,
+`contract-reopened`, `delegated-contract`.
 
-Edges on the design: from, to, the reason, who drew it. Calls to add and remove one; a loop refused. Accept creates the
-epic, steered from the design's conversation. **Orrery holds an epic until every epic it starts after has released.**
-An epic whose predecessor was set aside, ended with gaps or was stopped is "cannot start", and asks the owner; a call
-to start it without that predecessor. `Epics.List` carries the design, what an epic waits for, and that state.
+### B12. The order, and epics that wait
 
-Scenarios: `design-overview`, `edge-add`, `edge-added`, `contract-accepted`, `design-epics-waiting`,
-`design-epics-running`, `design-epics-released`, `design-epic-gaps`, `successor-warned`, `successor-set-aside`.
+Edges on the design: from, to, the reason. Written by the Director's tools; no client call. Accept creates the epic,
+steered from the design's conversation. **Orrery holds an epic until every epic it starts after has released**, which
+a timer in a Director's pane does today (`PROCESS.md` 5). An epic whose predecessor was set aside or ended short is
+"cannot start"; the Director is told as an event.
 
-### B14. Splitting and moving
+Scenarios: `design-split`, `design-overview`, `design-epics-waiting`, `design-epics-running`,
+`design-epics-released`, `design-epic-gaps`, `successor-set-aside`.
 
-Calls to move a row to another contract, to hold a failure or an assumption in one more, and to split rows off into a
-new contract. After a move, a check that says when a row's evidence is built by another contract, so the client can
-offer the start-after.
+### B13. A design's epics, and requirements with their work
 
-Scenarios: `split-proposed`, `split-by-hand`, `row-move`, `row-hold`, `row-moved`.
+- An epic names the design and the contract it came from. `Epics.List` and `Designs.List` carry that both ways, so
+  the inbox, the project's page and the action bar can hang an epic under its design.
+- **Per requirement**: its state (proven, being worked, held, failed, not reached), the tasks that work it, and its
+  red and green proof. The requirement rim is drawn from this. `orrery-legible-epics` asks for the rim; the contract's
+  view of the work needs the same data keyed by the contract's requirement ids.
 
-### B15. Length
+Scenarios: `contract-work`, `epic-from-design`, `rail-design-epics`, `inbox-design-epics`, `project-design-epics`,
+`bar-epic`, `bar-epic-one`.
 
-The server counts a contract's lines of rows and prose above the checks, and the rows of each section, so every client
-shows the same number. The two thresholds are settings.
+### B14. Length
 
-Scenarios: `contract-long`, `design-overview`, `split-proposed`, `split-by-hand`.
+The server counts a contract's lines of rows and prose above the checks, so every client shows the same number. The
+two thresholds are settings. It refuses nothing.
 
-### B16. The design's log
+Scenarios: `contract-long`, `design-overview`.
 
-Append-only: time, who (you, the conversation, Orrery), what, the ids it touched, the reason or words. Served with the
-design. Decided without you is this log, filtered.
+### B15. The design's log
 
-Scenarios: every design page; `goal-read-after`.
+Append-only: time, who (you, the Director, orreryd), what, the ids it touched, and the words or reason. Served with
+the design.
 
-### B17. A goal-file run
+Scenarios: every design page.
 
-Start from a file. The session knows nobody is asked, and the dock can say so. Every decision call requires a reason
-when the conversation makes it, and records the conversation as who. A mark per decision for "you have looked at
-this", kept per owner on the server, and a call to mark them all.
+### B16. Delegation
 
-Scenarios: `goal-running`, `goal-read-after`, `goal-ledger`, `goal-contract`.
+`design_delegate`: the Director records that he handed it the decisions, what kinds, and **his message, whole**. From
+then every tool call that decides something for him records the Director as who, requires a reason, and names the
+delegation. The design serves the delegation and the list of decisions made under it. Nothing here starts from a
+file; a goal file stays the Director's own way of briefing a sub-agent.
 
-### B18. One conversation per design
+Scenarios: `delegated-told`, `delegated-read-after`, `delegated-contract`, `delegated-ledger`.
 
-The design names the conversation that works it; a write from any other is refused, naming who works it. A tool to
-take a design over and a public call to move it, inside a project; its epics follow. "Continue in a new conversation"
-starts a session with the design and its log. Archiving a session that works an open design returns that fact, so the
-client can ask first.
+### B17. One conversation per design
 
-Scenarios: `design-two-convos`, `design-handover`, `design-taken-over`, `design-convo-ended`, `design-convo-archive`.
+The design names the conversation that works it; a write from any other is refused, naming it. "Continue in a new
+conversation" starts a session with the design and its log, as round 6 has for an epic.
 
-### B19. In the transcript, and to the conversation
+Scenarios: `design-two-convos`, `design-convo-ended`, `design-convo-archived`.
 
-A conversation item kind for a design's lines: started, asks, steelman returned, proposed, accepted, set aside, moved,
-refused, decided. An event to the conversation for each thing you do to the record yourself.
+### B18. In the transcript
 
-Scenarios: `start-said`, `edge-added`, `row-moved`, `contract-decision-answered`, `contract-addition-struck`, and every
-conversation beside a design.
+A conversation item kind for a design's lines: started, recorded, split, steelman returned, proposed, accepted, set
+aside, delegated, refused. An event to the Director for each thing done to the record from a client.
 
-### B20. Notices and pushes
+Scenarios: every conversation beside a design.
 
-Kinds: a question (with its options by name, answerable from the push), the steelman returned, a contract waits, a
-contract is ready, an epic cannot start; and, quiet, the next epics started, a goal-file run finished, the steelman
-came back blocked or failed.
+### B19. What the lists carry
+
+`Designs.List` carries, per design, what a row draws without a `Get`: its stage, whether a step of it is running, how
+many things wait on him, and each contract's name, state, version, what it needs and, once accepted, its epic with its
+requirement states. The action bar, the band, the inbox and the project's page are filters of it. This is also what
+makes a design's steps visible before any contract is accepted.
+
+Scenarios: `rail-design`, `rail-design-epics`, `inbox-design`, `inbox-design-epics`, `inbox-design-waiting`,
+`project-design`, `project-design-epics`, `phone-head-design`, `bar-all`.
+
+### B20. Notices
+
+No new kind. A design that waits on him notifies as its conversation waiting, with the design named; proposed
+contracts and a release notify as today's contract and epic notices do.
 
 Scenarios: `notice-design`, `notice-centre-design`, `android-design-notifications`.
 
-### B21. What the lists carry
+### B21. Contracts that exist already
 
-`Designs.List` carries, per design, what a row draws without a `Get`: its stage and state, how many things wait on you
-and of what kind, and each contract's name, state, version and what it needs. The rail, the band, the inbox and the
-project's page are filters of it.
+A contract proposed before designs existed has none. See QUESTIONS 6.
 
-Scenarios: `rail-design`, `rail-design-epics`, `inbox-design`, `inbox-design-epics`, `inbox-design-waiting`,
-`project-design`, `project-design-epics`, `phone-head-design`.
+### B22. Nothing from Gambit
 
-### B22. Contracts that exist already
-
-A contract proposed before designs existed has none. See QUESTIONS 8.
-
-### B23. Nothing from Gambit
-
-The stage's rules (B2), the research and steelman roles with their return schemas (B3, B10), and the ledger (B11) move
+The stage's rules (B2), the research and steelman roles with their return schemas (B3, B9), and the ledger (B10) move
 into Orrery. No drawing reads `~/.gambit`, a Gambit skill or a Gambit file.
 
 ## Clients
 
-### T1. Two faces in the tokens
+### T1. The action bar's tab and pane
+
+- **Desk**: the pane has no edge toward the bar; the bar draws it and the lit tile breaks it
+  (`css/components.css`, "A pane is one thing from the action bar"). The pane's head begins with the tile's face and
+  group (`PaneHead`). `web/src/work.ts` and the pane's chrome.
+- **Android and the web under 760**: the tile strip becomes a row of tabs with the conversation first; a record opens
+  under its lit tab, and its head repeats the tab's face and group (`TabStrip`, `RecordHead`). The two lists stop
+  being sheets. `WorkModel.kt`, `TileStrip.kt`.
+
+Scenarios: `bar-all`, `bar-design`, `bar-contract`, `bar-epic`, `bar-epic-one`, `bar-agents`, `bar-running`,
+`bar-many`.
+
+### T2. Two faces in the tokens
 
 `tokens.json` gains a reading face and a face per type level: Inter at 13/18, 15/21, 18/24 and 28/34; mono kept for
-the label and for a machine small and body; a read measure of 70ch; the bold weight (QUESTIONS 7). `gen-tokens.mjs`
-writes them for the web and Android, and Android needs an Inter subset in `res/font`. `css/type.css` here is the
-stand-in.
+the label and for a machine small and body; a read measure of 70ch; the bold weight. `gen-tokens.mjs` writes them for
+the web and Android, and Android needs an Inter subset in `res/font`. `css/type.css` here is the stand-in.
 
-### T2. Icons
+### T3. Icons
 
-`design`, `steel`, `lock`, `arrow`, `eye`, `file`, `after`, `box`, `boxOn`, `ruler`: the paths are at the end of
-`js/icons.js`.
+`design`, `steel`, `lock`, `after`: the paths are at the end of `js/icons.js`.
 
-### T3. What today's clients change
+### T4. What today's clients change
 
-- The rail's `contract` group becomes `design` (`web/src/work.ts`, `WorkModel.kt`, `TileStrip.kt`).
-- The contract page is drawn from rows with flags and Read these first, and Keep, Strike and a decision become calls
-  (`web/src/contract.tsx`, `contractrecord.tsx`, `ContractScreen.kt`, `ContractRecord.kt`).
-- Accept gains its confirm.
-- The design's page, the start forms and the design's lines in a transcript are new.
+- The rail's `contract` group becomes `design`, and a design's epics become a group that hangs from it.
+- The contract page is drawn from rows; an accepted contract gains the view of the work.
+- The design's page, and the design's lines in a transcript, are new.
+- The requirement rim replaces the gauge wherever an epic is marked.

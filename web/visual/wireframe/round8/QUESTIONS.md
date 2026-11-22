@@ -1,102 +1,100 @@
-# Round 8: what only the owner can decide
+# Round 8, revised: what only the owner can decide
 
-Each has its options and a recommendation. The drawings follow the recommendation, so a different answer changes the
-scenarios named.
+Each has its options and what is drawn. The corrections of `[C L2230 63c9ab18]` settled the questions the first
+version asked about starting a design, who starts a steelman pass, splitting, and the confirm on Accept; those are
+gone. What I would change in his process is not here: it is in `PROPOSALS.md`.
 
-## 1. What is the structure above the epic called?
+## 1. Does a steelman pass that failed, or came back blocked, use up the budget?
 
-It is "design" in every drawing, provisionally.
+One discovery and at most one closure is decided. It does not say what a pass is when it read nothing.
 
-- **design** (as drawn). Says what it is: the thing that is designed before it is contracted. It shares a word with
-  the design language and "design system", which live in the same repository.
-- **plan**. Collides with the planner, a plan's tasks and Claude's plan mode.
-- **brief**. Collides with a step's brief and a task's brief.
-- **proposal**. Fits before acceptance and reads wrong once its epics are building.
-
-Recommendation: **design**. It is your word for it, and the collision is with documents, not with anything on screen.
-
-## 2. Does a steelman pass that failed, or came back blocked, use up the budget?
-
-The decision is one discovery and at most one closure. It does not say what a pass is when it read nothing.
-
-- **No: it is still left** (as drawn). A step that crashed and a verdict of blocked both examined nothing. The cell
-  says so, and the pass can be run again once the missing part is written. `steelman-blocked`, `steelman-failed`,
+- **No: it is still left, and the Director runs it again** (as drawn). `steelman-blocked`, `steelman-failed`,
   `closure-blocked`
-- **Yes: any return uses it.** Simpler to enforce. A design whose discovery came back blocked would then be accepted
-  with no steelman at all.
-- **A failed step no, a blocked verdict yes.** Blocked is the steelman's own word and it did run.
+- **Yes: any return uses it.** A design whose discovery came back blocked would then be proposed with no steelman.
+- **A failed step no, a blocked verdict yes.** Blocked is the steelman's own word, and it did run.
 
-Recommendation: **no, for both**. The budget exists to stop a second opinion being shopped for, and a pass that read
-nothing gave no opinion.
+Recommendation: **no, for both**. The records hold one blocked verdict in 260 logs, so this is rare either way.
 
-## 3. Who may start a steelman pass?
+## 2. On the phone, is a row of tabs the right way to join a pane to the action bar?
 
-- **Either of you** (as drawn). The conversation starts it when you have agreed the design in words, or in a goal-file
-  run; you can start it from the design. Starting asks first. `steelman-run-confirm`, `closure-confirm`
-- **Only you.** The conversation can never spend a pass by mistake. A goal-file run then needs an exception.
-- **Only the conversation.** No control on the page; you say "run it".
+Correction 3 asks for the join on every element, on the phone too. At the desk the lit tile and the pane share a
+ground and an outline. The phone has no room for a bar beside a pane.
 
-Recommendation: **either**, with the confirm on your side and a rule on the conversation's: outside a goal-file run it
-starts a pass only after you have said so.
+- **Tabs under the title: the conversation first, then each thing it holds** (as drawn). Opening a design is changing
+  tab, the lit tab is joined to the page, and the chat tab returns. `bar-design`, `bar-contract`, `bar-epic`,
+  `bar-agents`, `bar-running`
+- **Pages, as round 6**: a tile opens the next page with a back arrow. Simpler, and the link to the bar is lost the
+  moment the page opens, which is the fault he named.
 
-## 4. Do rows keep one id across the whole design?
+Recommendation: **tabs**. Two consequences to confirm. The sub-agents and what was left running stop being sheets on
+the phone and become tab pages, so all five kinds open the same way. And an open record has three rows above it: the
+conversation's title, the tabs, and the record's own head. The title could fold while a record is open.
 
-- **Yes: R1 to R11 for the design, and a contract holds some of them** (as drawn). A row that moves keeps its id, so
-  the ledger and every "from" mark stay true. A contract can then hold R4, R5, R6 with no R1. `row-move`, `row-moved`
-- **No: each contract numbers from R1**, as contracts do today. Familiar. A move renumbers, and a finding that says
-  "R6" has to be rewritten.
+## 3. Do the on-page controls stay as a second way?
 
-Recommendation: **yes**. Also: may a failure or an assumption be held by more than one contract (as drawn, F3 is in
-two)? Recommendation: yes, so a contract's level of care cannot be lowered by moving a failure out of it.
+He agreed to option buttons on a decision, Keep and Strike, and a disposition on a finding before the round
+(`[C L580 queued]`, `[C L1976 0b8c6660]`), then said every question must be answerable in chat and ranked the
+controls second `[C L2230 63c9ab18]`.
 
-## 5. What does the length signal measure, and where does it turn?
+- **Keep them, folded behind "or here"** (as drawn). `design-question-page`, `finding-on-page`, `contract-additions`
+- **Remove them.** The design is then read-only apart from Accept and Set aside.
+- **Show them open**, as the first version did.
 
-- **Lines of rows and prose above the checks; yellow from 41, red from 61** (as drawn). The same count Gambit used, so
-  41 is where the old cap was. `contract-long`
-- **Rows.** Easier to count and to explain; one long row passes.
-- **Other thresholds.**
+Recommendation: **keep them folded**. They cost little, and they work when the conversation is busy or has ended.
 
-Recommendation: **lines, 41 and 61**, as settings you can change.
+## 4. Where does the work-by-requirement view belong?
 
-## 6. Must the steps that cannot be undone have been on your screen before Accept, at every level of care?
+Correction 6 asks for "a view of work that is being done from the contract perspective".
 
-- **Whenever a step has no undo** (as drawn). `contract-irreversible`
-- **Only at severe care**, as round 6 drew it.
-- **Never: the confirm's red line is enough.**
+- **At the top of an accepted contract** (as drawn): the epic, then a row per requirement with its state, tasks and
+  proof; the contract's own sections follow. The design's overview shows each contract's rim and its epic under it.
+  `contract-work`, `design-epics-running`
+- **In the design's overview as well**: every contract's requirements listed there, so one page shows all the work. It
+  is long with four contracts.
+- **In the epic's pane**, replacing its Requirements section.
 
-Recommendation: **whenever a step has no undo**. A limited-care contract can still send something that cannot be
-called back.
+Recommendation: **as drawn**. The rim on each row of the overview is the summary; the contract is the detail.
 
-## 7. Is Accept two presses everywhere?
+## 5. More than three epics of one design: one tile of dots, or a tile each?
 
-- **Yes: Accept, then the confirm with the recorded line** (as drawn). `contract-accept-confirm`, `phone-accept`
-- **One press at the desk, the confirm on the phone only.**
-- **One press everywhere**, as round 6 drew it.
+Round 6 folds a group of more than three into one tile of dots with a picker. A design's epics now hang from the
+design's tile, whose own face is already one dot per contract.
 
-Recommendation: **two everywhere**. And a notification never accepts, on either client.
+- **One tile of dots, as round 6** (as drawn). `rail-design-epics`, `bar-epic`, `bar-many`
+- **A tile each, always**, since they are the design's children and each has a rim worth seeing. Six contracts would
+  be six tiles.
 
-Also on type: Inter's bold is drawn at 600, since 700 is heavy at 13 and 15. The mono has only 400 and 700 and keeps
-700. If you would rather have one number, say which.
+Recommendation: **as drawn**, and I am not sure. The two faces of dots, one above the other, say nearly the same
+thing; a tile each up to five might read better.
 
-## 8. What happens to contracts that exist without a design?
+## 6. What happens to contracts that exist without a design?
 
-- **Each becomes a design of one** when designs ship (recommended). One way to draw a contract.
-- **They stay as they are**, drawn as round 6 draws them, until accepted or set aside. Two contract pages for a while.
+- **Each becomes a design of one** when designs ship (recommended). One way to draw a contract. `design-of-one`
+- **They stay as round 6 draws them** until accepted or set aside. Two contract pages for a while.
 
-Recommendation: **a design of one**, made by the migration, with no research, questions or ledger.
+## 7. Can a second conversation work a design?
 
-## 9. When what an epic waits for cannot release, may you start it anyway?
+"It's something you can do in any session" `[C L2230 63c9ab18]` says any session can have one. It does not say whether
+two can share one.
 
-- **Yes, from its row, after a confirm** (as drawn): "Start it without pilot-push…" takes that start-after off.
-  `design-epic-gaps`, `successor-set-aside`
-- **No.** The only ways on are to reopen or rerun the predecessor, or to set the waiting one aside.
+- **One conversation works a design; any other may read it** (as drawn), as an epic has one steerer.
+  `design-two-convos`
+- **Any conversation in the project may change it.** No refusal to explain, and two Directors can then write the same
+  contract.
 
-Recommendation: **yes**. The order was a judgement about what depends on what, and you are the one who can say it no
-longer holds.
+Recommendation: **one**. Moving a design to another conversation is not drawn; the only way on drawn is to continue
+an ended conversation in a new one. `design-convo-ended`
 
-## 10. Does the phone get the map of the start order?
+## 8. An archived conversation whose design still waits on him
 
-- **No: the rows, in start order, each naming what it starts after** (as drawn).
-- **Yes, drawn top to bottom.** Three contracts in one wave do not fit 412 wide without shrinking the words.
+- **Round 6's rule** (as drawn): it stays waiting in Archived with its design, and returns at its next change.
+  `design-convo-archived`
+- **It cannot be archived** while its design has contracts proposed.
 
-Recommendation: **no**.
+Recommendation: **round 6's rule**.
+
+## 9. Where does the length signal turn?
+
+"I am on the fence about the 40-line limit. Sometimes I love it and sometimes I hate it." `[C L580 queued]`. Drawn as
+a warning from 41 lines and a stronger one from 61, never a refusal, both as settings. `contract-long`. Say if the
+numbers should differ, or if the Director should still split by itself at 41.

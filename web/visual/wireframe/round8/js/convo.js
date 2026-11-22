@@ -46,7 +46,7 @@
   // b: { tone, label, who, words, at, end, body, small, chips, pending, go, oneline }
   O.block = (b) => {
     const tag = b.go ? 'a' : 'div';
-    const lead = b.gauge ? O.gauge(b.gauge) : b.icon ? icon(b.icon) : '';
+    const lead = b.rim ? O.rim(b.rim) : b.gauge ? O.gauge(b.gauge) : b.icon ? icon(b.icon) : '';
     const head = `<div class="head">${lead}<span class="lbl">${esc(b.label)}</span>${when(b.who, () => `<span class="who">${esc(b.who)}</span>`)}${when(b.words, () => `<span>${esc(b.words)}</span>`)}${when(b.at, () => `<span class="at">${esc(b.at)}</span>`)}`;
     const end = when(b.end, () => `<span class="end">${b.end}</span>`);
     const open = `<${tag} class="${cls('block', b.oneline && 'oneline', b.tone, b.pending && 'pending')}"${attrs({ href: b.go ? O.go(b.go) : undefined })}>`;
@@ -93,7 +93,7 @@
     // reports a verdict (ok), or just speaks (engine).
     epicevent: (it) => {
       const tone = { question: 'attention', park: 'attention', release: 'ok', end: 'quiet', settled: 'quiet', created: 'engine' }[it.v] || 'engine';
-      return O.block({ tone, oneline: true, gauge: it.gauge, icon: EVENT_ICON[it.v] || 'gear', label: 'Epic', go: it.go, body: esc(it.text), end: `<span class="link">${esc(it.slug)}</span> ${icon('chevronRight')}` });
+      return O.block({ tone, oneline: true, gauge: it.gauge, rim: it.rim, icon: EVENT_ICON[it.v] || 'gear', label: 'Epic', go: it.go, body: esc(it.text), end: `<span class="link">${esc(it.slug)}</span> ${icon('chevronRight')}` });
     },
     // CheckBlock: a send-back round. The rail is the verdict; each check is a chip.
     checks: (it) => {
@@ -111,12 +111,13 @@
       tone: it.accepted ? 'ok' : 'attention', icon: 'doc', oneline: true, label: 'Contract', go: it.go,
       body: `${esc(it.title)} <span class="ink-3">· ${it.accepted ? `accepted ${esc(it.accepted)} · ${esc(it.counts)}` : `${esc(it.care)} care · waits for you`}</span>`, end: icon('chevronRight'),
     }),
-    // DesignBlock (round 8): where a design was started, proposed, read by the steelman, or decided: one line. The
-    // design itself is a tile on the right rail and its panel. v: 'started' | 'asks' | 'steelman' | 'proposed' |
-    // 'accepted' | 'aside' | 'moved' | 'refused'.
+    // DesignBlock (round 8): what the conversation did to its design, one line each: started it, recorded your answers
+    // from what you said, got the steelman back, proposed contracts, took your acceptance from your words. The design
+    // itself is a tile on the action bar and its pane. v: 'started' | 'recorded' | 'steelman' | 'proposed' | 'accepted' |
+    // 'aside' | 'refused' | 'delegated'.
     design: (it) => {
-      const tone = { started: 'engine', asks: 'attention', steelman: it.attention ? 'attention' : 'engine', proposed: 'attention', accepted: 'ok', aside: 'quiet', moved: 'engine', refused: 'bad' }[it.v] || 'engine';
-      const ic = { started: 'design', asks: 'question', steelman: 'steel', proposed: 'doc', accepted: 'check', aside: 'archive', moved: 'split', refused: 'cross' }[it.v] || 'design';
+      const tone = { started: 'engine', recorded: 'you', steelman: it.attention ? 'attention' : 'engine', proposed: 'attention', accepted: 'ok', aside: 'quiet', refused: 'bad', delegated: 'engine' }[it.v] || 'engine';
+      const ic = { started: 'design', recorded: 'person', steelman: 'steel', proposed: 'doc', accepted: 'check', aside: 'archive', refused: 'cross', delegated: 'agent' }[it.v] || 'design';
       return O.block({ tone, oneline: true, icon: ic, label: it.label || 'Design', go: it.go, body: `${esc(it.text)}${when(it.more, () => ` <span class="ink-3">· ${esc(it.more)}</span>`)}`, end: `<span class="link">${esc(it.slug)}</span> ${icon('chevronRight')}` });
     },
     // Reply: the only plain full-width text. No rail, no surface.

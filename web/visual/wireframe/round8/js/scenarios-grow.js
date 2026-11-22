@@ -1,104 +1,91 @@
-// Round 8 wireframe: the design growing while its conversation works. Research arriving, the questions it asks, the
-// approaches it compares, and the draft's sections forming: the failure table and its level of care, the assumptions
-// and their if-wrong clauses.
+// Round 8 wireframe: the design growing. Research the Director starts by itself, its questions asked in the
+// conversation and answered there in a line each, the approaches, and the first draft. The design's pane is the record
+// of it; the conversation is where he reads and answers.
 (() => {
   'use strict';
   const { W } = O;
   const D = W.D;
   const grow = D.reg('The design growing');
 
-  const exploring = (over = {}) => D.design({ stage: 'Explore', tone: 'live', pills: [['exploring · 8m', 'live']], stageWords: { Explore: '3 reports back · 1 reading · 1 blocked' },
-    now: 'Three reports are back, one is still reading, and one is blocked: its reproduction writes files, so research did not run it.',
-    research: D.researchAll({ running: true }), researchNote: '3 returned · 1 running · 1 blocked', log: D.log('start'), ...over });
-  const researchConvo = { items: D.talk('research'), work: D.work({ live: true, state: 'exploring' }), dock: D.DOCK.working('Read', 'push/send.go', '0:42') };
-  const open = (key) => exploring({ research: D.researchAll({ running: true }).map((r) => (r.name === D.research[key].name ? { ...r, open: true } : r)), scrollTo: '#research' });
+  // ---------- research ----------
 
-  grow('design-research', 'Research arriving', 'Each research step is a row from the moment it starts: its question, then its answer in a line when it returns. A report that could not find something says NOT FOUND and wears a chip; one that could not do what it needed is blocked and says why; a running one says what it is reading. Nothing here waits on you.', () => ({
-    convo: researchConvo, tone: 'live', record: () => O.designPage(exploring()),
-  }));
-  grow('research-report', 'A research report, opened', 'A report is its answer, then one line for each claim with the file and line that shows it, then what was looked for and not found with the command that looked, then what was not inspected. Under it: the rows of the design that came from it.', () => ({
-    convo: researchConvo, tone: 'live', record: () => O.designPage(open('office')),
-  }));
-  grow('research-not-found', 'A report that found nothing', 'NOT FOUND is an answer, drawn in attention so it is not read as a fact. The report says what was checked and what was out of reach, and names the assumption the design now rests on; that assumption wears “rests on a NOT FOUND” wherever it is drawn.', () => ({
-    convo: researchConvo, tone: 'live', record: () => O.designPage(open('shift')),
-  }));
-  grow('research-blocked', 'A report that is blocked', 'Research only reads. When the question needs something run that writes files, the report is blocked: it gives the exact command and says it was not run. The conversation can hand the command to a test run; nothing asks you.', () => ({
-    convo: researchConvo, tone: 'live', record: () => O.designPage(open('stale')),
-  }));
+  const rs = (over = {}) => D.design({ stage: 'Research', tone: 'live', pills: [['research · 4m', 'live'], ['4 questions for you', 'attention']], stageWords: { Research: '3 back · 1 running · 1 blocked', Questions: '4 asked in the conversation' },
+    now: 'Three scouts are back, one is still reading, and one could not run. Four questions are open in the conversation.',
+    needs: [{ icon: 'question', ids: ['Q1', 'Q2', 'Q3', 'Q4'], text: 'asked in the conversation at 13:04', act: 'Answer there', go: 'design-questions' }],
+    questions: D.QS.asked(), research: D.researchAll({ running: true }), researchNote: '3 returned · 1 running · 1 blocked', log: D.log('start'), scrollTo: '#research', ...over });
+  const rsConvo = { items: D.talk('research', 6), work: D.work({ live: true, state: 'researching', asks: [{ name: D.SLUG, asks: '4 questions, asked at 13:04', act: 'Open', go: 'design-questions' }] }), here: D.SLUG, dock: D.DOCK.working('Read', 'push/send.go', '0:42') };
+  const open = (key, running = true) => D.researchAll({ running }).map((r) => (r.name === D.research[key].name ? { ...r, open: true } : r));
+  grow('design-research', 'Research, running by itself', 'PROCESS.md 2 · correction 4 [C L2230 63c9ab18]',
+    'The Director sends out read-only scouts without being asked and says so in the conversation. Each is a row in the design: its question, then its answer in a line, or what it is doing while it runs. The design’s tile carries the running dot, and the inbox shows the design under its conversation, so a step of a design is never invisible, which is what he could not see before [T L748]. There is no control that starts research.', () => ({
+      convo: rsConvo, record: () => O.designPage(rs()),
+    }));
+  grow('research-report', 'A research report, opened', 'PROCESS.md 2 · agreed [C L310], [C L580 queued]',
+    'He reads research as the Director’s bullets in the conversation. A row opens to the scout’s own report for the times he wants the source: the answer, each claim with its file and line, what was not inspected, and the rows of the contracts that came from it.', () => ({
+      convo: rsConvo, record: () => O.designPage(rs({ research: open('hash') })),
+    }));
+  grow('research-not-found', 'Research that did not find it', 'PROCESS.md 2 · agreed [C L310], [C L580 queued]',
+    'NOT FOUND is an answer, in attention, with exactly what was checked. What rests on it is carried as an assumption, and the report says which row: pilot-push P1. The Director said the same in the conversation.', () => ({
+      convo: rsConvo, record: () => O.designPage(rs({ research: open('shift') })),
+    }));
+  grow('research-blocked', 'A research step that could not run', 'PROCESS.md 2 · agreed [C L310], [C L580 queued]',
+    'Research only reads. A step that would have had to write says so, gives the command it did not run, and says what the Director does about it. Nothing is asked of him.', () => ({
+      convo: rsConvo, record: () => O.designPage(rs({ research: open('stale') })),
+    }));
 
   // ---------- questions ----------
 
-  const asking = (o = {}, over = {}) => D.design({ stage: 'Explore', tone: 'attention', pills: [['asks you 2 questions · 4m', 'attention']], stageWords: { Explore: '5 reports · asks you 2 questions' },
-    now: 'Two questions only you can answer, before the conversation compares ways to do this.',
-    ask: O.question(D.Q.Q1, { n: 1, of: 2, ...o }),
-    needs: [{ icon: 'question', ids: ['Q2'], text: D.Q.Q2.q, act: 'Next', go: 'design-questions' }],
-    research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start'), ...over });
-  const askWork = D.work({ asks: [{ name: 'tide-alerts', asks: 'asks: who should hear about a change?', act: 'Answer', go: 'design-questions' }], state: 'asks you 2 questions' });
-  const askConvo = { items: D.talk('questions'), work: askWork, here: D.SLUG, dock: D.DOCK.waiting };
-  grow('design-questions', 'The conversation asks', 'A question the conversation asks through the design is the Ask, under Now: who asks, the question, its options with what each does, the recommended one marked with its reason. Two questions are “1 of 2”; the page keeps one loud thing. It can also be answered in words in the conversation, which records it as yours.', () => ({
-    convo: askConvo, tone: 'attention', record: () => O.designPage(asking()),
-  }), { differs: ['On touch the options are 48 high and key caps are not drawn.'] });
-  grow('design-question-picked', 'A question, picked', 'Pick, then confirm, as an epic’s question is answered. The line that will be recorded is shown before it is sent, with “you” in it.', () => ({
-    convo: askConvo, tone: 'attention', record: () => O.designPage(asking({ picked: 1 })),
-  }));
-  grow('design-question-other', 'A question, answered in other words', 'Something else takes a typed answer. The conversation reads it; nothing is chosen for you.', () => ({
-    convo: askConvo, tone: 'attention', record: () => O.designPage(asking({ other: 'The office, the pilots on shift, and the duty harbour master.' })),
-  }));
-  const answeredD = () => D.design({ stage: 'Approach', tone: 'live', pills: [['comparing approaches · 1m', 'live']], stageWords: D.words('Approach', 'comparing three'),
-    now: 'Both questions are answered. The conversation is comparing ways to do it.', questions: D.QS12, research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start', 'q12') });
-  grow('design-questions-answered', 'Questions, answered', 'A settled question is one line: who answered, the question, the answer, and your own words when you gave any. It stays on the design for good, and each row it shaped says “from Q2”.', () => ({
-    convo: { items: D.talk('answered'), work: D.work({ live: true, state: 'comparing approaches' }), dock: D.DOCK.working('step_start', 'research · pilot pushes', '0:12') }, tone: 'live', record: () => O.designPage(answeredD()),
-  }));
+  const qs = (over = {}) => D.design({ stage: 'Questions', tone: 'attention', pills: [['4 questions for you', 'attention']], stageWords: D.words('Questions', '4 asked · 0 settled', { Research: '4 back · 1 blocked' }),
+    now: 'The research is back. Four questions are open; the Director asked them in the conversation and goes on drafting what does not depend on them.',
+    needs: [{ icon: 'question', ids: ['Q1', 'Q2', 'Q3', 'Q4'], text: 'asked in the conversation at 13:04, each with a recommendation', act: 'Answer there', go: 'design-questions' }],
+    questions: D.QS.asked(), research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start'), scrollTo: '#questions', ...over });
+  const qConvo = { items: D.talk('research', 5), work: D.work({ state: '4 questions for you', asks: [{ name: D.SLUG, asks: '4 questions, asked at 13:04: answer by number', act: 'Open', go: 'design-questions' }] }), here: D.SLUG, dock: D.DOCK.waiting };
+  grow('design-questions', 'The Director asks, in the conversation', 'PROCESS.md 3',
+    'Questions are asked in prose, numbered, two to four at a time, each with its options and a recommendation. They are in the conversation, where he answers, and the turn ends on them without the blocking question tool. The design keeps each one as a row that says where it was asked; the band and the tile say four things wait on him.', () => ({
+      convo: qConvo, record: () => O.designPage(qs()),
+    }));
+  const ans = (over = {}) => D.design({ stage: 'Questions', tone: 'attention', pills: [['Q3 is open', 'attention']], stageWords: D.words('Questions', '3 of 4 settled · Q3: you asked back', { Research: '4 back · 1 blocked' }),
+    now: 'Three questions are settled from your reply. On Q3 you asked back; the Director answered, and it stays open until you say.',
+    needs: [{ icon: 'question', ids: ['Q3'], text: 'Every change, or only the next two days? The Director answered your question at 13:22', act: 'Answer there', go: 'design-questions-answered' }],
+    questions: D.QS.answered(), qChat: 'design-questions-answered', research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start', 'q124'), scrollTo: '#questions', ...over });
+  const aConvo = { items: D.talk('answered', 4), work: D.work({ state: 'Q3 is open', asks: [{ name: D.SLUG, asks: 'Q3: every change, or only the next two days?', act: 'Open', go: 'design-questions-answered' }] }), here: D.SLUG, dock: D.DOCK.done('13:22') };
+  grow('design-questions-answered', 'He answers in one message; the record takes it from his words', 'PROCESS.md 3 · correction 4 [C L2230 63c9ab18]',
+    'One reply, by number, a few words each. The Director records each answer with a tool, and one line in the transcript says what was recorded. In the design each settled question shows the answer, that he settled it, and the words it was taken from, exactly as typed. His third line was a question back, so Q3 is not settled: it says he asked back, and stays open. Nothing is ever recorded as his that he did not say [D2 L3982].', () => ({
+      convo: aConvo, record: () => O.designPage(ans()),
+    }));
+  grow('design-question-page', 'The second way: a question’s options on the page', 'agreed [C L310], [C L580 queued] · ranked second by correction 4 [C L2230 63c9ab18]',
+    'Every question can be settled by talking. Its options are also controls in the design: “or here” opens them, pick and confirm, and the line that will be recorded is shown first. Answering here tells the Director, as a reply would. It is the second way, so it is folded until asked for.', () => ({
+      convo: aConvo, record: () => O.designPage(ans({ qOpen: 'Q3', qPicked: 0 })),
+    }));
 
   // ---------- approaches ----------
 
-  const comparing = (appr) => D.design({ stage: 'Approach', tone: 'attention', pills: [['asks you to choose an approach · 2m', 'attention']], stageWords: D.words('Approach', 'three compared · yours to choose'),
-    now: 'Three ways to do it. One is recommended; the choice is yours.', approaches: { ...D.approaches, ...appr }, questions: D.QS12, research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start', 'q12') });
-  const apprWork = D.work({ asks: [{ name: 'tide-alerts', asks: 'three approaches to choose from', act: 'Choose', go: 'design-approaches' }], state: 'asks you to choose an approach' });
-  const apprConvo = { items: D.talk('approach'), work: apprWork, here: D.SLUG, dock: D.DOCK.waiting };
-  grow('design-approaches', 'Approaches, compared', 'Two or three ways to do it, side by side with the same four facts for each: its shape, what it costs, where it wins or loses, and when to think again. The recommended one is marked and says why. Each names the research it rests on.', () => ({
-    convo: apprConvo, tone: 'attention', record: () => O.designPage(comparing({})),
-  }), { differs: ['On touch the approaches stack, one card each, the recommended one first.'] });
-  grow('design-approach-picked', 'An approach, picked', 'Pick, then confirm, with the line that will be recorded.', () => ({
-    convo: apprConvo, tone: 'attention', record: () => O.designPage(comparing({ picked: 0 })),
-  }));
-  const drafting = (over = {}) => D.design({ stage: 'Draft', tone: 'live', pills: [['drafting · 6m', 'live']], stageWords: D.words('Draft', 'writing what will be true when done'),
-    now: 'The conversation is drafting: what could go wrong is written, and what will be true when done is being written now.',
-    contracts: [{ name: 'tide-alerts', title: 'The harbour office and the pilots on shift hear when a published tide table changes.', care: 'severe', after: [], state: 'drafting', go: 'contract-drafting' }], contractsNote: '1 · being drafted',
-    approaches: D.CHOSEN, questions: D.QS12, research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start', 'q12', 'approach'), ...over });
-  grow('design-approach-chosen', 'An approach, chosen', 'The chosen approach keeps its card and says who chose it; the others stay beside it with why they lose and when to think again, and become “why not the other ways” in each contract. From here the design has a contract, being drafted.', () => ({
-    convo: { items: D.talk('chosen').concat(D.TALK.draft.slice(0, 1)), work: D.work({ live: true, grid: ['live'], state: 'drafting' }), dock: D.DOCK.working('contract_row', 'F3 An alert named the wrong port', '0:02') }, tone: 'live', record: () => O.designPage(drafting({ scrollTo: '#approach' })),
-  }));
-  grow('design-drafting', 'The design while its draft is written', 'The design’s page reads newest stage first. While the draft is written it has one contract, named for the design, and its row says what it holds so far.', () => ({
-    convo: { items: D.talk('draft'), work: D.work({ live: true, grid: ['live'], state: 'drafting' }), dock: D.DOCK.working('contract_row', 'R5 One table makes one alert.', '0:04') }, tone: 'live', record: () => O.designPage(drafting()),
-  }));
+  const ap = (over = {}) => D.design({ stage: 'Design', tone: 'attention', pills: [['3 approaches compared', 'attention'], ['Q3 is open', 'attention']], stageWords: D.words('Design', '3 approaches · A recommended'),
+    now: 'The Director compared three approaches in the conversation and recommends the first. It goes on with that one unless you say otherwise.',
+    approaches: { ...D.approaches, asked: '13:28' }, questions: D.QS.answered(), research: D.researchAll(), researchNote: '4 returned · 1 blocked', log: D.log('start', 'q124'), scrollTo: '#approach', ...over });
+  grow('design-approaches', 'The approaches, compared in the conversation', 'PROCESS.md 4 · agreed [C L310], [C L580 queued]',
+    'A, B and C with the recommended one first and why the others lose: that is a message in the conversation. The design keeps the same comparison as cards with the same facts for each, and the research each rests on. There is nothing to press: he answers as he answers any question.', () => ({
+      convo: { items: D.talk('approach', 4).slice(0, -2), work: D.work({ state: '3 approaches compared', asks: [{ name: D.SLUG, asks: 'three approaches: A, unless you say otherwise', act: 'Open', go: 'design-approaches' }] }), here: D.SLUG, dock: D.DOCK.waiting }, record: () => O.designPage(ap()),
+    }));
+  grow('design-approach-chosen', 'The approach, chosen in three words', 'PROCESS.md 4',
+    '“Yes, the sender.” The chosen approach is marked, with who chose it and his words; the others stay, each with when to reconsider it.', () => ({
+      convo: { items: D.talk('approach', 4), work: D.work({ live: true, state: 'drafting' }), here: D.SLUG, dock: D.DOCK.working('contract_row', 'F1 The office received the same alert many times.', '0:05') },
+      record: () => O.designPage(ap({ tone: 'live', pills: [['drafting', 'live'], ['Q3 is open', 'attention']], stageWords: D.words('Design', 'a sender on the change record'), now: 'The approach is chosen. The Director is drafting.', approaches: D.CHOSEN, log: D.log('start', 'q124', 'approach') })),
+    }));
 
-  // ---------- the draft's sections forming ----------
+  // ---------- the first draft ----------
 
-  // The one contract before the split holds every row written so far.
-  const ALLF = [...D.contract('feed').failures, ...D.contract('office').failures.map((f) => ({ ...f, also: undefined })), D.contract('pilots').failures[1], ...D.contract('history').failures].sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
-  const draft = (over = {}, marks = {}) => {
-    const c = D.contract('office', { name: 'tide-alerts', title: 'The harbour office and the pilots on shift hear when a published tide table changes.', state: 'drafting', pillWords: 'being drafted · 6m', intent: D.IDEA, care: 'severe', careBy: ['F3'], lines: 0, after: [], record: 'being drafted since 13:33 · not proposed yet',
-      failures: ALLF, additions: undefined, reqs: [], premises: [], exclusions: [], approach: '', alternatives: [], steps: [], then: '', checks: undefined, ...over });
-    ['failures', 'reqs', 'premises'].forEach((k) => { c[k] = c[k].map((r) => (marks[r.id] ? { ...r, ...marks[r.id] } : r)); });
-    return c;
-  };
-  const DRAFT_BAND = () => ({ slug: D.SLUG, words: 'being drafted', go: 'design-drafting', contracts: [{ name: 'tide-alerts', state: 'drafting', go: 'contract-drafting' }] });
-  const draftConvo = { items: D.talk('draft'), work: D.work({ live: true, grid: ['live'], state: 'drafting' }), here: 'tide-alerts', dock: D.DOCK.working('contract_row', 'R5 One table makes one alert.', '0:04') };
-  const R = (key, id) => D.contract(key).reqs.find((r) => r.id === id);
-
-  grow('contract-drafting', 'A contract’s sections forming', 'The record is the document, so the draft can be read while it is written: a row appears when the conversation writes it. A section that is not written yet is not drawn; the one being written says so, and its newest row is dashed until it is whole. A draft has no version and cannot be accepted.', () => ({
-    convo: draftConvo, tone: 'live', label: 'contract',
-    record: () => O.contractPage(draft({ writing: 'What will be true when done', reqs: [R('feed', 'R1'), R('office', 'R4'), { ...R('office', 'R5'), pending: 'adding', test: '', cmd: '' }] }), { design: DRAFT_BAND(), bar: { state: 'drafting' } }),
-  }));
-  grow('contract-failures', 'The failure table, and the level of care', 'Each failure is written as you would experience it and rated limited, serious or severe. The worst row sets the level of care, and the line under the table names it. A rating the conversation inferred, where you said nothing, is marked and can be set by you from the row.', () => ({
-    convo: { ...draftConvo, dock: D.DOCK.working('contract_row', 'F6 An alert went out for a withdrawn table', '0:02') }, tone: 'live', label: 'contract',
-    record: () => O.contractPage(draft({ writing: 'What could go wrong, and how much we care', careNote: 'you said so in Q2' }, { F3: { from: ['Q2'] }, F6: { inferred: true }, F7: { pending: 'adding' } }), { design: DRAFT_BAND(), bar: { state: 'drafting' }, ratingMenu: O.touch() ? undefined : 'F6' }),
-    phoneOver: () => O.sheet(O.menu([{ label: 'limited', sub: 'you recover in minutes and lose only time' }, { label: 'serious', sub: 'real effort or money, or someone else is affected' }, { label: 'severe', sub: 'cannot be undone, harms someone, or exposes a secret' }], { class: 'two' }), { title: 'How bad would F6 be for you?', sub: 'The conversation inferred “limited”. You have not said.' }),
-  }), { differs: ['On touch the ratings are a sheet.'] });
-  const PREM = [...D.contract('feed').premises, ...D.contract('office').premises, ...D.contract('pilots').premises];
-  grow('contract-assumptions', 'Assumptions, and what happens if each is wrong', 'An assumption is a fact the design depends on, with where it was seen. Its if-wrong clause opens with a verdict: what you asked for survives, or cannot. One that rests on something research did not find says so in the row.', () => ({
-    convo: { ...draftConvo, dock: D.DOCK.working('contract_row', 'P4 Pilots’ phones already receive pushes', '0:03') }, tone: 'live', label: 'contract',
-    record: () => O.contractPage(draft({ writing: 'What I’m assuming', reqs: [R('feed', 'R1'), R('feed', 'R2'), R('office', 'R4'), R('office', 'R5'), R('office', 'R6'), R('pilots', 'R8'), R('pilots', 'R9')], premises: PREM }, { F3: { from: ['Q2'] }, P4: { pending: 'adding' } }), { design: DRAFT_BAND(), bar: { state: 'drafting' }, scrollTo: 'section[aria-label="What I’m assuming"]' }),
-  }));
+  const draft = () => D.contract('office', { name: 'tide-alerts', title: 'The harbour office and the pilots on shift hear when a published tide table changes.', state: 'drafting', care: 'severe', careBy: ['F2'], lines: 17, after: [], open: 1,
+    intent: D.IDEA, writing: 'What will be true when done', reqs: D.BASE.office.reqs.slice(0, 2).map((r, i) => (i === 1 ? { ...r, pending: 'adding' } : r)),
+    additions: [], premises: [], exclusions: [], approach: '', alternatives: [], steps: [], then: '', checks: null, questions: [D.Q3_ASKED_BACK] });
+  const dConvo = { items: D.talk('draft', 5), work: D.work({ grid: ['draft'], live: true, state: 'drafting' }), here: D.SLUG, dock: D.DOCK.working('contract_row', 'R2 One table makes one alert.', '0:04') };
+  const dList = () => [{ name: 'tide-alerts', title: 'The harbour office and the pilots on shift hear when a published tide table changes.', care: 'severe', lines: 17, after: [], state: 'drafting', go: 'contract-drafting' }];
+  grow('design-drafting', 'The first draft, being written', 'PROCESS.md 4 · agreed [C L1925], [C L1976]',
+    'A draft is a contract of the design from its first row. The design lists it with its state; its level of care is already set by the worst thing that could go wrong, which he rated in his first reply.', () => ({
+      convo: dConvo, record: () => O.designPage(ap({ tone: 'live', pills: [['drafting', 'live'], ['Q3 is open', 'attention']], stageWords: D.words('Design', 'drafting 1 contract'), now: 'The Director is drafting one contract. What could go wrong is written; what will be true when done is being written.', approaches: D.CHOSEN, contracts: dList(), contractsNote: '1 being drafted', log: D.log('start', 'q124', 'approach'), scrollTo: '#contracts' })),
+    }));
+  grow('contract-drafting', 'A contract while it is drafted', 'round 6 flows.md 7 · agreed [C L1925], [C L1976]',
+    'The draft is read as it is written, row by row, in the design’s pane: the head of the pane still says design, then the design, then this contract. A section not yet written is not drawn; the one being written says so, and the row being added is dashed. Accept is closed until it is proposed.', () => ({
+      convo: { ...dConvo, here: 'tide-alerts' },
+      record: () => O.contractPage(draft(), { design: { slug: D.SLUG, words: 'drafting 1 contract', contracts: dList() }, bar: { state: 'drafting' } }),
+    }));
 })();
