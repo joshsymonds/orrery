@@ -34,10 +34,10 @@
     'The same line once the contracts are epics: “4 contracts · 1 released · 2 building”. Epics are not listed in the head. They are the design’s children and are reached through it, as the inbox’s tree has them.', () => ({
       convo: runConvo(), phone: () => D.convo(runConvo()),
     }));
-  const NARROW = 'Under 1250 the pane lies over the chat from the right edge, still under the subject’s row, which stays whole above it.';
-  const DIFF = ['On touch the record is a sheet over the chat. It rises to just under the conversation’s head, so the lit subject it came from stays in view above it, and its own head repeats the subject’s face and name.'];
+  const NARROW = 'Under 1250 the pane lies over the chat from the right edge, inside the same bracket: the band above it, the spine down its left, the foot under it.';
+  const DIFF = ['On touch the record is a sheet over the chat, on the side’s ground, in the same bracket: the subject’s band directly above it, a spine down its left edge, a foot under it.'];
   head('subject-open', 'The design, open from the subject', `${CH} · correction 3 [C L2230 63c9ab18]`,
-    'Pressing the subject opens the design beside the chat, and the pane hangs from the subject’s row: the row runs across the top of both, no line lies between the row and the pane, and one line bounds the chat on its top and right. The subject is lit and says “open beside”. The pane’s head begins with the same face and the words “working on”. The chat keeps its place and stays the page.', () => ({
+    'Pressing the subject opens the design beside the chat. Two things then say, without a word, that this pane is that subject. The subject’s row becomes a band in the focus colour, and the band goes on down the pane’s left side and under it: the pane sits in a bracket that begins at its subject, and the chat is outside it, its near corner rounded where the band turns down. And the pane is on the side’s ground, the inbox’s, which is darker than the chat’s, so it reads as another surface. On the band the design is a pill on that same ground. Pressing the subject again, or Close in the pane, shuts it.', () => ({
       convo: runConvo(), record: () => O.designPage(built(), { close: 'subject-design-epics' }),
     }), { narrow: NARROW, differs: DIFF });
   head('subject-contract', 'A contract, reached through its design', `${CH} · correction 6 [C L2230 63c9ab18]`,
@@ -92,7 +92,7 @@
   const DETAIL = { kind: 'agent', who: 'Explore', what: 'Find every caller of keeperFor', doing: 'Grep keeperFor\\(', clock: '2:11', brief: 'Find every caller of `keeperFor` in `internal/` and say which of them pass a week and which a day.', under: 'Started by this conversation’s turn at 14:20. The turn waits on it.',
     lines: [{ name: 'Glob', arg: 'internal/**/*.go', note: '212 files' }, { name: 'Grep', arg: 'keeperFor\\(', note: '9 matches' }, { name: 'Read', arg: 'internal/rota/keeper.go', status: 'running', clock: '0:04' }] };
   head('activity-open', 'Opening a running thing', CH,
-    'Pressing a line opens its detail beside the chat: what it is for, and what it is doing now, as tool lines. The line is lit, and the pane’s head repeats it: its glyph, “running”, who and what. It is a card of its own, since it hangs from the foot of the chat and not from the head.', () => ({
+    'Pressing a line opens its detail beside the chat: what it is for, and what it is doing now, as tool lines. The line is lit in the focus colour, and the pane is a card on the side’s ground with a spine in that same colour; its head repeats the line: its glyph, “running”, who and what. It cannot sit in a bracket, since its line is at the foot of the chat.', () => ({
       desk: () => O.desk({ inboxState: 'rail', open: 'convo-working', side: 'panel', pages: [oneLamp({ on: AGENT.desc, paneKind: 'act', panel: O.sidePane({ kind: 'act', label: 'running now', page: O.activityPage(DETAIL, { close: 'activity-one' }) }) })] }),
       phone: () => oneLamp({ on: AGENT.desc, paneKind: 'act', over: O.activityPage(DETAIL, { close: 'activity-one' }) }),
     }), { narrow: 'Under 1250 the detail lies over the chat from the right edge; the lit line stays under it at the chat’s foot.', differs: ['On touch the detail is a sheet over the chat.'] });

@@ -13,6 +13,8 @@
 //   the document is wider than the window, so the whole page would scroll sideways;
 //   an element ends to the right of the window and nothing between it and the page clips or scrolls it;
 //   an element's content is wider than its own box and the box lets it spill (overflow is visible).
+// It also reads two grounds, since check.mjs has no styles: a pane must be on a different ground from the chat, and a
+// pane opened from the subject must be held by a bracket in the colour of the subject's band.
 // check.mjs cannot see any of this: it has no layout. Run both before a commit.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +45,15 @@ const measure = () => {
     else if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible') out.push(`${name(el)} holds ${el.scrollWidth} in a box of ${el.clientWidth}`);
     if (out.length >= 4) break;
   }
+  // A pane is another surface than the chat, and a pane opened from the subject is held by a bracket in the subject's
+  // own colour. Both are read from the computed grounds, not from a picture.
+  const ground = (el) => getComputedStyle(el).backgroundColor;
+  const chat = document.querySelector('.ccols > .page, .app.touch > .page');
+  const pane = document.querySelector('.cpane > .page, .sheet.tall');
+  if (chat && pane && ground(chat) === ground(pane)) out.push(`the pane is on the chat's ground (${ground(pane)})`);
+  const band = document.querySelector('.subject.open > .subj.work');
+  const bracket = document.querySelector('.cpane.from-sub, .sheet-scrim.rec:not(.act)');
+  if (bracket && (!band || ground(band) !== ground(bracket))) out.push(`a pane opened from the subject is not held by a bracket in the subject's colour`);
   return out;
 };
 

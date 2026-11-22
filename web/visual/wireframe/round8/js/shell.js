@@ -21,7 +21,7 @@
     return `<a class="${cls('row', o.cur && 'cur', o.open && 'open', o.menu && 'menu-open', o.hover && 'hover')}"${attrs({ href: O.go(r.go || r.id), 'data-unseen': r.unseen, 'aria-current': o.open ? 'page' : undefined })}>`
       + `<span class="dot"${attrs({ title: r.unseen ? 'new since you looked' : undefined })}></span>${O.stateGlyph(r.state)}<span class="title">${esc(r.title)}</span><span class="age">${esc(r.age || '')}</span>`
       + `${l2}${when(r.tag, () => `<span class="l2 tag">${esc(r.tag)}</span>`)}`
-      + `${O.iconBtn('more', 'Archive, open beside…', { class: 'more-btn', tipSide: 'left' })}${menu}</a>`;
+      + `${O.iconBtn('more', 'Archive, mark seen, open in a new window', { class: 'more-btn', tipSide: 'left' })}${menu}</a>`;
   };
 
   // rowMenu draws what a row's More opens. On touch the same items are a sheet, opened by a long press.
@@ -225,7 +225,9 @@
   // subject draws the Subject under a conversation's title row: its goal, when it has one, and what it is working on.
   // One thing is one line: "Working on", its face, its name, where it stands in words, and what it asks of you, if
   // anything. Several are a short list on that line, with the way to all of them. Pressing a thing opens it beside the
-  // chat, and the pane hangs from this row. A conversation that works on nothing has no subject.
+  // chat; pressing it again shuts the pane. While a pane is open the row is a band in the focus colour, and the band
+  // goes on down the pane's side and under it: the pane is held in a bracket that begins at its subject. A
+  // conversation that works on nothing has no subject.
   // o: { on (the thing whose pane is open, or 'all' for the overview of several), allGo }
   O.subject = (w, o = {}) => {
     const things = thingsOf(O.holdsOf(w));
@@ -234,20 +236,26 @@
     const touch = O.touch();
     const isOn = (t) => !!o.on && (t.key === o.on || t.kids.includes(o.on));
     const words = (t) => `<span class="${cls('st', t.live && 'is-live')}">${esc(t.words)}</span>${when(t.ask, () => `<span class="ask">${icon('question')}${esc(t.ask)}</span>`)}`;
+    // The thing whose pane is open is a pill on the band: its face and its name on the page's ground. Nothing else
+    // marks it, and no words say that it is open: the band wraps the pane.
+    const pill = (t) => `<span class="spill">${t.face}<b class="nm">${esc(t.name)}</b></span>`;
     let row = '';
+    let open = false;
     if (things.length === 1) {
       const t = things[0];
-      row = `<a class="${cls('subj', 'work', t.ask && 'attention', isOn(t) && 'on')}" href="${O.go(t.go || 'subject-open')}"${lit(isOn(t))}><span class="what">Working on</span>${t.face}<b class="nm">${esc(t.name)}</b>${words(t)}`
-        + `<span class="end">${isOn(t) ? (touch ? 'open below' : 'open beside') : 'Open'}${icon(isOn(t) ? 'chevronDown' : 'chevronRight')}</span></a>`;
+      open = isOn(t);
+      row = `<a class="${cls('subj', 'work', t.ask && 'attention', open && 'on')}" href="${O.go(t.go || 'subject-open')}" aria-expanded="${open}"${lit(open)}><span class="what">Working on</span>${pill(t)}${words(t)}`
+        + `${when(!open, () => `<span class="end">${icon('chevronRight')}</span>`)}</a>`;
     } else if (things.length) {
       const cap = touch ? 1 : 3;
       const all = o.on === 'all';
       const asks = things.filter((t) => t.ask).length;
+      open = all || things.some(isOn);
       row = `<div class="${cls('subj', 'work', 'many', asks && 'attention')}"><span class="what">Working on</span>`
-        + each(things.slice(0, cap), (t) => `<a class="${cls('schip', t.ask && 'attention', isOn(t) && 'on')}" href="${O.go(t.go || 'subject-open')}"${attrs({ title: t.ask || t.words })}${lit(isOn(t))}>${t.face}<b class="nm">${esc(t.name)}</b><span class="st">${esc(t.words)}</span>${when(t.ask, () => '<span class="q">?</span>')}</a>`)
-        + `<a class="${cls('end', all && 'on')}" href="${O.go(o.allGo || 'subject-many-open')}"${lit(all)}>${things.length > cap ? `and ${things.length - cap} more · ` : ''}all ${things.length}${icon(all ? 'chevronDown' : 'chevronRight')}</a></div>`;
+        + each(things.slice(0, cap), (t) => `<a class="${cls('schip', t.ask && 'attention', isOn(t) && 'on')}" href="${O.go(t.go || 'subject-open')}" aria-expanded="${isOn(t)}"${attrs({ title: t.ask || t.words })}${lit(isOn(t))}>${pill(t)}<span class="st">${esc(t.words)}</span>${when(t.ask, () => '<span class="q">?</span>')}</a>`)
+        + `<a class="${cls('end', all && 'on')}" href="${O.go(o.allGo || 'subject-many-open')}" aria-expanded="${all}"${lit(all)}>${things.length > cap ? `and ${things.length - cap} more · ` : ''}all ${things.length}${when(!all, () => icon('chevronRight'))}</a></div>`;
     }
-    return `<div class="subject" aria-label="what this conversation is for, and what it is working on">${when(goal, () => `<div class="subj goal">${icon('goal')}<span class="what">Goal</span><span class="st">${esc(goal)}</span></div>`)}${row}</div>`;
+    return `<div class="${cls('subject', open && 'open')}" aria-label="what this conversation is for, and what it is working on">${when(goal, () => `<div class="subj goal">${icon('goal')}<span class="what">Goal</span><span class="st">${esc(goal)}</span></div>`)}${row}</div>`;
   };
 
   // hrow draws one thing a conversation works on as a row of words: its face, its name, where it stands, and under
@@ -301,8 +309,9 @@
       + `<p class="inote"><span>When it ends, its line above the composer goes, and it is a line in the conversation where it ended.</span></p></section>`,
   });
 
-  // sidePane draws what is open beside the chat. One opened from the subject hangs from the subject's row: no line
-  // lies between them. One opened from an activity line is a card of its own, and that line is lit. p: { kind: 'sub' |
+  // sidePane draws what is open beside the chat, on the side's ground, which is not the chat's. One opened from the
+  // subject sits inside the subject's bracket. One opened from an activity line is a card of its own with a spine in
+  // the same colour as its lit line. p: { kind: 'sub' |
   //   'act', label, page }
   O.sidePane = (p) => `<aside class="${cls('cpane', p.kind === 'act' ? 'from-act' : 'from-sub')}" aria-label="${esc(p.label || 'pane')}">${p.page}</aside>`;
 

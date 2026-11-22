@@ -21,7 +21,7 @@ the record of that, and the subject in the conversation's head. Every decision c
 |---|---|---|---|
 | what it works on | the subject, one line under the title | the same | the same line under the title |
 | what runs under it | a line above the composer for each thing running | the same | the same, without what each is reading |
-| a pane | beside the chat, hanging from the subject's row | lies over the chat, still under the subject's row; Close or `]` returns | a sheet over the chat, under the conversation's head |
+| a pane | beside the chat, on the side's ground, inside the subject's bracket | lies over the chat, in the same bracket; Close or `]` returns | a sheet over the chat, in the same bracket, under the subject's band |
 | a contract | in its design's pane, one level down | the same | in the same sheet, one level down |
 | the start order | a small map, and a row per contract | the same | the rows only, in start order |
 
@@ -136,7 +136,9 @@ The action bar is gone. The chat is the page.
 - A conversation that works on nothing has no subject, and with nothing running, no line. `subject-none`
 - What it works on is the subject under its title: "Working on", a face, a name, where it stands, what it asks.
   `subject-design`, `subject-design-epics`
-- Pressing the subject opens the design beside the chat; the pane hangs from the subject's row. `subject-open`
+- Pressing the subject opens the design beside the chat. The subject's row becomes a band that goes on down the pane's
+  side and under it, so the pane sits in a bracket that begins at its subject. Pressing the subject again shuts it.
+  `subject-open`
 - A contract and an epic are reached through their design, in the same pane. `subject-contract`, `subject-epic`
 - An epic steered without a design is the subject the same way. `subject-epic-alone`
 - Several designs are a short list on the line, and "all" opens an overview of them. `subject-many`,

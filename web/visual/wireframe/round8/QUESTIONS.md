@@ -35,15 +35,26 @@ Recommendation: **no, for both**. The records hold one blocked verdict in 260 lo
 
 ## 3. The pane opened from a running thing
 
-A pane opened from the subject hangs from the subject's row. A pane opened from an activity line cannot hang from
-anything: the line is at the foot of the chat and the pane is beside it. Drawn: that pane is a card of its own, the
-line is lit, and the pane's head repeats the line. `activity-open`
+A pane opened from the subject sits in the subject's bracket. A pane opened from an activity line cannot: the line
+is at the foot of the chat and the pane is beside it. Drawn: that pane is a card of its own on the side's ground, the
+line is lit in the focus colour, and the pane has a spine in that colour. `activity-open`
 
 - **As drawn.**
 - **Open it in the chat**, unfolding under its line, as a tool line unfolds. Nothing has to be joined; a long detail
   pushes the composer down.
 
 Recommendation: **as drawn**, and it is the weaker of the two joins. Say if it reads as unattached.
+
+## 3a. How strong should the bracket be?
+
+The band, the spine and the foot are the focus colour at full strength, with dark ink on the band. That is what makes
+the link readable without reading, and it is the loudest thing on the page while a pane is open. `subject-open`
+
+- **Full strength** (as drawn).
+- **The same shape in the focus colour's line strength**, about a third as strong. Calmer, and the pill on the band
+  stands out less.
+
+Recommendation: **as drawn**. It is one token to change if it shouts.
 
 ## 4. Question threads: three things to settle
 

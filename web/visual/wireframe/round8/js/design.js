@@ -403,9 +403,8 @@
   O.designPills = (d) => each(d.pills, ([text, tone]) => O.pill(text, tone));
 
   // recordPage draws a record opened from a conversation's subject, or the detail of something running. At the desk
-  // it is the pane beside the chat, and its head begins with the same words and face the subject has, so the pane says
-  // what it came from. On touch it is a sheet over the chat, under the conversation's head, with the same head of its
-  // own. p: { label, kind, face, here, up, upGo, close, state, cmds, menu, note, band, body, foot, over, scrollTo, raw }
+  // it is the pane beside the chat, on the side's ground, and its head begins with the same face the subject has. On
+  // touch it is a sheet over the chat, on the same ground, joined to the conversation's head by the subject's bracket. p: { label, kind, face, here, up, upGo, close, state, cmds, menu, note, band, body, foot, over, scrollTo, raw }
   O.recordPage = (p) => {
     const body = p.raw ? p.body : `<div class="spage"${attrs({ 'data-scroll-to': p.scrollTo })}><div class="inner">${p.body}</div></div>`;
     if (!O.touch()) {
@@ -414,7 +413,7 @@
     }
     const head = `<div class="rechead"><div class="rh1"><span class="pane-kind">${p.face || ''}<span class="rlabel">${esc(p.kind)}</span></span>${when(p.up, () => `<a class="up" href="${O.go(p.upGo)}">${esc(p.up)}</a><span class="sep">/</span>`)}<b class="nm">${esc(p.here)}</b>`
       + `<span class="end">${O.iconBtn('close', 'Close', { go: p.close })}</span></div>${when(p.state, () => `<div class="rh2">${p.state}</div>`)}</div>`;
-    return `<div class="sheet-scrim rec"><section class="sheet tall" role="dialog" aria-label="${esc(p.label)}">${head}${when(p.note, () => `<div class="page-note">${O.inote(p.note, 'error')}</div>`)}${p.band || ''}${body}${p.foot || ''}</section></div>${p.over || ''}`;
+    return `<div class="${cls('sheet-scrim', 'rec', p.kind === 'running' && 'act')}"><section class="sheet tall" role="dialog" aria-label="${esc(p.label)}">${head}${when(p.note, () => `<div class="page-note">${O.inote(p.note, 'error')}</div>`)}${p.band || ''}${body}${p.foot || ''}</section></div>${p.over || ''}`;
   };
 
   // designPage draws a design's page. o: { close, over, foot, grid (the dots of its face) }

@@ -52,15 +52,15 @@
   const MANY = { designs: [{ slug: D.SLUG, grid: D.grid(A.running), asks: [], state: '1 released · 2 building' }, { slug: 'quiet-hours', grid: [], asks: [{ asks: '2 questions open' }], state: 'questions asked' },
     { slug: 'berth-board', grid: ['draft', 'draft', 'draft'], asks: [], live: true, state: 'steelman: discovery running' }, { slug: 'port-names', grid: ['draft'], asks: [], state: 'drafting' }], epics: D.epicsOf(A.running).map((e) => ({ of: D.SLUG, ...e })) };
   const none = '<p class="inote"><span>nothing is drawn: a conversation that works on nothing has no subject</span></p>';
-  comp('Subject', 'under the title: what the conversation is working on, on one line. Pressing it opens the thing beside the chat', [
+  comp('Subject', 'under the title: what the conversation is working on, on one line. Pressing it opens the thing beside the chat; while it is open the row is a band in the focus colour, the top of the bracket that holds the pane', [
     ['NoSubject', O.subject({}) || none], ['DesignJustStarted', O.subject(D.work({ live: true, state: 'started just now' })), 'flush'], ['DesignAsks', O.subject(D.work({ state: 'questions', asks: [{ asks: '4 questions open, each with its own box' }] })), 'flush'],
     ['DesignStepRunning', O.subject(D.work({ grid: ['draft', 'draft', 'draft', 'draft'], live: true, state: 'steelman: discovery running' })), 'flush'], ['DesignProposed', O.subject(D.work({ grid: D.grid(D.PROPOSED), state: '4 contracts proposed', asks: D.PROP_ASK })), 'flush'],
-    ['DesignWithEpics', O.subject(runWork()), 'flush'], ['DesignOpenBeside', O.subject(runWork(), { on: D.SLUG }), 'flush'], ['EpicOfTheDesignOpen', O.subject(runWork(), { on: 'office-alerts' }), 'flush'], ['DesignReleased', O.subject(D.work({ grid: D.grid(A.released), state: '4 released' })), 'flush'],
+    ['DesignWithEpics', O.subject(runWork()), 'flush'], ['DesignOpen', O.subject(runWork(), { on: D.SLUG }), 'flush'], ['EpicOfTheDesignOpen', O.subject(runWork(), { on: 'office-alerts' }), 'flush'], ['DesignReleased', O.subject(D.work({ grid: D.grid(A.released), state: '4 released' })), 'flush'],
     ['EpicWithoutADesign', O.subject(W.workRota), 'flush'], ['EpicWithoutADesignOpen', O.subject(W.workRota, { on: 'rota-export' }), 'flush'],
     ['SeveralDesigns', O.subject(MANY), 'flush'], ['SeveralOneOpen', O.subject(MANY, { on: 'quiet-hours' }), 'flush'], ['SeveralAllOpen', O.subject(MANY, { on: 'all' }), 'flush'],
     ['WithAGoal', O.subject({ ...runWork(), goal: 'Every port’s tide table change reaches the office within a minute.' }), 'flush'],
   ], { cell: 760 });
-  comp('Subject', 'the same on touch', [['Design', O.subject(runWork()), 'flush'], ['DesignAsks', O.subject(D.work({ grid: D.grid(D.PROPOSED), state: '4 contracts proposed', asks: D.PROP_ASK })), 'flush'], ['OpenBelow', O.subject(runWork(), { on: D.SLUG }), 'flush'], ['SeveralDesigns', O.subject(MANY), 'flush']], { cell: 420, touch: true });
+  comp('Subject', 'the same on touch', [['Design', O.subject(runWork()), 'flush'], ['DesignAsks', O.subject(D.work({ grid: D.grid(D.PROPOSED), state: '4 contracts proposed', asks: D.PROP_ASK })), 'flush'], ['DesignOpen', O.subject(runWork(), { on: D.SLUG }), 'flush'], ['SeveralDesigns', O.subject(MANY), 'flush']], { cell: 420, touch: true });
   const acts = (w, o) => O.activity(O.activityOf(w), o) || '<p class="inote"><span>nothing is drawn: nothing is running</span></p>';
   const AG = W.agents[0];
   comp('ActivityLines', 'just above the composer: one line for each thing running, saying who it is, what it is doing, and for how long', [

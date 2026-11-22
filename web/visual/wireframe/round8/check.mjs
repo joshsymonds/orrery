@@ -99,6 +99,7 @@ const GONE = [
   [/Run a goal file|goal-file run|goal file run|New design|Start a design|Design session/, 'a way to start a design or a goal-file run (corrections 1 and 2)'],
   [/Split off|Split this contract|Move to another contract|Also hold in another contract|Move this row/, 'a control that splits a contract or moves a row (correction 5)'],
   [/Read these first/, 'a read-first list, which he turned down [G L2169]'],
+  [/open beside|open below/, 'a label for the subject’s state that does nothing pressing the subject does not do [C L2458 96efcda0]'],
 ];
 // corrections holds one drawing to the corrections that can be read from its markup.
 const corrections = (where, html, frame, baseline) => {

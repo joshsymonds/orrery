@@ -263,8 +263,10 @@ The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
   contract count, state in words, what it asks) and the epics it steers without a design. Nearly all of it is in
   B19's list. New: the state in words has to be one phrase the server gives, so the desk, the phone and the inbox say
   the same thing.
-- **The pane.** At the desk it opens under the subject's row and hangs from it; under 1250 it lies over the chat; on
-  Android and the web under 760 it is a sheet over the chat, under the head.
+- **The pane.** It is on the side's ground. While it is open the subject's row is a band in the focus colour that goes
+  on down the pane's left side and under it. Under 1250 it lies over the chat; on Android and the web under 760 it is
+  a sheet over the chat, under the band. No token is missing: it uses `surface-side`, `role-focus`, `ink-on-accent`,
+  `radius-3`, `space-8` and `elevation-side-end`.
 - **Activity lines.** What is running under a conversation, in start order, each with who it is, **what it is doing in
   words**, and when it started. Sub-agents and shells are in the session's state today, with a description and an
   activity. Two things are new:

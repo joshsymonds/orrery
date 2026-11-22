@@ -3,11 +3,11 @@
 Round 8 draws how a piece of work goes from an idea in a conversation to accepted contracts that run as epics, for the
 web at the desk, the web under 1250 and under 760, and the Android app. It is a proposal: nothing here is built.
 
-This is the fourth version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it; he reviewed
+This is the fifth version of the round. The owner reviewed the first (commit `de0e95f8a`) and corrected it; he reviewed
 the second (`5e34f5298`), said "Otherwise this looks really good.", and asked for five more things
 `[C L2290 d4bc3c81]`, which are under "The owner's feedback on the second version" below; he reviewed the third (`ce3f2c2de`) and
-removed the action bar `[C L2397 860e5c06]`, which is under "The owner's decision on the action bar". Of the first
-he said
+removed the action bar `[C L2397 860e5c06]`, which is under "The owner's decision on the action bar"; he reviewed
+the fourth (`750ddb7bd`), liked it, and named three faults `[C L2458 96efcda0]`, which are D5. Of the first he said
 `[C L2230 63c9ab18]`: "this just seems to have little to do with how my actual process of reading designs and
 interacting with agents works … I am fine suggesting improvements to it but they cannot be snuck in via designs."
 So the round now stands on three documents, in this order:
@@ -256,16 +256,12 @@ running shows nothing more. `subject-none`
 **What it works on is the subject in its head.** Under the title: "Working on", the thing's face, its name, where it
 stands in words, and what it asks of him when it asks. `subject-design`, `subject-design-epics`
 
-- Pressing it opens the design beside the chat. The pane hangs from the subject's row: the row runs across the top of
-  the chat and the pane, no line lies between the row and the pane, and one line bounds the chat on its top and right.
-  The subject is lit and says "open beside"; the pane's head begins with the same face and "working on".
-  `subject-open`
+- Pressing it opens the design beside the chat, inside a bracket that begins at the subject (D5). `subject-open`
 - Contracts and epics are reached through their design, as the inbox's tree has them. The subject stays lit, and the
   pane's head says the way. `subject-contract`, `subject-epic`
 - An epic steered without a design is the subject the same way. `subject-epic-alone`
-- Under 1250 the pane lies over the chat, still under the subject's row.
-- On the phone the pane is a sheet over the chat. It rises to just under the conversation's head, so the lit subject
-  stays in view above it, and its own head repeats the subject's face and name.
+- Under 1250 the pane lies over the chat, in the same bracket.
+- On the phone the pane is a sheet over the chat, in the same bracket, directly under the subject's band.
 
 **What runs is a line above the composer.** A step of the design (a scout, a steelman pass), a sub-agent or a shell is
 one line that says who it is, what it is doing in words, and for how long. `activity-one`, `activity-several`
@@ -275,9 +271,9 @@ one line that says who it is, what it is doing in words, and for how long. `acti
 - When one ends its line goes, and it is an ordinary line in the conversation where it ended, as a tool result is. A
   failure is the same: a red line in the conversation, with what was done about it after. `activity-ended`,
   `activity-failed`
-- Pressing a line opens its detail beside the chat, or as a sheet on the phone. The line is lit and the pane's head
-  repeats it. That pane is a card of its own: it came from the foot of the chat, so it does not hang from the head.
-  `activity-open`
+- Pressing a line opens its detail beside the chat, or as a sheet on the phone. The line is lit in the focus colour,
+  and the pane is a card on the side's ground with a spine in that colour. It came from the foot of the chat, so it
+  cannot sit in the subject's bracket. `activity-open`
 
 **What this fixes.** His three complaints. No dead space: nothing is drawn for nothing. Not opaque: one agent is a
 sentence, and a design is its name and state. The chat stays first: everything else is a line of the head or of the
@@ -308,6 +304,42 @@ tiles or a strip of tabs.
 
 The catalogue has `Subject` and `ActivityLines` in every state, `PaneHead` and `DesignsOverview`. `ActionBar`, `Tile`,
 `PaneTab` and `TabStrip` are gone from it.
+
+### D5. The pane is another surface, and it is held by its subject
+
+"I like this, feels almost TNG-ish with the rounded corners. The inset is not differentiated enough from the
+conversation though, and the 'working on' thing and how it relates to the table that's open is unclear. I don't see
+what 'open beside' does here either." `[C L2458 96efcda0]`. The direction and its rounded forms are kept. Three
+changes:
+
+**1. The pane is a different surface from the chat.** The chat is on the page's ground. A pane is on the side's
+ground, the one the inbox is on, which is the darkest surface the system has. That holds beside the chat, over it
+under 1250 (where it also casts the side's shadow), and for the phone's sheet. Before, both were on the page's ground
+with a hairline between them. Only tokens the system has are used: `surface-side`, `role-focus`, `ink-on-accent`,
+`radius-3`, `space-8`, `elevation-side-end`. None was missing.
+
+**2. What carries the link between the subject and its pane.** A bracket, in one colour, with no words:
+
+- While the pane is open the subject's row is a **band** in the focus colour, the colour the system already uses for
+  what is open or current.
+- The band goes on **down the pane's left side as a spine and under the pane as a foot**. The pane sits inside the
+  bracket with its inner corners rounded; the chat is outside it, its near corner rounded where the band turns down.
+- On the band, the thing that is open is a **pill on the pane's own ground**: its face and its name. With several
+  designs the pill is the one that is open.
+- The pane's head begins with the same face.
+
+It is the same on the desk, under 1250 and on the phone, where the sheet fills the page under the conversation's head
+and the band is directly above it. `subject-open`, `subject-contract`, `subject-epic`, `subject-epic-alone`,
+`subject-many-open`. A pane opened from an activity line cannot be bracketed, since its line is at the chat's foot: its
+line is lit in the same colour and the pane has a spine in it. `activity-open`
+
+**3. "open beside" is removed.** It was a label of the subject's state at the end of its row, not a control: the whole
+row is the control. It did nothing that pressing the subject does not do, and now that the band says the subject is
+open, it said nothing either. With it went its phone form, "open below", and the word "Open" at the end of the closed
+subject, which was the same label for the other state. What is left: a closed subject ends in a chevron, as every row
+that opens something does; an open one is the band, and pressing it again shuts the pane, as Close in the pane's head
+does. The inbox row's More was also labelled "Archive, open beside…" for a menu that has no such item; its label now
+names what the menu holds.
 
 ## What research took out as well
 
