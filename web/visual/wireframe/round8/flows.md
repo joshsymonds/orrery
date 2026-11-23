@@ -21,7 +21,8 @@ the record of that, and its name is in the conversation's title. Every decision 
 |---|---|---|---|
 | what it works on | its name in the title row, after the title: a plain link | the same | after the project, over the title |
 | what runs under it | a line above the composer for each thing running | the same | the same, without what each is reading |
-| a pane | beside the chat, on the side's ground, in the bracket that begins at the lit name | lies over the chat, in the same bracket; Close or `]` returns | a sheet over the chat, in the same bracket, under the band |
+| a design, contract or epic | in the middle, opened from the inbox's tree (or the name in the title), with its conversation on the right; it is current in the tree (D10) | the inbox is its rail, with the design's lineage; what he opened lies over its conversation, and Close returns | a sheet over the chat, in the bracket that begins at the lit name, under the band |
+| a running thing's detail | beside the chat, a card on the side's ground | lies over the chat | a sheet over the chat |
 | a contract | in its design's pane, one level down | the same | in the same sheet, one level down |
 | the start order | a small map, and a row per contract | the same | the rows only, in start order |
 

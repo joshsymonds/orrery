@@ -197,6 +197,13 @@
     const vtile = (d) => {
       const n = waits(d);
       const dots = [live(d) && 'live', fresh(d) && 'new'].filter(Boolean);
+      // Round 8 (D10): under its project, each design keeps its lineage on the rail: its mark, then a mark for each of
+      // its contracts or epics on a line, the current one lit. Each mark opens what it stands for.
+      const lineage = each(O.epicsIn(d).filter((e) => e.design), (e) => `<div class="vlin" aria-label="${esc(e.slug)} and its contracts and epics"><a class="${cls('vmark', 'vdesign', i.cur === e.id && 'cur')}" href="${O.go(e.go || e.id)}" title="${esc(`${e.slug}: ${e.words || ''}`)}">${icon('design')}</a>`
+        + `<span class="vkids">${each(e.kids, (k) => `<a class="${cls('vmark', k.ended && 'ended', i.cur === k.id && 'cur')}" href="${O.go(k.go || k.id)}" title="${esc(`${k.slug}: ${k.words || ''}`)}">${k.contract ? icon('doc') : k.rim ? O.rim(k.rim) : O.gauge(k.gauge)}</a>`)}</span></div>`);
+      return lineage ? `${tile(d, n, dots)}${lineage}` : tile(d, n, dots);
+    };
+    const tile = (d, n, dots) => {
       return `<a class="${cls('vtile', holds(d) && 'cur', !n && !fresh(d) && 'quiet')}" href="${O.go('project-design')}" title="${esc(`${d.name}${n ? `: ${n} wait on you` : ''}`)}">${when(n, () => `<span class="n">${n}</span>`)}<span class="vn">${esc(d.name)}</span>${when(dots.length, () => `<span class="vdots">${each(dots, (x) => `<i class="${x}"></i>`)}</span>`)}</a>`;
     };
     return `<nav class="rail start" aria-label="inbox, collapsed">${O.tile({ mark: true, bare: true, title: 'Expand the inbox', tip: 'Expand the inbox  b', tipSide: 'right', go: 'inbox-design', showTip: i.showTip })}<span class="rail-sep"></span>`
@@ -345,7 +352,7 @@
     const lines = c.activity !== undefined ? c.activity : O.activityOf(c.work);
     const foot = c.ended ? O.endedBar(c.ended) : O.activity(lines, { on: act ? c.on : undefined }) + (c.dock === null ? '' : O.dock(c.dock || {}));
     const subject = O.subject(c.work, { on: act ? undefined : c.on });
-    const title = { ...c.title, work: O.workLinks(c.work, { on: act ? undefined : c.on, allGo: c.allGo }) };
+    const title = { ...c.title, work: c.noWork ? '' : O.workLinks(c.work, { on: act ? undefined : c.on, allGo: c.allGo }) };
     const body = O.reader(c.items || [], c.reader || {});
     if (touch) {
       return O.page({ class: c.class, label: c.label || 'conversation', notices: c.notices, over: c.over,

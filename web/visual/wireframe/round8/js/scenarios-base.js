@@ -16,7 +16,7 @@
   D.convo = (c = {}) => O.convoPage({
     title: { dir: 'tidepool', here: c.title || D.TITLE, strip: W.strip(c.ctx || W.ctx.low), cmds: O.convoCmds(), menu: c.titleMenu },
     work: c.work === undefined ? D.work() : c.work, on: c.on, paneKind: c.paneKind, allGo: c.allGo, panel: c.panel, activity: c.activity, items: c.items || D.talk('research'), dock: c.dock === undefined ? D.DOCK.done() : c.dock,
-    ended: c.ended, notices: c.notices, over: c.over, head: c.head, reader: c.reader, band: c.band,
+    ended: c.ended, notices: c.notices, over: c.over, head: c.head, reader: c.reader, band: c.band, noWork: c.noWork,
   });
 
   // pair draws the desk: the conversation, and a pane open beside its chat when there is one. A pane opened from the
@@ -25,6 +25,24 @@
     inboxState: o.inbox || 'rail', open: D.ROW_ID, side: panel ? 'panel' : 'rail', over: o.over,
     pages: [D.convo({ ...convo, on: panel ? o.on || D.SLUG : undefined, paneKind: o.paneKind, panel: panel ? O.sidePane({ kind: o.paneKind, label: panel.label, page: panel.page }) : '' })],
   });
+
+  // explore draws the desk as he asked to try it (D10): the inbox on the left, with the design expanded as a tree and
+  // the thing opened from it current; what was opened in the middle; the conversation that owns it on the right.
+  // Under 1250 the inbox is its rail, which keeps the design's lineage as a stack of marks under its project.
+  // o: { on (the slug opened: the design, or one of its contracts or epics), row (D.row's options for the inbox's
+  //   design row at this moment), inbox ('docked' | 'rail'), over }
+  D.explore = (convo, record, o = {}) => {
+    const row = D.row(o.row || {});
+    const design = row.epics.find((e) => e.design);
+    // The thing opened is the scenario's on, or else what its conversation names as here.
+    const on = o.on || convo.here;
+    const kid = design && (design.kids || []).find((k) => k.slug === on);
+    return O.desk({
+      inboxState: o.inbox || (O.frame === 'narrow' ? 'rail' : 'docked'), open: D.ROW_ID, cur: kid ? kid.id : design && design.id, side: 'explore', over: o.over,
+      inbox: o.row ? { designRow: o.row } : undefined,
+      pages: [record, D.convo({ ...convo, on: undefined, panel: '', noWork: true })],
+    });
+  };
 
   // reg gives a group's register. basis says where the drawing comes from (see frame.js). make() returns what the
   // scenario draws, and is called in the frame that draws it:
@@ -38,6 +56,9 @@
     desk: extra.desk === null ? undefined : () => {
       const m = make();
       if (m.desk) return m.desk();
+      // A design, a contract or an epic opens in the middle, with its conversation on the right (D10). Only the detail
+      // of something running still opens beside the chat, since it is opened from the chat's own activity line.
+      if (m.record && m.paneKind !== 'act') return D.explore(m.convo || {}, m.record(), { on: m.on, row: m.inboxRow, inbox: m.inboxState, over: m.deskOver ? m.deskOver() : undefined });
       return D.pair(m.convo || {}, m.record ? { label: m.label || 'design', page: m.record() } : null, { over: m.deskOver ? m.deskOver() : undefined, on: m.on, paneKind: m.paneKind });
     },
     phone: extra.phone === null ? undefined : () => {

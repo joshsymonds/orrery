@@ -16,7 +16,7 @@
   const first = () => D.design({ stage: 'Research', tone: 'live', pills: [['started 13:02', 'live']], stageWords: { Research: 'starting' },
     now: 'The Director started this design from what you said. Its research and its first questions come next, by themselves.', log: D.log('start') });
   appear('design-first-moment', 'The design, a moment old', 'PROCESS.md 1 · agreed [C L1925], [C L1976]',
-    'Opened from its name in the title, the design is a pane beside the chat, held in the bracket that begins at the name. It holds what was asked for, in the Director’s words with where they came from; six stages, none yet done; and its log, which already says who started it and from which of his messages. Nothing on it asks him to do anything.', () => ({
+    'Opened from the inbox’s tree or from its name in the title, the design opens in the middle at the desk, with its conversation on the right (D10); on the phone it is a sheet held in the bracket that begins at the name. It holds what was asked for, in the Director’s words with where they came from; six stages, none yet done; and its log, which already says who started it and from which of his messages. Nothing on it asks him to do anything.', () => ({
       convo: { ...said, here: D.SLUG }, record: () => O.designPage(first()),
     }));
 })();

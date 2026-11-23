@@ -102,6 +102,9 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 
 /* A settled question: one line, wrapping; its reason under it. The Director's is on the engine's rail. */
 .ask.folded.qline { flex-wrap: wrap; row-gap: var(--o-space-2); }
+/* A folded question's line wraps inside any width the column gives it, a narrow chat's included. */
+.ask.folded.qline > * { min-width: 0; overflow-wrap: anywhere; }
+.qline .qq { flex: 1 1 auto; }
 .qline .qq { color: var(--o-ink-2); }
 .qline .qa { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
 .qline .why { flex-basis: 100%; }
@@ -181,6 +184,8 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 /* What a contract starts after: a chip each, its reason its tip. */
 .afters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4); min-width: 0; font: var(--o-type-small); }
 .chip.after > .icon { color: var(--o-ink-4); }
+/* In a table's cell a starts-after chip wraps its words rather than push past the cell. */
+.wide .chip.after { flex: 0 1 auto; min-width: 0; white-space: normal; }
 .chip.after.ok > .icon, .chip.after.attention > .icon { color: inherit; }
 /* A contract's mark before it is accepted: the document, in its state's colour. After, its epic's rim. */
 .cmark2 { display: grid; place-items: center; width: var(--o-size-gauge); height: var(--o-size-gauge); color: var(--o-ink-3); }
@@ -301,6 +306,9 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .qthreads { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-8); }
 .ask.qthread > .head .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask.qthread > .head .end { gap: var(--o-space-8); }
+/* In a narrow column the head's end gives way: its words and its link wrap under the question rather than push out. */
+.ask.qthread > .head { flex-wrap: wrap; }
+.ask.qthread > .head .end { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; }
 .qthread .qmore { color: var(--o-ink-2); font: var(--o-type-small); }
 .qopts .opt { padding: var(--o-space-4) var(--o-space-12); }
 .qt-other { font: var(--o-type-small); white-space: nowrap; }
@@ -430,3 +438,38 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .hkids .hrow { padding-left: var(--o-space-8); }
 .touch .hrow { min-height: var(--o-size-control-touch); }
 .hl-inpane { display: grid; grid-template-columns: minmax(0, 1fr); }
+
+/* ============================================================ 12. Exploring a design from the inbox (D10) */
+
+/* At the desk a design, a contract or an epic opens in the middle, from the inbox's tree, and the conversation that
+   owns it stands on the right: the inbox's tree is where he explores the work, the middle is what he opened, and the
+   chat is beside it. */
+/* What he opened is the focus and takes the room; the conversation beside it is the inbox's width, as a phone's chat. */
+.app[data-side="explore"] > .page.rpage { flex: 1 1 0; min-width: 0; border-right: var(--o-size-hairline) solid var(--o-line-soft); background: var(--o-surface-page); }
+.app[data-side="explore"] > .cwrap { flex: 0 0 calc(var(--o-layout-inbox-width) + var(--o-space-48) + var(--o-space-48)); min-width: 0; }
+/* Beside the page it serves, the conversation's crumbs give way first; the middle page's commands wrap under its title
+   rather than push its crumbs out. */
+.app[data-side="explore"] > .cwrap .titlerow .line1 { flex-wrap: wrap; row-gap: var(--o-space-4); }
+.app[data-side="explore"] > .cwrap .crumbs.nt { flex: 1 0 100%; min-width: 0; overflow: hidden; }
+.app[data-side="explore"] > .page.rpage .titlerow .line1 { flex-wrap: wrap; row-gap: var(--o-space-4); }
+.app[data-side="explore"] > .page.rpage .titlerow .crumbs { flex: 1 1 auto; min-width: 0; }
+/* Under 1250 the docked inbox gives way to its rail, which keeps the design's lineage. */
+@media (max-width: 1249px) {
+  .app[data-side="explore"][data-inbox="docked"] > .inbox { display: none; }
+  .app[data-side="explore"][data-inbox="docked"] > .rail.start { display: flex; }
+  /* Three columns do not fit: what he opened lies over its conversation, as a pane lay over the chat in round 6;
+     Close returns to the conversation. */
+  .app[data-side="explore"] { position: relative; }
+  .app[data-side="explore"] > .cwrap { flex: 1 1 0; }
+  .app[data-side="explore"] > .page.rpage { position: absolute; top: 0; right: 0; bottom: 0; left: var(--o-layout-rail-width); z-index: var(--o-z-flyout); border-right: 0; box-shadow: var(--o-elevation-side); }
+}
+
+/* The rail keeps a design's lineage under its project: the design's mark, then a mark for each of its contracts or
+   epics on a hairline, the one open lit. */
+.vlin { display: flex; flex-direction: column; align-items: center; gap: var(--o-space-4); padding: var(--o-space-4) 0 var(--o-space-8); }
+.vkids { display: flex; flex-direction: column; align-items: center; gap: var(--o-space-4); padding: var(--o-space-4) 0; background: linear-gradient(var(--o-line-soft), var(--o-line-soft)) center / var(--o-size-hairline) 100% no-repeat; }
+.vmark { display: inline-flex; align-items: center; justify-content: center; width: calc(var(--o-size-gauge) + var(--o-space-8)); height: calc(var(--o-size-gauge) + var(--o-space-8)); border-radius: var(--o-radius-round); background: var(--o-surface-side); color: var(--o-ink-2); }
+.vmark:hover { background: var(--o-surface-raised); }
+.vmark.cur { background: var(--o-surface-raised); color: var(--o-ink-1); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-line-firm); }
+.vmark.ended { color: var(--o-ink-4); }
+.vmark > .rim, .vmark > .gauge, .vmark > .icon { width: var(--o-size-gauge); height: var(--o-size-gauge); }

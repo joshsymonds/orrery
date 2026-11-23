@@ -22,7 +22,7 @@
 
   const propConvo = () => D.propConvo();
   head('subject-design', 'What this conversation is working on, in its title', `${CH} · PROCESS.md 1 [C L580 queued]`,
-    'A conversation that works a design names it in its title row, after its own title: the design’s face (a dot for each contract, in the contract’s colour) and its name, a plain link. There is no “Working on” row, no pill and no chevron, so nothing looks like a menu. Where the design stands is read in its pane; what it asks of him reaches him in the chat, where the Director asks, and in the inbox. Pressing the name opens the design beside the chat (D9).', () => ({
+    'A conversation that works a design names it in its title row, after its own title: the design’s face (a dot for each contract, in the contract’s colour) and its name, a plain link. There is no “Working on” row, no pill and no chevron, so nothing looks like a menu. Where the design stands is read in its pane; what it asks of him reaches him in the chat, where the Director asks, and in the inbox. Pressing the name opens the design: at the desk in the middle, with this conversation on the right and the design current in the inbox’s tree (D10); on the phone as a sheet (D9).', () => ({
       convo: propConvo(), phone: () => D.convo(propConvo()),
     }), { narrow: 'Under 1250 the subject is the same line; its words shorten before its name does.', differs: ['On touch the subject is the line under the title, and wraps to a second line when its words are long.'] });
 
@@ -37,7 +37,7 @@
   const NARROW = 'Under 1250 the pane lies over the chat from the right edge, inside the same bracket: the band above it, the spine down its left, the foot under it.';
   const DIFF = ['On touch the record is a sheet over the chat, on the side’s ground, in the same bracket: the subject’s band directly above it, a spine down its left edge, a foot under it.'];
   head('subject-open', 'The design, open from its name in the title', `${CH} · correction 3 [C L2230 63c9ab18]`,
-    'Pressing the name opens the design beside the chat. Two things then say, without a word, that this pane is that name. The name is lit on the raised surface, the system’s ground for an open row, and a band of that surface runs under the head, down the pane’s left side and under it: the pane sits in a bracket that begins at the name. The machine’s band lies between the title and the bracket’s band; QUESTIONS.md 3b asks whether the machine row stays in every head.', () => ({
+    'At the desk the design now opens in the middle, with this conversation on the right (D10); this scenario still draws the phone’s sheet that way. On the phone, pressing the name opens the design over the chat. Two things then say, without a word, that this pane is that name. The name is lit on the raised surface, the system’s ground for an open row, and a band of that surface runs under the head, down the pane’s left side and under it: the pane sits in a bracket that begins at the name. The machine’s band lies between the title and the bracket’s band; QUESTIONS.md 3b asks whether the machine row stays in every head.', () => ({
       convo: runConvo(), record: () => O.designPage(built(), { close: 'subject-design-epics' }),
     }), { narrow: NARROW, differs: DIFF });
   head('subject-contract', 'A contract, reached through its design', `${CH} · correction 6 [C L2230 63c9ab18]`,
@@ -52,7 +52,7 @@
     }), { narrow: NARROW, differs: DIFF });
   const rota = () => ({ title: { dir: 'lighthouse', here: 'Planned the rota export, and steers its epic', strip: W.strip(W.ctx.mid), cmds: O.convoCmds() }, items: W.rotaplan, dock: { state: 'done', what: '· 14:06', name: 'lighthouse' }, work: W.workRota });
   head('subject-epic-alone', 'An epic steered without a design', `${CH} · round 6 flows.md 4`,
-    'Epics that exist today came from no design. Such an epic is named in the title the same way: its mark and its name, a plain link. It opens beside the chat as round 6’s epic page.', () => ({
+    'Epics that exist today came from no design. Such an epic is named in the title the same way: its mark and its name, a plain link. It opens as round 6’s epic page, in the middle at the desk with this conversation on the right.', () => ({
       desk: () => O.desk({ inboxState: 'rail', open: 'convo-epic', side: 'panel', pages: [O.convoPage({ ...rota(), on: 'rota-export', panel: O.sidePane({ label: 'epic', page: O.epicPage(W.epic.question, { record: true, close: 'convo-epic', face: O.gauge(W.epics.rota.gauge) }) }) })] }),
       phone: () => O.convoPage({ ...rota(), on: 'rota-export', over: O.epicPage(W.epic.question, { record: true, close: 'convo-epic', face: O.gauge(W.epics.rota.gauge) }) }),
     }), { narrow: NARROW, differs: DIFF });
@@ -66,7 +66,7 @@
   ], epics: D.epicsOf(A.running).map((e) => ({ of: D.SLUG, ...e })), steps: [{ key: 'steelman', who: 'steelman', what: 'discovery on berth-board · reading its three drafts', clock: '1:20' }], agents: [], background: [] });
   const manyConvo = (over = {}) => ({ title: 'Director: tidepool’s autumn backlog', items: [{ k: 'reply', at: '16:20', md: ['Four designs are open. tide-alerts is building. quiet-hours has two questions for you, each with its own box. berth-board is with the steelman. port-names is being drafted.'] }], work: MANY(), dock: D.DOCK.working('design_steelman', 'discovery · berth-board', '1:20'), ...over });
   head('subject-many', 'A conversation steering several designs', `${CH} · QUESTIONS.md 1`,
-    'The Director’s own conversation may work several designs at once. The title then names two of them, each with its face, and “+N” for the rest, which opens the list of all of them beside the chat. Whether two and a count is enough, or several designs is the normal case for him, is QUESTIONS.md 1.', () => ({
+    'The Director’s own conversation may work several designs at once. The title then names two of them, each with its face, and “+N” for the rest, which opens the list of all of them. Whether two and a count is enough, or several designs is the normal case for him, is QUESTIONS.md 1.', () => ({
       convo: manyConvo(), phone: () => D.convo(manyConvo()),
     }), { narrow: 'Under 1250 the list keeps its three; each state shortens before its name does.', differs: ['On touch the line names the first design and says “and 3 more · all 4”.'] });
   head('subject-many-open', 'All of a conversation’s designs', `${CH} · QUESTIONS.md 1 · correction 6 [C L2230 63c9ab18]`,

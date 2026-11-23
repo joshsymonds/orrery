@@ -580,3 +580,27 @@ stuff around it is fine but the title bar is meaningless." He agreed to this rep
 - check.mjs fails a "Working on" row or its pill, and a work link that carries a chevron or an ask; overflow.mjs checks
   that the lit name and the band are on the bracket's ground. Supersedes the subject row of D1, D5 and D7.
 
+## D10. At the desk the work is explored from the inbox, in the middle, with its conversation on the right
+
+Owner, reviewing round 8 (2026-11-22): "Epics/agents/workers SHOULD be in the inbox tree view. But if you click one, how
+does it 'circumvent' the conversation on the left and show you the details on the right? Or should conversations move
+to the right with epics/workers/designs on the left? Maybe we try that." He asked for design-overview and what follows
+it to be drawn "so that designs are expanded in the inbox in the left, and we can see their lineage somehow even when
+collapsed, and you click on and explore them there". This is that try; the phone is unchanged.
+
+- At the desk (1250 and wider): the inbox is docked on the left with the design expanded as a tree under the
+  conversation that works it (design, then its contracts or epics, then their running steps), and the thing opened is
+  current in it. What he opened is the page in the middle and takes the room; the conversation that owns it is on the
+  right, at the inbox's width plus two steps, its title on a line of its own. The right-hand conversation names no
+  work link, since the work is the page beside it. `design-overview`, `contract-proposed`, `design-epics-running`, and
+  every scenario that opens a design, a contract or an epic.
+- Collapsed, the inbox is its rail, and under each project a design keeps its lineage: the design's mark, then a mark
+  for each contract or epic on a hairline, the open one lit, each opening what it stands for. `explore-rail`
+- Under 1250 the inbox is the rail and what he opened lies over its conversation, as a pane lay over the chat in round
+  6; Close returns to the conversation.
+- The detail of something running still opens beside the chat: it is opened from the chat's own activity line.
+- Supersedes, at the desk only, D5's bracket for a design, contract or epic: the tree's current row is the link. The
+  phone keeps the sheet and its bracket.
+- On the way, three components learned to wrap in a narrow column instead of pushing past it: a starts-after chip in a
+  table cell, a folded question's line, and a question thread's head.
+
