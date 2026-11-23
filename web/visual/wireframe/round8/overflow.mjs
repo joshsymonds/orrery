@@ -24,7 +24,8 @@
 // tab the conversation's row is on the conversation card's ground and the open thing's row on the middle card's. Held
 // (D12, D14): the open thing's row is in the open colour, which is the colour of its card's spine and of no ground
 // around it, and the card's head begins with Fold back, at the spine (D15). Everywhere a parent heads its children
-// (D17), the children are in a well inside the parent's block, on another ground, and the parent's name is bolder. On
+// (D17), the children are in a well inside the parent's block, on another ground, and the parent's name is bolder; and
+// a design's mark and name are a tab on the well's ground, joined to the well, with every child under the name (D18). On
 // touch: a sheet is on a different ground from the chat, and one opened from the title's work link is held by a bracket
 // in the colour of the band under the head, with the lit name on that ground.
 // check.mjs cannot see any of this: it has no layout. Run both before a commit.
@@ -56,6 +57,8 @@ const measure = () => {
     // A neck runs out of the tab on purpose: the conversation's row into the conversation's ground, the open thing's
     // row or mark into its card.
     if (el.closest('.app[data-side="explore"]') && (el.matches('[data-tab], [data-tab] .dgroup, [data-tab] .vdes, [data-tab] .kidwell') || (el.matches('.vproj') && el.querySelector('[data-tab]')))) continue;
+    // A design's tab opens into its page by a small curve that stands just outside the tab's own box (D18).
+    if (el.matches('.dtab')) continue;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     if (r.right > vw + 1 && !clipped(el)) out.push(`${name(el)} ends at ${Math.round(r.right)} in a window of ${vw}`);
@@ -82,17 +85,45 @@ const measure = () => {
   // card, and a contract with its epic on the design's page.
   for (const well of document.querySelectorAll('.kidwell')) {
     if (!well.getClientRects().length) continue;
-    const block = well.parentElement;
+    const block = well.closest('.dgroup, .vdes, .hgroup, .dcard, .tr-detail');
     const w = well.getBoundingClientRect();
     const b = block.getBoundingClientRect();
     const where = name(block);
     if (colour(well) === colour(block)) out.push(`${where}: the well of what it owns is on the block's own ground (${colour(well)})`);
     if (w.left - b.left < 2 || b.right - w.right < 2 || b.bottom - w.bottom < 2) out.push(`${where}: the block's ground does not run round the well of what it owns`);
-    const head = block.matches('.tr-detail') ? block.previousElementSibling : [...block.children].find((c) => c !== well && c.matches('a, .top'));
+    const head = block.matches('.tr-detail') ? block.previousElementSibling : block.querySelector(':scope > a, :scope > .dfile > .top');
     if (!head || head.getBoundingClientRect().bottom > w.top + 1) out.push(`${where}: the parent is not at the head of its block, above the well`);
     else if (!block.matches('.tr-detail') && !block.matches('.dcard') && (Math.abs(head.getBoundingClientRect().left - b.left) > 6 + (block.matches('.vdes') ? 16 : 0))) out.push(`${where}: the head does not begin at its block's edge`);
     const weight = (el) => (el ? parseFloat(getComputedStyle(el).fontWeight) : 0);
     const parentName = head && head.querySelector('.title, .nm, .slug, .strong');
+    // The well is the design's own contents (D18). The design's mark and name are a tab on the well's ground, the
+    // well is the page under it, and from the tab down it is one surface: each part on that ground touches the next.
+    // The tab is narrower than its page and begins at the page's left edge. Every child begins under the first
+    // letter of the design's name. On the rail the design's mark is the tab. A design that is itself the open row is
+    // a band in the open colour over its page instead (D14).
+    const tab = head && (block.matches('.vdes') ? head : head.querySelector('.dtab'));
+    const open = head && head.matches('.cur');
+    if (!block.matches('.tr-detail')) {
+      if (!tab) out.push(`${where}: the design has no tab`);
+      else {
+        const t = tab.getBoundingClientRect();
+        if (!open && colour(tab) !== colour(well)) out.push(`${where}: the design's tab (${colour(tab)}) is not on its page's ground (${colour(well)})`);
+        const chain = [tab, ...(tab === head ? [] : [...head.children].filter((c) => c !== tab && c.getClientRects().length && c.getBoundingClientRect().width > w.width - 2)), well];
+        for (let k = 1; k < chain.length; k += 1) {
+          if (!open && colour(chain[k]) !== colour(well)) out.push(`${where}: between the tab and the page a line is on another ground`);
+          if (Math.abs(chain[k - 1].getBoundingClientRect().bottom - chain[k].getBoundingClientRect().top) > 1) out.push(`${where}: the tab and its page are apart: ${name(chain[k - 1])} ends at ${Math.round(chain[k - 1].getBoundingClientRect().bottom)} and ${name(chain[k])} begins at ${Math.round(chain[k].getBoundingClientRect().top)}`);
+        }
+        if (!block.matches('.vdes')) {
+          if (Math.abs(t.left - w.left) > 1) out.push(`${where}: the tab does not begin at its page's left edge`);
+          if (t.right > w.right - 16) out.push(`${where}: the tab is as wide as its page, so it is a band and not a tab`);
+          const at = parentName ? parentName.getBoundingClientRect().left : 0;
+          for (const kid of well.querySelectorAll(':scope > .row.epic, :scope > .hrow, :scope > .dkid, :scope > .row.step.run')) {
+            const lead = kid.firstElementChild.getBoundingClientRect();
+            if (Math.abs(lead.left - at) > 1.5) { out.push(`${where}: a child begins at ${Math.round(lead.left)}, not under the design's name at ${Math.round(at)}`); break; }
+          }
+        } else if (!open && t.width > w.width) out.push(`${where}: the design's mark is wider than the pill of what it owns`);
+      }
+    }
     const childName = well.querySelector('.row.epic .title, .hrow .nm, .dkid .nm');
     if (parentName && childName && weight(parentName) <= weight(childName)) out.push(`${where}: the parent's name is no bolder than its children's`);
     // A child that is the open row runs out of the well on purpose (its neck); every other child is inside it.

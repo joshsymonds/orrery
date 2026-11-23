@@ -246,10 +246,19 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 /* ============================================================ 8. A design in the inbox, and on a project's page */
 
 .row.epic.design .cmark { display: grid; place-items: center; grid-row: 1 / span 2; width: var(--o-size-gauge); height: var(--o-size-gauge); color: var(--o-ink-2); }
-.dcard .top > .icon { flex: none; color: var(--o-ink-2); }
-.dcard.attention .top > .icon { color: var(--o-role-attention); }
-.dcard.live .top > .icon { color: var(--o-role-live); }
-.dkids { padding: var(--o-space-4); }
+/* The design's mark and name are the tab of the well under them, and what the design is doing is the well's first
+   line (D18). The mark here is a glyph, so the name, and each line under it, begins a glyph in. */
+.dcard { --name-at: calc(var(--o-space-4) + var(--o-size-glyph) + var(--o-space-8)); }
+.dfile { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.dcard .top { align-items: flex-end; }
+.dcard .top > .dtab { flex: 0 1 auto; }
+.dcard .top > .end { align-self: center; padding-left: var(--o-space-12); }
+.dcard .dtab > .icon { flex: none; color: var(--o-ink-2); }
+.dcard.attention .dtab > .icon { color: var(--o-role-attention); }
+.dcard.live .dtab > .icon { color: var(--o-role-live); }
+.dkids { padding: 0 var(--o-space-4) var(--o-space-4) 0; border-radius: 0 var(--o-radius-2) var(--o-radius-2) var(--o-radius-2); }
+.dkids > .now { padding: var(--o-space-2) var(--o-space-8) var(--o-space-4) var(--name-at); }
+.dkids > .dkid { margin-left: calc(var(--name-at) - var(--o-space-4)); }
 .dkids .dkid .nm { font-weight: var(--o-font-weight-regular); }
 .dkid { display: grid; grid-template-columns: var(--o-size-gauge) minmax(0, max-content) minmax(0, 1fr) auto; align-items: center; gap: 0 var(--o-space-8); padding: var(--o-space-4); border-radius: var(--o-radius-2); color: var(--o-ink-2); font: var(--o-type-small); }
 .dkid:hover { background: var(--o-surface-raised); }
@@ -441,14 +450,21 @@ a.tr.heads:hover, .tr.heads.hover { background: var(--o-surface-raised); }
 .hrow .st, .hrow .sub { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-3); }
 .hrow .sub > .icon { display: inline-block; margin-right: var(--o-space-4); vertical-align: text-bottom; }
 .hrow.live .st { color: var(--o-role-live); }
-/* A design heads its epics here as in the inbox (D17): the design's block, its kind and its row at the head, and its
-   epics in the well inside. No line. */
-.hgroup.nest { gap: 0; margin: var(--o-space-4) 0; padding: var(--o-space-8) 0 0; border-radius: var(--o-radius-2); background: var(--o-surface-well); }
-.hgroup.nest > .rlabel { padding: 0 var(--o-space-8) var(--o-space-2); }
-.hgroup.nest > .hrow { padding: var(--o-space-4) var(--o-space-8) var(--o-space-8); border-radius: 0; }
-.hgroup.nest > .hrow:last-child { border-radius: 0 0 var(--o-radius-2) var(--o-radius-2); }
-.hkids { margin: 0 var(--o-space-4) var(--o-space-4) var(--o-space-12); padding: var(--o-space-4); }
-.hkids .hrow { padding-left: var(--o-space-4); }
+/* A design heads its epics here as in the inbox (D17, D18): the design's block; its face and name the tab of the well
+   under them, with the word for its kind beside the tab; its state the well's first line; and its epics after, each
+   beginning under the design's name. No line. */
+.hgroup.nest { gap: 0; margin: var(--o-space-4) 0; padding: var(--o-space-4); border-radius: var(--o-radius-2); background: var(--o-surface-well); }
+.hgroup.nest > .hrow { grid-template-columns: fit-content(60%) minmax(0, 1fr); column-gap: 0; padding: 0; border-radius: 0; }
+.hgroup.nest > .hrow:hover { background: none; }
+.hgroup.nest > .hrow:hover .nm { text-decoration: underline; }
+.hgroup.nest > .hrow > .dtab { grid-row: auto; justify-self: start; align-self: auto; }
+.hgroup.nest > .hrow > .dtab > :first-child { flex: none; min-width: var(--o-size-gauge); justify-content: center; }
+.hgroup.nest > .hrow > .rlabel { grid-column: 2; justify-self: end; padding: 0 var(--o-space-8) 0 var(--o-space-12); }
+.hgroup.nest > .hrow > .st, .hgroup.nest > .hrow > .sub { grid-column: 1 / -1; padding: 0 var(--o-space-8) var(--o-space-4) var(--name-at); background: var(--o-surface-side); }
+.hgroup.nest > .hrow > .st { padding-top: var(--o-space-2); border-top-right-radius: var(--o-radius-2); }
+.hgroup.nest > .hrow:last-child > :last-child { border-bottom-left-radius: var(--o-radius-2); border-bottom-right-radius: var(--o-radius-2); }
+.hkids { padding: 0 var(--o-space-4) var(--o-space-4) 0; border-radius: 0 0 var(--o-radius-2) var(--o-radius-2); }
+.hkids .hrow { margin-left: calc(var(--name-at) - var(--o-space-8)); padding-left: var(--o-space-8); }
 .hkids .hrow .nm { font-weight: var(--o-font-weight-regular); }
 .touch .hrow { min-height: var(--o-size-control-touch); }
 .hl-inpane { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -464,33 +480,47 @@ a.tr.heads:hover, .tr.heads.hover { background: var(--o-surface-raised); }
      design       a block inside its conversation's, headed by the design's row
      contract, epic   a row in the well inside its design's block; an epic with no design is a row of its conversation
      running thing    a small row under what it runs for, a step further in
-   A design is the parent of what is in its block, and reads as one (D17). Its row is the block's head: a band across
-   the block's top, on the block's own ground, with its name in bold. What it owns is in a well inside the block
-   (.kidwell), on the other ground, so the design's ground runs round its children and holds them: the band above, an
-   arm down the left, a foot under. In the well the rows are closer set and their names are in regular weight. The same shape is used wherever a parent
-   heads its children: the rail's pill, the list of a conversation's designs, a design's card on its project's page,
-   and a contract with its epic on the design's page. */
+   A design is the parent of what is in its block, and reads as one (D17). Its row is the block's head, with its name
+   in bold. What it owns is in a well inside the block (.kidwell), on the other ground, closer set and in regular
+   weight, and the block's ground runs round the well.
+   The well is the design's own contents, and reads as that (D18). The design's mark and name are a tab (.dtab) on the
+   well's ground, and the well is the page under the tab: one surface with no edge between them, the tab's foot opening
+   into the page by a small curve. So the design's name stands on the same surface as what it owns. The design's state
+   is the page's first line, and every child begins under the first letter of the design's name (--name-at), as a
+   list under its heading does. The same shape is used wherever a design heads its contracts or epics: the rail's
+   pill, the list of a conversation's designs, and a design's card on its project's page. A contract with its epic on
+   the design's page keeps D17's head and well. */
+:root { --name-at: calc(var(--o-space-4) + var(--o-size-gauge) + var(--o-space-8)); }
+.dtab { position: relative; display: flex; align-items: center; gap: var(--o-space-8); min-width: 0; padding: var(--o-space-4) var(--o-space-12) var(--o-space-4) var(--o-space-4); border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; background: var(--o-surface-side); }
+.dtab::after { content: ""; position: absolute; bottom: 0; left: 100%; width: var(--o-space-8); height: var(--o-space-8); background: radial-gradient(circle at 100% 0, transparent var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
 .dir-kids { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0 var(--o-space-4) var(--o-space-4); border-left: 0; }
 .cgroup, .dgroup, .kidwell { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .cgroup { margin: var(--o-space-4) 0; padding: var(--o-space-4); border-radius: var(--o-radius-3); background: var(--o-surface-side); }
-.dgroup { margin: var(--o-space-2) 0 var(--o-space-2) var(--o-space-12); border-radius: var(--o-radius-2); background: var(--o-surface-well); }
+.dgroup { margin: var(--o-space-2) 0 var(--o-space-2) var(--o-space-12); padding: var(--o-space-4); border-radius: var(--o-radius-2); background: var(--o-surface-well); }
 .cgroup .row, .cgroup .fold-line { width: auto; }
-/* The head: the design's row, a band the width of its block. With nothing under it the band is the whole block. */
-.dgroup > .row.design { border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; }
-.dgroup > .row.design:only-child { border-radius: var(--o-radius-2); }
-/* The well: what a parent owns, inside the parent's block. */
+/* The head: the design's row. Its tab, then how many it has beside the tab on the block's ground, then its state and
+   what it asks as the first lines of the page. The tab is as wide as the name, up to three fifths of the row, so the
+   count beside it always has room. Under the pointer its name is underlined, as a link's is. */
+.dgroup > .row.design { grid-template-columns: fit-content(60%) minmax(0, 1fr); column-gap: 0; align-items: center; padding: 0; border-radius: 0; }
+.dgroup > .row.design:hover { background: none; }
+.dgroup > .row.design:hover .title { text-decoration: underline; }
+.dgroup > .row.design .cmark { grid-row: auto; flex: none; color: var(--o-ink-1); }
+.dgroup > .row.design > .age { grid-column: 2; justify-self: end; padding: 0 var(--o-space-8) 0 var(--o-space-12); visibility: visible; }
+.dgroup > .row.design > .l2, .dgroup > .row.design > .l3 { grid-column: 1 / -1; padding: 0 var(--o-space-8) var(--o-space-4) var(--name-at); background: var(--o-surface-side); }
+.dgroup > .row.design > .l2 { padding-top: var(--o-space-2); border-top-right-radius: var(--o-radius-2); }
+.dgroup > .row.design:only-child > :last-child { border-bottom-left-radius: var(--o-radius-2); border-bottom-right-radius: var(--o-radius-2); }
+/* The well: what a parent owns, inside the parent's block. Under a design it is the page of the design's tab. */
 .kidwell { border-radius: var(--o-radius-2); background: var(--o-surface-side); }
-/* The block's ground runs round the well as the bracket's shape does (D9): the head's band above, an arm a step wide
-   down the left, a foot under. So the children are a step in from the head's edge, inside the head's own ground. */
-.dgroup > .kidwell { margin: 0 var(--o-space-4) var(--o-space-4) var(--o-space-12); padding: var(--o-space-4); }
-.dgroup > .row.design .cmark { color: var(--o-ink-1); }
+.dgroup > .kidwell { padding: 0 var(--o-space-4) var(--o-space-4) 0; border-radius: 0 0 var(--o-radius-2) var(--o-radius-2); }
 .kidwell > .row.epic { padding: var(--o-space-4) var(--o-space-8); }
 .touch .kidwell > .row.epic { padding: var(--o-space-8); }
 .kidwell .row.epic .title { font-weight: var(--o-font-weight-regular); }
+/* Each child begins under the design's name; a worker on an epic is a step in from its epic. */
+.dgroup > .kidwell > .row.epic, .dgroup > .kidwell > .row.step.run, .dgroup > .kidwell > .fold-line { margin-left: calc(var(--name-at) - var(--o-space-8)); }
+.dgroup > .kidwell > .row.step:not(.run) { margin-left: calc(var(--name-at) - var(--o-space-8) + var(--o-space-32)); }
 /* One step in for what a conversation's row owns; a worker on an epic is a step in from its epic. */
 .cgroup > .row.epic, .cgroup > .row.step, .cgroup > .fold-line { margin-left: var(--o-space-12); }
 .cgroup > .row.epic ~ .row.step:not(.run) { margin-left: calc(var(--o-space-12) + var(--o-space-24)); }
-.kidwell > .row.step.run { margin-left: 0; }
 .cgroup .row.epic .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cgroup .row.step { grid-template-columns: var(--o-size-glyph) minmax(0, max-content) auto minmax(0, 1fr); }
 .cgroup .row.step .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -506,10 +536,13 @@ a.tr.heads:hover, .tr.heads.hover { background: var(--o-surface-raised); }
 .vproj { display: flex; flex-direction: column; align-items: center; gap: var(--o-space-4); align-self: stretch; margin: 0 var(--o-space-4); padding: var(--o-space-4); border-radius: var(--o-radius-3); background: var(--o-surface-well); }
 .vlin, .vdes, .vkids { display: flex; flex-direction: column; align-items: center; gap: var(--o-space-4); padding: var(--o-space-4) 0; border-radius: var(--o-radius-round); }
 .vlin { align-self: stretch; background: var(--o-surface-side); }
-/* A design's pill: its mark at the head, on the pill's ground, and what it owns in a smaller pill inside (D17). */
-.vdes { width: calc(var(--o-size-gauge) + var(--o-space-16) + var(--o-space-4)); background: var(--o-surface-well); }
-.vkids { width: calc(var(--o-size-gauge) + var(--o-space-12)); padding: var(--o-space-2) 0; }
-.vdes > .vmark.vdesign { color: var(--o-ink-1); }
+/* A design's pill: its mark at the head, and what it owns in a smaller pill inside (D17). The mark is on the smaller
+   pill's ground and joined to it, so the design and what it owns are one shape with the design on top (D18). */
+.vdes { gap: 0; width: calc(var(--o-size-gauge) + var(--o-space-16) + var(--o-space-4)); background: var(--o-surface-well); }
+.vkids { width: calc(var(--o-size-gauge) + var(--o-space-12)); padding: var(--o-space-2) 0; border-radius: var(--o-radius-1) var(--o-radius-1) var(--o-radius-round) var(--o-radius-round); }
+.vdes > .vmark.vdesign { border-radius: var(--o-radius-round) var(--o-radius-round) 0 0; background: var(--o-surface-side); color: var(--o-ink-1); }
+.vdes > .vmark.vdesign:only-child { border-radius: var(--o-radius-round); }
+.vdes > .vmark.vdesign:hover { background: var(--o-surface-raised); }
 .vmark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: calc(var(--o-size-gauge) + var(--o-space-8)); height: calc(var(--o-size-gauge) + var(--o-space-8)); border-radius: var(--o-radius-round); color: var(--o-ink-2); }
 .vmark:hover { background: var(--o-surface-raised); }
 .vmark.cur { background: var(--o-surface-raised); color: var(--o-ink-1); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-line-firm); }
@@ -584,10 +617,17 @@ a.tr.heads:hover, .tr.heads.hover { background: var(--o-surface-raised); }
 /* Tab: the block of the conversation whose work is open, on the bracket's ground, up to the conversation's strip. */
 .xtab { position: relative; margin-right: calc(-1 * var(--o-space-4)); border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); background: var(--bracket); }
 .xtab .row:hover { background: var(--o-surface-pressed); }
-/* Necks. Out of the tab's own rows, and out of a design's head, it is twelve to the inbox's edge; out of the well
-   inside a design's block, eight more. */
+/* Necks. Out of the tab's own rows it is twelve to the inbox's edge; out of a design's head, four more; out of the
+   well inside a design's block, eight more. */
 .xtab > .row.open, .xtab .row.cur { margin-right: calc(-1 * var(--o-space-12)); border-radius: var(--o-radius-2) 0 0 var(--o-radius-2); box-shadow: none; }
+.xtab .dgroup > .row.cur { margin-right: calc(-1 * var(--o-space-16)); }
 .xtab .kidwell > .row.cur { margin-right: calc(-1 * (var(--o-space-16) + var(--o-space-4))); }
+/* A design that is the open thing: its whole head is the open row, a band in the open colour over its page, and the
+   tab is not drawn apart from it. */
+.xtab .dgroup > .row.design.cur { border-radius: var(--o-radius-2) 0 0 0; }
+.xtab .dgroup > .row.design.cur:only-child { border-radius: var(--o-radius-2) 0 0 var(--o-radius-2); }
+.xtab .dgroup > .row.design.cur > .dtab, .xtab .dgroup > .row.design.cur > .l2, .xtab .dgroup > .row.design.cur > .l3 { background: none; }
+.xtab .dgroup > .row.design.cur > .dtab::after { content: none; }
 .xtab > .row.open, .xtab > .row.open:hover { background: var(--o-surface-page); }
 /* The row of what is open, and its neck, are in the open colour (D14), with the row's words at full ink. */
 .xtab .row.cur, .xtab .row.cur:hover { background: var(--open); }

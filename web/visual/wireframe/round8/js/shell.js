@@ -224,8 +224,8 @@
       // Round 8 (D12): the conversation whose work is open is the tab here too, on the bracket's ground; its
       // conversation's mark and the mark of the thing that is open are the two necks, drawn out to the rail's edge.
       const mark = (k, c) => `<a class="${cls('vmark', c, k.ended && 'ended', i.cur === k.id && 'cur')}" href="${O.go(k.go || (k.who ? 'activity-open' : k.id))}" title="${esc(`${k.slug || k.who}: ${k.words || k.what || ''}`)}">${k.design ? icon('design') : k.contract ? icon('doc') : k.rim ? O.rim(k.rim) : k.gauge ? O.gauge(k.gauge) : O.stateGlyph(k.quiet ? 'idle' : 'working')}</a>`;
-      // Round 8 (D17): the design's mark heads its pill, on the pill's ground, and what the design owns is in a
-      // smaller pill inside it, on another ground.
+      // Round 8 (D17, D18): the design's mark heads its pill, and what the design owns is in a smaller pill inside it,
+      // on another ground. The mark is on that ground too and joined to the smaller pill: one shape, the design on top.
       const vdes = (e, tab) => {
         const owns = `${when(tab, () => each(e.steps, (k) => mark(k)))}${each(e.kids, (k) => mark(k))}`;
         return `<div class="vdes" aria-label="${esc(e.slug)}, and its contracts and epics">${mark(e, 'vdesign')}${when(owns, () => `<div class="vkids kidwell" aria-label="what ${esc(e.slug)} owns">${owns}</div>`)}</div>`;
@@ -307,14 +307,16 @@
   // hrow draws one thing a conversation works on as a row of words: its face, its name, where it stands, and under
   // them what it asks. holdRows draws them as a tree, a design's epics in the well of its block, as the inbox has them. It
   // is the overview a conversation with several designs opens.
-  const hrow = (r, on) => `<a class="${cls('hrow', r.kind, r.tone, on && 'on')}" href="${O.go(r.go || 'subject-open')}">${r.face}<span class="nm">${esc(r.name)}</span><span class="st">${esc(r.state || '')}</span>`
+  // r.heads: the row is a design at the head of its block. Its face and name are the tab of the well under it (D18),
+  // and the word for its kind stands beside the tab.
+  const hrow = (r, on) => `<a class="${cls('hrow', r.kind, r.tone, on && 'on')}" href="${O.go(r.go || 'subject-open')}">${r.heads ? `<span class="dtab">${r.face}<span class="nm">${esc(r.name)}</span></span><span class="rlabel">${esc(r.kind)}</span>` : `${r.face}<span class="nm">${esc(r.name)}</span>`}<span class="st">${esc(r.state || '')}</span>`
     + `${when(r.sub, () => `<span class="${cls('sub', r.tone === 'attention' && 'is-attention')}">${when(r.tone === 'attention', () => icon('question'))}${esc(r.sub)}</span>`)}</a>`;
   O.holdRows = (w, on) => {
     const h = O.holdsOf(w);
     const epicRowOf = (e) => hrow({ kind: 'epic', tone: askOf(e) ? 'attention' : '', face: e.rim ? O.rim(e.rim) : O.gauge(e.gauge), name: e.slug, state: e.state, sub: askOf(e), go: e.go }, on === e.slug);
     // A design heads its epics as it does in the inbox (D17): the block is the design's, and its epics are in the
     // well inside it.
-    return each(h.designs, (d) => `<div class="hgroup nest"><span class="rlabel">design</span>${hrow({ kind: 'design', tone: askOf(d) ? 'attention' : d.live ? 'live' : '', face: O.designFace(d.grid), name: d.slug, state: designWords(d), sub: askOf(d), go: d.go }, on === d.slug)}`
+    return each(h.designs, (d) => `<div class="hgroup nest">${hrow({ heads: true, kind: 'design', tone: askOf(d) ? 'attention' : d.live ? 'live' : '', face: O.designFace(d.grid), name: d.slug, state: designWords(d), sub: askOf(d), go: d.go }, on === d.slug)}`
       + `${when(d.epics.length, () => `<div class="hkids kidwell" aria-label="the epics of ${esc(d.slug)}">${each(d.epics, epicRowOf)}</div>`)}</div>`)
       + when(h.loose.length, () => `<div class="hgroup"><span class="rlabel">${h.loose.length === 1 ? 'an epic with no design' : 'epics with no design'}</span>${each(h.loose, epicRowOf)}</div>`);
   };

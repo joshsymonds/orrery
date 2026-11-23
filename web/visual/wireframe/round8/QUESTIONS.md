@@ -50,9 +50,6 @@ Still mine until you say otherwise, and each visible in `subject-open`:
   from its name in the title, above it, and `motion-close` on the phone folds it up into the band there.
   Recommended: give the sheet the same Fold back, at the left of its head on the spine, with an arrow up toward the
   title, in place of the X. Not drawn until you say.
-- **Which "top row".** "The top row design should look more like a parent to the epics" is read as the design's
-  own row at the top of its block in the inbox's tree, and the same shape is now used wherever a design heads its
-  contracts or epics (`DECISIONS.md` D17). If you meant the head of the opened card, say so.
 - **How far the card travels as it rises.** It starts at 0.86 of its width and half its height, about the point where
   its neck comes in (`motion-open`, Play). That is my eye's guess at "pops up from its row" without a lurch; say if
   it should be bolder or plainer.

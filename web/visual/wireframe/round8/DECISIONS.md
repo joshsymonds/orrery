@@ -950,8 +950,8 @@ rail there. Going from a design to its epic inside the phone's sheet.
 Owner on `01e0f0dfb`: "Ah, now this is good. The top row design should look more like a parent to the epics."
 `[C L3298 b88944e2]`.
 
-Read as: the design's own row, at the top of its block in the inbox's tree. If he meant the head of the opened card,
-or the conversation's head, this is the wrong row (`QUESTIONS.md` 3).
+Read as: the design's own row, at the top of its block in the inbox's tree. He has since confirmed it: "'Tide
+alerts' in the inbox row." `[C L3335 c2dbad73]`. D18 changes how the head and the well are joined.
 
 **What was there.** The design's row and the rows of its contracts and epics were the same shape: the same height,
 the same bold name, the same ground, the children 12 further in. The block said they belonged together and nothing
@@ -967,6 +967,9 @@ said which one the others belonged to.
   visibly inside the head's own ground.
 - **The children are quieter.** In the well a row is closer set (`space-4` above and below, where the head has
   `space-8`) and its name is in regular weight. The design's is the only bold name in its block.
+
+**Since D18** the design's head is a tab on the well's ground, not a band on the block's, and the arm is gone: the
+well is as wide as the block's inside. The bold name and the closer rows stand.
 
 **Where it is used.** Wherever a parent heads its children, so the idiom is one:
 
@@ -990,3 +993,53 @@ own outside a well, and the same on the rail. `overflow.mjs` reads every well on
 than its block, the block's ground is on both sides of it and under it, its parent is above it at the block's edge,
 the parent's name is bolder than the children's, and every child that is not the open row is inside it. The
 catalogue's `DesignRow`, `InboxTree`, `RailTab`, `DesignsOverview` and `DesignCard` show it.
+
+## D18. What a design owns is the design's own contents: a tab and its page
+
+Owner on `542ff6f40`: "The design needs to look more like a header for the epics underneath it. Though this is
+painfully close." `[C L3324 f3e7f759]`. And: "'Tide alerts' in the inbox row. The well is good but I want the epics to
+look more like they belong to the design somehow." `[C L3335 c2dbad73]`.
+
+**What was wrong with D17.** The design's name stood on the block's ground and its epics stood in a well on another
+ground, so the name and the epics were on two surfaces: a label above a box. And the well began only 8 to the right
+of the design's mark, so the epics' marks nearly lined up under the design's: a column of things of one rank.
+
+**What it is now.** The well stays. Three things tie it to the design:
+
+- **One surface.** The design's mark and name are a tab on the well's own ground (`surface-side`), and the well is
+  the page under the tab. Nothing is between them: no gap, no edge, no change of ground, and the tab's foot opens
+  into the page by a small curve. So the design's name stands on the same surface as what it owns, the way a
+  folder's tab is part of the folder. The block's ground (`surface-well`) still runs round the whole.
+- **The design's own line comes first.** Its state ("design · 1 released · 2 building"), and what it asks, are the
+  first lines of the page, under the name. The count of what it has is beside the tab, on the block's ground.
+- **Every child begins under the design's name.** A contract's or an epic's mark stands under the first letter of
+  the name, 32 in from the design's mark, as a list stands under its heading. A worker on an epic is a step
+  further in.
+
+What D17 gave stays: the design's name is the only bold one in its block, and the children's rows are closer set.
+Nothing is added to a child's row: no mark of the design, no tint. A second sign on every row would be noise, and
+the surface already says whose they are.
+
+**Where.**
+
+| place | the tab | the page |
+|---|---|---|
+| the inbox's tree, at the desk and on the phone, and the tab in held (`inbox-design`, `inbox-design-epics`, `subject-epic`) | the design's mark and name | its state, what it asks, its running steps, then each contract or epic |
+| the inbox's rail (`explore-rail`) | the design's mark, with a rounded top, on the ground of the pill under it and touching it | a mark for each contract or epic. There is no name to stand under, so the one shape is the whole of it |
+| the list of a conversation's designs (`subject-many-open`) | the design's face and name; the word "design" beside it | its state, what it asks, then its epics |
+| a design's card on its project's page (`project-design`) | the design's mark and name; its state pill beside it | what it is doing, then a line for each contract or epic |
+
+An accepted contract and its epic on the design's page keep D17's head and well: the head there is a row of a table
+with five columns, and a tab would break the columns.
+
+**The open colour (D14).** When the design itself is open, its whole head is the open row: one band in the open
+colour over its page, running out as the neck, and the tab is not drawn apart from it (`subject-open`). When a child
+is open, the child's row runs out of the page, the block and the conversation's tab as before (`subject-epic`).
+
+**A long name.** The tab is as wide as the name, up to three fifths of the row, and the name is cut with an ellipsis
+past that, so the count beside the tab always has room.
+
+`check.mjs` fails a design's row, a design in the list of designs, or a design's card that does not begin with its
+tab. `overflow.mjs` reads, wherever a design heads a well: the tab is on the page's ground; every part from the tab
+down to the well is on that ground and touches the next; the tab begins at the page's left edge and is narrower than
+the page; and each child's leading edge is under the design's name, to the pixel. D17's checks still run.
