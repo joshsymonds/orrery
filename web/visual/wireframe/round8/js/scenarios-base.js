@@ -7,7 +7,7 @@
   const Q = D.Q;
   const S = D.SETTLED;
 
-  O.desk = (o) => O.app({ inboxState: o.inboxState || 'docked', inbox: o.inbox === null ? null : W.inbox({ open: o.open, cur: o.cur, ...(o.inbox || {}) }), pages: o.pages, over: o.over, narrow: o.narrow, side: o.side });
+  O.desk = (o) => O.app({ inboxState: o.inboxState || 'docked', inbox: o.inbox === null ? null : W.inbox({ open: o.open, cur: o.cur, ...(o.inbox || {}) }), pages: o.pages, over: o.over, narrow: o.narrow, side: o.side, join: o.join });
   O.home = (o = {}) => O.screen(O.inbox(W.inbox(o)), { over: o.over });
   // lampPage is an ordinary working session in another project: what stands under a notice.
   O.lampPage = (o = {}) => O.convoPage({ title: { ...W.lampTitle, cmds: O.convoCmds(), ...(o.title || {}) }, items: W.lamp, dock: { ...W.lampDock, ...(o.dock || {}) }, ...o.page });
@@ -46,15 +46,15 @@
       design: { count: grid.length ? `${grid.length} ${grid.length === 1 ? 'contract' : 'contracts'}` : '', words: `design · ${d.state}`, blocker: '', waits: ask ? 1 : 0, live: d.live, kids } };
   };
 
-  // explore draws the desk with something opened (D10's arrangement, D11's look): the inbox on the left, with the
-  // conversation that owns the thing as a tab whose tree is expanded and whose row for the thing is marked; the thing
-  // in the middle and its conversation on its right, as two cards in one frame that the tab joins. Under 1250 the
-  // inbox is its rail, which keeps the same tab as a stack of marks.
+  // explore draws the desk with something opened (D12): the inbox on the left, with the conversation that owns the
+  // thing as a tab whose tree is expanded; the conversation as the ground of the rest, its head across the top and its
+  // chat down the right; and the thing as a card set into it. The conversation's row and the thing's row in the tab
+  // are necks into the two. Under 1250 the inbox is its rail, which keeps the same tab as nested marks.
   // o: { on (the slug opened: the design, or one of its contracts or epics; or the key of a running thing),
   //   row (D.row's options for the inbox's design row at this moment), inbox ('docked' | 'rail'), over,
   //   act (the thing opened is one of the conversation's running things), bracket (a candidate colour, to compare),
   //   rowWith (a function that changes the conversation's row in the tree, for a conversation that is not the usual),
-  //   join (a mockup of another way to join the three, for the compare group: 'stacked' | 'fused' | 'held') }
+  //   join (another way to join the three, for the compare group: 'side' (D11) | 'stacked' | 'fused') }
   D.explore = (convo, record, o = {}) => {
     const work = convo.work === undefined ? D.work() : convo.work;
     // What runs under the conversation is in the tree: the design's own steps under the design, the rest under the
@@ -68,12 +68,11 @@
     const kid = design && (design.kids || []).find((k) => k.slug === on);
     const cur = o.act ? `run-${on}` : on === 'all' ? '' : kid ? kid.id : design ? design.id : '';
     const html = O.desk({
-      inboxState: o.inbox || 'docked', open: D.ROW_ID, cur, side: 'explore', over: o.over,
+      inboxState: o.inbox || 'docked', open: D.ROW_ID, cur, side: 'explore', join: o.join, over: o.over,
       inbox: { lit: D.ROW_ID, dirs: W.dirs({}).map((d) => (d.name !== 'tidepool' ? d : { ...d, rows: d.rows.map((r) => (r.id === D.ROW_ID ? row : r)) })) },
       pages: [O.held({ record, join: o.join, conversation: D.convo({ ...convo, work, on: o.act ? on : undefined, paneKind: o.act ? 'act' : undefined, noWork: true, compact: o.join !== 'stacked' }) })],
     });
-    const marks = `${o.bracket ? ` data-bracket="${o.bracket}"` : ''}${o.join ? ` data-join="${o.join}"` : ''}`;
-    return marks ? html.replace('<div class="app"', `<div${marks} class="app"`) : html;
+    return o.bracket ? html.replace('<div class="app"', `<div data-bracket="${o.bracket}" class="app"`) : html;
   };
 
   // reg gives a group's register. basis says where the drawing comes from (see frame.js). make() returns what the

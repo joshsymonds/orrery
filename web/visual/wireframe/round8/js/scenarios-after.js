@@ -64,10 +64,10 @@
       record: () => O.epicPage(D.epicOffice({ up: D.SLUG }), { record: true, close: 'subject-design-epics' }),
     }));
 
-  after('explore-rail', 'The inbox collapsed: the tab on the rail', 'owner, round 8 review (D10, D11)',
-    'Collapsed, the inbox is its rail, and a conversation that works a design keeps its lineage there: under its project, the conversation’s mark, the design’s, then a mark for each contract’s epic on a line. The conversation whose work is open is a tab, as its row is in the expanded inbox: its lineage stands on the bracket’s ground and runs to the rail’s edge, where it joins the frame. The conversation’s mark wears the conversation card’s ground and the open epic’s mark the middle card’s. A mark opens what it stands for.', () => ({
+  after('explore-rail', 'The inbox collapsed: the same tree, and the tab, on the rail', 'owner, round 8 review (D10, D12, D13)',
+    'Collapsed, the inbox is its rail and keeps the tree’s nesting in small. A project with a conversation that works a design is a block: its tile, then a pill for the conversation, which holds the conversation’s mark and, inside it, a pill for the design with the design’s mark and a mark for each contract’s epic. The conversation whose work is open is on the bracket’s ground, and two marks are necks drawn out to the rail’s edge: the conversation’s, into the conversation’s ground, and the open epic’s, into its card. A mark opens what it stands for.', () => ({
       desk: () => D.explore(runConvo(), O.epicPage(D.epicOffice({ up: D.SLUG }), { record: true, close: 'subject-design-epics' }), { on: 'office-alerts', row: EROW, inbox: 'rail' }),
-    }), { phone: null, narrow: 'Under 1250 every opened thing has the inbox as its rail, as here: the tab, the frame and both cards are the same.' });
+    }), { phone: null, narrow: 'Under 1250 every opened thing has the inbox as its rail, as here.' });
 
   const railConvo = D.propConvo();
   const epicsConvo = () => runConvo();
@@ -92,7 +92,7 @@
   // ---------- in the inbox ----------
 
   after('inbox-design', 'A design in the inbox', 'correction 6 [C L2230 63c9ab18] · PROCESS.md 2 [T L771]',
-    'A design hangs under the conversation that works it, led by the design’s mark, from the moment it starts: so a step of a design that has no accepted contract yet is no longer hidden from the inbox. Under the design, from its own line, hang its contracts, each with what it needs from him.', () => ({
+    'A design is in the inbox from the moment it starts, inside the block of the conversation that works it: so a step of a design that has no accepted contract yet is no longer hidden. The design is a block of its own in there, headed by its row, and its contracts are rows inside it, a step in, each with what it needs from him. No line joins anything: what a thing owns is inside its block (D13).', () => ({
       desk: () => O.desk({ open: D.ROW_ID, pages: [D.convo(railConvo)] }), phone: () => O.inbox(W.inbox({})),
     }), { narrow: 'Under 1250 the inbox is 316 wide; nothing else changes.' });
   const EROW = { design: { count: '4 accepted', words: 'design · 1 released · 2 building', blocker: '', waits: 0, live: true,
@@ -103,7 +103,7 @@
   // The same row serves every scenario that opens something while the epics run.
   D.EROW = EROW;
   after('inbox-design-epics', 'In the inbox, epics are children of their design', 'correction 6 [C L2230 63c9ab18]',
-    '“Epics should become children to designs probably in the inbox.” Where a contract hung, its epic now hangs: the same place, the same order, the epic’s mark instead of the document’s, with its running steps under it as round 6 draws them. The tree reads conversation, design, epic, step. An epic that waits its turn is grey and says what it waits for; a released one is quiet at the foot.', () => ({
+    '“Epics should become children to designs probably in the inbox.” Where a contract was, its epic now is: the same place in the design’s block, the same order, the epic’s mark instead of the document’s, with its running steps under it, a step further in. The tree reads project, conversation, design, epic, step, each inside the one before (D13). An epic that waits its turn is grey and says what it waits for; a released one is quiet at the foot.', () => ({
       desk: () => O.desk({ open: D.ROW_ID, inbox: { designRow: EROW }, pages: [D.convo({ ...epicsConvo(), here: undefined })] }), phone: () => O.inbox(W.inbox({ designRow: EROW })),
     }));
 })();

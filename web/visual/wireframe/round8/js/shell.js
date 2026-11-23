@@ -43,19 +43,23 @@
     + each(e.steps, (s) => `<a class="${cls('row', 'step', s.held && !s.limited && 'held', o.curStep === s.label && 'cur')}" href="${O.go(s.go || 'worker-running')}">${O.stateGlyph(s.limited ? 'limited' : s.held ? 'held' : 'working')}<span class="label">${esc(s.label)}</span>${O.pips(s.pips)}<span class="doing">${esc(s.doing)}</span></a>`)
     + when(e.more || e.tail, () => `<div class="fold-line">${esc([e.more, e.tail].filter(Boolean).join(' · '))}</div>`);
 
-  // convoRow draws a conversation's row and, hanging under it, every epic and contract it steers. An epic belongs to
+  // convoRow draws a conversation's row and, with it, every epic and contract it steers. An epic belongs to
   // exactly one conversation, so it is drawn once, under that conversation, and never on its own.
-  // Round 8: a design hangs there too, drawn by O.designRow, with its contracts and their epics under it.
-  // Round 8 (D11): what runs under a conversation hangs there as well, one line each (a sub-agent, a shell), and at
-  // the desk the conversation whose work is open is a tab: its row and everything under it stand on the bracket's
-  // ground and run to the inbox's edge, where they join the frame that holds what was opened and its conversation.
-  // Inside the tab two rows wear the grounds of the two cards in the frame: the conversation's row the conversation's,
-  // and the row of the thing that is open the ground of the card it is open in. o.lit: the conversation that is the tab.
+  // Round 8 (D13): a conversation that owns anything is one rounded block with what it owns: its row heads the block,
+  // and under it, a step in, come what runs under it (a sub-agent, a shell), each design it works as a block of its
+  // own (O.designRow), and each epic it steers without a design. No line joins a child to its parent: a child is
+  // inside its parent's block. A conversation that owns nothing is a row of its project.
+  // Round 8 (D12): at the desk the conversation whose work is open is the tab: its block stands on the bracket's
+  // ground, and two of its rows are necks. The conversation's row runs out of the tab into the conversation's ground,
+  // and the row of the thing that is open runs across that ground into its card. o.lit: the conversation that is the tab.
   O.convoRow = (r, o = {}) => {
-    const rows = O.sessionRow(r, { cur: o.cur === r.id, open: o.open === r.id, menu: o.menu === r.id })
+    const row = O.sessionRow(r, { cur: o.cur === r.id, open: o.open === r.id, menu: o.menu === r.id });
+    const lit = o.lit === r.id;
+    if (!lit && !(r.running && r.running.length) && !(r.epics && r.epics.length)) return row;
+    return `<div class="${cls('cgroup', lit && 'xtab')}"${lit ? ' data-tab' : ''} aria-label="${esc(r.title)}, and what it owns">${row}`
       + each(r.running, (s) => O.runRow(s, o.cur === s.id))
-      + when(r.epics && r.epics.length, () => `<div class="steers" aria-label="what this conversation steers">${each(r.epics, (e) => (e.design ? O.designRow(e, o) : O.epicRow(e, { cur: o.cur === e.id, open: o.open === e.id, curStep: o.curStep })))}</div>`);
-    return o.lit === r.id ? `<div class="xtab" data-tab>${rows}</div>` : rows;
+      + each(r.epics, (e) => (e.design ? O.designRow(e, o) : O.epicRow(e, { cur: o.cur === e.id, open: o.open === e.id, curStep: o.curStep })))
+      + `</div>`;
   };
   // runRow draws one running thing in the tree: who it is, and what it is for. s: { id, who, what, quiet, go }
   O.runRow = (s, cur) => `<a class="${cls('row', 'step', 'run', cur && 'cur')}" href="${O.go(s.go || 'activity-open')}">${O.stateGlyph(s.quiet ? 'idle' : 'working')}<span class="label">${esc(s.who)}</span><span class="doing">${esc(s.what)}</span></a>`;
@@ -63,8 +67,8 @@
   O.epicsIn = (d) => (d.rows || []).flatMap((r) => r.epics || []);
 
   // dir draws a Dir: a project. Its head is the project: its name, its path, and the way to its page. What it holds
-  // hangs from a line under the head: its conversations, each with what it steers under it, then one line for what
-  // has ended.
+  // is inside its card under the head (D13): its conversations, each with what it owns, then one line for what has
+  // ended.
   O.dir = (d, o = {}) => {
     const full = d.full || (d.path === 'home' ? 'your home directory' : `${d.path}/${d.name}`);
     const head = `<div class="dir-head"><button class="fold" aria-expanded="${!d.collapsed}" aria-label="${d.collapsed ? 'Unfold' : 'Fold'} ${esc(d.name)}">${icon(d.collapsed ? 'chevronRight' : 'chevronDown')}</button>`
@@ -212,20 +216,21 @@
     const vtile = (d) => {
       const n = waits(d);
       const dots = [live(d) && 'live', fresh(d) && 'new'].filter(Boolean);
-      // Round 8 (D10, D11): under its project, a conversation that works a design keeps its lineage on the rail: the
-      // conversation's mark, then each design's mark and a mark for each of its contracts or epics on a line. Each
-      // mark opens what it stands for. The conversation whose work is open is a tab here too: its lineage stands on
-      // the bracket's ground and runs to the rail's edge, where it joins the frame; the conversation's mark wears the
-      // conversation card's ground, and the mark of the thing that is open the ground of the card it is open in.
+      // Round 8 (D13): on the rail the same nesting, in small. A project that has a conversation working a design is a
+      // block: its tile, then a rounded block for each such conversation, which holds the conversation's mark and,
+      // inside it, a block for each design, which holds the design's mark and a mark for each of its contracts or
+      // epics. Each mark opens what it stands for. No line: a mark is inside the block of what owns it.
+      // Round 8 (D12): the conversation whose work is open is the tab here too, on the bracket's ground; its
+      // conversation's mark and the mark of the thing that is open are the two necks, drawn out to the rail's edge.
       const mark = (k, c) => `<a class="${cls('vmark', c, k.ended && 'ended', i.cur === k.id && 'cur')}" href="${O.go(k.go || (k.who ? 'activity-open' : k.id))}" title="${esc(`${k.slug || k.who}: ${k.words || k.what || ''}`)}">${k.design ? icon('design') : k.contract ? icon('doc') : k.rim ? O.rim(k.rim) : k.gauge ? O.gauge(k.gauge) : O.stateGlyph(k.quiet ? 'idle' : 'working')}</a>`;
       const lineage = each((d.rows || []).filter((r) => r.id === i.lit || (r.epics || []).some((e) => e.design)), (r) => {
         const tab = r.id === i.lit;
-        return `<div class="${cls('vlin', tab && 'vtab')}"${tab ? ' data-tab' : ''} aria-label="${esc(r.title)} and what it works on"><a class="vmark vconv" href="${O.go(r.go || r.id)}" title="${esc(r.title)}">${icon('chat')}</a>`
+        return `<div class="${cls('vlin', tab && 'vtab')}"${tab ? ' data-tab' : ''} aria-label="${esc(r.title)}, and what it owns"><a class="vmark vconv" href="${O.go(r.go || r.id)}" title="${esc(r.title)}">${icon('chat')}</a>`
           + when(tab, () => each(r.running, (k) => mark(k)))
-          + each((r.epics || []).filter((e) => e.design || tab), (e) => mark(e, e.design && 'vdesign') + when(e.design, () => `<span class="vkids">${when(tab, () => each(e.steps, (k) => mark(k)))}${each(e.kids, (k) => mark(k))}</span>`))
+          + each((r.epics || []).filter((e) => e.design || tab), (e) => (e.design ? `<div class="vdes" aria-label="${esc(e.slug)}, and its contracts and epics">${mark(e, 'vdesign')}${when(tab, () => each(e.steps, (k) => mark(k)))}${each(e.kids, (k) => mark(k))}</div>` : mark(e)))
           + `</div>`;
       });
-      return lineage ? `${tile(d, n, dots)}${lineage}` : tile(d, n, dots);
+      return lineage ? `<div class="vproj" aria-label="${esc(d.name)}, and what works in it">${tile(d, n, dots)}${lineage}</div>` : tile(d, n, dots);
     };
     const tile = (d, n, dots) => {
       return `<a class="${cls('vtile', holds(d) && 'cur', !n && !fresh(d) && 'quiet')}" href="${O.go('project-design')}" title="${esc(`${d.name}${n ? `: ${n} wait on you` : ''}`)}">${when(n, () => `<span class="n">${n}</span>`)}<span class="vn">${esc(d.name)}</span>${when(dots.length, () => `<span class="vdots">${each(dots, (x) => `<i class="${x}"></i>`)}</span>`)}</a>`;
@@ -359,8 +364,8 @@
   // convoPage draws a conversation's page. Its head is the title row, which names what the conversation is working on
   // after its title (workLinks), the machine's band, and its goal when it has one. Under the head is the chat, which
   // is the page: the reader, the activity lines for what is running, and the dock. There is no rail and no strip of
-  // tiles. Nothing opens beside the chat at the desk: what is opened takes the middle, and this page is the card on its
-  // right (O.held). On touch what is opened is a sheet over the chat, under the head.
+  // tiles. At the desk what is opened is a card set into this page, under its head and beside its chat (O.held). On
+  // touch what is opened is a sheet over the chat, under the head.
   // c: { title, band, work (what it works on and what runs under it; null for neither), on (the thing that is open),
   //   paneKind ('act': the thing open is one of its running things, and that line is lit), noWork (its title names no
   //   work: the work is the card beside it), find, items, reader, dock, activity (the lines, when they are not the
@@ -386,14 +391,15 @@
       + `</div>`;
   };
 
-  // held draws the Frame (D11): what he opened, in the middle, and the conversation that owns it, on its right, as
-  // two cards held in one bracket. The bracket is joined to the tab in the inbox (or on its rail), so the three read
-  // as one thing: this row, opened here, worked in that conversation. f: { record (html), conversation (html),
-  //   join (one of the mockups of D11a to D11c, drawn only by the compare group: 'stacked' | 'fused' | 'held') }
+  // held draws what was opened with its conversation (D12): the conversation is the ground everything is on, its head
+  // across the top and its chat down the right, and what was opened is a card set into it. The conversation's row and
+  // the opened thing's row in the inbox are necks into the two. f: { record (html), conversation (html),
+  //   join (another way to join the three, drawn only by the compare group: 'side' (D11) | 'stacked' | 'fused') }
   O.held = (f) => `<div class="${cls('xframe', f.join && `j-${f.join}`)}" aria-label="what you opened, and the conversation that owns it"><div class="xcard xmid">${f.record}</div><div class="${cls('xcard', f.join === 'stacked' ? 'xtalk' : 'xconv')}">${f.conversation}</div></div>`;
 
-  // app draws the desk frame: the inbox and one, two or three pages. a: { inbox, inboxState, pages, over, narrow }
-  O.app = (a) => `<div class="${cls('app', a.narrow && 'narrow')}" data-inbox="${esc(a.inboxState || 'docked')}" data-side="${esc(a.side || 'rail')}">${when(a.inbox, () => O.inboxRail(a.inbox) + O.inbox(a.inbox))}${(a.pages || []).join('')}${a.over || ''}</div>`;
+  // app draws the desk frame: the inbox and one, two or three pages. a: { inbox, inboxState, pages, over, narrow,
+  //   join (the compare group's other ways to join an opened thing to the inbox) }
+  O.app = (a) => `<div class="${cls('app', a.narrow && 'narrow')}" data-inbox="${esc(a.inboxState || 'docked')}" data-side="${esc(a.side || 'rail')}"${attrs({ 'data-join': a.join })}>${when(a.inbox, () => O.inboxRail(a.inbox) + O.inbox(a.inbox))}${(a.pages || []).join('')}${a.over || ''}</div>`;
 
   // screen draws the phone frame: one page at a time. s: html of the page, o.over: a sheet or a toast.
   O.screen = (html, o = {}) => `<div class="app touch">${html}${o.over || ''}</div>`;

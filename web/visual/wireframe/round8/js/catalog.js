@@ -84,18 +84,20 @@
   ], { cell: 620 });
   // The tab: the conversation whose work is open, in the inbox's tree and on its rail. The frame it joins is a whole
   // desk and is drawn by the scenarios (subject-open, contract-proposed, explore-rail).
-  const tree = (row, cur) => `<section class="dir"><div class="dir-kids">${O.convoRow(row, { lit: row.id, open: row.id, cur })}</div></section>`;
+  // A piece of the inbox as the desk draws it with something opened: one project, the tab in it, and the strip of the
+  // conversation's ground at the inbox's edge that the necks run into.
+  const tree = (row, cur, dir = 'tidepool') => `<div class="app" data-inbox="docked" data-side="explore"><nav class="inbox"><div class="inbox-rows">${O.dir({ name: dir, path: '~/code', rows: [row] }, { lit: row.id, open: row.id, cur })}</div></nav></div>`;
   const RUNROW = D.row({ state: 'done', l2kind: '', l2: 'change-feed released. office-alerts and pilot-push have started.', design: { count: '4 accepted', words: 'design · 1 released · 2 building', blocker: '', waits: 0,
     kids: [{ id: 'e1', slug: 'office-alerts', words: 'building · 16m · 1 of 4 proven', rim: E.officeBuilding.rim, steps: [{ label: 'dedupe', pips: W.PIPS.run3, doing: 'implement · gate just check · 1:10' }], go: 'epic-from-design' }, { id: 'e2', slug: 'pilot-push', words: 'building · 16m · 0 of 2 proven', rim: E.pilotsBuilding.rim, go: 'design-epics-running' }] } });
-  comp('InboxTab', 'at the desk, the conversation whose work is open: its row and its tree on the bracket’s ground, running to the inbox’s edge, where it joins the frame. The conversation’s row is on the page’s ground, as its card is; the row of what is open is on the side’s ground, as the middle card is', [
-    ['DesignOpen', tree(D.row(), 'design-overview'), 'side'], ['ContractOpen', tree(D.row(), 'contract-proposed'), 'side'], ['EpicOpen', tree(RUNROW, 'e1'), 'side'],
-    ['RunningThingOpen', tree({ ...W.rows.lamp, running: [{ id: 'run-agent', who: 'Explore', what: 'Find every caller of keeperFor' }] }, 'run-agent'), 'side'],
-    ['DesignStepRunning', tree({ ...D.row({ state: 'working', l2kind: 'live', l2: 'discovery · the four drafts' }), epics: D.row().epics.map((e) => ({ ...e, words: 'design · steelman: discovery running', blocker: '', steps: [{ id: 'run-steelman', who: 'steelman', what: 'discovery · reading the four drafts as one design' }], kids: [] })) }, 'design-overview'), 'side'],
-    ['ListOfDesignsOpen', tree(D.row(), ''), 'side'],
+  comp('InboxTab', 'at the desk, the block of the conversation whose work is open, on the bracket’s ground. Two of its rows are necks that run to the inbox’s edge: the conversation’s row, on the page’s ground, into the conversation; and the row of what is open, on the side’s ground, across the conversation’s strip into its card', [
+    ['DesignOpen', tree(D.row(), 'design-overview'), 'side flush'], ['ContractOpen', tree(D.row(), 'contract-proposed'), 'side flush'], ['EpicOpen', tree(RUNROW, 'e1'), 'side flush'],
+    ['RunningThingOpen', tree({ ...W.rows.lamp, running: [{ id: 'run-agent', who: 'Explore', what: 'Find every caller of keeperFor' }] }, 'run-agent', 'lighthouse'), 'side flush'],
+    ['DesignStepRunning', tree({ ...D.row({ state: 'working', l2kind: 'live', l2: 'discovery · the four drafts' }), epics: D.row().epics.map((e) => ({ ...e, words: 'design · steelman: discovery running', blocker: '', steps: [{ id: 'run-steelman', who: 'steelman', what: 'discovery · reading the four drafts as one design' }], kids: [] })) }, 'design-overview'), 'side flush'],
+    ['ListOfDesignsOpen', tree(D.row(), ''), 'side flush'],
   ], { cell: 360 });
   const railOf = (cur, lit = D.ROW_ID) => `<div class="app" data-inbox="rail" data-side="explore">${O.inboxRail(W.inbox({ open: lit, cur, lit }))}</div>`;
-  comp('RailTab', 'the same tab on the collapsed inbox, and under 1250: the conversation’s mark, the design’s, and a mark for each contract or epic, on the bracket’s ground to the rail’s edge', [
-    ['DesignOpen', railOf('design-overview'), 'side flush tall'], ['ContractOpen', railOf('contract-proposed'), 'side flush tall'], ['NothingOpened', `<div class="app" data-inbox="rail" data-side="rail">${O.inboxRail(W.inbox({ open: D.ROW_ID }))}</div>`, 'side flush tall'],
+  comp('RailTab', 'the same on the collapsed inbox, and under 1250. A project is a block, a conversation a pill in it, a design a pill in that, and each contract or epic a mark. The conversation whose work is open is on the bracket’s ground, and its mark and the open thing’s mark are the necks', [
+    ['DesignOpen', railOf('design-overview'), 'side flush tall'], ['ContractOpen', railOf('contract-proposed'), 'side flush tall'], ['EpicOpen', `<div class="app" data-inbox="rail" data-side="explore">${O.inboxRail(W.inbox({ open: D.ROW_ID, cur: 'e1', lit: D.ROW_ID, designRow: D.EROW }))}</div>`, 'side flush tall'], ['NothingOpened', `<div class="app" data-inbox="rail" data-side="rail">${O.inboxRail(W.inbox({ open: D.ROW_ID }))}</div>`, 'side flush tall'],
   ], { cell: 150 });
   comp('DesignsOverview', 'what a conversation with several designs opens from “+N” in its title: each design, and its epics under it from a line', [['Default', `<div class="hl-inpane">${O.holdRows(MANY)}</div>`]], { cell: 520 });
   const headTitle = { dir: 'tidepool', here: D.TITLE, strip: W.strip(W.ctx.low), cmds: O.convoCmds() };
@@ -103,9 +105,8 @@
     ['WorksOnNothing', O.titleRow(headTitle), 'flush'], ['WorksOnADesign', O.titleRow({ ...headTitle, work: O.workLinks(runWork()) }), 'flush'],
     ['ContextHigh', O.titleRow({ ...headTitle, strip: W.strip(W.ctx.high, { hot: true }), work: O.workLinks(runWork()) }), 'flush'], ['AnotherHost', O.titleRow({ ...headTitle, strip: W.strip(W.ctx.low, { other: true, host: 'brine' }) }), 'flush'],
   ], { cell: 900 });
-  comp('Head', 'the same head on the conversation’s card beside what was opened: the title on a line of its own, and the machine’s band in one row, its label over the host and each value over its bar', [
-    ['BesideWhatWasOpened', `<div class="xconv"><div class="cwrap">${O.titleRow({ ...headTitle, strip: { ...W.strip(W.ctx.low), compact: true } })}</div></div>`, 'flush'],
-    ['MachineHot', `<div class="xconv"><div class="cwrap">${O.titleRow({ ...headTitle, strip: { ...W.strip(W.ctx.high, { hot: true }), compact: true } })}</div></div>`, 'flush'],
+  comp('MachineBand', 'with something opened, the conversation’s head is the title row across the whole top, and the machine’s band heads the chat’s column in one row: its label over the host, and each value over its bar', [
+    ['Compact', O.strip({ ...W.strip(W.ctx.low), compact: true }), 'flush'], ['CompactHot', O.strip({ ...W.strip(W.ctx.high, { hot: true }), compact: true }), 'flush'],
   ], { cell: 430 });
   // ---------- the conversation ----------
   h2('In the conversation', 'The conversation is where he reads and decides. These are the lines the design leaves in it.');
@@ -145,8 +146,8 @@
 
   // ---------- a design elsewhere ----------
   h2('A design in the inbox and on a project’s page', 'Conversation, design, epic, step: an epic that came from a design is the design’s child.');
-  const inboxOf = (row) => O.convoRow(row, {});
-  comp('DesignRow', 'a design in the inbox, under the conversation that works it, with its contracts or their epics under it', [
+  const inboxOf = (row) => O.dir({ name: 'tidepool', path: '~/code', rows: [row] }, {});
+  comp('DesignRow', 'a design in the inbox: a block inside the block of the conversation that works it, headed by the design’s row, with its contracts or their epics inside, a step in. No line joins a child to its parent', [
     ['JustStarted', inboxOf(D.row({ state: 'working', l2kind: 'live', l2: 'How is a table published, and what identifies one?', design: { count: '', words: 'design · research · 2m', blocker: '', waits: 0, live: true, kids: [] } })), 'side'],
     ['QuestionsAsked', inboxOf(D.row({ l2: 'Four questions, numbered. Answer by number.', design: { count: '', words: 'design · 4 questions asked', blocker: 'asked in the conversation at 13:04', waits: 1, kids: [] } })), 'side'],
     ['SteelmanRunning', inboxOf(D.row({ state: 'working', l2kind: 'live', l2: 'discovery · the four drafts', design: { count: '4 drafts', words: 'design · steelman: discovery running · 3:12', blocker: '', waits: 0, live: true, kids: [] } })), 'side'],
@@ -155,6 +156,15 @@
       kids: [{ id: 'e1', slug: 'office-alerts', words: 'building · 16m · 1 of 4 proven', rim: E.officeBuilding.rim, steps: [{ label: 'dedupe', pips: W.PIPS.run3, doing: 'implement · gate just check · 1:10' }], go: 'epic-from-design' }, { id: 'e2', slug: 'pilot-push', words: 'building · 16m · 0 of 2 proven', rim: E.pilotsBuilding.rim, go: 'design-epics-running' },
         { id: 'e3', slug: 'alert-history', words: 'waits for office-alerts and pilot-push', rim: E.historyWaiting.rim, go: 'design-epics-running' }, { id: 'e4', slug: 'change-feed', ended: true, words: 'released v0.47.0 · 3 of 3 proven', rim: E.feedReleased.rim, go: 'design-epics-running' }] } })), 'side'],
   ], { cell: 360 });
+  // The whole tree, every level of it: a project, its conversations, and what each owns.
+  const TWO = { ...D.row({ state: 'working', l2kind: 'live', l2: 'discovery · berth-board' }), title: 'Director: tidepool’s autumn backlog', running: [{ id: 'run-a', who: 'Explore', what: 'Read how the harbour app registers a device' }],
+    epics: [{ ...D.EROW.design, design: true, id: 'design-overview', slug: D.SLUG, go: 'design-overview' }, { design: true, id: 'd-berth', slug: 'berth-board', count: '3 drafts', words: 'design · steelman: discovery running', steps: [{ id: 'run-s', who: 'steelman', what: 'discovery · reading its three drafts' }], kids: [], go: 'steelman-running' },
+      { design: true, id: 'd-quiet', slug: 'quiet-hours', words: 'design · questions asked', blocker: '2 questions open', kids: [], go: 'design-questions' }] };
+  const TREE = { name: 'tidepool', path: '~/code', rows: [W.rows.beacon, TWO, W.steerers.offlineplan] };
+  comp('InboxTree', 'who owns what, by nesting. A project is a card. A conversation is a row; with anything of its own it is a block headed by that row. A design is a block inside it. A contract or an epic is a row in its design’s block, a step in; an epic with no design is a row of its conversation. A running thing is a small row under what it runs for', [
+    ['OneConversationSeveralDesigns', O.dir(TREE, {}), 'side'], ['ConversationWithOneEpic', O.dir({ name: 'lighthouse', path: '~/code', rows: [W.rows.lamp, W.steerers.rotaplan] }, {}), 'side'],
+  ], { cell: 360 });
+  comp('InboxTree', 'the same tree on the phone', [['OneConversationSeveralDesigns', O.dir(TREE, {}), 'side']], { cell: 420, touch: true });
   const kid = (c) => ({ name: c.name, state: c.state, words: c.short, rim: c.rim, go: c.go, after: c.after.length ? `after ${c.after.map((a) => a.name).join(', ')}` : 'starts first' });
   comp('DesignCard', 'a design on its project’s page, under its conversation: one line per contract, or per epic', [
     ['Researching', O.designCard({ slug: D.SLUG, tone: 'live', state: 'research · 4m', now: 'Three scouts are back, one is still reading.', kids: [], asks: [], count: 'started 13:02', go: 'design-research' })],

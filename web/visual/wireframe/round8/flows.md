@@ -21,8 +21,9 @@ the record of that, and its name is in the conversation's title. Every decision 
 |---|---|---|---|
 | what it works on | its name in the title row, after the title: a plain link | the same | after the project, over the title |
 | what runs under it | a line above the composer for each thing running | the same | the same, without what each is reading |
-| anything opened: a design, a contract, an epic, a running thing | a card in the middle, with its conversation a card on its right, both in one frame; the conversation's tab in the inbox runs into the frame (D11) | the same, with the inbox as its rail and the tab a stack of marks | a sheet over the chat, in the bracket that begins at the lit name, under the band |
-| a contract | a row under its design in the tree; opened, the middle card | the same | in the same sheet, one level down |
+| anything opened: a design, a contract, an epic, a running thing | a card set into its conversation, under the conversation's head and beside its chat; in the inbox the conversation's row and the thing's row run into the two (D12) | the same, with the inbox as its rail and the two rows as marks | a sheet over the chat, in the bracket that begins at the lit name, under the band |
+| the inbox's tree | nested blocks, no lines: a project's card, a conversation's block, a design's block inside it, rows inside those (D13) | the rail keeps the nesting as pills of marks | the same blocks |
+| a contract | a row inside its design's block in the tree; opened, the card | the same | in the same sheet, one level down |
 | the start order | a small map, and a row per contract | the same | the rows only, in start order |
 
 ## 1. A design appears
@@ -112,14 +113,15 @@ the record of that, and its name is in the conversation's title. Every decision 
 
 ## 8. After acceptance
 
-- An accepted contract is an epic at once. It hangs under its contract in the design, and waits until what it starts
-  after has released. `design-epics-waiting`, `design-epics-running`, `design-epics-released`
+- An accepted contract is an epic at once. On the design's page it is a block under its contract's row, and it waits
+  until what it starts after has released. `design-epics-waiting`, `design-epics-running`, `design-epics-released`
 - An accepted contract opens on the work: its epic, then each requirement with its state, its tasks and its proof.
   `contract-work`
 - The epic's pane says which design and contract it came from. `epic-from-design`
 - When an epic ends short and another cannot start, the Director asks him in the conversation only if nobody along the
   chain can settle it. `design-epic-gaps`, `successor-set-aside`
-- The same tree in the inbox and on the project's page: conversation, design, epic. `project-design`,
+- The same tree in the inbox and on the project's page: project, conversation, design, epic, each inside the one
+  before; in the inbox as nested blocks with no lines (D13). `project-design`,
   `project-design-epics`, `inbox-design`, `inbox-design-epics`
 
 ## 9. Delegated work
@@ -139,23 +141,25 @@ The action bar is gone. The chat is the page.
 - What it works on is named in the title row after the title: the thing's face and its name, a plain link, with no
   row of its own, no pill, no chevron, no state and no asks (D9). Where it stands is read in its pane; what it asks
   reaches him in the chat and the inbox. `subject-design`, `subject-design-epics`
-- He opens the design from its row in the inbox's tree or from its name in the title. It takes the middle, and its
-  conversation moves to its right. The two are cards in one frame on the bracket's ground; the conversation's tab in
-  the inbox is on that ground and runs into the frame; in the tab the conversation's row is on the conversation
-  card's ground and the design's row on the middle card's. Close returns to the conversation alone. `subject-open`
-- A contract and an epic are rows under their design in the tree and open the same way. `subject-contract`,
+- He opens the design from its row in the inbox's tree or from its name in the title. It is a rounded card set into
+  its conversation, under the conversation's head and beside its chat. In the inbox the conversation's block is the
+  tab, and two rows run out of it: the conversation's into the conversation's ground, the design's across that ground
+  into the card. Close returns to the conversation alone. `subject-open`
+- A contract and an epic are rows inside their design's block in the tree and open the same way. `subject-contract`,
   `subject-epic`
-- Collapsed, and under 1250, the inbox's rail keeps the tab as a stack of marks. `explore-rail`
+- Collapsed, and under 1250, the inbox's rail keeps the tree's nesting as pills of marks, and the two rows as marks
+  drawn out to the rail's edge. `explore-rail`
 - An epic steered without a design is named in the title the same way. `subject-epic-alone`
 - Several designs: two names, then "+N", which opens the list of all of them. `subject-many`, `subject-many-open`
 - What runs under the conversation is a line above the composer for each thing: who, what it is doing, for how long.
   `activity-one`, `activity-several`
-- A running thing is also a row under its conversation in the inbox's tree. Opened, from its row or its line, it takes
-  the middle like anything else, and its line is lit. `activity-open`
+- A running thing is also a small row in its conversation's block in the inbox's tree. Opened, from its row or its
+  line, it is a card like anything else, and its line is lit. `activity-open`
 - When it ends, or fails, its line goes and it is a line in the conversation. `activity-ended`, `activity-failed`
 
-How what was opened joins the inbox and its conversation, four drawings of one page: `compare-join-side` (the
-default), `compare-join-stacked`, `compare-join-fused`, `compare-join-held`.
+How what was opened joins the inbox and its conversation, four drawings of one page, kept for the record:
+`compare-join-side`, `compare-join-stacked`, `compare-join-fused`, and `compare-join-held`, which he chose and is the
+default.
 
 The bracket's colour, three candidates: `compare-bracket-raised` (the default), `compare-bracket-tint`,
 `compare-bracket-firm`.

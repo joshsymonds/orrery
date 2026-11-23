@@ -90,7 +90,7 @@
       const face = document.documentElement.dataset.face === 'mono' ? '&mono' : '';
       stage.innerHTML = current && current.desk
         ? `<iframe title="${esc(current.title)} at 1000 px" src="desk.html#${encodeURIComponent(current.id)}&bare${face}"></iframe>`
-          + `<p class="wf-under">${esc(current.narrow || 'Under 1250 the inbox is its rail. When something is opened, the conversation’s stack of marks on the rail is the tab, joined to the same frame, and what was opened and its conversation stay side by side as two cards.')}</p>`
+          + `<p class="wf-under">${esc(current.narrow || 'Under 1250 the inbox is its rail, which keeps the tree’s nesting as pills of marks. When something is opened it is still a card set into its conversation, and the conversation’s mark and the open thing’s mark on the rail are the necks.')}</p>`
         : none(frame, id);
     } else {
       stage.innerHTML = current && current[kind] ? current[kind]() : none(frame, id);

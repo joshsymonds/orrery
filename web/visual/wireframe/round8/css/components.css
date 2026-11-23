@@ -520,7 +520,7 @@ a.subj:hover { background: var(--o-surface-raised); }
 .dir-head .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-role-place); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }
 .dir-head .path { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-3); }
 /* What a project holds hangs from a line under its head: its sessions, then its epics, then what has ended. */
-.dir-kids { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0 var(--o-space-4) var(--o-space-8) var(--o-space-16); padding-left: var(--o-space-4); border-left: var(--o-size-hairline) solid var(--o-line-firm); }
+/* Round 8 (D13): a project's conversations are inside its card with no line; design.css, section 12, has the tree. */
 .dir-head .end { display: inline-flex; align-items: center; gap: var(--o-space-8); margin-left: auto; flex: none; color: var(--o-ink-3); }
 .dir-head .end .is-attention { font-weight: var(--o-font-weight-bold); }
 .fold-line { display: flex; align-items: center; gap: var(--o-space-8); width: 100%; padding: var(--o-space-4) var(--o-space-8); border-radius: var(--o-radius-2); color: var(--o-ink-3); font: var(--o-type-small); }
@@ -566,13 +566,9 @@ a.subj:hover { background: var(--o-surface-raised); }
 .row.epic .l2, .row.epic .l3, .row.epic .acts { grid-column: 2 / -1; }
 .row.epic .l3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-role-attention); font: var(--o-type-small); }
 .row.epic.ended .title { color: var(--o-ink-2); font-weight: var(--o-font-weight-regular); }
-/* What a conversation steers hangs from a line under its row: its epics with their running steps, and a contract
-   not yet accepted, led by the contract's mark. */
-.steers { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0 0 var(--o-space-4) var(--o-space-24); padding-left: var(--o-space-4); border-left: var(--o-size-hairline) solid var(--o-line-firm); }
-.steers .row.epic .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Round 8 (D13): what a conversation owns is no longer hung from a line under its row. The inbox's tree is nested
+   blocks: design.css, section 12. */
 .row.epic.contract .cmark { display: grid; place-items: center; grid-row: 1 / span 2; width: var(--o-size-gauge); height: var(--o-size-gauge); color: var(--o-role-attention); }
-.dir-kids .steers .row.step { grid-template-columns: var(--o-size-glyph) minmax(0, max-content) auto minmax(0, 1fr); margin-left: var(--o-space-16); }
-.steers .row.step .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* StepRow: a running step, under its epic. */
 .row.step { grid-template-columns: var(--o-size-glyph) auto auto minmax(0, 1fr); align-items: center; margin-left: var(--o-space-32); width: auto; padding: var(--o-space-4) var(--o-space-8); font: var(--o-type-small); }
 .row.step > .glyph { margin-top: 0; }

@@ -112,6 +112,8 @@ const corrections = (where, html, frame, baseline) => {
   for (const m of html.matchAll(/<a class="wlink[^"]*"[^>]*>[\s\S]*?<\/a>/g)) if (/chevron|class="ask"/.test(m[0])) fail(where, 'a work link in the title carries a chevron or an ask: it is a plain link (D9)');
   if (!baseline) for (const m of html.matchAll(/<header class="titlerow head7">[\s\S]*?<\/header>/g)) if (/class="btn quiet icon-only"/.test(m[0])) fail(where, 'a conversation’s title row holds a bare icon as a control: each says what it is in a word');
   if (!baseline) { const m = html.match(/class="(rail end|tilestrip[^"]*|rgroup[^"]*)"/); if (m) fail(where, `draws the action bar (${m[1]}), which the owner removed [C L2397 860e5c06]`); }
+  // The inbox's tree shows who owns what by nesting blocks, never by a line from a parent to its children (D13).
+  for (const m of html.matchAll(/<nav class="inbox"[\s\S]*?<\/nav>/g)) if (m[0].includes('class="steers')) fail(where, 'the inbox’s tree hangs children from a line: a child is inside its parent’s block (D13)');
   // At the desk whatever is opened takes the middle, with its conversation on its right, both in one frame that the
   // conversation's tab in the inbox joins (D10's arrangement, D11's look). Nothing opens beside the chat.
   if (frame === 'desk' && !baseline) {

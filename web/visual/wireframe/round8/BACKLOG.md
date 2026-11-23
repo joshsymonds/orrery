@@ -265,22 +265,25 @@ The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
   and each epic steered without one, as its face and its name (D9). Nearly all of it is in B19's list. The state in
   words, one phrase the server gives so the desk, the phone and the inbox say the same thing, is now read in the
   pane's head and the inbox, not in the conversation's head.
-- **Something opened, at the desk** (D11). The inbox, the thing in the middle, and its conversation on its right, the
-  last two as cards in one frame.
-  - Tokens: none is missing. `surface-side`, `surface-page`, `surface-raised`, `surface-pressed` (a row's hover on
-    the bracket), `line-glyph` (the tree's line on the bracket), `radius-3`, `space-8`, `layout-inbox-width`,
+- **Something opened, at the desk** (D12, held). The conversation's head across the top, its chat down the right, and
+  the thing a card set into it; in the inbox the conversation's row and the thing's row are necks into the two.
+  - Tokens: none is missing. `surface-side`, `surface-well`, `surface-page`, `surface-raised`, `surface-pressed` (a
+    row's hover in the tab), `radius-2`, `radius-3`, `radius-round`, `space-4` to `space-16`, `layout-inbox-width`,
     `layout-breakpoint-phone` for the card's own width.
+  - A neck is a row drawn to the inbox's edge. A row cannot leave the inbox, which scrolls, so the conversation's
+    ground reaches the inbox as the inbox's own last `space-8`, and the card begins at the inbox's edge.
   - The tab needs the inbox to know which conversation owns what is open, which B19's list gives.
-  - The tab must reach the inbox's edge. A classic scrollbar's track would lie between it and the frame, so the
-    inbox's rows scroll with an overlay scrollbar, or none; the wireframe hides it.
+  - A neck must reach the inbox's edge. A classic scrollbar's track would lie in its way, so the inbox's rows scroll
+    with an overlay scrollbar, or none; the wireframe hides it.
   - The inbox scrolls to the project that holds the tab when something opens.
   - A table lays itself out for its container's width, not the window's (a container query on the middle card).
   - "Sunk" is relative: a record's wells are `surface-well` on a card whose ground is `surface-side`, which is lighter
     than the card. It reads, and it is the reverse of a well on the page. If the middle moves to another ground this
     needs a rule.
-  - If a mockup with a neck is chosen (D11b, D11c): the row of what is open is drawn across the inbox's edge into
-    its card, so the frame's spine is the inbox's last `space-8` and the card begins at the inbox's edge. No token is
-    missing for any of the three mockups.
+- **The inbox's tree** (D13). Nested blocks in place of lines, in the web's inbox, on its rail, and in Android's
+  inbox: a conversation with anything of its own is a block; a design is a block inside it. No new data: the nesting
+  is what B19's list already gives (a conversation, what it owns, a design, its contracts and epics, their steps).
+  The rail needs, per project, each conversation that works a design, with the design's contracts and epics.
 - **On Android and the web under 760** what is opened is a sheet over the chat, under the band of its bracket (D9).
 - **Running things in the inbox's tree.** A conversation's sub-agents and shells are rows under it, and a design's
   steps are rows under the design, each with who it is and what it is for. The session's state has them; the inbox's

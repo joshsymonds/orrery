@@ -45,8 +45,9 @@ const measure = () => {
     if (el.closest('svg') || el.closest('.show-tip') || el.querySelector('.show-tip')) continue;
     // The tab runs out of its project's card to the inbox's edge on purpose: that is how it reaches the frame.
     if ((el.matches('.dir') || el.matches('.dir-kids')) && el.querySelector('[data-tab]')) continue;
-    // In the mockups with a neck, the row or the mark of what is open runs out of the tab on purpose, into its card.
-    if (el.closest('.app[data-join]') && (el.matches('[data-tab], [data-tab] .steers, [data-tab] .vkids'))) continue;
+    // A neck runs out of the tab on purpose: the conversation's row into the conversation's ground, the open thing's
+    // row or mark into its card.
+    if (el.closest('.app[data-side="explore"]') && (el.matches('[data-tab], [data-tab] .dgroup, [data-tab] .vdes') || (el.matches('.vproj') && el.querySelector('[data-tab]')))) continue;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     if (r.right > vw + 1 && !clipped(el)) out.push(`${name(el)} ends at ${Math.round(r.right)} in a window of ${vw}`);
@@ -71,9 +72,9 @@ const measure = () => {
   // frame on the bracket's ground; the inbox's tab (or the rail's) is on that ground too and touches the frame; and in
   // the tab the conversation's row wears the conversation card's ground, the open thing's row the middle card's.
   const frame = shown('.xframe');
-  const joined = frame && frame.closest('.app').dataset.join;
-  // The mockups of D11a to D11c each join the three another way. What each claims is read the same way.
-  if (joined) {
+  // Held is how it is drawn (D12); the compare group keeps three other joins, each named on the frame.
+  const joined = frame && (frame.closest('.app').dataset.join || 'held');
+  if (joined && joined !== 'side') {
     const box = (el) => el.getBoundingClientRect();
     const mid = frame.querySelector('.xmid');
     const page = frame.querySelector('.xtalk, .xconv .page[aria-label="conversation"]') || frame.querySelector('.xconv');
@@ -81,7 +82,9 @@ const measure = () => {
     const its = tab && tab.querySelector(':scope > .row.open, .vmark.vconv');
     const cur = tab && tab.querySelector('.row.cur:not(.open), .vmark.cur');
     const talk = joined === 'held' ? frame : frame.querySelector('.xtalk, .xconv');
-    if (!tab || !its || !cur) out.push('the inbox has no tab with a row for the conversation and a row for what is open');
+    // A list of all a conversation's designs has no row of its own in the tree: then only the conversation's row is a neck.
+    if (!tab || !its) out.push('the inbox has no tab with a row for the conversation');
+    else if (!cur) { if (colour(its) !== colour(talk)) out.push('the conversation’s row is not on the conversation’s ground'); }
     else {
       if (colour(mid) === colour(talk)) out.push('what was opened is on its conversation’s ground');
       if (colour(cur) !== colour(mid)) out.push('the row of what is open is not on its card’s ground');
@@ -95,7 +98,7 @@ const measure = () => {
       if (box(page).width < 380) out.push(`the conversation is ${Math.round(box(page).width)} wide: narrower than a conversation reads at`);
     }
   }
-  if (frame && !joined) {
+  if (joined === 'side') {
     const mid = frame.querySelector('.xmid');
     const conv = frame.querySelector('.xconv');
     const side = shown('.app > .inbox') || shown('.app > .rail.start');

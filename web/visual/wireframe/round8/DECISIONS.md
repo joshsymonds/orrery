@@ -743,3 +743,66 @@ the conversation are on different grounds and each row in the tab is on the grou
 that the cards share a left edge and one is above the other; fused, that the halves touch; with a neck, that the row's
 right edge is the card's left edge, within the card's height; held, that the conversation's row reaches the
 conversation's ground and the opened thing sits under the head and beside the chat.
+
+## D12. Held chosen: the conversation holds what it opened
+
+Owner, on the four drawings of D11a to D11c (2026-11-23): "Held is good. It needs a couple items of polish."
+`[C L3191 586facda]`. So `compare-join-held` is how every desk scenario that opens a design, a contract, an epic or a
+running thing is drawn, and `explore-rail` with them. The COMPARE group stays for the record: `compare-join-side` is
+now D11 as it was, and `compare-join-held` says it is the default.
+
+- The conversation is the ground everything is on, `surface-page`. Its head runs across the top; its chat runs down
+  the right, under the machine's band in one row; its ground runs round what was opened.
+- What was opened is a rounded card (`radius-3`) on `surface-side`, set into the conversation under the head and
+  beside the chat, three parts of the room to the chat's two.
+- In the inbox the conversation's block is the tab, on the bracket's ground (`surface-raised`, D6). Two of its rows are
+  necks: the conversation's row, on `surface-page`, runs out of the tab into the conversation's ground; the row of
+  what is open, on `surface-side`, runs across that ground into its card. A small curve above and below each neck
+  opens it into its surface.
+- Under 1250 the inbox is its rail and the two necks are marks drawn out to the rail's edge. Nothing else changes.
+- The phone is unchanged (D9's sheet).
+
+Supersedes D11's frame around two cards, which is kept only in the COMPARE group. What D11 added besides the frame
+stands: running things open the same way and are rows in the tree, the opened thing's head begins with its row's mark
+and kind, its tables lay out for its own width, the inbox scrolls to the tab. `overflow.mjs` holds every opened page
+to it from computed styles: the two grounds differ, each neck's row ends where its surface begins and is on that
+surface's ground, and the card sits under the head and beside the chat.
+
+## D13. The inbox's tree nests; no line joins a child to its parent
+
+Owner, polish item 1 (2026-11-23): "The lines on the left on the inbox are more confusing than helpful. We need to
+more clearly delineate what is owned where and what is a child of what." `[C L3191 586facda]`.
+
+**What was there.** Three vertical hairlines, each `line-firm`, each with its own indent: one down a project's card
+for its conversations, one under a conversation for what it steers, one under a design for its contracts. A line says
+"these are siblings" and not whose; with three of them side by side, and rows of three kinds along each, the eye had
+to count lines to find a row's level and trace one upward to find its parent. On the rail a design's contracts sat on
+a fourth hairline.
+
+**What replaces them.** Ownership is containment. A thing that owns others is a rounded block; its own row heads the
+block, and what it owns is inside, a step in. The grounds alternate as the blocks nest, so every block's edge shows on
+all four sides and a row's parent is the head of the block it is in.
+
+| level | how it reads | ground |
+|---|---|---|
+| project | a card: its name in the place colour, then its conversations (as round 6) | `surface-well` on the inbox's `surface-side` |
+| conversation | a row of its project. With anything of its own, a block (`radius-3`) headed by that row | `surface-side` |
+| design | a block (`radius-2`) inside its conversation's, a step in, headed by the design's row | `surface-well` |
+| contract, epic | a row inside its design's block, a step in from the design's row. An epic with no design is a row of its conversation's block | the block's |
+| running thing | a small row under what it runs for: a conversation's sub-agent under the conversation's row, a design's step under the design's, an epic's worker under the epic, a step further in | the block's |
+
+- **A long tree.** A block's edge runs its whole height on both sides, so a row far from its head is still visibly
+  inside. Each row also says its kind in words ("design ·", "contract ·") and leads with its kind's mark.
+- **One conversation, several designs.** Each design is its own block inside the conversation's, so their contracts
+  cannot be read as one list. `subject-many-open`, the catalogue's `InboxTree`.
+- **How a neck leaves the tree** (D12). The row of what is open runs right, out of its design's block, out of the tab,
+  across the conversation's strip and into its card, on the card's ground the whole way. The conversation's row does
+  the same from the head of the tab.
+- **The rail.** The same nesting in small: a project with a conversation that works a design is a block; the
+  conversation is a pill in it holding its mark; a design is a pill inside that, holding its mark and one for each
+  contract or epic. The hairline is gone. `explore-rail`
+- **The phone** draws the same tree with the same blocks.
+- **One more line went with them.** On a design's page an accepted contract's epic hung under the contract's row from
+  the same hairline. It is a block there too.
+
+`check.mjs` fails an inbox whose tree hangs children from a line.

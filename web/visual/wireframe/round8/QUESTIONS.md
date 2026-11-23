@@ -30,35 +30,24 @@ One discovery and at most one closure is decided. It does not say what a pass is
 
 Recommendation: **no, for both**. The records hold one blocked verdict in 260 logs, so this is rare either way.
 
-## 3. How does what was opened join the inbox and its conversation?
+## 3. How does what was opened join the inbox and its conversation? Settled
 
-You found D11's middle not connected enough to the inbox or to the conversation, and the conversation isolated from
-the inbox `[C L3141 3afdfb8b]`. Four drawings of `design-overview` at the desk, same content, in the group marked
-COMPARE. `DECISIONS.md` D11a to D11c has what each fixes and costs.
+"Held is good. It needs a couple items of polish." `[C L3191 586facda]`. The conversation holds what it opened, and it
+is the default (`DECISIONS.md` D12). The three other drawings stay in the COMPARE group for the record. Polish is
+coming one item at a time; the first, the inbox's tree, is D13.
 
-- **Side by side, as now** (D11): the inbox, the opened thing, the conversation, the last two in a frame the tab runs
-  into. `compare-join-side`
-- **Stacked** (a horizontal divider): the opened thing above, its conversation below, both against the edge the tab
-  runs into. `compare-join-stacked`
-- **Side by side, fused**: one card in two halves, and the open row runs into it as a neck on the card's own ground.
-  `compare-join-fused`
-- **The conversation holds what it opened** (mine): the conversation's head across the top, its chat down the right,
-  the opened thing set into it; the conversation's row and the open thing's row each run into their own surface.
-  `compare-join-held`
+Still mine until you say otherwise, and each visible in `subject-open`:
 
-Recommendation: **the conversation holds what it opened.** It is the only one in which the conversation touches the
-inbox with its own ground and not through a frame, so it answers "totally isolated" directly, and it keeps the
-conversation on the right. It is also the order of the tree: a conversation, and inside it what it works on. If the
-opened thing should stay a page of its own, take **fused**: it is D11 with real joints, and the smallest change.
-Stacked I would not take: the conversation gets width it does not need and loses the height it does.
-
-Three choices from D11 stand until you pick, and move with the pick: the middle's ground is `surface-side`; the whole
-tree under the conversation is the tab; a running thing opens in the middle like anything else (`activity-open`). With
-the inbox docked the middle is narrower than 760 on most windows, so its tables are the phone's stacked rows.
+- **The design's block in the tab is on `surface-well`**, so the row of what is open, on `surface-side`, is one step
+  darker than the block it leaves; the neck is what marks it. If that is too quiet, the design's block in the tab
+  could take the bracket's ground and be bounded by its inset alone.
+- **A conversation that owns nothing is a plain row** of its project, not a block of one row. So a project's card
+  mixes rows and blocks.
+- **A running thing opens as a card too**, like a design (`activity-open`).
 
 ## 3a. What colour is the bracket?
 
-The bracket (at the desk the frame around what was opened and its conversation, with the tab in the inbox; on the
+The bracket (at the desk the tab in the inbox, the block of the conversation whose work is open; on the
 phone the lit name, the band under the head, the spine down the sheet's side and the foot under it)
 carries the link between a name in the title and its open pane. Its first colour, the focus colour at full strength, was wrong `[C L2488 7487fffb]`. Only your eye
 can pick the next one, so three are drawn for the same open pane, on the desk and the phone:

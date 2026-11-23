@@ -341,7 +341,7 @@
         `<span class="cares">${c.care ? O.careChip(c.care) : '<span class="ink-4">not yet rated</span>'}${when(c.lines && O.lengthLevel(c.lines) !== 'ok', () => ` ${O.lengthMeter(c.lines, { bare: true })}`)}</span>`,
         `<span class="wide">${O.afterChips(c)}</span>`,
         `<span class="end full">${O.pill(c.words || word, tone)}${icon('chevronRight')}</span>`],
-      detail: c.digest ? O.digest(c.digest) : c.epicRow ? `<div class="steers kids" aria-label="the epic of ${esc(c.name)}">${O.epicRow(c.epicRow)}</div>` : '',
+      detail: c.digest ? O.digest(c.digest) : c.epicRow ? `<div class="owned" aria-label="the epic of ${esc(c.name)}">${O.epicRow(c.epicRow)}</div>` : '',
     };
   }), 'auto minmax(0, 1fr) auto');
 
@@ -432,13 +432,13 @@
 
   // ---------- a design elsewhere: the inbox, a project's page ----------
 
-  // designRow draws a design in the inbox, hanging under the conversation that works it: its mark, its name, its state
-  // in words and what it needs from you; and under it, from a line, its children: each contract until it is accepted,
-  // and its epic after; and first, the steps of the design that are running (a scout, a steelman pass).
+  // designRow draws a design in the inbox, inside the block of the conversation that works it, as a block of its own
+  // (D13): the design's row heads it, and inside it, a step in, are the steps of the design that are running, then each
+  // contract until it is accepted and its epic after, with the epic's own steps under the epic. No line.
   // e: { id, slug, count, words, blocker, steps: [runRow data], kids: [epicRow data], fold, go }
-  O.designRow = (e, o = {}) => `<a class="${cls('row', 'epic', 'design', o.cur === e.id && 'cur', o.open === e.id && 'open')}" href="${O.go(e.go || e.id)}">`
+  O.designRow = (e, o = {}) => `<div class="dgroup" aria-label="${esc(e.slug)}, and its contracts and epics"><a class="${cls('row', 'epic', 'design', o.cur === e.id && 'cur', o.open === e.id && 'open')}" href="${O.go(e.go || e.id)}">`
     + `<span class="cmark">${icon('design')}</span><span class="title">${esc(e.slug)}</span><span class="age">${esc(e.count || '')}</span><span class="l2">${esc(e.words)}</span>${when(e.blocker, () => `<span class="l3">${icon('question')}${esc(e.blocker)}</span>`)}</a>`
-    + when((e.kids && e.kids.length) || e.fold || (e.steps && e.steps.length), () => `<div class="steers kids" aria-label="the contracts and epics of ${esc(e.slug)}">${each(e.steps, (k) => O.runRow(k, o.cur === k.id))}${each(e.kids, (k) => O.epicRow(k, { cur: o.cur === k.id, open: o.open === k.id }))}${when(e.fold, () => `<div class="fold-line">${esc(e.fold)}</div>`)}</div>`);
+    + `${each(e.steps, (k) => O.runRow(k, o.cur === k.id))}${each(e.kids, (k) => O.epicRow(k, { cur: o.cur === k.id, open: o.open === k.id }))}${when(e.fold, () => `<div class="fold-line">${esc(e.fold)}</div>`)}</div>`;
 
   // designCard draws a design on a project's page, under its conversation: its state, what it is doing, each contract
   // or epic as a line, and what it needs from you. d: { slug, tone, state, now, kids: [{ name, state, words, after,
