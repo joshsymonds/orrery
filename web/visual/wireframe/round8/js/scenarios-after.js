@@ -92,7 +92,7 @@
   // ---------- in the inbox ----------
 
   after('inbox-design', 'A design in the inbox', 'correction 6 [C L2230 63c9ab18] · PROCESS.md 2 [T L771]',
-    'A design is in the inbox from the moment it starts, inside the block of the conversation that works it: so a step of a design that has no accepted contract yet is no longer hidden. The design is a block of its own in there, headed by its row, and its contracts are rows inside it, a step in, each with what it needs from him. No line joins anything: what a thing owns is inside its block (D13).', () => ({
+    'A design is in the inbox from the moment it starts, inside the block of the conversation that works it: so a step of a design that has no accepted contract yet is no longer hidden. The design is a block of its own in there and the block’s head: a band across its top with its name in bold. Its contracts are rows in the well inside the block, each with what it needs from him (D17). No line joins anything: what a thing owns is inside its block (D13).', () => ({
       desk: () => O.desk({ open: D.ROW_ID, pages: [D.convo(railConvo)] }), phone: () => O.inbox(W.inbox({})),
     }), { narrow: 'Under 1250 the inbox is 316 wide; nothing else changes.' });
   const EROW = { design: { count: '4 accepted', words: 'design · 1 released · 2 building', blocker: '', waits: 0, live: true,

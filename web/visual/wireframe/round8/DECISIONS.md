@@ -794,7 +794,7 @@ all four sides and a row's parent is the head of the block it is in.
 | project | a card: its name in the place colour, then its conversations (as round 6) | `surface-well` on the inbox's `surface-side` |
 | conversation | a row of its project. With anything of its own, a block (`radius-3`) headed by that row | `surface-side` |
 | design | a block (`radius-2`) inside its conversation's, a step in, headed by the design's row | `surface-well` |
-| contract, epic | a row inside its design's block, a step in from the design's row. An epic with no design is a row of its conversation's block | the block's |
+| contract, epic | a row inside its design's block, a step in from the design's row (since D17, in a well inside the block). An epic with no design is a row of its conversation's block | the block's (since D17, the well's: `surface-side`) |
 | running thing | a small row under what it runs for: a conversation's sub-agent under the conversation's row, a design's step under the design's, an epic's worker under the epic, a step further in | the block's |
 
 - **A long tree.** A block's edge runs its whole height on both sides, so a row far from its head is still visibly
@@ -944,3 +944,49 @@ clock.
 **Not drawn.** Opening a thing of another conversation while a conversation is alone (it is `motion-other` with no
 card to fold). The docked inbox giving way to its rail under 1250 as something opens: the moves are drawn from the
 rail there. Going from a design to its epic inside the phone's sheet.
+
+## D17. A design reads as the parent of what is in its block
+
+Owner on `01e0f0dfb`: "Ah, now this is good. The top row design should look more like a parent to the epics."
+`[C L3298 b88944e2]`.
+
+Read as: the design's own row, at the top of its block in the inbox's tree. If he meant the head of the opened card,
+or the conversation's head, this is the wrong row (`QUESTIONS.md` 3).
+
+**What was there.** The design's row and the rows of its contracts and epics were the same shape: the same height,
+the same bold name, the same ground, the children 12 further in. The block said they belonged together and nothing
+said which one the others belonged to.
+
+**What it is now.** One shape, a head and a well:
+
+- **The head.** The design's row is a band across the top of its block, the block's full width, on the block's own
+  ground (`surface-well`). Its name is bold and its mark is at full ink.
+- **The well.** What the design owns is in a rounded well inside the block, on the other ground (`surface-side`). The
+  block's ground runs round the well the way the bracket runs round a sheet (D9): the head's band above, an arm
+  `space-12` wide down the left, a foot under. So the children are still a step in from the head's edge, and now
+  visibly inside the head's own ground.
+- **The children are quieter.** In the well a row is closer set (`space-4` above and below, where the head has
+  `space-8`) and its name is in regular weight. The design's is the only bold name in its block.
+
+**Where it is used.** Wherever a parent heads its children, so the idiom is one:
+
+| place | the head | the well |
+|---|---|---|
+| the inbox's tree, at the desk and on the phone, and the tab when something is opened | the design's row | its running steps, then each contract or epic, an epic's workers under the epic |
+| the inbox's rail | the design's mark, at the top of the design's pill, at full ink | a smaller pill inside it with a mark for each contract or epic |
+| the list of a conversation's designs (`subject-many-open`) | the word "design" and the design's row | its epics. The hairline they hung from here, which D13 missed, is gone |
+| a design's card on its project's page (`project-design`) | the card's top: the design's mark, name and state | one line for each contract or epic |
+| the design's own page, "Contracts and their epics" (`design-epics-running`) | an accepted contract's row, its name now bold at body size | that contract's epic, with its workers |
+
+**The open colour (D14) still works.** When the design is what is open, its head is the row in the open colour and
+runs out of the block as the neck; when a contract or an epic is, that row runs out of the well, out of the block and
+out of the tab, eight further than before (`subject-open`, `subject-epic`). `motion-switch` moves between the two.
+
+**Not changed.** A conversation's own row and block (D13), the project's card, and an epic steered without a design,
+which is a row of its conversation's block.
+
+`check.mjs` fails a design's block that does not begin with the design's row, or that has a row beside the design's
+own outside a well, and the same on the rail. `overflow.mjs` reads every well on every page: it is on another ground
+than its block, the block's ground is on both sides of it and under it, its parent is above it at the block's edge,
+the parent's name is bolder than the children's, and every child that is not the open row is inside it. The
+catalogue's `DesignRow`, `InboxTree`, `RailTab`, `DesignsOverview` and `DesignCard` show it.

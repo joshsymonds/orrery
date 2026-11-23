@@ -22,7 +22,7 @@ the record of that, and its name is in the conversation's title. Every decision 
 | what it works on | its name in the title row, after the title: a plain link | the same | after the project, over the title |
 | what runs under it | a line above the composer for each thing running | the same | the same, without what each is reading |
 | anything opened: a design, a contract, an epic, a running thing | a card set into its conversation, under the conversation's head and beside its chat; in the inbox the conversation's row and the thing's row run into the two (D12), the thing's in a colour of its own that is also its card's spine (D14); Fold back, on that spine, puts it away (D15) | the same, with the inbox as its rail and the two rows as marks | a sheet over the chat, in the bracket that begins at the lit name, under the band |
-| the inbox's tree | nested blocks, no lines: a project's card, a conversation's block, a design's block inside it, rows inside those (D13) | the rail keeps the nesting as pills of marks | the same blocks |
+| the inbox's tree | nested blocks, no lines: a project's card, a conversation's block, a design's block inside it (D13). A design is its block's head, a band across the top, and what it owns is in a well inside the block (D17) | the rail keeps the nesting as pills of marks, a design's mark at the head of its pill and its children's in a pill inside | the same blocks |
 | a contract | a row inside its design's block in the tree; opened, the card | the same | in the same sheet, one level down |
 | the start order | a small map, and a row per contract | the same | the rows only, in start order |
 
@@ -148,8 +148,13 @@ The action bar is gone. The chat is the page.
 - The card's head begins with Fold back, a handle on the spine (also the `]` key). It folds the card back into its
   row and leaves the conversation alone. Nothing in the head opens a window, and going up a level is the design's
   name in the crumbs (D15). `subject-contract`, `motion-close`
-- A contract and an epic are rows inside their design's block in the tree and open the same way. `subject-contract`,
-  `subject-epic`
+- A contract and an epic are rows in the well inside their design's block in the tree, under the design's head, and
+  open the same way. `subject-contract`, `subject-epic`
+- A parent heads its children the same way everywhere (D17): its row or name is the head of a block on the well's
+  ground, in bold, and what it owns is in a well inside the block on the side's ground, in regular weight. A design
+  and its contracts or epics in the inbox, on the rail, in the list of a conversation's designs (`subject-many-open`)
+  and on its project's page (`project-design`); an accepted contract and its epic on the design's page
+  (`design-epics-running`).
 - Collapsed, and under 1250, the inbox's rail keeps the tree's nesting as pills of marks, and the two rows as marks
   drawn out to the rail's edge. `explore-rail`
 - An epic steered without a design is named in the title the same way. `subject-epic-alone`

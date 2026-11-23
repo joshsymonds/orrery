@@ -249,7 +249,8 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .dcard .top > .icon { flex: none; color: var(--o-ink-2); }
 .dcard.attention .top > .icon { color: var(--o-role-attention); }
 .dcard.live .top > .icon { color: var(--o-role-live); }
-.dkids { display: grid; grid-template-columns: minmax(0, 1fr); }
+.dkids { padding: var(--o-space-4); }
+.dkids .dkid .nm { font-weight: var(--o-font-weight-regular); }
 .dkid { display: grid; grid-template-columns: var(--o-size-gauge) minmax(0, max-content) minmax(0, 1fr) auto; align-items: center; gap: 0 var(--o-space-8); padding: var(--o-space-4); border-radius: var(--o-radius-2); color: var(--o-ink-2); font: var(--o-type-small); }
 .dkid:hover { background: var(--o-surface-raised); }
 .dkid > :first-child { grid-row: 1 / span 2; }
@@ -286,7 +287,16 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 
 /* An epic hanging under its contract in the design. */
 /* An epic under its contract's row on a design's page: a block of its own, as in the inbox's tree, and no line (D13). */
-.owned { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; padding: var(--o-space-4); border-radius: var(--o-radius-2); background: var(--o-surface-well); }
+/* An accepted contract heads its epic as a design heads its contracts in the inbox (D17): the contract's row and the
+   detail under it are one block on the well's ground, the row its head with the contract's name in bold, and the epic
+   in the well inside. */
+.tr.heads { margin-top: var(--o-space-4); border-top: 0; border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; background: var(--o-surface-well); }
+a.tr.heads:hover, .tr.heads.hover { background: var(--o-surface-raised); }
+.tr.heads .rq > .strong { font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }
+.tr-detail.under { margin-bottom: var(--o-space-4); padding: 0 var(--o-space-4) var(--o-space-4) var(--o-space-12); border-radius: 0 0 var(--o-radius-2) var(--o-radius-2); background: var(--o-surface-well); }
+.tr-detail.under + .tr { border-top-color: transparent; }
+.touch .tr.heads { padding-left: var(--o-space-8); padding-right: var(--o-space-8); }
+.owned { padding: var(--o-space-4); }
 .owned .row { width: auto; }
 .owned .row.epic .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .owned .row.step { grid-template-columns: var(--o-size-glyph) minmax(0, max-content) auto minmax(0, 1fr); margin-left: var(--o-space-32); }
@@ -431,8 +441,15 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .hrow .st, .hrow .sub { grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-3); }
 .hrow .sub > .icon { display: inline-block; margin-right: var(--o-space-4); vertical-align: text-bottom; }
 .hrow.live .st { color: var(--o-role-live); }
-.hkids { display: grid; grid-template-columns: minmax(0, 1fr); margin-left: var(--o-space-12); border-left: var(--o-size-hairline) solid var(--o-line-firm); }
-.hkids .hrow { padding-left: var(--o-space-8); }
+/* A design heads its epics here as in the inbox (D17): the design's block, its kind and its row at the head, and its
+   epics in the well inside. No line. */
+.hgroup.nest { gap: 0; margin: var(--o-space-4) 0; padding: var(--o-space-8) 0 0; border-radius: var(--o-radius-2); background: var(--o-surface-well); }
+.hgroup.nest > .rlabel { padding: 0 var(--o-space-8) var(--o-space-2); }
+.hgroup.nest > .hrow { padding: var(--o-space-4) var(--o-space-8) var(--o-space-8); border-radius: 0; }
+.hgroup.nest > .hrow:last-child { border-radius: 0 0 var(--o-radius-2) var(--o-radius-2); }
+.hkids { margin: 0 var(--o-space-4) var(--o-space-4) var(--o-space-12); padding: var(--o-space-4); }
+.hkids .hrow { padding-left: var(--o-space-4); }
+.hkids .hrow .nm { font-weight: var(--o-font-weight-regular); }
 .touch .hrow { min-height: var(--o-size-control-touch); }
 .hl-inpane { display: grid; grid-template-columns: minmax(0, 1fr); }
 
@@ -445,17 +462,35 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
      project      a card: its name, then its conversations
      conversation a row; with anything of its own, a block headed by that row
      design       a block inside its conversation's, headed by the design's row
-     contract, epic   a row inside its design's block, a step in; an epic with no design is a row of its conversation
-     running thing    a small row under what it runs for, a step further in */
+     contract, epic   a row in the well inside its design's block; an epic with no design is a row of its conversation
+     running thing    a small row under what it runs for, a step further in
+   A design is the parent of what is in its block, and reads as one (D17). Its row is the block's head: a band across
+   the block's top, on the block's own ground, with its name in bold. What it owns is in a well inside the block
+   (.kidwell), on the other ground, so the design's ground runs round its children and holds them: the band above, an
+   arm down the left, a foot under. In the well the rows are closer set and their names are in regular weight. The same shape is used wherever a parent
+   heads its children: the rail's pill, the list of a conversation's designs, a design's card on its project's page,
+   and a contract with its epic on the design's page. */
 .dir-kids { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0 var(--o-space-4) var(--o-space-4); border-left: 0; }
-.cgroup, .dgroup { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; padding: var(--o-space-4); }
-.cgroup { margin: var(--o-space-4) 0; border-radius: var(--o-radius-3); background: var(--o-surface-side); }
+.cgroup, .dgroup, .kidwell { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.cgroup { margin: var(--o-space-4) 0; padding: var(--o-space-4); border-radius: var(--o-radius-3); background: var(--o-surface-side); }
 .dgroup { margin: var(--o-space-2) 0 var(--o-space-2) var(--o-space-12); border-radius: var(--o-radius-2); background: var(--o-surface-well); }
 .cgroup .row, .cgroup .fold-line { width: auto; }
-/* One step in for what a block's head owns; a worker on an epic is a step in from its epic. */
-.cgroup > .row.epic, .cgroup > .row.step, .cgroup > .fold-line, .dgroup > .row.epic:not(.design), .dgroup > .row.step.run, .dgroup > .fold-line { margin-left: var(--o-space-12); }
+/* The head: the design's row, a band the width of its block. With nothing under it the band is the whole block. */
+.dgroup > .row.design { border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; }
+.dgroup > .row.design:only-child { border-radius: var(--o-radius-2); }
+/* The well: what a parent owns, inside the parent's block. */
+.kidwell { border-radius: var(--o-radius-2); background: var(--o-surface-side); }
+/* The block's ground runs round the well as the bracket's shape does (D9): the head's band above, an arm a step wide
+   down the left, a foot under. So the children are a step in from the head's edge, inside the head's own ground. */
+.dgroup > .kidwell { margin: 0 var(--o-space-4) var(--o-space-4) var(--o-space-12); padding: var(--o-space-4); }
+.dgroup > .row.design .cmark { color: var(--o-ink-1); }
+.kidwell > .row.epic { padding: var(--o-space-4) var(--o-space-8); }
+.touch .kidwell > .row.epic { padding: var(--o-space-8); }
+.kidwell .row.epic .title { font-weight: var(--o-font-weight-regular); }
+/* One step in for what a conversation's row owns; a worker on an epic is a step in from its epic. */
+.cgroup > .row.epic, .cgroup > .row.step, .cgroup > .fold-line { margin-left: var(--o-space-12); }
 .cgroup > .row.epic ~ .row.step:not(.run) { margin-left: calc(var(--o-space-12) + var(--o-space-24)); }
-.dgroup > .row.step:not(.run) { margin-left: calc(var(--o-space-24) + var(--o-space-24)); }
+.kidwell > .row.step.run { margin-left: 0; }
 .cgroup .row.epic .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cgroup .row.step { grid-template-columns: var(--o-size-glyph) minmax(0, max-content) auto minmax(0, 1fr); }
 .cgroup .row.step .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -469,9 +504,12 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
    mark and, inside it, a pill for each design on the well's ground, which holds the design's mark and a mark for each
    contract or epic. */
 .vproj { display: flex; flex-direction: column; align-items: center; gap: var(--o-space-4); align-self: stretch; margin: 0 var(--o-space-4); padding: var(--o-space-4); border-radius: var(--o-radius-3); background: var(--o-surface-well); }
-.vlin, .vdes { display: flex; flex-direction: column; align-items: center; gap: var(--o-space-4); padding: var(--o-space-4) 0; border-radius: var(--o-radius-round); }
+.vlin, .vdes, .vkids { display: flex; flex-direction: column; align-items: center; gap: var(--o-space-4); padding: var(--o-space-4) 0; border-radius: var(--o-radius-round); }
 .vlin { align-self: stretch; background: var(--o-surface-side); }
-.vdes { width: calc(var(--o-size-gauge) + var(--o-space-16)); background: var(--o-surface-well); }
+/* A design's pill: its mark at the head, on the pill's ground, and what it owns in a smaller pill inside (D17). */
+.vdes { width: calc(var(--o-size-gauge) + var(--o-space-16) + var(--o-space-4)); background: var(--o-surface-well); }
+.vkids { width: calc(var(--o-size-gauge) + var(--o-space-12)); padding: var(--o-space-2) 0; }
+.vdes > .vmark.vdesign { color: var(--o-ink-1); }
 .vmark { display: inline-flex; align-items: center; justify-content: center; flex: none; width: calc(var(--o-size-gauge) + var(--o-space-8)); height: calc(var(--o-size-gauge) + var(--o-space-8)); border-radius: var(--o-radius-round); color: var(--o-ink-2); }
 .vmark:hover { background: var(--o-surface-raised); }
 .vmark.cur { background: var(--o-surface-raised); color: var(--o-ink-1); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-line-firm); }
@@ -546,9 +584,10 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 /* Tab: the block of the conversation whose work is open, on the bracket's ground, up to the conversation's strip. */
 .xtab { position: relative; margin-right: calc(-1 * var(--o-space-4)); border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); background: var(--bracket); }
 .xtab .row:hover { background: var(--o-surface-pressed); }
-/* Necks. Out of the tab's own rows it is twelve to the inbox's edge; out of a design's block, four more. */
+/* Necks. Out of the tab's own rows, and out of a design's head, it is twelve to the inbox's edge; out of the well
+   inside a design's block, eight more. */
 .xtab > .row.open, .xtab .row.cur { margin-right: calc(-1 * var(--o-space-12)); border-radius: var(--o-radius-2) 0 0 var(--o-radius-2); box-shadow: none; }
-.xtab .dgroup > .row.cur { margin-right: calc(-1 * var(--o-space-16)); }
+.xtab .kidwell > .row.cur { margin-right: calc(-1 * (var(--o-space-16) + var(--o-space-4))); }
 .xtab > .row.open, .xtab > .row.open:hover { background: var(--o-surface-page); }
 /* The row of what is open, and its neck, are in the open colour (D14), with the row's words at full ink. */
 .xtab .row.cur, .xtab .row.cur:hover { background: var(--open); }
@@ -573,7 +612,8 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .vlin.vtab { position: relative; border-radius: var(--o-radius-round) 0 0 var(--o-radius-round); background: var(--bracket); }
 .vtab .vmark:hover { background: var(--o-surface-pressed); }
 .vtab .vmark.vconv, .vtab .vmark.cur { align-self: stretch; justify-content: flex-start; width: auto; margin: 0 calc(-1 * var(--o-space-8)) 0 var(--o-space-8); padding-left: var(--o-space-4); border-radius: var(--o-radius-round) 0 0 var(--o-radius-round); box-shadow: none; }
-.vtab .vdes > .vmark.cur { margin: 0 calc(-1 * var(--o-space-12)) 0 var(--o-space-4); }
+.vtab .vdes > .vmark.cur { margin: 0 calc(-1 * (var(--o-space-8) + var(--o-space-2))) 0 calc(var(--o-space-4) + var(--o-space-2)); }
+.vtab .vkids > .vmark.cur { margin: 0 calc(-1 * (var(--o-space-12) + var(--o-space-2))) 0 var(--o-space-2); }
 .vtab .vmark.vconv, .vtab .vmark.vconv:hover { background: var(--o-surface-page); color: var(--o-ink-1); }
 .vtab .vmark.cur, .vtab .vmark.cur:hover { background: var(--open); color: var(--o-ink-1); }
 
@@ -663,6 +703,6 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 @keyframes mo-arrive { from { opacity: 0; } }
 @keyframes mo-tab { from { background-color: var(--o-surface-side); } }
 @keyframes mo-leave { to { opacity: 0; } }
-/* A neck is the part of a row past the tab's edge: sixteen at most. The row's small curves stand above and below it. */
-@keyframes mo-neck { from { clip-path: inset(calc(-1 * var(--o-space-8)) var(--o-space-16) calc(-1 * var(--o-space-8)) 0); } to { clip-path: inset(calc(-1 * var(--o-space-8)) 0 calc(-1 * var(--o-space-8)) 0); } }
-@keyframes mo-neck-back { from { clip-path: inset(calc(-1 * var(--o-space-8)) 0 calc(-1 * var(--o-space-8)) 0); } to { clip-path: inset(calc(-1 * var(--o-space-8)) var(--o-space-16) calc(-1 * var(--o-space-8)) 0); } }
+/* A neck is the part of a row past the tab's edge: twenty at most. The row's small curves stand above and below it. */
+@keyframes mo-neck { from { clip-path: inset(calc(-1 * var(--o-space-8)) var(--o-space-24) calc(-1 * var(--o-space-8)) 0); } to { clip-path: inset(calc(-1 * var(--o-space-8)) 0 calc(-1 * var(--o-space-8)) 0); } }
+@keyframes mo-neck-back { from { clip-path: inset(calc(-1 * var(--o-space-8)) 0 calc(-1 * var(--o-space-8)) 0); } to { clip-path: inset(calc(-1 * var(--o-space-8)) var(--o-space-24) calc(-1 * var(--o-space-8)) 0); } }

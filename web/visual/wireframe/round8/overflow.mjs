@@ -23,7 +23,8 @@
 // is on a third; the tab in the inbox, or on its rail under 1250, is on the frame's ground and touches it; and in the
 // tab the conversation's row is on the conversation card's ground and the open thing's row on the middle card's. Held
 // (D12, D14): the open thing's row is in the open colour, which is the colour of its card's spine and of no ground
-// around it, and the card's head begins with Fold back, at the spine (D15). On
+// around it, and the card's head begins with Fold back, at the spine (D15). Everywhere a parent heads its children
+// (D17), the children are in a well inside the parent's block, on another ground, and the parent's name is bolder. On
 // touch: a sheet is on a different ground from the chat, and one opened from the title's work link is held by a bracket
 // in the colour of the band under the head, with the lit name on that ground.
 // check.mjs cannot see any of this: it has no layout. Run both before a commit.
@@ -54,7 +55,7 @@ const measure = () => {
     if ((el.matches('.dir') || el.matches('.dir-kids')) && el.querySelector('[data-tab]')) continue;
     // A neck runs out of the tab on purpose: the conversation's row into the conversation's ground, the open thing's
     // row or mark into its card.
-    if (el.closest('.app[data-side="explore"]') && (el.matches('[data-tab], [data-tab] .dgroup, [data-tab] .vdes') || (el.matches('.vproj') && el.querySelector('[data-tab]')))) continue;
+    if (el.closest('.app[data-side="explore"]') && (el.matches('[data-tab], [data-tab] .dgroup, [data-tab] .vdes, [data-tab] .kidwell') || (el.matches('.vproj') && el.querySelector('[data-tab]')))) continue;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     if (r.right > vw + 1 && !clipped(el)) out.push(`${name(el)} ends at ${Math.round(r.right)} in a window of ${vw}`);
@@ -75,6 +76,29 @@ const measure = () => {
   const bracket = document.querySelector('.sheet-scrim.rec:not(.act)');
   if (bracket && (!band || colour(band) !== colour(bracket))) out.push(`a sheet opened from the title's work link is not held by a bracket in the band's colour`);
   if (bracket && name8 && colour(name8) !== colour(bracket)) out.push(`the lit work link is not on the bracket's ground`);
+  // A parent heads its children (D17): what it owns is in a well inside its block, on another ground than the block's,
+  // with the block's ground on both sides of the well and under it; and where names are set, the parent's is bolder
+  // than its children's. Read wherever a well is drawn: the inbox's tree, its rail, the list of designs, a design's
+  // card, and a contract with its epic on the design's page.
+  for (const well of document.querySelectorAll('.kidwell')) {
+    if (!well.getClientRects().length) continue;
+    const block = well.parentElement;
+    const w = well.getBoundingClientRect();
+    const b = block.getBoundingClientRect();
+    const where = name(block);
+    if (colour(well) === colour(block)) out.push(`${where}: the well of what it owns is on the block's own ground (${colour(well)})`);
+    if (w.left - b.left < 2 || b.right - w.right < 2 || b.bottom - w.bottom < 2) out.push(`${where}: the block's ground does not run round the well of what it owns`);
+    const head = block.matches('.tr-detail') ? block.previousElementSibling : [...block.children].find((c) => c !== well && c.matches('a, .top'));
+    if (!head || head.getBoundingClientRect().bottom > w.top + 1) out.push(`${where}: the parent is not at the head of its block, above the well`);
+    else if (!block.matches('.tr-detail') && !block.matches('.dcard') && (Math.abs(head.getBoundingClientRect().left - b.left) > 6 + (block.matches('.vdes') ? 16 : 0))) out.push(`${where}: the head does not begin at its block's edge`);
+    const weight = (el) => (el ? parseFloat(getComputedStyle(el).fontWeight) : 0);
+    const parentName = head && head.querySelector('.title, .nm, .slug, .strong');
+    const childName = well.querySelector('.row.epic .title, .hrow .nm, .dkid .nm');
+    if (parentName && childName && weight(parentName) <= weight(childName)) out.push(`${where}: the parent's name is no bolder than its children's`);
+    // A child that is the open row runs out of the well on purpose (its neck); every other child is inside it.
+    for (const kid of well.children) { const k = kid.getBoundingClientRect(); if (k.width && !kid.matches('.cur') && (k.left < w.left - 1 || k.right > w.right + 1)) { out.push(`${where}: a child is not inside the well`); break; } }
+    if (out.length >= 6) break;
+  }
   // At the desk (D11): what was opened and its conversation are two rounded cards on different grounds, held in one
   // frame on the bracket's ground; the inbox's tab (or the rail's) is on that ground too and touches the frame; and in
   // the tab the conversation's row wears the conversation card's ground, the open thing's row the middle card's.

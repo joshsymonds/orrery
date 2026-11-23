@@ -67,7 +67,7 @@
   // rows: [{ cells: [html], class, go, detail, anchor }]
   O.tbl = (cols, head, rows, touch) => `<div class="tbl r8" style="--cols:${cols}${touch ? `;--cols-touch:${touch}` : ''}">`
     + `${when(head, () => `<div class="tr head">${each(head, (h) => `<span>${esc(h)}</span>`)}</div>`)}`
-    + each(rows, (r) => `<${r.go ? 'a' : 'div'} class="${cls('tr', r.class)}"${attrs({ href: r.go ? O.go(r.go) : undefined, id: r.anchor })}>${r.cells.join('')}</${r.go ? 'a' : 'div'}>${when(r.detail, () => `<div class="tr-detail">${r.detail}</div>`)}`)
+    + each(rows, (r) => `<${r.go ? 'a' : 'div'} class="${cls('tr', r.class)}"${attrs({ href: r.go ? O.go(r.go) : undefined, id: r.anchor })}>${r.cells.join('')}</${r.go ? 'a' : 'div'}>${when(r.detail, () => `<div class="${cls('tr-detail', r.under && 'under')}">${r.detail}</div>`)}`)
     + `</div>`;
 
   // ---------- research ----------
@@ -335,13 +335,15 @@
   O.contractRows = (list, o = {}) => O.tbl('auto minmax(0, 1.5fr) auto minmax(0, 1fr) auto', O.touch() ? null : ['', 'contract', 'care', 'starts', ''], (list || []).map((c) => {
     const [word, tone] = O.CSTATE[c.state] || [c.state, ''];
     return {
-      go: c.go || 'contract-proposed', class: cls(o.cur === c.name && 'cur', c.state === 'aside' && 'asided'),
+      // An accepted contract heads its epic the way a design heads its contracts in the inbox (D17): the row is the
+      // block's head, and the epic is in the well inside the block.
+      go: c.go || 'contract-proposed', class: cls(o.cur === c.name && 'cur', c.state === 'aside' && 'asided', !c.digest && c.epicRow && 'heads'), under: !c.digest && !!c.epicRow,
       cells: [O.contractMark(c),
         `<span class="rq"><span class="strong">${esc(c.name)}${when(c.version, () => ` <span class="id">v${c.version}</span>`)}</span><span class="ans">${esc(c.title)}</span>${when(c.blocker, () => `<span class="l3 is-attention">${icon('question')}${esc(c.blocker)}</span>`)}${when(c.told, () => `<span class="l3 ink-3">${icon('chat')}${esc(c.told)}</span>`)}</span>`,
         `<span class="cares">${c.care ? O.careChip(c.care) : '<span class="ink-4">not yet rated</span>'}${when(c.lines && O.lengthLevel(c.lines) !== 'ok', () => ` ${O.lengthMeter(c.lines, { bare: true })}`)}</span>`,
         `<span class="wide">${O.afterChips(c)}</span>`,
         `<span class="end full">${O.pill(c.words || word, tone)}${icon('chevronRight')}</span>`],
-      detail: c.digest ? O.digest(c.digest) : c.epicRow ? `<div class="owned" aria-label="the epic of ${esc(c.name)}">${O.epicRow(c.epicRow)}</div>` : '',
+      detail: c.digest ? O.digest(c.digest) : c.epicRow ? `<div class="owned kidwell" aria-label="the epic of ${esc(c.name)}">${O.epicRow(c.epicRow)}</div>` : '',
     };
   }), 'auto minmax(0, 1fr) auto');
 
@@ -433,19 +435,24 @@
   // ---------- a design elsewhere: the inbox, a project's page ----------
 
   // designRow draws a design in the inbox, inside the block of the conversation that works it, as a block of its own
-  // (D13): the design's row heads it, and inside it, a step in, are the steps of the design that are running, then each
-  // contract until it is accepted and its epic after, with the epic's own steps under the epic. No line.
+  // (D13). The design is the block's head (D17): its row is a band across the block's top, on the block's own ground,
+  // with its name in bold; what it owns is in a well inside the block, on another ground, with the names in regular
+  // weight: the steps of the design that are running, then each contract until it is accepted and its epic after, with
+  // the epic's own steps under the epic. No line.
   // e: { id, slug, count, words, blocker, steps: [runRow data], kids: [epicRow data], fold, go }
-  O.designRow = (e, o = {}) => `<div class="dgroup" aria-label="${esc(e.slug)}, and its contracts and epics"><a class="${cls('row', 'epic', 'design', o.cur === e.id && 'cur', o.open === e.id && 'open')}" href="${O.go(e.go || e.id)}">`
-    + `<span class="cmark">${icon('design')}</span><span class="title">${esc(e.slug)}</span><span class="age">${esc(e.count || '')}</span><span class="l2">${esc(e.words)}</span>${when(e.blocker, () => `<span class="l3">${icon('question')}${esc(e.blocker)}</span>`)}</a>`
-    + `${each(e.steps, (k) => O.runRow(k, o.cur === k.id))}${each(e.kids, (k) => O.epicRow(k, { cur: o.cur === k.id, open: o.open === k.id }))}${when(e.fold, () => `<div class="fold-line">${esc(e.fold)}</div>`)}</div>`;
+  O.designRow = (e, o = {}) => {
+    const owns = `${each(e.steps, (k) => O.runRow(k, o.cur === k.id))}${each(e.kids, (k) => O.epicRow(k, { cur: o.cur === k.id, open: o.open === k.id }))}${when(e.fold, () => `<div class="fold-line">${esc(e.fold)}</div>`)}`;
+    return `<div class="dgroup" aria-label="${esc(e.slug)}, and its contracts and epics"><a class="${cls('row', 'epic', 'design', o.cur === e.id && 'cur', o.open === e.id && 'open')}" href="${O.go(e.go || e.id)}">`
+      + `<span class="cmark">${icon('design')}</span><span class="title">${esc(e.slug)}</span><span class="age">${esc(e.count || '')}</span><span class="l2">${esc(e.words)}</span>${when(e.blocker, () => `<span class="l3">${icon('question')}${esc(e.blocker)}</span>`)}</a>`
+      + `${when(owns, () => `<div class="kidwell" aria-label="what ${esc(e.slug)} owns">${owns}</div>`)}</div>`;
+  };
 
   // designCard draws a design on a project's page, under its conversation: its state, what it is doing, each contract
-  // or epic as a line, and what it needs from you. d: { slug, tone, state, now, kids: [{ name, state, words, after,
+  // or epic as a line in the well inside the card (D17), and what it needs from you. d: { slug, tone, state, now, kids: [{ name, state, words, after,
   //   rim, go }], asks: [{ text, act, go }], count, go }
   O.designCard = (d) => `<div class="${cls('wcard', 'dcard', d.tone)}"><div class="top">${icon('design')}<span class="slug">${esc(d.slug)}</span><span class="end">${O.pill(d.state, d.pill === undefined ? d.tone : d.pill)}</span></div>`
     + `${when(d.now, () => `<p class="now">${esc(d.now)}</p>`)}`
-    + `<div class="dkids">${each(d.kids, (k) => { const [word, tone] = O.CSTATE[k.state] || [k.state, '']; return `<a class="dkid" href="${O.go(k.go || 'contract-proposed')}">${O.contractMark(k)}<span class="nm">${esc(k.name)}</span><span class="${cls('st', tone && `is-${tone}`)}">${esc(k.words || word)}</span>${when(k.after, () => `<span class="af">${esc(k.after)}</span>`)}${icon('chevronRight')}</a>`; })}</div>`
+    + `${when(d.kids && d.kids.length, () => `<div class="dkids kidwell" aria-label="what ${esc(d.slug)} owns">${each(d.kids, (k) => { const [word, tone] = O.CSTATE[k.state] || [k.state, '']; return `<a class="dkid" href="${O.go(k.go || 'contract-proposed')}">${O.contractMark(k)}<span class="nm">${esc(k.name)}</span><span class="${cls('st', tone && `is-${tone}`)}">${esc(k.words || word)}</span>${when(k.after, () => `<span class="af">${esc(k.after)}</span>`)}${icon('chevronRight')}</a>`; })}</div>`)}`
     + `${each(d.asks, (a) => `<div class="asks">${icon('question')}<span>${esc(a.text)}</span>${O.btn(a.act || 'Open', { go: a.go })}</div>`)}`
     + `<div class="foot"><span>${esc(d.count || '')}</span><a class="link end" href="${O.go(d.go)}">Open the design</a></div></div>`;
 })();

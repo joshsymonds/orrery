@@ -281,7 +281,11 @@ The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
     than the card. It reads, and it is the reverse of a well on the page. If the middle moves to another ground this
     needs a rule.
 - **The inbox's tree** (D13). Nested blocks in place of lines, in the web's inbox, on its rail, and in Android's
-  inbox: a conversation with anything of its own is a block; a design is a block inside it. No new data: the nesting
+  inbox: a conversation with anything of its own is a block; a design is a block inside it. A design is its block's
+  head, and what it owns is in a well inside the block (D17): one component, a head and a well, used in the inbox,
+  on the rail, in the list of a conversation's designs, on the project's page and for a contract's epic on the
+  design's page. Tokens: none is missing (`surface-well` for the block, `surface-side` for the well, `radius-2`,
+  `space-4` and `space-12`, the bold and regular weights). No new data: the nesting
   is what B19's list already gives (a conversation, what it owns, a design, its contracts and epics, their steps).
   The rail needs, per project, each conversation that works a design, with the design's contracts and epics.
 - **On Android and the web under 760** what is opened is a sheet over the chat, under the band of its bracket (D9).

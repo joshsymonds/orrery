@@ -115,6 +115,19 @@ const corrections = (where, html, frame, baseline) => {
   if (!baseline) { const m = html.match(/class="(rail end|tilestrip[^"]*|rgroup[^"]*)"/); if (m) fail(where, `draws the action bar (${m[1]}), which the owner removed [C L2397 860e5c06]`); }
   // The inbox's tree shows who owns what by nesting blocks, never by a line from a parent to its children (D13).
   for (const m of html.matchAll(/<nav class="inbox"[\s\S]*?<\/nav>/g)) if (m[0].includes('class="steers')) fail(where, 'the inbox’s tree hangs children from a line: a child is inside its parent’s block (D13)');
+  // A design is the parent of what is in its block and reads as one (D17): its row heads the block, and everything it
+  // owns is in the well inside the block, never a row beside the design's own. The same on the rail, in the list of
+  // a conversation's designs, and where an accepted contract heads its epic on the design's page.
+  for (const m of html.matchAll(/<div class="dgroup"[^>]*>(<a class="row epic design[^"]*"[\s\S]*?<\/a>)?(<[a-z]+ class="[^"]*")?/g)) {
+    if (!m[1]) fail(where, 'a design’s block does not begin with the design’s row (D17)');
+    else if (m[2] && !/class="kidwell"/.test(m[2])) fail(where, 'in a design’s block a row stands beside the design’s own: what a design owns is in the well inside its block (D17)');
+  }
+  for (const m of html.matchAll(/<div class="vdes"[^>]*>(<a class="vmark vdesign[^"]*"[\s\S]*?<\/a>)?(<[a-z]+ class="[^"]*")?/g)) {
+    if (!m[1]) fail(where, 'on the rail a design’s pill does not begin with the design’s mark (D17)');
+    else if (m[2] && !/class="vkids kidwell"/.test(m[2])) fail(where, 'on the rail a mark stands beside the design’s own: what a design owns is in the pill inside its pill (D17)');
+  }
+  if (/class="hkids"|class="owned"|class="dkids"/.test(html)) fail(where, 'a parent’s children are listed outside a well (D17)');
+  if ((html.match(/class="tr-detail under"/g) || []).length !== (html.match(/class="tr[^"]* heads"/g) || []).length) fail(where, 'a contract heads its epic without being the head of one block with it (D17)');
   // At the desk whatever is opened takes the middle, with its conversation on its right, both in one frame that the
   // conversation's tab in the inbox joins (D10's arrangement, D11's look). Nothing opens beside the chat.
   if (frame === 'desk' && !baseline) {

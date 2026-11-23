@@ -50,7 +50,7 @@
       record: () => O.contractPage(D.office2({ state: 'accepted', pillWords: 'accepted · v2 · its epic is building', record: 'v2 · accepted 15:12', acceptedBy: 'you', acceptedAt: '15:12 · in the conversation', acceptedWords: 'Accept office-alerts and pilot-push.', epic: 'building · 1 of 4 proven' }, { A1: D.KEPT }), { design: D.band(A.running, '1 released · 2 building · 1 waits', ''), work: D.workOffice(), close: 'subject-design-epics', bar: { state: 'accepted', version: 2, by: 'you', at: '15:12', via: 'the conversation', words: 'Accept office-alerts and pilot-push.' } }),
     }), { narrow: NARROW, differs: DIFF });
   head('subject-epic', 'An epic, reached through its design', `${CH} · correction 6 [C L2230 63c9ab18] · D11`,
-    'An epic that came from a design’s contract is a row inside the design’s block, with the workers running on it under it, a step in. Opened, it is the card, its row is the neck, and its head says epic, then the design’s name. The conversation around it is the one that steers it.', () => ({
+    'An epic that came from a design’s contract is a row in the well inside the design’s block, under the design’s head, with the workers running on it under it, a step in. Opened, it is the card, its row is the neck, and its head says epic, then the design’s name. The conversation around it is the one that steers it.', () => ({
       convo: runConvo(), on: 'office-alerts', inboxRow: D.EROW,
       record: () => O.epicPage(D.epicOffice({ up: D.SLUG }), { record: true, close: 'subject-open' }),
     }), { narrow: NARROW, differs: DIFF });
