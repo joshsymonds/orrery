@@ -78,8 +78,9 @@
     const rows = each(d.rows, (r) => O.convoRow(r, o));
     const ended = when(d.ended, () => `<button class="fold-line" aria-expanded="${!!d.ended.open}">${icon(d.ended.open ? 'chevronDown' : 'chevronRight')}<span>${esc(d.ended.label)}</span></button>`
       + when(d.ended.open, () => each(d.ended.rows, (r) => O.convoRow(r, o))));
-    // Round 8 (D11): the project that holds the tab is marked, so the inbox can be scrolled to it.
-    return `<section class="dir" aria-label="${esc(d.name)}"${(d.rows || []).some((r) => r.id === o.lit) ? ' data-tab-project' : ''}>${head}<div class="dir-kids">${rows}${ended}</div></section>`;
+    // Round 8 (D11): the project that holds the tab is marked, so the inbox can be scrolled to it. o.at names another
+    // conversation to scroll to instead: the one he was at when he opened something from the tree.
+    return `<section class="dir" aria-label="${esc(d.name)}"${(d.rows || []).some((r) => r.id === (o.at || o.lit)) ? ' data-tab-project' : ''}>${head}<div class="dir-kids">${rows}${ended}</div></section>`;
   };
 
   // inbox draws the Inbox. i: { dirs, cur, open, menu, curStep, attn: { waiting, fresh }, filter: '' | 'waiting' | 'new',
@@ -107,7 +108,7 @@
       ? O.btn('Back to the inbox', { variant: 'quiet', icon: 'back', go: 'inbox-home' })
       : O.btn('Archived', { variant: 'quiet', icon: 'archive', kbd: touch ? '' : 'v', go: 'inbox-archived' })}`
       + `<span class="end">${when(!touch, () => O.iconBtn('keys', 'Keys', { tip: 'Keys  ?', tipSide: 'left', go: 'keys' }) + O.iconBtn('sidebar', 'Collapse the inbox', { tip: 'Collapse the inbox  b', tipSide: 'left', go: 'inbox-rail' }))}</span></footer>`;
-    return `<nav class="inbox" aria-label="inbox">${head}${chips}${title}${search}${errors}<div class="inbox-rows"${attrs({ 'data-scroll-to': i.lit ? '[data-tab-project]' : undefined })}>${body}</div>${foot}</nav>`;
+    return `<nav class="inbox" aria-label="inbox">${head}${chips}${title}${search}${errors}<div class="inbox-rows"${attrs({ 'data-scroll-to': i.lit || i.at ? '[data-tab-project]' : undefined })}>${body}</div>${foot}</nav>`;
   };
 
   // ---------- title row and strip ----------
@@ -156,7 +157,7 @@
       : `<nav class="crumbs" aria-label="where you are">${each(t.crumbs, (c, i) => `${c.go ? `<a class="${cls('crumb', i === 0 && 'dir')}" href="${O.go(c.go)}">${esc(c.t)}</a>` : `<span class="${cls('crumb', i === 0 && 'dir')}">${esc(c.t)}</span>`}<span class="crumb sep">/</span>`)}`
         + `${when(t.dir, () => `<span class="crumb dir">${esc(t.dir)}</span><span class="crumb sep">/</span>`)}<h1 class="crumb here" title="${esc(t.here)}">${esc(t.here)}</h1></nav>`;
     const pane = when(t.paneKind, () => `<span class="pane-kind">${t.paneFace || ''}<span class="rlabel">${esc(t.paneKind)}</span></span>`);
-    return `<header class="${cls('titlerow', head7 && 'head7')}"><div class="line1">${pane}${when(lead, () => `<span class="lead">${lead}</span>`)}${crumbs}${when(t.state, () => `<span class="state">${t.state}</span>`)}`
+    return `<header class="${cls('titlerow', head7 && 'head7')}"><div class="line1">${t.fold || ''}${pane}${when(lead, () => `<span class="lead">${lead}</span>`)}${crumbs}${when(t.state, () => `<span class="state">${t.state}</span>`)}`
       + `${when(head7 && t.strip.ctx, () => O.ctx(t.strip.ctx))}<span class="cmds">${t.cmds || ''}${t.menu || ''}</span></div>${when(t.line2, () => `<div class="line2">${t.line2}</div>`)}</header>`
       + when(head7, () => O.strip(t.strip))
       + when(t.note, () => `<div class="page-note">${O.inote(t.note, 'error')}</div>`);
@@ -349,12 +350,15 @@
       + `<p class="inote"><span>When it ends, its line above the composer goes, and it is a line in the conversation where it ended.</span></p></section>`,
   });
 
-  // recordTitle is the title row of a thing that was opened: up a level when it has one, its crumbs, its commands, and
-  // Close, which returns to its conversation alone; its state on the line under them.
-  // Round 8: it begins with the mark its row has in the inbox's tree and the word for its kind (t.kind, t.face), so the
-  // page says which row it is.
-  O.recordTitle = (t) => O.titleRow({ ...t, paneKind: t.kind, paneFace: t.face, state: undefined, line2: t.state, toggle: false, back: t.up, crumbs: t.crumbs || [], dir: undefined, noStrip: true,
-    cmds: `${t.cmds || ''}${when(t.window !== false, () => O.btn('New window', { icon: 'open', tip: 'Open this in a window of its own', tipSide: 'left' }))}${O.btn('Close', { icon: 'close', kbd: ']', tip: 'Close it: back to its conversation alone', tipSide: 'left', go: t.close })}` });
+  // recordTitle is the title row of a thing that was opened. It begins with the way back: Fold back, at the card's
+  // left edge, where the neck from its row in the inbox's tree comes in, since folding sends the card back along the
+  // neck into that row (D15). Then the mark its row has in the tree and the word for its kind (t.kind, t.face), so the
+  // page says which row it is; its crumbs, each a link up; its own commands; and its state on the line under them.
+  // Nothing in the head opens a window. t.from: 'right' is the old action bar's panel, which came from the right and
+  // closes there; only the baseline draws it.
+  O.recordTitle = (t) => O.titleRow({ ...t, paneKind: t.kind, paneFace: t.face, state: undefined, line2: t.state, toggle: false, back: undefined, crumbs: t.crumbs || [], dir: undefined, noStrip: true,
+    fold: when(t.from !== 'right', () => O.btn('Fold back', { class: 'foldback', icon: 'foldBack', kbd: ']', tip: 'Fold it back into its row in the inbox: the conversation takes the room again', tipSide: 'right', go: t.close })),
+    cmds: `${t.cmds || ''}${when(t.from === 'right', () => O.btn('Close', { icon: 'close', kbd: ']', tip: 'Close it: back to its conversation alone', tipSide: 'left', go: t.close }))}` });
 
   // endedBar stands where the dock was when the conversation steering a live epic has ended. The epic is never left
   // without one: the first way on continues in a new conversation that starts with the contract and the epic's log.

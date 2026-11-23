@@ -8,6 +8,8 @@
   // name: the path data. A part that starts with "fill:" is filled, not stroked.
   const PATHS = {
     back: ['M10 3 5 8l5 5'],
+    // Round 8 (D15): fold back. An arrow to the left, into the edge the card's neck comes in by.
+    foldBack: ['M13.5 8H6M9 5 6 8l3 3M2.75 3v10'],
     chevronRight: ['M6 3l5 5-5 5'],
     chevronDown: ['M3 6l5 5 5-5'],
     chevronUp: ['M3 10l5-5 5 5'],

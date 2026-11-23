@@ -34,11 +34,14 @@
     'The title is the same once the contracts are epics: the design’s face changes as its contracts become epics, and the name stays one link. Epics are not listed in the head. They are the design’s children and are reached through it, as the inbox’s tree has them.', () => ({
       convo: runConvo(), phone: () => D.convo(runConvo()),
     }));
+  // The conversation while its epics run, and its design then: the moves in scenarios-motion.js start and end here.
+  D.runConvo = runConvo;
+  D.built = built;
   const NARROW = 'Under 1250 the inbox is its rail, and nothing else changes: the tab is the conversation’s pill of marks, and its mark and the open thing’s mark are the necks.';
   const DIFF = ['On touch the thing is a sheet over the chat, on the side’s ground, in the bracket that begins at its name in the title: a band under the head, a spine down the sheet’s left edge, a foot under it (D9).'];
-  const TIE = 'The conversation is the ground everything is on: its head runs across the top, its chat down the right, and its ground runs round what was opened, which is a rounded card set into it on the side’s ground. In the inbox the conversation’s block is the tab, on the bracket’s ground, and two of its rows are necks. The conversation’s row runs out of the tab into the conversation’s ground; the row of what is open runs across that ground into its card.';
+  const TIE = 'The conversation is the ground everything is on: its head runs across the top, its chat down the right, and its ground runs round what was opened, which is a rounded card set into it on the side’s ground. In the inbox the conversation’s block is the tab, on the bracket’s ground, and two of its rows are necks. The conversation’s row runs out of the tab into the conversation’s ground; the row of what is open, in a colour of its own (D14), runs across that ground into the spine of its card.';
   head('subject-open', 'A design, opened', `${CH} · D12 [C L3191 586facda]`,
-    `He opens the design, from its row in the inbox or from its name in the conversation’s title. ${TIE} So each row is the same surface as the thing it stands for, without a word. The card’s head begins with the mark and the kind its row has; Close returns to the conversation alone.`, () => ({
+    `He opens the design, from its row in the inbox or from its name in the conversation’s title. ${TIE} So each row is tied to the thing it stands for without a word: the conversation’s is the conversation’s own ground, and the open thing’s is the colour of its card’s spine. The card’s head begins with Fold back, a handle on that spine which sends the card back into its row (D15), then the mark and the kind its row has.`, () => ({
       convo: runConvo(), inboxRow: D.EROW, record: () => O.designPage(built(), { close: 'subject-design-epics' }),
     }), { narrow: NARROW, differs: DIFF });
   head('subject-contract', 'A contract, reached through its design', `${CH} · correction 6 [C L2230 63c9ab18] · D11`,
@@ -52,6 +55,7 @@
       record: () => O.epicPage(D.epicOffice({ up: D.SLUG }), { record: true, close: 'subject-open' }),
     }), { narrow: NARROW, differs: DIFF });
   const rota = () => ({ title: { dir: 'lighthouse', here: 'Planned the rota export, and steers its epic', strip: W.strip(W.ctx.mid), cmds: O.convoCmds() }, items: W.rotaplan, dock: { state: 'done', what: '· 14:06', name: 'lighthouse' }, work: W.workRota });
+  D.rota = rota;
   head('subject-epic-alone', 'An epic steered without a design', `${CH} · round 6 flows.md 4`,
     'Epics that exist today came from no design. Such an epic is named in the title the same way: its mark and its name, a plain link. It opens as round 6’s epic page: at the desk as the card set into this conversation; the epic’s row, a row of the conversation’s block with its workers under it, is the neck into the card.', () => ({
       desk: () => O.desk({ open: 'convo-epic', cur: 'epic-question', side: 'explore', inbox: { lit: 'convo-epic' },
@@ -154,7 +158,7 @@
       desk: () => overview('fused'),
     }), { phone: null, narrow: 'Under 1250 the inbox is its rail; the open thing’s mark is the neck, a lozenge that runs off the rail into the card.' });
   join('compare-join-held', 'The conversation holds what it opened: chosen, and the default', `${JB} · D11c · D12 [C L3191 586facda]`,
-    '“Held is good.” This is how every scenario is drawn now. The conversation is the page that everything is on: its head runs across the top, its chat runs down the right, and its ground runs round the opened thing, which is a card set into it on the side’s ground. So the conversation is still on the right, and it also reaches the inbox. Two necks do the joining. The conversation’s row runs out of the tab into the conversation’s ground; the row of what is open runs across that ground into its card. Each row is literally the same surface as the thing it stands for, and the tree’s order, the conversation and then what it works on, is the order on the page. The bracket’s colour is the tab alone. The cost: the opened thing reads as part of its conversation, not as a page of its own, and it gives the head’s height to the conversation.', () => ({
+    '“Held is good.” This is how every scenario is drawn now. The conversation is the page that everything is on: its head runs across the top, its chat runs down the right, and its ground runs round the opened thing, which is a card set into it on the side’s ground. So the conversation is still on the right, and it also reaches the inbox. Two necks do the joining. The conversation’s row runs out of the tab into the conversation’s ground; the row of what is open runs across that ground into its card. The conversation’s row is the same surface as the conversation, the open thing’s row is the colour of its card’s spine (D14), and the tree’s order, the conversation and then what it works on, is the order on the page. The bracket’s colour is the tab alone. The cost: the opened thing reads as part of its conversation, not as a page of its own, and it gives the head’s height to the conversation.', () => ({
       desk: () => overview(),
     }), { phone: null, narrow: 'Under 1250 the inbox is its rail; the conversation’s mark and the open thing’s mark are the two necks.' });
 
@@ -174,7 +178,7 @@
     }));
   base('baseline-bar-open', 'Baseline, the action bar: a pane joined to its tile', BB,
     'The same as subject-open. The lit tile is the pane’s tab at the desk; on the phone the bar is a row of tabs with the conversation first, which he judged wrong because the chat is the most important thing on the page.', () => ({
-      desk: () => O.desk({ inboxState: 'rail', open: D.ROW_ID, side: 'panel', pages: [oldTide({ on: D.SLUG, panel: O.sidePanel({ label: 'design', page: O.page({ label: 'design', class: 'rpage', title: O.recordTitle({ kind: 'design', face: O.designFace(D.grid(A.running)), here: D.SLUG, one: true, close: 'baseline-bar-design', state: O.designPills(built()) }), body: `<div class="spage"><div class="inner">${O.designBody(built())}</div></div>` }) }) })] }),
+      desk: () => O.desk({ inboxState: 'rail', open: D.ROW_ID, side: 'panel', pages: [oldTide({ on: D.SLUG, panel: O.sidePanel({ label: 'design', page: O.page({ label: 'design', class: 'rpage', title: O.recordTitle({ kind: 'design', face: O.designFace(D.grid(A.running)), here: D.SLUG, one: true, close: 'baseline-bar-design', from: 'right', state: O.designPills(built()) }), body: `<div class="spage"><div class="inner">${O.designBody(built())}</div></div>` }) }) })] }),
       phone: () => O.oldRecordPhone({ work: runWork(), on: D.SLUG, title: D.TITLE, kind: 'design', face: O.designFace(D.grid(A.running)), here: D.SLUG, state: O.designPills(built()), body: O.designBody(built()) }),
     }));
 })();

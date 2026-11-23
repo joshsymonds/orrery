@@ -100,6 +100,7 @@ const GONE = [
   [/Split off|Split this contract|Move to another contract|Also hold in another contract|Move this row/, 'a control that splits a contract or moves a row (correction 5)'],
   [/Read these first/, 'a read-first list, which he turned down [G L2169]'],
   [/open beside|open below/, 'a label for the subject’s state that does nothing pressing the subject does not do [C L2458 96efcda0]'],
+  [/New window/, 'a control that opens what was opened in a window of its own, which made no sense to the owner [C L3233 d9b8cacc] (D15)'],
   [/class="what">Working on|class="spill/, 'a “Working on” row or its pill, which the owner found meaningless and dropdown-like: what a conversation works on is a link in its title (D9)'],
 ];
 // corrections holds one drawing to the corrections that can be read from its markup.
@@ -133,6 +134,14 @@ const corrections = (where, html, frame, baseline) => {
       const mid = html.slice(html.indexOf('class="xcard xmid"'), at);
       const conv = html.slice(at);
       if (!mid.includes('class="pane-kind"')) fail(where, 'what is opened does not begin its head with the mark and the kind its row has in the tree (correction 3)');
+      // The card's head (D15): the way back is its first control, Fold back, at the left, toward the row the card came
+      // from; nothing in it closes the card on the right, and nothing goes up a level by a bare arrow beside it.
+      const cardHead = (mid.match(/<header class="titlerow">[\s\S]*?<\/header>/) || [''])[0];
+      if (!/^<header class="titlerow"><div class="line1"><a class="btn foldback" href="[^"]+"[^>]*>(?:<svg[\s\S]*?<\/svg>)<span>Fold back<\/span><kbd class="kbd">\]<\/kbd><\/a><span class="pane-kind">/.test(cardHead)) fail(where, 'the card’s head does not begin with Fold back, at its left edge, before the mark and kind (D15)');
+      if ((cardHead.match(/class="btn foldback"/g) || []).length !== 1) fail(where, 'the card’s head has more than one way to fold it back (D15)');
+      const cmds = (cardHead.match(/<span class="cmds">[\s\S]*?<\/span><\/div>/) || [''])[0];
+      if (/Close|Fold back|class="kbd">\]</.test(cmds)) fail(where, 'the card’s head closes the card from its right end: the way back is at the left, toward its row (D15)');
+      if (/class="lead"/.test(cardHead)) fail(where, 'the card’s head has a bare Back arrow beside Fold back: going up a level is the crumb’s link (D15)');
       if (conv.includes('class="wlink')) fail(where, 'the conversation beside what it works on names it again in its title: the frame says it (D10)');
       if (!conv.includes('class="dock"') && !conv.includes('dock-box ended')) fail(where, 'the conversation beside what was opened has no composer: it is the conversation, not a summary of it');
     }
@@ -201,6 +210,14 @@ const machineText = (html) => {
   return '';
 };
 
+// The moves the sheet has rules for (css/design.css, 14): each is named in a [data-mo="…"] selector there, or needs none
+// (a switch on the desk moves only what every move moves).
+const MOVES = { desk: ['open', 'switch', 'other', 'close'], phone: ['open', 'close'] };
+const motionCss = sheets.find(([f]) => f === 'css/design.css')[1];
+for (const m of ['open', 'other', 'close']) if (!motionCss.includes(`[data-mo="${m}"]`)) fail('css/design.css', `has no rule for the move “${m}”`);
+if (!/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*animation: mo-rise/.test(motionCss)) fail('css/design.css', 'the moves are not held inside prefers-reduced-motion: no-preference, so reduced motion would not be a plain swap');
+{ const outside = motionCss.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/g, '').match(/animation:\s*mo-[\w-]+/); if (outside) fail('css/design.css', `runs a move outside prefers-reduced-motion: no-preference (${outside[0]})`); }
+
 let drawn = 0;
 const idsSeen = new Set();
 for (const frame of ['desk', 'phone']) {
@@ -217,6 +234,21 @@ for (const frame of ['desk', 'phone']) {
     if (!s.desk && !s.phone) fail(s.id, 'has no drawing');
     if (!s[frame]) continue;
     try { const html = s[frame](); inspect(`${frame} ${s.id}`, html, ids); corrections(`${frame} ${s.id}`, html, frame, s.group === O.BASELINE); const mt = machineText(html); if (mt) fail(`${frame} ${s.id}`, mt); drawn += 1; } catch (e) { fail(`${frame} ${s.id}`, `threw: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
+    // A move (the MOTION group): the drawing is the state before, and the state after is a drawing too, held to
+    // everything a drawing is held to. A move is one the sheet has rules for, and it changes something.
+    const move = s.motion && s.motion[frame];
+    if ((s.group === O.MOTION) !== !!move) fail(`${frame} ${s.id}`, move ? 'draws a move outside the motion group' : 'is in the motion group and draws no move for this drawing');
+    if (!move) continue;
+    const where = `${frame} ${s.id}, the state after`;
+    if (!MOVES[frame].includes(move.move)) fail(where, `names the move “${move.move}”, which css/design.css has no rules for on the ${frame}`);
+    try {
+      const html = move.to(); inspect(where, html, ids); corrections(where, html, frame, false); const mt = machineText(html); if (mt) fail(where, mt); drawn += 1;
+      if (html === s[frame]()) fail(where, 'is the state before: the move changes nothing');
+      const opened = (h) => (frame === 'desk' ? /class="xframe[ "]/.test(h) : h.includes('class="sheet tall"'));
+      if (move.move === 'open' && (opened(s[frame]()) || !opened(html))) fail(where, 'an opening does not go from nothing opened to something opened');
+      if (move.move === 'close' && (!opened(s[frame]()) || opened(html))) fail(where, 'a folding back does not go from something opened to nothing opened');
+      if ((move.move === 'switch' || move.move === 'other') && !(opened(s[frame]()) && opened(html))) fail(where, 'a switch does not go from one thing opened to another');
+    } catch (e) { fail(where, `threw: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); }
   }
 }
 
@@ -260,7 +292,7 @@ for (const id of Object.values(REMOVED).flat()) if (idsSeen.has(id)) fail('check
 for (const doc of ['flows.md', 'DECISIONS.md', 'BACKLOG.md', 'QUESTIONS.md', 'PROPOSALS.md']) {
   if (!fs.existsSync(path.join(here, doc))) { fail(doc, 'is missing'); continue; }
   for (const [, id] of read(doc).matchAll(/`([a-z]+(?:-[a-z0-9]+)+)`/g)) {
-    if (/^(start|design|research|steelman|finding|ledger|closure|split|edge|row|contract|rail|project|inbox|goal|notice|android|phone|successor|delegated|bar|proposal|hold|question|subject|activity|baseline|compare)-/.test(id) && !idsSeen.has(id) && !known6.has(id) && !(REMOVED[doc] || []).includes(id)) fail(doc, `names the scenario ${id}, which is not drawn`);
+    if (/^(start|design|research|steelman|finding|ledger|closure|split|edge|row|contract|rail|project|inbox|goal|notice|android|phone|successor|delegated|bar|proposal|hold|question|subject|activity|baseline|compare|motion)-/.test(id) && !idsSeen.has(id) && !known6.has(id) && !(REMOVED[doc] || []).includes(id)) fail(doc, `names the scenario ${id}, which is not drawn`);
   }
 }
 

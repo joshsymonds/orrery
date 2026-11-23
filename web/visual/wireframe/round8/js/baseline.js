@@ -91,7 +91,7 @@
   };
   O.listBody = (kind, w) => `<div class="plist"><p class="inote">${esc(LISTS[kind].note(w))}</p>${LISTS[kind].rows(w)}</div>`;
   O.listPanel = (kind, w, close) => O.sidePanel({ label: LISTS[kind].name, tone: LISTS[kind].tone, page: O.page({
-    label: LISTS[kind].name, class: 'rpage', title: O.recordTitle({ kind, face: icon(kind === 'agents' ? 'agent' : 'shell'), here: LISTS[kind].name, one: true, close }), body: `<div class="spage"><div class="inner">${O.listBody(kind, w)}</div></div>`,
+    label: LISTS[kind].name, class: 'rpage', title: O.recordTitle({ kind, face: icon(kind === 'agents' ? 'agent' : 'shell'), here: LISTS[kind].name, one: true, close, from: 'right' }), body: `<div class="spage"><div class="inner">${O.listBody(kind, w)}</div></div>`,
   }) });
   O.listSheet = (kind, w) => O.sheet(O.listBody(kind, w), { title: LISTS[kind].name });
 

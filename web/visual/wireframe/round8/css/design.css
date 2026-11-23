@@ -6,7 +6,9 @@
 
 /* TitleRow, for a page with a machine: the project as the inbox draws a project's name, then the title at body size.
    The context sits before Find and More. */
-.crumbs.nt { align-items: baseline; }
+/* Centred, not on a baseline: every part is one size of type, and the title must not shift when what the conversation
+   works on leaves the row to become the card beside it. */
+.crumbs.nt { align-items: center; }
 .crumbs.nt .proj { flex: none; color: var(--o-role-place); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); white-space: nowrap; }
 .crumbs.nt a.proj:hover { text-decoration: underline; }
 .crumbs.nt .sep { flex: none; color: var(--o-ink-4); font: var(--o-type-body); }
@@ -376,6 +378,11 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
    ground as one colour, for the two small curves where the tab meets the frame. The comparison group draws two other
    candidates by setting data-bracket on the frame. */
 :root { --bracket: var(--o-surface-raised); --bracket-line: var(--o-surface-raised); --bracket-flat: var(--o-surface-raised); }
+/* The open colour (D14): the row of what is open in the inbox's tree, its neck, and the spine of its card. The focus
+   role at the strength the system gives a role's line (35 in 100), laid on the side's ground and made one opaque
+   colour, so it is the same on the tab's ground, across the conversation's strip and on the card. A second, a little
+   stronger, is the same thing under the pointer. Neither is a system token yet (BACKLOG.md, T5). */
+:root { --open: color-mix(in srgb, var(--o-role-focus) 35%, var(--o-surface-side)); --open-hover: color-mix(in srgb, var(--o-role-focus) 45%, var(--o-surface-side)); }
 [data-bracket="tint"] { --bracket: linear-gradient(var(--o-role-focus-fill), var(--o-role-focus-fill)) var(--o-surface-page); --bracket-line: var(--o-role-focus-line); --bracket-flat: color-mix(in srgb, var(--o-role-focus) 10%, var(--o-surface-page)); }
 [data-bracket="firm"] { --bracket: var(--o-surface-pressed); --bracket-line: var(--o-surface-pressed); --bracket-flat: var(--o-surface-pressed); }
 .subject.open { border-bottom: 0; background: none; }
@@ -477,11 +484,18 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
    opened is a rounded card set into it, on the side's ground, two steps from the conversation's. In the inbox the
    conversation that owns the thing is the tab, on the bracket's ground, and two of its rows are necks: the
    conversation's row runs out of the tab into the conversation's ground, and the row of what is open runs across that
-   ground into its card. Each row is the same surface as the thing it stands for. */
+   ground into its card. The conversation's row is the conversation's own surface; the open thing's row is the colour
+   of its card's spine (D14). */
 .xframe { display: grid; grid-template-columns: minmax(0, 3fr) minmax(calc(var(--o-layout-inbox-width) + var(--o-space-48)), 2fr); grid-template-rows: auto auto auto minmax(0, 1fr); flex: 1 1 0; min-width: 0; min-height: 0; background: var(--o-surface-page); }
 .xcard { min-width: 0; min-height: 0; }
 /* What was opened: under the conversation's head, beside its chat, three parts of the room to the chat's two. */
-.xmid { display: flex; grid-column: 1; grid-row: 3 / span 2; margin: var(--o-space-8) var(--o-space-8) var(--o-space-8) 0; overflow: hidden; border-radius: var(--o-radius-3); background: var(--o-surface-side); }
+/* Its left edge is a spine in the open colour (D14): the neck from its row runs into it, so row, neck and card read as
+   one thing. */
+.xmid { display: flex; grid-column: 1; grid-row: 3 / span 2; margin: var(--o-space-8) var(--o-space-8) var(--o-space-8) 0; overflow: hidden; border-left: var(--o-space-8) solid var(--open); border-radius: var(--o-radius-3); background: var(--o-surface-side); }
+/* Fold back (D15) is the first thing in the card's head, a handle on the spine in the spine's colour: it is the end of
+   the neck, and pressing it sends the card back along the neck into its row. */
+.titlerow .foldback { margin-left: calc(-1 * var(--o-layout-page-pad-desk)); border-radius: 0 var(--o-radius-2) var(--o-radius-2) 0; background: var(--open); }
+.titlerow .foldback:hover, .titlerow .foldback.hover, .titlerow .foldback.pressed { background: var(--open-hover); }
 .xmid > .page { flex: 1 1 auto; min-width: 0; background: var(--o-surface-side); }
 /* A table lays itself out for the card's own width: under the phone's breakpoint it is the phone's table, each row a
    short block, since four or five columns do not fit a card that shares the window with the inbox and a chat. */
@@ -504,7 +518,7 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
    in one row, the chat, what runs under it and the composer. The chat's column is never narrower than the inbox and a
    little, and at that width it is laid out as the phone lays a conversation out: no gutter of times. */
 .xconv, .xconv > .cwrap { display: contents; }
-.xconv .titlerow.head7 { grid-column: 1 / -1; grid-row: 1; padding: var(--o-space-8) var(--o-space-16); }
+.xconv .titlerow.head7 { grid-column: 1 / -1; grid-row: 1; }
 .xconv .subject { grid-column: 1 / -1; grid-row: 2; }
 .xconv .strip.mband { grid-column: 2; grid-row: 3; }
 .xconv .cwrap > .page { grid-column: 2; grid-row: 4; min-width: 0; min-height: 0; }
@@ -528,7 +542,7 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 /* The necks have to reach the edge, so the inbox's rows scroll without a scrollbar's track in the way; and the inbox
    is scrolled to the project that holds the tab, so the tab is in view when something opens. */
 .app[data-side="explore"] .inbox-rows, .app[data-side="explore"] .rail-projects { scrollbar-width: none; }
-.app[data-side="explore"] .inbox-rows { position: relative; }
+.inbox-rows { position: relative; }
 /* Tab: the block of the conversation whose work is open, on the bracket's ground, up to the conversation's strip. */
 .xtab { position: relative; margin-right: calc(-1 * var(--o-space-4)); border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); background: var(--bracket); }
 .xtab .row:hover { background: var(--o-surface-pressed); }
@@ -536,18 +550,22 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .xtab > .row.open, .xtab .row.cur { margin-right: calc(-1 * var(--o-space-12)); border-radius: var(--o-radius-2) 0 0 var(--o-radius-2); box-shadow: none; }
 .xtab .dgroup > .row.cur { margin-right: calc(-1 * var(--o-space-16)); }
 .xtab > .row.open, .xtab > .row.open:hover { background: var(--o-surface-page); }
-.xtab .row.cur, .xtab .row.cur:hover { background: var(--o-surface-side); }
+/* The row of what is open, and its neck, are in the open colour (D14), with the row's words at full ink. */
+.xtab .row.cur, .xtab .row.cur:hover { background: var(--open); }
+.app:not([data-join]) .xtab .row.cur, .app:not([data-join]) .xtab .row.cur :is(.title, .label, .age, .doing, .tag, .l2:not(.asks)) { color: var(--o-ink-1); }
 .xtab .row.cur .age { visibility: visible; }
 /* A small curve above and below a neck opens it into the surface it runs into. */
 .xtab > .row.open::before, .xtab > .row.open::after, .xtab .row.cur::before, .xtab .row.cur::after { content: ""; position: absolute; right: 0; width: var(--o-space-8); height: var(--o-space-8); }
 .xtab > .row.open::before { bottom: 100%; background: radial-gradient(circle at 0 0, transparent var(--o-space-8), var(--o-surface-page) var(--o-space-8)); }
 .xtab > .row.open::after { top: 100%; background: radial-gradient(circle at 0 100%, transparent var(--o-space-8), var(--o-surface-page) var(--o-space-8)); }
-.xtab .row.cur::before { bottom: 100%; background: radial-gradient(circle at 0 0, transparent var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
-.xtab .row.cur::after { top: 100%; background: radial-gradient(circle at 0 100%, transparent var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
-/* Under 1250 the docked inbox gives way to its rail, which keeps the same tab as nested marks. Nothing else changes. */
+.xtab .row.cur::before { bottom: 100%; background: radial-gradient(circle at 0 0, transparent var(--o-space-8), var(--open) var(--o-space-8)); }
+.xtab .row.cur::after { top: 100%; background: radial-gradient(circle at 0 100%, transparent var(--o-space-8), var(--open) var(--o-space-8)); }
+/* Under 1250 the docked inbox gives way to its rail, which keeps the same tab as nested marks. Nothing else changes.
+   The state a move starts in or ends in with nothing opened (data-side="tree") is drawn the same way, the inbox docked
+   at 1250 and wider and on its rail under that, so that a move shows only what the move does. */
 @media (max-width: 1249px) {
-  .app[data-side="explore"][data-inbox="docked"] > .inbox { display: none; }
-  .app[data-side="explore"][data-inbox="docked"] > .rail.start { display: flex; }
+  .app[data-side="explore"][data-inbox="docked"] > .inbox, .app[data-side="tree"][data-inbox="docked"] > .inbox { display: none; }
+  .app[data-side="explore"][data-inbox="docked"] > .rail.start, .app[data-side="tree"][data-inbox="docked"] > .rail.start { display: flex; }
 }
 /* On the rail the tab is the conversation's pill on the bracket's ground, up to the strip, and a neck is a mark drawn
    out into a lozenge that runs off the rail. */
@@ -557,7 +575,7 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .vtab .vmark.vconv, .vtab .vmark.cur { align-self: stretch; justify-content: flex-start; width: auto; margin: 0 calc(-1 * var(--o-space-8)) 0 var(--o-space-8); padding-left: var(--o-space-4); border-radius: var(--o-radius-round) 0 0 var(--o-radius-round); box-shadow: none; }
 .vtab .vdes > .vmark.cur { margin: 0 calc(-1 * var(--o-space-12)) 0 var(--o-space-4); }
 .vtab .vmark.vconv, .vtab .vmark.vconv:hover { background: var(--o-surface-page); color: var(--o-ink-1); }
-.vtab .vmark.cur, .vtab .vmark.cur:hover { background: var(--o-surface-side); }
+.vtab .vmark.cur, .vtab .vmark.cur:hover { background: var(--open); color: var(--o-ink-1); }
 
 /* ------------------------------------------------------------ 13a. The other three joins, kept to compare (D11, D11a, D11b) */
 
@@ -576,6 +594,13 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .app[data-join] .xtab::before, .app[data-join] .vtab::before { bottom: 100%; background: radial-gradient(circle at 0 0, transparent var(--o-space-8), var(--bracket-flat) var(--o-space-8)); }
 .app[data-join] .xtab::after, .app[data-join] .vtab::after { top: 100%; background: radial-gradient(circle at 0 100%, transparent var(--o-space-8), var(--bracket-flat) var(--o-space-8)); }
 .app[data-join] .vlin.vtab { margin-right: calc(-1 * var(--o-space-8)); padding-right: var(--o-space-8); border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); }
+/* The three were judged before the open colour (D14) and are kept as they were: the open row on its card's ground, a
+   card with no spine, and the way back an ordinary button at the head's start. */
+.app[data-join] .xtab .row.cur, .app[data-join] .xtab .row.cur:hover, .app[data-join] .vtab .vmark.cur, .app[data-join] .vtab .vmark.cur:hover { background: var(--o-surface-side); }
+.app[data-join] .xtab .row.cur::before { background: radial-gradient(circle at 0 0, transparent var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
+.app[data-join] .xtab .row.cur::after { background: radial-gradient(circle at 0 100%, transparent var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
+.xframe[class*="j-"] > .xmid { border-left: 0; }
+.xframe[class*="j-"] .titlerow .foldback, .xframe[class*="j-"] .titlerow .foldback:hover { margin-left: 0; border-radius: var(--o-radius-2); background: var(--o-surface-raised); }
 /* D11 and D11a have no neck: in the tab the two rows are pills on their cards' grounds. */
 .app[data-join="side"] .xtab > .row.open, .app[data-join="stacked"] .xtab > .row.open, .app[data-join="fused"] .xtab > .row.open, .app[data-join="side"] .xtab .row.cur, .app[data-join="stacked"] .xtab .row.cur { margin-right: 0; border-radius: var(--o-radius-2); }
 .app[data-join="side"] .xtab .row::before, .app[data-join="side"] .xtab .row::after, .app[data-join="stacked"] .xtab .row::before, .app[data-join="stacked"] .xtab .row::after, .app[data-join="fused"] .xtab > .row.open::before, .app[data-join="fused"] .xtab > .row.open::after { content: none; }
@@ -590,3 +615,54 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .xframe.j-fused { gap: 0; padding-left: 0; }
 .xframe.j-fused > .xmid { border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); }
 .xframe.j-fused > .xconv { border-radius: 0 var(--o-radius-3) var(--o-radius-3) 0; }
+
+/* ============================================================ 14. Motion: where things move (D16) */
+
+/* Four moves, each named on the app while it runs (data-mo): open (something is opened from the tree while its
+   conversation is alone), switch (another thing of the same conversation takes the card's place), other (a thing of
+   another conversation does), close (the card is folded back). While a move runs, the state before lies over the
+   state after (.mo-was) with only what leaves still drawn: the card, and the inbox or its rail (not when something
+   is opened from a conversation alone: then nothing leaves).
+   One rule for every part. A thing that stays and changes place moves from its old place (the conversation). A thing
+   that is opened rises out of the mouth of its neck, and one that is folded back goes into it: it is scaled about the
+   point on its left edge at the height of its row (--mo-y), and drawn the drill's distance toward the row. A thing
+   replaced where it stands fades. A neck grows out of its row and draws back into it.
+   Every length of time is a system token: layout for what changes place, drill for what rises, state for what grows
+   or arrives, leave for what goes. With reduced motion none of these rules exists and a move is a plain swap. */
+@media (prefers-reduced-motion: no-preference) {
+  /* What leaves. */
+  .app.mo-was .xmid { animation: mo-fold var(--o-move-leave) forwards; transform-origin: 0 var(--mo-y, 50%); }
+  .app.mo-was > .inbox, .app.mo-was > .rail.start { animation: mo-leave var(--o-move-leave) forwards; }
+  .app.mo-was .xtab > .row.open, .app.mo-was .xtab .row.cur, .app.mo-was .vtab .vmark.vconv, .app.mo-was .vtab .vmark.cur { animation: mo-neck-back var(--o-move-leave) forwards; }
+  /* What rises: the card, out of its neck. */
+  .app[data-mo] .xmid { animation: mo-rise var(--o-move-drill) backwards; transform-origin: 0 var(--mo-y, 50%); }
+  /* What arrives: the tab's ground, when the conversation's block was not the tab before. */
+  .app[data-mo="open"] .xtab, .app[data-mo="open"] .vlin.vtab, .app[data-mo="other"] .xtab, .app[data-mo="other"] .vlin.vtab { animation: mo-tab var(--o-move-state) backwards; }
+  /* What grows: the neck of what is open; and the conversation's own neck when its tab is new. */
+  .app[data-mo] .xtab .row.cur, .app[data-mo] .vtab .vmark.cur, .app[data-mo="open"] .xtab > .row.open, .app[data-mo="open"] .vtab .vmark.vconv, .app[data-mo="other"] .xtab > .row.open, .app[data-mo="other"] .vtab .vmark.vconv { animation: mo-neck var(--o-move-state) backwards; }
+  /* What changes place: the conversation's chat, to the right as something opens and back as it folds. */
+  .app[data-mo="open"] .xconv .cwrap > .page, .app[data-mo="open"] .xconv .strip.mband, .app[data-mo="close"] .cwrap > .page { animation: mo-over var(--o-move-layout) backwards; }
+  /* What is replaced where it stands: another conversation's head and chat. */
+  .app[data-mo="other"] .xconv .titlerow, .app[data-mo="other"] .xconv .subject, .app[data-mo="other"] .xconv .strip.mband, .app[data-mo="other"] .xconv .cwrap > .page { animation: mo-arrive var(--o-move-state) backwards; }
+  /* On touch the sheet unfolds down from the band under the head, where its name is lit, and folds back up into it. */
+  .app.touch[data-mo] .sheet-scrim.rec { animation: mo-arrive var(--o-move-state) backwards; }
+  .app.touch[data-mo] .sheet-scrim.rec > .sheet.tall { animation: mo-rise-down var(--o-move-drill) backwards; transform-origin: 50% 0; }
+  .app.touch[data-mo] .subject.open > .wband { animation: mo-arrive var(--o-move-state) backwards; }
+  .app.touch.mo-was .sheet-scrim.rec { animation: mo-leave var(--o-move-leave) forwards; }
+  .app.touch.mo-was .sheet-scrim.rec > .sheet.tall { animation: mo-fold-up var(--o-move-leave) forwards; transform-origin: 50% 0; }
+}
+.app.mo-was { position: absolute; inset: 0; visibility: hidden; background: none; pointer-events: none; }
+.app.mo-was .xmid, .app.mo-was > .inbox, .app.mo-was > .rail.start, .app.touch.mo-was .sheet-scrim.rec { visibility: visible; }
+.app.mo-was[data-mo-was="open"] > .inbox, .app.mo-was[data-mo-was="open"] > .rail.start { visibility: hidden; animation: none; }
+/* The card's start, and its end when it folds: most of its width and half its height, about the neck's mouth. */
+@keyframes mo-rise { from { opacity: 0; transform: translateX(calc(-1 * var(--o-distance-drill))) scale(0.86, 0.5); } }
+@keyframes mo-fold { to { opacity: 0; transform: translateX(calc(-1 * var(--o-distance-drill))) scale(0.86, 0.5); } }
+@keyframes mo-rise-down { from { opacity: 0; transform: translateY(calc(-1 * var(--o-distance-drill))) scale(1, 0.5); } }
+@keyframes mo-fold-up { to { opacity: 0; transform: translateY(calc(-1 * var(--o-distance-drill))) scale(1, 0.5); } }
+@keyframes mo-over { from { transform: translateX(var(--mo-dx, 0)); } }
+@keyframes mo-arrive { from { opacity: 0; } }
+@keyframes mo-tab { from { background-color: var(--o-surface-side); } }
+@keyframes mo-leave { to { opacity: 0; } }
+/* A neck is the part of a row past the tab's edge: sixteen at most. The row's small curves stand above and below it. */
+@keyframes mo-neck { from { clip-path: inset(calc(-1 * var(--o-space-8)) var(--o-space-16) calc(-1 * var(--o-space-8)) 0); } to { clip-path: inset(calc(-1 * var(--o-space-8)) 0 calc(-1 * var(--o-space-8)) 0); } }
+@keyframes mo-neck-back { from { clip-path: inset(calc(-1 * var(--o-space-8)) 0 calc(-1 * var(--o-space-8)) 0); } to { clip-path: inset(calc(-1 * var(--o-space-8)) var(--o-space-16) calc(-1 * var(--o-space-8)) 0); } }

@@ -411,7 +411,7 @@
   O.recordPage = (p) => {
     const body = p.raw ? p.body : `<div class="spage"${attrs({ 'data-scroll-to': p.scrollTo })}><div class="inner">${p.body}</div></div>`;
     if (!O.touch()) {
-      const title = O.recordTitle({ kind: p.rowKind || p.kind, face: p.rowFace || p.face, up: p.upGo, close: p.close, crumbs: p.up ? [{ t: p.up, go: p.upGo }] : [], here: p.here, one: true, state: p.state, cmds: p.cmds, menu: p.menu, note: p.note });
+      const title = O.recordTitle({ kind: p.rowKind || p.kind, face: p.rowFace || p.face, close: p.close, crumbs: p.up ? [{ t: p.up, go: p.upGo }] : [], here: p.here, one: true, state: p.state, cmds: p.cmds, menu: p.menu, note: p.note });
       return O.page({ label: p.label, class: 'rpage', title, pinned: p.band || '', body, foot: p.foot || '', over: p.over });
     }
     const head = `<div class="rechead"><div class="rh1"><span class="pane-kind">${p.face || ''}<span class="rlabel">${esc(p.kind)}</span></span>${when(p.up, () => `<a class="up" href="${O.go(p.upGo)}">${esc(p.up)}</a><span class="sep">/</span>`)}<b class="nm">${esc(p.here)}</b>`

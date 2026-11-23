@@ -189,7 +189,7 @@
     const touch = O.touch();
     return O.page({
       label: p.label, class: !touch && p.record ? 'rpage' : '', pinned: p.band || '',
-      title: !touch && p.record ? O.recordTitle({ up: p.up, close: p.close, crumbs: (p.crumbs || []).slice(1), here: p.here, one: true, state: p.state, cmds: p.cmds, menu: p.menu, note: p.note })
+      title: !touch && p.record ? O.recordTitle({ close: p.close, crumbs: (p.crumbs || []).slice(1), here: p.here, one: true, state: p.state, cmds: p.cmds, menu: p.menu, note: p.note })
         : O.titleRow({ toggle: !touch, waiting: 6, back: p.back, crumbs: p.crumbs, here: p.here, one: true, state: touch ? '' : p.state, cmds: p.cmds, strip: O.W.strip(null), noStrip: touch, note: p.note }),
       body: `<div class="spage"><div class="inner">${p.body}</div></div>`,
       foot: when(touch && (p.state || p.touchCmds), () => `<div class="cmdbar">${p.state || ''}<span class="end">${p.touchCmds || ''}</span></div>`) + (p.foot || ''),

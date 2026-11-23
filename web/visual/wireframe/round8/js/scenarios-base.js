@@ -21,8 +21,12 @@
   });
 
   // alone draws the desk with a conversation and nothing opened from it: the inbox on its rail, and the chat as the
-  // page.
-  D.alone = (convo, o = {}) => O.desk({ inboxState: o.inbox || 'rail', open: D.ROW_ID, over: o.over, pages: [D.convo(convo)] });
+  // page. o.tree: the inbox is docked instead and shows the conversation's block as it is at this moment, the way
+  // D.explore draws it, since that is where he opens something from (the state a move starts in or ends in). Under
+  // 1250 it is on its rail, as it is when something is opened.
+  D.alone = (convo, o = {}) => (o.tree
+    ? O.desk({ inboxState: 'docked', side: 'tree', open: D.ROW_ID, cur: '', over: o.over, inbox: { at: o.at || D.ROW_ID, dirs: D.tree(convo, o).dirs }, pages: [D.convo(convo)] })
+    : O.desk({ inboxState: o.inbox || 'rail', open: D.ROW_ID, over: o.over, pages: [D.convo(convo)] }));
 
   // rowOf gives the inbox's row for the conversation at the moment a scenario draws, from what the conversation works
   // on: what it asks on the conversation's own line, the design's state in words, and under the design each contract,
@@ -54,11 +58,24 @@
   //   row (D.row's options for the inbox's design row at this moment), inbox ('docked' | 'rail'), over,
   //   act (the thing opened is one of the conversation's running things), bracket (a candidate colour, to compare),
   //   rowWith (a function that changes the conversation's row in the tree, for a conversation that is not the usual),
-  //   join (another way to join the three, for the compare group: 'side' (D11) | 'stacked' | 'fused') }
+  //   join (another way to join the three, for the compare group: 'side' (D11) | 'stacked' | 'fused'),
+  //   at (the id of the conversation whose project the inbox is scrolled to, when it is not this one) }
   D.explore = (convo, record, o = {}) => {
     const work = convo.work === undefined ? D.work() : convo.work;
-    // What runs under the conversation is in the tree: the design's own steps under the design, the rest under the
-    // conversation.
+    const { dirs, cur } = D.tree(convo, o);
+    const on = o.on || convo.here;
+    const html = O.desk({
+      inboxState: o.inbox || 'docked', open: D.ROW_ID, cur, side: 'explore', join: o.join, over: o.over,
+      inbox: { lit: D.ROW_ID, at: o.at, dirs },
+      pages: [O.held({ record, join: o.join, conversation: D.convo({ ...convo, work, on: o.act ? on : undefined, paneKind: o.act ? 'act' : undefined, noWork: true, compact: o.join !== 'stacked' }) })],
+    });
+    return o.bracket ? html.replace('<div class="app"', `<div data-bracket="${o.bracket}" class="app"`) : html;
+  };
+  // tree gives the inbox's projects with this conversation's row as it is at this moment, and the id of the row of
+  // what is opened (o.on, o.act, o.row, o.rowWith as D.explore takes them). What runs under the conversation is in the
+  // tree: the design's own steps under the design, the rest under the conversation.
+  D.tree = (convo, o = {}) => {
+    const work = convo.work === undefined ? D.work() : convo.work;
     const run = O.activityOf(work).map((a) => ({ id: `run-${a.key}`, who: a.who, what: a.what, quiet: a.quiet, step: a.kind === 'step' }));
     const base = D.row(o.row || D.rowOf(work, convo));
     const mine = { ...base, running: run.filter((a) => !a.step), epics: base.epics.map((e) => (e.design ? { ...e, steps: run.filter((a) => a.step) } : e)) };
@@ -67,12 +84,7 @@
     const on = o.on || convo.here;
     const kid = design && (design.kids || []).find((k) => k.slug === on);
     const cur = o.act ? `run-${on}` : on === 'all' ? '' : kid ? kid.id : design ? design.id : '';
-    const html = O.desk({
-      inboxState: o.inbox || 'docked', open: D.ROW_ID, cur, side: 'explore', join: o.join, over: o.over,
-      inbox: { lit: D.ROW_ID, dirs: W.dirs({}).map((d) => (d.name !== 'tidepool' ? d : { ...d, rows: d.rows.map((r) => (r.id === D.ROW_ID ? row : r)) })) },
-      pages: [O.held({ record, join: o.join, conversation: D.convo({ ...convo, work, on: o.act ? on : undefined, paneKind: o.act ? 'act' : undefined, noWork: true, compact: o.join !== 'stacked' }) })],
-    });
-    return o.bracket ? html.replace('<div class="app"', `<div data-bracket="${o.bracket}" class="app"`) : html;
+    return { cur, dirs: W.dirs({}).map((d) => (d.name !== 'tidepool' ? d : { ...d, rows: d.rows.map((r) => (r.id === D.ROW_ID ? row : r)) })) };
   };
 
   // reg gives a group's register. basis says where the drawing comes from (see frame.js). make() returns what the

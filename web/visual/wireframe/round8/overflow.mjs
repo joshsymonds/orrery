@@ -9,6 +9,11 @@
 //   the frame around it, with the wireframe's own bar: desk.html and narrow.html at 1440 and 1100, phone.html at 1440
 //   and 1100;
 // and for the board and the catalogue at 1440 and 1100.
+// A scenario that draws a move (the MOTION group) is measured in both its states: as it stands before Play, and at the
+// address ending in &end, which is the state after. Then Play itself is run, twice. With reduced motion it must be a
+// plain swap: nothing moves, and what is left is exactly the state after. With motion it must move the parts the move
+// names (read from the page's own list of running animations, each of which is then told to finish: no clock is
+// waited on), and again leave exactly the state after, which is measured once more.
 // A page fails when:
 //   the document is wider than the window, so the whole page would scroll sideways;
 //   an element ends to the right of the window and nothing between it and the page clips or scrolls it;
@@ -16,7 +21,9 @@
 // It also reads the look and the links, since check.mjs has no styles. At the desk, for every page with something
 // opened: the middle card and the conversation's card are rounded and on different grounds; the frame that holds them
 // is on a third; the tab in the inbox, or on its rail under 1250, is on the frame's ground and touches it; and in the
-// tab the conversation's row is on the conversation card's ground and the open thing's row on the middle card's. On
+// tab the conversation's row is on the conversation card's ground and the open thing's row on the middle card's. Held
+// (D12, D14): the open thing's row is in the open colour, which is the colour of its card's spine and of no ground
+// around it, and the card's head begins with Fold back, at the spine (D15). On
 // touch: a sheet is on a different ground from the chat, and one opened from the title's work link is held by a bracket
 // in the colour of the band under the head, with the lit name on that ground.
 // check.mjs cannot see any of this: it has no layout. Run both before a commit.
@@ -87,7 +94,20 @@ const measure = () => {
     else if (!cur) { if (colour(its) !== colour(talk)) out.push('the conversation’s row is not on the conversation’s ground'); }
     else {
       if (colour(mid) === colour(talk)) out.push('what was opened is on its conversation’s ground');
-      if (colour(cur) !== colour(mid)) out.push('the row of what is open is not on its card’s ground');
+      if (joined === 'held') {
+        // D14: the open row, its neck and the card's spine are one colour, and it is no ground the row stands among.
+        const spine = getComputedStyle(mid);
+        if (parseFloat(spine.borderLeftWidth) < 4 || colour(cur) !== spine.borderLeftColor) out.push(`the row of what is open (${colour(cur)}) is not in the colour of its card’s spine (${spine.borderLeftColor}, ${spine.borderLeftWidth} wide)`);
+        for (const [what, el] of [['the tab', tab], ['the conversation’s row', its], ['the card', mid], ['the inbox', tab.closest('.inbox, .rail')]]) if (el && colour(cur) === colour(el)) out.push(`the row of what is open is the colour of ${what}: it does not stand out`);
+        // D15: the way back is the first thing in the card's head, at its left edge, and nothing in the head closes it on the right.
+        const fold = mid.querySelector('.titlerow .foldback');
+        if (!fold) out.push('the card has no Fold back');
+        else {
+          if (Math.abs(box(fold).left - (box(mid).left + parseFloat(spine.borderLeftWidth))) > 1) out.push(`Fold back begins at ${Math.round(box(fold).left)}: it is not at the card’s spine`);
+          if (colour(fold) !== spine.borderLeftColor) out.push('Fold back is not in the colour of the spine it sits on');
+          if (box(fold).left + box(fold).width / 2 > box(mid).left + box(mid).width / 2) out.push('Fold back is on the right half of the card');
+        }
+      } else if (colour(cur) !== colour(mid)) out.push('the row of what is open is not on its card’s ground');
       if (colour(its) !== colour(talk)) out.push('the conversation’s row is not on the conversation’s ground');
       if (parseFloat(getComputedStyle(mid).borderTopLeftRadius) < 8) out.push('what was opened is not a rounded card');
       if (joined === 'stacked' && (Math.abs(box(mid).left - box(talk).left) > 1 || box(mid).bottom > box(talk).top + 1)) out.push('stacked: the two cards are not one above the other against the same edge');
@@ -124,9 +144,53 @@ const measure = () => {
   return out;
 };
 
-// open gives a page of one file at one width, with its fonts loaded.
-const open = async (file, width, height) => {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+// played runs in the page: it shows a move's state before, presses Play, and returns what is wrong with the move as
+// sentences. moving: whether the page is one that moves things (not reduced motion). It waits on no clock: Play has
+// done all its drawing by the time it first waits, so the animations it started are read at once and each is told to
+// finish.
+const played = async ({ hash, kind, moving }) => {
+  const out = [];
+  location.hash = hash;
+  O.show();
+  await document.fonts.ready;
+  const stage = document.querySelector('[data-stage]');
+  const s = O.scenarios.find((x) => x.id === hash.split('&')[0]);
+  const move = s.motion[kind];
+  const before = stage.innerHTML;
+  const done = O.play();
+  const running = document.getAnimations().filter((a) => /^mo-/.test(a.animationName || ''));
+  const names = new Set(running.map((a) => a.animationName));
+  // What each move must move. The names are the sheet's keyframes (css/design.css, 14).
+  const MOVES = {
+    desk: { open: ['mo-rise', 'mo-over', 'mo-neck', 'mo-tab'], switch: ['mo-rise', 'mo-fold', 'mo-neck', 'mo-neck-back', 'mo-leave'], other: ['mo-rise', 'mo-fold', 'mo-neck', 'mo-neck-back', 'mo-leave', 'mo-arrive', 'mo-tab'], close: ['mo-fold', 'mo-over', 'mo-neck-back', 'mo-leave'] },
+    phone: { open: ['mo-rise-down', 'mo-arrive'], close: ['mo-fold-up', 'mo-leave'] },
+  };
+  const must = (MOVES[kind] || {})[move.move];
+  if (!must) out.push(`the move “${move.move}” is not one the sheet knows for the ${kind}`);
+  else if (moving) {
+    for (const n of must) if (!names.has(n)) out.push(`nothing runs ${n}`);
+    for (const n of names) if (!must.includes(n)) out.push(`${n} runs, which this move does not have`);
+    if (stage.querySelectorAll('.app').length !== 2 || !stage.querySelector('.app.mo-was')) out.push('while it plays, the state before does not lie over the state after');
+    if (kind === 'desk') {
+      const cards = [...stage.querySelectorAll('.xmid')].filter((c) => c.getClientRects().length);
+      for (const c of cards) if (!c.style.getPropertyValue('--mo-y')) out.push('a card is not told the height of its row, so it would rise from its middle');
+      if (must.includes('mo-over') && !(Math.abs(parseFloat(stage.querySelector('.app:not(.mo-was)').style.getPropertyValue('--mo-dx'))) > 100)) out.push('the conversation is not told how far it moves');
+    }
+  } else if (names.size) out.push(`with reduced motion ${[...names].join(', ')} still run${names.size === 1 ? 's' : ''}: it is to be a plain swap`);
+  for (const a of running) a.finish();
+  await done;
+  const want = document.createElement('div');
+  want.innerHTML = move.to();
+  // An epic's ring names its paths by a count of the rings drawn so far, so the count is left out of the comparison.
+  const drawn = (el) => el.innerHTML.replace(/ring-\d+-/g, 'ring-');
+  if (stage.innerHTML === before) out.push('Play left the state before');
+  if (drawn(stage) !== drawn(want)) out.push('Play did not leave exactly the state after');
+  return out;
+};
+
+// open gives a page of one file at one width, with its fonts loaded. motion: 'reduce' unless the page is to move things.
+const open = async (file, width, height, motion = 'reduce') => {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: motion });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => problems.push(`${file} at ${width}: ${e.message}`));
   await page.goto(`file://${here}/${file}`);
@@ -135,7 +199,7 @@ const open = async (file, width, height) => {
 };
 
 const lister = await open('desk.html', 1440, 900);
-const scenarios = await lister.page.evaluate(() => O.scenarios.map((s) => ({ id: s.id, desk: !!s.desk, phone: !!s.phone })));
+const scenarios = await lister.page.evaluate(() => O.scenarios.map((s) => ({ id: s.id, desk: !!s.desk, phone: !!s.phone, moves: { desk: !!(s.motion && s.motion.desk), phone: !!(s.motion && s.motion.phone) } })));
 await lister.ctx.close();
 
 let count = 0;
@@ -156,6 +220,26 @@ for (const [file, width, height, bare, kind] of RUNS) {
     const found = await page.evaluate(measure);
     count += 1;
     for (const f of found) problems.push(`${file}#${s.id}${bare ? ' (the drawing alone)' : ''} at ${width}: ${f}`);
+    if (!s.moves[kind]) continue;
+    // A move: the state after, standing still; then Play with reduced motion, which must leave that same state.
+    await page.evaluate((hash) => { location.hash = hash; O.show(); return document.fonts.ready; }, `${s.id}${bare ? '&bare' : ''}&end`);
+    const held = await page.$('[data-stage] iframe');
+    if (held) await (await held.contentFrame()).waitForLoadState('load');
+    count += 1;
+    for (const f of await page.evaluate(measure)) problems.push(`${file}#${s.id}&end${bare ? ' (the drawing alone)' : ''} at ${width}: ${f}`);
+    if (file === 'narrow.html') continue;
+    for (const f of await page.evaluate(played, { hash: `${s.id}${bare ? '&bare' : ''}`, kind, moving: false })) problems.push(`${file}#${s.id} at ${width}, Play with reduced motion: ${f}`);
+  }
+  await ctx.close();
+}
+// Play with motion, at the widths the drawing is shown at: the parts move, and the state after is left and measured.
+for (const [file, width, height, kind] of [['desk.html', 1440, 900, 'desk'], ['desk.html', 1000, 900, 'desk'], ['phone.html', 412, 892, 'phone']]) {
+  const { ctx, page } = await open(file, width, height, 'no-preference');
+  for (const s of scenarios) {
+    if (!s.moves[kind] || (want.length && !want.includes(s.id))) continue;
+    for (const f of await page.evaluate(played, { hash: `${s.id}&bare`, kind, moving: true })) problems.push(`${file}#${s.id} at ${width}, Play: ${f}`);
+    count += 1;
+    for (const f of await page.evaluate(measure)) problems.push(`${file}#${s.id} at ${width}, after Play: ${f}`);
   }
   await ctx.close();
 }

@@ -267,9 +267,9 @@ The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
   pane's head and the inbox, not in the conversation's head.
 - **Something opened, at the desk** (D12, held). The conversation's head across the top, its chat down the right, and
   the thing a card set into it; in the inbox the conversation's row and the thing's row are necks into the two.
-  - Tokens: none is missing. `surface-side`, `surface-well`, `surface-page`, `surface-raised`, `surface-pressed` (a
-    row's hover in the tab), `radius-2`, `radius-3`, `radius-round`, `space-4` to `space-16`, `layout-inbox-width`,
-    `layout-breakpoint-phone` for the card's own width.
+  - Tokens: one is missing, the open colour (T5). The rest are there: `surface-side`, `surface-well`, `surface-page`,
+    `surface-raised`, `surface-pressed` (a row's hover in the tab), `radius-2`, `radius-3`, `radius-round`, `space-4`
+    to `space-16`, `layout-inbox-width`, `layout-breakpoint-phone` for the card's own width.
   - A neck is a row drawn to the inbox's edge. A row cannot leave the inbox, which scrolls, so the conversation's
     ground reaches the inbox as the inbox's own last `space-8`, and the card begins at the inbox's edge.
   - The tab needs the inbox to know which conversation owns what is open, which B19's list gives.
@@ -318,7 +318,7 @@ the web and Android, and Android needs an Inter subset in `res/font`. `css/type.
 
 ### T3. Icons
 
-`design`, `steel`, `lock`, `after`: the paths are at the end of `js/icons.js`.
+`design`, `steel`, `lock`, `after`: the paths are at the end of `js/icons.js`. `foldBack` (D15) is beside `back`.
 
 ### T4. What today's clients change
 
@@ -326,3 +326,40 @@ the web and Android, and Android needs an Inter subset in `res/font`. `css/type.
 - The contract page is drawn from rows; an accepted contract gains the view of the work.
 - The design's page, and the design's lines in a transcript, are new.
 - The requirement rim replaces the gauge wherever an epic is marked.
+
+### T5. The open colour
+
+The row of what is open, its neck and its card's spine are one colour (D14). The system has a role's fill (10 in 100)
+and line (35 in 100) only as see-through colours, and the row crosses three grounds, so it needs an opaque one.
+Round 8 defines it in `css/design.css`:
+
+- `--open`: `color-mix(in srgb, var(--o-role-focus) 35%, var(--o-surface-side))`
+- `--open-hover`: the same at 45, for the row and for Fold back under the pointer
+
+`tokens.json` gains both (as `surface-open` and `surface-open-hover`, or under the focus role), and `gen-tokens.mjs`
+writes them for the web and Android, where they are plain colours. Text on them is `ink-1`.
+
+### T6. Fold back
+
+The card's head begins with Fold back and has no New window and no Close (D15). Both clients: the control is the
+first in the head, on the spine, in `surface-open`; `]` does the same; the icon is `foldBack`. The web's panel code
+that puts Close and New window at the right of a record's head goes. Android's sheet is unchanged until
+`QUESTIONS.md` 3 is answered.
+
+### T7. Motion
+
+`flows.md` 10a has each move part by part (D16). What the clients need that they do not have:
+
+- **A thing that unfolds from a point.** The system's drill moves 16 and fades. A card rising out of its neck is also
+  scaled about a point: 0.86 by 0.5 at the start. Those two numbers are raw in `css/design.css`; they want tokens
+  (`move-fold-scale-x`, `move-fold-scale-y`) beside `distance-drill`.
+- **Two lengths read at the time of the move.** The height of the open thing's row in the inbox (the card's
+  transform origin), and how far the chat's middle is from where it will be (it moves by that much). On the web that
+  is two measurements before the first frame; in Compose it is the row's position from its layout coordinates and a
+  shared-bounds move for the chat.
+- **Old and new together.** While a card is replaced the old one folds as the new one rises, so both are drawn for
+  200 ms.
+- **Reduced motion**: every move is a swap. The tokens already collapse to one 100 ms step; these moves go further
+  and do not run at all, since a 100 ms scale from a point is a flash.
+
+Scenarios: `motion-open`, `motion-switch`, `motion-other`, `motion-close`.

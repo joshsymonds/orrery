@@ -28,9 +28,11 @@ Citations are `PROCESS.md`'s: `[C L2230 63c9ab18]` is line 2230 of transcript C,
 letters is at the top of that file.
 
 Open `index.html` (the board lists every scenario with its id and basis), `desk.html#<id>`, `narrow.html#<id>` (the
-desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Left and right arrows page through.
+desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Left and right arrows page through, and
+`p` plays a move.
 
-109 scenarios: 107 drawn for the desk, 103 for the phone. Three scripts check them, and none takes a picture:
+113 scenarios: 111 drawn for the desk, 105 for the phone. Four of them are moves (the MOTION group, D16), each drawn
+in two states. Three scripts check them, and none takes a picture:
 
 - `node check.mjs` runs every page's scripts without a browser, draws every scenario, and holds the drawings to the
   corrections.
@@ -38,8 +40,9 @@ desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Lef
 - `PLAYWRIGHT_CORE=<node_modules> node overflow.mjs` opens every page in a headless browser and reads lengths from the
   DOM. It fails when a page is wider than its window, when an element ends past the window with nothing clipping it,
   or when content spills out of its box. It measures every drawing at 1440, 1100 and 1000 for the desk and 412 for the
-  phone, every frame with the wireframe's bar at 1440 and 1100, and the board and the catalogue: 1062 pages. It also reads the look and the links of D11 from computed styles. It
-  writes nothing.
+  phone, every frame with the wireframe's bar at 1440 and 1100, and the board and the catalogue: 1140 pages. It also
+  reads the look and the links of D12, D14 and D15 from computed styles, measures each move in its state before and
+  its state after, and runs Play (D16). It writes nothing.
 
 ## The owner's corrections
 
@@ -392,7 +395,8 @@ the same three on the phone.
 
 - **One control left the title row.** Open in a new window is in More. The row's controls are Find and More.
 - **Every control in the head is raised and says what it is.** Find and More are buttons with a word; Back and More on
-  the phone are raised; a pane's Close and New window are buttons with a word. No control in a conversation's title
+  the phone are raised; a pane's Close and New window are buttons with a word (D15 has since removed New window and
+  made Close into Fold back, at the card's left). No control in a conversation's title
   row is a bare icon, and `check.mjs` fails one that is.
 - **The subject has one control, and it looks like one.** The pill, with the thing's face and name on the raised
   ground a button has, ends in a chevron: right when pressing will open the thing beside the chat, down when it is
@@ -491,6 +495,8 @@ prose with reasons, and nothing on a notification accepts. `notice-design`, `and
 
 First version: 111 scenarios. Second: 92 (45 removed, 26 added). Third: 110 (19 added, 1 removed). This version: 101
 (17 added, 26 removed).
+
+Since D13. Added: `motion-open`, `motion-switch`, `motion-other`, `motion-close`, the four moves (D16): 113 scenarios.
 
 Since the fourth version. Added: `compare-bracket-raised`, `compare-bracket-tint`, `compare-bracket-firm`, for the
 colour of the bracket (D6): 104 scenarios.
@@ -757,7 +763,7 @@ now D11 as it was, and `compare-join-held` says it is the default.
   beside the chat, three parts of the room to the chat's two.
 - In the inbox the conversation's block is the tab, on the bracket's ground (`surface-raised`, D6). Two of its rows are
   necks: the conversation's row, on `surface-page`, runs out of the tab into the conversation's ground; the row of
-  what is open, on `surface-side`, runs across that ground into its card. A small curve above and below each neck
+  what is open, on `surface-side` (since D14, in the open colour), runs across that ground into its card. A small curve above and below each neck
   opens it into its surface.
 - Under 1250 the inbox is its rail and the two necks are marks drawn out to the rail's edge. Nothing else changes.
 - The phone is unchanged (D9's sheet).
@@ -806,3 +812,135 @@ all four sides and a row's parent is the head of the block it is in.
   the same hairline. It is a block there too.
 
 `check.mjs` fails an inbox whose tree hangs children from a line.
+
+## D14. The open row, its neck and its card's spine are one colour of their own
+
+Owner on `a07ccdde6`, answering `QUESTIONS.md` 3.1: "Yes, a little too quiet. It should be a more obvious color."
+`[C L3217 f1e79e48]`.
+
+**What was there.** The row of what is open was on `surface-side`, its card's ground, inside a design's block on
+`surface-well`, inside a tab on `surface-raised`: three dark blue-greys a step apart. Only the neck's shape said which
+row was open.
+
+**What it is now.** One colour, `--open`: the focus role at 35 in 100, laid on `surface-side` and made opaque
+(`color-mix(in srgb, var(--o-role-focus) 35%, var(--o-surface-side))`, a dusty violet near `#524568`). It is in three
+places and nowhere else:
+
+- the row of what is open in the inbox's tree, with its words at `ink-1`;
+- that row's neck, with the small curve above and below it;
+- a spine `space-8` wide down the left edge of the opened card, which the neck runs into, so row, neck and card read
+  as one thing.
+
+On the rail the open thing's mark and its lozenge take it. Under the pointer it is the same mix at 45
+(`--open-hover`). `subject-open`, `subject-contract`, `subject-epic`, `activity-open`, `explore-rail`, the
+catalogue's `InboxTab` and `RailTab`.
+
+**Why this one.**
+
+- The tree already spends four surfaces on nesting (D13), so a fifth grey would be one more step among steps. A hue
+  none of them has is read at a glance.
+- Focus is the system's role for where you are: round 6 ringed the current row in it.
+- 35 in 100 is the strength the system already gives a role's line (`role-focus-line`). It is opaque because the row
+  crosses three grounds (its design's block, the tab, the conversation's strip) and has to be the same colour on each.
+- "Hideous!" was the whole bracket at full focus (D6). This is one row, one neck and one edge at about a third of
+  that. The page still has one loud thing, the Ask: nothing here is at full strength.
+
+**What it changes in D12.** There each row was the surface of the thing it stands for. The conversation's row still
+is. The open thing's row is now the colour of its card's spine; the card's ground is unchanged.
+
+**Not changed.** The conversation's row and neck (the page's ground), the bracket (D6), and the phone's sheet. The
+three other joins in the COMPARE group are kept as he judged them, without the colour and the spine.
+
+`--open` and `--open-hover` are round 8's own, in `css/design.css`: the system has no opaque tint of a role
+(`BACKLOG.md` T5). `overflow.mjs` fails an opened page whose open row is not the colour of its card's spine, or is the
+colour of the tab, the conversation's row, the card or the inbox.
+
+## D15. Nothing in a card's head opens a window, and Close is Fold back, at the left
+
+Owner, while D14 was being drawn: "Oh also, 'new window' makes no sense at all. And 'close' is probably on the wrong side and should
+indicate this should collapse back from whence it came." `[C L3233 d9b8cacc]`.
+
+**New window is gone** from the head of what was opened, in every scenario and in the catalogue. Nothing in the
+contract stage needs a card in a window of its own. A conversation still opens in a new window from its More (D7),
+and that is the only such control drawn.
+
+**Close is Fold back.** It is the first thing in the card's head, at the card's left edge: a handle on the spine, in
+the spine's colour (D14), with an arrow pointing left into a bar, the words "Fold back" and the key `]`.
+
+- *Why the left.* The card came from its row in the inbox's tree, on its left, by the neck. The control that sends
+  it back is where the neck comes in. The row, the neck, the spine and the handle are one colour, so the handle is
+  visibly the end of the thing that ties the card to its row.
+- *Why "Fold back".* The inbox's tree already folds: a project folds and unfolds, and "3 ended" is a fold line. So
+  folding is how a thing goes back into a row there. "Close" says the thing goes away, and it does not: it is still
+  in the tree. "Back" already means up a level.
+- *Its motion* is the closing move of D16: the card folds along the neck into its row and the conversation moves
+  back. `motion-close`
+- *The bare Back arrow is gone too.* A contract's or an epic's head had a left arrow beside its kind that went up to
+  the design. Beside Fold back's arrow it would be a second, different way back. Going up a level is the design's
+  name in the crumbs, a link as before.
+
+**Not changed.** The phone's sheet keeps its X at the right of its head: he spoke of the card (`QUESTIONS.md` 3). The
+baseline's old panel keeps Close at its right, since it came from the right.
+
+`check.mjs` fails a drawing that holds "New window", a card whose head does not begin with Fold back, and a card's
+head with a Close, a second Fold back or the `]` key among its commands on the right, or with a bare Back arrow.
+`overflow.mjs` reads from the page that Fold back starts at the card's spine, is in the spine's colour and is in the
+card's left half. The catalogue has `OpenedHead` for five kinds and `FoldBack` in four states.
+
+## D16. Motion: things move from where they were
+
+Owner on `a07ccdde6`: "Also we need some quickie animations that make it clear where things are moving around in
+this: the conversation moving over and an epic view or something popping up on the left. Also a view for both the
+conversation and the epic or design or whatever popping up when I switch to a new pane." `[C L3217 f1e79e48]`.
+
+**One rule for every part.**
+
+| what happens to it | how it moves | token |
+|---|---|---|
+| it stays and changes place (the conversation's chat) | it moves from its old place to its new one | `--o-move-layout` |
+| it is opened (a card) | it rises out of the mouth of its neck: scaled about the point on its left edge at its row's height, from most of its width and half its height, transparent, and starting the drill's distance toward the row | `--o-move-drill`, `--o-distance-drill` |
+| it is folded back or replaced (a card) | the reverse, into its own row | `--o-move-leave` |
+| it is replaced where it stands (another conversation's title and chat, a tab's ground) | it fades, and does not move | `--o-move-state` in, `--o-move-leave` out |
+| a neck | it grows out of its row to the inbox's edge, and draws back into it | `--o-move-state`, `--o-move-leave` |
+| it stays (the conversation's head, the inbox) | nothing | |
+
+So a thing that moves is the same thing in a new place, a thing that rises came from the row it rises from, and a
+thing that fades was replaced. Parts of one move start together; the longest is the drill, 320 ms.
+
+**Four moves, each a scenario** in the MOTION group. `flows.md` 10a has each part by part, for the clients.
+
+| scenario | from | to | what he sees |
+|---|---|---|---|
+| `motion-open` | a conversation alone | its design opened | the chat moves over to the right; the card rises out of the design's row; both necks grow; the block becomes the tab |
+| `motion-switch` | the design opened | its epic opened, same conversation | everything stays but the card: the design's folds into its row while the epic's rises out of the epic's row |
+| `motion-other` | tidepool's design opened | an epic of another conversation, in another project | the layout stays and everything in it is replaced: the cards fold and rise from their own rows, the tab changes blocks, the title and chat fade in where the old ones were |
+| `motion-close` | the design opened | the conversation alone | the reverse of opening: the card folds along its neck into its row, the necks draw back, the chat moves back to the middle |
+
+On the phone `motion-open` and `motion-close` are drawn too: the sheet unfolds down from the band under the head,
+where its name is lit, and folds back up into it. The chat does not move.
+
+**How a move is shown.** The scenario's page is the state before, standing still and correct. The wireframe's bar
+has Play (also the `p` key), which runs the move and ends in the state after, and two links, before and after, that
+show each state standing still (the address ending in `&end` is the state after). Play, the links and the MOTION
+badge are the wireframe's chrome, like the bar they are in. While a move plays the state before lies over the state
+after with only what leaves still drawn; the script tells the sheet two lengths it reads from the page, the height
+of each card's row and how far the chat was from where it now is, and waits for the moves to end.
+
+**Reduced motion.** Every rule that moves something is inside `prefers-reduced-motion: no-preference`. With reduced
+motion Play is a plain swap to the state after.
+
+**Durations are tokens**, as `lint-css.mjs` requires. Two numbers are not: the card's starting scale, 0.86 wide by
+0.5 tall. The system has a drill that moves 16 and nothing for a thing that unfolds from a point (`BACKLOG.md` T7).
+
+**Held to.** `check.mjs` draws each move's state after and holds it to everything a drawing is held to, fails a move
+outside the group or a group member without one, a move the sheet has no rules for, an opening that does not go from
+nothing opened to something opened (and so on for the others), and any rule that moves something outside the
+reduced-motion condition. `overflow.mjs` measures each move in both states at every width; runs Play with reduced
+motion and fails if anything moves or if what is left is not exactly the state after; and runs Play with motion,
+reads which parts are moving from the page's own list of animations, fails if a part the move names is not moving or
+one it does not name is, tells each animation to finish, and again requires exactly the state after. It waits on no
+clock.
+
+**Not drawn.** Opening a thing of another conversation while a conversation is alone (it is `motion-other` with no
+card to fold). The docked inbox giving way to its rail under 1250 as something opens: the moves are drawn from the
+rail there. Going from a design to its epic inside the phone's sheet.

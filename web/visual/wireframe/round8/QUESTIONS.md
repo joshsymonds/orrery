@@ -36,14 +36,23 @@ Recommendation: **no, for both**. The records hold one blocked verdict in 260 lo
 is the default (`DECISIONS.md` D12). The three other drawings stay in the COMPARE group for the record. Polish is
 coming one item at a time; the first, the inbox's tree, is D13.
 
+**3.1, the open row. Settled.** "Yes, a little too quiet. It should be a more obvious color."
+`[C L3217 f1e79e48]`. The row of what is open, its neck and the spine of its card are one colour of their own, the
+focus role at a third of its strength (`DECISIONS.md` D14). `subject-open`
+
 Still mine until you say otherwise, and each visible in `subject-open`:
 
-- **The design's block in the tab is on `surface-well`**, so the row of what is open, on `surface-side`, is one step
-  darker than the block it leaves; the neck is what marks it. If that is too quiet, the design's block in the tab
-  could take the bracket's ground and be bounded by its inset alone.
 - **A conversation that owns nothing is a plain row** of its project, not a block of one row. So a project's card
   mixes rows and blocks.
 - **A running thing opens as a card too**, like a design (`activity-open`).
+- **The phone's sheet still closes with an X at its right.** You said Close was on the wrong side of the card and
+  should say it collapses back from whence it came, and the card now has Fold back at its left (D15). The sheet came
+  from its name in the title, above it, and `motion-close` on the phone folds it up into the band there.
+  Recommended: give the sheet the same Fold back, at the left of its head on the spine, with an arrow up toward the
+  title, in place of the X. Not drawn until you say.
+- **How far the card travels as it rises.** It starts at 0.86 of its width and half its height, about the point where
+  its neck comes in (`motion-open`, Play). That is my eye's guess at "pops up from its row" without a lurch; say if
+  it should be bolder or plainer.
 
 ## 3a. What colour is the bracket?
 

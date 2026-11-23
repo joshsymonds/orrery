@@ -75,13 +75,19 @@
     ['StepFailed', one({ k: 'stepend', at: '13:11', agent: 'research · office volume', end: 'failed', summary: 'How many tables change on a normal day?', reason: 'The step ended with no report: the API refused the request.', stats: { time: '0m 40s' } })],
   ], { cell: 560 });
   comp('ActivityLines', 'the same on touch: who, what for, and how long', [['OneAgent', acts({ agents: [AG] }), 'flush'], ['MoreThanThree', acts({ steps: D.STEPS.scouts, agents: D.AGENTS }), 'flush']], { cell: 420, touch: true });
-  comp('OpenedHead', 'the head of what was opened: the mark its row has in the inbox’s tree and the word for its kind, then where it is and its commands', [
-    ['Design', O.recordTitle({ kind: 'design', face: icon('design'), close: 'subject-design', here: D.SLUG, one: true, state: O.pill('4 contracts proposed', 'attention') }), 'flush'],
-    ['Contract', O.recordTitle({ kind: 'contract', face: O.contractMark({ state: 'proposed' }), close: 'subject-design', crumbs: [{ t: D.SLUG, go: 'design-overview' }], here: 'office-alerts', one: true, state: O.pill('proposed · v1 · 6m', 'attention') }), 'flush'],
-    ['EpicOfADesign', O.recordTitle({ kind: 'epic', face: O.rim(E.officeBuilding.rim), close: 'subject-open', crumbs: [{ t: D.SLUG, go: 'design-overview' }], here: 'office-alerts', one: true, state: O.pill('building · 16m', 'live') }), 'flush'],
-    ['SeveralDesigns', O.recordTitle({ kind: 'designs', face: icon('design'), close: 'subject-many', here: '4 things', one: true }), 'flush'],
-    ['SomethingRunning', O.recordTitle({ kind: 'running', face: O.stateGlyph('working'), close: 'activity-one', here: 'Explore · Find every caller of keeperFor', one: true, state: O.pill('running · 2:11', 'live') }), 'flush'],
+  // The head is drawn in its card, since its first control sits on the card's spine.
+  const card = (t) => `<div class="xmid"><section class="page rpage">${O.recordTitle(t)}</section></div>`;
+  comp('OpenedHead', 'the head of what was opened. First the way back: Fold back, a handle on the card’s spine, where the neck from its row comes in. Then the mark its row has in the inbox’s tree and the word for its kind, where it is, and its state under them. Nothing in it opens a window, and nothing closes it on the right', [
+    ['Design', card({ kind: 'design', face: icon('design'), close: 'subject-design', here: D.SLUG, one: true, state: O.pill('4 contracts proposed', 'attention') }), 'flush'],
+    ['Contract', card({ kind: 'contract', face: O.contractMark({ state: 'proposed' }), close: 'subject-design', crumbs: [{ t: D.SLUG, go: 'design-overview' }], here: 'office-alerts', one: true, state: O.pill('proposed · v1 · 6m', 'attention') }), 'flush'],
+    ['EpicOfADesign', card({ kind: 'epic', face: O.rim(E.officeBuilding.rim), close: 'subject-open', crumbs: [{ t: D.SLUG, go: 'design-overview' }], here: 'office-alerts', one: true, state: O.pill('building · 16m', 'live') }), 'flush'],
+    ['SeveralDesigns', card({ kind: 'designs', face: icon('design'), close: 'subject-many', here: '4 things', one: true }), 'flush'],
+    ['SomethingRunning', card({ kind: 'running', face: O.stateGlyph('working'), close: 'activity-one', here: 'Explore · Find every caller of keeperFor', one: true, state: O.pill('running · 2:11', 'live') }), 'flush'],
   ], { cell: 620 });
+  const fold = (state) => `<div class="xmid"><section class="page rpage"><header class="titlerow"><div class="line1">${O.btn('Fold back', { class: 'foldback', state, icon: 'foldBack', kbd: ']', go: 'motion-close' })}</div></header></section></div>`;
+  comp('FoldBack', 'the one way to put away what was opened: at the card’s left edge, in the colour of the spine and the neck, with an arrow toward the row it goes back into. Its move is drawn in motion-close', [
+    ['Rest', fold(''), 'flush'], ['Hover', fold('hover'), 'flush'], ['Focused', fold('focused'), 'flush'], ['Pressed', fold('pressed'), 'flush'],
+  ], { cell: 300 });
   // The tab: the conversation whose work is open, in the inbox's tree and on its rail. The frame it joins is a whole
   // desk and is drawn by the scenarios (subject-open, contract-proposed, explore-rail).
   // A piece of the inbox as the desk draws it with something opened: one project, the tab in it, and the strip of the
@@ -89,14 +95,14 @@
   const tree = (row, cur, dir = 'tidepool') => `<div class="app" data-inbox="docked" data-side="explore"><nav class="inbox"><div class="inbox-rows">${O.dir({ name: dir, path: '~/code', rows: [row] }, { lit: row.id, open: row.id, cur })}</div></nav></div>`;
   const RUNROW = D.row({ state: 'done', l2kind: '', l2: 'change-feed released. office-alerts and pilot-push have started.', design: { count: '4 accepted', words: 'design · 1 released · 2 building', blocker: '', waits: 0,
     kids: [{ id: 'e1', slug: 'office-alerts', words: 'building · 16m · 1 of 4 proven', rim: E.officeBuilding.rim, steps: [{ label: 'dedupe', pips: W.PIPS.run3, doing: 'implement · gate just check · 1:10' }], go: 'epic-from-design' }, { id: 'e2', slug: 'pilot-push', words: 'building · 16m · 0 of 2 proven', rim: E.pilotsBuilding.rim, go: 'design-epics-running' }] } });
-  comp('InboxTab', 'at the desk, the block of the conversation whose work is open, on the bracket’s ground. Two of its rows are necks that run to the inbox’s edge: the conversation’s row, on the page’s ground, into the conversation; and the row of what is open, on the side’s ground, across the conversation’s strip into its card', [
+  comp('InboxTab', 'at the desk, the block of the conversation whose work is open, on the bracket’s ground. Two of its rows are necks that run to the inbox’s edge: the conversation’s row, on the page’s ground, into the conversation; and the row of what is open, in the open colour (D14), across the conversation’s strip into its card’s spine', [
     ['DesignOpen', tree(D.row(), 'design-overview'), 'side flush'], ['ContractOpen', tree(D.row(), 'contract-proposed'), 'side flush'], ['EpicOpen', tree(RUNROW, 'e1'), 'side flush'],
     ['RunningThingOpen', tree({ ...W.rows.lamp, running: [{ id: 'run-agent', who: 'Explore', what: 'Find every caller of keeperFor' }] }, 'run-agent', 'lighthouse'), 'side flush'],
     ['DesignStepRunning', tree({ ...D.row({ state: 'working', l2kind: 'live', l2: 'discovery · the four drafts' }), epics: D.row().epics.map((e) => ({ ...e, words: 'design · steelman: discovery running', blocker: '', steps: [{ id: 'run-steelman', who: 'steelman', what: 'discovery · reading the four drafts as one design' }], kids: [] })) }, 'design-overview'), 'side flush'],
     ['ListOfDesignsOpen', tree(D.row(), ''), 'side flush'],
   ], { cell: 360 });
   const railOf = (cur, lit = D.ROW_ID) => `<div class="app" data-inbox="rail" data-side="explore">${O.inboxRail(W.inbox({ open: lit, cur, lit }))}</div>`;
-  comp('RailTab', 'the same on the collapsed inbox, and under 1250. A project is a block, a conversation a pill in it, a design a pill in that, and each contract or epic a mark. The conversation whose work is open is on the bracket’s ground, and its mark and the open thing’s mark are the necks', [
+  comp('RailTab', 'the same on the collapsed inbox, and under 1250. A project is a block, a conversation a pill in it, a design a pill in that, and each contract or epic a mark. The conversation whose work is open is on the bracket’s ground, and its mark and the open thing’s mark are the necks, the open thing’s in the open colour', [
     ['DesignOpen', railOf('design-overview'), 'side flush tall'], ['ContractOpen', railOf('contract-proposed'), 'side flush tall'], ['EpicOpen', `<div class="app" data-inbox="rail" data-side="explore">${O.inboxRail(W.inbox({ open: D.ROW_ID, cur: 'e1', lit: D.ROW_ID, designRow: D.EROW }))}</div>`, 'side flush tall'], ['NothingOpened', `<div class="app" data-inbox="rail" data-side="rail">${O.inboxRail(W.inbox({ open: D.ROW_ID }))}</div>`, 'side flush tall'],
   ], { cell: 150 });
   comp('DesignsOverview', 'what a conversation with several designs opens from “+N” in its title: each design, and its epics under it from a line', [['Default', `<div class="hl-inpane">${O.holdRows(MANY)}</div>`]], { cell: 520 });

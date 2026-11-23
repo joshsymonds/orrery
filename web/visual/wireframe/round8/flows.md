@@ -21,7 +21,7 @@ the record of that, and its name is in the conversation's title. Every decision 
 |---|---|---|---|
 | what it works on | its name in the title row, after the title: a plain link | the same | after the project, over the title |
 | what runs under it | a line above the composer for each thing running | the same | the same, without what each is reading |
-| anything opened: a design, a contract, an epic, a running thing | a card set into its conversation, under the conversation's head and beside its chat; in the inbox the conversation's row and the thing's row run into the two (D12) | the same, with the inbox as its rail and the two rows as marks | a sheet over the chat, in the bracket that begins at the lit name, under the band |
+| anything opened: a design, a contract, an epic, a running thing | a card set into its conversation, under the conversation's head and beside its chat; in the inbox the conversation's row and the thing's row run into the two (D12), the thing's in a colour of its own that is also its card's spine (D14); Fold back, on that spine, puts it away (D15) | the same, with the inbox as its rail and the two rows as marks | a sheet over the chat, in the bracket that begins at the lit name, under the band |
 | the inbox's tree | nested blocks, no lines: a project's card, a conversation's block, a design's block inside it, rows inside those (D13) | the rail keeps the nesting as pills of marks | the same blocks |
 | a contract | a row inside its design's block in the tree; opened, the card | the same | in the same sheet, one level down |
 | the start order | a small map, and a row per contract | the same | the rows only, in start order |
@@ -144,7 +144,10 @@ The action bar is gone. The chat is the page.
 - He opens the design from its row in the inbox's tree or from its name in the title. It is a rounded card set into
   its conversation, under the conversation's head and beside its chat. In the inbox the conversation's block is the
   tab, and two rows run out of it: the conversation's into the conversation's ground, the design's across that ground
-  into the card. Close returns to the conversation alone. `subject-open`
+  into the card. The design's row, its neck and the card's spine are one colour, the open colour (D14). `subject-open`
+- The card's head begins with Fold back, a handle on the spine (also the `]` key). It folds the card back into its
+  row and leaves the conversation alone. Nothing in the head opens a window, and going up a level is the design's
+  name in the crumbs (D15). `subject-contract`, `motion-close`
 - A contract and an epic are rows inside their design's block in the tree and open the same way. `subject-contract`,
   `subject-epic`
 - Collapsed, and under 1250, the inbox's rail keeps the tree's nesting as pills of marks, and the two rows as marks
@@ -165,6 +168,73 @@ The bracket's colour, three candidates: `compare-bracket-raised` (the default), 
 `compare-bracket-firm`.
 
 The old bar, to compare: `baseline-bar-agent`, `baseline-bar-design`, `baseline-bar-open`.
+
+## 10a. Motion: where things move
+
+Four moves, each a scenario with a Play control in the wireframe's bar (D16). The page shows the state before; Play
+runs to the state after. All parts of a move start together.
+
+One rule: what stays and changes place moves there; what is opened rises out of its row's neck, and what is folded
+back goes into it; what is replaced where it stands fades and does not move; a neck grows from its row and draws back
+into it. The times are the system's: layout 280 ms, drill 320 ms, state 200 ms, all ease-out; leave 200 ms, ease-in.
+
+"Rises out of its neck" is: the card is scaled about the point on its left edge at the height of its row's middle,
+from 0.86 of its width and 0.5 of its height, from transparent, and from `--o-distance-drill` (16) to the left of its
+place. "Folds" is that in reverse. "A neck" is the last 12 or 16 of a row, past the tab's edge: it is revealed from
+the row outward, with its two small curves.
+
+**Opening something from the tree, its conversation open alone.** `motion-open`, 320 ms in all.
+
+| part | what it does | from, to | token |
+|---|---|---|---|
+| the conversation's head | stays; its work link goes at once, since the card is the work now | | |
+| the conversation's chat, with the machine's band | moves right | from the middle of the room beside the inbox to the right-hand column (330 at a 1440 window, 274 at 1000) | `--o-move-layout` |
+| the card | rises out of its neck | from the mouth of the neck, at its row's height, to its place under the head | `--o-move-drill` |
+| the neck of the row he pressed, and the conversation's row's neck | grow | from the row to the inbox's edge | `--o-move-state` |
+| the conversation's block | becomes the tab: its ground goes from `surface-side` to the bracket's | | `--o-move-state` |
+| the pressed row's colour, the card's spine | at once, on the press | | |
+
+**Switching to another thing of the same conversation.** `motion-switch`, 320 ms in all.
+
+| part | what it does | from, to | token |
+|---|---|---|---|
+| the inbox, the tab, the conversation's head, its chat, its row's neck | stay | | |
+| the old card | folds | into its own row | `--o-move-leave` |
+| the old row | loses the open colour, and its neck draws back | | `--o-move-leave` |
+| the new card | rises out of its neck, over the old one as it goes | from the new row's height | `--o-move-drill` |
+| the new row's neck | grows | | `--o-move-state` |
+
+**Switching to a thing of another conversation.** `motion-other`, 320 ms in all.
+
+| part | what it does | from, to | token |
+|---|---|---|---|
+| the layout: a head across the top, a card on the left, a chat on the right | stays | | |
+| the inbox | stays, and does not scroll: he pressed a row he could see | | |
+| the old card, the old row and its neck | as in a switch | | `--o-move-leave` |
+| the old tab | its ground and the conversation's neck fade back to an ordinary block | | `--o-move-leave` |
+| the new card | rises out of its neck | from the new row's height | `--o-move-drill` |
+| the new conversation's block | becomes the tab, and both its necks grow | | `--o-move-state` |
+| the head's title, the machine's band, the chat | replaced where they stand: the new ones fade in, and nothing slides | | `--o-move-state` |
+
+**Folding back.** `motion-close`, 280 ms in all. Fold back or `]`.
+
+| part | what it does | from, to | token |
+|---|---|---|---|
+| the card | folds | along its neck into its row | `--o-move-leave` |
+| both necks | draw back | into their rows | `--o-move-leave` |
+| the tab | fades back to an ordinary block, and the row loses the open colour | | `--o-move-leave` |
+| the conversation's chat | moves back | from the right-hand column to the middle | `--o-move-layout` |
+| the conversation's head | stays; its work link is back at once | | |
+
+- **Under 1250** the moves are the same from the rail: a card rises out of the mark of what was opened, and the
+  mark's lozenge is the neck. An epic steered without a design has no mark on the rail until it is open.
+- **On the phone** the chat does not move. Opening: the band arrives under the head (`--o-move-state`) and the sheet
+  unfolds down from it, scaled about its top edge from half its height, from transparent and from 16 above
+  (`--o-move-drill`). Folding back: the reverse (`--o-move-leave`). `motion-open`, `motion-close`
+- **With reduced motion** nothing moves: each of these is a plain swap to the state after.
+- **Not drawn.** Opening a thing of another conversation from a conversation alone: `motion-other` with no card to
+  fold. The docked inbox giving way to its rail under 1250 as something opens. A design to its epic inside the
+  phone's sheet.
 
 ## Notices, and where each lands
 
