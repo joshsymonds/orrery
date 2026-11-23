@@ -133,6 +133,30 @@
         phone: () => { const html = D.convo({ ...runConvo(), on: D.SLUG, over: O.designPage(built(), { close: 'subject-design-epics' }) }); return name ? html.replace('<section class="', `<section data-bracket="${name}" class="`) : html; },
       }), { narrow: 'Under 1250 the inbox is its rail; the tab, the frame and the cards are the same, in this colour.', differs: ['On touch the sheet sits in the bracket that begins at the name in the title, in this colour.'] }));
 
+  // ---------- compare: how what was opened joins the inbox and its conversation ----------
+
+  // The one page design-overview, four ways: as it is drawn everywhere now, and three mockups. None of the three is a
+  // default. Each is the same inbox, the same design and the same conversation.
+  const join = D.reg(O.COMPARE_JOIN);
+  const JB = 'owner’s review [C L3141 3afdfb8b] · QUESTIONS.md 3';
+  const overview = (j) => D.explore(D.propConvo(), O.designPage(D.overview({ contractsAfter: D.ORDER_NOTE })), { join: j });
+  join('compare-join-side', 'Side by side, as drawn now', `${JB} · D11`,
+    'The default in every scenario, here to compare with. Left to right: the inbox, what was opened, its conversation. The two cards sit in one frame on the bracket’s ground, and the conversation’s tab in the inbox runs into the frame’s left edge. He found the middle not connected enough to the inbox or to the conversation, and the conversation isolated from the inbox: its only tie to the inbox is the frame’s thin band over the middle.', () => ({
+      desk: () => overview(),
+    }), { phone: null, narrow: 'Under 1250 the inbox is its rail and the tab a stack of marks; the two cards stay side by side.' });
+  join('compare-join-stacked', 'Stacked: what was opened above, its conversation below', `${JB} · D11a`,
+    'A split with a horizontal divider. What was opened is the upper card and its conversation the lower, each the full width of the frame, so both lie against the frame’s left edge where the inbox’s tab runs in: neither is behind the other. The conversation is below because its composer then stays at the foot of the window, where a composer is, and what is read gets the height. In the tab each row still wears its card’s ground. The cost is height: the chat is a few lines, and a long contract is read in a little more than half the window.', () => ({
+      desk: () => overview('stacked'),
+    }), { phone: null, narrow: 'Under 1250 the inbox is its rail and nothing else changes: both cards are wider, and no taller.' });
+  join('compare-join-fused', 'Side by side, fused: one card in two halves, with a neck to its row', `${JB} · D11b`,
+    'The same left-to-right order, with two joints made of ground and not of line. The opened thing and its conversation are one rounded card in two halves, the left on the side’s ground and the right on the page’s, with nothing between them. And the row of what is open in the inbox runs across the frame’s spine into the card on the card’s own ground: a neck, so the row and the card are one piece. The conversation’s tie to the inbox is still indirect: it is the other half of the card the neck leads to.', () => ({
+      desk: () => overview('fused'),
+    }), { phone: null, narrow: 'Under 1250 the inbox is its rail; the open thing’s mark is the neck, a lozenge that runs off the rail into the card.' });
+  join('compare-join-held', 'My proposal: the conversation holds what it opened', `${JB} · D11c`,
+    'Not asked for by name. The conversation is the page that everything is on: its head runs across the top, its chat runs down the right, and its ground runs round the opened thing, which is a card set into it on the side’s ground. So the conversation is still on the right, and it also reaches the inbox. Two necks do the joining. The conversation’s row runs out of the tab into the conversation’s ground; the row of what is open runs across that ground into its card. Each row is literally the same surface as the thing it stands for, and the tree’s order, the conversation and then what it works on, is the order on the page. The bracket’s colour is the tab alone. The cost: the opened thing reads as part of its conversation, not as a page of its own, and it gives the head’s height to the conversation.', () => ({
+      desk: () => overview('held'),
+    }), { phone: null, narrow: 'Under 1250 the inbox is its rail; the conversation’s mark and the open thing’s mark are the two necks.' });
+
   // ---------- baseline: the action bar this replaced ----------
 
   const base = D.reg(O.BASELINE);

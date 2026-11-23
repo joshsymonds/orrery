@@ -45,6 +45,8 @@ const measure = () => {
     if (el.closest('svg') || el.closest('.show-tip') || el.querySelector('.show-tip')) continue;
     // The tab runs out of its project's card to the inbox's edge on purpose: that is how it reaches the frame.
     if ((el.matches('.dir') || el.matches('.dir-kids')) && el.querySelector('[data-tab]')) continue;
+    // In the mockups with a neck, the row or the mark of what is open runs out of the tab on purpose, into its card.
+    if (el.closest('.app[data-join]') && (el.matches('[data-tab], [data-tab] .steers, [data-tab] .vkids'))) continue;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     if (r.right > vw + 1 && !clipped(el)) out.push(`${name(el)} ends at ${Math.round(r.right)} in a window of ${vw}`);
@@ -69,7 +71,31 @@ const measure = () => {
   // frame on the bracket's ground; the inbox's tab (or the rail's) is on that ground too and touches the frame; and in
   // the tab the conversation's row wears the conversation card's ground, the open thing's row the middle card's.
   const frame = shown('.xframe');
-  if (frame) {
+  const joined = frame && frame.closest('.app').dataset.join;
+  // The mockups of D11a to D11c each join the three another way. What each claims is read the same way.
+  if (joined) {
+    const box = (el) => el.getBoundingClientRect();
+    const mid = frame.querySelector('.xmid');
+    const page = frame.querySelector('.xtalk, .xconv .page[aria-label="conversation"]') || frame.querySelector('.xconv');
+    const tab = shown('[data-tab]');
+    const its = tab && tab.querySelector(':scope > .row.open, .vmark.vconv');
+    const cur = tab && tab.querySelector('.row.cur:not(.open), .vmark.cur');
+    const talk = joined === 'held' ? frame : frame.querySelector('.xtalk, .xconv');
+    if (!tab || !its || !cur) out.push('the inbox has no tab with a row for the conversation and a row for what is open');
+    else {
+      if (colour(mid) === colour(talk)) out.push('what was opened is on its conversation’s ground');
+      if (colour(cur) !== colour(mid)) out.push('the row of what is open is not on its card’s ground');
+      if (colour(its) !== colour(talk)) out.push('the conversation’s row is not on the conversation’s ground');
+      if (parseFloat(getComputedStyle(mid).borderTopLeftRadius) < 8) out.push('what was opened is not a rounded card');
+      if (joined === 'stacked' && (Math.abs(box(mid).left - box(talk).left) > 1 || box(mid).bottom > box(talk).top + 1)) out.push('stacked: the two cards are not one above the other against the same edge');
+      if (joined !== 'stacked' && (Math.abs(box(cur).right - box(mid).left) > 1 || box(cur).top < box(mid).top || box(cur).bottom > box(mid).bottom)) out.push(`the neck does not reach its card: the row ends at ${Math.round(box(cur).right)} and the card begins at ${Math.round(box(mid).left)}`);
+      if (joined === 'fused' && Math.abs(box(mid).right - box(talk).left) > 1) out.push('fused: the two halves do not touch');
+      if (joined === 'held' && Math.abs(box(its).right - box(frame).left) > 1) out.push('held: the conversation’s row does not reach the conversation’s ground');
+      if (joined === 'held' && !(box(mid).left >= box(frame).left && box(mid).top > box(frame).top + 8 && box(mid).right < box(frame).right - 300)) out.push('held: the opened thing is not set into the conversation, under its head and beside its chat');
+      if (box(page).width < 380) out.push(`the conversation is ${Math.round(box(page).width)} wide: narrower than a conversation reads at`);
+    }
+  }
+  if (frame && !joined) {
     const mid = frame.querySelector('.xmid');
     const conv = frame.querySelector('.xconv');
     const side = shown('.app > .inbox') || shown('.app > .rail.start');

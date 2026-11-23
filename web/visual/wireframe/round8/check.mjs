@@ -117,7 +117,7 @@ const corrections = (where, html, frame, baseline) => {
   if (frame === 'desk' && !baseline) {
     if (/class="cpane|data-side="panel"/.test(html)) fail(where, 'something is open beside the chat: at the desk it takes the middle, in the frame (D11)');
     const opened = html.includes('class="page rpage"');
-    const framed = html.includes('data-side="explore"') && html.includes('class="xframe"');
+    const framed = html.includes('data-side="explore"') && /class="xframe[ "]/.test(html);
     if (opened !== framed) fail(where, opened ? 'something is opened and is not in the frame with its conversation (D11)' : 'the frame is drawn with nothing opened in it (D11)');
     if (framed) {
       const inbox = (html.match(/<nav class="inbox"[\s\S]*?<\/nav>/) || [''])[0];
@@ -127,8 +127,9 @@ const corrections = (where, html, frame, baseline) => {
         if (tabs !== 1) fail(where, `${name} has ${tabs} tabs for what is opened: exactly one conversation is the tab (D11)`);
       }
       if (!inbox.includes('data-tab-project')) fail(where, 'the inbox does not mark the project that holds the tab, so it cannot scroll to it');
-      const mid = html.slice(html.indexOf('class="xcard xmid"'), html.indexOf('class="xcard xconv"'));
-      const conv = html.slice(html.indexOf('class="xcard xconv"'));
+      const at = html.search(/class="xcard (xconv|xtalk)"/);
+      const mid = html.slice(html.indexOf('class="xcard xmid"'), at);
+      const conv = html.slice(at);
       if (!mid.includes('class="pane-kind"')) fail(where, 'what is opened does not begin its head with the mark and the kind its row has in the tree (correction 3)');
       if (conv.includes('class="wlink')) fail(where, 'the conversation beside what it works on names it again in its title: the frame says it (D10)');
       if (!conv.includes('class="dock"') && !conv.includes('dock-box ended')) fail(where, 'the conversation beside what was opened has no composer: it is the conversation, not a summary of it');

@@ -30,24 +30,31 @@ One discovery and at most one closure is decided. It does not say what a pass is
 
 Recommendation: **no, for both**. The records hold one blocked verdict in 260 logs, so this is rare either way.
 
-## 3. The frame: three things in it are mine to have chosen
+## 3. How does what was opened join the inbox and its conversation?
 
-You asked for D10's arrangement in the look you liked `[C L3115 13060eba]`. `DECISIONS.md` D11 is the result. Three
-choices inside it:
+You found D11's middle not connected enough to the inbox or to the conversation, and the conversation isolated from
+the inbox `[C L3141 3afdfb8b]`. Four drawings of `design-overview` at the desk, same content, in the group marked
+COMPARE. `DECISIONS.md` D11a to D11c has what each fixes and costs.
 
-- **The middle's ground.** It is `surface-side`, the ground the pane had when you liked it, two steps darker than the
-  conversation. The inbox's column is the same token; the bracket's spine, the card's rounded corners and the projects'
-  cards (on `surface-well`) are what separate them. The alternative is `surface-well` for the middle: a ground of its
-  own between the inbox and the conversation, and only one step from each. Recommendation: **as drawn**; the
-  difference from the conversation is the one that matters most. `subject-open`
-- **The whole tree is the tab.** The conversation's row and everything under it stand on the bracket's ground, with
-  two rows picked out. The alternative lights only those two rows and joins each to the frame; it is quieter, and the
-  tree between them no longer reads as one thing. Recommendation: **as drawn**.
-- **A running thing opens in the middle too.** D10 left its detail beside the chat. I moved it, since you said agents
-  and workers belong in the inbox's tree, and one way of opening is easier to learn than two. `activity-open`
+- **Side by side, as now** (D11): the inbox, the opened thing, the conversation, the last two in a frame the tab runs
+  into. `compare-join-side`
+- **Stacked** (a horizontal divider): the opened thing above, its conversation below, both against the edge the tab
+  runs into. `compare-join-stacked`
+- **Side by side, fused**: one card in two halves, and the open row runs into it as a neck on the card's own ground.
+  `compare-join-fused`
+- **The conversation holds what it opened** (mine): the conversation's head across the top, its chat down the right,
+  the opened thing set into it; the conversation's row and the open thing's row each run into their own surface.
+  `compare-join-held`
 
-And one consequence to know: with the inbox docked, the middle is narrower than 760 on most windows, so its tables are
-the phone's stacked rows. Collapse the inbox and they are tables again.
+Recommendation: **the conversation holds what it opened.** It is the only one in which the conversation touches the
+inbox with its own ground and not through a frame, so it answers "totally isolated" directly, and it keeps the
+conversation on the right. It is also the order of the tree: a conversation, and inside it what it works on. If the
+opened thing should stay a page of its own, take **fused**: it is D11 with real joints, and the smallest change.
+Stacked I would not take: the conversation gets width it does not need and loses the height it does.
+
+Three choices from D11 stand until you pick, and move with the pick: the middle's ground is `surface-side`; the whole
+tree under the conversation is the tab; a running thing opens in the middle like anything else (`activity-open`). With
+the inbox docked the middle is narrower than 760 on most windows, so its tables are the phone's stacked rows.
 
 ## 3a. What colour is the bracket?
 

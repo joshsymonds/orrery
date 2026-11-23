@@ -508,6 +508,54 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
   .app[data-side="explore"][data-inbox="docked"] > .rail.start { display: flex; }
 }
 
+/* ------------------------------------------------------------ 12a. Three mockups of the join (D11a, D11b, D11c) */
+
+/* Drawn only by the compare group, to set beside the frame above. None is a default. */
+
+/* D11a, stacked: what was opened above and its conversation below, each the frame's whole width, so both lie against
+   the edge the tab runs into. The conversation is laid out as it is at the desk, since it has the width. */
+.xframe.j-stacked { flex-direction: column; }
+.xtalk { flex: 2 1 0; background: var(--o-surface-page); }
+.xtalk > .cwrap { flex: 1 1 auto; }
+
+/* D11b and D11c share one device, the neck: the row of what is open runs across the spine into its card on the card's
+   own ground, so the row and the card are one piece. A row cannot leave the inbox, which scrolls, so in these two the
+   spine is the last strip of the inbox itself and the card begins at the inbox's edge. */
+.app[data-join="fused"] > .inbox, .app[data-join="fused"] > .rail.start { background: linear-gradient(to left, var(--bracket-flat) var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
+.app[data-join="held"] > .inbox, .app[data-join="held"] > .rail.start { background: linear-gradient(to left, var(--o-surface-page) var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
+.app[data-join="fused"] .xtab .row.cur, .app[data-join="held"] .xtab .row.cur, .app[data-join="held"] .xtab > .row.open { width: auto; margin-right: calc(-1 * var(--o-space-12)); border-radius: var(--o-radius-2) 0 0 var(--o-radius-2); }
+/* A small curve above and below a neck opens it into its card. */
+.app[data-join] .xtab .row.cur::before, .app[data-join] .xtab .row.cur::after, .app[data-join="held"] .xtab > .row.open::before, .app[data-join="held"] .xtab > .row.open::after { content: ""; position: absolute; right: 0; width: var(--o-space-8); height: var(--o-space-8); }
+.app[data-join="fused"] .xtab .row.cur::before, .app[data-join="held"] .xtab .row.cur::before { bottom: 100%; background: radial-gradient(circle at 0 0, transparent var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
+.app[data-join="fused"] .xtab .row.cur::after, .app[data-join="held"] .xtab .row.cur::after { top: 100%; background: radial-gradient(circle at 0 100%, transparent var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
+.app[data-join="stacked"] .xtab .row.cur::before, .app[data-join="stacked"] .xtab .row.cur::after { content: none; }
+/* On the rail the neck is the mark itself, drawn out into a lozenge that runs off the rail. */
+.app[data-join="fused"] .vtab .vkids, .app[data-join="held"] .vtab .vkids { align-self: stretch; }
+.app[data-join="fused"] .vtab .vmark.cur, .app[data-join="held"] .vtab .vmark.cur, .app[data-join="held"] .vtab .vmark.vconv { align-self: stretch; justify-content: flex-start; width: auto; margin: 0 calc(-1 * var(--o-space-8)) 0 var(--o-space-4); padding-left: var(--o-space-4); border-radius: var(--o-radius-round) 0 0 var(--o-radius-round); }
+
+/* D11b, fused: one rounded card in two halves, the opened thing on the side's ground and its conversation on the
+   page's, with nothing between them. */
+.xframe.j-fused { gap: 0; padding-left: 0; }
+.j-fused > .xmid { border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); }
+.j-fused > .xconv { border-radius: 0 var(--o-radius-3) var(--o-radius-3) 0; }
+
+/* D11c, held: the conversation is the ground everything is on. Its head runs across the top and its chat down the
+   right; the opened thing is a card set into it. The tab stops at the conversation's strip, and two necks cross into
+   it: the conversation's row into the conversation's ground, the open thing's row across that ground into its card. */
+.xframe.j-held { display: grid; grid-template-columns: minmax(0, 3fr) minmax(calc(var(--o-layout-inbox-width) + var(--o-space-48)), 2fr); grid-template-rows: auto auto minmax(0, 1fr); gap: 0; padding: 0; background: var(--o-surface-page); }
+.j-held > .xconv, .j-held > .xconv > .cwrap { display: contents; }
+.j-held .titlerow.head7 { grid-column: 1 / -1; grid-row: 1; }
+.j-held .titlerow.head7 .line1 { flex-wrap: nowrap; }
+.j-held .crumbs.nt { flex: 0 1 auto; }
+.j-held .strip.mband { grid-column: 2; grid-row: 2; }
+.j-held .cwrap > .page { grid-column: 2; grid-row: 3; min-width: 0; min-height: 0; }
+.j-held > .xmid { grid-column: 1; grid-row: 2 / span 2; margin: var(--o-space-8) var(--o-space-8) var(--o-space-8) 0; }
+.app[data-join="held"] .xtab { margin-right: calc(-1 * var(--o-space-4)); padding-right: var(--o-space-4); }
+.app[data-join="held"] .xtab::before, .app[data-join="held"] .xtab::after, .app[data-join="held"] .vtab::before, .app[data-join="held"] .vtab::after { content: none; }
+.app[data-join="held"] .xtab > .row.open::before { bottom: 100%; background: radial-gradient(circle at 0 0, transparent var(--o-space-8), var(--o-surface-page) var(--o-space-8)); }
+.app[data-join="held"] .xtab > .row.open::after { top: 100%; background: radial-gradient(circle at 0 100%, transparent var(--o-space-8), var(--o-surface-page) var(--o-space-8)); }
+.app[data-join="held"] .vlin.vtab { margin-right: var(--o-space-8); padding-right: 0; }
+
 /* The rail keeps a conversation's lineage under its project: the conversation's mark, each design's, then a mark for
    each of its contracts or epics on a line. The conversation whose work is open is the tab here: its stack stands on
    the bracket's ground and runs to the rail's edge. */

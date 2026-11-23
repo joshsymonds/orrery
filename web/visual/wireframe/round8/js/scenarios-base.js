@@ -53,7 +53,8 @@
   // o: { on (the slug opened: the design, or one of its contracts or epics; or the key of a running thing),
   //   row (D.row's options for the inbox's design row at this moment), inbox ('docked' | 'rail'), over,
   //   act (the thing opened is one of the conversation's running things), bracket (a candidate colour, to compare),
-  //   rowWith (a function that changes the conversation's row in the tree, for a conversation that is not the usual) }
+  //   rowWith (a function that changes the conversation's row in the tree, for a conversation that is not the usual),
+  //   join (a mockup of another way to join the three, for the compare group: 'stacked' | 'fused' | 'held') }
   D.explore = (convo, record, o = {}) => {
     const work = convo.work === undefined ? D.work() : convo.work;
     // What runs under the conversation is in the tree: the design's own steps under the design, the rest under the
@@ -69,9 +70,10 @@
     const html = O.desk({
       inboxState: o.inbox || 'docked', open: D.ROW_ID, cur, side: 'explore', over: o.over,
       inbox: { lit: D.ROW_ID, dirs: W.dirs({}).map((d) => (d.name !== 'tidepool' ? d : { ...d, rows: d.rows.map((r) => (r.id === D.ROW_ID ? row : r)) })) },
-      pages: [O.held({ record, conversation: D.convo({ ...convo, work, on: o.act ? on : undefined, paneKind: o.act ? 'act' : undefined, noWork: true, compact: true }) })],
+      pages: [O.held({ record, join: o.join, conversation: D.convo({ ...convo, work, on: o.act ? on : undefined, paneKind: o.act ? 'act' : undefined, noWork: true, compact: o.join !== 'stacked' }) })],
     });
-    return o.bracket ? html.replace('<div class="app"', `<div data-bracket="${o.bracket}" class="app"`) : html;
+    const marks = `${o.bracket ? ` data-bracket="${o.bracket}"` : ''}${o.join ? ` data-join="${o.join}"` : ''}`;
+    return marks ? html.replace('<div class="app"', `<div${marks} class="app"`) : html;
   };
 
   // reg gives a group's register. basis says where the drawing comes from (see frame.js). make() returns what the

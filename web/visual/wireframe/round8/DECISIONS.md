@@ -30,7 +30,7 @@ letters is at the top of that file.
 Open `index.html` (the board lists every scenario with its id and basis), `desk.html#<id>`, `narrow.html#<id>` (the
 desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Left and right arrows page through.
 
-105 scenarios: 103 drawn for the desk, 103 for the phone. Three scripts check them, and none takes a picture:
+109 scenarios: 107 drawn for the desk, 103 for the phone. Three scripts check them, and none takes a picture:
 
 - `node check.mjs` runs every page's scripts without a browser, draws every scenario, and holds the drawings to the
   corrections.
@@ -38,7 +38,7 @@ desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Lef
 - `PLAYWRIGHT_CORE=<node_modules> node overflow.mjs` opens every page in a headless browser and reads lengths from the
   DOM. It fails when a page is wider than its window, when an element ends past the window with nothing clipping it,
   or when content spills out of its box. It measures every drawing at 1440, 1100 and 1000 for the desk and 412 for the
-  phone, every frame with the wireframe's bar at 1440 and 1100, and the board and the catalogue: 1034 pages. It also reads the look and the links of D11 from computed styles. It
+  phone, every frame with the wireframe's bar at 1440 and 1100, and the board and the catalogue: 1062 pages. It also reads the look and the links of D11 from computed styles. It
   writes nothing.
 
 ## The owner's corrections
@@ -690,3 +690,56 @@ composer and no work link. `overflow.mjs`, from computed styles at 1440, 1100 an
 on different grounds; the frame is on a third, which is not the inbox's; the tab is on the frame's ground and its
 right edge touches the frame's left; in the tab the conversation's row is on the conversation card's ground and the
 open thing's row on the middle card's; the conversation's card is at least 380 wide and the middle is wider.
+
+## D11a to D11c. Three mockups of the join, to pick from
+
+Owner, on D11's drawing (2026-11-23): "The middle needs to be more connected to the inbox, and to the conversation
+itself somehow. The conversation also looks totally isolated to the inbox. Maybe we do a vertical split? Or I dunno, a
+better-indicated horizontal split might work? Maybe we do a couple mockups here of that page to see what fits."
+`[C L3141 3afdfb8b]`.
+
+The default drawings are unchanged. A group marked COMPARE draws the one page `design-overview` at the desk four ways,
+with the same inbox, design and conversation: D11 as it stands (`compare-join-side`) and three mockups. Each mockup
+keeps a ground for each surface, the rounded forms, D9's title and D6's colour for the bracket. `QUESTIONS.md` 3 asks
+which.
+
+### D11a. Stacked: what was opened above, its conversation below
+
+`compare-join-stacked`. A split with a horizontal divider: two cards, each the frame's whole width, one above the
+other, in the frame the tab runs into. It fixes the conversation's isolation by position: both cards lie against the
+frame's left edge, so neither is behind the other from the inbox's side, and the conversation has its full desk layout.
+The conversation is below, not above, so that its composer stays at the foot of the window and what is read gets the
+taller part. It costs height: at 900 high the chat shows about 170 of text above the composer, and a contract is read
+in a little more than half the window. The joint itself is no stronger than D11's: a frame and grounds. Under 1250 the
+inbox is its rail and both cards get wider, not taller.
+
+### D11b. Side by side, fused, with a neck
+
+`compare-join-fused`. D11's order, with two joints made of ground instead of line. The opened thing and its
+conversation are one rounded card in two halves, the left on `surface-side` and the right on `surface-page`, with no
+band between them. And the row of what is open runs across the frame's spine into the card on the card's own ground: a
+neck, so row and card are one piece of one surface. It fixes the middle's tie to the inbox and to the conversation. The
+conversation's tie to the inbox stays indirect: it is the other half of the card the neck leads to. It costs the least
+change from D11. Under 1250 the open thing's mark on the rail is the neck, drawn out into a lozenge that runs off the
+rail into the card.
+
+### D11c. The conversation holds what it opened (my proposal)
+
+`compare-join-held`. Not one of the two he named. The conversation is the ground everything is on: its head runs
+across the top, its chat down the right, and its ground runs round the opened thing, which is a rounded card on
+`surface-side` set into it. The conversation is still on the right, and it now reaches the inbox along the whole left
+edge. Two necks: the conversation's row runs out of the tab into the conversation's ground, and the row of what is
+open runs across that ground into its card. So each row is the same surface as the thing it stands for, and the
+tree's order, a conversation and then what it works on, is the order on the page. The bracket's colour is the tab
+alone. It fixes all three ties he named. It costs the opened thing its standing as a page of its own (it reads as part
+of its conversation), the head's height off the top of the opened thing, and the machine's band, which sits at the top
+of the chat's column. Under 1250 the conversation's mark and the open thing's mark on the rail are the two necks.
+
+**The neck needs one thing of the layout.** A row cannot be drawn outside the inbox, which scrolls. In D11b and D11c
+the frame's spine is therefore the last `space-8` of the inbox itself, and the card begins at the inbox's edge.
+
+**Checked without a picture.** `overflow.mjs` reads, for each mockup at 1440, 1100 and 1000: that the opened thing and
+the conversation are on different grounds and each row in the tab is on the ground of what it stands for; stacked,
+that the cards share a left edge and one is above the other; fused, that the halves touch; with a neck, that the row's
+right edge is the card's left edge, within the card's height; held, that the conversation's row reaches the
+conversation's ground and the opened thing sits under the head and beside the chat.

@@ -154,6 +154,9 @@ The action bar is gone. The chat is the page.
   the middle like anything else, and its line is lit. `activity-open`
 - When it ends, or fails, its line goes and it is a line in the conversation. `activity-ended`, `activity-failed`
 
+How what was opened joins the inbox and its conversation, four drawings of one page: `compare-join-side` (the
+default), `compare-join-stacked`, `compare-join-fused`, `compare-join-held`.
+
 The bracket's colour, three candidates: `compare-bracket-raised` (the default), `compare-bracket-tint`,
 `compare-bracket-firm`.
 

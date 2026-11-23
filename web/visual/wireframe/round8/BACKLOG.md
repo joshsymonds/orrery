@@ -278,6 +278,9 @@ The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
   - "Sunk" is relative: a record's wells are `surface-well` on a card whose ground is `surface-side`, which is lighter
     than the card. It reads, and it is the reverse of a well on the page. If the middle moves to another ground this
     needs a rule.
+  - If a mockup with a neck is chosen (D11b, D11c): the row of what is open is drawn across the inbox's edge into
+    its card, so the frame's spine is the inbox's last `space-8` and the card begins at the inbox's edge. No token is
+    missing for any of the three mockups.
 - **On Android and the web under 760** what is opened is a sheet over the chat, under the band of its bracket (D9).
 - **Running things in the inbox's tree.** A conversation's sub-agents and shells are rows under it, and a design's
   steps are rows under the design, each with who it is and what it is for. The session's state has them; the inbox's

@@ -8,6 +8,7 @@
   const list = D.reg('Contracts of a design');
 
   const ORDER_NOTE = '<p class="inote"><span>The Director set this division and this order. To change either, say so in the conversation.</span></p>';
+  D.ORDER_NOTE = ORDER_NOTE;
   list('design-split', 'The Director says the split; the design shows it', 'PROCESS.md 5 · correction 5 [C L2230 63c9ab18]',
     'His whole input was “4. However many.” The Director divides the draft when it runs long and tells him in the conversation, as a table: each contract, what it holds, and when it starts. The design then lists the four with a map of their order: a line runs from a contract to each one that starts after it. The map is read, never edited.', () => ({
       convo: { items: D.talk('split', 3), work: D.work({ grid: ['draft', 'draft', 'draft', 'draft'], live: true, state: 'drafting 4 contracts' }), here: D.SLUG, dock: D.DOCK.working('contract_row', 'pilot-push · R1', '0:06') },

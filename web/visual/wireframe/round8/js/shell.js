@@ -388,8 +388,9 @@
 
   // held draws the Frame (D11): what he opened, in the middle, and the conversation that owns it, on its right, as
   // two cards held in one bracket. The bracket is joined to the tab in the inbox (or on its rail), so the three read
-  // as one thing: this row, opened here, worked in that conversation. f: { record (html), conversation (html) }
-  O.held = (f) => `<div class="xframe" aria-label="what you opened, and the conversation that owns it"><div class="xcard xmid">${f.record}</div><div class="xcard xconv">${f.conversation}</div></div>`;
+  // as one thing: this row, opened here, worked in that conversation. f: { record (html), conversation (html),
+  //   join (one of the mockups of D11a to D11c, drawn only by the compare group: 'stacked' | 'fused' | 'held') }
+  O.held = (f) => `<div class="${cls('xframe', f.join && `j-${f.join}`)}" aria-label="what you opened, and the conversation that owns it"><div class="xcard xmid">${f.record}</div><div class="${cls('xcard', f.join === 'stacked' ? 'xtalk' : 'xconv')}">${f.conversation}</div></div>`;
 
   // app draws the desk frame: the inbox and one, two or three pages. a: { inbox, inboxState, pages, over, narrow }
   O.app = (a) => `<div class="${cls('app', a.narrow && 'narrow')}" data-inbox="${esc(a.inboxState || 'docked')}" data-side="${esc(a.side || 'rail')}">${when(a.inbox, () => O.inboxRail(a.inbox) + O.inbox(a.inbox))}${(a.pages || []).join('')}${a.over || ''}</div>`;
