@@ -1043,3 +1043,12 @@ past that, so the count beside the tab always has room.
 tab. `overflow.mjs` reads, wherever a design heads a well: the tab is on the page's ground; every part from the tab
 down to the well is on that ground and touches the next; the tab begins at the page's left edge and is narrower than
 the page; and each child's leading edge is under the design's name, to the pixel. D17's checks still run.
+
+## D19. Accepted as the design
+
+Owner, 2026-11-22, on 336acb798 (D18): "Ah, now THIS Is great. Okay, let's proceed with this as the design. Exactly
+this, don't forget this or let it escape!" Round 8 as of that commit, tagged `round8-accepted`, is the design the
+contract stage's clients are built to, on the web and on Android. Its drawings are the reference: a client change that
+departs from them needs his word, recorded here as a new decision. What QUESTIONS.md still holds open stays open until
+he answers it.
+
