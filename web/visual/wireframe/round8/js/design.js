@@ -402,13 +402,16 @@
   // designPills draws a design's state as pills: what it is doing, and what it needs.
   O.designPills = (d) => each(d.pills, ([text, tone]) => O.pill(text, tone));
 
-  // recordPage draws a record opened from a conversation's subject, or the detail of something running. At the desk
-  // it is the pane beside the chat, on the side's ground, and its head begins with the same face the subject has. On
-  // touch it is a sheet over the chat, on the same ground, joined to the conversation's head by the subject's bracket. p: { label, kind, face, here, up, upGo, close, state, cmds, menu, note, band, body, foot, over, scrollTo, raw }
+  // recordPage draws a thing that was opened: a design, a contract, an epic, or the detail of something running. At
+  // the desk it is the card in the middle of the frame, on the side's ground, and its head begins with the mark its row
+  // has in the inbox's tree and the word for its kind (p.rowKind, p.rowFace). On touch it is a sheet over the chat, on
+  // the same ground, joined to the conversation's head by the bracket that begins at its name in the title (p.kind,
+  // p.face). p: { label, kind, face, rowKind, rowFace, here, up, upGo, close, state, cmds, menu, note, band, body, foot,
+  //   over, scrollTo, raw }
   O.recordPage = (p) => {
     const body = p.raw ? p.body : `<div class="spage"${attrs({ 'data-scroll-to': p.scrollTo })}><div class="inner">${p.body}</div></div>`;
     if (!O.touch()) {
-      const title = O.recordTitle({ kind: p.kind, face: p.face, up: p.upGo, close: p.close, crumbs: p.up ? [{ t: p.up, go: p.upGo }] : [], here: p.here, one: true, state: p.state, cmds: p.cmds, menu: p.menu, note: p.note });
+      const title = O.recordTitle({ kind: p.rowKind || p.kind, face: p.rowFace || p.face, up: p.upGo, close: p.close, crumbs: p.up ? [{ t: p.up, go: p.upGo }] : [], here: p.here, one: true, state: p.state, cmds: p.cmds, menu: p.menu, note: p.note });
       return O.page({ label: p.label, class: 'rpage', title, pinned: p.band || '', body, foot: p.foot || '', over: p.over });
     }
     const head = `<div class="rechead"><div class="rh1"><span class="pane-kind">${p.face || ''}<span class="rlabel">${esc(p.kind)}</span></span>${when(p.up, () => `<a class="up" href="${O.go(p.upGo)}">${esc(p.up)}</a><span class="sep">/</span>`)}<b class="nm">${esc(p.here)}</b>`
@@ -422,7 +425,7 @@
       ? `<div class="blank">${O.inote(d.unavailable, d.loading ? '' : 'error')}${when(!d.loading, () => O.btn('Try again', { icon: 'retry' }))}</div>`
       : O.designBody(d);
     return O.recordPage({
-      label: 'design', kind: o.kind || 'working on', face: O.designFace(o.grid || d.grid || (d.contracts || []).map(O.dotOf)), here: d.slug, close: o.close || 'subject-design',
+      label: 'design', kind: o.kind || 'working on', face: O.designFace(o.grid || d.grid || (d.contracts || []).map(O.dotOf)), rowKind: 'design', rowFace: icon('design'), here: d.slug, close: o.close || 'subject-design',
       state: O.designPills(d), note: d.cmdError, body, over: o.over, scrollTo: d.scrollTo, foot: o.foot,
     });
   };
@@ -431,10 +434,11 @@
 
   // designRow draws a design in the inbox, hanging under the conversation that works it: its mark, its name, its state
   // in words and what it needs from you; and under it, from a line, its children: each contract until it is accepted,
-  // and its epic after. e: { id, slug, count, words, blocker, kids: [epicRow data], fold, go }
+  // and its epic after; and first, the steps of the design that are running (a scout, a steelman pass).
+  // e: { id, slug, count, words, blocker, steps: [runRow data], kids: [epicRow data], fold, go }
   O.designRow = (e, o = {}) => `<a class="${cls('row', 'epic', 'design', o.cur === e.id && 'cur', o.open === e.id && 'open')}" href="${O.go(e.go || e.id)}">`
     + `<span class="cmark">${icon('design')}</span><span class="title">${esc(e.slug)}</span><span class="age">${esc(e.count || '')}</span><span class="l2">${esc(e.words)}</span>${when(e.blocker, () => `<span class="l3">${icon('question')}${esc(e.blocker)}</span>`)}</a>`
-    + when((e.kids && e.kids.length) || e.fold, () => `<div class="steers kids" aria-label="the contracts and epics of ${esc(e.slug)}">${each(e.kids, (k) => O.epicRow(k, { cur: o.cur === k.id, open: o.open === k.id }))}${when(e.fold, () => `<div class="fold-line">${esc(e.fold)}</div>`)}</div>`);
+    + when((e.kids && e.kids.length) || e.fold || (e.steps && e.steps.length), () => `<div class="steers kids" aria-label="the contracts and epics of ${esc(e.slug)}">${each(e.steps, (k) => O.runRow(k, o.cur === k.id))}${each(e.kids, (k) => O.epicRow(k, { cur: o.cur === k.id, open: o.open === k.id }))}${when(e.fold, () => `<div class="fold-line">${esc(e.fold)}</div>`)}</div>`);
 
   // designCard draws a design on a project's page, under its conversation: its state, what it is doing, each contract
   // or epic as a line, and what it needs from you. d: { slug, tone, state, now, kids: [{ name, state, words, after,

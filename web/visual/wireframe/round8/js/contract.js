@@ -215,7 +215,7 @@
     const [word, tone] = O.CSTATE[c.pill || c.state] || [c.state, ''];
     const slug = o.design ? o.design.slug : O.W.D.SLUG;
     return O.recordPage({
-      label: 'contract', kind: 'working on', face: O.designFace(o.grid || (o.design ? o.design.contracts.map(O.dotOf) : [])),
+      label: 'contract', kind: 'working on', face: O.designFace(o.grid || (o.design ? o.design.contracts.map(O.dotOf) : [])), rowKind: 'contract', rowFace: O.contractMark(c),
       up: slug, upGo: o.upGo || 'design-overview', here: c.name, close: o.close || 'subject-design',
       state: O.pill(c.pillWords || `${word}${c.version ? ` · v${c.version}` : ''}${c.age ? ` · ${c.age}` : ''}`, tone), note: o.note,
       band: when(o.design, () => O.contractBand(o.design, c.name)),

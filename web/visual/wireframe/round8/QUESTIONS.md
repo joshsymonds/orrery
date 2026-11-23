@@ -10,7 +10,7 @@ bar `[C L2397 860e5c06]`; 3a with `[C L2488 7487fffb]`; 3b with `[C L2514 a88f56
 The action bar is gone `[C L2397 860e5c06]`, and so is the "Working on" row (D9). What a conversation works on is
 named in its title row. With one design the title names it. With several it names two, then "+N".
 
-- **Two names, then "+N"** (as drawn; one on the phone): "+N" opens the list of all of them beside the chat.
+- **Two names, then "+N"** (as drawn; one on the phone): "+N" opens the list of all of them, in the middle.
   `subject-many`, `subject-many-open`
 - **A count only**: "4 designs" after the title, opening the list. The calmest, and it names nothing.
 
@@ -30,21 +30,29 @@ One discovery and at most one closure is decided. It does not say what a pass is
 
 Recommendation: **no, for both**. The records hold one blocked verdict in 260 logs, so this is rare either way.
 
-## 3. The pane opened from a running thing
+## 3. The frame: three things in it are mine to have chosen
 
-A pane opened from a name in the title sits in the bracket that begins at the name. A pane opened from an activity line cannot: the line
-is at the foot of the chat and the pane is beside it. Drawn: that pane is a card of its own on the side's ground, the
-line is lit in the bracket's colour, and the pane has a spine in that colour. `activity-open`
+You asked for D10's arrangement in the look you liked `[C L3115 13060eba]`. `DECISIONS.md` D11 is the result. Three
+choices inside it:
 
-- **As drawn.**
-- **Open it in the chat**, unfolding under its line, as a tool line unfolds. Nothing has to be joined; a long detail
-  pushes the composer down.
+- **The middle's ground.** It is `surface-side`, the ground the pane had when you liked it, two steps darker than the
+  conversation. The inbox's column is the same token; the bracket's spine, the card's rounded corners and the projects'
+  cards (on `surface-well`) are what separate them. The alternative is `surface-well` for the middle: a ground of its
+  own between the inbox and the conversation, and only one step from each. Recommendation: **as drawn**; the
+  difference from the conversation is the one that matters most. `subject-open`
+- **The whole tree is the tab.** The conversation's row and everything under it stand on the bracket's ground, with
+  two rows picked out. The alternative lights only those two rows and joins each to the frame; it is quieter, and the
+  tree between them no longer reads as one thing. Recommendation: **as drawn**.
+- **A running thing opens in the middle too.** D10 left its detail beside the chat. I moved it, since you said agents
+  and workers belong in the inbox's tree, and one way of opening is easier to learn than two. `activity-open`
 
-Recommendation: **as drawn**, and it is the weaker of the two joins. Say if it reads as unattached.
+And one consequence to know: with the inbox docked, the middle is narrower than 760 on most windows, so its tables are
+the phone's stacked rows. Collapse the inbox and they are tables again.
 
 ## 3a. What colour is the bracket?
 
-The bracket (the lit name in the title, the band under the head, the spine down the pane's side, the foot under it)
+The bracket (at the desk the frame around what was opened and its conversation, with the tab in the inbox; on the
+phone the lit name, the band under the head, the spine down the sheet's side and the foot under it)
 carries the link between a name in the title and its open pane. Its first colour, the focus colour at full strength, was wrong `[C L2488 7487fffb]`. Only your eye
 can pick the next one, so three are drawn for the same open pane, on the desk and the phone:
 

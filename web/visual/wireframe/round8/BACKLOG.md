@@ -254,7 +254,7 @@ into Orrery. No drawing reads `~/.gambit`, a Gambit skill or a Gambit file.
 
 ## Clients
 
-### T1. The subject, the pane and the activity lines
+### T1. The title's work link, what is opened, and the activity lines
 
 The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
 
@@ -265,11 +265,23 @@ The owner removed the action bar `[C L2397 860e5c06]`. Both clients change:
   and each epic steered without one, as its face and its name (D9). Nearly all of it is in B19's list. The state in
   words, one phrase the server gives so the desk, the phone and the inbox say the same thing, is now read in the
   pane's head and the inbox, not in the conversation's head.
-- **The pane.** It is on the side's ground. While it is open the name is lit and a band on the raised surface runs
-  under the head, down the pane's left side and under it. Under 1250 it lies over the chat; on Android and the web under 760 it is
-  a sheet over the chat, under the band. No token is missing: it uses `surface-side`, `surface-raised`, `radius-3`,
-  `space-8` and `elevation-side-end`. If one of the other two candidates is chosen (`QUESTIONS.md` 3a) it is still
-  existing tokens.
+- **Something opened, at the desk** (D11). The inbox, the thing in the middle, and its conversation on its right, the
+  last two as cards in one frame.
+  - Tokens: none is missing. `surface-side`, `surface-page`, `surface-raised`, `surface-pressed` (a row's hover on
+    the bracket), `line-glyph` (the tree's line on the bracket), `radius-3`, `space-8`, `layout-inbox-width`,
+    `layout-breakpoint-phone` for the card's own width.
+  - The tab needs the inbox to know which conversation owns what is open, which B19's list gives.
+  - The tab must reach the inbox's edge. A classic scrollbar's track would lie between it and the frame, so the
+    inbox's rows scroll with an overlay scrollbar, or none; the wireframe hides it.
+  - The inbox scrolls to the project that holds the tab when something opens.
+  - A table lays itself out for its container's width, not the window's (a container query on the middle card).
+  - "Sunk" is relative: a record's wells are `surface-well` on a card whose ground is `surface-side`, which is lighter
+    than the card. It reads, and it is the reverse of a well on the page. If the middle moves to another ground this
+    needs a rule.
+- **On Android and the web under 760** what is opened is a sheet over the chat, under the band of its bracket (D9).
+- **Running things in the inbox's tree.** A conversation's sub-agents and shells are rows under it, and a design's
+  steps are rows under the design, each with who it is and what it is for. The session's state has them; the inbox's
+  list does not carry them today.
 - **Activity lines.** What is running under a conversation, in start order, each with who it is, **what it is doing in
   words**, and when it started. Sub-agents and shells are in the session's state today, with a description and an
   activity. Two things are new:

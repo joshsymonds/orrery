@@ -12,54 +12,84 @@
   // lampPage is an ordinary working session in another project: what stands under a notice.
   O.lampPage = (o = {}) => O.convoPage({ title: { ...W.lampTitle, cmds: O.convoCmds(), ...(o.title || {}) }, items: W.lamp, dock: { ...W.lampDock, ...(o.dock || {}) }, ...o.page });
 
-  // convo draws the conversation that works the design: the middle of every desk scenario.
+  // convo draws the conversation that works the design: the page when nothing is opened from it, and the card on the
+  // right when something is (c.compact: its machine band is one row).
   D.convo = (c = {}) => O.convoPage({
-    title: { dir: 'tidepool', here: c.title || D.TITLE, strip: W.strip(c.ctx || W.ctx.low), cmds: O.convoCmds(), menu: c.titleMenu },
-    work: c.work === undefined ? D.work() : c.work, on: c.on, paneKind: c.paneKind, allGo: c.allGo, panel: c.panel, activity: c.activity, items: c.items || D.talk('research'), dock: c.dock === undefined ? D.DOCK.done() : c.dock,
+    title: { dir: 'tidepool', here: c.title || D.TITLE, strip: { ...W.strip(c.ctx || W.ctx.low), compact: c.compact }, cmds: O.convoCmds(), menu: c.titleMenu },
+    work: c.work === undefined ? D.work() : c.work, on: c.on, paneKind: c.paneKind, allGo: c.allGo, activity: c.activity, items: c.items || D.talk('research'), dock: c.dock === undefined ? D.DOCK.done() : c.dock,
     ended: c.ended, notices: c.notices, over: c.over, head: c.head, reader: c.reader, band: c.band, noWork: c.noWork,
   });
 
-  // pair draws the desk: the conversation, and a pane open beside its chat when there is one. A pane opened from the
-  // title's work link sits in the bracket that begins at the name; o.paneKind 'act' is the detail of something running.
-  D.pair = (convo, panel, o = {}) => O.desk({
-    inboxState: o.inbox || 'rail', open: D.ROW_ID, side: panel ? 'panel' : 'rail', over: o.over,
-    pages: [D.convo({ ...convo, on: panel ? o.on || D.SLUG : undefined, paneKind: o.paneKind, panel: panel ? O.sidePane({ kind: o.paneKind, label: panel.label, page: panel.page }) : '' })],
-  });
+  // alone draws the desk with a conversation and nothing opened from it: the inbox on its rail, and the chat as the
+  // page.
+  D.alone = (convo, o = {}) => O.desk({ inboxState: o.inbox || 'rail', open: D.ROW_ID, over: o.over, pages: [D.convo(convo)] });
 
-  // explore draws the desk as he asked to try it (D10): the inbox on the left, with the design expanded as a tree and
-  // the thing opened from it current; what was opened in the middle; the conversation that owns it on the right.
-  // Under 1250 the inbox is its rail, which keeps the design's lineage as a stack of marks under its project.
-  // o: { on (the slug opened: the design, or one of its contracts or epics), row (D.row's options for the inbox's
-  //   design row at this moment), inbox ('docked' | 'rail'), over }
+  // rowOf gives the inbox's row for the conversation at the moment a scenario draws, from what the conversation works
+  // on: what it asks on the conversation's own line, the design's state in words, and under the design each contract,
+  // or the contract's epic once it has one. A scenario that needs more (the workers on an epic) gives its own row.
+  const DOT_WORDS = { draft: 'contract · being drafted', attention: 'contract · proposed', live: 'contract · being revised', ok: 'contract · accepted', quiet: 'contract · waits' };
+  D.rowOf = (work, convo = {}) => {
+    const d = (work.designs || [])[0];
+    if (!d) return {};
+    const usual = Object.fromEntries(D.row().epics[0].kids.map((k) => [k.slug, k]));
+    const grid = d.grid || [];
+    const names = grid.length === 4 ? D.KEYS.map((k) => D.BASE[k].name) : grid.length === 1 ? [grid[0] === 'draft' ? D.SLUG : 'office-alerts'] : [];
+    const kids = names.map((slug, i) => {
+      const e = (work.epics || []).find((x) => x.slug === slug);
+      if (e) return { id: `epic-${slug}`, slug, rim: e.rim, words: e.state, ended: /^released/.test(e.state), go: e.go };
+      const k = usual[slug] || { id: 'contract-drafting', go: 'contract-drafting' };
+      return { id: k.id, slug, contract: true, count: '', words: DOT_WORDS[grid[i]] || 'contract', go: grid[i] === 'draft' ? 'contract-drafting' : k.go };
+    });
+    const ask = d.asks && d.asks.length ? d.asks[0].asks : '';
+    const dock = convo.dock || {};
+    return { state: dock.state === 'working' ? 'working' : ask ? 'waiting' : 'done', l2kind: ask ? 'asks' : '', l2: ask || `tide-alerts: ${d.state}`, age: '1m',
+      design: { count: grid.length ? `${grid.length} ${grid.length === 1 ? 'contract' : 'contracts'}` : '', words: `design · ${d.state}`, blocker: '', waits: ask ? 1 : 0, live: d.live, kids } };
+  };
+
+  // explore draws the desk with something opened (D10's arrangement, D11's look): the inbox on the left, with the
+  // conversation that owns the thing as a tab whose tree is expanded and whose row for the thing is marked; the thing
+  // in the middle and its conversation on its right, as two cards in one frame that the tab joins. Under 1250 the
+  // inbox is its rail, which keeps the same tab as a stack of marks.
+  // o: { on (the slug opened: the design, or one of its contracts or epics; or the key of a running thing),
+  //   row (D.row's options for the inbox's design row at this moment), inbox ('docked' | 'rail'), over,
+  //   act (the thing opened is one of the conversation's running things), bracket (a candidate colour, to compare),
+  //   rowWith (a function that changes the conversation's row in the tree, for a conversation that is not the usual) }
   D.explore = (convo, record, o = {}) => {
-    const row = D.row(o.row || {});
+    const work = convo.work === undefined ? D.work() : convo.work;
+    // What runs under the conversation is in the tree: the design's own steps under the design, the rest under the
+    // conversation.
+    const run = O.activityOf(work).map((a) => ({ id: `run-${a.key}`, who: a.who, what: a.what, quiet: a.quiet, step: a.kind === 'step' }));
+    const base = D.row(o.row || D.rowOf(work, convo));
+    const mine = { ...base, running: run.filter((a) => !a.step), epics: base.epics.map((e) => (e.design ? { ...e, steps: run.filter((a) => a.step) } : e)) };
+    const row = o.rowWith ? o.rowWith(mine) : mine;
     const design = row.epics.find((e) => e.design);
-    // The thing opened is the scenario's on, or else what its conversation names as here.
     const on = o.on || convo.here;
     const kid = design && (design.kids || []).find((k) => k.slug === on);
-    return O.desk({
-      inboxState: o.inbox || (O.frame === 'narrow' ? 'rail' : 'docked'), open: D.ROW_ID, cur: kid ? kid.id : design && design.id, side: 'explore', over: o.over,
-      inbox: o.row ? { designRow: o.row } : undefined,
-      pages: [record, D.convo({ ...convo, on: undefined, panel: '', noWork: true })],
+    const cur = o.act ? `run-${on}` : on === 'all' ? '' : kid ? kid.id : design ? design.id : '';
+    const html = O.desk({
+      inboxState: o.inbox || 'docked', open: D.ROW_ID, cur, side: 'explore', over: o.over,
+      inbox: { lit: D.ROW_ID, dirs: W.dirs({}).map((d) => (d.name !== 'tidepool' ? d : { ...d, rows: d.rows.map((r) => (r.id === D.ROW_ID ? row : r)) })) },
+      pages: [O.held({ record, conversation: D.convo({ ...convo, work, on: o.act ? on : undefined, paneKind: o.act ? 'act' : undefined, noWork: true, compact: true }) })],
     });
+    return o.bracket ? html.replace('<div class="app"', `<div data-bracket="${o.bracket}" class="app"`) : html;
   };
 
   // reg gives a group's register. basis says where the drawing comes from (see frame.js). make() returns what the
   // scenario draws, and is called in the frame that draws it:
-  //   { convo (the conversation's data), record (a function drawing the pane's page), label, on (the thing of the
-  //     subject, or the activity line, the pane came from), paneKind, desk (a function drawing the whole desk),
-  //     deskOver, phone (a function drawing the phone's page, when it is not the conversation with the record as a
-  //     sheet over it), phoneOver }
+  //   { convo (the conversation's data), record (a function drawing the page of what was opened), on (the thing
+  //     opened), paneKind ('act': it is one of the conversation's running things), inboxRow, rowWith, inboxState, desk (a
+  //     function drawing the whole desk), deskOver, phone (a function drawing the phone's page, when it is not the
+  //     conversation with the record as a sheet over it), phoneOver }
   // extra: { differs, narrow, desk: null, phone: null }
   D.reg = (group) => (id, title, basis, note, make, extra = {}) => O.scenario({
     id, group, title, basis, note, differs: extra.differs, narrow: extra.narrow,
     desk: extra.desk === null ? undefined : () => {
       const m = make();
       if (m.desk) return m.desk();
-      // A design, a contract or an epic opens in the middle, with its conversation on the right (D10). Only the detail
-      // of something running still opens beside the chat, since it is opened from the chat's own activity line.
-      if (m.record && m.paneKind !== 'act') return D.explore(m.convo || {}, m.record(), { on: m.on, row: m.inboxRow, inbox: m.inboxState, over: m.deskOver ? m.deskOver() : undefined });
-      return D.pair(m.convo || {}, m.record ? { label: m.label || 'design', page: m.record() } : null, { over: m.deskOver ? m.deskOver() : undefined, on: m.on, paneKind: m.paneKind });
+      const over = m.deskOver ? m.deskOver() : undefined;
+      // Whatever is opened takes the middle, with its conversation on the right (D10, D11).
+      if (m.record) return D.explore(m.convo || {}, m.record(), { on: m.on, act: m.paneKind === 'act', row: m.inboxRow, rowWith: m.rowWith, inbox: m.inboxState, over });
+      return D.alone(m.convo || {}, { over });
     },
     phone: extra.phone === null ? undefined : () => {
       const m = make();

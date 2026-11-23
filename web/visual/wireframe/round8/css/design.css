@@ -341,16 +341,13 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .touch .dlog { grid-template-columns: max-content minmax(0, 1fr); }
 .touch .dlog .what, .touch .dlog .lwhy { grid-column: 1 / -1; }
 
-/* ============================================================ 11. A conversation: its subject, its pane, its activity */
+/* ============================================================ 11. A conversation: its head, its activity, and on touch its sheet */
 
-/* The page of a conversation at the desk: its head (the title row, the machine's band, the subject), and under the
-   head the chat and, when one is open, a pane beside it. There is no rail and no strip of tiles. */
-.app > .cwrap { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--o-surface-page); }
-.ccols { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
-.ccols > .page { flex: 1 1 0; }
-/* A pane is on the side's ground, the inbox's, which is not the chat's: it reads as another surface at a glance. */
-.cpane { display: flex; flex: 1.4 1 0; min-width: 0; min-height: 0; }
-.cpane > .page { flex: 1 1 auto; min-width: 0; background: var(--o-surface-side); }
+/* The page of a conversation at the desk: its head (the title row, the machine's band, its goal), and under the head
+   the chat. There is no rail, no strip of tiles, and nothing beside the chat: what is opened takes the middle, and
+   this page is then the card on its right (section 12). */
+.cwrap { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--o-surface-page); }
+.cwrap > .page { flex: 1 1 0; }
 
 /* What a conversation is working on reads in its title row, after its title: a face and a name, a plain link, with no
    pill, no chevron, no state and no asks (D9). Lit while its pane is open: the bracket begins at the name. */
@@ -366,32 +363,20 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 /* A row's label says what the row is: "machine", "working on". It is never pressed. */
 .rowlabel { flex: none; color: var(--o-ink-3); font: var(--o-type-label); letter-spacing: var(--o-type-label-tracking); text-transform: uppercase; }
 
-/* The bracket. While a pane opened from the subject is open, the subject's row is a band; the band goes on down the
-   pane's left side as a spine and under the pane as a foot, so the pane sits inside a bracket that begins at its
-   subject. The chat is outside it, with its near corner rounded where the band turns down. Nothing says "open" in
-   words: the bracket is the link, and it is the same on the desk, under 1250 and on touch.
+/* The bracket: the one shape that says two things belong together, without a word. At the desk it is the frame around
+   what was opened and its conversation, with the tab that runs out of it into the inbox (section 12). On touch it is
+   the band under the conversation's head, the spine down the sheet's left edge and the foot under it.
    Its colour is the raised surface, the system's ground for "the open row" (SYSTEM.md, Surfaces and lines), with the
    ordinary inks on it: it is lifted from the page and has no hue, so it is never the loud thing on a page. --bracket
-   is the bracket's ground and --bracket-line a flat colour for where it has to be a line. The comparison group draws
-   two other candidates by setting data-bracket on the frame. */
-:root { --bracket: var(--o-surface-raised); --bracket-line: var(--o-surface-raised); }
-[data-bracket="tint"] { --bracket: linear-gradient(var(--o-role-focus-fill), var(--o-role-focus-fill)) var(--o-surface-page); --bracket-line: var(--o-role-focus-line); }
-[data-bracket="firm"] { --bracket: var(--o-surface-pressed); --bracket-line: var(--o-surface-pressed); }
+   is the bracket's ground, --bracket-line a flat colour for where it has to be a line, and --bracket-flat the same
+   ground as one colour, for the two small curves where the tab meets the frame. The comparison group draws two other
+   candidates by setting data-bracket on the frame. */
+:root { --bracket: var(--o-surface-raised); --bracket-line: var(--o-surface-raised); --bracket-flat: var(--o-surface-raised); }
+[data-bracket="tint"] { --bracket: linear-gradient(var(--o-role-focus-fill), var(--o-role-focus-fill)) var(--o-surface-page); --bracket-line: var(--o-role-focus-line); --bracket-flat: color-mix(in srgb, var(--o-role-focus) 10%, var(--o-surface-page)); }
+[data-bracket="firm"] { --bracket: var(--o-surface-pressed); --bracket-line: var(--o-surface-pressed); --bracket-flat: var(--o-surface-pressed); }
 .subject.open { border-bottom: 0; background: none; }
-/* The band: under the head while a pane opened from a work link is open, the top of the bracket that holds the pane. */
+/* The band: on touch, under the head while a sheet opened from a work link is open, the top of its bracket. */
 .subject.open > .wband { height: var(--o-space-8); background: var(--bracket); }
-.cwrap.from-sub > .ccols { background: var(--bracket); }
-.cwrap.from-sub > .ccols > .page { overflow: hidden; border-top-right-radius: var(--o-radius-3); }
-.cpane.from-sub { padding: 0 0 var(--o-space-8) var(--o-space-8); background: var(--bracket); }
-.cpane.from-sub > .page { overflow: hidden; border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); box-shadow: 0 0 0 var(--o-size-hairline) var(--bracket-line); }
-/* A pane opened from an activity line is a card of its own beside the chat, with a spine in the colour of its lit
-   line. It cannot sit in a bracket: its line is at the chat's foot. */
-.cpane.from-act { margin: var(--o-space-8) var(--o-space-8) var(--o-space-8) 0; padding-left: var(--o-space-8); overflow: hidden; border-radius: var(--o-radius-3); background: var(--bracket); }
-.cpane.from-act > .page { border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); }
-@media (max-width: 1249px) {
-  .ccols > .cpane { position: absolute; top: 0; bottom: 0; right: 0; left: calc(var(--o-layout-rail-width) * 2); z-index: var(--o-z-flyout); box-shadow: var(--o-elevation-side-end); }
-  .ccols > .cpane.from-act { top: var(--o-space-8); bottom: var(--o-space-8); right: var(--o-space-8); margin: 0; }
-}
 
 /* ActivityLines: what is running under the conversation, just above its composer, one line each, in words. */
 .acts { flex: none; padding: var(--o-space-4) var(--o-layout-page-pad-desk) 0; }
@@ -405,6 +390,7 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .act .doing { flex: 0 1 28ch; min-width: 0; overflow: hidden; color: var(--o-ink-3); text-overflow: ellipsis; white-space: nowrap; }
 .act .clock { flex: none; color: var(--o-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .act.on, .act.on:hover { background: var(--bracket); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-line-firm); }
+.act.on .who, .act.on .what { color: var(--o-ink-1); }
 .act.more { background: none; color: var(--o-ink-3); }
 .act.more .what { color: var(--o-ink-3); }
 .touch .acts { padding: var(--o-space-4) var(--o-space-8) 0; }
@@ -439,37 +425,102 @@ a.need:hover, button.need:hover { background: var(--o-surface-raised); }
 .touch .hrow { min-height: var(--o-size-control-touch); }
 .hl-inpane { display: grid; grid-template-columns: minmax(0, 1fr); }
 
-/* ============================================================ 12. Exploring a design from the inbox (D10) */
+/* ============================================================ 12. Something opened at the desk (D10's arrangement, D11's look) */
 
-/* At the desk a design, a contract or an epic opens in the middle, from the inbox's tree, and the conversation that
-   owns it stands on the right: the inbox's tree is where he explores the work, the middle is what he opened, and the
-   chat is beside it. */
-/* What he opened is the focus and takes the room; the conversation beside it is the inbox's width, as a phone's chat. */
-.app[data-side="explore"] > .page.rpage { flex: 1 1 0; min-width: 0; border-right: var(--o-size-hairline) solid var(--o-line-soft); background: var(--o-surface-page); }
-.app[data-side="explore"] > .cwrap { flex: 0 0 calc(var(--o-layout-inbox-width) + var(--o-space-48) + var(--o-space-48)); min-width: 0; }
-/* Beside the page it serves, the conversation's crumbs give way first; the middle page's commands wrap under its title
-   rather than push its crumbs out. */
-.app[data-side="explore"] > .cwrap .titlerow .line1 { flex-wrap: wrap; row-gap: var(--o-space-4); }
-.app[data-side="explore"] > .cwrap .crumbs.nt { flex: 1 0 100%; min-width: 0; overflow: hidden; }
-.app[data-side="explore"] > .page.rpage .titlerow .line1 { flex-wrap: wrap; row-gap: var(--o-space-4); }
-.app[data-side="explore"] > .page.rpage .titlerow .crumbs { flex: 1 1 auto; min-width: 0; }
-/* Under 1250 the docked inbox gives way to its rail, which keeps the design's lineage. */
+/* Three surfaces and one bracket. The inbox is on the left, with the conversation whose work is open as a tab. What
+   was opened is the card in the middle; the conversation that owns it is the card on its right. Both cards sit in the
+   frame, and the frame and the tab are one shape on the bracket's ground: the tab's row is that card, worked in that
+   conversation. */
+
+/* Frame: the bracket around the two cards. Its left edge is the spine the tab joins; a band of it runs over both
+   cards, between them, and under them. */
+.xframe { display: flex; gap: var(--o-space-8); flex: 1 1 0; min-width: 0; min-height: 0; padding: var(--o-space-8); background: var(--bracket); }
+.xcard { display: flex; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--o-radius-3); }
+/* What was opened: the side's ground, two steps from the chat's, so it reads as another surface than the conversation;
+   and a rounded card held in the frame, where the inbox is a flat column with its projects on the well's ground. It
+   takes three parts of the room to the conversation's two. */
+.xmid { flex: 3 1 0; background: var(--o-surface-side); }
+.xmid > .page { flex: 1 1 auto; min-width: 0; background: var(--o-surface-side); }
+/* A table lays itself out for the card's own width: under the phone's breakpoint it is the phone's table, each row a
+   short block, since four or five columns do not fit a card that shares the window with the inbox and a conversation. */
+.xmid { container: xmid / inline-size; }
+@container xmid (width < 760px) {
+  .tbl { grid-template-columns: minmax(0, 1fr); }
+  .tr { grid-template-columns: var(--cols-touch, minmax(0, 1fr) auto); column-gap: var(--o-space-12); row-gap: var(--o-space-2); }
+  .tr.head { display: none; }
+  .tr .wide, .tr > .end.full { grid-column: 1 / -1; }
+  .tr > .end.full { justify-self: start; }
+  .tr-detail { padding-left: 0; }
+  .checks-list { grid-template-columns: minmax(0, 1fr); }
+  .workhead { grid-template-columns: auto minmax(0, 1fr); }
+  .workhead .end { grid-column: 2; grid-row: auto; }
+  .spage { padding-left: var(--o-space-16); padding-right: var(--o-space-16); }
+}
+.xmid .titlerow .line1 { flex-wrap: wrap; row-gap: var(--o-space-4); }
+.xmid .titlerow .crumbs { flex: 1 1 auto; min-width: 0; }
+/* Its conversation: the page's ground, as a conversation always is, with its whole head, its chat, what runs under it
+   and its composer. It is never narrower than the inbox and a little, and at that width it is laid out as the phone
+   lays a conversation out: no gutter of times, and the machine's band in one row. */
+.xconv { flex: 2 1 0; min-width: calc(var(--o-layout-inbox-width) + var(--o-space-48)); background: var(--o-surface-page); }
+.xconv > .cwrap { flex: 1 1 auto; }
+.xconv .titlerow { padding: var(--o-space-8) var(--o-space-16); }
+.xconv .titlerow .line1 { flex-wrap: wrap; row-gap: var(--o-space-4); }
+.xconv .crumbs.nt { flex: 1 0 100%; min-width: 0; overflow: hidden; }
+.xconv .reader { padding: var(--o-space-16) var(--o-space-16) var(--o-space-24); }
+.xconv .it { grid-template-columns: minmax(0, 1fr); }
+.xconv .it > .at { display: none; }
+.xconv .it > .main { grid-column: 1; }
+.xconv .block > .head .at { display: inline; }
+.xconv .dock { padding: 0 var(--o-space-8) var(--o-space-8); }
+.xconv .dock > .col, .xconv .acts > .col { padding-left: 0; }
+.xconv .acts { padding: var(--o-space-4) var(--o-space-8) 0; }
+.xconv .act .doing { display: none; }
+/* The machine's band in one row: its label over the host's name, then each meter's value over its bar. */
+.strip.mband.compact { flex-wrap: nowrap; align-items: flex-end; justify-content: space-between; gap: var(--o-space-12); padding: var(--o-space-4) var(--o-space-16); }
+.strip.compact .mhost { display: inline-grid; gap: var(--o-space-2); flex: none; }
+.strip.compact .meter { flex: 0 1 auto; min-width: 0; }
+
+/* Tab: in the inbox, the conversation whose work is open, with everything under it. It stands on the bracket's ground
+   and runs to the inbox's edge, where it meets the frame's spine; a small curve above it and below it turns the tab
+   into the spine. Inside it two rows wear the grounds of the two cards: the conversation's row the page's ground, and
+   the row of what is open the side's. Every other row of the tree is plain on the bracket. */
+.app[data-side="explore"] > .inbox, .app[data-side="explore"] > .rail.start { border-right: 0; }
+/* The tab has to reach the edge, so the inbox's rows scroll without a scrollbar's track between them and the frame. */
+.app[data-side="explore"] .inbox-rows, .app[data-side="explore"] .rail-projects { scrollbar-width: none; }
+/* The inbox is scrolled to the project that holds the tab, so the tab is in view when something opens. */
+.app[data-side="explore"] .inbox-rows { position: relative; }
+.xtab { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); margin: var(--o-space-4) calc(-1 * var(--o-space-12)) var(--o-space-4) 0; padding: var(--o-space-4) var(--o-space-12) var(--o-space-4) var(--o-space-4); border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); background: var(--bracket); }
+.xtab::before, .vtab::before, .xtab::after, .vtab::after { content: ""; position: absolute; right: 0; width: var(--o-space-8); height: var(--o-space-8); }
+.xtab::before, .vtab::before { bottom: 100%; background: radial-gradient(circle at 0 0, transparent var(--o-space-8), var(--bracket-flat) var(--o-space-8)); }
+.xtab::after, .vtab::after { top: 100%; background: radial-gradient(circle at 0 100%, transparent var(--o-space-8), var(--bracket-flat) var(--o-space-8)); }
+.xtab .row:hover { background: var(--o-surface-pressed); }
+.xtab .row.cur, .xtab .row.cur:hover { background: var(--o-surface-side); box-shadow: none; }
+.xtab .row.cur .age { visibility: visible; }
+.xtab > .row.open, .xtab > .row.open:hover { background: var(--o-surface-page); box-shadow: none; }
+.xtab .steers { border-left-color: var(--o-line-glyph); }
+/* A running thing in the tree: its glyph, who it is, what it is for. */
+.dir-kids .row.step.run { grid-template-columns: var(--o-size-glyph) minmax(0, max-content) minmax(0, 1fr); }
+.dir-kids > .row.step.run, .xtab > .row.step.run { margin-left: var(--o-space-24); }
+/* Under 1250 the docked inbox gives way to its rail, which keeps the same tab as a stack of marks. Nothing else
+   changes: the frame and both cards are as they are wider. */
 @media (max-width: 1249px) {
   .app[data-side="explore"][data-inbox="docked"] > .inbox { display: none; }
   .app[data-side="explore"][data-inbox="docked"] > .rail.start { display: flex; }
-  /* Three columns do not fit: what he opened lies over its conversation, as a pane lay over the chat in round 6;
-     Close returns to the conversation. */
-  .app[data-side="explore"] { position: relative; }
-  .app[data-side="explore"] > .cwrap { flex: 1 1 0; }
-  .app[data-side="explore"] > .page.rpage { position: absolute; top: 0; right: 0; bottom: 0; left: var(--o-layout-rail-width); z-index: var(--o-z-flyout); border-right: 0; box-shadow: var(--o-elevation-side); }
 }
 
-/* The rail keeps a design's lineage under its project: the design's mark, then a mark for each of its contracts or
-   epics on a hairline, the one open lit. */
+/* The rail keeps a conversation's lineage under its project: the conversation's mark, each design's, then a mark for
+   each of its contracts or epics on a line. The conversation whose work is open is the tab here: its stack stands on
+   the bracket's ground and runs to the rail's edge. */
 .vlin { display: flex; flex-direction: column; align-items: center; gap: var(--o-space-4); padding: var(--o-space-4) 0 var(--o-space-8); }
 .vkids { display: flex; flex-direction: column; align-items: center; gap: var(--o-space-4); padding: var(--o-space-4) 0; background: linear-gradient(var(--o-line-soft), var(--o-line-soft)) center / var(--o-size-hairline) 100% no-repeat; }
 .vmark { display: inline-flex; align-items: center; justify-content: center; width: calc(var(--o-size-gauge) + var(--o-space-8)); height: calc(var(--o-size-gauge) + var(--o-space-8)); border-radius: var(--o-radius-round); background: var(--o-surface-side); color: var(--o-ink-2); }
 .vmark:hover { background: var(--o-surface-raised); }
 .vmark.cur { background: var(--o-surface-raised); color: var(--o-ink-1); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-line-firm); }
+.vlin.vtab { position: relative; align-self: stretch; margin-left: var(--o-space-8); padding: var(--o-space-8) var(--o-space-8) var(--o-space-8) 0; border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); background: var(--bracket); }
+.vtab .vkids { background-image: linear-gradient(var(--o-line-glyph), var(--o-line-glyph)); }
+.vtab .vmark { background: none; }
+.vtab .vmark:hover { background: var(--o-surface-pressed); }
+.vtab .vmark.vconv, .vtab .vmark.vconv:hover { background: var(--o-surface-page); color: var(--o-ink-1); }
+.vtab .vmark.cur, .vtab .vmark.cur:hover { background: var(--o-surface-side); box-shadow: none; }
 .vmark.ended { color: var(--o-ink-4); }
 .vmark > .rim, .vmark > .gauge, .vmark > .icon { width: var(--o-size-gauge); height: var(--o-size-gauge); }

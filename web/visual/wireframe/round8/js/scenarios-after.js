@@ -59,15 +59,15 @@
       record: () => O.contractPage(accepted(), { design: band(), work: D.workOffice(), bar: { state: 'accepted', version: 2, by: 'you', at: '15:12', via: 'the conversation', words: 'Accept office-alerts and pilot-push.', epicGo: 'epic-from-design' } }),
     }), { differs: ['On touch each requirement is a short block: its text, its state, then its tasks on a line of their own.'] });
   after('epic-from-design', 'An epic that came from a design', 'correction 6 [C L2230 63c9ab18] · round 6 flows.md 4',
-    'The epic’s pane is round 6’s. Its head now says where it came from: the design’s name leads its own, and its first door is the design, saying which contract of how many it is and what it started after. Its second door is the contract, which opens on the requirement view. It has no place of its own in the conversation’s head: it is reached through its design.', () => ({
+    'The epic’s page is round 6’s. Its head now says where it came from: the design’s name leads its own, and its first door is the design, saying which contract of how many it is and what it started after. Its second door is the contract, which opens on the requirement view. It has no place of its own in the conversation’s head: it is reached through its design.', () => ({
       convo: { ...workConvo('office-alerts') }, on: 'office-alerts', label: 'epic', inboxRow: EROW,
       record: () => O.epicPage(D.epicOffice({ up: D.SLUG }), { record: true, close: 'subject-design-epics' }),
     }));
 
-  after('explore-rail', 'The inbox collapsed: a design’s lineage on the rail', 'owner, round 8 review (D10)',
-    'Collapsed, the inbox is its rail, and a design keeps its lineage there: under its project, the design’s mark, then a mark for each contract’s epic on a hairline, released ones quiet and the one open lit. A mark opens what it stands for in the middle, with its conversation on the right, as a row of the expanded tree does.', () => ({
+  after('explore-rail', 'The inbox collapsed: the tab on the rail', 'owner, round 8 review (D10, D11)',
+    'Collapsed, the inbox is its rail, and a conversation that works a design keeps its lineage there: under its project, the conversation’s mark, the design’s, then a mark for each contract’s epic on a line. The conversation whose work is open is a tab, as its row is in the expanded inbox: its lineage stands on the bracket’s ground and runs to the rail’s edge, where it joins the frame. The conversation’s mark wears the conversation card’s ground and the open epic’s mark the middle card’s. A mark opens what it stands for.', () => ({
       desk: () => D.explore(runConvo(), O.epicPage(D.epicOffice({ up: D.SLUG }), { record: true, close: 'subject-design-epics' }), { on: 'office-alerts', row: EROW, inbox: 'rail' }),
-    }), { phone: null, narrow: 'Under 1250 every explored page has the inbox as its rail, as here.' });
+    }), { phone: null, narrow: 'Under 1250 every opened thing has the inbox as its rail, as here: the tab, the frame and both cards are the same.' });
 
   const railConvo = D.propConvo();
   const epicsConvo = () => runConvo();
@@ -100,6 +100,8 @@
       { id: 'e2', slug: 'pilot-push', words: 'building · 16m · 0 of 2 proven', rim: E.pilotsBuilding.rim, go: 'design-epics-running' },
       { id: 'e3', slug: 'alert-history', words: 'waits for office-alerts and pilot-push', rim: E.historyWaiting.rim, go: 'design-epics-running' },
       { id: 'e4', slug: 'change-feed', ended: true, words: 'released v0.47.0 · 3 of 3 proven', rim: E.feedReleased.rim, go: 'design-epics-running' }] }, state: 'done', l2kind: '', l2: 'change-feed released. office-alerts and pilot-push have started.', age: '16m' };
+  // The same row serves every scenario that opens something while the epics run.
+  D.EROW = EROW;
   after('inbox-design-epics', 'In the inbox, epics are children of their design', 'correction 6 [C L2230 63c9ab18]',
     '“Epics should become children to designs probably in the inbox.” Where a contract hung, its epic now hangs: the same place, the same order, the epic’s mark instead of the document’s, with its running steps under it as round 6 draws them. The tree reads conversation, design, epic, step. An epic that waits its turn is grey and says what it waits for; a released one is quiet at the foot.', () => ({
       desk: () => O.desk({ open: D.ROW_ID, inbox: { designRow: EROW }, pages: [D.convo({ ...epicsConvo(), here: undefined })] }), phone: () => O.inbox(W.inbox({ designRow: EROW })),

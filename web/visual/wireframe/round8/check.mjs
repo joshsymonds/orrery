@@ -112,6 +112,28 @@ const corrections = (where, html, frame, baseline) => {
   for (const m of html.matchAll(/<a class="wlink[^"]*"[^>]*>[\s\S]*?<\/a>/g)) if (/chevron|class="ask"/.test(m[0])) fail(where, 'a work link in the title carries a chevron or an ask: it is a plain link (D9)');
   if (!baseline) for (const m of html.matchAll(/<header class="titlerow head7">[\s\S]*?<\/header>/g)) if (/class="btn quiet icon-only"/.test(m[0])) fail(where, 'a conversation’s title row holds a bare icon as a control: each says what it is in a word');
   if (!baseline) { const m = html.match(/class="(rail end|tilestrip[^"]*|rgroup[^"]*)"/); if (m) fail(where, `draws the action bar (${m[1]}), which the owner removed [C L2397 860e5c06]`); }
+  // At the desk whatever is opened takes the middle, with its conversation on its right, both in one frame that the
+  // conversation's tab in the inbox joins (D10's arrangement, D11's look). Nothing opens beside the chat.
+  if (frame === 'desk' && !baseline) {
+    if (/class="cpane|data-side="panel"/.test(html)) fail(where, 'something is open beside the chat: at the desk it takes the middle, in the frame (D11)');
+    const opened = html.includes('class="page rpage"');
+    const framed = html.includes('data-side="explore"') && html.includes('class="xframe"');
+    if (opened !== framed) fail(where, opened ? 'something is opened and is not in the frame with its conversation (D11)' : 'the frame is drawn with nothing opened in it (D11)');
+    if (framed) {
+      const inbox = (html.match(/<nav class="inbox"[\s\S]*?<\/nav>/) || [''])[0];
+      const rail = (html.match(/<nav class="rail start"[\s\S]*?<\/nav>/) || [''])[0];
+      for (const [name, part] of [['the inbox', inbox], ['the inbox’s rail', rail]]) {
+        const tabs = (part.match(/\sdata-tab[\s>]/g) || []).length;
+        if (tabs !== 1) fail(where, `${name} has ${tabs} tabs for what is opened: exactly one conversation is the tab (D11)`);
+      }
+      if (!inbox.includes('data-tab-project')) fail(where, 'the inbox does not mark the project that holds the tab, so it cannot scroll to it');
+      const mid = html.slice(html.indexOf('class="xcard xmid"'), html.indexOf('class="xcard xconv"'));
+      const conv = html.slice(html.indexOf('class="xcard xconv"'));
+      if (!mid.includes('class="pane-kind"')) fail(where, 'what is opened does not begin its head with the mark and the kind its row has in the tree (correction 3)');
+      if (conv.includes('class="wlink')) fail(where, 'the conversation beside what it works on names it again in its title: the frame says it (D10)');
+      if (!conv.includes('class="dock"') && !conv.includes('dock-box ended')) fail(where, 'the conversation beside what was opened has no composer: it is the conversation, not a summary of it');
+    }
+  }
   if (frame === 'desk' && html.includes('data-side="panel"')) {
     const lit = (html.match(/\sdata-lit[\s>]/g) || []).length;
     if (lit !== 1) fail(where, `a pane is open and ${lit} things are lit as what opened it: exactly one is (correction 3)`);

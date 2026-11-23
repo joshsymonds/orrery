@@ -88,7 +88,7 @@
       const face = document.documentElement.dataset.face === 'mono' ? '&mono' : '';
       stage.innerHTML = current && current.desk
         ? `<iframe title="${esc(current.title)} at 1000 px" src="desk.html#${encodeURIComponent(current.id)}&bare${face}"></iframe>`
-          + `<p class="wf-under">${esc(current.narrow || 'Under 1250 a pane lies over the chat from the right edge, still under the subject’s row it hangs from; Close, or ], returns to the chat, which never moved.')}</p>`
+          + `<p class="wf-under">${esc(current.narrow || 'Under 1250 the inbox is its rail. When something is opened, the conversation’s stack of marks on the rail is the tab, joined to the same frame, and what was opened and its conversation stay side by side as two cards.')}</p>`
         : none(frame, id);
     } else {
       stage.innerHTML = current && current[kind] ? current[kind]() : none(frame, id);

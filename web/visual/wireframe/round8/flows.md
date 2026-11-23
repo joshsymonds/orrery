@@ -21,9 +21,8 @@ the record of that, and its name is in the conversation's title. Every decision 
 |---|---|---|---|
 | what it works on | its name in the title row, after the title: a plain link | the same | after the project, over the title |
 | what runs under it | a line above the composer for each thing running | the same | the same, without what each is reading |
-| a design, contract or epic | in the middle, opened from the inbox's tree (or the name in the title), with its conversation on the right; it is current in the tree (D10) | the inbox is its rail, with the design's lineage; what he opened lies over its conversation, and Close returns | a sheet over the chat, in the bracket that begins at the lit name, under the band |
-| a running thing's detail | beside the chat, a card on the side's ground | lies over the chat | a sheet over the chat |
-| a contract | in its design's pane, one level down | the same | in the same sheet, one level down |
+| anything opened: a design, a contract, an epic, a running thing | a card in the middle, with its conversation a card on its right, both in one frame; the conversation's tab in the inbox runs into the frame (D11) | the same, with the inbox as its rail and the tab a stack of marks | a sheet over the chat, in the bracket that begins at the lit name, under the band |
+| a contract | a row under its design in the tree; opened, the middle card | the same | in the same sheet, one level down |
 | the start order | a small map, and a row per contract | the same | the rows only, in start order |
 
 ## 1. A design appears
@@ -140,15 +139,19 @@ The action bar is gone. The chat is the page.
 - What it works on is named in the title row after the title: the thing's face and its name, a plain link, with no
   row of its own, no pill, no chevron, no state and no asks (D9). Where it stands is read in its pane; what it asks
   reaches him in the chat and the inbox. `subject-design`, `subject-design-epics`
-- Pressing the name opens the design beside the chat. The name is lit, and a band under the head goes on down the
-  pane's side and under it, so the pane sits in a bracket that begins at the name. Pressing the name again, or Close,
-  shuts it. `subject-open`
-- A contract and an epic are reached through their design, in the same pane. `subject-contract`, `subject-epic`
+- He opens the design from its row in the inbox's tree or from its name in the title. It takes the middle, and its
+  conversation moves to its right. The two are cards in one frame on the bracket's ground; the conversation's tab in
+  the inbox is on that ground and runs into the frame; in the tab the conversation's row is on the conversation
+  card's ground and the design's row on the middle card's. Close returns to the conversation alone. `subject-open`
+- A contract and an epic are rows under their design in the tree and open the same way. `subject-contract`,
+  `subject-epic`
+- Collapsed, and under 1250, the inbox's rail keeps the tab as a stack of marks. `explore-rail`
 - An epic steered without a design is named in the title the same way. `subject-epic-alone`
 - Several designs: two names, then "+N", which opens the list of all of them. `subject-many`, `subject-many-open`
 - What runs under the conversation is a line above the composer for each thing: who, what it is doing, for how long.
   `activity-one`, `activity-several`
-- Pressing a line opens its detail beside the chat. `activity-open`
+- A running thing is also a row under its conversation in the inbox's tree. Opened, from its row or its line, it takes
+  the middle like anything else, and its line is lit. `activity-open`
 - When it ends, or fails, its line goes and it is a line in the conversation. `activity-ended`, `activity-failed`
 
 The bracket's colour, three candidates: `compare-bracket-raised` (the default), `compare-bracket-tint`,

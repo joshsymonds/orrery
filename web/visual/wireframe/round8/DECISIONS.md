@@ -30,7 +30,7 @@ letters is at the top of that file.
 Open `index.html` (the board lists every scenario with its id and basis), `desk.html#<id>`, `narrow.html#<id>` (the
 desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Left and right arrows page through.
 
-104 scenarios: 102 drawn for the desk, 103 for the phone. Three scripts check them, and none takes a picture:
+105 scenarios: 103 drawn for the desk, 103 for the phone. Three scripts check them, and none takes a picture:
 
 - `node check.mjs` runs every page's scripts without a browser, draws every scenario, and holds the drawings to the
   corrections.
@@ -38,7 +38,7 @@ desk's drawing in a window 1000 wide), `phone.html#<id>` and `catalog.html`. Lef
 - `PLAYWRIGHT_CORE=<node_modules> node overflow.mjs` opens every page in a headless browser and reads lengths from the
   DOM. It fails when a page is wider than its window, when an element ends past the window with nothing clipping it,
   or when content spills out of its box. It measures every drawing at 1440, 1100 and 1000 for the desk and 412 for the
-  phone, every frame with the wireframe's bar at 1440 and 1100, and the board and the catalogue: 1027 pages. It
+  phone, every frame with the wireframe's bar at 1440 and 1100, and the board and the catalogue: 1034 pages. It also reads the look and the links of D11 from computed styles. It
   writes nothing.
 
 ## The owner's corrections
@@ -600,7 +600,93 @@ collapsed, and you click on and explore them there". This is that try; the phone
   6; Close returns to the conversation.
 - The detail of something running still opens beside the chat: it is opened from the chat's own activity line.
 - Supersedes, at the desk only, D5's bracket for a design, contract or epic: the tree's current row is the link. The
-  phone keeps the sheet and its bracket.
+  phone keeps the sheet and its bracket. **D11 keeps this arrangement and replaces how it is drawn.**
 - On the way, three components learned to wrap in a narrow column instead of pushing past it: a starts-after chip in a
   table cell, a folded question's line, and a question thread's head.
 
+## D11. Opened, a thing is a card in the middle, held in one frame with its conversation, and the inbox's tab joins the frame
+
+Owner, on D10's drawing (2026-11-23): "Nope, bad. This loses all the rounded corners and different backdrop
+colors/textures. It is confusing how the center window related to either the inbox or the right-hand conversation
+pane." `[C L3108 8f81aefe]`. And, when a pane beside the chat was offered again: "No … I want the look of what it did
+before with the Star Trek style UI. But the conversation should be on the right-hand side and the middle area should be
+linked to the inbox AND conversation using the guidance I said earlier." `[C L3115 13060eba]`.
+
+So D10's arrangement stays and its drawing goes. The look is the one he liked in D5 and D6: rounded forms, a ground
+for each surface, and a bracket that joins things without a word.
+
+**The arrangement** (D10's, unchanged). At the desk the inbox is on the left, with the design expanded as a tree under
+its conversation. What he opens takes the middle. The conversation that owns it is on its right.
+
+**Three surfaces, each its own.**
+
+| surface | ground | form |
+|---|---|---|
+| the inbox | `surface-side`, with each project a card on `surface-well` (round 6) | a flat column at the window's edge |
+| what was opened | `surface-side` | a card, `radius-3` on all four corners, three parts of the room |
+| its conversation | `surface-page`, as a conversation always is | a card, `radius-3` on all four corners, two parts of the room, never narrower than the inbox and a little |
+| the bracket: frame and tab | `surface-raised` (D6) | `space-8` thick around and between the cards; the tab's outer corners `radius-3` |
+
+The middle is two steps darker than the conversation, the difference he accepted for the pane in D5. It shares its
+token with the inbox's column; what separates them is the bracket's spine down the whole of its left edge, its rounded
+corners, and the projects' cards in the inbox, which are on a third ground. `QUESTIONS.md` 3 asks whether that is
+enough.
+
+**What carries the two links.** One shape, the bracket, on one ground:
+
+- **The frame.** What was opened and its conversation are two cards inside one frame. A band of the bracket runs over
+  both, between them and under them. That is the link between the middle and the conversation: they are in the same
+  thing.
+- **The tab.** In the inbox, the conversation whose work is open stands on the bracket's ground with its whole tree,
+  and that block runs to the inbox's right edge, where it meets the frame's spine; a small curve above it and below it
+  turns the tab into the spine. The inbox has no edge of its own there. That is the link between the middle and the
+  inbox: the frame grows out of that row.
+- **Each row wears its card's ground.** In the tab, the conversation's row is on `surface-page`, as the conversation's
+  card is, and the row of the thing that is open is on `surface-side`, as the middle card is. Every other row of the
+  tree is plain on the bracket. So the tab is the frame in small: two dark-and-light pieces in one bracket.
+- **The head of the middle** begins with the mark its row has in the tree and the word for its kind: design, contract,
+  epic, running.
+
+No word says any of this. `subject-open`, `subject-contract`, `subject-epic`, `subject-epic-alone`,
+`contract-proposed`, `design-overview`, `design-epics-running`, and every scenario that opens something.
+
+**The conversation is still the conversation.** Its card has its whole head (project, title, context, Find, More, the
+machine), the chat, what runs under it, and the composer. At the card's width it is laid out as the phone lays a
+conversation out: no gutter of times, and the machine's band in one row. Its title names no work (D10): the card beside
+it is the work. `check.mjs` fails a card without a composer.
+
+**Under 1250** the inbox is its rail, and nothing else changes. The rail keeps the tab: under its project, the
+conversation's mark, the design's, and a mark for each contract or epic, on the bracket's ground to the rail's edge,
+where it meets the same spine; the conversation's mark is on `surface-page` and the open thing's on `surface-side`. The
+two cards stay side by side: with the inbox at 64 there is more room for them at 1000 than at 1250 with it docked.
+Nothing lies over anything. `explore-rail`
+
+**Everything that opens, opens this way.** D10 kept the detail of a running thing beside the chat. It is in the middle
+now, like the rest: he said "Epics/agents/workers SHOULD be in the inbox tree view" `[C L2892 6285e3a3]`, so a
+conversation's running things are rows under it in the tree (a design's own steps under the design), the row of the
+one that is open is on the middle card's ground, and its line above the composer is lit on the bracket's ground.
+Nothing opens beside the chat at the desk any more, and `check.mjs` fails a drawing where something does.
+`activity-open`
+
+**The phone is unchanged**: a sheet over the chat, in the bracket that begins at the lit name in the title (D9).
+
+**Two things the narrow middle needed.**
+
+- A table in the middle lays itself out for the card's own width: under 760 of it, the phone's table, each row a short
+  block. With the inbox docked the middle is under 760 on any window narrower than about 1640.
+- The inbox is scrolled to the project that holds the tab when something opens, and its rows scroll without a
+  scrollbar's track, which would otherwise lie between the tab and the frame. `BACKLOG.md` T1.
+
+**Kept.** D6's colour and its COMPARE group, now drawn in the frame; D7's controls and labels; D9's plain link in the
+title, with no "Working on" row, no pill and no alert in a head; the type; code in mono.
+
+**Superseded.** What D10 drew: flat pages on one ground with a hairline between them, the tree's current row as the
+only link, the record lying over its conversation under 1250, and a running thing's detail beside the chat. And D5's
+bracket at the desk, which held a pane beside the chat.
+
+**How it is checked without a picture.** `check.mjs`: every desk drawing with something opened has the frame, exactly
+one tab in the inbox and one on its rail, a head that begins with a mark and a kind, and a conversation card with a
+composer and no work link. `overflow.mjs`, from computed styles at 1440, 1100 and 1000: the two cards are rounded and
+on different grounds; the frame is on a third, which is not the inbox's; the tab is on the frame's ground and its
+right edge touches the frame's left; in the tab the conversation's row is on the conversation card's ground and the
+open thing's row on the middle card's; the conversation's card is at least 380 wide and the middle is wider.

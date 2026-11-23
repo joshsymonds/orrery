@@ -103,7 +103,7 @@
       convo: dConvo, record: () => O.designPage(ap({ tone: 'live', pills: [['drafting', 'live'], ['Q3 is open', 'attention']], stageWords: D.words('Design', 'drafting 1 contract'), now: 'The Director is drafting one contract. What could go wrong is written; what will be true when done is being written.', approaches: D.CHOSEN, contracts: dList(), contractsNote: '1 being drafted', log: D.log('start', 'q124', 'approach'), scrollTo: '#contracts' })),
     }));
   grow('contract-drafting', 'A contract while it is drafted', 'round 6 flows.md 7 · agreed [C L1925], [C L1976]',
-    'The draft is read as it is written, row by row, in the design’s pane: the head of the pane still says design, then the design, then this contract. A section not yet written is not drawn; the one being written says so, and the row being added is dashed. Accept is closed until it is proposed.', () => ({
+    'The draft is read as it is written, row by row, in the middle, as anything opened is: its head says contract, then the design, then this contract. A section not yet written is not drawn; the one being written says so, and the row being added is dashed. Accept is closed until it is proposed.', () => ({
       convo: { ...dConvo, here: 'tide-alerts' },
       record: () => O.contractPage(draft(), { design: { slug: D.SLUG, words: 'drafting 1 contract', contracts: dList() }, bar: { state: 'drafting' } }),
     }));

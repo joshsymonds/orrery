@@ -11,7 +11,7 @@
   appear('design-said', 'He says to design it, and the design appears', 'PROCESS.md 1 · correction 1 [C L2230 63c9ab18]',
     'The conversation was already about the stale table. He says “Agreed, let’s brainstorm this.” and the Director starts a design with a tool call; one line in the transcript records it, and from then on the conversation’s title names the design: “tidepool › the stale table · tide-alerts”. He restated nothing: the Director wrote what was asked for from the conversation. There is no other way to start a design.', () => ({
       convo: said, phone: () => D.convo(said),
-    }), { differs: ['On touch the design’s name follows the project, over the title.'], narrow: 'Under 1250 nothing differs: the design is named in the title, and no pane is open.' });
+    }), { differs: ['On touch the design’s name follows the project, over the title.'], narrow: 'Under 1250 nothing differs: the design is named in the title, and nothing is open.' });
 
   const first = () => D.design({ stage: 'Research', tone: 'live', pills: [['started 13:02', 'live']], stageWords: { Research: 'starting' },
     now: 'The Director started this design from what you said. Its research and its first questions come next, by themselves.', log: D.log('start') });
