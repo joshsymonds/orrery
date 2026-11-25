@@ -180,65 +180,72 @@ The old bar, to compare: `baseline-bar-agent`, `baseline-bar-design`, `baseline-
 ## 10a. Motion: where things move
 
 Four moves, each a scenario with a Play control in the wireframe's bar (D16). The page shows the state before; Play
-runs to the state after. All parts of a move start together.
+runs to the state after. Every part of a move starts at once except the card, which rises out of its neck a beat
+later, `--o-delay-rise` (120 ms) after the neck begins to grow (D20). A part that waits holds its first frame while it
+waits: it is not drawn at rest and then jumped back.
 
 One rule: what stays and changes place moves there; what is opened rises out of its row's neck, and what is folded
 back goes into it; what is replaced where it stands fades and does not move; a neck grows from its row and draws back
-into it. The times are the system's: layout 280 ms, drill 320 ms, state 200 ms, all ease-out; leave 200 ms, ease-in.
+into it. The times are the system's: layout 280 ms, state 200 ms, both ease-out; leave 200 ms, ease-in; and D20's
+rise 450 ms on `cubic-bezier(0.3, 0, 0.1, 1)`, fold 280 ms ease-in, and the rise's delay 120 ms. Until the system's
+tokens.json takes D20's, they are in `css/move.css`.
 
 "Rises out of its neck" is: the card is scaled about the point on its left edge at the height of its row's middle,
-from 0.86 of its width and 0.5 of its height, from transparent, and from `--o-distance-drill` (16) to the left of its
-place. "Folds" is that in reverse. "A neck" is the last 12 or 16 of a row, past the tab's edge: it is revealed from
+from 0.5 of its width and 0.2 of its height, from transparent, solid 30% of the way in, and from `--o-distance-rise`
+(48) to the left of its place, over `--o-move-rise`. "Folds" is that in reverse, over `--o-move-fold`, solid until 70%
+of the way. (D16 drew it from 0.86 by 0.5, 16 away, over `--o-move-drill`: D20 replaced it.)
+"A neck" is the last 12 or 16 of a row, past the tab's edge: it is revealed from
 the row outward, with its two small curves.
 
-**Opening something from the tree, its conversation open alone.** `motion-open`, 320 ms in all.
+**Opening something from the tree, its conversation open alone.** `motion-open`, 570 ms in all.
 
 | part | what it does | from, to | token |
 |---|---|---|---|
 | the conversation's head | stays; its work link goes at once, since the card is the work now | | |
-| the conversation's chat, with the machine's band | moves right | from the middle of the room beside the inbox to the right-hand column (330 at a 1440 window, 274 at 1000) | `--o-move-layout` |
-| the card | rises out of its neck | from the mouth of the neck, at its row's height, to its place under the head | `--o-move-drill` |
+| the conversation's chat, with the machine's band | moves right | from the middle of the room beside the inbox to the right-hand column (330 at a 1440 window, 274 at 1000) | `--o-move-rise` |
+| the card | rises out of its neck, `--o-delay-rise` after it starts to grow | from the mouth of the neck, at its row's height, to its place under the head | `--o-move-rise` |
 | the neck of the row he pressed, and the conversation's row's neck | grow | from the row to the inbox's edge | `--o-move-state` |
 | the conversation's block | becomes the tab: its ground goes from `surface-side` to the bracket's | | `--o-move-state` |
 | the pressed row's colour, the card's spine | at once, on the press | | |
 
-**Switching to another thing of the same conversation.** `motion-switch`, 320 ms in all.
+**Switching to another thing of the same conversation.** `motion-switch`, 570 ms in all.
 
 | part | what it does | from, to | token |
 |---|---|---|---|
 | the inbox, the tab, the conversation's head, its chat, its row's neck | stay | | |
-| the old card | folds | into its own row | `--o-move-leave` |
+| the old card | folds | into its own row | `--o-move-fold` |
 | the old row | loses the open colour, and its neck draws back | | `--o-move-leave` |
-| the new card | rises out of its neck, over the old one as it goes | from the new row's height | `--o-move-drill` |
+| the new card | rises out of its neck, over the old one as it goes, `--o-delay-rise` after the move starts | from the new row's height | `--o-move-rise` |
 | the new row's neck | grows | | `--o-move-state` |
 
-**Switching to a thing of another conversation.** `motion-other`, 320 ms in all.
+**Switching to a thing of another conversation.** `motion-other`, 570 ms in all.
 
 | part | what it does | from, to | token |
 |---|---|---|---|
 | the layout: a head across the top, a card on the left, a chat on the right | stays | | |
 | the inbox | stays, and does not scroll: he pressed a row he could see | | |
-| the old card, the old row and its neck | as in a switch | | `--o-move-leave` |
+| the old card, the old row and its neck | as in a switch | | `--o-move-fold`, `--o-move-leave` |
 | the old tab | its ground and the conversation's neck fade back to an ordinary block | | `--o-move-leave` |
-| the new card | rises out of its neck | from the new row's height | `--o-move-drill` |
+| the new card | rises out of its neck, `--o-delay-rise` after the move starts | from the new row's height | `--o-move-rise` |
 | the new conversation's block | becomes the tab, and both its necks grow | | `--o-move-state` |
 | the head's title, the machine's band, the chat | replaced where they stand: the new ones fade in, and nothing slides | | `--o-move-state` |
 
-**Folding back.** `motion-close`, 280 ms in all. Fold back or `]`.
+**Folding back.** `motion-close`, 400 ms in all. Fold back or `]`.
 
 | part | what it does | from, to | token |
 |---|---|---|---|
-| the card | folds | along its neck into its row | `--o-move-leave` |
-| both necks | draw back | into their rows | `--o-move-leave` |
+| the card | folds | along its neck into its row | `--o-move-fold` |
+| both necks | draw back, `--o-delay-rise` after the card starts to fold; they leave the page at their own end, not at the tab's | into their rows | `--o-move-leave` |
 | the tab | fades back to an ordinary block, and the row loses the open colour | | `--o-move-leave` |
-| the conversation's chat | moves back | from the right-hand column to the middle | `--o-move-layout` |
+| the conversation's chat | moves back, `--o-delay-rise` after the card starts to fold | from the right-hand column to the middle | `--o-move-layout` |
 | the conversation's head | stays; its work link is back at once | | |
 
 - **Under 1250** the moves are the same from the rail: a card rises out of the mark of what was opened, and the
   mark's lozenge is the neck. An epic steered without a design has no mark on the rail until it is open.
 - **On the phone** the chat does not move. Opening: the band arrives under the head (`--o-move-state`) and the sheet
-  unfolds down from it, scaled about its top edge from half its height, from transparent and from 16 above
-  (`--o-move-drill`). Folding back: the reverse (`--o-move-leave`). `motion-open`, `motion-close`
+  unfolds down from it, `--o-delay-rise` later, scaled about its top edge from 0.15 of its height, from transparent,
+  solid 30% of the way in, and from `--o-distance-rise` (48) above (`--o-move-rise`). Folding back: the reverse, solid
+  until 70% of the way (`--o-move-fold`). `motion-open`, `motion-close`
 - **With reduced motion** nothing moves: each of these is a plain swap to the state after.
 - **Not drawn.** Opening a thing of another conversation from a conversation alone: `motion-other` with no card to
   fold. The docked inbox giving way to its rail under 1250 as something opens. A design to its epic inside the
