@@ -254,7 +254,8 @@ for (const frame of ['desk', 'phone']) {
     // A move (the MOTION group): the drawing is the state before, and the state after is a drawing too, held to
     // everything a drawing is held to. A move is one the sheet has rules for, and it changes something.
     const move = s.motion && s.motion[frame];
-    if ((s.group === O.MOTION) !== !!move) fail(`${frame} ${s.id}`, move ? 'draws a move outside the motion group' : 'is in the motion group and draws no move for this drawing');
+    if (O.MOVING.includes(s.group) !== !!move) fail(`${frame} ${s.id}`, move ? 'draws a move outside the motion groups' : 'is in a motion group and draws no move for this drawing');
+    if (move && move.strength && !motionCss.includes(`[data-mo-strength="${move.strength}"]`)) fail(`${frame} ${s.id}`, `names the strength “${move.strength}”, which css/design.css has no rules for`);
     if (!move) continue;
     const where = `${frame} ${s.id}, the state after`;
     if (!MOVES[frame].includes(move.move)) fail(where, `names the move “${move.move}”, which css/design.css has no rules for on the ${frame}`);

@@ -1052,3 +1052,38 @@ contract stage's clients are built to, on the web and on Android. Its drawings a
 departs from them needs his word, recorded here as a new decision. What QUESTIONS.md still holds open stays open until
 he answers it.
 
+
+## D20. A card rises bolder
+
+Owner, on the app built to D16 (2026-11-24): "Except animations aren't so great! When I click on an epic, the
+animation expand it is a bit weak unfortunately." Shown D16 beside two stronger candidates ("Compare: how strongly a
+card rises"), he chose bolder: "This looks good. We can build on this." It answers `QUESTIONS.md`'s "how far the card
+travels as it rises", and it changes D16's numbers and one of its rules. The rest of D16 stands.
+
+**Why D16 read as weak.** The card started at 0.86 of its width and half its height, 16 from its place, so it barely
+changed size; its curve, the system's out ease over 320ms, had done half the move at 64ms and four fifths at 128ms,
+and the card faded in over the same time, so what he saw was a fade of about a tenth of a second; and every part
+started together, so nothing showed the card coming out of its neck.
+
+**What changes.**
+
+| part | D16 | D20 |
+|---|---|---|
+| the card's start | 0.86 wide, 0.5 tall, `--o-distance-drill` (16) toward its row | 0.5 wide, 0.2 tall, `--o-distance-rise` (48) toward its row |
+| the card's rise | `--o-move-drill`: 320ms, out ease | `--o-move-rise`: 450ms, `cubic-bezier(0.3, 0, 0.1, 1)`, half the move at about 130ms |
+| when it starts | with the neck | `--o-delay-rise` (120ms) after the neck begins to grow |
+| its opacity | fades over the whole rise | solid 30% of the way in, so he sees it grow, not fade |
+| the chat, opening | `--o-move-layout`, ahead of the card | `--o-move-rise`, with the card |
+| folding back | the card over `--o-move-leave` (200ms), the neck with it | the card over `--o-move-fold` (280ms, in ease), solid until 70% of the way; the neck draws back `--o-delay-rise` later; the chat moves back over `--o-move-layout` after the same delay |
+| the phone's sheet | unfolds from 0.5 of its height, 16 down | unfolds from 0.15 of its height, 48 down, over `--o-move-rise` after `--o-delay-rise`; folds up the same way |
+
+So the rule "parts of one move start together" becomes: the neck starts, and the card rises out of it a beat later.
+Every other part of D16 stands: what moves, what fades, what stays, the reduced-motion swap, and `--o-distance-drill`
+and `--o-move-drill` for everything else that uses them.
+
+**Where it is drawn.** The MOTION group's four moves are drawn at D20. "Compare: how strongly a card rises" keeps D16,
+bolder and boldest side by side, as the record of the choice. `css/move.css` holds D20's tokens until the system's
+tokens.json takes them; it then goes, and the boldest candidate's rules with it.
+
+**Held to.** `check.mjs` fails a move that names a strength `css/design.css` has no rules for. `overflow.mjs` plays every
+move, at every strength, as before.

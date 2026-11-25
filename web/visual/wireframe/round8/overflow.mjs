@@ -214,7 +214,9 @@ const played = async ({ hash, kind, moving }) => {
   const before = stage.innerHTML;
   const done = O.play();
   const running = document.getAnimations().filter((a) => /^mo-/.test(a.animationName || ''));
-  const names = new Set(running.map((a) => a.animationName));
+  // A strength's keyframes (css/move.css) are its move's, named with the strength after two dashes: mo-rise--bolder is
+  // the card's rise, drawn bolder.
+  const names = new Set(running.map((a) => a.animationName.replace(/--[a-z]+$/, '')));
   // What each move must move. The names are the sheet's keyframes (css/design.css, 14).
   const MOVES = {
     desk: { open: ['mo-rise', 'mo-over', 'mo-neck', 'mo-tab'], switch: ['mo-rise', 'mo-fold', 'mo-neck', 'mo-neck-back', 'mo-leave'], other: ['mo-rise', 'mo-fold', 'mo-neck', 'mo-neck-back', 'mo-leave', 'mo-arrive', 'mo-tab'], close: ['mo-fold', 'mo-over', 'mo-neck-back', 'mo-leave'] },

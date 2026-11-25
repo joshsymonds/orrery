@@ -18,7 +18,8 @@
   //   narrow: what the desk under 1250 does differently here, in a sentence, when it is more than the panel lying over
   //   the conversation.
   //   motion: a move between two states. The scenario's drawing is the state before; motion.desk and motion.phone are
-  //   each { to: a function that returns the state after, move: the name the sheet's rules know the move by }.
+  //   each { to: a function that returns the state after, move: the name the sheet's rules know the move by,
+  //   strength: optionally, the name of a candidate strength the sheet's rules draw the move at (css/move.css) }.
   O.scenario = (s) => {
     if (O.scenarios.some((have) => have.id === s.id)) throw new Error(`scenario ${s.id} is registered twice`);
     if (!s.basis) throw new Error(`scenario ${s.id} names no basis`);
@@ -37,7 +38,11 @@
   // A move is drawn as a scenario with a Play control in the wireframe's bar: its drawing is the state before, and
   // Play runs it to the state after.
   O.MOTION = 'Motion: where things move';
-  O.GROUPS = ['A design appears', 'The design growing', 'The steelman', 'Contracts of a design', 'A contract', 'After acceptance', 'Delegated work', O.HEAD, O.MOTION, O.COMPARE_JOIN, O.COMPARE, 'Notices and attention', 'Errors and edge cases', O.BASELINE, O.PROPOSALS];
+  // The same moves at the candidate strengths of a card's rise, beside D16's, which is the default (css/move.css).
+  O.COMPARE_MOTION = 'Compare: how strongly a card rises';
+  O.COMPARES.unshift(O.COMPARE_MOTION);
+  O.MOVING = [O.MOTION, O.COMPARE_MOTION];
+  O.GROUPS = ['A design appears', 'The design growing', 'The steelman', 'Contracts of a design', 'A contract', 'After acceptance', 'Delegated work', O.HEAD, O.MOTION, O.COMPARE_MOTION, O.COMPARE_JOIN, O.COMPARE, 'Notices and attention', 'Errors and edge cases', O.BASELINE, O.PROPOSALS];
 
   const params = () => {
     const [id, ...rest] = location.hash.replace(/^#/, '').split('&');
@@ -58,6 +63,7 @@
     const next = withDrawing[(at + 1) % withDrawing.length];
     const groups = O.GROUPS.map((g) => [g, withDrawing.filter((s) => s.group === g)]).filter(([, list]) => list.length);
     const mono = document.documentElement.dataset.face === 'mono';
+    const slow = document.documentElement.dataset.slow === 'on';
     const link = (to, label) => `<a class="${frame === to ? 'on' : ''}" href="${to}.html#${esc(current && current[drawingOf(to)] ? current.id : '')}">${label}</a>`;
     return `<span class="wf-l">WIREFRAME · ROUND 8</span>`
       + `<a href="index.html">board</a>${link('desk', 'desk')}${link('narrow', 'narrow')}${link('phone', 'phone')}`
@@ -69,6 +75,7 @@
       + `${when(current && O.COMPARES.includes(current.group), () => '<span class="wf-prop alt" title="One of several candidates drawn to compare; the first of its group is the default">COMPARE</span>')}`
       + `${when(motionOf(current, frame), () => `<span class="wf-prop alt" title="A move between two states. The page shows the state before; Play runs it to the state after. Play and these two links are the wireframe’s, not the design’s.">MOTION</span>`
         + `<button class="wf-play" type="button" data-wf-play title="Run the move from the state before to the state after  p">▶ Play</button>`
+        + `<a class="${slow ? 'on' : ''}" href="#" data-wf-slow title="Play at a quarter of the speed, to see each part  s">slow</a>`
         + `<a class="${end ? '' : 'on'}" href="#${esc(current.id)}" data-wf-state>before</a><a class="${end ? 'on' : ''}" href="#${esc(current.id)}&end" data-wf-state>after</a>`)}`
       + `<span class="wf-note">${esc(current ? `${at + 1} of ${withDrawing.length} · ${current.id} · from ${current.basis} · ${current.note || ''}` : '')}</span>`
       + `<span class="wf-right">${when(current && !current.phone, () => '<span>no phone drawing</span>')}${when(current && !current.desk, () => '<span>no desk drawing</span>')}<a href="#" data-wf-face>${mono ? 'type: all mono, as round 6' : 'type: Inter and mono'}</a></span>`;
@@ -137,7 +144,7 @@
     if (frame === 'narrow') {
       // The narrow frame's drawing is a page of its own: tell it to play.
       const inner = stage.querySelector('iframe');
-      if (inner) inner.contentWindow.postMessage('wf-play', '*');
+      if (inner) inner.contentWindow.postMessage(document.documentElement.dataset.slow === 'on' ? 'wf-play-slow' : 'wf-play', '*');
       return;
     }
     const { id } = params();
@@ -165,18 +172,24 @@
     aim(was);
     was.classList.add('mo-was');
     was.dataset.moWas = move.move;
+    if (move.strength) was.dataset.moStrength = move.strength;
     was.insertAdjacentHTML('beforebegin', move.to());
     const now = stage.querySelector('.app');
     settle(now);
     aim(now);
     const chat = shown(now, '.cwrap > .page');
     if (chat && xWas !== null) now.style.setProperty('--mo-dx', `${xWas - midX(chat)}px`);
+    if (move.strength) now.dataset.moStrength = move.strength;
     now.dataset.mo = move.move;
-    await Promise.all(document.getAnimations().filter((a) => /^mo-/.test(a.animationName || '')).map((a) => a.finished.catch(() => {})));
+    const moves = document.getAnimations().filter((a) => /^mo-/.test(a.animationName || ''));
+    // Slow plays every part at a quarter of its speed: the wireframe's own control, to see each part, not the design's.
+    if (document.documentElement.dataset.slow === 'on') moves.forEach((a) => { a.playbackRate = 0.25; });
+    await Promise.all(moves.map((a) => a.finished.catch(() => {})));
     if (mine !== plays) return;
     // What is left is the state after and nothing else: exactly what the address ending in &end draws.
     was.remove();
     delete now.dataset.mo;
+    delete now.dataset.moStrength;
     // (A browser writes the style attribute out only when it is read, so it is read before it is removed.)
     [now, ...now.querySelectorAll('.xmid')].forEach((el) => { if (el.getAttribute('style') !== null) el.removeAttribute('style'); });
   };
@@ -185,13 +198,24 @@
     window.addEventListener('hashchange', O.show);
     document.addEventListener('change', (e) => { if (e.target.matches('[data-wf-pick]')) location.hash = e.target.value; });
     // The narrow frame plays its drawing by telling the page inside it to.
-    window.addEventListener('message', (e) => { if (e.data === 'wf-play') O.play(); });
+    window.addEventListener('message', (e) => {
+      if (e.data !== 'wf-play' && e.data !== 'wf-play-slow') return;
+      if (e.data === 'wf-play-slow') document.documentElement.dataset.slow = 'on'; else delete document.documentElement.dataset.slow;
+      O.play();
+    });
     document.addEventListener('click', (e) => {
       if (e.target.closest('[data-wf-play]')) { O.play(); return; }
       // Before and after draw their state even when the address already names it: Play leaves the state after on a
       // page whose address is the state before.
       const state = e.target.closest('[data-wf-state]');
       if (state) { e.preventDefault(); plays += 1; location.hash = state.getAttribute('href').slice(1); O.show(); return; }
+      if (e.target.closest('[data-wf-slow]')) {
+        e.preventDefault();
+        const root = document.documentElement;
+        if (root.dataset.slow === 'on') delete root.dataset.slow; else root.dataset.slow = 'on';
+        O.show();
+        return;
+      }
       const face = e.target.closest('[data-wf-face]');
       if (face) {
         e.preventDefault();
@@ -208,6 +232,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'p') { O.play(); return; }
+      if (e.key === 's') { document.querySelector('[data-wf-slow]')?.click(); return; }
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       const step = document.querySelectorAll('.wf-step a')[e.key === 'ArrowLeft' ? 0 : 1];
       if (step) location.hash = step.getAttribute('href').slice(1);

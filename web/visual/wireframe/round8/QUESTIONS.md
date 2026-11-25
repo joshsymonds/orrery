@@ -53,6 +53,11 @@ Still mine until you say otherwise, and each visible in `subject-open`:
 - **How far the card travels as it rises.** It starts at 0.86 of its width and half its height, about the point where
   its neck comes in (`motion-open`, Play). That is my eye's guess at "pops up from its row" without a lurch; say if
   it should be bolder or plainer.
+  **Answered: bolder** (2026-11-24): "When I click on an epic, the animation expand it is a bit weak." Two candidates
+  are drawn beside D16 in "Compare: how strongly a card rises", each opening, switching and folding back, with Play
+  and slow: `compare-rise-bolder-open` (from half its width and a fifth of its height, 48 away, 450ms, after the neck
+  starts) and `compare-rise-boldest-open` (from a quarter by a twelfth, 72 away, 560ms, a slight overshoot). The
+  values are in css/move.css; the chosen one becomes D20 and moves into the system's tokens.
 
 ## 3a. What colour is the bracket?
 

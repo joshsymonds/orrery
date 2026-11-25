@@ -731,6 +731,34 @@ a.tr.heads:hover, .tr.heads.hover { background: var(--o-surface-raised); }
   .app.touch.mo-was .sheet-scrim.rec { animation: mo-leave var(--o-move-leave) forwards; }
   .app.touch.mo-was .sheet-scrim.rec > .sheet.tall { animation: mo-fold-up var(--o-move-leave) forwards; transform-origin: 50% 0; }
 }
+/* The strength of a card's rise, drawn to compare (css/move.css; "Compare: how strongly a card rises"). D16's move is
+   the default and its rules above stand; a move whose app names a strength (data-mo-strength) changes only these:
+   the card rises from much less of its size and further toward its row, starting once its neck has begun to grow,
+   on a longer curve, and is solid a third of the way in, so he sees it grow and not fade; the chat moves over with
+   the card, not ahead of it; folding back, the neck draws back once the card has begun to go into it. */
+@media (prefers-reduced-motion: no-preference) {
+  .app[data-mo][data-mo-strength="bolder"] .xmid { animation: mo-rise--bolder var(--o-move-rise) var(--o-delay-rise) backwards; }
+  .app[data-mo][data-mo-strength="boldest"] .xmid { animation: mo-rise--boldest var(--o-move-rise-bold) var(--o-delay-rise) backwards; }
+  .app.mo-was[data-mo-strength="bolder"] .xmid { animation: mo-fold--bolder var(--o-move-fold) forwards; }
+  .app.mo-was[data-mo-strength="boldest"] .xmid { animation: mo-fold--boldest var(--o-move-fold) forwards; }
+  .app[data-mo="open"][data-mo-strength] .xconv .cwrap > .page, .app[data-mo="open"][data-mo-strength] .xconv .strip.mband { animation: mo-over var(--o-move-rise) backwards; }
+  .app[data-mo="close"][data-mo-strength] .cwrap > .page { animation: mo-over var(--o-move-layout) var(--o-delay-rise) backwards; }
+  .app.mo-was[data-mo-strength] .xtab > .row.open, .app.mo-was[data-mo-strength] .xtab .row.cur, .app.mo-was[data-mo-strength] .vtab .vmark.vconv, .app.mo-was[data-mo-strength] .vtab .vmark.cur { animation: mo-neck-back var(--o-move-leave) var(--o-delay-rise) forwards; }
+  .app.touch[data-mo][data-mo-strength="bolder"] .sheet-scrim.rec > .sheet.tall { animation: mo-rise-down--bolder var(--o-move-rise) var(--o-delay-rise) backwards; }
+  .app.touch[data-mo][data-mo-strength="boldest"] .sheet-scrim.rec > .sheet.tall { animation: mo-rise-down--boldest var(--o-move-rise-bold) var(--o-delay-rise) backwards; }
+  .app.touch.mo-was[data-mo-strength="bolder"] .sheet-scrim.rec > .sheet.tall { animation: mo-fold-up--bolder var(--o-move-fold) forwards; }
+  .app.touch.mo-was[data-mo-strength="boldest"] .sheet-scrim.rec > .sheet.tall { animation: mo-fold-up--boldest var(--o-move-fold) forwards; }
+}
+/* bolder: from half its width and a fifth of its height; boldest: from a quarter of its width and a twelfth of its
+   height. Solid a third (bolder) or a quarter (boldest) of the way in, and until two thirds of the way out. */
+@keyframes mo-rise--bolder { from { opacity: 0; transform: translateX(calc(-1 * var(--o-distance-rise))) scale(0.5, 0.2); } 30% { opacity: 1; } }
+@keyframes mo-rise--boldest { from { opacity: 0; transform: translateX(calc(-1 * var(--o-distance-rise-bold))) scale(0.25, 0.08); } 25% { opacity: 1; } }
+@keyframes mo-fold--bolder { 70% { opacity: 1; } to { opacity: 0; transform: translateX(calc(-1 * var(--o-distance-rise))) scale(0.5, 0.2); } }
+@keyframes mo-fold--boldest { 70% { opacity: 1; } to { opacity: 0; transform: translateX(calc(-1 * var(--o-distance-rise-bold))) scale(0.25, 0.08); } }
+@keyframes mo-rise-down--bolder { from { opacity: 0; transform: translateY(calc(-1 * var(--o-distance-rise))) scale(1, 0.15); } 30% { opacity: 1; } }
+@keyframes mo-rise-down--boldest { from { opacity: 0; transform: translateY(calc(-1 * var(--o-distance-rise-bold))) scale(1, 0.05); } 25% { opacity: 1; } }
+@keyframes mo-fold-up--bolder { 70% { opacity: 1; } to { opacity: 0; transform: translateY(calc(-1 * var(--o-distance-rise))) scale(1, 0.15); } }
+@keyframes mo-fold-up--boldest { 70% { opacity: 1; } to { opacity: 0; transform: translateY(calc(-1 * var(--o-distance-rise-bold))) scale(1, 0.05); } }
 .app.mo-was { position: absolute; inset: 0; visibility: hidden; background: none; pointer-events: none; }
 .app.mo-was .xmid, .app.mo-was > .inbox, .app.mo-was > .rail.start, .app.touch.mo-was .sheet-scrim.rec { visibility: visible; }
 .app.mo-was[data-mo-was="open"] > .inbox, .app.mo-was[data-mo-was="open"] > .rail.start { visibility: hidden; animation: none; }

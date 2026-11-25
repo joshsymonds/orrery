@@ -1,6 +1,7 @@
-// Holds the wireframe's stylesheets to the tokens. Round 6's lint, with two changes for round 8: css/type.css stands in
-// for the token change the two-face decision needs, so the names it defines count as tokens and it may write lengths as
-// tokens.css does; and css/design.css, round 8's own components, is held as strictly as components.css.
+// Holds the wireframe's stylesheets to the tokens. Round 6's lint, with these changes for round 8: css/type.css stands
+// in for the token change the two-face decision needs, and css/move.css for the one the strength of a card's rise
+// needs, so the names each defines count as tokens and each may write lengths and durations as tokens.css does; and
+// css/design.css, round 8's own components, is held as strictly as components.css.
 //   node lint-css.mjs
 // base.css and components.css are what the two clients will be built from, so in them every colour, length, duration
 // and font comes from a variable that ../../system/tokens.css defines. wire.css draws only the wireframe's own chrome
@@ -14,7 +15,7 @@ const read = (rel) => fs.readFileSync(path.join(here, rel), 'utf8');
 
 const tokens = JSON.parse(read('../../system/tokens.json'));
 const breakpoints = new Set([tokens.layout.breakpointPhone, tokens.layout.breakpointNarrow, tokens.layout.breakpointHeadNarrow]);
-const defined = new Set([...(read('../../system/tokens.css') + read('css/type.css')).matchAll(/(--o-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+const defined = new Set([...(read('../../system/tokens.css') + read('css/type.css') + read('css/move.css')).matchAll(/(--o-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
 
 // What a strict sheet may not hold, each with the reason printed beside the line.
 const STRICT = [
@@ -66,6 +67,7 @@ check('css/base.css', STRICT);
 check('css/components.css', STRICT);
 check('css/design.css', STRICT);
 check('css/type.css', COLOUR_ONLY);
+check('css/move.css', COLOUR_ONLY);
 check('css/wire.css', COLOUR_ONLY);
 
 // The scripts draw with classes. None of them names a colour or a length; mark.js is the logo and is exempt.
@@ -78,7 +80,7 @@ for (const file of fs.readdirSync(path.join(here, 'js')).filter((f) => f.endsWit
 }
 
 // Every token is used somewhere, or it is not part of the language.
-const all = ['css/base.css', 'css/components.css', 'css/design.css', 'css/type.css', 'css/wire.css'].map(read).join('\n') + read('../../system/tokens.css').replace(/(--o-[a-z0-9-]+)\s*:/g, '');
+const all = ['css/base.css', 'css/components.css', 'css/design.css', 'css/type.css', 'css/move.css', 'css/wire.css'].map(read).join('\n') + read('../../system/tokens.css').replace(/(--o-[a-z0-9-]+)\s*:/g, '');
 const unused = [...defined].filter((name) => !name.startsWith('--o-palette-') && !all.includes(`var(${name})`) && !all.includes(`var(${name},`));
 if (unused.length) console.log(`tokens no sheet reads (${unused.length}): ${unused.join(' ')}`);
 

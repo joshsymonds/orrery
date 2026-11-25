@@ -1,0 +1,29 @@
+/* Round 8 wireframe: the motion tokens the strength of a card's rise would need. The owner found the app's open "a bit
+   weak" (2026-11-24): D16's card starts at most of its size, 16 from its place, and its curve has done half the move in
+   64ms, so it reads as a fade. Two stronger candidates are drawn beside D16 in "Compare: how strongly a card rises".
+   This sheet stands in for the token change the chosen one needs, as css/type.css does for the two faces: the names it
+   defines count as tokens, and it may write lengths and durations as tokens.css does. When he chooses, the chosen
+   values move into ../../system/tokens.css and this sheet goes.
+
+   bolder: the card rises over 450ms on a curve that has done half the move at about 130ms, starting after the neck
+   has begun to grow; it starts 48 from its place.
+   boldest: over 560ms on a curve that overshoots its place by about two hundredths and settles; it starts 72 away.
+   Both fold back over 280ms, the neck drawing back after the card has begun to go. */
+:root {
+  --o-move-rise: 450ms cubic-bezier(0.3, 0, 0.1, 1);
+  --o-move-rise-bold: 560ms cubic-bezier(0.34, 1.25, 0.64, 1);
+  --o-move-fold: 280ms cubic-bezier(0.4, 0, 1, 1);
+  --o-delay-rise: 120ms;
+  --o-distance-rise: 48px;
+  --o-distance-rise-bold: 72px;
+}
+
+/* with reduced motion every move is one linear step, and nothing waits */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --o-move-rise: 100ms linear;
+    --o-move-rise-bold: 100ms linear;
+    --o-move-fold: 100ms linear;
+    --o-delay-rise: 0ms;
+  }
+}
