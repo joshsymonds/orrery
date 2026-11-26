@@ -970,7 +970,7 @@ func TestSummarizerInput(t *testing.T) {
 	}
 }
 
-// TestSummarizerLabelCadence checks that a pane is labelled once: the first run asks for a label and writes it, and a
+// TestSummarizerLabelCadence checks that a pane is labeled once: the first run asks for a label and writes it, and a
 // later run, whatever its exchange count, asks for none and leaves the label as it is.
 func TestSummarizerLabelCadence(t *testing.T) {
 	r := newRig(t, nil, 0)

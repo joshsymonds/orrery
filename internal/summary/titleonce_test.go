@@ -8,7 +8,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// TestTitleWrittenOncePane checks that a pane labelled at its first Stop keeps that label through later Stop runs whose
+// TestTitleWrittenOncePane checks that a pane labeled at its first Stop keeps that label through later Stop runs whose
 // replies carry other labels, and that the later runs ask for no label while still writing their summaries.
 func TestTitleWrittenOncePane(t *testing.T) {
 	r := newRig(t, nil, 0)
@@ -22,7 +22,8 @@ func TestTitleWrittenOncePane(t *testing.T) {
 	const later = 12
 	for i := 2; i <= later+1; i++ {
 		r.place(t, "reply", fmt.Sprintf("summary: summary %d\nlabel: other label %d\n", i, i))
-		r.s.Request(t.Context(), exampleRequest(r.pane, true, exampleTranscript(t, i), fmt.Sprintf("Example message %d", i)))
+		message := fmt.Sprintf("Example message %d", i)
+		r.s.Request(t.Context(), exampleRequest(r.pane, true, exampleTranscript(t, i), message))
 		waitIdle(t, r.s)
 		if got, want := r.option(t, protocol.OptionLabel), "first label"; got != want {
 			t.Fatalf("%s after run %d = %q, want %q", protocol.OptionLabel, i, got, want)
@@ -61,7 +62,7 @@ func TestTitleWrittenOnceFreshSummarizer(t *testing.T) {
 		t.Fatalf("argv = %q, want %q", got.args, want)
 	}
 	if strings.Contains(got.stdin, labelMarker) {
-		t.Fatalf("stdin asks for a label of a labelled pane: %q", got.stdin)
+		t.Fatalf("stdin asks for a label of a labeled pane: %q", got.stdin)
 	}
 	if got, want := r.option(t, protocol.OptionLabel), previousLabel; got != want {
 		t.Fatalf("%s = %q, want the pane's %q", protocol.OptionLabel, got, want)

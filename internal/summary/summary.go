@@ -104,7 +104,7 @@ type Summarizer struct {
 	logger  *slog.Logger
 	onWrite func(ctx context.Context, pane string)
 	runs    sync.WaitGroup // one count per run in flight
-	writeMu sync.Mutex     // held around each option write, its label read and Forget's unset, so no write lands after Forget
+	writeMu sync.Mutex     // held around option writes, label reads and Forget's unset, so no write lands after Forget
 
 	mu      sync.Mutex
 	running map[string]bool      // panes with a run in flight
