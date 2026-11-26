@@ -14,8 +14,9 @@ export interface Row {
   // session's id for a session or headless row, and empty for a pane with no orrery_id.
   archiveId: string;
   kind: "pane" | "session";
-  // The row's line, which its title draws after its directory: a pane's summary, a headless session's served headline,
-  // or a Sessions.List row's label, which reads 'session' when it is empty.
+  // The conversation's name, which its title draws after its directory: a pane's Pane.label, its stored title, which is
+  // empty until one is written; a headless session's HeadlessSession.label, its stored title or serve's fallback; or a
+  // Sessions.List row's label, which reads 'session' when it is empty. Never the summary or the headline.
   label: string;
   // The directory the row runs in, which its title draws as the last element of its path. Empty for a Sessions.List row.
   project: string;
@@ -64,8 +65,8 @@ const sessionLabel = "session";
 
 // rowsFrom makes a row of each pane outside orrery's own shells that has a conversation or is unbound, of each session
 // that names no pane, and of each headless session. A pane with no claudeSession and not unbound is a plain shell and
-// makes no row. A row's project is its directory and its label is its line: a pane's summary, a headless session's served
-// headline, or a Sessions.List row's label. A session row is driven by its id, through the session row path,
+// makes no row. A row's project is its directory and its label is its name: a pane's stored title, a headless session's
+// label, or a Sessions.List row's label. A session row is driven by its id, through the session row path,
 // Sessions.WatchConversation and Control.
 export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessSession[] = []): Row[] {
   const archivedSessions = new Map(sessions.map((session) => [session.id, session.archived]));
@@ -87,7 +88,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       id: pane.id,
       archiveId: pane.orreryId,
       kind: "pane",
-      label: pane.summary,
+      label: pane.label,
       project: pane.cwd,
       host: pane.host,
       state: pane.state,
@@ -147,7 +148,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       id: session.id,
       archiveId: session.id,
       kind: "session",
-      label: session.headline,
+      label: session.label,
       project: session.dir,
       host: session.host,
       state: session.state,

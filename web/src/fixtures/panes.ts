@@ -56,7 +56,7 @@ export const reply = (time: bigint, text: string): ItemInit => ({ kind: "reply",
 const donePane = (
   n: number, session: string, cwd: string, summary: string, changed: bigint, seen: bigint, orreryId = "",
 ): PaneInit => ({
-  id: `%${n}`, host: "halyard", session, pane: n, cwd, command: "claude", state: "done", summary, label: "",
+  id: `%${n}`, host: "halyard", session, pane: n, cwd, command: "claude", state: "done", summary, label: summary,
   changed, seen, question: "", context: "", activity: changed, tool: "", claudeSession: claudeSession(n),
   questionHash: "", newestReply: changed, lastTurnEnd: changed, orreryId,
 });
@@ -194,33 +194,33 @@ const followItems: ItemInit[] = [
 
 const paneLamp: PaneInit = {
   id: "%11", host: "halyard", session: "lighthouse", pane: 11, cwd: "/home/owner/code/lighthouse", command: "claude",
-  state: "working", summary: "Retry backoff and jitter for the telemetry uploader", label: "", changed: at("@14:40"),
+  state: "working", summary: "Retry backoff and jitter for the telemetry uploader", label: "Retry backoff and jitter for the telemetry uploader", changed: at("@14:40"),
   seen: at("@14:40:30"), question: "", context: "", activity: at("@14:40"), tool: lampTool,
   claudeSession: claudeSession(11), questionHash: "", newestReply: at("@14:27"), lastTurnEnd: 0n,
 };
 const paneBeacon: PaneInit = {
   id: "%12", host: "halyard", session: "tidepool", pane: 12, cwd: "/home/owner/code/tidepool", command: "claude",
-  state: "waiting", summary: "Why the roster page is slow past forty shifts", label: "", changed: at("@14:37"),
+  state: "waiting", summary: "Why the roster page is slow past forty shifts", label: "Why the roster page is slow past forty shifts", changed: at("@14:37"),
   seen: at("@14:37:30"), question: beaconQuestion, context: "", activity: at("@14:37"), tool: "",
   claudeSession: claudeSession(12), questionHash: "qh-beacon-1", newestReply: at("@14:37"), lastTurnEnd: at("@14:37"),
   orreryId: "sess-beacon-12",
 };
 const paneOrchard: PaneInit = {
   id: "%13", host: "halyard", session: "orchard", pane: 13, cwd: "/home/owner/code/orchard", command: "claude",
-  state: "done", summary: "Parser tests for nested scion grafting", label: "", changed: at("@14:21"), seen: at("@14:00"),
+  state: "done", summary: "Parser tests for nested scion grafting", label: "Parser tests for nested scion grafting", changed: at("@14:21"), seen: at("@14:00"),
   question: "", context: "", activity: at("@14:21"), tool: "", claudeSession: claudeSession(13), questionHash: "",
   newestReply: at("@11:26"), lastTurnEnd: at("@14:21"),
 };
 const paneRota: PaneInit = {
   id: "%14", host: "halyard", session: "lighthouse", pane: 14, cwd: "/home/owner/code/lighthouse", command: "claude",
-  state: "done", summary: "Planned the rota export, and steers its epic", label: "", changed: at("@14:28"), seen: at("@14:28:30"),
+  state: "done", summary: "Planned the rota export, and steers its epic", label: "Planned the rota export, and steers its epic", changed: at("@14:28"), seen: at("@14:28:30"),
   question: "", context: "", activity: at("@14:28"), tool: "", claudeSession: claudeSession(14), questionHash: "",
   newestReply: at("@13:51"), lastTurnEnd: at("@13:51"), orreryId: "sess-rota-14",
 };
 const panePhase = donePane(15, "almanac", "/home/owner/code/almanac", "Phase endpoint returns ISO dates", at("@14:02"), at("@13:30"));
 const paneTide: PaneInit = {
   id: "%16", host: "halyard", session: "tidepool", pane: 16, cwd: "/home/owner/code/tidepool", command: "claude",
-  state: "waiting", summary: "Wrote the tide-alerts contract", label: "", changed: at("@14:15"), seen: at("@14:15:30"),
+  state: "waiting", summary: "Wrote the tide-alerts contract", label: "Wrote the tide-alerts contract", changed: at("@14:15"), seen: at("@14:15:30"),
   question: tideQuestion, context: "", activity: at("@14:15"), tool: "", claudeSession: claudeSession(16),
   questionHash: "qh-tide-1", newestReply: at("@14:15"), lastTurnEnd: at("@14:15"), orreryId: "sess-tide-16",
 };
@@ -230,7 +230,7 @@ const paneHolder = donePane(19, "tidepool", "/home/owner/code/tidepool", "Planne
 const paneCache = donePane(20, "tidepool", "/home/owner/code/tidepool", "Planned the tide cache", at("@-4d 14:41"), at("@-4d 14:42"), "sess-cache-20");
 const paneStale: PaneInit = {
   id: "%21", host: "halyard", session: "commonframe", pane: 21, cwd: "/home/owner/work/commonframe", command: "claude",
-  state: "waiting", summary: "Merging main into the story-out client branch", label: "", changed: at("@-5d 14:41"),
+  state: "waiting", summary: "Merging main into the story-out client branch", label: "Merging main into the story-out client branch", changed: at("@-5d 14:41"),
   seen: at("@-5d 14:42"), question: staleQuestion, context: "", activity: at("@-5d 14:41"), tool: "",
   claudeSession: claudeSession(21), questionHash: "qh-stale-1", newestReply: at("@-5d 14:20"), lastTurnEnd: at("@-5d 14:20"),
 };
@@ -239,12 +239,12 @@ const paneFollow = donePane(22, "orrery", "/home/owner/code/orrery", "Follow-ups
 // second line. A pane with no Claude session and no unbound mark makes no row at all.
 const paneShell: PaneInit = {
   id: "%23", host: "halyard", session: "orrery", pane: 23, cwd: "/home/owner/code/orrery", command: "zsh",
-  state: "", summary: "zsh", label: "", changed: at("@11:41"), seen: at("@11:41"), question: "", context: "",
+  state: "", summary: "zsh", label: "zsh", changed: at("@11:41"), seen: at("@11:41"), question: "", context: "",
   activity: at("@11:41"), tool: "", claudeSession: claudeSession(23), questionHash: "", newestReply: 0n, lastTurnEnd: 0n,
 };
 const paneKelp: PaneInit = {
   id: "%24", host: "brine", session: "kelp", pane: 24, cwd: "/home/owner/code/kelp", command: "claude",
-  state: "failed", summary: "Kelp bed survey importer", label: "", changed: at("@-1d 14:41"), seen: at("@-1d 14:42"),
+  state: "failed", summary: "Kelp bed survey importer", label: "Kelp bed survey importer", changed: at("@-1d 14:41"), seen: at("@-1d 14:42"),
   question: "", context: "", activity: at("@-1d 14:41"), tool: "", claudeSession: claudeSession(24), questionHash: "",
   newestReply: at("@-1d 14:41"), lastTurnEnd: at("@-1d 14:41"),
 };

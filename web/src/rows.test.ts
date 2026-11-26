@@ -50,7 +50,7 @@ test("a pane row takes its label, project, host, state, text, and times from the
       id: "%3",
       archiveId: "",
       kind: "pane",
-      label: "building",
+      label: "api",
       project: "/work/api",
       host: "box",
       state: "working",
@@ -104,8 +104,8 @@ test("a pane row carries its pane's running tool, and a session or headless row 
   );
 });
 
-test("TitleParts: a pane with no summary has an empty line, never its tmux session or label, so its title is its directory alone", () => {
-  const [row] = rowsFrom([makePane({ id: "%4", session: "deploy", label: "api", cwd: "/work/app", summary: "" })], []);
+test("TitleParts: a pane with no summary and no stored title has an empty label, never its tmux session, so its title is its directory alone", () => {
+  const [row] = rowsFrom([makePane({ id: "%4", session: "deploy", cwd: "/work/app", summary: "" })], []);
   assert.equal(row?.label, "");
   assert.equal(row?.project, "/work/app");
 });
@@ -229,7 +229,7 @@ test("a row carries its conversation's started: a pane's from the session with i
   );
 });
 
-test("TitleParts: a headless row's line is its served headline and its project its directory, with no id in either, and an empty headline leaves the line empty", () => {
+test("TitleParts: a headless row's line is its stored title and its project its directory, with no id in either, and an empty stored title leaves the line empty", () => {
   const rows = rowsFrom(
     [],
     [],
@@ -237,8 +237,8 @@ test("TitleParts: a headless row's line is its served headline and its project i
       makeHeadless({
         id: "0123456789abcdef",
         dir: "/work/app",
-        label: "app · 01234567",
-        headline: "",
+        label: "",
+        headline: "Served headline",
         state: "idle",
         changed: 42n,
         seen: 42n,
@@ -246,8 +246,8 @@ test("TitleParts: a headless row's line is its served headline and its project i
       makeHeadless({
         id: "fedcba9876543210",
         dir: "/work/app",
-        label: "app · fedcba98",
-        headline: "Billing rounding plan",
+        label: "Billing rounding plan",
+        headline: "Billing rounding plan, drafted",
         state: "working",
         changed: 7n,
         seen: 0n,
