@@ -1087,3 +1087,15 @@ tokens.json takes them; it then goes, and the boldest candidate's rules with it.
 
 **Held to.** `check.mjs` fails a move that names a strength `css/design.css` has no rules for. `overflow.mjs` plays every
 move, at every strength, as before.
+
+## D21. A conversation's row has two lines of summary
+
+2026-11-26. The inbox contract `orrery-0668c87/inbox-steady-rows` (design `orrery-0668c87/inbox-steady`) gives each
+conversation a stored summary of what it is about and where it stands, drawn as its row's second line. Asked whether
+that summary fits one line or wraps to two (its D6), he chose two: "Good except I think we need two row summaries. One
+row is too small."
+
+So a conversation row's second line wraps to at most two lines, on the desk and the phone, when it shows the summary.
+A row that waits on him, failed or runs a tool keeps the one line it draws today. This changes the height of a
+conversation row from round 8's; nothing else in the row changes. The same contract keeps rows in place (newest
+started first, projects by name), writes a title once and lets him rename it.
