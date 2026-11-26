@@ -132,6 +132,7 @@ func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 				Summary:     "Run tests?",
 				Question:    "Run tests?",
 				NewestReply: now.Add(-2 * time.Hour).Unix(),
+				Started:     now.Add(-3 * time.Hour).Unix(),
 			},
 			{
 				Id:          headlessBetaID,
@@ -143,6 +144,7 @@ func TestListHeadlessAnswersRecentEngineRows(t *testing.T) {
 				Summary:     "All done.",
 				Question:    "",
 				NewestReply: now.Add(-10 * time.Minute).Unix(),
+				Started:     now.Add(-4 * time.Hour).Unix(),
 			},
 		},
 	}

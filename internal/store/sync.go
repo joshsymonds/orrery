@@ -174,7 +174,8 @@ func pruneRetention(ctx context.Context, queries *sqlcgen.Queries, now time.Time
 
 // syncPane upserts one pane's row and appends its events. A new row appends session_added, then one
 // session_changed when it has any non-empty field. An existing row whose fields differ appends one
-// session_changed with only the differing fields.
+// session_changed with only the differing fields. A new row starts now, and so does a row whose Claude session changes
+// to a non-empty id other than the one it holds: a new Claude session in a pane is a new conversation.
 func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane Pane, now time.Time) error {
 	current := Fields{}
 	exists := true
@@ -190,7 +191,7 @@ func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane
 
 	if !exists {
 		if err = queries.InsertSession(ctx, sqlcgen.InsertSessionParams{
-			ID: pane.ID, Server: server, Pane: pane.Pane, Host: pane.Host,
+			ID: pane.ID, Server: server, Pane: pane.Pane, Host: pane.Host, Started: now.Unix(),
 		}); err != nil {
 			return fmt.Errorf("insert session %s: %w", pane.ID, err)
 		}
@@ -222,6 +223,13 @@ func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane
 		ID:            pane.ID,
 	}); err != nil {
 		return fmt.Errorf("update session %s: %w", pane.ID, err)
+	}
+	if pane.Fields.ClaudeSession != "" && pane.Fields.ClaudeSession != current.ClaudeSession {
+		if err = queries.SetSessionStarted(ctx, sqlcgen.SetSessionStartedParams{
+			Started: now.Unix(), ID: pane.ID,
+		}); err != nil {
+			return fmt.Errorf("start session %s: %w", pane.ID, err)
+		}
 	}
 	payload, err := json.Marshal(changedPayload{Fields: changed})
 	if err != nil {

@@ -3653,7 +3653,7 @@ func (q *Queries) InsertEnginePromptFailed(ctx context.Context, arg InsertEngine
 }
 
 const insertEngineSession = `-- name: InsertEngineSession :exec
-INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host) VALUES (?, '', '', ?, ?, ?, ?, ?)
+INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host, started) VALUES (?, '', '', ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEngineSessionParams struct {
@@ -3663,6 +3663,7 @@ type InsertEngineSessionParams struct {
 	State   string
 	Changed string
 	Host    string
+	Started int64
 }
 
 func (q *Queries) InsertEngineSession(ctx context.Context, arg InsertEngineSessionParams) error {
@@ -3673,6 +3674,7 @@ func (q *Queries) InsertEngineSession(ctx context.Context, arg InsertEngineSessi
 		arg.State,
 		arg.Changed,
 		arg.Host,
+		arg.Started,
 	)
 	return err
 }
@@ -5735,14 +5737,15 @@ func (q *Queries) InsertRouteSeat(ctx context.Context, arg InsertRouteSeatParams
 }
 
 const insertSession = `-- name: InsertSession :exec
-INSERT INTO sessions (id, server, pane, host) VALUES (?, ?, ?, ?)
+INSERT INTO sessions (id, server, pane, host, started) VALUES (?, ?, ?, ?, ?)
 `
 
 type InsertSessionParams struct {
-	ID     string
-	Server string
-	Pane   string
-	Host   string
+	ID      string
+	Server  string
+	Pane    string
+	Host    string
+	Started int64
 }
 
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) error {
@@ -5751,6 +5754,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.Server,
 		arg.Pane,
 		arg.Host,
+		arg.Started,
 	)
 	return err
 }
@@ -10492,7 +10496,7 @@ func (q *Queries) ListGrants(ctx context.Context) ([]Grant, error) {
 const listHeadlessSessions = `-- name: ListHeadlessSessions :many
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
-    sessions.title, sessions.headline, sessions.host,
+    sessions.title, sessions.headline, sessions.host, sessions.started,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
@@ -10514,6 +10518,7 @@ type ListHeadlessSessionsRow struct {
 	Title       string
 	Headline    string
 	Host        string
+	Started     int64
 	Reply       string
 	NewestReply int64
 	FirstPrompt string
@@ -10540,6 +10545,7 @@ func (q *Queries) ListHeadlessSessions(ctx context.Context, cutoff int64) ([]Lis
 			&i.Title,
 			&i.Headline,
 			&i.Host,
+			&i.Started,
 			&i.Reply,
 			&i.NewestReply,
 			&i.FirstPrompt,
@@ -15807,6 +15813,20 @@ type SetSessionLatestRequestParams struct {
 
 func (q *Queries) SetSessionLatestRequest(ctx context.Context, arg SetSessionLatestRequestParams) error {
 	_, err := q.db.ExecContext(ctx, setSessionLatestRequest, arg.RequestID, arg.At, arg.ID)
+	return err
+}
+
+const setSessionStarted = `-- name: SetSessionStarted :exec
+UPDATE sessions SET started = ? WHERE id = ?
+`
+
+type SetSessionStartedParams struct {
+	Started int64
+	ID      string
+}
+
+func (q *Queries) SetSessionStarted(ctx context.Context, arg SetSessionStartedParams) error {
+	_, err := q.db.ExecContext(ctx, setSessionStarted, arg.Started, arg.ID)
 	return err
 }
 

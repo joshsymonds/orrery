@@ -27,6 +27,8 @@ type HeadlessRow struct {
 	RequestID string
 	// Host is the orrery name of the host the session runs on, or "" when none is named.
 	Host string
+	// Started is the unix seconds the session started, or 0 when none is stored.
+	Started int64
 }
 
 // HeadlessSessions reads the headless engine sessions with an event at or after cutoff, in id order, each with its
@@ -70,7 +72,7 @@ func readHeadlessSessions(ctx context.Context, db *sql.DB, cutoff int64) ([]Head
 			ID: row.ID, Dir: row.Dir, State: row.State, Changed: row.Changed, Seen: row.Seen,
 			Question: row.Question, Reason: row.Reason, Title: row.Title, Headline: row.Headline,
 			FirstPrompt: row.FirstPrompt, Reply: row.Reply, NewestReply: row.NewestReply, RequestID: row.RequestID,
-			Host: row.Host,
+			Host: row.Host, Started: row.Started,
 		})
 	}
 	return headless, nil
