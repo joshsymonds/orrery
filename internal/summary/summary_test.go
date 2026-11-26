@@ -629,7 +629,8 @@ func TestSummarizerStamp(t *testing.T) {
 func TestSummarizerWritesOptions(t *testing.T) {
 	t.Run("multi-line reply yields single-line values", func(t *testing.T) {
 		r := newRig(t, nil, 0)
-		r.setPrevious(t)
+		// The pane has no label yet, so the run's label is written.
+		r.setOption(t, protocol.OptionSummary, previousSummary)
 		r.place(t, "reply", "preamble line\n"+
 			"summary:\t Example   session \tdoing  work\n"+
 			"label:  alpha beta\tgamma   delta epsilon\n"+
@@ -647,7 +648,8 @@ func TestSummarizerWritesOptions(t *testing.T) {
 
 	t.Run("summary cut to 100 runes and label to 4 words", func(t *testing.T) {
 		r := newRig(t, nil, 0)
-		r.setPrevious(t)
+		// The pane has no label yet, so the run's label is written.
+		r.setOption(t, protocol.OptionSummary, previousSummary)
 		long := strings.Repeat("é", 150)
 		r.place(t, "reply", "summary: "+long+"\nlabel: one two three four five\n")
 		if err := r.s.Summarize(t.Context(), r.job(true)); err != nil {
@@ -968,16 +970,19 @@ func TestSummarizerInput(t *testing.T) {
 	}
 }
 
+// TestSummarizerLabelCadence checks that a pane is labeled once: the first run asks for a label and writes it, and a
+// later run, whatever its exchange count, asks for none and leaves the label as it is.
 func TestSummarizerLabelCadence(t *testing.T) {
 	r := newRig(t, nil, 0)
-	r.place(t, "reply", validReply)
 
-	// Exchange counts 1, 2, 4 and 5 are requested in order; labels are wanted for 1 and 5 only.
+	// Exchange counts 1, 2, 4 and 5 are requested in order; each reply names a different label. A label is wanted for 1
+	// only.
 	cadence := []struct {
 		exchanges int
 		wantLabel bool
-	}{{1, true}, {2, false}, {4, false}, {5, true}}
+	}{{1, true}, {2, false}, {4, false}, {5, false}}
 	for _, step := range cadence {
+		r.place(t, "reply", fmt.Sprintf("summary: example session summary\nlabel: label %d\n", step.exchanges))
 		last := fmt.Sprintf("Example message %d", step.exchanges)
 		r.s.Request(t.Context(), exampleRequest(r.pane, true, exampleTranscript(t, step.exchanges), last))
 		waitIdle(t, r.s)
@@ -999,6 +1004,9 @@ func TestSummarizerLabelCadence(t *testing.T) {
 			t.Errorf("%d exchanges: label instruction present = %t, want %t", step.exchanges, got, step.wantLabel)
 		}
 	}
+	if got, want := r.option(t, protocol.OptionLabel), "label 1"; got != want {
+		t.Errorf("%s = %q, want the first run's %q", protocol.OptionLabel, got, want)
+	}
 }
 
 // callWith returns the one call whose stdin holds text, failing the test unless exactly one does.
@@ -1016,11 +1024,16 @@ func callWith(t *testing.T, calls []call, text string) call {
 	return matched[0]
 }
 
+// TestSummarizerForgetRestartsLabelCadence checks that Forget unsets a pane's label, so the pane's next run asks for a
+// label again.
 func TestSummarizerForgetRestartsLabelCadence(t *testing.T) {
 	r := newRig(t, nil, 0)
-	r.place(t, "reply", validReply)
+	r.place(t, "reply", "summary: example session summary\nlabel: first label\n")
 	r.s.Request(t.Context(), exampleRequest(r.pane, true, exampleTranscript(t, 9), "Example message first"))
 	waitIdle(t, r.s)
+	if got, want := r.option(t, protocol.OptionLabel), "first label"; got != want {
+		t.Fatalf("%s before Forget = %q, want %q", protocol.OptionLabel, got, want)
+	}
 
 	r.s.Forget(r.pane)
 	r.s.Request(t.Context(), exampleRequest(r.pane, true, exampleTranscript(t, 1), "Example message second"))

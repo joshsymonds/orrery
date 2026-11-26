@@ -24,11 +24,8 @@ import (
 // DefaultTimeout bounds one summary run when Config.Timeout is zero.
 const DefaultTimeout = 60 * time.Second
 
-// Scheduling limits for Request.
-const (
-	Throttle   = 60 * time.Second // minimum gap between runs for one pane on working events
-	LabelEvery = 4                // exchanges between label refreshes
-)
+// Throttle is the scheduling limit for Request: the minimum gap between runs for one pane on working events.
+const Throttle = 60 * time.Second
 
 // The messages a Summarizer logs, with the pane, when a run of a Request ends without writing. ForgottenRunLog, at info,
 // is a run that finished for a pane forgotten since it started: once it is logged, that run can write no option.
@@ -81,6 +78,14 @@ type Request struct {
 	Stop                 bool   // true on Stop, false while working
 }
 
+// paneStart is what a run reads of its pane when it starts: the pane's label and Claude session. The run asks for a
+// label only while the label is empty, and its label write holds only while the label is still empty and the session
+// is still the one read here.
+type paneStart struct {
+	label   string
+	session string
+}
+
 // pending is a pane's request that could not start yet, with the settle channels of it and of each earlier request it
 // replaced: its run settles them all, since it reads the transcript after theirs would have.
 type pending struct {
@@ -99,14 +104,13 @@ type Summarizer struct {
 	logger  *slog.Logger
 	onWrite func(ctx context.Context, pane string)
 	runs    sync.WaitGroup // one count per run in flight
-	writeMu sync.Mutex     // held around each option write and Forget's unset, so a write never lands after Forget
+	writeMu sync.Mutex     // held around option writes, label reads and Forget's unset, so no write lands after Forget
 
-	mu              sync.Mutex
-	running         map[string]bool      // panes with a run in flight
-	started         map[string]time.Time // start of each pane's latest run
-	waiting         map[string]pending   // each pane's latest request that could not start yet
-	labeledExchange map[string]int       // exchange count of each pane's latest label run
-	epoch           map[string]int       // Forget count of each pane; a run writes only while its pane's epoch is unchanged
+	mu      sync.Mutex
+	running map[string]bool      // panes with a run in flight
+	started map[string]time.Time // start of each pane's latest run
+	waiting map[string]pending   // each pane's latest request that could not start yet
+	epoch   map[string]int       // Forget count of each pane; a run writes only while its pane's epoch is unchanged
 }
 
 // New returns a Summarizer for cfg. It returns an error when cfg.Claude is empty or cfg.Tmux is nil.
@@ -134,19 +138,18 @@ func New(cfg Config) (*Summarizer, error) {
 		onWrite = func(context.Context, string) {}
 	}
 	return &Summarizer{
-		claude:          cfg.Claude,
-		models:          cfg.Models,
-		home:            cfg.Home,
-		tmux:            cfg.Tmux,
-		timeout:         timeout,
-		now:             now,
-		logger:          logger,
-		onWrite:         onWrite,
-		running:         make(map[string]bool),
-		started:         make(map[string]time.Time),
-		waiting:         make(map[string]pending),
-		labeledExchange: make(map[string]int),
-		epoch:           make(map[string]int),
+		claude:  cfg.Claude,
+		models:  cfg.Models,
+		home:    cfg.Home,
+		tmux:    cfg.Tmux,
+		timeout: timeout,
+		now:     now,
+		logger:  logger,
+		onWrite: onWrite,
+		running: make(map[string]bool),
+		started: make(map[string]time.Time),
+		waiting: make(map[string]pending),
+		epoch:   make(map[string]int),
 	}, nil
 }
 
@@ -159,17 +162,22 @@ type Job struct {
 	WantLabel bool
 }
 
-// Summarize runs the claude binary for job and writes the summary and, when WantLabel, the label to the pane.
-// A failed, timed-out or unparseable run returns an error and writes neither option. A run whose pane is
-// forgotten before it writes returns nil, writes neither option and logs ForgottenRunLog.
+// Summarize runs the claude binary for job and writes the summary and, when WantLabel and the pane has no label, the
+// label to the pane. A failed, timed-out or unparseable run returns an error and writes neither option. A run whose
+// pane is forgotten before it writes returns nil, writes neither option and logs ForgottenRunLog.
 func (s *Summarizer) Summarize(ctx context.Context, job Job) error {
-	return s.summarize(ctx, job, s.paneEpoch(job.PaneID))
+	epoch := s.paneEpoch(job.PaneID)
+	start, err := s.readStart(ctx, job.PaneID)
+	if err != nil {
+		return err
+	}
+	return s.summarize(ctx, job, epoch, start)
 }
 
 // summarize runs job and writes its reply unless its pane was forgotten since epoch was read (see write). A written
 // pane is passed to OnWrite under a context that is not cancelled with ctx, so a shutdown that cancels the run does not
 // cancel the sync of the pane's options.
-func (s *Summarizer) summarize(ctx context.Context, job Job, epoch int) error {
+func (s *Summarizer) summarize(ctx context.Context, job Job, epoch int, start paneStart) error {
 	reply, err := s.run(ctx, job)
 	if err != nil {
 		return err
@@ -179,18 +187,30 @@ func (s *Summarizer) summarize(ctx context.Context, job Job, epoch int) error {
 		return err
 	}
 
-	wrote, err := s.write(ctx, job.PaneID, epoch, summary, label)
+	wrote, err := s.write(ctx, job.PaneID, epoch, start, summary, label)
 	if wrote {
 		s.onWrite(context.WithoutCancel(ctx), job.PaneID)
 	}
 	return err
 }
 
-// write sets pane's summary and, when label is not empty, its label, in one tmux invocation, unless pane was forgotten
-// since epoch was read, which it logs as ForgottenRunLog. It reports whether the options were written; a failed write
-// reports false with its error. writeMu is held throughout, so no write lands after Forget; the onWrite call runs after
-// it is released, so a slow store never holds up Forget.
-func (s *Summarizer) write(ctx context.Context, pane string, epoch int, summary, label string) (bool, error) {
+// readStart reads pane's label and Claude session in one tmux invocation.
+func (s *Summarizer) readStart(ctx context.Context, pane string) (paneStart, error) {
+	values, err := s.tmux.PaneValues(ctx, pane, protocol.OptionLabel, protocol.OptionClaudeSession)
+	if err != nil {
+		return paneStart{}, fmt.Errorf("read pane %s: %w", pane, err)
+	}
+	return paneStart{label: values[0], session: values[1]}, nil
+}
+
+// write sets pane's summary in one tmux invocation, unless pane was forgotten since epoch was read, which it logs as
+// ForgottenRunLog. When label is not empty, the label is set too, but only while the pane still has no label and its
+// Claude session is still start's, so a label set or a new session bound during the run is never overwritten. It
+// reports whether the options were written; a failed write reports false with its error. writeMu is held throughout,
+// so no write lands after Forget; the onWrite call runs after it is released, so a slow store never holds up Forget.
+func (s *Summarizer) write(
+	ctx context.Context, pane string, epoch int, start paneStart, summary, label string,
+) (bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	if s.paneEpoch(pane) != epoch {
@@ -199,7 +219,13 @@ func (s *Summarizer) write(ctx context.Context, pane string, epoch int, summary,
 	}
 	writes := []tmuxctl.OptionWrite{tmuxctl.Set(protocol.OptionSummary, summary)}
 	if label != "" {
-		writes = append(writes, tmuxctl.Set(protocol.OptionLabel, label))
+		now, err := s.readStart(ctx, pane)
+		if err != nil {
+			return false, fmt.Errorf("read label: %w", err)
+		}
+		if now.label == "" && now.session == start.session {
+			writes = append(writes, tmuxctl.Set(protocol.OptionLabel, label))
+		}
 	}
 	if err := s.tmux.WritePaneOptions(ctx, pane, writes); err != nil {
 		return false, fmt.Errorf("write summary: %w", err)
@@ -207,9 +233,8 @@ func (s *Summarizer) write(ctx context.Context, pane string, epoch int, summary,
 	return true, nil
 }
 
-// Forget ends pane's session. Its waiting request is dropped, its options are unset, and its next label run is
-// asked for a label whatever its exchange count. A run already in flight writes no option when it finishes; Forget
-// does not wait for it. The throttle and the run cap are unchanged.
+// Forget ends pane's session. Its waiting request is dropped and its options are unset. A run already in flight writes
+// no option when it finishes; Forget does not wait for it. The throttle and the run cap are unchanged.
 func (s *Summarizer) Forget(pane string) {
 	ctx := context.Background()
 	s.writeMu.Lock()
@@ -221,7 +246,6 @@ func (s *Summarizer) Forget(pane string) {
 		settle(p.settled)
 	}
 	delete(s.waiting, pane)
-	delete(s.labeledExchange, pane)
 	s.mu.Unlock()
 
 	if err := s.tmux.WritePaneOptions(ctx, pane, []tmuxctl.OptionWrite{
@@ -303,35 +327,26 @@ func (s *Summarizer) execute(ctx context.Context, req Request, epoch int, settle
 	}
 }
 
-// summarizeRequest reads req's transcript excerpt and runs one summary over it. A failure is logged and leaves
-// the pane's previous options in place. The label exchange is recorded only while the pane's epoch is unchanged.
+// summarizeRequest reads the pane's label and Claude session at the run's start, then req's transcript excerpt, and
+// runs one summary over it. The run asks for a label only while the pane has none. A failure is logged and leaves the
+// pane's previous options in place.
 func (s *Summarizer) summarizeRequest(ctx context.Context, req Request, epoch int) {
+	start, err := s.readStart(ctx, req.PaneID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "read pane options failed", "pane", req.PaneID, "error", err)
+		return
+	}
 	excerpt, err := ReadExcerpt(req.TranscriptPath, req.LastAssistantMessage)
 	if err != nil {
 		s.logger.WarnContext(ctx, "read transcript excerpt failed", "pane", req.PaneID, "error", err)
 		return
 	}
-	wantLabel := s.wantLabel(req.PaneID, excerpt.Exchanges)
-	job := Job{PaneID: req.PaneID, BaseURL: req.BaseURL, Dir: req.Dir, Input: excerpt.Text, WantLabel: wantLabel}
-	if err = s.summarize(ctx, job, epoch); err != nil {
+	job := Job{
+		PaneID: req.PaneID, BaseURL: req.BaseURL, Dir: req.Dir, Input: excerpt.Text, WantLabel: start.label == "",
+	}
+	if err = s.summarize(ctx, job, epoch, start); err != nil {
 		s.logger.WarnContext(ctx, FailedRunLog, "pane", req.PaneID, "error", err)
-		return
 	}
-	if wantLabel {
-		s.mu.Lock()
-		if s.epoch[req.PaneID] == epoch {
-			s.labeledExchange[req.PaneID] = excerpt.Exchanges
-		}
-		s.mu.Unlock()
-	}
-}
-
-// wantLabel reports whether pane has no label yet, or its last label run is LabelEvery or more exchanges old.
-func (s *Summarizer) wantLabel(pane string, exchanges int) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	labeled, ok := s.labeledExchange[pane]
-	return !ok || exchanges >= labeled+LabelEvery
 }
 
 // run executes one claude summary call for job and returns its stdout. The context stamp in effect for job.Dir sets
