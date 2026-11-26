@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/orrery/internal/haikuprompt"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/summary"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -43,9 +44,11 @@ const (
 		"Keep the summary terse: a short fragment, not a full sentence. "
 	exampleForm = "Summarize the coding session excerpt. " +
 		"Reply with one line in the form\nsummary: <what the session is doing, in 10 words or fewer>\n"
+	exampleConversation = "Then reply with a line in the form\nconversation: <" +
+		haikuprompt.ConversationSummaryInstruction + ">\n"
 	exampleLabel    = "Then reply with a second line in the form\nlabel: <3 to 4 words naming the task>\n"
-	exampleSystem   = exampleRole + exampleForm
-	exampleLabelSys = exampleRole + exampleForm + exampleLabel
+	exampleSystem   = exampleRole + exampleForm + exampleConversation
+	exampleLabelSys = exampleRole + exampleForm + exampleConversation + exampleLabel
 )
 
 // exampleHome is the HOME every rig runs under, and exampleMemory the user CLAUDE.md a run from it excludes: the
@@ -79,9 +82,12 @@ func argvFor(model, settings, system string) string {
 	return strings.Join(args, "\n") + "\n"
 }
 
-// exampleStdin is the stdin of a run whose excerpt is input and whose reply form is form.
+// exampleStdin is the stdin of a run whose excerpt is input, whose pane has no title and no previous conversation
+// summary, and whose reply form is form.
 func exampleStdin(input, form string) string {
-	return "Session excerpt:\n<excerpt>\n" + input + "\n</excerpt>\n\n" + form
+	return "Pane title:\n<title>\n\n</title>\n\n" +
+		"Previous conversation summary:\n<previous_summary>\n\n</previous_summary>\n\n" +
+		"Session excerpt:\n<excerpt>\n" + input + "\n</excerpt>\n\n" + form
 }
 
 // call is what one fake claude run recorded.
@@ -388,8 +394,8 @@ func TestSummarizerFlags(t *testing.T) {
 		system    string
 		form      string
 	}{
-		{"label wanted", true, exampleLabelSys, exampleForm + exampleLabel},
-		{"no label wanted", false, exampleSystem, exampleForm},
+		{"label wanted", true, exampleLabelSys, exampleForm + exampleConversation + exampleLabel},
+		{"no label wanted", false, exampleSystem, exampleForm + exampleConversation},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -960,7 +966,7 @@ func TestSummarizerInput(t *testing.T) {
 	r.s.Request(t.Context(), exampleRequest(r.pane, true, transcript, last))
 	waitIdle(t, r.s)
 	got := onlyCall(t, r.bin).stdin
-	if want := exampleStdin(excerpt.Text, exampleForm+exampleLabel); got != want {
+	if want := exampleStdin(excerpt.Text, exampleForm+exampleConversation+exampleLabel); got != want {
 		t.Fatalf("stdin = %q, want %q", got, want)
 	}
 	for _, want := range []string{"User: Example prompt 1", "Assistant: Example reply 2", "Assistant: " + last} {
