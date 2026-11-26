@@ -46,6 +46,9 @@ export interface Row {
   // The unix seconds serve's ended_at gives when the session ended, or 0 while it runs or when unknown.
   // Absent reads as 0.
   endedAt?: number;
+  // The unix seconds the row's conversation started: a pane's Session with its orrery_id, a Sessions.List row's Session, or
+  // a headless session's HeadlessSession. 0 when unknown, and a pane with no orrery_id reads 0. Absent reads as 0.
+  started?: number;
   // Whether the pane is unbound (Pane.unbound). Absent reads as false, and always false for a session or headless row.
   unbound?: boolean;
   // Whether the row's host does not answer: a pane's Pane.unreachable. Absent reads as false, and a session or headless
@@ -100,6 +103,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       archiveKind: archivable ? "session" : "none",
       ended: owner?.ended ?? false,
       endedAt: owner ? Number(owner.endedAt) : 0,
+      started: owner ? Number(owner.started) : 0,
       unbound: pane.unbound,
       unreachable: pane.unreachable,
     });
@@ -131,6 +135,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       archiveKind: "session",
       ended: session.ended,
       endedAt: Number(session.endedAt),
+      started: Number(session.started),
       unbound: false,
     });
   }
@@ -158,6 +163,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       archiveKind: "headless",
       ended: session.ended,
       endedAt: Number(session.endedAt),
+      started: Number(session.started),
       unbound: false,
     });
   }

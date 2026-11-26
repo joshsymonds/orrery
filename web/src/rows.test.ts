@@ -66,6 +66,7 @@ test("a pane row takes its label, project, host, state, text, and times from the
       archiveKind: "none",
       ended: false,
       endedAt: 0,
+      started: 0,
       unbound: false,
       unreachable: false,
     },
@@ -148,6 +149,7 @@ test("a session row is keyed by its id, reads 'session' as its line when it has 
       archiveKind: "session",
       ended: false,
       endedAt: 0,
+      started: 0,
       unbound: false,
     },
   ]);
@@ -200,6 +202,29 @@ test("a row carries serve's ended and endedAt from its session, and a pane's unb
       ["pane:box:%21", false, 0, false],
       ["session:sess-owned", true, 1781000500, false],
       ["session:head-2", true, 1781000700, false],
+    ],
+  );
+});
+
+test("a row carries its conversation's started: a pane's from the session with its orrery id, a session's and a headless session's own, and zero with no owner", () => {
+  const rows = rowsFrom(
+    [
+      makePane({ id: "%22", orreryId: "sess-owned" }),
+      makePane({ id: "%23", orreryId: "sess-missing" }),
+      makePane({ id: "%24" }),
+    ],
+    [makeSession({ id: "sess-owned", pane: "", started: 1781000300n })],
+    [makeHeadless({ id: "head-4", started: 1781000400n })],
+  );
+
+  assert.deepEqual(
+    rows.map((row) => [row.key, row.started]),
+    [
+      ["pane:box:%22", 1781000300],
+      ["pane:box:%23", 0],
+      ["pane:box:%24", 0],
+      ["session:sess-owned", 1781000300],
+      ["session:head-4", 1781000400],
     ],
   );
 });

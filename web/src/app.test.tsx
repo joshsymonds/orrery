@@ -313,7 +313,7 @@ function row(init: Partial<Row> & Pick<Row, "key">): Row {
   };
 }
 
-// Inbox order: a (needs you), c (new), b (working), d (seen), each in its own project's card, ranked as the tree ranks them.
+// Inbox order: a (api), d (archive), c (docs), b (web), each in its own project's card, the projects by name.
 function fixture(): Row[] {
   return [
     row({
@@ -661,23 +661,23 @@ test("j and ArrowDown move the cursor one row down and clamp at the last row", (
   withApp(t.signal, {}, async (container) => {
     assert.equal(cursorKey(container), "a");
     await press("j");
+    assert.equal(cursorKey(container), "d");
+    await press("ArrowDown");
     assert.equal(cursorKey(container), "c");
     await press("ArrowDown");
     assert.equal(cursorKey(container), "b");
-    await press("ArrowDown");
-    assert.equal(cursorKey(container), "d");
     await press("j");
-    assert.equal(cursorKey(container), "d");
+    assert.equal(cursorKey(container), "b");
   }));
 
 test("k and ArrowUp move the cursor one row up and clamp at the first row", (t) =>
   withApp(t.signal, {}, async (container) => {
     await press("G");
-    assert.equal(cursorKey(container), "d");
-    await press("k");
     assert.equal(cursorKey(container), "b");
-    await press("ArrowUp");
+    await press("k");
     assert.equal(cursorKey(container), "c");
+    await press("ArrowUp");
+    assert.equal(cursorKey(container), "d");
     await press("ArrowUp");
     assert.equal(cursorKey(container), "a");
     await press("k");
@@ -688,10 +688,10 @@ test("gg goes to the first row, and a lone g or a g broken by another key does n
   withApp(t.signal, {}, async (container) => {
     await press("G");
     await press("g");
-    assert.equal(cursorKey(container), "d", "one g moved the cursor");
+    assert.equal(cursorKey(container), "b", "one g moved the cursor");
     await press("k");
     await press("g");
-    assert.equal(cursorKey(container), "b", "g after another key moved the cursor");
+    assert.equal(cursorKey(container), "c", "g after another key moved the cursor");
     await press("g");
     assert.equal(cursorKey(container), "a");
   }));
@@ -699,20 +699,20 @@ test("gg goes to the first row, and a lone g or a g broken by another key does n
 test("G goes to the last row", (t) =>
   withApp(t.signal, {}, async (container) => {
     await press("G");
-    assert.equal(cursorKey(container), "d");
+    assert.equal(cursorKey(container), "b");
   }));
 
 test("w goes to the first waiting row and does nothing when no row waits", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await press("G");
-    assert.equal(cursorKey(container), "d");
+    assert.equal(cursorKey(container), "b");
     await press("w");
     assert.equal(cursorKey(container), "a");
 
     await mount(container, { rows: fixture().slice(1), now, clients: fake.clients, seen: fake.seen });
     await press("G");
     await press("w");
-    assert.equal(cursorKey(container), "d");
+    assert.equal(cursorKey(container), "b");
   }));
 
 test("InboxTree: n goes to the next unseen row after the cursor and wraps", (t) =>
@@ -771,7 +771,7 @@ test("with the filter focused, shortcut keys do nothing and Enter blurs it", (t)
     assert.equal(container.querySelector(".inbox-search input") === document.activeElement, false, "the search field has no focus");
     assert.equal(fake.callsTo(markPanePath).length, 0, "Enter in the filter writes no seen");
     await press("j");
-    assert.equal(cursorKey(container), "c");
+    assert.equal(cursorKey(container), "d");
   }));
 
 test("Esc in the filter clears it, closes it and blurs it", (t) =>
@@ -782,7 +782,7 @@ test("Esc in the filter clears it, closes it and blurs it", (t) =>
     await press("Escape");
     assert.equal(container.querySelector(".inbox-search") === null, true, "Escape closes the search field");
     assert.equal(document.activeElement?.tagName === "INPUT", false, "the field is not focused");
-    assert.deepEqual(rowKeys(container), ["a", "c", "b", "d"]);
+    assert.deepEqual(rowKeys(container), ["a", "d", "c", "b"]);
     await press("/");
     assert.equal(filterInput(container).value, "", "the reopened field is empty");
   }));
@@ -799,7 +799,7 @@ test("the filter keeps rows whose fields contain every typed word, case-insensit
     await typeFilter(container, "laptop");
     assert.deepEqual(rowKeys(container), ["c"]);
     await typeFilter(container, "");
-    assert.deepEqual(rowKeys(container), ["a", "c", "b", "d"]);
+    assert.deepEqual(rowKeys(container), ["a", "d", "c", "b"]);
   }));
 
 test("modifier keys leave the cursor alone", (t) =>
@@ -815,7 +815,7 @@ test("u outside the filter changes nothing", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await press("u");
     assert.equal(cursorKey(container), "a");
-    assert.deepEqual(rowKeys(container), ["a", "c", "b", "d"]);
+    assert.deepEqual(rowKeys(container), ["a", "d", "c", "b"]);
     assert.equal(container.querySelector('[role="dialog"][aria-label="Keys"]') === null, true);
     assert.equal(container.querySelector(".inbox-search") === null, true, "no search field opened");
     await settle();
@@ -826,14 +826,14 @@ test("the cursor keeps its row across new rows and clamps when its row leaves", 
   withApp(t.signal, {}, async (container, fake) => {
     await press("j");
     await press("j");
-    assert.equal(cursorKey(container), "b");
+    assert.equal(cursorKey(container), "c");
 
     const added = row({ key: "e", label: "new", state: "waiting", changed: 900, seen: 1, unseen: true });
     await mount(container, { rows: [...fixture(), added], now, clients: fake.clients, seen: fake.seen });
-    assert.equal(cursorKey(container), "b");
+    assert.equal(cursorKey(container), "c");
 
-    await mount(container, { rows: fixture().filter((item) => item.key !== "b"), now, clients: fake.clients, seen: fake.seen });
-    assert.equal(cursorKey(container), "d");
+    await mount(container, { rows: fixture().filter((item) => item.key !== "c"), now, clients: fake.clients, seen: fake.seen });
+    assert.equal(cursorKey(container), "b");
   }));
 
 test("an unmoved cursor keeps its row when a row sorts in above it", (t) =>
@@ -848,12 +848,12 @@ test("a clamped cursor keeps the row it moved to", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await press("j");
     await press("j");
+    assert.equal(cursorKey(container), "c");
+    await mount(container, { rows: fixture().filter((item) => item.key !== "c"), now, clients: fake.clients, seen: fake.seen });
     assert.equal(cursorKey(container), "b");
-    await mount(container, { rows: fixture().filter((item) => item.key !== "b"), now, clients: fake.clients, seen: fake.seen });
-    assert.equal(cursorKey(container), "d");
     const added = row({ key: "e", label: "new", state: "waiting", changed: 900, seen: 1, unseen: true });
-    await mount(container, { rows: [...fixture().filter((item) => item.key !== "b"), added], now, clients: fake.clients, seen: fake.seen });
-    assert.equal(cursorKey(container), "d");
+    await mount(container, { rows: [...fixture().filter((item) => item.key !== "c"), added], now, clients: fake.clients, seen: fake.seen });
+    assert.equal(cursorKey(container), "b");
   }));
 
 test("only unseen rows carry the unseen mark", (t) =>
@@ -1320,19 +1320,19 @@ test("a row's queued messages draw in no other foot: the pin keeps its own, and 
     await until(t.signal, () => pinnedQueueTexts(container).length === 1, "the pinned queue");
     await press("Tab", { shiftKey: true });
     await press("j");
-    assert.equal(cursorKey(container), "c");
-    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "c"), "the cursor's stream on c");
-    const cursorStream = fake.callsTo(paneWatchPath).find((call) => call.body.pane === "c");
-    assert.ok(cursorStream !== undefined, "the cursor's stream on c");
+    assert.equal(cursorKey(container), "d");
+    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "d"), "the cursor's stream on d");
+    const cursorStream = fake.callsTo(paneWatchPath).find((call) => call.body.pane === "d");
+    assert.ok(cursorStream !== undefined, "the cursor's stream on d");
     fake.emit(cursorStream, {
       transcript: "t2",
       seq: "1",
       reset: true,
       items: [],
-      state: { waiting: [{ text: "c waiting", canceled: false }] },
+      state: { waiting: [{ text: "d waiting", canceled: false }] },
     });
-    await until(t.signal, () => queueTexts(container).includes("c waiting"), "c's queue");
-    assert.deepEqual(queueTexts(container), ["c waiting"], "only c's composer draws c's queue");
+    await until(t.signal, () => queueTexts(container).includes("d waiting"), "d's queue");
+    assert.deepEqual(queueTexts(container), ["d waiting"], "only d's composer draws d's queue");
     assert.deepEqual(pinnedQueueTexts(container), ["pinned waiting"]);
     assert.equal(container.querySelector(".reply[hidden] .tray") === null, true, "a's hidden composer draws no tray");
   }));
@@ -1417,7 +1417,7 @@ test("a message sent from the pinned composer draws as a sending row in the pinn
     fake.emit(pinnedStream, { transcript: "t1", seq: "1", reset: true, items: [] });
     await press("Tab", { shiftKey: true });
     await press("j");
-    assert.equal(cursorKey(container), "c", "the cursor moves off the pinned row");
+    assert.equal(cursorKey(container), "d", "the cursor moves off the pinned row");
     await typeInto(pinnedComposer(container), "keep going");
     await act(() => {
       pinnedComposer(container).focus();
@@ -1426,7 +1426,7 @@ test("a message sent from the pinned composer draws as a sending row in the pinn
     await untilTurn(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
     assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", text: "keep going" });
     assert.equal(sendingRows(container, "pinned reader").length, 1, "the pinned reader draws the sending row");
-    assert.equal(sendingRows(container).length, 0, "the cursor's reader on c draws none");
+    assert.equal(sendingRows(container).length, 0, "the cursor's reader on d draws none");
 
     fake.emit(pinnedStream, { transcript: "t1", seq: "2", items: [{ kind: "prompt", text: "keep going" }] });
     await untilTurn(t.signal, () => sendingRows(container, "pinned reader").length === 0, "the pinned sending row leaves");
@@ -1498,7 +1498,7 @@ test("a draft survives moving the cursor away and back", (t) =>
     await pressIn(box, "Escape");
     await until(t.signal, () => document.activeElement !== box, "the blur after the pull");
     await press("j");
-    assert.equal(cursorKey(container), "c");
+    assert.equal(cursorKey(container), "d");
     await press("k");
     assert.equal(cursorKey(container), "a");
     assert.equal(composer(container).value, "half a thought");
@@ -1576,7 +1576,7 @@ test("keys typed in the composer never act as list keys, and Escape leaves it", 
     await until(t.signal, () => document.activeElement !== box, "the blur after the pull");
     assert.equal(document.activeElement === box, false);
     await press("j");
-    assert.equal(cursorKey(container), "c");
+    assert.equal(cursorKey(container), "d");
   }));
 
 test("i focuses the composer, and o opens and closes a compaction's summary", (t) =>
@@ -1677,9 +1677,9 @@ test("ComposerFocus: a click or Enter on an epic line or a step focuses no reply
 test("ComposerFocus: j, k, G, gg, n, w and e move the cursor and focus no reply box", (t) =>
   withApp(t.signal, {}, async (container) => {
     const moves: [string[], string][] = [
-      [["j"], "c"],
+      [["j"], "d"],
       [["k"], "a"],
-      [["G"], "d"],
+      [["G"], "b"],
       [["g", "g"], "a"],
       [["n"], "c"],
       [["w"], "a"],
@@ -1723,17 +1723,17 @@ test("ComposerFocus: | focuses the pinned row's reply box, and Shift+Tab leaves 
   withApp(t.signal, {}, async (container, fake) => {
     await press("j");
     await press("j");
-    assert.equal(cursorKey(container), "b");
+    assert.equal(cursorKey(container), "c");
     await press("|");
     assert.equal(document.activeElement === pinnedComposer(container), true, "the pinned reply box has focus");
     const event = await pressIn(pinnedComposer(container), "Tab", { shiftKey: true });
     assert.equal(event.defaultPrevented, true, "Shift+Tab is prevented");
-    assert.equal(document.activeElement, rowElement(container, "b"), "the cursor's row has focus");
+    assertSame(document.activeElement, rowElement(container, "c"), "the cursor's row has focus");
     await letTurnsRun();
     assert.equal(fake.callsTo(pullPath).length, 0, "nothing is pulled back");
     assert.equal(fake.callsTo(sendKeysPath).length, 0, "no Escape key is sent");
     await press("k");
-    assert.equal(cursorKey(container), "c", "the list's keys work again");
+    assert.equal(cursorKey(container), "d", "the list's keys work again");
   }));
 
 test("ComposerFocus: closing the pin with | focuses no reply box", (t) =>
@@ -2307,10 +2307,10 @@ test("the pinned title row names the pinned row while the cursor rests on anothe
     await untilTurn(t.signal, () => fake.callsTo(paneWatchPath).length === 2, "the pinned stream");
     await press("Tab", { shiftKey: true });
     await press("j");
-    assert.equal(cursorKey(container), "c");
+    assert.equal(cursorKey(container), "d");
     assert.deepEqual(crumbTexts(pinnedHead(container)), ["api", "build green"]);
     assert.equal(dockWord(container, "pinned reader"), "waiting on you");
-    assert.deepEqual(crumbTexts(readerHead(container)), ["docs", "wrote the guide"]);
+    assert.deepEqual(crumbTexts(readerHead(container)), ["archive", "old"]);
     assert.equal(dockWord(container), "done");
     assert.equal(container.querySelector(".pin-head") === null, true);
   }));
@@ -2344,8 +2344,8 @@ test("the pinned column's dock line draws its own stream's state and no note whi
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 2, "the pinned stream");
     await press("Tab", { shiftKey: true });
     await press("j");
-    assert.equal(cursorKey(container), "c");
-    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "c"), "the cursor's stream on c");
+    assert.equal(cursorKey(container), "d");
+    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "d"), "the cursor's stream on d");
     const [, pinnedStream] = fake.callsTo(paneWatchPath);
     assert.equal(pinnedStream.body.pane, "a");
     fake.emit(pinnedStream, {
@@ -2364,12 +2364,13 @@ test("the pinned column's dock line draws its own stream's state and no note whi
       false,
       "the pinned reader's text names no note",
     );
-    assert.equal(readerNote(container) === null, true, "the cursor's reader on c draws no note");
-    assert.equal(dockBox(container)?.querySelector(".statebar .name") === null, true, "c's line has no tool");
+    assert.equal(readerNote(container) === null, true, "the cursor's reader on d draws no note");
+    assert.equal(dockBox(container)?.querySelector(".statebar .name") === null, true, "d's line has no tool");
   }));
 
 test("the reader's composer on a working row has the working edge and says it queues", (t) =>
   withApp(t.signal, {}, async (container) => {
+    await press("j");
     await press("j");
     await press("j");
     assert.equal(cursorKey(container), "b");
@@ -2393,14 +2394,14 @@ test("a pane on the cursor's stream turns only the shown composer; a visited row
   withApp(t.signal, {}, async (container, fake) => {
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 1, "the cursor's stream on a");
     await press("j");
-    assert.equal(cursorKey(container), "c");
-    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "c"), "the cursor's stream on c");
-    const stream = fake.callsTo(paneWatchPath).find((call) => call.body.pane === "c");
-    assert.ok(stream, "the cursor's stream on c is open");
+    assert.equal(cursorKey(container), "d");
+    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "d"), "the cursor's stream on d");
+    const stream = fake.callsTo(paneWatchPath).find((call) => call.body.pane === "d");
+    assert.ok(stream, "the cursor's stream on d is open");
     fake.emit(stream, { transcript: "t1", seq: "1", reset: true, items: [], state: { pane: workingPane("Bash") } });
     await until(t.signal, () => composer(container).placeholder.startsWith("Queue a message for"), "the shown composer's working placeholder");
     assert.equal(toneOf(composer(container)), "working");
-    assert.equal(composer(container).placeholder, "Queue a message for docs. Claude Code takes it when it can");
+    assert.equal(composer(container).placeholder, "Queue a message for archive. Claude Code takes it when it can");
     const hidden = [...container.querySelectorAll<HTMLTextAreaElement>('[aria-label="reader"] .reply[hidden] textarea')];
     const api = hidden.find((box) => box.placeholder === "Answer api");
     assert.equal(api !== undefined, true, "the api row's hidden composer still answers");
@@ -2414,8 +2415,8 @@ test("the pinned composer follows its own stream's pane while the cursor rests o
     await until(t.signal, () => fake.callsTo(paneWatchPath).length === 2, "the pinned stream");
     await press("Tab", { shiftKey: true });
     await press("j");
-    assert.equal(cursorKey(container), "c");
-    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "c"), "the cursor's stream on c");
+    assert.equal(cursorKey(container), "d");
+    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "d"), "the cursor's stream on d");
     const [, pinnedStream] = fake.callsTo(paneWatchPath);
     assert.equal(pinnedStream.body.pane, "a");
     fake.emit(pinnedStream, { transcript: "t1", seq: "1", reset: true, items: [], state: { pane: workingPane("Bash") } });
@@ -2423,7 +2424,7 @@ test("the pinned composer follows its own stream's pane while the cursor rests o
     assert.equal(toneOf(pinnedComposer(container)), "working");
     assert.equal(pinnedComposer(container).placeholder, "Queue a message for api. Claude Code takes it when it can");
     assert.equal(toneOf(composer(container)), "done");
-    assert.equal(composer(container).placeholder, "Message docs");
+    assert.equal(composer(container).placeholder, "Message archive");
   }));
 
 test("| pins the cursor's row in a second column that streams it while the cursor moves on", (t) =>
@@ -2444,8 +2445,8 @@ test("| pins the cursor's row in a second column that streams it while the curso
 
     await press("Tab", { shiftKey: true });
     await press("j");
-    assert.equal(cursorKey(container), "c");
-    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "c"), "the cursor's stream on c");
+    assert.equal(cursorKey(container), "d");
+    await until(t.signal, () => fake.callsTo(paneWatchPath).some((call) => call.body.pane === "d"), "the cursor's stream on d");
     assert.equal(cursorStream.signal.aborted, true, "the cursor's stream on a was aborted");
     assert.equal(pinnedStream.signal.aborted, false, "the pinned stream on a stays open");
     assert.ok(pinnedColumn(container)?.textContent?.includes("api"), "the pinned column still names row a");
@@ -2458,7 +2459,7 @@ test("the pinned column's draft survives the cursor's moves, and Enter sends it 
     await typeInto(pinnedComposer(container), "keep going");
     await press("Tab", { shiftKey: true });
     await press("j");
-    assert.equal(cursorKey(container), "c");
+    assert.equal(cursorKey(container), "d");
     assert.equal(pinnedComposer(container).value, "keep going", "the draft survives the cursor's move");
     await act(() => {
       pinnedComposer(container).focus();
@@ -2991,7 +2992,7 @@ test("InboxTree: the chips count what waits and what is new, narrow the tree, an
     await mount(container, { rows: treeRows().map((row) => ({ ...row, state: "done", unseen: false, seen: row.changed })), now, clients: fake.clients, seen: fake.seen, host: treeHost });
     assert.equal(chipNamed(container, "waits on you") === undefined, true, "the chip with no count is not drawn");
     assert.equal(chipNamed(container, "new") === undefined, true, "the chip with no count is not drawn");
-    assert.deepEqual([...container.querySelectorAll("section.dir")].map((card) => card.getAttribute("aria-label")), ["api", "web", "docs"], "the narrowing turned off");
+    assert.deepEqual([...container.querySelectorAll("section.dir")].map((card) => card.getAttribute("aria-label")), ["api", "docs", "web"], "the narrowing turned off");
   }));
 
 test("InboxTree: search from the head's control or from /, matching words, closes on esc, and says when nothing matches", (t) =>
@@ -3305,8 +3306,9 @@ test("an ended epic opens from its project's ended line, and its page draws the 
 
 test("the ended earlier epics draw in list order once their line opens, and keys reach them while it is open", (t) => {
   const busy = makeEpic(widgetsRepo, "busy", { runningSteps: [makeStep("s1")] });
-  const older = makeEpic(gadgetsRepo, "older", { live: false });
-  const newer = makeEpic(gadgetsRepo, "newer", { live: false });
+  // The ended line draws newest ended first: older ended last, so it draws first, as it is listed.
+  const older = makeEpic(widgetsRepo, "older", { live: false, phaseAt: 200n });
+  const newer = makeEpic(widgetsRepo, "newer", { live: false, phaseAt: 100n });
   const epics = epicsView([busy, older, newer], new Map());
   return withApp(t.signal, { rows: [], epics }, async (container) => {
     assert.deepEqual(rowKeys(container), [epicKey(busy), "step:s1"], "closed, the ended earlier epics are not drawn");
@@ -3501,8 +3503,8 @@ test("an epic under the cursor that another client marks seen stays under the en
 });
 
 test("an epic under the cursor that the next view gives released and unseen stays under the ended line while the cursor rests on it", (t) => {
-  const live = makeEpic(widgetsRepo, "shipped");
-  const busy = makeEpic(widgetsRepo, "busy");
+  const live = makeEpic(widgetsRepo, "shipped", { created: 1n });
+  const busy = makeEpic(widgetsRepo, "busy", { created: 2n });
   const older = endedEpic("older", endedAt + 60n);
   return withApp(t.signal, { rows: [], now: endedNow, epics: epicsView([live, busy, older], new Map()) }, async (container, fake) => {
     assert.equal(cursorKeyOf(container), epicKey(live), "the cursor rests on the live epic");
@@ -3517,7 +3519,7 @@ test("an epic under the cursor that the next view gives released and unseen stay
       epics: epicsView([endedEpic("shipped"), busy, older], new Map()),
     });
     assert.equal(cursorKeyOf(container), epicKey(live), "the cursor stays on the epic as it turns released");
-    assert.deepEqual(drawnKeys(container), [epicKey(busy), epicKey(live), epicKey(older)], "the released epic draws under the line");
+    assert.deepEqual(drawnKeys(container), [epicKey(busy), epicKey(older), epicKey(live)], "the released epic draws under the line");
 
     fake.seen.input.emit("keydown");
     fake.seen.advance(1000);
@@ -3606,7 +3608,7 @@ test("j and k reach epic and step entries; the reader is hidden on an epic and s
     await press("j");
     assert.equal(cursorKey(container), "step:s2");
     await press("j");
-    assert.equal(cursorKey(container), "c");
+    assert.equal(cursorKey(container), "d");
     assert.equal(readerHidden(container), false);
     await press("k");
     assert.equal(cursorKey(container), "step:s2");
@@ -3902,7 +3904,7 @@ test("a pane row hides the epic page, and an epic shows it again", (t) =>
     assert.equal(epicPageShown(container), true, "the page shows on an epic entry");
     await press("j");
     await press("j");
-    assert.equal(cursorKey(container), "c");
+    assert.equal(cursorKey(container), "d");
     assert.equal(epicPageShown(container), false, "a pane row hides the page");
     await press("k");
     await press("k");
@@ -4486,16 +4488,17 @@ test("EpicCommands: a Stop… confirm open on one epic does not carry over to th
     ]),
   );
   return withApp(t.signal, { rows: [], epics }, async (container, fake) => {
-    assert.equal(cursorKey(container), epicKey(first));
-    assert.equal(pageSlug(container), "first");
-    await clickButton(container, ".epic-page .title-row .acts", "Stop…");
-    assert.ok(container.querySelector(".epic-page .title-row .sure"), "the first epic's confirm shows");
-    await press("j");
+    // The gadgets card draws first, its name sorting before widgets'.
     assert.equal(cursorKey(container), epicKey(second));
     assert.equal(pageSlug(container), "second");
-    assert.equal(container.querySelector(".epic-page .title-row .sure"), null, "the second epic shows no confirm");
+    await clickButton(container, ".epic-page .title-row .acts", "Stop…");
+    assert.ok(container.querySelector(".epic-page .title-row .sure"), "the second epic's confirm shows");
+    await press("j");
+    assert.equal(cursorKey(container), epicKey(first));
+    assert.equal(pageSlug(container), "first");
+    assertNone(container.querySelector(".epic-page .title-row .sure"), "the first epic shows no confirm");
     const labels = [...container.querySelectorAll(".epic-page .title-row .acts button")].map((button) => button.textContent);
-    assert.ok(labels.includes("Stop…"), "the second epic offers Stop…");
+    assert.ok(labels.includes("Stop…"), "the first epic offers Stop…");
     await settle();
     assert.equal(fake.callsTo(stopEpicPath).length, 0, "no Epics.Stop was sent");
   });
@@ -4960,7 +4963,7 @@ test("leaving a step stops its stream, and the stream follows the cursor's step"
     await until(t.signal, () => fake.callsTo(sessionWatchPath).length === 2, "the s2 stream");
     assert.equal(fake.callsTo(sessionWatchPath)[1].body.id, "s2");
     await press("j");
-    assert.equal(cursorKey(container), "c");
+    assert.equal(cursorKey(container), "d");
     assert.equal(fake.callsTo(sessionWatchPath)[1].signal.aborted, true, "moving to a row stops s2's stream");
   }));
 
