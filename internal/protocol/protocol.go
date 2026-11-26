@@ -37,18 +37,19 @@ func ParseState(s string) (State, error) {
 
 // Per-pane tmux option names, set at pane scope. Values are single-line.
 const (
-	OptionID            = "@orrery_id"
-	OptionState         = "@orrery_state"
-	OptionChanged       = "@orrery_changed"
-	OptionSeen          = "@orrery_seen"
-	OptionQuestion      = "@orrery_question"
-	OptionSummary       = "@orrery_summary"
-	OptionLabel         = "@orrery_label"
-	OptionContext       = "@orrery_context"
-	OptionDir           = "@orrery_dir"
-	OptionClaudeSession = "@orrery_claude_session"
-	OptionTranscript    = "@orrery_transcript"
-	OptionTool          = "@orrery_tool"
+	OptionID                  = "@orrery_id"
+	OptionState               = "@orrery_state"
+	OptionChanged             = "@orrery_changed"
+	OptionSeen                = "@orrery_seen"
+	OptionQuestion            = "@orrery_question"
+	OptionSummary             = "@orrery_summary"
+	OptionConversationSummary = "@orrery_conversation_summary"
+	OptionLabel               = "@orrery_label"
+	OptionContext             = "@orrery_context"
+	OptionDir                 = "@orrery_dir"
+	OptionClaudeSession       = "@orrery_claude_session"
+	OptionTranscript          = "@orrery_transcript"
+	OptionTool                = "@orrery_tool"
 	// OptionTurnStart holds the unix seconds of the newest UserPromptSubmit. The state options move only when the
 	// state changes, so a prompt sent to a pane that is already working leaves OptionChanged at the earlier turn's
 	// start. This option moves on every prompt.

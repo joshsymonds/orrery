@@ -1819,7 +1819,7 @@ func (q *Queries) GetEngineRateLimit(ctx context.Context, sessionID string) (Eng
 }
 
 const getEngineSession = `-- name: GetEngineSession :one
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host FROM sessions WHERE id = ? AND kind IN ('engine', 'step')
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE id = ? AND kind IN ('engine', 'step')
 `
 
 func (q *Queries) GetEngineSession(ctx context.Context, id string) (Session, error) {
@@ -1857,6 +1857,8 @@ func (q *Queries) GetEngineSession(ctx context.Context, id string) (Session, err
 		&i.LatestRequestID,
 		&i.Held,
 		&i.Host,
+		&i.Started,
+		&i.ConversationSummary,
 	)
 	return i, err
 }
@@ -2699,7 +2701,7 @@ func (q *Queries) GetRunningEvidenceGatherer(ctx context.Context, epic string) (
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host FROM sessions WHERE id = ?
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
@@ -2737,6 +2739,8 @@ func (q *Queries) GetSession(ctx context.Context, id string) (Session, error) {
 		&i.LatestRequestID,
 		&i.Held,
 		&i.Host,
+		&i.Started,
+		&i.ConversationSummary,
 	)
 	return i, err
 }
@@ -7268,7 +7272,7 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 }
 
 const listEngineSessions = `-- name: ListEngineSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE kind IN ('engine', 'step') ORDER BY id
 `
 
 func (q *Queries) ListEngineSessions(ctx context.Context) ([]Session, error) {
@@ -7312,6 +7316,8 @@ func (q *Queries) ListEngineSessions(ctx context.Context) ([]Session, error) {
 			&i.LatestRequestID,
 			&i.Held,
 			&i.Host,
+			&i.Started,
+			&i.ConversationSummary,
 		); err != nil {
 			return nil, err
 		}
@@ -10720,7 +10726,7 @@ func (q *Queries) ListHolds(ctx context.Context) ([]Hold, error) {
 }
 
 const listHostSessions = `-- name: ListHostSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host FROM sessions WHERE host = ? AND kind = '' ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE host = ? AND kind = '' ORDER BY id
 `
 
 func (q *Queries) ListHostSessions(ctx context.Context, host string) ([]Session, error) {
@@ -10764,6 +10770,8 @@ func (q *Queries) ListHostSessions(ctx context.Context, host string) ([]Session,
 			&i.LatestRequestID,
 			&i.Held,
 			&i.Host,
+			&i.Started,
+			&i.ConversationSummary,
 		); err != nil {
 			return nil, err
 		}
@@ -12972,7 +12980,7 @@ func (q *Queries) ListRunningEvidenceGatherers(ctx context.Context) ([]EvidenceG
 }
 
 const listServerSessions = `-- name: ListServerSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host FROM sessions WHERE host = ?1 AND server = ?2 AND kind = '' ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE host = ?1 AND server = ?2 AND kind = '' ORDER BY id
 `
 
 type ListServerSessionsParams struct {
@@ -13021,6 +13029,8 @@ func (q *Queries) ListServerSessions(ctx context.Context, arg ListServerSessions
 			&i.LatestRequestID,
 			&i.Held,
 			&i.Host,
+			&i.Started,
+			&i.ConversationSummary,
 		); err != nil {
 			return nil, err
 		}
@@ -13182,7 +13192,7 @@ func (q *Queries) ListSessionEpicDecisions(ctx context.Context, session string) 
 }
 
 const listSessions = `-- name: ListSessions :many
-SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host FROM sessions WHERE kind = '' ORDER BY id
+SELECT id, server, pane, state, changed, seen, question, summary, label, context, tool, claude_session, transcript, kind, dir, reason, consumed, replay_from, background, turn_output, prompts_from, title, headline, headline_at, awaited, latest_reply, newest_reply_at, first_prompt_text, latest_request_id, held, host, started, conversation_summary FROM sessions WHERE kind = '' ORDER BY id
 `
 
 func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
@@ -13226,6 +13236,8 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 			&i.LatestRequestID,
 			&i.Held,
 			&i.Host,
+			&i.Started,
+			&i.ConversationSummary,
 		); err != nil {
 			return nil, err
 		}

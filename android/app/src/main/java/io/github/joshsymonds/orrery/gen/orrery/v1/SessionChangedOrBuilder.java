@@ -299,4 +299,33 @@ public interface SessionChangedOrBuilder extends
    */
   com.google.protobuf.ByteString
       getTranscriptBytes();
+
+  /**
+   * <pre>
+   * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+   * </pre>
+   *
+   * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+   * @return Whether the conversationSummary field is set.
+   */
+  boolean hasConversationSummary();
+  /**
+   * <pre>
+   * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+   * </pre>
+   *
+   * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+   * @return The conversationSummary.
+   */
+  java.lang.String getConversationSummary();
+  /**
+   * <pre>
+   * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+   * </pre>
+   *
+   * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+   * @return The bytes for conversationSummary.
+   */
+  com.google.protobuf.ByteString
+      getConversationSummaryBytes();
 }

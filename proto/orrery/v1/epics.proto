@@ -792,6 +792,9 @@ message Epic {
 
   // The orrery name of the host the epic lives on.
   string host = 24;
+
+  // When the epic was created, in unix seconds.
+  int64 created = 25;
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.

@@ -82,6 +82,8 @@ const (
 	ControlNotNowProcedure = "/orrery.v1.Control/NotNow"
 	// ControlBringBackProcedure is the fully-qualified name of the Control's BringBack RPC.
 	ControlBringBackProcedure = "/orrery.v1.Control/BringBack"
+	// ControlRenameProcedure is the fully-qualified name of the Control's Rename RPC.
+	ControlRenameProcedure = "/orrery.v1.Control/Rename"
 	// PanesListProcedure is the fully-qualified name of the Panes's List RPC.
 	PanesListProcedure = "/orrery.v1.Panes/List"
 	// PanesScreenProcedure is the fully-qualified name of the Panes's Screen RPC.
@@ -100,6 +102,8 @@ const (
 	PanesWatchConversationProcedure = "/orrery.v1.Panes/WatchConversation"
 	// PanesOlderProcedure is the fully-qualified name of the Panes's Older RPC.
 	PanesOlderProcedure = "/orrery.v1.Panes/Older"
+	// PanesRenameProcedure is the fully-qualified name of the Panes's Rename RPC.
+	PanesRenameProcedure = "/orrery.v1.Panes/Rename"
 	// HostStatusProcedure is the fully-qualified name of the Host's Status RPC.
 	HostStatusProcedure = "/orrery.v1.Host/Status"
 	// PresenceReportProcedure is the fully-qualified name of the Presence's Report RPC.
@@ -388,6 +392,8 @@ type ControlClient interface {
 	NotNow(context.Context, *connect.Request[v1.NotNowRequest]) (*connect.Response[v1.NotNowResponse], error)
 	// BringBack returns it and raises no notice.
 	BringBack(context.Context, *connect.Request[v1.BringBackRequest]) (*connect.Response[v1.BringBackResponse], error)
+	// Rename sets a headless session's title to the owner's words, which no model write replaces.
+	Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error)
 }
 
 // NewControlClient constructs a client for the orrery.v1.Control service. By default, it uses the
@@ -467,6 +473,12 @@ func NewControlClient(httpClient connect.HTTPClient, baseURL string, opts ...con
 			connect.WithSchema(controlMethods.ByName("BringBack")),
 			connect.WithClientOptions(opts...),
 		),
+		rename: connect.NewClient[v1.RenameRequest, v1.RenameResponse](
+			httpClient,
+			baseURL+ControlRenameProcedure,
+			connect.WithSchema(controlMethods.ByName("Rename")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -483,6 +495,7 @@ type controlClient struct {
 	withdraw  *connect.Client[v1.WithdrawRequest, v1.WithdrawResponse]
 	notNow    *connect.Client[v1.NotNowRequest, v1.NotNowResponse]
 	bringBack *connect.Client[v1.BringBackRequest, v1.BringBackResponse]
+	rename    *connect.Client[v1.RenameRequest, v1.RenameResponse]
 }
 
 // Start calls orrery.v1.Control.Start.
@@ -540,6 +553,11 @@ func (c *controlClient) BringBack(ctx context.Context, req *connect.Request[v1.B
 	return c.bringBack.CallUnary(ctx, req)
 }
 
+// Rename calls orrery.v1.Control.Rename.
+func (c *controlClient) Rename(ctx context.Context, req *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error) {
+	return c.rename.CallUnary(ctx, req)
+}
+
 // ControlHandler is an implementation of the orrery.v1.Control service.
 type ControlHandler interface {
 	// Start starts a headless session in a directory and sends it its first prompt.
@@ -570,6 +588,8 @@ type ControlHandler interface {
 	NotNow(context.Context, *connect.Request[v1.NotNowRequest]) (*connect.Response[v1.NotNowResponse], error)
 	// BringBack returns it and raises no notice.
 	BringBack(context.Context, *connect.Request[v1.BringBackRequest]) (*connect.Response[v1.BringBackResponse], error)
+	// Rename sets a headless session's title to the owner's words, which no model write replaces.
+	Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error)
 }
 
 // NewControlHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -645,6 +665,12 @@ func NewControlHandler(svc ControlHandler, opts ...connect.HandlerOption) (strin
 		connect.WithSchema(controlMethods.ByName("BringBack")),
 		connect.WithHandlerOptions(opts...),
 	)
+	controlRenameHandler := connect.NewUnaryHandler(
+		ControlRenameProcedure,
+		svc.Rename,
+		connect.WithSchema(controlMethods.ByName("Rename")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.v1.Control/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ControlStartProcedure:
@@ -669,6 +695,8 @@ func NewControlHandler(svc ControlHandler, opts ...connect.HandlerOption) (strin
 			controlNotNowHandler.ServeHTTP(w, r)
 		case ControlBringBackProcedure:
 			controlBringBackHandler.ServeHTTP(w, r)
+		case ControlRenameProcedure:
+			controlRenameHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -722,6 +750,10 @@ func (UnimplementedControlHandler) BringBack(context.Context, *connect.Request[v
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Control.BringBack is not implemented"))
 }
 
+func (UnimplementedControlHandler) Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Control.Rename is not implemented"))
+}
+
 // PanesClient is a client for the orrery.v1.Panes service.
 type PanesClient interface {
 	// List returns every tracked pane.
@@ -745,6 +777,8 @@ type PanesClient interface {
 	WatchConversation(context.Context, *connect.Request[v1.WatchConversationRequest]) (*connect.ServerStreamForClient[v1.WatchConversationResponse], error)
 	// Older returns the items of one pane's Claude transcript older than a line start of it, the newest page first.
 	Older(context.Context, *connect.Request[v1.OlderRequest]) (*connect.Response[v1.OlderResponse], error)
+	// Rename sets a pane's title, its @orrery_label option, to the owner's words.
+	Rename(context.Context, *connect.Request[v1.PanesRenameRequest]) (*connect.Response[v1.PanesRenameResponse], error)
 }
 
 // NewPanesClient constructs a client for the orrery.v1.Panes service. By default, it uses the
@@ -812,6 +846,12 @@ func NewPanesClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			connect.WithSchema(panesMethods.ByName("Older")),
 			connect.WithClientOptions(opts...),
 		),
+		rename: connect.NewClient[v1.PanesRenameRequest, v1.PanesRenameResponse](
+			httpClient,
+			baseURL+PanesRenameProcedure,
+			connect.WithSchema(panesMethods.ByName("Rename")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -826,6 +866,7 @@ type panesClient struct {
 	pullQueued        *connect.Client[v1.PullQueuedRequest, v1.PullQueuedResponse]
 	watchConversation *connect.Client[v1.WatchConversationRequest, v1.WatchConversationResponse]
 	older             *connect.Client[v1.OlderRequest, v1.OlderResponse]
+	rename            *connect.Client[v1.PanesRenameRequest, v1.PanesRenameResponse]
 }
 
 // List calls orrery.v1.Panes.List.
@@ -873,6 +914,11 @@ func (c *panesClient) Older(ctx context.Context, req *connect.Request[v1.OlderRe
 	return c.older.CallUnary(ctx, req)
 }
 
+// Rename calls orrery.v1.Panes.Rename.
+func (c *panesClient) Rename(ctx context.Context, req *connect.Request[v1.PanesRenameRequest]) (*connect.Response[v1.PanesRenameResponse], error) {
+	return c.rename.CallUnary(ctx, req)
+}
+
 // PanesHandler is an implementation of the orrery.v1.Panes service.
 type PanesHandler interface {
 	// List returns every tracked pane.
@@ -896,6 +942,8 @@ type PanesHandler interface {
 	WatchConversation(context.Context, *connect.Request[v1.WatchConversationRequest], *connect.ServerStream[v1.WatchConversationResponse]) error
 	// Older returns the items of one pane's Claude transcript older than a line start of it, the newest page first.
 	Older(context.Context, *connect.Request[v1.OlderRequest]) (*connect.Response[v1.OlderResponse], error)
+	// Rename sets a pane's title, its @orrery_label option, to the owner's words.
+	Rename(context.Context, *connect.Request[v1.PanesRenameRequest]) (*connect.Response[v1.PanesRenameResponse], error)
 }
 
 // NewPanesHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -959,6 +1007,12 @@ func NewPanesHandler(svc PanesHandler, opts ...connect.HandlerOption) (string, h
 		connect.WithSchema(panesMethods.ByName("Older")),
 		connect.WithHandlerOptions(opts...),
 	)
+	panesRenameHandler := connect.NewUnaryHandler(
+		PanesRenameProcedure,
+		svc.Rename,
+		connect.WithSchema(panesMethods.ByName("Rename")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.v1.Panes/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case PanesListProcedure:
@@ -979,6 +1033,8 @@ func NewPanesHandler(svc PanesHandler, opts ...connect.HandlerOption) (string, h
 			panesWatchConversationHandler.ServeHTTP(w, r)
 		case PanesOlderProcedure:
 			panesOlderHandler.ServeHTTP(w, r)
+		case PanesRenameProcedure:
+			panesRenameHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1022,6 +1078,10 @@ func (UnimplementedPanesHandler) WatchConversation(context.Context, *connect.Req
 
 func (UnimplementedPanesHandler) Older(context.Context, *connect.Request[v1.OlderRequest]) (*connect.Response[v1.OlderResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Panes.Older is not implemented"))
+}
+
+func (UnimplementedPanesHandler) Rename(context.Context, *connect.Request[v1.PanesRenameRequest]) (*connect.Response[v1.PanesRenameResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Panes.Rename is not implemented"))
 }
 
 // HostClient is a client for the orrery.v1.Host service.

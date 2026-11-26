@@ -301,4 +301,37 @@ public interface SessionOrBuilder extends
    * @return The endedAt.
    */
   long getEndedAt();
+
+  /**
+   * <pre>
+   * The unix seconds the conversation started: when its row was first stored and, for a pane, when its current Claude
+   * session was bound; 0 when unknown.
+   * </pre>
+   *
+   * <code>int64 started = 17 [json_name = "started"];</code>
+   * @return The started.
+   */
+  long getStarted();
+
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+   * &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @return The conversationSummary.
+   */
+  java.lang.String getConversationSummary();
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+   * &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @return The bytes for conversationSummary.
+   */
+  com.google.protobuf.ByteString
+      getConversationSummaryBytes();
 }
