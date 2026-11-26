@@ -1728,7 +1728,7 @@ test("ComposerFocus: | focuses the pinned row's reply box, and Shift+Tab leaves 
     assert.equal(document.activeElement === pinnedComposer(container), true, "the pinned reply box has focus");
     const event = await pressIn(pinnedComposer(container), "Tab", { shiftKey: true });
     assert.equal(event.defaultPrevented, true, "Shift+Tab is prevented");
-    assert.equal(document.activeElement, rowElement(container, "c"), "the cursor's row has focus");
+    assertSame(document.activeElement, rowElement(container, "c"), "the cursor's row has focus");
     await letTurnsRun();
     assert.equal(fake.callsTo(pullPath).length, 0, "nothing is pulled back");
     assert.equal(fake.callsTo(sendKeysPath).length, 0, "no Escape key is sent");
@@ -4496,7 +4496,7 @@ test("EpicCommands: a Stop… confirm open on one epic does not carry over to th
     await press("j");
     assert.equal(cursorKey(container), epicKey(first));
     assert.equal(pageSlug(container), "first");
-    assert.equal(container.querySelector(".epic-page .title-row .sure"), null, "the first epic shows no confirm");
+    assertNone(container.querySelector(".epic-page .title-row .sure"), "the first epic shows no confirm");
     const labels = [...container.querySelectorAll(".epic-page .title-row .acts button")].map((button) => button.textContent);
     assert.ok(labels.includes("Stop…"), "the first epic offers Stop…");
     await settle();
