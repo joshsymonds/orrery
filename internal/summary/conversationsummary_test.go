@@ -47,7 +47,7 @@ func TestConversationSummaryPaneAsks(t *testing.T) {
 		t.Fatalf("stdin lacks a delimited block: title at %d, previous summary at %d, excerpt at %d; stdin = %q",
 			title, previous, excerptAt, got.stdin)
 	}
-	if !(title < previous && previous < excerptAt) {
+	if title >= previous || previous >= excerptAt {
 		t.Errorf("stdin blocks out of order: title at %d, previous summary at %d, excerpt at %d",
 			title, previous, excerptAt)
 	}
