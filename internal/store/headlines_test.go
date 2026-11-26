@@ -58,10 +58,10 @@ func headlineStore(t *testing.T) (*Store, string) {
 			t.Fatalf("ApplyEngine at %v: %v", step.now, err)
 		}
 	}
-	if err := s.SetSessionHeadline(ctx, "e-headlined", "Headlined already", at(-200)); err != nil {
+	if err := s.SetSessionHeadline(ctx, "e-headlined", "Headlined already", "", at(-200)); err != nil {
 		t.Fatalf("SetSessionHeadline e-headlined: %v", err)
 	}
-	if err := s.SetSessionHeadline(ctx, "e-resumed", "Resumed", at(-200)); err != nil {
+	if err := s.SetSessionHeadline(ctx, "e-resumed", "Resumed", "", at(-200)); err != nil {
 		t.Fatalf("SetSessionHeadline e-resumed: %v", err)
 	}
 	return s, path
@@ -172,10 +172,10 @@ func TestSessionHeadlineSetStoresHeadlineAndTimeOfEngineSessionsOnly(t *testing.
 	s, _ := headlineStore(t)
 	at := time.Unix(engineNowAt().Unix()-50, 0)
 
-	if err := s.SetSessionHeadline(ctx, "e-idle", "Idle work", at); err != nil {
+	if err := s.SetSessionHeadline(ctx, "e-idle", "Idle work", "", at); err != nil {
 		t.Fatalf("SetSessionHeadline: %v", err)
 	}
-	if err := s.SetSessionHeadline(ctx, "e-idle", "Idle work, rewritten", at.Add(10*time.Second)); err != nil {
+	if err := s.SetSessionHeadline(ctx, "e-idle", "Idle work, rewritten", "", at.Add(10*time.Second)); err != nil {
 		t.Fatalf("SetSessionHeadline again: %v", err)
 	}
 	row, err := s.fixtureQueries().GetSession(ctx, "e-idle")
@@ -188,7 +188,7 @@ func TestSessionHeadlineSetStoresHeadlineAndTimeOfEngineSessionsOnly(t *testing.
 	}
 
 	for _, id := range []string{"step-a", "orrery-1", "no-such-session"} {
-		if err := s.SetSessionHeadline(ctx, id, "Not a headline", at); err != nil {
+		if err := s.SetSessionHeadline(ctx, id, "Not a headline", "", at); err != nil {
 			t.Fatalf("SetSessionHeadline %s: %v", id, err)
 		}
 	}

@@ -2383,7 +2383,7 @@ func (q *Queries) GetEvidenceRunState(ctx context.Context, id string) (string, e
 }
 
 const getHeadlineDueSession = `-- name: GetHeadlineDueSession :one
-SELECT sessions.id, sessions.dir, sessions.headline_at, CAST(COALESCE((
+SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary, sessions.headline_at, CAST(COALESCE((
     SELECT MAX(events.at) FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_turn_ended'
 ), 0) AS INTEGER) AS turn_at, CAST(COALESCE((
@@ -2401,11 +2401,13 @@ WHERE sessions.kind = 'engine'
 `
 
 type GetHeadlineDueSessionRow struct {
-	ID          string
-	Dir         string
-	HeadlineAt  int64
-	TurnAt      int64
-	FirstPrompt string
+	ID                  string
+	Dir                 string
+	Title               string
+	ConversationSummary string
+	HeadlineAt          int64
+	TurnAt              int64
+	FirstPrompt         string
 }
 
 func (q *Queries) GetHeadlineDueSession(ctx context.Context, id string) (GetHeadlineDueSessionRow, error) {
@@ -2414,6 +2416,8 @@ func (q *Queries) GetHeadlineDueSession(ctx context.Context, id string) (GetHead
 	err := row.Scan(
 		&i.ID,
 		&i.Dir,
+		&i.Title,
+		&i.ConversationSummary,
 		&i.HeadlineAt,
 		&i.TurnAt,
 		&i.FirstPrompt,
@@ -10496,7 +10500,7 @@ func (q *Queries) ListGrants(ctx context.Context) ([]Grant, error) {
 const listHeadlessSessions = `-- name: ListHeadlessSessions :many
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
-    sessions.title, sessions.headline, sessions.host, sessions.started,
+    sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
@@ -10508,21 +10512,22 @@ ORDER BY sessions.id
 `
 
 type ListHeadlessSessionsRow struct {
-	ID          string
-	Dir         string
-	State       string
-	Changed     string
-	Seen        string
-	Question    string
-	Reason      string
-	Title       string
-	Headline    string
-	Host        string
-	Started     int64
-	Reply       string
-	NewestReply int64
-	FirstPrompt string
-	RequestID   string
+	ID                  string
+	Dir                 string
+	State               string
+	Changed             string
+	Seen                string
+	Question            string
+	Reason              string
+	Title               string
+	Headline            string
+	ConversationSummary string
+	Host                string
+	Started             int64
+	Reply               string
+	NewestReply         int64
+	FirstPrompt         string
+	RequestID           string
 }
 
 func (q *Queries) ListHeadlessSessions(ctx context.Context, cutoff int64) ([]ListHeadlessSessionsRow, error) {
@@ -10544,6 +10549,7 @@ func (q *Queries) ListHeadlessSessions(ctx context.Context, cutoff int64) ([]Lis
 			&i.Reason,
 			&i.Title,
 			&i.Headline,
+			&i.ConversationSummary,
 			&i.Host,
 			&i.Started,
 			&i.Reply,
@@ -10565,7 +10571,7 @@ func (q *Queries) ListHeadlessSessions(ctx context.Context, cutoff int64) ([]Lis
 }
 
 const listHeadlineDueSessions = `-- name: ListHeadlineDueSessions :many
-SELECT sessions.id, sessions.dir, sessions.headline_at, CAST(COALESCE((
+SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary, sessions.headline_at, CAST(COALESCE((
     SELECT MAX(events.at) FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_turn_ended'
 ), 0) AS INTEGER) AS turn_at, CAST(COALESCE((
@@ -10583,11 +10589,13 @@ ORDER BY sessions.id
 `
 
 type ListHeadlineDueSessionsRow struct {
-	ID          string
-	Dir         string
-	HeadlineAt  int64
-	TurnAt      int64
-	FirstPrompt string
+	ID                  string
+	Dir                 string
+	Title               string
+	ConversationSummary string
+	HeadlineAt          int64
+	TurnAt              int64
+	FirstPrompt         string
 }
 
 func (q *Queries) ListHeadlineDueSessions(ctx context.Context) ([]ListHeadlineDueSessionsRow, error) {
@@ -10602,6 +10610,8 @@ func (q *Queries) ListHeadlineDueSessions(ctx context.Context) ([]ListHeadlineDu
 		if err := rows.Scan(
 			&i.ID,
 			&i.Dir,
+			&i.Title,
+			&i.ConversationSummary,
 			&i.HeadlineAt,
 			&i.TurnAt,
 			&i.FirstPrompt,
@@ -15765,18 +15775,26 @@ func (q *Queries) SetSessionFirstPrompt(ctx context.Context, arg SetSessionFirst
 }
 
 const setSessionHeadline = `-- name: SetSessionHeadline :exec
-UPDATE sessions SET headline = ?1, headline_at = ?2
-WHERE id = ?3 AND kind = 'engine'
+UPDATE sessions
+SET headline = ?1, headline_at = ?2,
+    conversation_summary = COALESCE(NULLIF(CAST(?3 AS TEXT), ''), conversation_summary)
+WHERE id = ?4 AND kind = 'engine'
 `
 
 type SetSessionHeadlineParams struct {
-	Headline   string
-	HeadlineAt int64
-	ID         string
+	Headline            string
+	HeadlineAt          int64
+	ConversationSummary string
+	ID                  string
 }
 
 func (q *Queries) SetSessionHeadline(ctx context.Context, arg SetSessionHeadlineParams) error {
-	_, err := q.db.ExecContext(ctx, setSessionHeadline, arg.Headline, arg.HeadlineAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, setSessionHeadline,
+		arg.Headline,
+		arg.HeadlineAt,
+		arg.ConversationSummary,
+		arg.ID,
+	)
 	return err
 }
 

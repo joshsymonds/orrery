@@ -418,7 +418,7 @@ func TestSessionHeadlineListHeadlessCarriesTheStoredHeadlineElseTitleElseFirstWo
 			}
 		}
 		if step.headline != "" {
-			if err := s.SetSessionHeadline(ctx, step.id, step.headline, now); err != nil {
+			if err := s.SetSessionHeadline(ctx, step.id, step.headline, "", now); err != nil {
 				t.Fatalf("SetSessionHeadline %s: %v", step.id, err)
 			}
 		}

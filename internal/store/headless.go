@@ -16,6 +16,8 @@ type HeadlessRow struct {
 	Title string
 	// Headline is the session's stored headline, or "" until one is written.
 	Headline string
+	// ConversationSummary is the session's stored conversation summary, or "" until one is written.
+	ConversationSummary string
 	// FirstPrompt is the text of the session's oldest engine_prompt event, or "" when it has none.
 	FirstPrompt string
 	// Reply is the text of the newest engine_block of kind text with an empty parentToolUseId, or "" when none.
@@ -71,8 +73,8 @@ func readHeadlessSessions(ctx context.Context, db *sql.DB, cutoff int64) ([]Head
 		headless = append(headless, HeadlessRow{
 			ID: row.ID, Dir: row.Dir, State: row.State, Changed: row.Changed, Seen: row.Seen,
 			Question: row.Question, Reason: row.Reason, Title: row.Title, Headline: row.Headline,
-			FirstPrompt: row.FirstPrompt, Reply: row.Reply, NewestReply: row.NewestReply, RequestID: row.RequestID,
-			Host: row.Host, Started: row.Started,
+			ConversationSummary: row.ConversationSummary, FirstPrompt: row.FirstPrompt, Reply: row.Reply,
+			NewestReply: row.NewestReply, RequestID: row.RequestID, Host: row.Host, Started: row.Started,
 		})
 	}
 	return headless, nil
