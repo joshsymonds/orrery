@@ -121,9 +121,9 @@ func (p Pane) MarshalJSON() ([]byte, error) {
 	out = append(out, `,"`+claudeSessionKey+`":`...)
 	out = append(out, session...)
 	if p.ConversationSummary != "" {
-		summary, err := json.Marshal(p.ConversationSummary)
-		if err != nil {
-			return nil, fmt.Errorf("encode %s: %w", conversationSummaryKey, err)
+		summary, summaryErr := json.Marshal(p.ConversationSummary)
+		if summaryErr != nil {
+			return nil, fmt.Errorf("encode %s: %w", conversationSummaryKey, summaryErr)
 		}
 		out = append(out, `,"`+conversationSummaryKey+`":`...)
 		out = append(out, summary...)
