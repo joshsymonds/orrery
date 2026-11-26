@@ -151,7 +151,9 @@ func (r panesRouter) Rename(
 	_ context.Context,
 	_ *connect.Request[v1.PanesRenameRequest],
 ) (*connect.Response[v1.PanesRenameResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Panes.Rename is not implemented"))
+	return nil, errors.Join(connect.NewError(
+		connect.CodeUnimplemented, errors.New("orrery.v1.Panes.Rename is not implemented"),
+	))
 }
 
 // Older answers Panes.Older, as the router serves the host the request names. A forwarded call goes to the agent's

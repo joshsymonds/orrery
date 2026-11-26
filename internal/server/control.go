@@ -338,7 +338,9 @@ func (c controlServer) Rename(
 	_ context.Context,
 	_ *connect.Request[orreryv1.RenameRequest],
 ) (*connect.Response[orreryv1.RenameResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Control.Rename is not implemented"))
+	return nil, errors.Join(connect.NewError(
+		connect.CodeUnimplemented, errors.New("orrery.v1.Control.Rename is not implemented"),
+	))
 }
 
 // forward runs call against the engine under the control timeout. A nil engine answers unavailable. Any engine

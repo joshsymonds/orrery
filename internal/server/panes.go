@@ -258,7 +258,9 @@ func (s panesServer) Rename(
 	_ context.Context,
 	_ *connect.Request[v1.PanesRenameRequest],
 ) (*connect.Response[v1.PanesRenameResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Panes.Rename is not implemented"))
+	return nil, errors.Join(connect.NewError(
+		connect.CodeUnimplemented, errors.New("orrery.v1.Panes.Rename is not implemented"),
+	))
 }
 
 // Screen answers Panes.Screen with the screen of the pane. The request fields are encoded as the query screenFlags

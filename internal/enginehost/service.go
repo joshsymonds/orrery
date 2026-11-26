@@ -381,9 +381,9 @@ func (s *service) Rename(
 	_ context.Context,
 	_ *connect.Request[v1.RenameRequest],
 ) (*connect.Response[v1.RenameResponse], error) {
-	return nil, connect.NewError(
+	return nil, errors.Join(connect.NewError(
 		connect.CodeUnimplemented, errors.New("orrery.engine.v1.Engine.Rename is not implemented"),
-	)
+	))
 }
 
 func (s *service) Stop(
