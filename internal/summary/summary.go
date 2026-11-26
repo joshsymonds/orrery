@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/childproc"
+	"github.com/joshsymonds/orrery/internal/haikuprompt"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/stamp"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -42,8 +43,10 @@ const killGrace = 2 * time.Second
 const (
 	anthropicBaseURLEnv   = "ANTHROPIC_BASE_URL"
 	summaryPrefix         = "summary:"
+	conversationPrefix    = "conversation:"
 	labelPrefix           = "label:"
 	maxSummaryRunes       = 100
+	maxConversationRunes  = 240
 	maxFailureStdoutBytes = 1024
 	maxLabelWords         = 4
 	summaryRole           = "You summarize excerpts of coding sessions for a status line. " +
@@ -51,7 +54,13 @@ const (
 		"Keep the summary terse: a short fragment, not a full sentence. "
 	summaryInstruction = "Summarize the coding session excerpt. " +
 		"Reply with one line in the form\nsummary: <what the session is doing, in 10 words or fewer>\n"
+	conversationInstruction = "Then reply with a line in the form\nconversation: <" +
+		haikuprompt.ConversationSummaryInstruction + ">\n"
 	labelInstruction = "Then reply with a second line in the form\nlabel: <3 to 4 words naming the task>\n"
+	titleHeader      = "Pane title:\n<title>\n"
+	titleFooter      = "\n</title>\n\n"
+	previousHeader   = "Previous conversation summary:\n<previous_summary>\n"
+	previousFooter   = "\n</previous_summary>\n\n"
 	excerptHeader    = "Session excerpt:\n<excerpt>\n"
 	excerptFooter    = "\n</excerpt>\n\n"
 )
@@ -78,12 +87,13 @@ type Request struct {
 	Stop                 bool   // true on Stop, false while working
 }
 
-// paneStart is what a run reads of its pane when it starts: the pane's label and Claude session. The run asks for a
-// label only while the label is empty, and its label write holds only while the label is still empty and the session
-// is still the one read here.
+// paneStart is what a run reads of its pane when it starts: the pane's label, its previous conversation summary and its
+// Claude session. The run asks for a label only while the label is empty, and its label write holds only while the
+// label is still empty and the session is still the one read here.
 type paneStart struct {
-	label   string
-	session string
+	label        string
+	conversation string
+	session      string
 }
 
 // pending is a pane's request that could not start yet, with the settle channels of it and of each earlier request it
@@ -160,11 +170,21 @@ type Job struct {
 	Dir       string // the session's cwd, "" when unknown
 	Input     string // transcript excerpt
 	WantLabel bool
+	Title     string // the pane's label, "" when unset
+	Summary   string // the pane's previous conversation summary, "" when unset
+}
+
+// replyOptions is what a run's reply writes. conversation is "" when the reply has no conversation line, and the caller
+// then leaves the conversation summary option as it is. label is "" when the reply has none, or none was wanted.
+type replyOptions struct {
+	summary      string
+	conversation string
+	label        string
 }
 
 // Summarize runs the claude binary for job and writes the summary and, when WantLabel and the pane has no label, the
-// label to the pane. A failed, timed-out or unparseable run returns an error and writes neither option. A run whose
-// pane is forgotten before it writes returns nil, writes neither option and logs ForgottenRunLog.
+// label to the pane. A failed, timed-out or unparseable run returns an error and writes no option. A run whose pane is
+// forgotten before it writes returns nil, writes no option and logs ForgottenRunLog.
 func (s *Summarizer) Summarize(ctx context.Context, job Job) error {
 	epoch := s.paneEpoch(job.PaneID)
 	start, err := s.readStart(ctx, job.PaneID)
@@ -182,34 +202,36 @@ func (s *Summarizer) summarize(ctx context.Context, job Job, epoch int, start pa
 	if err != nil {
 		return err
 	}
-	summary, label, err := parseReply(reply, job.WantLabel)
+	options, err := parseReply(reply, job.WantLabel)
 	if err != nil {
 		return err
 	}
 
-	wrote, err := s.write(ctx, job.PaneID, epoch, start, summary, label)
+	wrote, err := s.write(ctx, job.PaneID, epoch, start, options)
 	if wrote {
 		s.onWrite(context.WithoutCancel(ctx), job.PaneID)
 	}
 	return err
 }
 
-// readStart reads pane's label and Claude session in one tmux invocation.
+// readStart reads pane's label, previous conversation summary and Claude session in one tmux invocation.
 func (s *Summarizer) readStart(ctx context.Context, pane string) (paneStart, error) {
-	values, err := s.tmux.PaneValues(ctx, pane, protocol.OptionLabel, protocol.OptionClaudeSession)
+	values, err := s.tmux.PaneValues(ctx, pane,
+		protocol.OptionLabel, protocol.OptionConversationSummary, protocol.OptionClaudeSession)
 	if err != nil {
 		return paneStart{}, fmt.Errorf("read pane %s: %w", pane, err)
 	}
-	return paneStart{label: values[0], session: values[1]}, nil
+	return paneStart{label: values[0], conversation: values[1], session: values[2]}, nil
 }
 
-// write sets pane's summary in one tmux invocation, unless pane was forgotten since epoch was read, which it logs as
-// ForgottenRunLog. When label is not empty, the label is set too, but only while the pane still has no label and its
-// Claude session is still start's, so a label set or a new session bound during the run is never overwritten. It
-// reports whether the options were written; a failed write reports false with its error. writeMu is held throughout,
-// so no write lands after Forget; the onWrite call runs after it is released, so a slow store never holds up Forget.
+// write sets pane's summary, and its conversation summary when the reply has one, in one tmux invocation, unless pane
+// was forgotten since epoch was read, which it logs as ForgottenRunLog. When the reply has a label, the label is set
+// too, but only while the pane still has no label and its Claude session is still start's, so a label set or a new
+// session bound during the run is never overwritten. It reports whether the options were written; a failed write
+// reports false with its error. writeMu is held throughout, so no write lands after Forget; the onWrite call runs after
+// it is released, so a slow store never holds up Forget.
 func (s *Summarizer) write(
-	ctx context.Context, pane string, epoch int, start paneStart, summary, label string,
+	ctx context.Context, pane string, epoch int, start paneStart, options replyOptions,
 ) (bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -217,14 +239,17 @@ func (s *Summarizer) write(
 		s.logger.InfoContext(ctx, ForgottenRunLog, "pane", pane)
 		return false, nil
 	}
-	writes := []tmuxctl.OptionWrite{tmuxctl.Set(protocol.OptionSummary, summary)}
-	if label != "" {
+	writes := []tmuxctl.OptionWrite{tmuxctl.Set(protocol.OptionSummary, options.summary)}
+	if options.conversation != "" {
+		writes = append(writes, tmuxctl.Set(protocol.OptionConversationSummary, options.conversation))
+	}
+	if options.label != "" {
 		now, err := s.readStart(ctx, pane)
 		if err != nil {
 			return false, fmt.Errorf("read label: %w", err)
 		}
 		if now.label == "" && now.session == start.session {
-			writes = append(writes, tmuxctl.Set(protocol.OptionLabel, label))
+			writes = append(writes, tmuxctl.Set(protocol.OptionLabel, options.label))
 		}
 	}
 	if err := s.tmux.WritePaneOptions(ctx, pane, writes); err != nil {
@@ -249,7 +274,8 @@ func (s *Summarizer) Forget(pane string) {
 	s.mu.Unlock()
 
 	if err := s.tmux.WritePaneOptions(ctx, pane, []tmuxctl.OptionWrite{
-		tmuxctl.Unset(protocol.OptionSummary), tmuxctl.Unset(protocol.OptionLabel),
+		tmuxctl.Unset(protocol.OptionSummary), tmuxctl.Unset(protocol.OptionConversationSummary),
+		tmuxctl.Unset(protocol.OptionLabel),
 	}); err != nil {
 		s.logger.WarnContext(ctx, "unset pane options failed", "pane", pane, "error", err)
 	}
@@ -343,6 +369,7 @@ func (s *Summarizer) summarizeRequest(ctx context.Context, req Request, epoch in
 	}
 	job := Job{
 		PaneID: req.PaneID, BaseURL: req.BaseURL, Dir: req.Dir, Input: excerpt.Text, WantLabel: start.label == "",
+		Title: start.label, Summary: start.conversation,
 	}
 	if err = s.summarize(ctx, job, epoch, start); err != nil {
 		s.logger.WarnContext(ctx, FailedRunLog, "pane", req.PaneID, "error", err)
@@ -443,32 +470,41 @@ func systemPromptFor(job Job) string {
 	return summaryRole + replyForm(job)
 }
 
-// stdinFor is the job's transcript excerpt between its delimiters, then the reply form restated.
+// stdinFor is the job's title and previous conversation summary, each between its delimiters, then the transcript
+// excerpt between its own, then the reply form restated.
 func stdinFor(job Job) string {
-	return excerptHeader + job.Input + excerptFooter + replyForm(job)
+	return titleHeader + job.Title + titleFooter +
+		previousHeader + job.Summary + previousFooter +
+		excerptHeader + job.Input + excerptFooter + replyForm(job)
 }
 
-// replyForm is the reply form job asks for: the summary line, then the label line when job wants a label.
+// replyForm is the reply form job asks for: the summary line, the conversation line, then the label line when job
+// wants a label.
 func replyForm(job Job) string {
 	if job.WantLabel {
-		return summaryInstruction + labelInstruction
+		return summaryInstruction + conversationInstruction + labelInstruction
 	}
-	return summaryInstruction
+	return summaryInstruction + conversationInstruction
 }
 
-// parseReply returns the summary from the first summary line and, when wantLabel, the label from the first
-// label line. The label is empty when the reply has none, and the caller then leaves the option alone.
-func parseReply(reply string, wantLabel bool) (string, string, error) {
+// parseReply returns the summary from the first summary line, the conversation summary from the first conversation
+// line, and, when wantLabel, the label from the first label line. The conversation summary and the label are empty when
+// the reply has none, and the caller then leaves the option alone.
+func parseReply(reply string, wantLabel bool) (replyOptions, error) {
 	summary, found := replyValue(reply, summaryPrefix)
 	if !found || summary == "" {
-		return "", "", noSummaryError(reply)
+		return replyOptions{}, noSummaryError(reply)
 	}
-	summary = truncateRunes(summary, maxSummaryRunes)
-	if !wantLabel {
-		return summary, "", nil
+	conversation, _ := replyValue(reply, conversationPrefix)
+	options := replyOptions{
+		summary:      truncateRunes(summary, maxSummaryRunes),
+		conversation: truncateRunes(conversation, maxConversationRunes),
 	}
-	label, _ := replyValue(reply, labelPrefix)
-	return summary, firstWords(label, maxLabelWords), nil
+	if wantLabel {
+		label, _ := replyValue(reply, labelPrefix)
+		options.label = firstWords(label, maxLabelWords)
+	}
+	return options, nil
 }
 
 // replyValue returns the value of the first line that starts with prefix, ignoring case and surrounding
