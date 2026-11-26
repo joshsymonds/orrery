@@ -37,7 +37,7 @@ internal sealed interface SheetRow {
     val title: String
 
     data class Conversation(val pane: Pane) : SheetRow {
-        override val title: String get() = pane.label
+        override val title: String get() = inboxTitleOf(pane)
     }
 
     data class Epic(val epic: EpicRow) : SheetRow {
