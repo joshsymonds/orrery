@@ -44,6 +44,7 @@ import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepRow
+import io.github.joshsymonds.orrery.api.currentTool
 import io.github.joshsymonds.orrery.api.reachableOf
 import io.github.joshsymonds.orrery.ui.theme.OrreryMono
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
@@ -61,6 +62,7 @@ private const val CONTRACT_STROKE = 1.5f
 private const val UNREACHABLE_DASH = 2.5f
 
 private const val STATE_WAITING = "waiting"
+private const val STATE_WORKING = "working"
 private const val STATE_BROKEN = "broken"
 private const val STATE_UNREACHABLE = "unreachable"
 private const val UNSEEN_WORDS = "new since you looked"
@@ -191,17 +193,27 @@ private fun ConvoLine(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                convoLineText(convo, now),
-                style = OrreryTokens.Type.small,
-                color = if (pane.state == STATE_WAITING && !pane.unreachable) {
-                    OrreryTokens.Role.attention
-                } else {
-                    OrreryTokens.Ink.three
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (keepsOneLine(pane)) {
+                Text(
+                    convoLineText(convo, now),
+                    style = OrreryTokens.Type.small,
+                    color = if (pane.state == STATE_WAITING && !pane.unreachable) {
+                        OrreryTokens.Role.attention
+                    } else {
+                        OrreryTokens.Ink.three
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else if (pane.conversationSummary.isNotEmpty()) {
+                Text(
+                    pane.conversationSummary,
+                    style = OrreryTokens.Type.small,
+                    color = OrreryTokens.Ink.three,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (pane.changed != 0L) {
             Text(
@@ -213,7 +225,13 @@ private fun ConvoLine(
     }
 }
 
-// A conversation's second line; an unbound pane's command is set in the mono family. A pane whose host does not answer
+// A row keeps today's one second line when its host does not answer, its pane is unbound, it waits on you, it failed, or
+// it runs a tool. Every other row draws its stored conversation summary as its second line instead.
+private fun keepsOneLine(pane: Pane): Boolean =
+    pane.unreachable || pane.unbound || pane.state == STATE_WAITING || pane.state == "failed" ||
+        (pane.state == STATE_WORKING && pane.currentTool()?.name?.isNotEmpty() == true)
+
+// A one-line row's second line; an unbound pane's command is set in the mono family. A pane whose host does not answer
 // says unreachable, since what it is doing is not known.
 private fun convoLineText(convo: Convo, now: Long): AnnotatedString {
     if (convo.pane?.unreachable == true) return AnnotatedString(STATE_UNREACHABLE)
