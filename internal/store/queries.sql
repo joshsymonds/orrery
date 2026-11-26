@@ -111,11 +111,13 @@ WHERE sessions.kind = 'engine' AND sessions.title = ''
   AND sessions.id = ?;
 
 -- name: SetSessionHeadline :exec
-UPDATE sessions SET headline = sqlc.arg(headline), headline_at = sqlc.arg(headline_at)
+UPDATE sessions
+SET headline = sqlc.arg(headline), headline_at = sqlc.arg(headline_at),
+    conversation_summary = COALESCE(NULLIF(CAST(sqlc.arg(conversation_summary) AS TEXT), ''), conversation_summary)
 WHERE id = sqlc.arg(id) AND kind = 'engine';
 
 -- name: ListHeadlineDueSessions :many
-SELECT sessions.id, sessions.dir, sessions.headline_at, CAST(COALESCE((
+SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary, sessions.headline_at, CAST(COALESCE((
     SELECT MAX(events.at) FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_turn_ended'
 ), 0) AS INTEGER) AS turn_at, CAST(COALESCE((
@@ -132,7 +134,7 @@ WHERE sessions.kind = 'engine'
 ORDER BY sessions.id;
 
 -- name: GetHeadlineDueSession :one
-SELECT sessions.id, sessions.dir, sessions.headline_at, CAST(COALESCE((
+SELECT sessions.id, sessions.dir, sessions.title, sessions.conversation_summary, sessions.headline_at, CAST(COALESCE((
     SELECT MAX(events.at) FROM events
     WHERE events.session_id = sessions.id AND events.kind = 'engine_turn_ended'
 ), 0) AS INTEGER) AS turn_at, CAST(COALESCE((
@@ -179,7 +181,7 @@ ORDER BY MAX(known.at) DESC, known.dir;
 -- name: ListHeadlessSessions :many
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
-    sessions.title, sessions.headline, sessions.host, sessions.started,
+    sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
