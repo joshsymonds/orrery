@@ -277,6 +277,7 @@ func TestListPanesReturnsEveryPane(t *testing.T) {
 	setPaneOption(t, client, s1[0], protocol.OptionContext, "example-context")
 	setPaneOption(t, client, s1[0], protocol.OptionClaudeSession, "example-claude-session")
 	setPaneOption(t, client, s1[0], protocol.OptionTool, exampleTool)
+	setPaneOption(t, client, s1[0], protocol.OptionConversationSummary, "example conversation summary")
 
 	for _, pane := range append(s1, s2...) {
 		waitForExec(t, client, pane)
@@ -294,7 +295,7 @@ func TestListPanesReturnsEveryPane(t *testing.T) {
 			State: protocol.StateWaiting, Summary: "example summary\twith tab", Label: "example label",
 			Changed: 1700000000, Seen: 1700000100, Question: "example question?",
 			Context: "example-context", ClaudeSession: "example-claude-session", Activity: s1Activity,
-			Tool: exampleTool,
+			Tool: exampleTool, ConversationSummary: "example conversation summary",
 		},
 		{ID: s1[1], Session: "s1", WindowIndex: 0, PaneIndex: 1, Cwd: resolved, Command: "sleep", Activity: s1Activity},
 		{ID: s2[0], Session: "s2", WindowIndex: 0, PaneIndex: 0, Cwd: resolved, Command: "sleep", Activity: s2Activity},

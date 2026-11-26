@@ -16,7 +16,8 @@ INSERT INTO sessions (id, server, pane, host, started) VALUES (?, ?, ?, ?, ?);
 -- name: UpdateSessionFields :exec
 UPDATE sessions
 SET state = ?, changed = ?, seen = ?, question = ?, summary = ?,
-    label = ?, context = ?, tool = ?, claude_session = ?, transcript = ?
+    label = ?, context = ?, tool = ?, claude_session = ?, transcript = ?,
+    conversation_summary = ?
 WHERE id = ?;
 
 -- name: SetSessionStarted :exec

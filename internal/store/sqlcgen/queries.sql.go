@@ -16173,22 +16173,24 @@ func (q *Queries) UpdateEpicChanged(ctx context.Context, arg UpdateEpicChangedPa
 const updateSessionFields = `-- name: UpdateSessionFields :exec
 UPDATE sessions
 SET state = ?, changed = ?, seen = ?, question = ?, summary = ?,
-    label = ?, context = ?, tool = ?, claude_session = ?, transcript = ?
+    label = ?, context = ?, tool = ?, claude_session = ?, transcript = ?,
+    conversation_summary = ?
 WHERE id = ?
 `
 
 type UpdateSessionFieldsParams struct {
-	State         string
-	Changed       string
-	Seen          string
-	Question      string
-	Summary       string
-	Label         string
-	Context       string
-	Tool          string
-	ClaudeSession string
-	Transcript    string
-	ID            string
+	State               string
+	Changed             string
+	Seen                string
+	Question            string
+	Summary             string
+	Label               string
+	Context             string
+	Tool                string
+	ClaudeSession       string
+	Transcript          string
+	ConversationSummary string
+	ID                  string
 }
 
 func (q *Queries) UpdateSessionFields(ctx context.Context, arg UpdateSessionFieldsParams) error {
@@ -16203,6 +16205,7 @@ func (q *Queries) UpdateSessionFields(ctx context.Context, arg UpdateSessionFiel
 		arg.Tool,
 		arg.ClaudeSession,
 		arg.Transcript,
+		arg.ConversationSummary,
 		arg.ID,
 	)
 	return err
