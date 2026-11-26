@@ -25,6 +25,10 @@ export interface Row {
   host: string;
   state: string;
   summary: string;
+  // The conversation's stored summary of what it is about and where it stands, at most two lines: a pane's
+  // Pane.conversationSummary, a Sessions.List row's Session.conversationSummary, or a headless session's
+  // HeadlessSession.conversationSummary. Absent reads as empty, and an empty summary draws no second line.
+  conversationSummary?: string;
   question: string;
   // The pane's question_hash, which answers a waiting question by hash. Empty for a session row.
   questionHash: string;
@@ -93,6 +97,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       host: pane.host,
       state: pane.state,
       summary: pane.summary,
+      conversationSummary: pane.conversationSummary,
       question: pane.question,
       questionHash: pane.questionHash,
       tool: pane.tool,
@@ -125,6 +130,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       host: "",
       state: session.state,
       summary: session.summary,
+      conversationSummary: session.conversationSummary,
       question: session.question,
       questionHash: "",
       tool: "",
@@ -153,6 +159,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       host: session.host,
       state: session.state,
       summary: session.summary,
+      conversationSummary: session.conversationSummary,
       question: session.question,
       questionHash: "",
       tool: "",

@@ -391,6 +391,7 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .inbox .row[data-unseen] .age { color: var(--o-role-new); }
 .inbox .row .l2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--o-ink-3); font: var(--o-type-small); }
 .inbox .row .l2.asks { color: var(--o-role-attention); }
+.inbox .row .l2.two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
 .inbox .row .l2 .name { color: var(--o-role-ref); }
 .inbox .row .l2 .icon, .inbox .row .l3 .icon { display: inline-block; margin-right: var(--o-space-4); vertical-align: text-bottom; }
 /* A list line's ⋯ sits at the line's end. On a desk it shows when its row is hovered, under the cursor or menu-open; on a

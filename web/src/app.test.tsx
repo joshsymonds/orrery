@@ -920,25 +920,25 @@ test("each row's glyph carries its state", (t) =>
     assert.equal(glyphOf("i"), "interrupted");
   }));
 
-test("an unseen row's reply text runs two lines, and a seen row's runs one", (t) =>
+test("a row's conversation summary runs two lines, whether the row is unseen or seen", (t) =>
   withApp(
     t.signal,
     {
       rows: [
-        row({ key: "u", kind: "session", label: "u", state: "done", summary: "unseen summary", changed: 20, seen: 10, unseen: true }),
-        row({ key: "v", kind: "session", label: "v", state: "done", summary: "seen summary", changed: 5, seen: 5 }),
+        row({ key: "u", kind: "session", label: "u", state: "done", conversationSummary: "unseen summary", changed: 20, seen: 10, unseen: true }),
+        row({ key: "v", kind: "session", label: "v", state: "done", conversationSummary: "seen summary", changed: 5, seen: 5 }),
       ],
     },
     (container) => {
-      assert.equal(rowElement(container, "u").querySelector(".l2")?.getAttribute("class"), "l2", "u is unseen");
-      assert.equal(rowElement(container, "v").querySelector(".l2")?.getAttribute("class"), "l2 one", "v is seen");
+      assert.equal(rowElement(container, "u").querySelector(".l2")?.getAttribute("class"), "l2 two", "u is unseen");
+      assert.equal(rowElement(container, "v").querySelector(".l2")?.getAttribute("class"), "l2 two", "v is seen");
     },
   ));
 
 test("a session row that is not waiting shows its summary, not its question", (t) =>
   withApp(t.signal,
     {
-      rows: [row({ key: "s", kind: "session", state: "working", question: "stale?", summary: "compiling" })],
+      rows: [row({ key: "s", kind: "session", state: "working", question: "stale?", conversationSummary: "compiling" })],
     },
     (container) => {
       assert.equal(rowElement(container, "s").querySelector(".l2")?.textContent, "compiling", "only a waiting row shows its question");
@@ -948,7 +948,7 @@ test("a session row that is not waiting shows its summary, not its question", (t
 test("reply text renders as text, never as markup", (t) =>
   withApp(t.signal,
     {
-      rows: [row({ key: "x", kind: "session", state: "working", summary: "<script>alert(1)</script> and <img src=x onerror=alert(1)>" })],
+      rows: [row({ key: "x", kind: "session", state: "working", conversationSummary: "<script>alert(1)</script> and <img src=x onerror=alert(1)>" })],
     },
     (container) => {
       assert.equal(container.querySelector("script") === null, true);
@@ -3155,7 +3155,7 @@ test("TitleParts: an inbox row draws its label as its title, and no directory, s
           label: "Billing rounding plan",
           project: "/work/app",
           state: "working",
-          summary: "reconciling invoices",
+          conversationSummary: "reconciling invoices",
         }),
       ],
     },
