@@ -263,6 +263,8 @@ data class Pane(
     val ended: Boolean = false,
     /** Unix seconds the pane's tracked session ended, from serve's ended_at; 0 when it has not ended or is unknown. */
     val endedAt: Long = 0L,
+    /** Unix seconds the conversation started, from its tracked session or a headless session; 0 when unknown. */
+    val started: Long = 0L,
     /** True when claude runs in the pane and no Claude session is bound to it. */
     val unbound: Boolean = false,
     /** The pane's @orrery_claude_session option, the Claude session bound to it; "" when unset. */
@@ -271,8 +273,11 @@ data class Pane(
     val unreachable: Boolean = false,
 )
 
-/** One tracked session's marks from Sessions.List: its [id], whether the owner archived it, and whether its conversation ended. */
-data class SessionMark(val id: String, val archived: Boolean, val ended: Boolean, val endedAt: Long)
+/**
+ * One tracked session's marks from Sessions.List: its [id], whether the owner archived it, whether its conversation ended
+ * and when, and when the conversation [started], 0 when unknown.
+ */
+data class SessionMark(val id: String, val archived: Boolean, val ended: Boolean, val endedAt: Long, val started: Long)
 
 data class PaneTool(val id: String, val name: String, val input: String, val start: Long)
 
@@ -618,7 +623,7 @@ data class StepRow(
  * the epic. [steering] is the id of the conversation that steers the epic, empty when none; [path] is the absolute
  * repository path. [paused] and [pauseSource] say whether, and why, the epic is paused. [parked] is why the epic is
  * parked, empty when it is not. [openQuestions] counts the questions still open. [host] is the orrery name of the host
- * the epic lives on, empty when none.
+ * the epic lives on, empty when none. [created] is when the epic was created, in unix seconds; 0 when unknown.
  */
 data class EpicRow(
     val id: String,
@@ -639,6 +644,7 @@ data class EpicRow(
     val parked: String = "",
     val openQuestions: Int = 0,
     val host: String = "",
+    val created: Long = 0L,
 )
 
 /**
@@ -1227,7 +1233,9 @@ class OrreryClient(
         val sessions = absentAsEmpty {
             call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }.sessionsList
         }
-        return sessions.map { SessionMark(id = it.id, archived = it.archived, ended = it.ended, endedAt = it.endedAt) }
+        return sessions.map {
+            SessionMark(id = it.id, archived = it.archived, ended = it.ended, endedAt = it.endedAt, started = it.started)
+        }
     }
 
     /**
@@ -2029,6 +2037,7 @@ class OrreryClient(
             parked = parked,
             openQuestions = openQuestions,
             host = host,
+            created = created,
         )
 
     private fun ContractProto.toContractRow(): ContractRow =
@@ -2613,6 +2622,7 @@ class OrreryClient(
             putOff = putOff,
             ended = ended,
             endedAt = endedAt,
+            started = started,
         )
 
     private fun ConversationItemProto.toConversationItem(): ConversationItem =
