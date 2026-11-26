@@ -55,6 +55,7 @@ test("a pane row takes its label, project, host, state, text, and times from the
       host: "box",
       state: "working",
       summary: "building",
+      conversationSummary: "",
       question: "",
       questionHash: "",
       changed: 40,
@@ -138,6 +139,7 @@ test("a session row is keyed by its id, reads 'session' as its line when it has 
       host: "",
       state: "done",
       summary: "finished",
+      conversationSummary: "",
       question: "",
       questionHash: "",
       changed: 42,
@@ -400,5 +402,19 @@ test("a headless session row takes the host the session runs on, and a session r
   assert.deepEqual(rows.map((row) => [row.id, row.host]), [
     ["sess-list", ""],
     ["sess-head", "brine"],
+  ]);
+});
+
+test("a row carries its conversation's summary: a pane's, a session's and a headless session's own", () => {
+  const rows = rowsFrom(
+    [makePane({ id: "%30", conversationSummary: "Plans the import." })],
+    [makeSession({ id: "sess-list", pane: "", conversationSummary: "Drafts the guide." })],
+    [makeHeadless({ id: "head-5", conversationSummary: "Fixes the build." })],
+  );
+
+  assert.deepEqual(rows.map((row) => [row.key, row.conversationSummary]), [
+    ["pane:box:%30", "Plans the import."],
+    ["session:sess-list", "Drafts the guide."],
+    ["session:head-5", "Fixes the build."],
   ]);
 });
