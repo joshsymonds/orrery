@@ -303,16 +303,17 @@ func watchMessage(event store.Event) (*orreryv1.WatchResponse, error) {
 		}
 	case store.EventSessionChanged:
 		msg.Event = &orreryv1.WatchResponse_SessionChanged{SessionChanged: &orreryv1.SessionChanged{
-			State:         event.Changes.State,
-			Changed:       event.Changes.Changed,
-			Seen:          event.Changes.Seen,
-			Question:      event.Changes.Question,
-			Summary:       event.Changes.Summary,
-			Label:         event.Changes.Label,
-			Context:       event.Changes.Context,
-			Tool:          event.Changes.Tool,
-			ClaudeSession: event.Changes.ClaudeSession,
-			Transcript:    event.Changes.Transcript,
+			State:               event.Changes.State,
+			Changed:             event.Changes.Changed,
+			Seen:                event.Changes.Seen,
+			Question:            event.Changes.Question,
+			Summary:             event.Changes.Summary,
+			Label:               event.Changes.Label,
+			Context:             event.Changes.Context,
+			Tool:                event.Changes.Tool,
+			ClaudeSession:       event.Changes.ClaudeSession,
+			Transcript:          event.Changes.Transcript,
+			ConversationSummary: event.Changes.ConversationSummary,
 		}}
 	case store.EventSessionRemoved:
 		msg.Event = &orreryv1.WatchResponse_SessionRemoved{SessionRemoved: &orreryv1.SessionRemoved{}}

@@ -99,20 +99,21 @@ func listError(code connect.Code, message string) error {
 // sessionMessage converts one sessions row to its proto message.
 func sessionMessage(row store.Session) *orreryv1.Session {
 	return &orreryv1.Session{
-		Id:            row.ID,
-		Server:        row.Server,
-		Pane:          row.Pane,
-		State:         row.Fields.State,
-		Changed:       row.Fields.Changed,
-		Seen:          row.Fields.Seen,
-		Question:      row.Fields.Question,
-		Summary:       row.Fields.Summary,
-		Label:         row.Fields.Label,
-		Context:       row.Fields.Context,
-		Tool:          row.Fields.Tool,
-		ClaudeSession: row.Fields.ClaudeSession,
-		Transcript:    row.Fields.Transcript,
-		Started:       row.Started,
+		Id:                  row.ID,
+		Server:              row.Server,
+		Pane:                row.Pane,
+		State:               row.Fields.State,
+		Changed:             row.Fields.Changed,
+		Seen:                row.Fields.Seen,
+		Question:            row.Fields.Question,
+		Summary:             row.Fields.Summary,
+		Label:               row.Fields.Label,
+		Context:             row.Fields.Context,
+		Tool:                row.Fields.Tool,
+		ClaudeSession:       row.Fields.ClaudeSession,
+		Transcript:          row.Fields.Transcript,
+		Started:             row.Started,
+		ConversationSummary: row.Fields.ConversationSummary,
 	}
 }
 

@@ -37,6 +37,8 @@ type Fields struct {
 	Tool          string `json:"tool"`
 	ClaudeSession string `json:"claudeSession"`
 	Transcript    string `json:"transcript"`
+	// ConversationSummary is the pane's @orrery_conversation_summary option.
+	ConversationSummary string `json:"conversationSummary"`
 }
 
 // Pane is one tmux pane's snapshot. Host is the orrery name of the host the pane runs on, and ID is the row id (the
@@ -60,31 +62,33 @@ type changedPayload struct {
 // named returns each field under its store name.
 func (f Fields) named() map[string]string {
 	return map[string]string{
-		"state":          f.State,
-		"changed":        f.Changed,
-		"seen":           f.Seen,
-		"question":       f.Question,
-		"summary":        f.Summary,
-		"label":          f.Label,
-		"context":        f.Context,
-		"tool":           f.Tool,
-		"claude_session": f.ClaudeSession,
-		"transcript":     f.Transcript,
+		"state":                f.State,
+		"changed":              f.Changed,
+		"seen":                 f.Seen,
+		"question":             f.Question,
+		"summary":              f.Summary,
+		"label":                f.Label,
+		"context":              f.Context,
+		"tool":                 f.Tool,
+		"claude_session":       f.ClaudeSession,
+		"transcript":           f.Transcript,
+		"conversation_summary": f.ConversationSummary,
 	}
 }
 
 func fieldsOf(row sqlcgen.Session) Fields {
 	return Fields{
-		State:         row.State,
-		Changed:       row.Changed,
-		Seen:          row.Seen,
-		Question:      row.Question,
-		Summary:       row.Summary,
-		Label:         row.Label,
-		Context:       row.Context,
-		Tool:          row.Tool,
-		ClaudeSession: row.ClaudeSession,
-		Transcript:    row.Transcript,
+		State:               row.State,
+		Changed:             row.Changed,
+		Seen:                row.Seen,
+		Question:            row.Question,
+		Summary:             row.Summary,
+		Label:               row.Label,
+		Context:             row.Context,
+		Tool:                row.Tool,
+		ClaudeSession:       row.ClaudeSession,
+		Transcript:          row.Transcript,
+		ConversationSummary: row.ConversationSummary,
 	}
 }
 
@@ -210,17 +214,18 @@ func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane
 		return nil
 	}
 	if err = queries.UpdateSessionFields(ctx, sqlcgen.UpdateSessionFieldsParams{
-		State:         pane.Fields.State,
-		Changed:       pane.Fields.Changed,
-		Seen:          pane.Fields.Seen,
-		Question:      pane.Fields.Question,
-		Summary:       pane.Fields.Summary,
-		Label:         pane.Fields.Label,
-		Context:       pane.Fields.Context,
-		Tool:          pane.Fields.Tool,
-		ClaudeSession: pane.Fields.ClaudeSession,
-		Transcript:    pane.Fields.Transcript,
-		ID:            pane.ID,
+		State:               pane.Fields.State,
+		Changed:             pane.Fields.Changed,
+		Seen:                pane.Fields.Seen,
+		Question:            pane.Fields.Question,
+		Summary:             pane.Fields.Summary,
+		Label:               pane.Fields.Label,
+		Context:             pane.Fields.Context,
+		Tool:                pane.Fields.Tool,
+		ClaudeSession:       pane.Fields.ClaudeSession,
+		Transcript:          pane.Fields.Transcript,
+		ConversationSummary: pane.Fields.ConversationSummary,
+		ID:                  pane.ID,
 	}); err != nil {
 		return fmt.Errorf("update session %s: %w", pane.ID, err)
 	}
