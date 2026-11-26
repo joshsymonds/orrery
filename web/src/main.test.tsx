@@ -32,7 +32,7 @@ const retryMs = 5;
 const longPollMs = 600_000;
 
 // Synthetic fixtures: one pane and one headless session, no real hosts or paths.
-// paneOf is one pane on the box host, as Panes.List answers it, under the synthetic directory dir.
+// paneOf is one pane on the box host, as Panes.List answers it, under the synthetic directory dir, titled dir.
 function paneOf(id: string, dir: string) {
   return {
     id,
@@ -40,6 +40,7 @@ function paneOf(id: string, dir: string) {
     session: "work",
     cwd: `/work/${dir}`,
     state: "waiting",
+    label: dir,
     summary: dir,
     question: "",
     claudeSession: "claude-1",
@@ -67,12 +68,13 @@ const sessionBody = {
   ],
 };
 
-// headlessSession is one headless session as Sessions.ListHeadless answers it, under a synthetic directory, whose headline
-// is base, so its row is titled base.
+// headlessSession is one headless session as Sessions.ListHeadless answers it, under a synthetic directory, whose stored
+// title is base, so its row is titled base.
 function headlessSession(id: string, base: string) {
   return {
     id,
     dir: `/work/${base}`,
+    label: base,
     headline: base,
     state: "working",
     changed: "50",
