@@ -123,6 +123,13 @@ internal fun ConvoRowItem(
     }
 }
 
+/**
+ * A conversation's name on the inbox: its stored title, written once from its opening. A pane with no title yet draws
+ * its directory alone. Its summary never names it.
+ */
+internal fun inboxTitleOf(pane: Pane): String =
+    pane.label.ifEmpty { if (pane.cwd.isEmpty()) "" else lastPathElement(pane.cwd) }
+
 // A conversation's own row: its pane's line. An own row has no pane, so it draws no line and its things draw under it.
 @Composable
 private fun ConvoHead(convo: Convo, now: Long, onOpen: (String) -> Unit, onLongPress: (SheetRow) -> Unit, moving: Boolean) {
@@ -176,7 +183,7 @@ private fun ConvoLine(
         StateGlyph(glyphOfRow(pane), Modifier.padding(top = OrreryTokens.Space.four))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                pane.label,
+                inboxTitleOf(pane),
                 style = OrreryTokens.Type.body.copy(
                     fontWeight = if (unseen) OrreryTokens.Font.Weight.bold else OrreryTokens.Font.Weight.regular,
                 ),
