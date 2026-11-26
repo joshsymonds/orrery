@@ -112,6 +112,7 @@ func sessionMessage(row store.Session) *orreryv1.Session {
 		Tool:          row.Fields.Tool,
 		ClaudeSession: row.Fields.ClaudeSession,
 		Transcript:    row.Fields.Transcript,
+		Started:       row.Started,
 	}
 }
 

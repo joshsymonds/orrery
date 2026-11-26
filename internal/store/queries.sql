@@ -11,13 +11,16 @@ SELECT * FROM sessions WHERE host = sqlc.arg(host) AND server = sqlc.arg(server)
 SELECT * FROM sessions WHERE host = ? AND kind = '' ORDER BY id;
 
 -- name: InsertSession :exec
-INSERT INTO sessions (id, server, pane, host) VALUES (?, ?, ?, ?);
+INSERT INTO sessions (id, server, pane, host, started) VALUES (?, ?, ?, ?, ?);
 
 -- name: UpdateSessionFields :exec
 UPDATE sessions
 SET state = ?, changed = ?, seen = ?, question = ?, summary = ?,
     label = ?, context = ?, tool = ?, claude_session = ?, transcript = ?
 WHERE id = ?;
+
+-- name: SetSessionStarted :exec
+UPDATE sessions SET started = ? WHERE id = ?;
 
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE id = ?;
@@ -65,7 +68,7 @@ WHERE sessions.kind = 'engine'
   AND sessions.id NOT IN (SELECT value FROM json_each(sqlc.arg(live)));
 
 -- name: InsertEngineSession :exec
-INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host) VALUES (?, '', '', ?, ?, ?, ?, ?);
+INSERT INTO sessions (id, server, pane, kind, dir, state, changed, host, started) VALUES (?, '', '', ?, ?, ?, ?, ?, ?);
 
 -- name: NameUnhostedSessions :execrows
 UPDATE sessions SET host = sqlc.arg(host) WHERE host = '';
@@ -175,7 +178,7 @@ ORDER BY MAX(known.at) DESC, known.dir;
 -- name: ListHeadlessSessions :many
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
-    sessions.title, sessions.headline, sessions.host,
+    sessions.title, sessions.headline, sessions.host, sessions.started,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
