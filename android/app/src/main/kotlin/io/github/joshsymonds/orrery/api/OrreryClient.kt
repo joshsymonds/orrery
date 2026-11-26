@@ -271,13 +271,22 @@ data class Pane(
     val claudeSession: String = "",
     /** True when the pane's host did not answer within its bound, so the pane is listed from its stored row alone. */
     val unreachable: Boolean = false,
+    /** The conversation's stored summary of what it is about and where it stands, at most two lines; "" when it has none. */
+    val conversationSummary: String = "",
 )
 
 /**
  * One tracked session's marks from Sessions.List: its [id], whether the owner archived it, whether its conversation ended
- * and when, and when the conversation [started], 0 when unknown.
+ * and when, when the conversation [started], 0 when unknown, and its stored [conversationSummary], "" when it has none.
  */
-data class SessionMark(val id: String, val archived: Boolean, val ended: Boolean, val endedAt: Long, val started: Long)
+data class SessionMark(
+    val id: String,
+    val archived: Boolean,
+    val ended: Boolean,
+    val endedAt: Long,
+    val started: Long,
+    val conversationSummary: String,
+)
 
 data class PaneTool(val id: String, val name: String, val input: String, val start: Long)
 
@@ -1234,7 +1243,14 @@ class OrreryClient(
             call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }.sessionsList
         }
         return sessions.map {
-            SessionMark(id = it.id, archived = it.archived, ended = it.ended, endedAt = it.endedAt, started = it.started)
+            SessionMark(
+                id = it.id,
+                archived = it.archived,
+                ended = it.ended,
+                endedAt = it.endedAt,
+                started = it.started,
+                conversationSummary = it.conversationSummary,
+            )
         }
     }
 
@@ -2596,6 +2612,7 @@ class OrreryClient(
             unbound = unbound,
             claudeSession = claudeSession,
             unreachable = unreachable,
+            conversationSummary = conversationSummary,
         )
 
     /** A headless session as the pane list shows it: its id is the session's, and it has no tmux pane. */
@@ -2623,6 +2640,7 @@ class OrreryClient(
             ended = ended,
             endedAt = endedAt,
             started = started,
+            conversationSummary = conversationSummary,
         )
 
     private fun ConversationItemProto.toConversationItem(): ConversationItem =

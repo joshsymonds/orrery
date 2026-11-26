@@ -470,7 +470,14 @@ private fun readRowLists(client: OrreryClient): RowLists {
     val marks = client.sessionMarks()
     val byId = marks.associateBy { it.id }
     val panes = tmux.map { pane ->
-        byId[pane.orreryId]?.let { pane.copy(ended = it.ended, endedAt = it.endedAt, started = it.started) } ?: pane
+        byId[pane.orreryId]?.let {
+            pane.copy(
+                ended = it.ended,
+                endedAt = it.endedAt,
+                started = it.started,
+                conversationSummary = pane.conversationSummary.ifEmpty { it.conversationSummary },
+            )
+        } ?: pane
     } + headless
     val archived = marks.filter { it.archived }.map { it.id }.toSet()
     return RowLists(panes, archived)
