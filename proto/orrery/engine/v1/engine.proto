@@ -45,6 +45,9 @@ service Engine {
 
   // BringBack has orreryd clear the not-now mark on an open question.
   rpc BringBack(BringBackRequest) returns (BringBackResponse);
+
+  // Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
+  rpc Rename(RenameRequest) returns (RenameResponse);
 }
 
 // PaneSends keeps the record of the texts serve sends to panes.
@@ -236,6 +239,18 @@ message BringBackRequest {
 
 // BringBackResponse acknowledges a bring-back. It has no fields.
 message BringBackResponse {}
+
+// RenameRequest names the headless session to rename and its new title.
+message RenameRequest {
+  // The headless session's id, 32 lowercase hex digits.
+  string id = 1;
+
+  // The title the owner gave the session, in the owner's words.
+  string title = 2;
+}
+
+// RenameResponse acknowledges a rename. It has no fields.
+message RenameResponse {}
 
 // PaneSendsRecordRequest names one text serve sent to a pane.
 message PaneSendsRecordRequest {

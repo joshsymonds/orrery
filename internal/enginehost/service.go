@@ -376,6 +376,16 @@ func (s *service) Decline(
 	}
 }
 
+// Rename is not implemented yet: the epic's Rename tasks implement it.
+func (s *service) Rename(
+	_ context.Context,
+	_ *connect.Request[v1.RenameRequest],
+) (*connect.Response[v1.RenameResponse], error) {
+	return nil, errors.Join(connect.NewError(
+		connect.CodeUnimplemented, errors.New("orrery.engine.v1.Engine.Rename is not implemented"),
+	))
+}
+
 func (s *service) Stop(
 	ctx context.Context,
 	req *connect.Request[v1.StopRequest],

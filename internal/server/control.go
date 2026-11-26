@@ -333,6 +333,16 @@ func (c controlServer) BringBack(
 	return connect.NewResponse(&orreryv1.BringBackResponse{}), nil
 }
 
+// Rename is not implemented yet: the epic's Rename tasks implement it.
+func (c controlServer) Rename(
+	_ context.Context,
+	_ *connect.Request[orreryv1.RenameRequest],
+) (*connect.Response[orreryv1.RenameResponse], error) {
+	return nil, errors.Join(connect.NewError(
+		connect.CodeUnimplemented, errors.New("orrery.v1.Control.Rename is not implemented"),
+	))
+}
+
 // forward runs call against the engine under the control timeout. A nil engine answers unavailable. Any engine
 // error answers as translateError does.
 func (c controlServer) forward(

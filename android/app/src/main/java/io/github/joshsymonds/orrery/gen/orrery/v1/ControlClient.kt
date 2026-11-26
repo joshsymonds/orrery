@@ -187,4 +187,19 @@ public class ControlClient(
     ),
   )
 
+
+  /**
+   *  Rename sets a headless session's title to the owner's words, which no model write replaces.
+   */
+  override suspend fun rename(request: RenameRequest, headers: Headers): ResponseMessage<RenameResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Control/Rename",
+      io.github.joshsymonds.orrery.gen.orrery.v1.RenameRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.RenameResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

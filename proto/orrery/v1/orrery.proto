@@ -70,6 +70,9 @@ service Control {
 
   // BringBack returns it and raises no notice.
   rpc BringBack(BringBackRequest) returns (BringBackResponse);
+
+  // Rename sets a headless session's title to the owner's words, which no model write replaces.
+  rpc Rename(RenameRequest) returns (RenameResponse);
 }
 
 // ListRequest asks for every tracked session. It has no fields.
@@ -135,6 +138,14 @@ message Session {
 
   // The unix seconds the conversation ended (its change time), or 0 when it has not ended.
   int64 ended_at = 16;
+
+  // The unix seconds the conversation started: when its row was first stored and, for a pane, when its current Claude
+  // session was bound; 0 when unknown.
+  int64 started = 17;
+
+  // The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+  // @orrery_conversation_summary option.
+  string conversation_summary = 18;
 }
 
 // ListHeadlessRequest asks for the headless sessions of the last 14 days. It has no fields.
@@ -205,6 +216,12 @@ message HeadlessSession {
 
   // The designs this conversation works, each with its contracts.
   repeated Design designs = 16;
+
+  // The unix seconds the session was created.
+  int64 started = 17;
+
+  // The conversation's stored summary of what it is about and where it stands, at most two lines.
+  string conversation_summary = 18;
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -417,6 +434,9 @@ message SessionChanged {
 
   // The new @orrery_transcript value. An empty value means the option was unset.
   optional string transcript = 10;
+
+  // The new @orrery_conversation_summary value. An empty value means the option was unset.
+  optional string conversation_summary = 11;
 }
 
 // SessionRemoved records that a tracked pane stopped being tracked. It has no fields.
@@ -596,6 +616,18 @@ message BringBackRequest {
 
 // BringBackResponse acknowledges a bring-back. It has no fields.
 message BringBackResponse {}
+
+// RenameRequest names the headless session to rename and its new title.
+message RenameRequest {
+  // The headless session's id, 32 lowercase hex digits.
+  string id = 1;
+
+  // The title the owner gave the session, in the owner's words.
+  string title = 2;
+}
+
+// RenameResponse acknowledges a rename. It has no fields.
+message RenameResponse {}
 
 // EngineAdded carries the placement of a headless session row that was inserted.
 message EngineAdded {
@@ -847,6 +879,9 @@ service Panes {
 
   // Older returns the items of one pane's Claude transcript older than a line start of it, the newest page first.
   rpc Older(OlderRequest) returns (OlderResponse);
+
+  // Rename sets a pane's title, its @orrery_label option, to the owner's words.
+  rpc Rename(PanesRenameRequest) returns (PanesRenameResponse);
 }
 
 // Host reads the status of the machine orrery runs on.
@@ -989,6 +1024,9 @@ message Pane {
   // true when the pane's host did not answer within its bound, so the pane is listed from its stored row with only id,
   // host, orrery_id and its mirrored options set.
   bool unreachable = 25;
+
+  // The pane's @orrery_conversation_summary option.
+  string conversation_summary = 26;
 }
 
 // ScreenRequest asks for the text of one pane. ansi false gives plain text, and true keeps the color escape
@@ -1224,6 +1262,21 @@ message OlderResponse {
   // Whether items older than the page remain.
   bool more = 3;
 }
+
+// PanesRenameRequest names the pane to rename and its new title.
+message PanesRenameRequest {
+  // The pane's id, % followed by digits.
+  string pane = 1;
+
+  // The title the owner gave the pane, in the owner's words.
+  string title = 2;
+
+  // The orrery name of the host the pane runs on, as ScreenRequest.host gives it.
+  string host = 3;
+}
+
+// PanesRenameResponse acknowledges a pane rename. It has no fields.
+message PanesRenameResponse {}
 
 // ConversationState is the state of a conversation that a WatchConversationResponse carries.
 message ConversationState {
