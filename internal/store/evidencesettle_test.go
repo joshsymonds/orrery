@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -253,6 +254,35 @@ func TestSettleCaptureBriefsEndsABriefWhoseCommandCapturedNothingAgain(t *testin
 		"nothing too (" + notCapturedKilled + "), so orrery offers the brief to no more gatherers"
 	if run.NotCaptured != want {
 		t.Fatalf("run brief-1 not captured = %q, want %q", run.NotCaptured, want)
+	}
+}
+
+// TestSettleCaptureBriefsReoffersABriefWhoseCommandFailedAnotherWay has the second gatherer of a brief run the first's
+// command again, and that capture captures nothing for another reason than the first: it was killed at its limit where
+// the first could not start. Failing another way is progress, so the brief goes back to waiting for the next gatherer,
+// and a third run of the command that fails as an earlier one did, its numbers and ids aside, ends the brief.
+func TestSettleCaptureBriefsReoffersABriefWhoseCommandFailedAnotherWay(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	settleSeed(t, s, "brief-1")
+	settleAddCapture(t, s, settleCapture, "brief-1")
+	settleEndGatherer(t, s, settleGatherer)
+	settleEndCapture(t, s, EvidenceCapture{NotCaptured: "could not start: grant 7f3a9c2b1e refused after 12s"})
+	settleStartGatherer(t, s, settleNextGatherer)
+	settleAddCaptureOf(t, s, "settle-capture-2", settleNextGatherer, []string{"go", "test"}, "brief-1")
+	settleEndGatherer(t, s, settleNextGatherer)
+	settleEndCaptureOf(t, s, "settle-capture-2", EvidenceCapture{TimedOut: true})
+	settleWant(t, s, "brief-1", RunWaiting, "", "")
+
+	const third = "settle-gatherer-3"
+	settleStartGatherer(t, s, third)
+	settleAddCaptureOf(t, s, "settle-capture-3", third, []string{"go", "test"}, "brief-1")
+	settleEndGatherer(t, s, third)
+	settleEndCaptureOf(t, s, "settle-capture-3",
+		EvidenceCapture{NotCaptured: "could not start: grant 00aa11bb22 refused after 1m2s"})
+	run := settleWant(t, s, "brief-1", runEnded, third, "settle-capture-3")
+	if !strings.Contains(run.NotCaptured, "capture "+settleCapture+" of the same command at the same commit") {
+		t.Fatalf("run brief-1 not captured = %q, want it ended as a repeat of %s", run.NotCaptured, settleCapture)
 	}
 }
 

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -422,9 +424,10 @@ func settleBrief(
 }
 
 // repeatedNotCaptured returns the reason the brief id ends not captured with when capture, which captured nothing,
-// repeats an earlier ended capture of the brief that captured nothing too and ran the same argv under the same runner
-// at the same commit: the capture's reason, then the earlier capture and its reason. It is "" when no earlier capture
-// of the brief is such a one, so the brief goes to the next gatherer.
+// repeats an earlier ended capture of the brief that captured nothing too, for the same reason (notCapturedSign), and
+// ran the same argv under the same runner at the same commit: the capture's reason, then the earlier capture and its
+// reason. It is "" when no earlier capture of the brief is such a one, so the brief goes to the next gatherer: a
+// capture of the same command that failed another way made progress.
 func repeatedNotCaptured(ctx context.Context, queries *sqlcgen.Queries, capture Capture, id string) (string, error) {
 	stored, err := queries.ListEndedCapturesOfBrief(ctx, id)
 	if err != nil {
@@ -440,13 +443,34 @@ func repeatedNotCaptured(ctx context.Context, queries *sqlcgen.Queries, capture 
 		}
 		reason := attachNotCaptured(earlier)
 		if reason == "" || earlier.Runner != capture.Runner || earlier.Commit != capture.Commit ||
-			!slices.Equal(earlier.Argv, capture.Argv) {
+			!slices.Equal(earlier.Argv, capture.Argv) || notCapturedSignOf(earlier) != notCapturedSignOf(capture) {
 			continue
 		}
 		return fmt.Sprintf("%s; capture %s of the same command at the same commit captured nothing too (%s), so "+
 			"orrery offers the brief to no more gatherers", attachNotCaptured(capture), earlier.ID, reason), nil
 	}
 	return "", nil
+}
+
+// notCapturedSign is what two captures that captured nothing are compared by, to tell whether the second failed as the
+// first did: the exit, whether it timed out, and its reason (attachNotCaptured) as a backstop reads it. A reason of a
+// capture that exited EnvironmentExit is read by the failure signature it carries (environmentSign), and any other
+// reason with its numbers, ids and scratch paths taken out (failtext.Normalize).
+type notCapturedSign struct {
+	exit     int
+	timedOut bool
+	reason   string
+}
+
+// notCapturedSignOf returns the sign of capture, a capture that captured nothing.
+func notCapturedSignOf(capture Capture) notCapturedSign {
+	reason := attachNotCaptured(capture)
+	if strings.HasPrefix(reason, NotCapturedEnvironment) {
+		reason = NotCapturedEnvironment + "\n" + environmentSign(reason)
+	} else {
+		reason = failtext.Normalize(reason)
+	}
+	return notCapturedSign{exit: capture.Exit, timedOut: capture.TimedOut, reason: reason}
 }
 
 // briefAnswered reports whether the gathering brief is still answered by someone: the running gatherer of its epic holds
