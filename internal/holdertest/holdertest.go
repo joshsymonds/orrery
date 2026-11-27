@@ -8,13 +8,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
 // Main builds cmd/orrery into a fresh temporary directory, puts that directory first on PATH, runs the tests,
-// removes the directory, and returns the exit code. A build failure prints the go output to stderr and returns 1
+// removes the directory, and returns the exit code. A run that leaves a holder from that build running fails: Main
+// names each such holder and kills it (reportLeaks). A build failure prints the go output to stderr and returns 1
 // without running the tests.
 //
 // needing names the tests that run under orrery holder. When any are named, Main builds only if the run's -run pattern
@@ -44,7 +46,7 @@ func Main(m *testing.M, needing ...string) int {
 		fmt.Fprintf(os.Stderr, "set PATH: %v\n", err)
 		return 1
 	}
-	return m.Run()
+	return reportLeaks(m.Run(), filepath.Join(dir, "orrery"))
 }
 
 // selectsAny reports whether the run's -run pattern selects a top-level test named in names. No pattern selects every
