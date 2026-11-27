@@ -18,7 +18,8 @@ var ErrNoEvidenceRun = errors.New("no evidence run")
 var ErrEvidenceState = errors.New("evidence run is in another state")
 
 // NotCapturedEnvironment is the NotCaptured of a capture that exited EnvironmentExit. Its gate ran, but nothing it left is
-// judged, and the kinds that read its exit run it again.
+// judged: the gate said its environment failed it. The kinds that read it run it again unless it failed the same way as
+// the run before it (EnvironmentRepeatedRun).
 const NotCapturedEnvironment = "exited 75 for its environment"
 
 // The states an evidence run moves through in order: waiting, then judging, then ended. A captured run waits as a brief and

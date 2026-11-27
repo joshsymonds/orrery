@@ -85,11 +85,13 @@ type passRun struct {
 
 // passEvidence is an Evidence that records each run it is asked to start and returns err when it is set. A run it
 // starts is stored in the store capturing, as the engine stores it. onRun, when it is set, is called after each start.
+// stderr holds the stderr log StderrLog returns for each run.
 type passEvidence struct {
-	store *store.Store
-	runs  []passRun
-	err   error
-	onRun func()
+	store  *store.Store
+	runs   []passRun
+	err    error
+	onRun  func()
+	stderr map[string]string
 }
 
 func (f *passEvidence) RunTask(
@@ -134,8 +136,8 @@ func (f *passEvidence) Artifact(_ context.Context, _, _ string) ([]byte, string,
 	return nil, "", nil
 }
 
-func (f *passEvidence) StderrLog(_ context.Context, _ string) ([]byte, string, error) {
-	return nil, "", nil
+func (f *passEvidence) StderrLog(_ context.Context, run string) ([]byte, string, error) {
+	return []byte(f.stderr[run]), "", nil
 }
 
 // passPlan is the planner's return for one task, task 1, which builds at check and whose evidence is its conclusion.

@@ -28,6 +28,22 @@ func EnvironmentExited(exit int, timedOut bool) bool {
 	return exit == EnvironmentExit && !timedOut
 }
 
+// EnvironmentRepeated reports whether check, a check that exited EnvironmentExit without timing out, failed the same way
+// as previous, the run of the same part just before it: previous exited EnvironmentExit without timing out too, at the
+// same revision, with the same stderr. Nothing changed between the two runs, so a rerun would show the same again.
+func EnvironmentRepeated(check, previous NodeCheck) bool {
+	return EnvironmentExited(check.Exit, check.TimedOut) && check.NotRun == "" &&
+		EnvironmentExited(previous.Exit, previous.TimedOut) && previous.NotRun == "" &&
+		previous.State == NodeEnded && check.Revision == previous.Revision && check.Stderr == previous.Stderr
+}
+
+// EnvironmentRepeatedRun is EnvironmentRepeated for two ended evidence runs of one item: run exited EnvironmentExit
+// without timing out, and so did previous, at the same revision, with a stderr log of the same hash.
+func EnvironmentRepeatedRun(run, previous EvidenceRun) bool {
+	return EnvironmentExited(run.Exit, run.TimedOut) && EnvironmentExited(previous.Exit, previous.TimedOut) &&
+		previous.State == runEnded && run.Revision == previous.Revision && run.StderrHash == previous.StderrHash
+}
+
 // NodeCheck is one holder run of a gate or command node: a check that runs under a holder, under the grant of its
 // needs. ID is the id NodeWorkID derives for the check, Epic and Path the epic and node run it belongs to, and Revision
 // the revision it runs at. Argv and Limit are its command and its limit in seconds, and Needs the pools it draws slots

@@ -63,8 +63,8 @@ type verifierResult struct {
 
 // decideGreen returns the action for the green unit of a task: its evidence run at the commit, once it has ended. A
 // test item's unit first decides its reproduction at the commit, and starts the run only once the reproduction's
-// outcome is kept (decideRepro). A run that exited store.EnvironmentExit reruns or parks the unit as environmentRerun
-// decides. A run that is not captured otherwise or not met spends the attempt. A run whose judge gave no verdict twice
+// outcome is kept (decideRepro). A run that exited store.EnvironmentExit reruns the unit, or hands it to the planner
+// when it repeated the run before it, as environmentRerun decides. A run that is not captured otherwise or not met spends the attempt. A run whose judge gave no verdict twice
 // goes on to review with a note, and its first no verdict reruns the unit. A met run is kept as the green run and goes
 // to the review gates; with none, decideReview accepts it unreviewed.
 func decideGreen(view View) Action {
@@ -85,7 +85,7 @@ func decideGreen(view View) Action {
 		return Action{Kind: ActNone}
 	}
 	if run.NotCaptured == store.NotCapturedEnvironment {
-		return environmentRerun(view, StageGreen+" capture")
+		return environmentRerun(view, StageGreen+" capture", view.runRepeated(), view.Stderr)
 	}
 	if run.NotCaptured != "" {
 		return spend(view, "green not captured: "+run.NotCaptured)
@@ -138,8 +138,9 @@ func greenStart(view View) Action {
 // decideRepro returns the action for the reproduction of a test item's green unit, once the unit has no run. A
 // reproduction not yet started is started at the commit, and one that has not ended waits. One lost at a restart
 // reruns the unit. One that did not run is a note on the build (reproNoted): the reproduction is not a gate, so the
-// green run starts once its note is kept. One that exited store.EnvironmentExit without timing out reruns or parks the
-// unit as environmentRerun decides. One that exited 0 without timing out goes to its judge (decideReproJudge), whose
+// green run starts once its note is kept. One that exited store.EnvironmentExit without timing out reruns the unit, or
+// hands it to the planner when it repeated the reproduction before it, as environmentRerun decides, with its own stderr
+// tail. One that exited 0 without timing out goes to its judge (decideReproJudge), whose
 // ruling is the note. It reports false when the green run starts.
 func decideRepro(view View) (Action, bool) {
 	build := view.Task.Build
@@ -160,7 +161,7 @@ func decideRepro(view View) (Action, bool) {
 		return reproNoted(view, "did not run: "+repro.NotRun)
 	}
 	if store.EnvironmentExited(repro.Exit, repro.TimedOut) {
-		return environmentRerun(view, "reproduction"), true
+		return environmentRerun(view, "reproduction", view.reproRepeated(), repro.Stderr), true
 	}
 	if store.PassedOnBase(*repro) {
 		return decideReproJudge(view)

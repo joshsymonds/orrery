@@ -108,6 +108,18 @@ func DecideStartError(view View, err error) Action {
 	return Action{Kind: ActFail, Reason: fmt.Sprintf("%s did not start: %v", view.Task.Build.Stage, err)}
 }
 
+// runRepeated reports whether the run of view's unit exited store.EnvironmentExit the same way as Before, the run of the
+// unit before it (store.EnvironmentRepeatedRun).
+func (view View) runRepeated() bool {
+	return view.Run != nil && view.Before != nil && store.EnvironmentRepeatedRun(*view.Run, *view.Before)
+}
+
+// reproRepeated reports whether the reproduction of view's unit exited store.EnvironmentExit the same way as
+// ReproBefore, the reproduction of the unit before it (store.EnvironmentRepeated).
+func (view View) reproRepeated() bool {
+	return view.Repro != nil && view.ReproBefore != nil && store.EnvironmentRepeated(*view.Repro, *view.ReproBefore)
+}
+
 // releaseHold returns the action that releases a held build: it runs its unit again, with no held state.
 func releaseHold(build store.TaskBuild) Action {
 	build.Held = ""
@@ -136,7 +148,8 @@ func decideFresh(view View) Action {
 }
 
 // decideRed returns the action for the red unit: its evidence run at the base, once it has ended. A red run that
-// exited store.EnvironmentExit reruns or parks the unit as environmentRerun decides. Any other red run is judged for
+// exited store.EnvironmentExit reruns the unit, or hands it to the planner when it repeated the run before it, as
+// environmentRerun decides. Any other red run is judged for
 // its note (redOutcome): red is not a gate, so a run whose conclusion holds at the base, that was not captured, or
 // whose judge gave no verdict twice, passes into implement with its outcome recorded as a note.
 func decideRed(view View) Action {
@@ -155,7 +168,7 @@ func decideRed(view View) Action {
 		return Action{Kind: ActNone}
 	}
 	if run.NotCaptured == store.NotCapturedEnvironment {
-		return environmentRerun(view, StageRed+" capture")
+		return environmentRerun(view, StageRed+" capture", view.runRepeated(), view.Stderr)
 	}
 	if run.NotCaptured != "" {
 		return redOutcome(view, run, "not captured: "+run.NotCaptured)
