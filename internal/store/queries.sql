@@ -416,7 +416,7 @@ WHERE id = ?;
 
 -- name: UpdateStepLoop :exec
 UPDATE steps
-SET loop_round = ?, loop_continues = ?, loop_nudge = ?, loop_owner_nudge = ?, loop_nudged = ?, loop_held = ?,
+SET loop_round = ?, loop_failure = ?, loop_nudge = ?, loop_owner_nudge = ?, loop_nudged = ?, loop_held = ?,
     loop_judge_sent = ?, loop_limited = ?, loop_limit_kind = ?, loop_limit_resets = ?, loop_gate_from = ?,
     loop_stage = ?, loop_stage_from = ?
 WHERE id = ?;

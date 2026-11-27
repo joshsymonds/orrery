@@ -25,7 +25,7 @@ func (f *stepLoopFixture) loopSettled(t *testing.T) {
 	f.settle(t)
 }
 
-func TestStepLoopSaveRetryStoresRoundAndContinues(t *testing.T) {
+func TestStepLoopSaveRetryStoresRoundAndRepeatKey(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	f.start(t)
@@ -37,13 +37,14 @@ func TestStepLoopSaveRetryStoresRoundAndContinues(t *testing.T) {
 		t.Fatalf("Continue called %d times, want 1 for the failing return", got)
 	}
 	row := f.row(t)
-	if row.LoopRound != 1 || row.LoopContinues != 1 {
-		t.Fatalf("loop round %d continues %d, want 1 and 1 after a failing return is sent back",
-			row.LoopRound, row.LoopContinues)
+	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
+	if row.LoopRound != 1 || key == "" || row.LoopFailure != key {
+		t.Fatalf("loop round %d repeat key %q, want round 1 and the key %q of round 1 after it is sent back",
+			row.LoopRound, row.LoopFailure, key)
 	}
 }
 
-func TestStepLoopSaveFailedContinueStoresNoRaisedCount(t *testing.T) {
+func TestStepLoopSaveFailedContinueStoresNoRepeatKey(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, errors.New("session refused"))
 	_, done := f.start(t)
@@ -55,18 +56,19 @@ func TestStepLoopSaveFailedContinueStoresNoRaisedCount(t *testing.T) {
 	if row.End != stepLoopEndFailed {
 		t.Fatalf("end = %q, want failed", row.End)
 	}
-	if row.LoopRound != 1 || row.LoopContinues != 0 {
-		t.Fatalf("loop round %d continues %d, want 1 and 0: the round's return stores the count before the retry, "+
-			"and a raised count is stored only once its Continue is sent", row.LoopRound, row.LoopContinues)
+	if row.LoopRound != 1 || row.LoopFailure != "" {
+		t.Fatalf("loop round %d repeat key %q, want round 1 and no key: the round's return stores the loop before "+
+			"the retry, and the round's key is stored only in the write of the prompt that sends it back",
+			row.LoopRound, row.LoopFailure)
 	}
 }
 
-func TestStepLoopSaveReturnCommitStoresRoundAndContinuesAtChecksFailed(t *testing.T) {
+func TestStepLoopSaveRepeatStoresRoundAndKeyOfRoundBeforeAtChecksFailed(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	_, done := f.start(t)
 
-	for range 4 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":1}`)})
 	}
 	waitRunEnd(t, done)
@@ -75,9 +77,10 @@ func TestStepLoopSaveReturnCommitStoresRoundAndContinuesAtChecksFailed(t *testin
 	if row.End != stepLoopEndChecksFailed {
 		t.Fatalf("end = %q, want checks_failed", row.End)
 	}
-	if row.LoopRound != 4 || row.LoopContinues != 3 {
-		t.Fatalf("loop round %d continues %d, want 4 and 3 at the fourth return that ends checks_failed",
-			row.LoopRound, row.LoopContinues)
+	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
+	if row.LoopRound != 2 || row.LoopFailure != key {
+		t.Fatalf("loop round %d repeat key %q, want round 2 and the key %q of round 1, which round 2 repeated",
+			row.LoopRound, row.LoopFailure, key)
 	}
 }
 

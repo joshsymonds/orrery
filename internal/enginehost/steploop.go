@@ -110,9 +110,6 @@ const (
 	gateLogFileMode fs.FileMode = 0o600
 )
 
-// stepLoopMaxContinues is how many failing returns the session is sent back to fix. The next failure ends checks_failed.
-const stepLoopMaxContinues = 3
-
 // stepLoopBuffer is the capacity of the returns and exits channels. A send waits only while the buffer is full.
 const stepLoopBuffer = 8
 
@@ -194,9 +191,9 @@ type stepRestore struct {
 }
 
 // stepRun runs one step's loop. Each return is one round: it is checked and stored with its checks, and a failing
-// return is sent back to the session by Continue, up to stepLoopMaxContinues times. A passing return ends the step done
-// when its status is doneValue and returned otherwise, or, for an agent gate step, done or gate_failed by its verdict.
-// Exited ends it failed.
+// return is sent back to the session by Continue, until a round fails as the one before it did (see retry). A passing
+// return ends the step done when its status is doneValue and returned otherwise, or, for an agent gate step, done or
+// gate_failed by its verdict. Exited ends it failed.
 type stepRun struct {
 	stepRunConfig
 
@@ -241,8 +238,10 @@ type stepRun struct {
 	// loop-state write stores them.
 	stage     string
 	stageFrom time.Time
-	// continues is how many failing returns the session has been sent back to fix, up to stepLoopMaxContinues.
-	continues int
+	// failure is the repeat key of the latest round, when the loop sent that round back for its failed checks (see
+	// repeatKey), and empty when the latest round passed its checks or no round has been sent back. A failed round whose
+	// key equals it repeats the round before it, which ends the step checks_failed.
+	failure string
 	// resumeGate is the gate a restored step's row stores as running: its grant and holder, and the round it runs in.
 	// runDoneGate re-adopts it in that round, and clears it then.
 	resumeGate store.StepGate
@@ -507,7 +506,7 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	row := restore.Row
 	r.round = row.LoopRound
 	r.stage, r.stageFrom = row.LoopStage, row.LoopStageFrom
-	r.continues = row.LoopContinues
+	r.failure = row.LoopFailure
 	r.nudge = row.LoopNudge
 	r.ownerNudge = row.LoopOwnerNudge
 	r.judgeSent = row.LoopJudgeSent
@@ -552,9 +551,9 @@ func (r *stepRun) awaitingChildren(ctx context.Context, value json.RawMessage) b
 
 // resumeReturn takes up a step whose latest return is stored and covered by its turn end, so nothing has been sent
 // since that return. A return that is not done stays open while a step it started runs (see awaitingChildren). A stored
-// failed checkout check ends it checks_failed, as judge would have, and its other failed checks go back as retry sends
-// them. A done return is judged as judge judges it, and any other return ends the step returned. It reports whether the
-// run goes on.
+// failed checkout check ends it checks_failed, as judge would have, and its other failed checks go to retry, as judge
+// sends them, and are compared with the round sent back before them, whose key the row stores. A done return is judged
+// as judge judges it, and any other return ends the step returned. It reports whether the run goes on.
 func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 	if r.awaitingChildren(ctx, json.RawMessage(row.Result)) {
 		return true
@@ -696,12 +695,12 @@ func (r *stepRun) wakeCaller() {
 	}
 }
 
-// loopState returns the loop state the run stores: its round and continue count, the nudges pending for the next turn
-// end, whether the watch has spent its nudge, whether the run is held, whether the judge has sent the step back, its
-// usage limit, and its stage with the time the stage started.
+// loopState returns the loop state the run stores: its round and the repeat key of the round it last sent back, the
+// nudges pending for the next turn end, whether the watch has spent its nudge, whether the run is held, whether the
+// judge has sent the step back, its usage limit, and its stage with the time the stage started.
 func (r *stepRun) loopState() store.StepLoop {
 	return store.StepLoop{
-		ID: r.id, Round: r.round, Continues: r.continues, Nudge: r.nudge, OwnerNudge: r.ownerNudge,
+		ID: r.id, Round: r.round, Failure: r.failure, Nudge: r.nudge, OwnerNudge: r.ownerNudge,
 		Nudged: r.watch.nudgeSpent(), Held: r.held.Load(), JudgeSent: r.judgeSent,
 		Limited: r.limited, LimitKind: r.limitKind, LimitResets: r.limitResets, GateFrom: r.gateFrom,
 		Stage: r.stage, StageFrom: r.stageFrom,
@@ -733,9 +732,13 @@ func (r *stepRun) enterChecks(ctx context.Context) bool {
 }
 
 // commitReturn stores ret with the loop state of round, the round the return is stored as. Until it is stored, the loop
-// state holds the round before round, so a restart judges the turn end again as round.
+// state holds the round before round, so a restart judges the turn end again as round. A return whose checks all pass
+// clears the repeat key in that write: the round after it has no failed round before it to repeat (see retry).
 func (r *stepRun) commitReturn(ctx context.Context, round int, ret store.StepReturn) error {
 	r.round = round
+	if len(stepLoopFailures(ret.Checks)) == 0 {
+		r.failure = ""
+	}
 	return r.writer.Commit(ctx, r.id, ret, r.loopState())
 }
 
@@ -788,7 +791,7 @@ func joinNudges(first, second string) string {
 // judge call. An agent gate step's schema-valid return is also checked against the gate's assertions, and it ends done or
 // gate_failed without a judge call. A schema-valid return of a step with a return check is checked by it. A done return
 // whose checks all passed is judged, unless the step has a return check, which ends it done without a judge call. Any
-// other return ends the step, or its failed checks are sent back. It reports whether the run goes on.
+// other return ends the step, or its failed checks are sent back (see retry). It reports whether the run goes on.
 func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) bool {
 	if !r.enterChecks(ctx) {
 		return false
@@ -1134,17 +1137,28 @@ func stepGateSession(id string, attempt int) string {
 }
 
 // stepGateRecord returns the record a granted gate's check detail opens with: the gate's name and the file it resolved
-// from, the argv it ran as a JSON array, and the members it held as POOL:MEMBER, comma-separated, then a semicolon.
+// from, the argv it ran as a JSON array, and the members it held as POOL:MEMBER, comma-separated, then a semicolon. It
+// opens with stepGateRecordPrefix.
 func stepGateRecord(name, source string, argv []string, members []grants.Member) (string, error) {
-	raw, err := json.Marshal(argv)
+	prefix, err := stepGateRecordPrefix(name, source, argv)
 	if err != nil {
-		return "", fmt.Errorf("encode argv of gate %s: %w", name, err)
+		return "", err
 	}
 	held := make([]string, 0, len(members))
 	for _, member := range members {
 		held = append(held, member.Pool+":"+member.Name)
 	}
-	return fmt.Sprintf("gate %s from %s ran %s holding %s; ", name, source, raw, strings.Join(held, ",")), nil
+	return prefix + strings.Join(held, ",") + "; ", nil
+}
+
+// stepGateRecordPrefix returns the part of a gate's record before the members it held: the gate's name and the file it
+// resolved from, and the argv it ran as a JSON array, up to the word holding and its space.
+func stepGateRecordPrefix(name, source string, argv []string) (string, error) {
+	raw, err := json.Marshal(argv)
+	if err != nil {
+		return "", fmt.Errorf("encode argv of gate %s: %w", name, err)
+	}
+	return fmt.Sprintf("gate %s from %s ran %s holding ", name, source, raw), nil
 }
 
 // stepLoopCommit returns the commit a done return names. A return that names no commit string, one missing, empty or
@@ -1222,24 +1236,23 @@ func stepCheckTail(tail string) string {
 	return newest
 }
 
-// retry sends the failed checks of round back to the session while it has continues left, and otherwise ends
-// checks_failed. The turn stage is stored before the Continue sends the prompt, and a raised continue count is stored
-// once its Continue is sent. It reports whether the run goes on.
+// retry sends the failed checks of round back to the session, unless round repeats the round before it: its repeat key
+// (see repeatKey) is the key of the round the loop sent back last, which commitReturn clears when a round passes its
+// checks.
+// Nothing changed between the two rounds that the checks or the commit show, so a repeat ends the step checks_failed,
+// with a reason that says what repeated (stepLoopRepeatReason). Otherwise the round is sent back with sendBackText, and
+// its key is stored in the write of the prompt that sends it (continueStep), so a restart compares the next round with
+// it. The turn stage is stored before the Continue sends the prompt. It reports whether the run goes on.
 func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck) bool {
 	failures := stepLoopFailures(checks)
-	if r.continues == stepLoopMaxContinues {
-		r.finish(ctx, stepLoopEndChecksFailed, "", strings.Join(failures, "; "))
+	key, head := r.repeatKey(ctx, checks)
+	if key != "" && key == r.failure {
+		r.finish(ctx, stepLoopEndChecksFailed, "", stepLoopRepeatReason(round, r.writing, head, failures))
 		return false
 	}
-	text := "Your return failed these checks. Return again with a result that passes them:\n- " +
-		strings.Join(failures, "\n- ")
-	prompt := StepPrompt{Text: text, Sender: store.PromptSenderEngine, Round: round}
-	if err := r.continueStep(ctx, prompt); err != nil {
-		return false
-	}
-	r.continues++
-	r.saveLoop(ctx)
-	return true
+	r.failure = key
+	prompt := StepPrompt{Text: r.sendBackText(failures), Sender: store.PromptSenderEngine, Round: round}
+	return r.continueStep(ctx, prompt) == nil
 }
 
 // stepLoopRoundChecks returns the checks among checks that ran in round, in the order they were stored.

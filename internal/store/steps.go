@@ -126,8 +126,8 @@ type StepEnd struct {
 	Reason string
 }
 
-// StepLoop sets a step's loop state: its round, its continue count, the nudge texts the next turn end is continued
-// with, whether it has been nudged, whether it is held, whether its judge has sent it back, and its usage-limit hold:
+// StepLoop sets a step's loop state: its round, the repeat key of the latest round its loop sent back for failed checks
+// (Failure, empty when none), the nudge texts the next turn end is continued with, whether it has been nudged, whether it is held, whether its judge has sent it back, and its usage-limit hold:
 // whether it is limited, the kind of limit and the time it resets, zero when the reset is unknown, and the time an
 // agent gate step's limit counts from after a resume from a usage limit, zero when it counts from the step's start. It
 // also sets the stage the step's loop is in and the time that stage started, zero when the start is unknown. It sets
@@ -137,7 +137,7 @@ type StepEnd struct {
 type StepLoop struct {
 	ID          string
 	Round       int
-	Continues   int
+	Failure     string
 	Nudge       string
 	OwnerNudge  string
 	Nudged      bool
@@ -217,7 +217,7 @@ type StepRow struct {
 	Task            string
 	Purpose         string
 	LoopRound       int
-	LoopContinues   int
+	LoopFailure     string
 	LoopNudge       string
 	LoopOwnerNudge  string
 	LoopNudged      bool
@@ -333,7 +333,7 @@ func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ 
 		stageFrom = op.StageFrom.Unix()
 	}
 	if err = queries.UpdateStepLoop(ctx, sqlcgen.UpdateStepLoopParams{
-		LoopRound: int64(op.Round), LoopContinues: int64(op.Continues), LoopNudge: op.Nudge,
+		LoopRound: int64(op.Round), LoopFailure: op.Failure, LoopNudge: op.Nudge,
 		LoopOwnerNudge: op.OwnerNudge, LoopNudged: op.Nudged, LoopHeld: op.Held, LoopJudgeSent: op.JudgeSent,
 		LoopLimited: op.Limited, LoopLimitKind: op.LimitKind, LoopLimitResets: resets, LoopGateFrom: gateFrom,
 		LoopStage: op.Stage, LoopStageFrom: stageFrom, ID: op.ID,
@@ -613,7 +613,7 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		Task:            row.Task,
 		Purpose:         row.Purpose,
 		LoopRound:       int(row.LoopRound),
-		LoopContinues:   int(row.LoopContinues),
+		LoopFailure:     row.LoopFailure,
 		LoopNudge:       row.LoopNudge,
 		LoopOwnerNudge:  row.LoopOwnerNudge,
 		LoopNudged:      row.LoopNudged,

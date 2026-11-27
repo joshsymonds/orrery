@@ -160,8 +160,8 @@ func TestStepLimitSevenDayHoldsStepAndEndsItsProcess(t *testing.T) {
 	if got := row.LoopLimitResets.Unix(); got != 1900000000 {
 		t.Fatalf("LoopLimitResets = %d, want 1900000000", got)
 	}
-	if row.LoopRound != 0 || row.LoopContinues != 0 {
-		t.Fatalf("round %d, continues %d, want 0 and 0 for a limited turn", row.LoopRound, row.LoopContinues)
+	if row.LoopRound != 0 || row.LoopFailure != "" {
+		t.Fatalf("round %d, repeat key %q, want round 0 and no key for a limited turn", row.LoopRound, row.LoopFailure)
 	}
 	requireGone(t, pid)
 }
@@ -229,8 +229,13 @@ func TestStepLimitDropsHoldAndNudgesAndSpendsNothing(t *testing.T) {
 		t.Fatalf("held %t, nudge %q, owner nudge %q, want the hold and both nudges dropped",
 			row.LoopHeld, row.LoopNudge, row.LoopOwnerNudge)
 	}
-	if row.LoopRound != 0 || row.LoopContinues != 0 || row.End != "" {
-		t.Fatalf("round %d, continues %d, end %q, want 0, 0 and open", row.LoopRound, row.LoopContinues, row.End)
+	if row.LoopRound != 0 || row.LoopFailure != "" || row.End != "" {
+		t.Fatalf(
+			"round %d, repeat key %q, end %q, want round 0, no key and open",
+			row.LoopRound,
+			row.LoopFailure,
+			row.End,
+		)
 	}
 	f.sessions.mu.Lock()
 	continued := len(f.sessions.continued)

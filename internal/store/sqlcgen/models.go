@@ -1304,7 +1304,6 @@ type Step struct {
 	GateSource      string
 	GateNeeds       string
 	LoopRound       int64
-	LoopContinues   int64
 	LoopNudge       string
 	LoopOwnerNudge  string
 	LoopNudged      bool
@@ -1331,6 +1330,7 @@ type Step struct {
 	LinesRemoved    int64
 	Host            string
 	Purpose         string
+	LoopFailure     string
 }
 
 type StepListing struct {

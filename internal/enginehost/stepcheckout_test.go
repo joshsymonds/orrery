@@ -128,8 +128,8 @@ func TestStepCheckoutMovedReturnEndsChecksFailed(t *testing.T) {
 			if row.End != stepLoopEndChecksFailed {
 				t.Fatalf("end = %q, want %q", row.End, stepLoopEndChecksFailed)
 			}
-			if row.LoopContinues != 0 {
-				t.Errorf("continues = %d, want nothing sent back", row.LoopContinues)
+			if row.LoopFailure != "" {
+				t.Errorf("repeat key = %q, want nothing sent back", row.LoopFailure)
 			}
 			if len(row.Verdicts) != 0 {
 				t.Errorf("stored %d verdicts, want no judge call", len(row.Verdicts))
