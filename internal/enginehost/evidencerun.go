@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -528,15 +529,16 @@ func (e *Evidence) judgeRun(ctx context.Context, repo string, run store.Evidence
 		e.recordVerdict(ctx, run, verdict, reason)
 		return
 	}
-	e.judgeOn(ctx, repo, run, run.Judges, "")
+	e.judgeOn(ctx, repo, run, run.Judges, nil)
 }
 
-// judgeOn starts run's judges after the judges it has had, one at a time, until it has a verdict to record, and records it
-// once. A judge that answers gives the verdict, and one that gives no answer is followed by another on the same kept output
-// unless judgeNext finds it made no progress. previous is the end of the judge before the first one judgeOn starts, as
-// judgeNext compares it, and "" for none. A judge that does not start gives no verdict, with the reason it did not start,
-// and none follows it: its start would be refused the same way, so the run's reader decides what follows.
-func (e *Evidence) judgeOn(ctx context.Context, repo string, run store.EvidenceRun, judges int, previous string) {
+// judgeOn starts run's judges after the judges it has had, one at a time, until it has a verdict to record, and records
+// it once. A judge that answers gives the verdict, and one that gives no answer is followed by another on the same kept
+// output unless judgeNext finds it made no progress. seen holds the ends of the judges before the first one judgeOn
+// starts, as judgeNext compares them, and none for a first judge. A judge that does not start gives no verdict, with
+// the reason it did not start, and none follows it: its start would be refused the same way, so the run's reader
+// decides what follows.
+func (e *Evidence) judgeOn(ctx context.Context, repo string, run store.EvidenceRun, judges int, seen []string) {
 	for {
 		started, row, refusal, err := e.judgeOnce(ctx, repo, run, judges+1)
 		if err != nil {
@@ -548,7 +550,7 @@ func (e *Evidence) judgeOn(ctx context.Context, repo string, run store.EvidenceR
 			return
 		}
 		judges++
-		next, err := e.judgeNext(ctx, run, row, previous)
+		next, err := e.judgeNext(ctx, run, row, seen)
 		if err != nil {
 			e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", err)
 			return
@@ -557,27 +559,28 @@ func (e *Evidence) judgeOn(ctx context.Context, repo string, run store.EvidenceR
 			e.recordVerdict(ctx, run, next.verdict, next.reason)
 			return
 		}
-		previous = next.previous
+		seen = next.seen
 	}
 }
 
-// judgeStep is what follows a judge of a run that ended: the verdict to record and its reason, or again, with previous the
-// end the next judge's own is compared with.
+// judgeStep is what follows a judge of a run that ended: the verdict to record and its reason, or again, with seen the
+// ends the next judge's own is compared with.
 type judgeStep struct {
 	verdict, reason string
 	again           bool
-	previous        string
+	seen            []string
 }
 
-// judgeNext decides what follows row, the end of a judge of run, given previous, the end of the judge before it as the
-// comparison keeps it. A judge that answers, holds, fails or undetermined (see judgeVerdict), gives the verdict. A judge
-// with no answer, which crashed, ran out its limit or was stopped, is followed by another on the same kept output: one
-// that ended while its epic is paused, and one that a restart ended, without comparing its end, since neither was the
-// judge's doing. Any other is compared by its end with previous: an end the judge before it ended with too made no
-// progress on the same input, so no judge follows and the run records no verdict, with the reason that says so. An error
-// is returned when the epic cannot be read.
+// judgeNext decides what follows row, the end of a judge of run, given seen, the ends of the judges before it as the
+// comparison keeps them. A judge that answers, holds, fails or undetermined (see judgeVerdict), gives the verdict. A
+// judge with no answer, which crashed, ran out its limit or was stopped, is followed by another on the same kept
+// output: one that ended while its epic is paused, and one that a restart ended, without comparing its end or keeping
+// it, since neither was the judge's doing. Any other is compared by its end with every end in seen: an end an earlier
+// judge ended with too, the one just before it or any before that, made no progress on the same input, so no judge
+// follows and the run records no verdict, with the reason that says so. An error is returned when the epic cannot be
+// read.
 func (e *Evidence) judgeNext(
-	ctx context.Context, run store.EvidenceRun, row store.StepRow, previous string,
+	ctx context.Context, run store.EvidenceRun, row store.StepRow, seen []string,
 ) (judgeStep, error) {
 	verdict, reason := judgeVerdict(row)
 	if verdict != "" {
@@ -588,15 +591,15 @@ func (e *Evidence) judgeNext(
 		return judgeStep{}, err
 	}
 	if paused || row.End == stepRestartedEnd {
-		return judgeStep{again: true, previous: previous}, nil
+		return judgeStep{again: true, seen: seen}, nil
 	}
-	if row.End == previous {
+	if slices.Contains(seen, row.End) {
 		return judgeStep{reason: fmt.Sprintf(
-			"%s; the judge before it ended %s too, on the same kept output, so orrery judged it no further",
-			reason, previous,
+			"%s; an earlier judge ended %s too, on the same kept output, so orrery judged it no further",
+			reason, row.End,
 		)}, nil
 	}
-	return judgeStep{again: true, previous: row.End}, nil
+	return judgeStep{again: true, seen: append(slices.Clone(seen), row.End)}, nil
 }
 
 // epicPaused reports whether epic is paused in the store.

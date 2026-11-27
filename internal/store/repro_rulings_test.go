@@ -84,10 +84,10 @@ func TestCheckRulingsKeepsOneCheckInJudgeOrder(t *testing.T) {
 	}
 }
 
-// TestSettledRuling settles a reproduction on a verdict, holds, fails or undetermined, on a judge that did not start, and on
-// a judge with no verdict whose step ended as the one before it did, which made no progress. A judge whose step ended
-// another way than the one before it settles nothing, however many judges came before, and a judge a restart ended is
-// never compared.
+// TestSettledRuling settles a reproduction on a verdict, holds, fails or undetermined, on a judge that did not start,
+// and on a judge with no verdict whose step ended as an earlier judge's did, the one before it or one before that,
+// which made no progress. A judge whose step ended another way than every earlier judge's settles nothing, however many
+// judges came before, and a judge a restart ended is never compared.
 func TestSettledRuling(t *testing.T) {
 	t.Parallel()
 	silent := ReproRuling{Judge: 0, Step: "s0", End: "overtime", Reason: "overtime"}
@@ -138,8 +138,15 @@ func TestSettledRuling(t *testing.T) {
 			want:    ReproRuling{Judge: 2, Step: "s2", End: "failed", Reason: "failed: again"}, settled: true,
 		},
 		{
-			name:    "a judge is compared with the one before it, not an earlier one",
-			rulings: []ReproRuling{silent, failedAfter, overtimeAfter}, settled: false,
+			name:    "a judge that ended as a judge before the one before it did settles",
+			rulings: []ReproRuling{silent, failedAfter, overtimeAfter}, want: overtimeAfter, settled: true,
+		},
+		{
+			name: "judges that each ended otherwise than every judge before them settle nothing",
+			rulings: []ReproRuling{
+				silent, failedAfter, {Judge: 2, Step: "s2", End: "gate_failed", Reason: "gate_failed: no return"},
+			},
+			settled: false,
 		},
 		{
 			name: "a judge a restart ended is not compared", rulings: []ReproRuling{silent, restarted},
@@ -179,7 +186,7 @@ func TestRulingOutcome(t *testing.T) {
 		},
 		{
 			ReproRuling{Step: "s", End: "overtime", Reason: "overtime"},
-			"the judge gave no verdict, and ended overtime as the judge before it did: overtime",
+			"the judge gave no verdict, and ended overtime as an earlier judge did: overtime",
 		},
 		{ReproRuling{Reason: "refused"}, "the judge did not start: refused"},
 	}

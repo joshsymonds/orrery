@@ -439,39 +439,59 @@ func TestEvidenceReadoptGateRebuildsTheJudgeGateOfAJudgeRow(t *testing.T) {
 	}
 }
 
-// TestEvidenceReadoptJudgeEndingAsTheOneBeforeItRecordsNoVerdict resumes a judging run whose second judge, the one it holds,
-// ended failed, as its first judge had. The comparison reads the first judge's end from the store under its derived id, so
-// the second made no progress: the run records no verdict with that fact, and no third judge starts.
-func TestEvidenceReadoptJudgeEndingAsTheOneBeforeItRecordsNoVerdict(t *testing.T) {
+// TestEvidenceReadoptJudgeEndingAsAnEarlierOneRecordsNoVerdict resumes a judging run whose last judge, the one it
+// holds, ended failed, as an earlier judge had: the one before it, or one before that after a judge that ended another
+// way. The comparison reads the earlier judges' ends from the store under their derived ids, so the held judge made no
+// progress: the run records no verdict with that fact, and no further judge starts.
+func TestEvidenceReadoptJudgeEndingAsAnEarlierOneRecordsNoVerdict(t *testing.T) {
 	t.Parallel()
-	repo, head := evidenceRunRepo(t, "exit 0\n")
-	st := epicTestStore(t)
-	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
-	const id = "repeated"
-	first, second := evidenceJudgeID(id, 1), evidenceJudgeID(id, 2)
-	evidenceReadoptJudging(t, st, id, head, evidenceRunItem(), first)
-	if err := st.SetEvidenceJudge(t.Context(), id, second); err != nil {
-		t.Fatalf("SetEvidenceJudge %s: %v", second, err)
+	cases := []struct {
+		name    string
+		earlier []string
+	}{
+		{"the judge before it", []string{stepLoopEndFailed}},
+		{"a judge before the one before it", []string{stepLoopEndFailed, "overtime"}},
 	}
-	evidenceReadoptStep(t, st, first, repo, head)
-	ended := []store.EngineOp{store.StepEnd{ID: first, End: stepLoopEndFailed}}
-	if err := st.ApplyEngine(t.Context(), ended, time.Unix(1700000002, 0)); err != nil {
-		t.Fatalf("ApplyEngine end of the first judge: %v", err)
-	}
-	steps := &evidenceIDSteps{
-		judges: []evidenceIDJudge{{end: store.StepRow{End: stepLoopEndDone}}},
-		ended:  map[string]store.StepRow{second: {ID: second, End: stepLoopEndFailed, Reason: "claude exited 1"}},
-	}
-	ev := evidenceRunNew(t, st, steps)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo, head := evidenceRunRepo(t, "exit 0\n")
+			st := epicTestStore(t)
+			evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
+			const id = "repeated"
+			evidenceReadoptJudging(t, st, id, head, evidenceRunItem(), "")
+			for n, end := range tc.earlier {
+				judge := evidenceJudgeID(id, n+1)
+				if err := st.SetEvidenceJudge(t.Context(), id, judge); err != nil {
+					t.Fatalf("SetEvidenceJudge %s: %v", judge, err)
+				}
+				evidenceReadoptStep(t, st, judge, repo, head)
+				ended := []store.EngineOp{store.StepEnd{ID: judge, End: end}}
+				if err := st.ApplyEngine(t.Context(), ended, time.Unix(1700000002, 0)); err != nil {
+					t.Fatalf("ApplyEngine end of judge %d: %v", n+1, err)
+				}
+			}
+			held := evidenceJudgeID(id, len(tc.earlier)+1)
+			if err := st.SetEvidenceJudge(t.Context(), id, held); err != nil {
+				t.Fatalf("SetEvidenceJudge %s: %v", held, err)
+			}
+			steps := &evidenceIDSteps{
+				judges: []evidenceIDJudge{{end: store.StepRow{End: stepLoopEndDone}}},
+				ended:  map[string]store.StepRow{held: {ID: held, End: stepLoopEndFailed, Reason: "claude exited 1"}},
+			}
+			ev := evidenceRunNew(t, st, steps)
 
-	if err := ev.Resume(t.Context()); err != nil {
-		t.Fatalf("Resume: %v", err)
-	}
-	got := evidenceRunSettled(t, engineOf(ev), st, id)
-	const wantReason = "failed: claude exited 1; the judge before it ended failed too, on the same kept output, " +
-		"so orrery judged it no further"
-	if got.Verdict != "" || got.JudgeReason != wantReason || got.Judges != 2 || len(steps.startIDs()) != 0 {
-		t.Fatalf("run = verdict %q reason %q judges %d starts %q, want no verdict, reason %q, two judges, no start",
-			got.Verdict, got.JudgeReason, got.Judges, steps.startIDs(), wantReason)
+			if err := ev.Resume(t.Context()); err != nil {
+				t.Fatalf("Resume: %v", err)
+			}
+			got := evidenceRunSettled(t, engineOf(ev), st, id)
+			const wantReason = "failed: claude exited 1; an earlier judge ended failed too, on the same kept output, " +
+				"so orrery judged it no further"
+			want := len(tc.earlier) + 1
+			if got.Verdict != "" || got.JudgeReason != wantReason || got.Judges != want || len(steps.startIDs()) != 0 {
+				t.Fatalf("run = verdict %q reason %q judges %d starts %q, want no verdict, reason %q, %d judges, no "+
+					"start", got.Verdict, got.JudgeReason, got.Judges, steps.startIDs(), wantReason, want)
+			}
+		})
 	}
 }
