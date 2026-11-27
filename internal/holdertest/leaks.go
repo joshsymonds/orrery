@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -140,8 +141,14 @@ func awaitExit(pid, guardMillis int) (bool, error) {
 	}
 	polled := int32(fd)
 	fds := []unix.PollFd{{Fd: polled, Events: unix.POLLIN}}
+	// One deadline holds across a poll an interrupt restarts, so restarts never stretch the guard.
+	deadline := time.Now().Add(time.Duration(guardMillis) * time.Millisecond)
 	for {
-		n, pollErr := unix.Poll(fds, guardMillis)
+		left := int(time.Until(deadline).Milliseconds())
+		if left <= 0 {
+			return false, nil
+		}
+		n, pollErr := unix.Poll(fds, left)
 		if errors.Is(pollErr, unix.EINTR) {
 			continue
 		}
@@ -150,6 +157,42 @@ func awaitExit(pid, guardMillis int) (bool, error) {
 		}
 		return n > 0, nil
 	}
+}
+
+// killHolder kills the holder at pid with its process group, which holds the child it runs, when still reports that
+// pid is still that holder. A pidfd is opened first and still is read after it, so a pid reused once the holder exited
+// is never signaled: while the pidfd is open the holder cannot be reaped, and its group id, its own pid, cannot be
+// reused either. The holder itself is signaled through the pidfd. A holder gone before the pidfd opens is no error.
+func killHolder(pid int, still func() bool) error {
+	fd, err := unix.PidfdOpen(pid, 0)
+	if errors.Is(err, unix.ESRCH) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("open a pidfd for holder %d: %w", pid, err)
+	}
+	pidfd := os.NewFile(uintptr(fd), "pidfd")
+	defer pidfd.Close()
+	if !still() {
+		return nil
+	}
+	if killErr := syscall.Kill(-pid, syscall.SIGKILL); killErr != nil && !errors.Is(killErr, syscall.ESRCH) {
+		return fmt.Errorf("kill the process group of holder %d: %w", pid, killErr)
+	}
+	if sendErr := unix.PidfdSendSignal(fd, unix.SIGKILL, nil, 0); sendErr != nil && !errors.Is(sendErr, unix.ESRCH) {
+		return fmt.Errorf("kill holder %d: %w", pid, sendErr)
+	}
+	return nil
+}
+
+// commandAt returns the command line of process pid in the proc file system at root, its arguments joined by spaces,
+// or "" when it cannot be read.
+func commandAt(root string, pid int) string {
+	cmdline, err := os.ReadFile(filepath.Clean(filepath.Join(root, strconv.Itoa(pid), "cmdline")))
+	if err != nil {
+		return ""
+	}
+	return string(bytes.Join(bytes.Split(bytes.TrimRight(cmdline, "\x00"), []byte{0}), []byte(" ")))
 }
 
 // reportLeaks names each holder from the orrery binary at bin that the run left running (leaking) on stderr, kills it
@@ -180,10 +223,9 @@ func reportLeaks(code int, bin string) int {
 	for _, leak := range leaks {
 		fmt.Fprintf(os.Stderr, "  pid %d: %s\n", leak.PID, leak.Command)
 		// A holder leads its own session, so its group id is its pid and the group holds the child it runs.
-		for _, target := range []int{-leak.PID, leak.PID} {
-			if killErr := syscall.Kill(target, syscall.SIGKILL); killErr != nil && !errors.Is(killErr, syscall.ESRCH) {
-				fmt.Fprintf(os.Stderr, "  kill %d: %v\n", target, killErr)
-			}
+		still := func() bool { return commandAt(procRoot, leak.PID) == leak.Command }
+		if killErr := killHolder(leak.PID, still); killErr != nil {
+			fmt.Fprintf(os.Stderr, "  %v\n", killErr)
 		}
 	}
 	return 1

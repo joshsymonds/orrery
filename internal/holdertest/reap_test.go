@@ -5,19 +5,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
-	"syscall"
 	"testing"
 )
 
-// sentSignal is a signal a test reaper sent: its target, a negative one naming a process group, and the signal.
-type sentSignal struct {
-	target int
-	sig    syscall.Signal
-}
-
 func TestReapKillsOnlyTheHoldersOfTestBinariesThatAreGone(t *testing.T) {
 	t.Parallel()
-	root, temp := t.TempDir(), "/tmp"
+	root := t.TempDir()
 	// The live test binary 100 built into orrery-holder-bin-100-1; its holder stays.
 	writeProc(t, root, 100, "/tmp/go-build/enginehost.test")
 	writeProc(t, root, 201, "/tmp/orrery-holder-bin-100-1/orrery", "holder", "--session", "a")
@@ -30,12 +23,17 @@ func TestReapKillsOnlyTheHoldersOfTestBinariesThatAreGone(t *testing.T) {
 	writeProc(t, root, 205, "/nix/store/x-orrery/bin/orrery", "holder", "--session", "c")
 	writeProc(t, root, 206, "/var/tmp/orrery-holder-bin-300-22/orrery", "holder")
 	writeProc(t, root, 207, "/tmp/orrery-holder-bin-123456/orrery", "holder")
-	var sent []sentSignal
+	// A gone binary's holder built under the second temporary directory is an orphan too.
+	writeProc(t, root, 208, "/var/run/user-tmp/orrery-holder-bin-500-4/orrery", "holder")
+	var killed []int
 	var removed []string
 	reaper := Reaper{
-		ProcRoot: root, TempDir: temp,
-		Signal: func(pid int, sig syscall.Signal) error {
-			sent = append(sent, sentSignal{pid, sig})
+		ProcRoot: root, TempDirs: []string{"/tmp", "/var/run/user-tmp"},
+		Kill: func(pid int, still func() bool) error {
+			if !still() {
+				t.Errorf("holder %d reads as another process when it is killed", pid)
+			}
+			killed = append(killed, pid)
 			return nil
 		},
 		RemoveAll: func(path string) error {
@@ -51,17 +49,17 @@ func TestReapKillsOnlyTheHoldersOfTestBinariesThatAreGone(t *testing.T) {
 	want := []Orphan{
 		{PID: 202, Bin: "/tmp/orrery-holder-bin-300-22/orrery", Owner: 300},
 		{PID: 203, Bin: "/tmp/orrery-holder-bin-400-333/orrery", Owner: 400},
+		{PID: 208, Bin: "/var/run/user-tmp/orrery-holder-bin-500-4/orrery", Owner: 500},
 	}
 	if !reflect.DeepEqual(reaped, want) {
 		t.Errorf("Reap = %+v, want %+v", reaped, want)
 	}
-	wantSent := []sentSignal{
-		{-202, syscall.SIGKILL}, {202, syscall.SIGKILL}, {-203, syscall.SIGKILL}, {203, syscall.SIGKILL},
+	if want := []int{202, 203, 208}; !reflect.DeepEqual(killed, want) {
+		t.Errorf("killed = %v, want %v: each orphan", killed, want)
 	}
-	if !reflect.DeepEqual(sent, wantSent) {
-		t.Errorf("signals = %+v, want %+v: each orphan and its group killed", sent, wantSent)
-	}
-	if wantRemoved := []string{"/tmp/orrery-holder-bin-300-22", "/tmp/orrery-holder-bin-400-333"}; !reflect.DeepEqual(
+	if wantRemoved := []string{
+		"/tmp/orrery-holder-bin-300-22", "/tmp/orrery-holder-bin-400-333", "/var/run/user-tmp/orrery-holder-bin-500-4",
+	}; !reflect.DeepEqual(
 		removed, wantRemoved,
 	) {
 		t.Errorf("removed = %q, want %q: each orphan's build directory", removed, wantRemoved)
@@ -76,9 +74,45 @@ func TestMainBuildsIntoADirectoryThatNamesItsTestBinary(t *testing.T) {
 	if temp == "" {
 		temp = "/tmp"
 	}
-	owner, ok := buildOwner(temp, bin)
+	owner, ok := buildOwner([]string{temp}, bin)
 	if !ok || owner != os.Getpid() {
 		t.Errorf("buildOwner of Main's build %s = %d, %v; want this binary's pid %s", bin, owner, ok,
 			strconv.Itoa(os.Getpid()))
+	}
+}
+
+func TestDefaultReaperLooksInTmpWhateverItsOwnTMPDIR(t *testing.T) {
+	t.Parallel()
+	if dirs := DefaultReaper().TempDirs; len(dirs) == 0 || dirs[0] != "/tmp" {
+		t.Errorf("DefaultReaper().TempDirs = %q, want /tmp first: the check recipes run tests with TMPDIR=/tmp", dirs)
+	}
+}
+
+func TestReapSparesAPidReusedBeforeItsKill(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeProc(t, root, 202, "/tmp/orrery-holder-bin-300-22/orrery", "holder")
+	reaper := Reaper{ProcRoot: root, TempDirs: []string{"/tmp"}, RemoveAll: func(string) error { return nil }}
+	var stillAtKill bool
+	reaper.Kill = func(_ int, still func() bool) error {
+		// The orphan exits and its pid goes to another process between the read of /proc and the kill.
+		writeProc(t, root, 202, "/usr/bin/vim", "notes.txt")
+		stillAtKill = still()
+		return nil
+	}
+	if _, err := reaper.Reap(); err != nil {
+		t.Fatalf("Reap: %v", err)
+	}
+	if stillAtKill {
+		t.Errorf("a pid reused by vim still reads as the orphan holder, so the kill would signal vim")
+	}
+}
+
+func TestKillHolderSparesAProcessThatIsNoLongerTheHolder(t *testing.T) {
+	t.Parallel()
+	// The test binary's own pid stands in for a pid reused before the kill: still says it is not the holder, so
+	// killHolder sends nothing, and this test lives on to pass.
+	if err := killHolder(os.Getpid(), func() bool { return false }); err != nil {
+		t.Errorf("killHolder of a process that is no longer the holder = %v, want nil", err)
 	}
 }

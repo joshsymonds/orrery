@@ -1,5 +1,6 @@
-// Package holdertest gives test packages one TestMain body for sessions that run under orrery holder. It is imported
-// only by tests.
+// Package holdertest gives test packages one TestMain body for sessions that run under orrery holder, with its check for
+// holders a run leaves behind, and the Reaper of holders whose test binary is gone. Tests import it, and so does the
+// holderreap command the check recipes run.
 package holdertest
 
 import (

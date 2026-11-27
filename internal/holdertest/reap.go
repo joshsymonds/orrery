@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // binDirPrefix starts the name of the directory Main builds orrery into, which goes on with the test binary's pid, a
@@ -29,28 +28,35 @@ type Orphan struct {
 }
 
 // Reaper kills the holders whose test binaries are gone. A process is such a holder only when its first argument is
-// orrery in a directory named as Main names its build directory, under TempDir, its second argument is holder, and the
-// test binary pid that directory names is no longer in the process table. A live test binary's holders, and every
-// holder run from any other orrery, never match.
+// orrery in a directory named as Main names its build directory, under one of TempDirs, its second argument is holder,
+// and the test binary pid that directory names is no longer in the process table. A live test binary's holders, and
+// every holder run from any other orrery, never match.
 type Reaper struct {
 	// ProcRoot is the process table, /proc in production.
 	ProcRoot string
-	// TempDir is the directory Main's build directories are made in, os.TempDir() in production.
-	TempDir string
-	// Signal sends sig to pid, a negative pid naming a process group, syscall.Kill in production.
-	Signal func(pid int, sig syscall.Signal) error
+	// TempDirs are the directories Main's build directories may be made in: in production /tmp, where the check recipes
+	// run tests with TMPDIR=/tmp, and the reaper's own os.TempDir(), where a test run by hand under the same TMPDIR makes
+	// them.
+	TempDirs []string
+	// Kill kills the holder at pid with its process group when still reports that pid is still that holder,
+	// killHolder in production.
+	Kill func(pid int, still func() bool) error
 	// RemoveAll removes a build directory, os.RemoveAll in production.
 	RemoveAll func(path string) error
 }
 
-// DefaultReaper returns the Reaper over /proc and os.TempDir() that signals with syscall.Kill.
+// DefaultReaper returns the Reaper over /proc, /tmp and os.TempDir() that kills with killHolder.
 func DefaultReaper() Reaper {
-	return Reaper{ProcRoot: procRoot, TempDir: os.TempDir(), Signal: syscall.Kill, RemoveAll: os.RemoveAll}
+	dirs := []string{"/tmp"}
+	if temp := filepath.Clean(os.TempDir()); temp != "/tmp" {
+		dirs = append(dirs, temp)
+	}
+	return Reaper{ProcRoot: procRoot, TempDirs: dirs, Kill: killHolder, RemoveAll: os.RemoveAll}
 }
 
-// Reap SIGKILLs each orphan holder with its process group, which holds the child it runs, then removes the build
-// directory each one ran from. It returns the orphans it found. A process gone by the time it is signaled is skipped;
-// any other failure is returned, joined, after every orphan has been tried.
+// Reap SIGKILLs each orphan holder with its process group, which holds the child it runs, while it is still the same
+// orphan (orphanAt), then removes the build directory each one ran from. It returns the orphans it found. A process
+// gone by the time it is killed is skipped; any other failure is returned, joined, after every orphan has been tried.
 func (r Reaper) Reap() ([]Orphan, error) {
 	orphans, err := r.Orphans()
 	if err != nil {
@@ -59,10 +65,12 @@ func (r Reaper) Reap() ([]Orphan, error) {
 	var errs []error
 	dirs := map[string]bool{}
 	for _, orphan := range orphans {
-		for _, target := range []int{-orphan.PID, orphan.PID} {
-			if killErr := r.Signal(target, syscall.SIGKILL); killErr != nil && !errors.Is(killErr, syscall.ESRCH) {
-				errs = append(errs, fmt.Errorf("holdertest: SIGKILL holder %d: %w", target, killErr))
-			}
+		still := func() bool {
+			now, ok := r.orphanAt(orphan.PID)
+			return ok && now == orphan
+		}
+		if killErr := r.Kill(orphan.PID, still); killErr != nil {
+			errs = append(errs, fmt.Errorf("holdertest: %w", killErr))
 		}
 		dirs[filepath.Dir(orphan.Bin)] = true
 	}
@@ -112,7 +120,7 @@ func (r Reaper) orphanAt(pid int) (Orphan, bool) {
 		return Orphan{}, false
 	}
 	bin := string(args[0])
-	owner, ok := buildOwner(r.TempDir, bin)
+	owner, ok := buildOwner(r.TempDirs, bin)
 	if !ok || owner == pid || r.present(owner) {
 		return Orphan{}, false
 	}
@@ -125,10 +133,13 @@ func (r Reaper) present(pid int) bool {
 	return !errors.Is(err, fs.ErrNotExist)
 }
 
-// buildOwner returns the pid of the test binary whose Main built bin, when bin is orrery in a build directory under
-// tempDir named orrery-holder-bin-<pid>-<digits>.
-func buildOwner(tempDir, bin string) (int, bool) {
-	if filepath.Base(bin) != "orrery" || filepath.Dir(filepath.Dir(bin)) != filepath.Clean(tempDir) {
+// buildOwner returns the pid of the test binary whose Main built bin, when bin is orrery in a build directory under one
+// of tempDirs named orrery-holder-bin-<pid>-<digits>.
+func buildOwner(tempDirs []string, bin string) (int, bool) {
+	parent := filepath.Dir(filepath.Dir(bin))
+	if filepath.Base(bin) != "orrery" || !slices.ContainsFunc(tempDirs, func(dir string) bool {
+		return filepath.Clean(dir) == parent
+	}) {
 		return 0, false
 	}
 	rest, ok := strings.CutPrefix(filepath.Base(filepath.Dir(bin)), binDirPrefix)
