@@ -60,8 +60,8 @@ func (s *Store) ReviseContract(ctx context.Context, id string, revision Contract
 		if listing.State != ContractProposed {
 			return fmt.Errorf("contract %s is %s: %w", id, listing.State, ErrContractState)
 		}
-		if err = requireWorkingWriter(ctx, queries, id, revision.Writer); err != nil {
-			return err
+		if writerErr := requireWorkingWriter(ctx, queries, id, revision.Writer); writerErr != nil {
+			return writerErr
 		}
 		if revision.Version != listing.Version+1 {
 			return fmt.Errorf(

@@ -177,7 +177,11 @@ func (s *Service) startClosure(
 	if err != nil {
 		return nil, err
 	}
-	start, err := SteelmanStart(s.cfg.Getenv, workspace, closurePrompt(opening+read.text, frozenLedgerText(ledger), delta))
+	start, err := SteelmanStart(
+		s.cfg.Getenv,
+		workspace,
+		closurePrompt(opening+read.text, frozenLedgerText(ledger), delta),
+	)
 	if err != nil {
 		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, err))
 	}

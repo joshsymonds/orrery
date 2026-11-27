@@ -39,7 +39,15 @@ func TestRecordsRowsRefusalsKeptInOrder(t *testing.T) {
 	}
 
 	want := []store.ContractRefusal{
-		{Contract: id, Seq: 1, Version: 2, Field: "failures[0].rating", Text: rating, Session: rowWriteSession, At: rowWriteStart},
+		{
+			Contract: id,
+			Seq:      1,
+			Version:  2,
+			Field:    "failures[0].rating",
+			Text:     rating,
+			Session:  rowWriteSession,
+			At:       rowWriteStart,
+		},
 		{Contract: id, Seq: 2, Version: 2, Field: "intent", Text: "intent: empty", At: rowWriteStart + 10},
 	}
 	got, err := s.ContractRefusals(ctx, id)

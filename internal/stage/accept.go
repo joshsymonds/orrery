@@ -39,7 +39,9 @@ func (s *Service) AcceptCheck(ctx context.Context, contract string) error {
 		return refuse(connect.CodeFailedPrecondition, fmt.Sprintf(
 			"accept: design %s has no counted discovery; its steelman discovery has not returned, or returned BLOCKED; "+
 				"design_steelman runs the discovery pass, again after a BLOCKED one, and design_stage shows a pass "+
-				"still running", design))
+				"still running",
+			design,
+		))
 	}
 	ledger, _, err := s.ledgerOf(ctx, design)
 	if err != nil {

@@ -378,11 +378,27 @@ func TestRecordsKeepStrikeRefusesContractNotProposed(t *testing.T) {
 	_, err := keepFrom(t, fx, &v1.KeepRequest{
 		Contract: rowsContract, Addition: "A1", Words: "Keep the first", Maker: conversationMaker(),
 	})
-	requireRefusal(t, "Keep on an accepted contract", err, connect.CodeFailedPrecondition, "state: not proposed", "contract_set_aside", "contract_reopen")
+	requireRefusal(
+		t,
+		"Keep on an accepted contract",
+		err,
+		connect.CodeFailedPrecondition,
+		"state: not proposed",
+		"contract_set_aside",
+		"contract_reopen",
+	)
 	_, err = strikeFrom(t, fx, &v1.StrikeRequest{
 		Contract: rowsContract, Addition: "A1", Words: "Strike the first", Maker: keepStrikeOwnerMaker(),
 	})
-	requireRefusal(t, "Strike on an accepted contract", err, connect.CodeFailedPrecondition, "state: not proposed", "contract_set_aside", "contract_reopen")
+	requireRefusal(
+		t,
+		"Strike on an accepted contract",
+		err,
+		connect.CodeFailedPrecondition,
+		"state: not proposed",
+		"contract_set_aside",
+		"contract_reopen",
+	)
 	if writes := rowWritesOf(t, fx); len(writes) != 0 {
 		t.Fatalf("row writes of the accepted contract = %+v, want none", writes)
 	}

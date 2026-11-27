@@ -45,7 +45,14 @@ func TestRecordsRowsRefusalsServedOnGetOldestFirst(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 	want := []*orreryv1.ContractRefusal{
-		{Seq: 1, Version: 2, Field: "failures[0].rating", Text: refusedRatingText, Session: contractWriterA, Time: contractTimeB},
+		{
+			Seq:     1,
+			Version: 2,
+			Field:   "failures[0].rating",
+			Text:    refusedRatingText,
+			Session: contractWriterA,
+			Time:    contractTimeB,
+		},
 		{Seq: 2, Version: 2, Field: "intent", Text: "intent: empty", Time: contractTimeBRev},
 	}
 	refusals := got.Msg.GetRefusals()
