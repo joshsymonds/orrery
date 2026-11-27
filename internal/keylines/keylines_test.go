@@ -222,6 +222,38 @@ func TestCollectorKeepsTheNewestFailureLinesThatFit(t *testing.T) {
 	}
 }
 
+// TestHeadLinesLeaveRoomForTheFailureLines: two streams each begin with eight lines of LineMax bytes, so their heads
+// alone would take more than MaxBytes. The head lines stop at HeadBytes, and the newest failure lines still fill the
+// rest of the room.
+func TestHeadLinesLeaveRoomForTheFailureLines(t *testing.T) {
+	t.Parallel()
+	var c Collector
+	long := strings.Repeat("h", LineMax-2)
+	for _, stream := range []string{"o", "e"} {
+		w := c.Writer()
+		for i := range HeadLines {
+			fmt.Fprintf(w, "%s%d%s\n", stream, i, long[:len(long)-1])
+		}
+		for i := range 4 {
+			fmt.Fprintf(w, "FAIL: %s check %d\n", stream, i)
+		}
+		w.Flush()
+	}
+	got := c.Lines()
+	head, failures := 0, 0
+	for _, line := range got {
+		if strings.HasPrefix(line, "FAIL: ") {
+			failures++
+			continue
+		}
+		head += len(line) + 1
+	}
+	if head > HeadBytes || failures != 8 {
+		t.Errorf("Lines() keep %d bytes of head lines and %d failure lines, want at most %d bytes of head and all 8 "+
+			"failure lines", head, failures, HeadBytes)
+	}
+}
+
 // TestCollectorCountsARepeatedFailureLineOnce: a failure line after the head equal to one kept already is kept once, at
 // its newest place, and an output of blank lines keeps nothing.
 func TestCollectorCountsARepeatedFailureLineOnce(t *testing.T) {

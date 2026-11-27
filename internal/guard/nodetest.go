@@ -475,9 +475,14 @@ func declaration(toks []lexeme, closes []int, i int) (string, int, bool) {
 }
 
 // isAssert reports whether the lexeme at i starts an assert call that is not a member of another object: assert( or
-// assert.<name>(, or a call of a function whose name begins assert, such as a project's own assertion helper.
+// assert.<name>(, or a call of a function whose name begins assert, such as a project's own assertion helper. The name
+// in a function declaration, function assertX(, is no call.
 func isAssert(toks []lexeme, i int) bool {
 	if toks[i].kind != kindWord || !strings.HasPrefix(toks[i].text, "assert") || isPunct(at(toks, i-1), ".") {
+		return false
+	}
+	// A declaration of a helper, function assertX(, names no assertion: only its calls are.
+	if isWord(at(toks, i-1), "function") {
 		return false
 	}
 	if toks[i].text == "assert" {

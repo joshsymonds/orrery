@@ -442,13 +442,37 @@ func matchingLines(texts []string, match func(string) bool) []string {
 func fileLines(check store.NodeCheck) []string {
 	var refs []string
 	for _, text := range checkTexts(check) {
-		for _, ref := range triageFileLine.FindAllString(kinds.TriageText(text), -1) {
-			if !slices.Contains(refs, ref) {
-				refs = append(refs, ref)
+		read := kinds.TriageText(text)
+		for _, at := range triageFileLine.FindAllStringIndex(read, -1) {
+			ref := read[at[0]:at[1]]
+			if networkAddress(read, at[0], at[1]) || slices.Contains(refs, ref) {
+				continue
 			}
+			refs = append(refs, ref)
 		}
 	}
 	return newest(refs)
+}
+
+// networkAddresses are the words that put a network address after them in a tool's output, such as Go's dial tcp
+// proxy.golang.org:443 or a DNS lookup's lookup host:53.
+func networkAddresses() []string {
+	return []string{"tcp ", "udp ", "tcp4 ", "tcp6 ", "dial ", "lookup ", "connect to ", "://"}
+}
+
+// networkAddress reports whether the file and line text[start:end] matched is a host and port instead: it follows a word
+// networkAddresses names, or user@ or a URL's scheme, or a path follows it, as in a URL's host:port/path.
+func networkAddress(text string, start, end int) bool {
+	before := text[:start]
+	if strings.HasSuffix(before, "@") || strings.HasPrefix(text[end:], "/") {
+		return true
+	}
+	for _, word := range networkAddresses() {
+		if strings.HasSuffix(before, word) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkTexts returns the texts of check's output that a triage's facts are drawn from, in the order they are read: its

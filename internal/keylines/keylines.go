@@ -16,13 +16,15 @@ import (
 // The caps on the key lines kept of one output. At most MaxLines lines are kept, holding at most MaxBytes bytes in all,
 // with a newline counted after each line. Of each stream, its first HeadLines lines that are not blank are kept,
 // whatever they say: a wrapper prints where it runs the gate, and the load there, before the gate's own output, after
-// a few lines of waiting or setup at most. The rest of the room goes to the newest failure lines that fit. A line
-// longer than LineMax keeps its start and its end around cutMark (see cut).
+// a few lines of waiting or setup at most. The head lines of all streams hold at most HeadBytes of the room, so long
+// first lines on several streams never crowd out the lines that say how the gate failed. The rest of the room goes to
+// the newest failure lines that fit. A line longer than LineMax keeps its start and its end around cutMark (see cut).
 const (
 	MaxLines  = 64
 	MaxBytes  = 8 << 10
 	LineMax   = 512
 	HeadLines = 8
+	HeadBytes = MaxBytes / 2
 	cutMark   = " ... "
 	// cutHalf is the most bytes a cut line keeps of each of its start and its end, so that a cut line, cutMark
 	// included, is at most LineMax bytes.
@@ -146,14 +148,14 @@ func (c *Collector) Lines() []string {
 }
 
 // fit returns the texts of first and then of the newest of rest, in the order of their places, as many as fit within
-// MaxLines lines and MaxBytes bytes in all. Each of first is kept while it fits, in order, and then each of rest from the
-// newest while it fits, so a line of rest that does not fit leaves out every older one too. It returns nil when it
-// keeps none.
+// MaxLines lines and MaxBytes bytes in all. Each of first is kept while it fits within HeadBytes, in order, and then each
+// of rest from the newest while it fits, so a line of rest that does not fit leaves out every older one too. It returns
+// nil when it keeps none.
 func fit(first, rest []kept) []string {
 	var lines []kept
 	used := 0
-	take := func(line kept) bool {
-		if len(lines) >= MaxLines || used+line.size() > MaxBytes {
+	take := func(line kept, budget int) bool {
+		if len(lines) >= MaxLines || used+line.size() > budget {
 			return false
 		}
 		used += line.size()
@@ -161,12 +163,12 @@ func fit(first, rest []kept) []string {
 		return true
 	}
 	for _, line := range first {
-		if !take(line) {
+		if !take(line, HeadBytes) {
 			break
 		}
 	}
 	for i := len(rest) - 1; i >= 0; i-- {
-		if !take(rest[i]) {
+		if !take(rest[i], MaxBytes) {
 			break
 		}
 	}

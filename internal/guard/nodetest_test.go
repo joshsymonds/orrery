@@ -190,6 +190,8 @@ func TestNodeTestsCountAssertionHelpers(t *testing.T) {
   helpers.assertVisible(row);
   const assertLater = check;
   assertion.ok(1);
+  function assertShown(el) { return el; }
+  async function assertGone(el) { return el; }
 });
 function assertNoneLocal() {}
 `

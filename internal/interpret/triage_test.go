@@ -454,6 +454,21 @@ func TestTriageNamesTheFailureLinesOfAnyLanguage(t *testing.T) {
 	}
 }
 
+// TestTriageFileLinesLeaveOutHostsAndPorts: a network address in the output, such as Go's dial tcp
+// proxy.golang.org:443, a URL's host and port or a user@host:port, names no file and line, while a file line beside it
+// is still named.
+func TestTriageFileLinesLeaveOutHostsAndPorts(t *testing.T) {
+	t.Parallel()
+	check := store.NodeCheck{Stderr: "go: downloading: dial tcp proxy.golang.org:443: i/o timeout\n" +
+		"Get \"https://registry.example.org:8443/v2/\": EOF\n" +
+		"ssh git@github.com:22 refused\n" +
+		"lookup cache.nixos.org:53 failed\n" +
+		"internal/store/epics.go:42: undefined: thing\n"}
+	if got, want := fileLines(check), []string{"internal/store/epics.go:42"}; !slices.Equal(got, want) {
+		t.Errorf("fileLines = %q, want %q: no host and port", got, want)
+	}
+}
+
 // TestCapStatKeepsItsSummary: a diff stat longer than the cap keeps its first lines, says how many it left out, and
 // keeps its summary line.
 func TestCapStatKeepsItsSummary(t *testing.T) {
