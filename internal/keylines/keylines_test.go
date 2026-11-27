@@ -254,6 +254,35 @@ func TestHeadLinesLeaveRoomForTheFailureLines(t *testing.T) {
 	}
 }
 
+// TestEachStreamsHeadKeepsItsShare: the first stream begins with eight lines of LineMax bytes, enough to fill HeadBytes
+// alone, and the second with one short line. The second stream's head line is still kept, since each stream's head
+// takes no more than its share.
+func TestEachStreamsHeadKeepsItsShare(t *testing.T) {
+	t.Parallel()
+	var c Collector
+	first, second := c.Writer(), c.Writer()
+	long := strings.Repeat("h", LineMax-3)
+	for i := range HeadLines {
+		fmt.Fprintf(first, "o%d%s\n", i, long)
+	}
+	fmt.Fprintf(second, "gate-runner: running on box-1 (load 3.2, nproc 64)\n")
+	first.Flush()
+	second.Flush()
+	got := c.Lines()
+	if !slices.Contains(got, "gate-runner: running on box-1 (load 3.2, nproc 64)") {
+		t.Errorf("Lines() = %d lines, without the second stream's head line", len(got))
+	}
+	firstBytes := 0
+	for _, line := range got {
+		if strings.HasPrefix(line, "o") {
+			firstBytes += len(line) + 1
+		}
+	}
+	if firstBytes > HeadBytes/2 {
+		t.Errorf("the first stream's head keeps %d bytes, want at most its share %d", firstBytes, HeadBytes/2)
+	}
+}
+
 // TestCollectorCountsARepeatedFailureLineOnce: a failure line after the head equal to one kept already is kept once, at
 // its newest place, and an output of blank lines keeps nothing.
 func TestCollectorCountsARepeatedFailureLineOnce(t *testing.T) {

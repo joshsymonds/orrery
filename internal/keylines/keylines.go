@@ -16,8 +16,9 @@ import (
 // The caps on the key lines kept of one output. At most MaxLines lines are kept, holding at most MaxBytes bytes in all,
 // with a newline counted after each line. Of each stream, its first HeadLines lines that are not blank are kept,
 // whatever they say: a wrapper prints where it runs the gate, and the load there, before the gate's own output, after
-// a few lines of waiting or setup at most. The head lines of all streams hold at most HeadBytes of the room, so long
-// first lines on several streams never crowd out the lines that say how the gate failed. The rest of the room goes to
+// a few lines of waiting or setup at most. The head lines of all streams hold at most HeadBytes of the room, shared
+// evenly by the streams, so long first lines never crowd out the lines that say how the gate failed, nor one stream's
+// the head of another. The rest of the room goes to
 // the newest failure lines that fit. A line longer than LineMax keeps its start and its end around cutMark (see cut).
 const (
 	MaxLines  = 64
@@ -86,8 +87,9 @@ func blank(line string) bool {
 // kept is a key line as a Collector keeps it: its text, cut as cut cuts it, and its place among the lines the
 // Collector was given.
 type kept struct {
-	text string
-	seq  int
+	text   string
+	seq    int
+	stream int
 }
 
 // size returns the bytes line counts toward MaxBytes: its text and the newline after it.
@@ -103,23 +105,29 @@ func (line kept) size() int {
 type Collector struct {
 	mu       sync.Mutex
 	seq      int
+	streams  int
 	head     []kept
 	failures []kept
 }
 
 // Writer returns a writer that splits what one stream of the output writes into lines and adds to c its first
-// HeadLines lines that are not blank and each failure line after them.
+// HeadLines lines that are not blank and each failure line after them. Each Writer is a stream of its own, whose head
+// lines take their share of HeadBytes.
 func (c *Collector) Writer() *Writer {
-	return &Writer{collector: c}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.streams++
+	return &Writer{collector: c, stream: c.streams}
 }
 
-// add keeps line, cut as cut cuts it, as a head line when head is set and as a failure line otherwise, within the caps.
-func (c *Collector) add(line string, head bool) {
+// add keeps line, cut as cut cuts it, as a head line of stream when head is set and as a failure line otherwise, within
+// the caps.
+func (c *Collector) add(line string, head bool, stream int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.seq++
 	line = cut(line)
-	add := kept{text: line, seq: c.seq}
+	add := kept{text: line, seq: c.seq, stream: stream}
 	if head {
 		c.head = append(c.head, add)
 		return
@@ -147,30 +155,35 @@ func (c *Collector) Lines() []string {
 	return fit(c.head, c.failures)
 }
 
-// fit returns the texts of first and then of the newest of rest, in the order of their places, as many as fit within
-// MaxLines lines and MaxBytes bytes in all. Each of first is kept while it fits within HeadBytes, in order, and then each
-// of rest from the newest while it fits, so a line of rest that does not fit leaves out every older one too. It returns
-// nil when it keeps none.
+// fit returns the texts of first, the head lines, and then of the newest of rest, in the order of their places, as many
+// as fit within MaxLines lines and MaxBytes bytes in all. HeadBytes is shared evenly by the streams first holds lines
+// of, and each stream's head lines are kept in order while they fit in its share, so one stream's long first lines
+// never take another's room; then each of rest is kept from the newest while it fits, so a line of rest that does not
+// fit leaves out every older one too. It returns nil when it keeps none.
 func fit(first, rest []kept) []string {
 	var lines []kept
 	used := 0
-	take := func(line kept, budget int) bool {
-		if len(lines) >= MaxLines || used+line.size() > budget {
-			return false
+	streams := map[int]int{}
+	for _, line := range first {
+		streams[line.stream] = 0
+	}
+	share := HeadBytes / max(len(streams), 1)
+	full := map[int]bool{}
+	for _, line := range first {
+		if full[line.stream] || len(lines) >= MaxLines || streams[line.stream]+line.size() > share {
+			full[line.stream] = true
+			continue
 		}
+		streams[line.stream] += line.size()
 		used += line.size()
 		lines = append(lines, line)
-		return true
-	}
-	for _, line := range first {
-		if !take(line, HeadBytes) {
-			break
-		}
 	}
 	for i := len(rest) - 1; i >= 0; i-- {
-		if !take(rest[i], MaxBytes) {
+		if len(lines) >= MaxLines || used+rest[i].size() > MaxBytes {
 			break
 		}
+		used += rest[i].size()
+		lines = append(lines, rest[i])
 	}
 	if len(lines) == 0 {
 		return nil
@@ -242,6 +255,8 @@ func cutParts(head, tail string) string {
 // without a newline. A Writer is used by one goroutine at a time.
 type Writer struct {
 	collector *Collector
+	// stream names the stream among its Collector's, for the share of HeadBytes its head lines take.
+	stream int
 	// head holds the first LineMax bytes of the line being read, and tail its last cutHalf bytes once it is longer.
 	head, tail []byte
 	size       int
@@ -313,8 +328,8 @@ func (w *Writer) end() {
 	case blank(line):
 	case w.headed < HeadLines:
 		w.headed++
-		w.collector.add(line, true)
+		w.collector.add(line, true, w.stream)
 	case Failure(line):
-		w.collector.add(line, false)
+		w.collector.add(line, false, w.stream)
 	}
 }
