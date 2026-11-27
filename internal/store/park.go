@@ -24,8 +24,6 @@ const (
 	// ParkClassOrchestrator is an orchestrator unable to run: its role or agent does not resolve, or its pinned workflow
 	// does not load.
 	ParkClassOrchestrator ParkClass = "orchestrator"
-	// ParkClassStall is an epic the stall check found idle twice with nothing changed, or idle with no plan run to wake.
-	ParkClassStall ParkClass = "stall"
 )
 
 // The planner classes. Each is answered by the planner's next turn.
@@ -38,6 +36,10 @@ const (
 	ParkClassLoop ParkClass = "loop"
 	// ParkClassNotBuilt is a plan run that ended with Requirements unbuilt.
 	ParkClassNotBuilt ParkClass = "not_built"
+	// ParkClassStall is an epic the stall check found idle with no plan run to wake, or idle again with nothing changed
+	// since its last stall. Its reason says what each idle task waits on (interpret.stallCause), so the planner settles
+	// the stall; a stall with nothing changed since the last one says so in its reason.
+	ParkClassStall ParkClass = "stall"
 	// ParkClassReleaseStep is a release stop the owner did not make: at its candidate, a refused review of it included, at
 	// a release step, or at its judge. The planner may resume it, except one its judge stopped with a verdict (judgeVerdictAt),
 	// which the planner asks the steerer about.
@@ -51,9 +53,9 @@ const (
 func (c ParkClass) OpensQuestion() bool {
 	switch c {
 	case "", ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove,
-		ParkClassMetAtBase, ParkClassOrchestrator, ParkClassStall:
+		ParkClassMetAtBase, ParkClassOrchestrator:
 		return true
-	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassReleaseStep:
+	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep:
 		return false
 	}
 	return false

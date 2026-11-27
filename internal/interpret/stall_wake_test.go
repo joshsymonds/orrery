@@ -10,10 +10,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stallWakeCause is the cause of the stall the test epic gets once it has the open task of stallOpenTask: its phase, its
-// open task and its running plan run.
-const stallWakeCause = "no progress since the last pass; phase accepted; " +
-	`open tasks: T1 "Parse the flag" at build stage implement; running node runs: plan`
+// stallWakeHead and stallWakeTasks are the two parts of the cause of the stall the test epic gets once it has the open
+// task of stallOpenTask: its phase and its running plan run, then its open task with why it is idle. A park adds its
+// reason between them.
+const (
+	stallWakeHead  = "no progress since the last pass; phase accepted; running node runs: plan"
+	stallWakeTasks = "\nopen tasks, each with why it is idle:\n" +
+		`- T1 "Parse the flag": stage implement on rung 1; no hold; last end: none`
+)
+
+// stallWakeCause is the cause of the stall the test epic gets once it has the open task of stallOpenTask.
+const stallWakeCause = stallWakeHead + stallWakeTasks
 
 // stallWakeStore is the store a stall test gives the runner. Each EpicFlow it returns is the store's, changed by edit
 // when edit is set, and OpenAmendments returns amending. A test sets them between passes, so each pass reads what the

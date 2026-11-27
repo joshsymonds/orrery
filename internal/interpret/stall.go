@@ -2,10 +2,14 @@ package interpret
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
+	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -61,10 +65,12 @@ func (r *Runner) passStalls(ctx context.Context, candidates []stallable) {
 // flow read again now are idle (stallIdle). Work that was under way when the walk decided, and has ended since, is
 // what the walk waited on, and its end wakes a pass that decides the next action, so the epic is not idle. An epic the
 // pass did not walk is judged on the flow read now alone. An idle epic is judged as follows. An epic with no running
-// plan run is parked at once with a stall park (see parkStall). Otherwise, when its latest stall has the mark the epic
-// has now, so no task, node run or action came since that stall, it is parked too. Any other idle epic gets its stall:
-// a pending stall trigger whose cause names the epic's phase, open tasks and running node runs, so the next pass gives
-// the plan run its turn. amending reports whether one of the epic's amendments is checking or capturing.
+// plan run is parked at once with a stall park, a planner park (see parkStall). Otherwise, when its latest stall has
+// the mark the epic has now, so no task, node run or action came since that stall, it is parked with a stall park too,
+// whose reason says that nothing changed since that stall: the planner settles it, with the fact in front of it. Any
+// other idle epic gets its stall: a pending stall trigger whose cause says what each open task waits on (stallCause),
+// so the next pass gives the plan run its turn. amending reports whether one of the epic's amendments is checking or
+// capturing.
 func (r *Runner) stallCheck(ctx context.Context, candidate stallable, amending bool) error {
 	if candidate.decided != nil && !stallIdle(*candidate.decided, amending) {
 		return nil
@@ -89,21 +95,30 @@ func (r *Runner) stallCheck(ctx context.Context, candidate stallable, amending b
 		return fmt.Errorf("read latest stall of epic %s: %w", epic, err)
 	}
 	if stalled && latest.Mark == mark {
-		return r.parkStall(ctx, epic, flow, mark, "the last stall changed nothing")
+		return r.parkStall(ctx, epic, flow, mark, fmt.Sprintf(
+			"the last stall, %d at %s, changed nothing: no task, node run or planner action came since it",
+			latest.Seq, latest.At.UTC().Format(time.RFC3339)))
 	}
-	if err = r.store.WakeStall(ctx, epic, stallCause(flow), mark, r.now()); err != nil {
+	cause, err := r.stallCause(ctx, flow, "")
+	if err != nil {
+		return err
+	}
+	if err = r.store.WakeStall(ctx, epic, cause, mark, r.now()); err != nil {
 		return fmt.Errorf("wake epic %s with a stall: %w", epic, err)
 	}
 	return nil
 }
 
-// parkStall parks epic with a stall park whose reason is the stall cause of flow followed by why, the reason the epic
-// is parked. The park question the steerer is sent carries that reason.
+// parkStall parks epic with a stall park whose reason is the stall cause of flow with why, the reason the epic is
+// parked. A stall park is a planner park, so the reason is the cause of the trigger that wakes the planner.
 func (r *Runner) parkStall(
 	ctx context.Context, epic string, flow store.EpicFlow, mark store.StallMark, why string,
 ) error {
-	reason := stallCause(flow) + "; " + why
-	if err := r.store.ParkStall(ctx, epic, reason, mark, r.now()); err != nil {
+	reason, err := r.stallCause(ctx, flow, why)
+	if err != nil {
+		return err
+	}
+	if err = r.store.ParkStall(ctx, epic, reason, mark, r.now()); err != nil {
 		return fmt.Errorf("park epic %s with a stall: %w", epic, err)
 	}
 	return nil
@@ -180,29 +195,175 @@ func hasRunningPlan(runs []store.NodeRun) bool {
 	})
 }
 
-// stallCause returns the cause of the stall trigger of the epic whose rows are flow: its phase, each open task as
-// T<seq> with its title and build stage, and each node run still running, by path.
-func stallCause(flow store.EpicFlow) string {
-	var tasks []string
-	for _, task := range flow.Epic.Tasks {
-		if task.Status != taskOpen {
-			continue
-		}
-		stage := task.Build.Stage
-		if stage == "" {
-			stage = "unstarted"
-		}
-		tasks = append(tasks, fmt.Sprintf("T%d %q at build stage %s", task.Seq, task.Title, stage))
-	}
+// stallCause returns the cause of a stall of the epic whose rows are flow: a line with its phase, its running node runs
+// and why, when why is not empty, then one line for each open task that says why it is idle (idleTask). An epic with no
+// open task says so. A task's last step is read from the store, and a read that fails is returned.
+func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string) (string, error) {
 	runs := make([]string, 0, len(flow.Runs))
 	for _, run := range flow.Runs {
 		if run.State == store.NodeRunning {
 			runs = append(runs, run.Path)
 		}
 	}
-	return fmt.Sprintf("no progress since the last pass; phase %s; open tasks: %s; running node runs: %s",
-		flow.Epic.Phase, listOrNone(tasks), listOrNone(runs))
+	var cause strings.Builder
+	fmt.Fprintf(&cause, "no progress since the last pass; phase %s; running node runs: %s", flow.Epic.Phase,
+		listOrNone(runs))
+	if why != "" {
+		cause.WriteString("; " + why)
+	}
+	var tasks []string
+	for _, task := range flow.Epic.Tasks {
+		if task.Status != taskOpen {
+			continue
+		}
+		line, err := r.idleTask(ctx, flow, task)
+		if err != nil {
+			return "", err
+		}
+		tasks = append(tasks, line)
+	}
+	if len(tasks) == 0 {
+		cause.WriteString("\nopen tasks: none")
+		return cause.String(), nil
+	}
+	cause.WriteString("\nopen tasks, each with why it is idle:")
+	for _, line := range tasks {
+		cause.WriteString("\n- " + line)
+	}
+	return cause.String(), nil
 }
+
+// idleTask returns the line of a stall cause for task, an open task of the epic whose rows are flow: T<seq> with its
+// title, its build stage and rung, its hold and what the hold waits on (holdText), its last end (lastEnd), and, when it
+// is on the change-of-approach rung with no change of approach standing, that it awaits the planner's change_approach
+// or split.
+func (r *Runner) idleTask(ctx context.Context, flow store.EpicFlow, task store.EpicTask) (string, error) {
+	stage := task.Build.Stage
+	if stage == "" {
+		stage = "unstarted"
+	}
+	end, err := r.lastEnd(ctx, flow, task)
+	if err != nil {
+		return "", err
+	}
+	line := fmt.Sprintf("T%d %q: stage %s on rung %d; %s; last end: %s", task.Seq, task.Title, stage,
+		store.RungOf(task.Build), holdText(flow.Epic, task), end)
+	if store.RungOf(task.Build) == store.ApproachRung && !store.ApproachStands(task.Versions) {
+		line += fmt.Sprintf("; awaits its change of approach: change_approach or split answers T%d-approach",
+			task.Seq)
+	}
+	return line, nil
+}
+
+// holdText says what holds task's build in epic: no hold, a wait for the tasks its build waits on, each with its status
+// and stage and the batch that claimed it, the question it asked with that question's state, a park for the owner, or
+// the owner's stop.
+func holdText(epic store.EpicRow, task store.EpicTask) string {
+	held := task.Build
+	switch held.Held {
+	case "":
+		return "no hold"
+	case build.HeldWaiting:
+		peers := make([]string, 0)
+		for _, seq := range build.AfterSeqs(held.After) {
+			peers = append(peers, peerText(epic, seq))
+		}
+		return "held waiting for " + listOrNone(peers) + " to be integrated"
+	case build.HeldAsked:
+		state := "not found"
+		for _, question := range epic.Questions {
+			if question.Seq == held.Question {
+				state = question.State
+			}
+		}
+		return fmt.Sprintf("held asked: waits on the answer to Q%d, which is %s", held.Question, state)
+	case build.HeldParked:
+		return "held parked: its build parked and waits for the owner"
+	case build.HeldStopped:
+		return "held stopped: the owner stopped its build"
+	}
+	return "held " + held.Held
+}
+
+// peerText names task seq of epic for a hold that waits on it: T<seq> with its status, its build stage and the batch
+// that claimed it, or that the epic has no such task.
+func peerText(epic store.EpicRow, seq int64) string {
+	for _, peer := range epic.Tasks {
+		if peer.Seq != seq {
+			continue
+		}
+		stage := peer.Build.Stage
+		if stage == "" {
+			stage = "unstarted"
+		}
+		batch := peer.Batch
+		if batch == "" {
+			batch = "no batch"
+		}
+		return fmt.Sprintf("T%d (%s, stage %s, %s)", seq, peer.Status, stage, batch)
+	}
+	return fmt.Sprintf("T%d (no such task)", seq)
+}
+
+// lastEnd says how task's build last ended: the end of its build's step as the store holds it, with its reason and
+// when it ended, or that the step has not ended, and otherwise the latest node run of the task that ended, with its
+// outcome. The build's failure follows, cut to its first line, when it has one. A task with none of these has not ended
+// anything. A step the store does not hold reads as that.
+func (r *Runner) lastEnd(ctx context.Context, flow store.EpicFlow, task store.EpicTask) (string, error) {
+	var end string
+	if id := task.Build.Step; id != "" {
+		step, err := r.store.Step(ctx, id)
+		switch {
+		case errors.Is(err, store.ErrNoStep):
+			end = "step " + id + " is not stored"
+		case err != nil:
+			return "", fmt.Errorf("read step %s of task T%d: %w", id, task.Seq, err)
+		case step.End == "":
+			end = "step " + id + " has not ended"
+		default:
+			end = fmt.Sprintf("step %s ended %s at %s", id, step.End, step.Ended.UTC().Format(time.RFC3339))
+			if step.Reason != "" {
+				end += " (" + firstLine(step.Reason) + ")"
+			}
+		}
+	}
+	if end == "" {
+		var latest store.NodeRun
+		for _, run := range flow.Runs {
+			if run.Task == task.Seq && run.State == store.NodeEnded && run.Ended.After(latest.Ended) {
+				latest = run
+			}
+		}
+		if latest.Path != "" {
+			end = fmt.Sprintf("node run %s ended %s at %s", latest.Path, latest.Outcome,
+				latest.Ended.UTC().Format(time.RFC3339))
+		}
+	}
+	if end == "" {
+		end = "none"
+	}
+	if task.Build.Failure != "" {
+		end += "; last failure: " + firstLine(task.Build.Failure)
+	}
+	return end, nil
+}
+
+// firstLine returns the first line of text, cut to failureLineMax bytes at a rune start.
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	if len(line) <= failureLineMax {
+		return line
+	}
+	cut := failureLineMax
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return line[:cut] + "…"
+}
+
+// failureLineMax is the most bytes of a reason or failure line a stall cause holds for one task, so the cause of an
+// epic with several idle tasks names each of them within the park reason's bound.
+const failureLineMax = 120
 
 // listOrNone joins items with commas, or returns none when there are no items.
 func listOrNone(items []string) string {

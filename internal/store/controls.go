@@ -158,8 +158,7 @@ func (s *Store) StopEpic(ctx context.Context, epic string, maker Maker, at time.
 // RetryEpic ends the park of epic in one write and leaves its triggers pending. The failed turns up to the epic's
 // highest turn seq stop counting toward a park. Each loop of epic parked by ParkLoop turns running with one more
 // granted round. Each parked evidence run that an open park question for a red run judged holding at base names turns
-// running at its next attempt, and each open park question of epic is answered retry, in the same write. A retry that
-// ends a stall park also adds the pending trigger stall-retry:<latest stall seq>, which wakes the planner. The write
+// running at its next attempt, and each open park question of epic is answered retry, in the same write. The write
 // appends one retry action made by maker at at. An unknown epic is ErrNoEpic, an epic that is not parked is a
 // RefusalError, and an epic in phase met_at_base, which the owner ended, is a RefusalError that changes nothing. An epic
 // in phase stopped is retried by replanning its release, whatever stopped it, and whoever stopped it, which sends its
@@ -175,9 +174,8 @@ func (s *Store) RetryEpic(ctx context.Context, epic string, maker Maker, at time
 	})
 }
 
-// retryEpicIn ends the park of epic in the caller's write, as RetryEpic does. A retry that ends a stall park also adds
-// the pending trigger that wakes the planner (insertStallRetryTrigger), stamped at at. A stopped epic's release is
-// replanned instead (retryStoppedRelease), whoever stopped it.
+// retryEpicIn ends the park of epic in the caller's write, as RetryEpic does. A stopped epic's release is replanned
+// instead (retryStoppedRelease), whoever stopped it.
 func retryEpicIn(ctx context.Context, queries *sqlcgen.Queries, epic string, at time.Time) error {
 	head, err := epicHead(ctx, queries, epic)
 	if err != nil {
@@ -204,14 +202,7 @@ func retryEpicIn(ctx context.Context, queries *sqlcgen.Queries, epic string, at 
 	if err != nil {
 		return err
 	}
-	err = endPark(ctx, queries, epic)
-	if err != nil {
-		return err
-	}
-	if ParkClass(head.ParkClass) == ParkClassStall {
-		return insertStallRetryTrigger(ctx, queries, epic, at)
-	}
-	return nil
+	return endPark(ctx, queries, epic)
 }
 
 // rerunMetAtBaseRuns turns each parked evidence run that an open park question of epic names running at its next

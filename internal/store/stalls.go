@@ -57,7 +57,9 @@ func (s *Store) WakeStall(ctx context.Context, epic, cause string, mark StallMar
 	})
 }
 
-// ParkStall records a parked stall row and parks the epic with ParkClassStall and reason, in one write.
+// ParkStall records a parked stall row and parks the epic with ParkClassStall and reason, in one write. A stall park is a
+// planner park: it is stored as a row of epic_parks with no subject, so the stall parks of an epic form one chain whose
+// history the planner's turn reads, and its pending park trigger wakes the planner with reason as its cause.
 func (s *Store) ParkStall(ctx context.Context, epic, reason string, mark StallMark, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if _, err := insertStall(ctx, queries, epic, mark, true, at); err != nil {
@@ -98,18 +100,6 @@ func insertStall(
 		return 0, fmt.Errorf("insert stall %d of epic %s: %w", seq, epic, err)
 	}
 	return seq, nil
-}
-
-// insertStallRetryTrigger adds to epic the pending trigger `stall-retry:<latest stall seq>` that wakes the planner when
-// a stall park of epic is retried, with a cause saying so, in the caller's write. A stall park always has its stall
-// row, since ParkStall writes both; with none, the id is numbered 0.
-func insertStallRetryTrigger(ctx context.Context, queries *sqlcgen.Queries, epic string, at time.Time) error {
-	latest, err := queries.LatestEpicStall(ctx, epic)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("read latest stall of epic %s: %w", epic, err)
-	}
-	return insertTriggerOnce(ctx, queries, epic, fmt.Sprintf("stall-retry:%d", latest.Seq),
-		"the stall park was retried, so the planner resumes the epic", at)
 }
 
 // stallOf returns the EpicStall row reads as.

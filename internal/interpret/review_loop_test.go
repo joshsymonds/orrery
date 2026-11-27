@@ -63,7 +63,11 @@ const (
 	reviewLoopFindingLine   = "security-1 (security): claim: the claim; citation: a.go:1; location: a.go; evidence: the evidence; reason: a reason"
 	reviewLoopRoundOneCause = "ledger round 1: open findings to correct\n" + reviewLoopFindingLine
 	reviewLoopRoundTwoCause = "ledger round 2: open findings to correct\n" + reviewLoopFindingLine
-	reviewLoopGapCause      = "ledger round 1: no open findings; gaps to reconcile\n" +
+	// reviewLoopCleanStallCause is the cause of the stall park of the clean epic: its workflow has no release node, so
+	// once it ends clean nothing runs, and the stall park wakes the planner.
+	reviewLoopCleanStallCause = "no progress since the last pass; phase clean; running node runs: none; " +
+		"no plan run was running\nopen tasks: none"
+	reviewLoopGapCause = "ledger round 1: no open findings; gaps to reconcile\n" +
 		"gap reviewer:security: reviewer security: reviewer 1 gave no verdict twice: failed: " + reviewLoopGapFailure
 	// The causes of the gap rounds the conclusion gives the gaps the epic still has: each gap's cause, with the
 	// review's verdicts and ledger, in each of its two rounds.
@@ -426,7 +430,7 @@ func TestReviewLoopAllHoldsEndsCleanAfterOneRound(t *testing.T) {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}
 	reviewLoopWantStarts(t, got, []string{"security", "tests"})
-	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopEmptyCause})
+	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopEmptyCause, reviewLoopCleanStallCause})
 	reviewLoopWantClean(t, got)
 }
 
@@ -474,7 +478,9 @@ func TestReviewLoopClosedFindingEndsCleanInRoundOne(t *testing.T) {
 	if got.review.Clean != runBase {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}
-	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopRoundOneCause})
+	reviewLoopWantCauses(t, got, []string{
+		reviewLoopCreatedCause, reviewLoopRoundOneCause, reviewLoopCleanStallCause,
+	})
 	reviewLoopWantClean(t, got)
 }
 
@@ -556,6 +562,6 @@ func TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean(t *testing.T) {
 	if got.review.Clean != runBase {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}
-	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopEmptyCause})
+	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopEmptyCause, reviewLoopCleanStallCause})
 	reviewLoopWantClean(t, got)
 }
