@@ -20,10 +20,6 @@ const (
 	kindLegacySync = "sync"
 )
 
-// taskIntegratorRounds is how many rounds the task integrator of one conflicting task runs: the first, and one more for
-// each of the two times a round fails. A round that fails the last of them leaves the task out.
-const taskIntegratorRounds = 3
-
 // The modes of an ActTaskIntegrator action, its first item. TaskStart starts a round's step, TaskRecord records the round
 // once its step ends, TaskCompose composes the round's merged commit into the candidate, and TaskFail fails the round,
 // its Output being the failure the next round reads.
@@ -35,8 +31,8 @@ const (
 )
 
 // The verdicts a task integrator round is recorded with: merged when its step committed the task's revision merged into
-// the candidate, clash when its step found that both sides cannot hold, and ended when its step ended without a done
-// return or its return was refused.
+// the candidate, clash when its step found that both sides cannot hold, and ended when the round gave no verdict: its
+// step did not start, ended without a done return, or its return was refused.
 const (
 	RoundMerged = "merged"
 	RoundClash  = "clash"
@@ -133,30 +129,122 @@ func conflictRounds(run store.NodeRun, rows Rows, result integrateResult) (Actio
 	return Action{}, true
 }
 
-// taskRounds decides the rounds of the task integrator of the conflicting task seq. Round 1 starts first, and each later
-// round starts only once the round before it failed, with that failure as its Output. A round recorded clash or ended
-// ends the task's rounds, and so does a failed round when it is the last. It returns settled true once they have ended
-// with the task left out, and otherwise the action the round it is on asks for, with settled false.
+// taskRounds decides the rounds of the task integrator of the conflicting task seq, as walkRounds walks them. Round 1
+// starts first, and each later round starts once the round before it failed or gave no verdict, with what it met as
+// its Output. The rounds end once one composes the task, once one clashes, and once one ends as the round before it did
+// with no change (sameRound). It returns settled true once they have ended, and otherwise the action the round it is on
+// asks for, with settled false.
 func taskRounds(run store.NodeRun, rows Rows, seq int64) (Action, bool) {
-	previous := ""
-	for round := int64(1); round <= taskIntegratorRounds; round++ {
-		record, recorded := roundRecord(rows.Rounds, run, seq, round)
-		if !recorded {
-			return roundStep(run, rows, seq, round, previous)
-		}
-		if record.Verdict != RoundMerged {
-			return Action{}, true
-		}
-		switch record.Outcome {
-		case "":
-			return roundChecks(run, rows, seq, round, record)
-		case outcomeFailed:
-			previous = record.Failure
-		default:
-			return Action{}, true
-		}
+	walk := walkRounds(run, rows, seq)
+	switch {
+	case walk.ended:
+		return Action{}, true
+	case walk.recorded:
+		return roundChecks(run, rows, seq, walk.round, walk.record)
 	}
-	return Action{}, true
+	return roundStep(run, rows, seq, walk.round, walk.previous)
+}
+
+// roundsWalk is where the task integrator rounds of one conflicting task stand. round is the round to decide, with its
+// record when recorded, which is then a merged round whose checks have not settled, and previous is what the round
+// before it met, which round reads. ended reports that the rounds have ended, and ending is why they ended with the
+// task left out: "" while they go on, and once a round composed the task.
+type roundsWalk struct {
+	round    int64
+	record   store.IntegrateRound
+	recorded bool
+	previous string
+	ended    bool
+	ending   string
+}
+
+// walkRounds walks the recorded rounds of the task integrator of the conflicting task seq of run in order. A round that
+// clashed ends the rounds with its explanation, a merged round that composed the task ends them with no ending, and a
+// merged round whose checks have not settled is the round to decide. A round that gave no verdict and a merged round
+// that failed lead to the next round, which reads what it met, unless it ended as the last costly round before it did
+// (sameRound): then nothing changed between them, and the rounds end with the task left out and that repeat as the
+// ending. A repeated round whose step never started, as when the engine cannot make its worktree, ends them with no
+// ending, so the task's send_back keeps the reason compose gave it. A round whose step the engine restarted costs
+// nothing and is passed over in the comparison. No count ends the rounds.
+func walkRounds(run store.NodeRun, rows Rows, seq int64) roundsWalk {
+	var last store.IntegrateRound
+	previous := ""
+	for round := int64(1); ; round++ {
+		record, recorded := roundRecord(rows.Rounds, run, seq, round)
+		switch {
+		case !recorded:
+			return roundsWalk{round: round, previous: previous}
+		case record.Verdict == RoundClash:
+			return roundsWalk{
+				round: round, ended: true,
+				ending: fmt.Sprintf("task integrator round %d clashed: %s", round, record.Explanation),
+			}
+		case record.Verdict == RoundMerged && record.Outcome == "":
+			return roundsWalk{round: round, record: record, recorded: true, previous: previous}
+		case record.Verdict == RoundMerged && record.Outcome != outcomeFailed:
+			return roundsWalk{round: round, ended: true}
+		}
+		previous = roundMet(record)
+		if restartedRound(record, rows) {
+			continue
+		}
+		if last.Round != 0 && sameRound(last, record) {
+			walk := roundsWalk{round: round, ended: true}
+			if stepStarted(record, rows) {
+				walk.ending = fmt.Sprintf(
+					"task integrator round %d ended as round %d did, with no change: %s", round, last.Round, previous,
+				)
+			}
+			return walk
+		}
+		last = record
+	}
+}
+
+// roundMet returns what a round that gave no verdict or failed met, as the round after it reads it: `round <n> gave no
+// verdict: <explanation>` for the first, and the failure its checks recorded for the second.
+func roundMet(record store.IntegrateRound) string {
+	if record.Verdict == RoundEnded {
+		return fmt.Sprintf("round %d gave no verdict: %s", record.Round, record.Explanation)
+	}
+	return record.Failure
+}
+
+// stepStarted reports whether the step of record, a recorded round, started: rows hold it.
+func stepStarted(record store.IntegrateRound, rows Rows) bool {
+	return slices.ContainsFunc(rows.Steps, func(row store.StepRow) bool { return row.ID == record.Step })
+}
+
+// restartedRound reports whether record is a round that gave no verdict because the engine restarted its step, which
+// costs the rounds nothing.
+func restartedRound(record store.IntegrateRound, rows Rows) bool {
+	if record.Verdict != RoundEnded || record.Step == "" {
+		return false
+	}
+	return slices.ContainsFunc(rows.Steps, func(row store.StepRow) bool {
+		return row.ID == record.Step && row.End == reviewEndEngineRestarted
+	})
+}
+
+// sameRound reports whether two costly rounds ended the same way with no change between them: both gave no verdict
+// with the same explanation, or both merged and failed with the same failure, the failing gate and its cause, once each
+// round's own commit in it is read as the same.
+func sameRound(earlier, later store.IntegrateRound) bool {
+	if earlier.Verdict != later.Verdict {
+		return false
+	}
+	if earlier.Verdict == RoundEnded {
+		return earlier.Explanation == later.Explanation
+	}
+	return withoutCommit(earlier.Failure, earlier.Head) == withoutCommit(later.Failure, later.Head)
+}
+
+// withoutCommit returns failure with each mention of head, the commit the round checked, read as `<commit>`.
+func withoutCommit(failure, head string) string {
+	if head == "" {
+		return failure
+	}
+	return strings.ReplaceAll(failure, head, "<commit>")
 }
 
 // roundRecord returns the recorded round at round of the task seq of run, and whether one is recorded.
@@ -166,33 +254,13 @@ func roundRecord(rounds []store.IntegrateRound, run store.NodeRun, seq, round in
 	})
 }
 
-// TaskEnding returns how the task integrator rounds of the conflicting task seq of run ended without composing it, which is
-// what its send_back says: the explanation of the round that clashed, the explanation of the round whose step ended
-// without a done return, or the failure of the third round when it failed. It returns "" when the rounds did not end that
-// way: a round is not recorded or is still undecided, the task was composed, or a round's step never started, since such a
-// round leaves its task out as it was before.
+// TaskEnding returns why the task integrator rounds of the conflicting task seq of run ended without composing it,
+// which is what its send_back says: the explanation of the round that clashed, or the round that ended as the round
+// before it did with no change and what it met (walkRounds). It returns "" while the rounds go on, once a round
+// composed the task, and when the repeated round's step never started, since such a round leaves its task out as it
+// was before.
 func TaskEnding(rows Rows, run store.NodeRun, seq int64) string {
-	failure := ""
-	for round := int64(1); round <= taskIntegratorRounds; round++ {
-		record, recorded := roundRecord(rows.Rounds, run, seq, round)
-		if !recorded {
-			return ""
-		}
-		started := slices.ContainsFunc(rows.Steps, func(row store.StepRow) bool { return row.ID == record.Step })
-		if !started {
-			return ""
-		}
-		switch {
-		case record.Verdict == RoundClash:
-			return fmt.Sprintf("task integrator round %d clashed: %s", round, record.Explanation)
-		case record.Verdict == RoundEnded:
-			return fmt.Sprintf("task integrator round %d ended: %s", round, record.Explanation)
-		case record.Verdict != RoundMerged || record.Outcome != outcomeFailed:
-			return ""
-		}
-		failure = fmt.Sprintf("task integrator round %d failed: %s", round, record.Failure)
-	}
-	return failure
+	return walkRounds(run, rows, seq).ending
 }
 
 // roundStep decides round of the task integrator of the conflicting task seq, which has no record. A round with no step

@@ -194,7 +194,8 @@ func roundOf(act Action) (int64, error) {
 
 // startTaskRound starts the step of the round act names: the task integrator, under the role file's integrator agent, in
 // a worktree that holds the merge of the task's revision into the candidate with its conflicts in place. A round whose
-// step cannot start is recorded ended with why, which leaves its task out, and so is a start refused for good.
+// step cannot start is recorded ended with why, and so is a start refused for good: the round gave no verdict, and the
+// next round starts with why (kinds.walkRounds).
 func (r *Runner) startTaskRound(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if r.steps == nil {
 		return missingService("steps")
@@ -229,7 +230,7 @@ func (r *Runner) taskRoundDir(id string) string {
 // taskRoundStart returns the start of the step of the round act names. It merges the task's revision into the candidate
 // in a worktree under dir, leaving the conflicts in place, and its prompt carries the task, the merge, the conflicted
 // paths, the migration collisions of the task's new migrations against the origin commit its batch checked, with the
-// renumber that settles them (taskCollisions), and the failure of the round before (Output). Its return check is
+// renumber that settles them (taskCollisions), and what the round before met (Output). Its return check is
 // taskIntegratorCheck's, which checks the commit's migrations too. It fails when dir is "", since the runner has no
 // state directory to make the worktree under.
 func (r *Runner) taskRoundStart(

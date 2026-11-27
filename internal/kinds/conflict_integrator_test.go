@@ -202,26 +202,59 @@ func TestConflictIntegratorRoundChecksAtItsCommit(t *testing.T) {
 	checkDecisions(t, Integrate{}, cases)
 }
 
-// TestConflictIntegratorRoundsEndAtTheirLimit: a clash or an ended step ends the task's rounds at once, and a failed third
-// round ends them too, so the task is left out and the batch goes on at its candidate, where its Done gate starts.
-func TestConflictIntegratorRoundsEndAtTheirLimit(t *testing.T) {
+// TestConflictIntegratorRoundsEndOnClashOrNoProgress: a clash ends the task's rounds at once, and so does a round that
+// ended as the round before it did with no change: the same failure, with each round's own commit read as the same, or
+// no verdict with the same explanation. The task is then left out and the batch goes on at its candidate, where its
+// Done gate starts. A round that gave no verdict starts the next with why, a third failed round that differs from the
+// second starts a fourth, since no count ends the rounds, and a round whose step the engine restarted is passed over.
+func TestConflictIntegratorRoundsEndOnClashOrNoProgress(t *testing.T) {
 	t.Parallel()
 	gateAtCandidate := Action{Kind: ActStart, IDs: []string{workID("done 1")}, Items: []string{"just check"}}
-	failedRounds := []store.IntegrateRound{
-		recordedRound(1, RoundMerged, "m1", outcomeFailed, "one"),
-		recordedRound(2, RoundMerged, "m2", outcomeFailed, "two"),
-		recordedRound(3, RoundMerged, "m3", outcomeFailed, "three"),
+	next := func(round int64, output string) Action {
+		return Action{
+			Kind: ActTaskIntegrator, IDs: []string{stepWork(2, round)},
+			Items: []string{TaskStart, roundItem(round), "cand-1", "rev-2"}, Tasks: []int64{2}, Output: output,
+		}
 	}
+	rows := func(rounds ...store.IntegrateRound) Rows { return Rows{Epic: conflictEpic(), Rounds: rounds} }
+	failed := func(round int64, head, failure string) store.IntegrateRound {
+		return recordedRound(round, RoundMerged, head, outcomeFailed, failure)
+	}
+	restarted := endedRound(2, "the task integrator ended engine_restarted")
+	withRestart := rows(failed(1, "m1", "gate lint failed at m1"), restarted, failed(3, "m3", "gate lint failed at m3"))
+	withRestart.Steps = []store.StepRow{{ID: stepWork(2, 2), End: reviewEndEngineRestarted}}
+	twoRestarts := rows(endedRound(1, "the task integrator ended engine_restarted"),
+		endedRound(2, "the task integrator ended engine_restarted"))
+	twoRestarts.Steps = []store.StepRow{
+		{ID: stepWork(2, 1), End: reviewEndEngineRestarted}, {ID: stepWork(2, 2), End: reviewEndEngineRestarted},
+	}
+	node := batchNode("cand-1", conflictLeftOut(), true)
 	cases := []decideCase{
-		{"a clash ends the rounds, and the batch goes on", batchNode("cand-1", conflictLeftOut(), true),
-			Rows{Epic: conflictEpic(), Rounds: []store.IntegrateRound{recordedRound(1, RoundClash, "", "", "")}},
+		{"a clash ends the rounds, and the batch goes on", node, rows(recordedRound(1, RoundClash, "", "", "")),
 			gateAtCandidate},
-		{"an ended step ends the rounds, and the batch goes on", batchNode("cand-1", conflictLeftOut(), true),
-			Rows{Epic: conflictEpic(), Rounds: []store.IntegrateRound{recordedRound(1, RoundEnded, "", "", "")}},
+		{"a round that gave no verdict starts the next with why", node,
+			rows(endedRound(1, "the task integrator ended failed: provider error")),
+			next(2, "round 1 gave no verdict: the task integrator ended failed: provider error")},
+		{"a third failed round that differs from the second starts a fourth", node,
+			rows(failed(1, "m1", "one"), failed(2, "m2", "two"), failed(3, "m3", "three")), next(4, "three")},
+		{"a failed round that differs from the one before starts the next", node,
+			rows(failed(1, "m1", "gate lint failed at m1"), failed(2, "m2", "gate test failed at m2")),
+			next(3, "gate test failed at m2")},
+		{"a failed round that repeats the one before at its own commit ends the rounds", node,
+			rows(failed(1, "m1", "gate lint failed at m1"), failed(2, "m2", "gate lint failed at m2")),
 			gateAtCandidate},
-		{"a failed third round leaves the task out, and no fourth round starts",
-			batchNode("cand-1", conflictLeftOut(), true), Rows{Epic: conflictEpic(), Rounds: failedRounds},
-			gateAtCandidate},
+		{
+			"a round that gave no verdict as the one before did ends the rounds",
+			node,
+			rows(
+				endedRound(1, "did not start: no state directory"),
+				endedRound(2, "did not start: no state directory"),
+			),
+			gateAtCandidate,
+		},
+		{"a restarted round between two repeated failures still ends the rounds", node, withRestart, gateAtCandidate},
+		{"two restarted rounds start a third", node, twoRestarts,
+			next(3, "round 2 gave no verdict: the task integrator ended engine_restarted")},
 	}
 	checkDecisions(t, Integrate{}, cases)
 }
