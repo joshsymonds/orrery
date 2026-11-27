@@ -12,8 +12,8 @@ tmux (prefix is C-a)
   prefix Space  open the tree in a popup
   prefix s      open the shell popup for the current pane's directory
 
-kitty
-  kitty_mod+p   run p; nix-config's kitty binding, not set by orrery
+terminal
+  your key      run p from a key your terminal config binds; orrery binds none
 
 tree
   j, down       move the cursor one row down
