@@ -182,10 +182,28 @@ func TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes(t *testing.T) {
 		"So a task that only adds tests for behavior the base already has, rewrites a test, or fixes a flake takes " +
 			"kind capture with no tests. The check refuses kind test on a task whose files are all test files.",
 		"A further try of a spent line is your judgment",
-		"Otherwise ask the owner a catastrophe question",
+		"Ask the owner a catastrophe question only to give up on the change or to change its scope",
 		"So a deliverable never forbids such a change.",
 		"its implementer declares its changes as gate-needed, and the epic's conformance review reads that " +
 			"declaration.",
+	} {
+		if !strings.Contains(role, want) {
+			t.Errorf("role text lacks %q", want)
+		}
+	}
+}
+
+// TestRoleMakesReconcilingWithOriginThePlannersJob: the role text tells the planner that a conflict with origin's main,
+// or origin's changes breaking the epic, is the planner's to reconcile by a task or an evidence amendment, and that it
+// asks only when reconciling would drop content from a Requirement.
+func TestRoleMakesReconcilingWithOriginThePlannersJob(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{
+		"When a merge with origin's main conflicts, or origin's changes break the epic's tasks, gates or evidence, " +
+			"reconciling is your job, not the owner's",
+		"plan a task that reconciles the epic with origin's main",
+		"or return amend_evidence when a Requirement's evidence item no longer runs as written on the new base",
+		"Ask only when reconciling would drop content from a Requirement",
 	} {
 		if !strings.Contains(role, want) {
 			t.Errorf("role text lacks %q", want)
