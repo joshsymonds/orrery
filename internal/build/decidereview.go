@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -63,11 +64,11 @@ type verifierResult struct {
 // decideGreen returns the action for the green unit of a task: its evidence run at the commit, once it has ended. A
 // test item's unit first decides its reproduction at the commit, and starts the run only once the reproduction's
 // outcome is kept (decideRepro). A run that exited store.EnvironmentExit reruns the unit, or hands it to the planner
-// when it repeated the run before it, as environmentRerun decides. A run that is not captured otherwise or not met
-// spends the attempt, and so does one its judge found undetermined, which did not show its conclusion: its failure names
-// the verdict and the judge's reason, which names what evidence was missing (greenNotMet). A run whose judge gave no
-// verdict twice goes on to review with a note, and its first no verdict reruns the unit. A met run is kept as the green
-// run and goes to the review gates; with none, decideReview accepts it unreviewed.
+// when it repeated an earlier run of the unit, as environmentRerun decides. A run that is not captured otherwise or not
+// met spends the attempt, and so does one its judge found undetermined, which did not show its conclusion: its failure
+// names the verdict and the judge's reason, which names what evidence was missing (greenNotMet). A run whose judge gave
+// no verdict twice goes on to review with a note, and its first no verdict reruns the unit. A met run is kept as the
+// green run and goes to the review gates; with none, decideReview accepts it unreviewed.
 func decideGreen(view View) Action {
 	build := view.Task.Build
 	run := view.Run
@@ -85,8 +86,8 @@ func decideGreen(view View) Action {
 	if run.Ended.IsZero() {
 		return Action{Kind: ActNone}
 	}
-	if run.NotCaptured == store.NotCapturedEnvironment {
-		return environmentRerun(view, StageGreen+" capture", view.runRepeated(), view.Stderr)
+	if store.EnvironmentExited(run.Exit, run.TimedOut) {
+		return environmentRerun(view, StageGreen+" capture", view.runRepeated(), "not captured: "+run.NotCaptured)
 	}
 	if run.NotCaptured != "" {
 		return spend(view, "green not captured: "+run.NotCaptured)
@@ -140,9 +141,9 @@ func greenStart(view View) Action {
 // reproduction not yet started is started at the commit, and one that has not ended waits. One lost at a restart
 // reruns the unit. One that did not run is a note on the build (reproNoted): the reproduction is not a gate, so the
 // green run starts once its note is kept. One that exited store.EnvironmentExit without timing out reruns the unit, or
-// hands it to the planner when it repeated the reproduction before it, as environmentRerun decides, with its own stderr
-// tail. One that exited 0 without timing out goes to its judge (decideReproJudge), whose
-// ruling is the note. It reports false when the green run starts.
+// hands it to the planner when it repeated an earlier reproduction of the unit, as environmentRerun decides, with the
+// newest lines of its own stderr (reproStderr). One that exited 0 without timing out goes to its judge
+// (decideReproJudge), whose ruling is the note. It reports false when the green run starts.
 func decideRepro(view View) (Action, bool) {
 	build := view.Task.Build
 	repro := view.Repro
@@ -162,12 +163,23 @@ func decideRepro(view View) (Action, bool) {
 		return reproNoted(view, "did not run: "+repro.NotRun)
 	}
 	if store.EnvironmentExited(repro.Exit, repro.TimedOut) {
-		return environmentRerun(view, "reproduction", view.reproRepeated(), repro.Stderr), true
+		return environmentRerun(view, "reproduction", view.reproRepeated(), reproStderr(*repro)), true
 	}
 	if store.PassedOnBase(*repro) {
 		return decideReproJudge(view)
 	}
 	return Action{}, false
+}
+
+// reproStderr returns what a reproduction's hand-off to the planner quotes of repro, a reproduction that exited
+// store.EnvironmentExit: the newest lines of its stderr (failtext.Tail) after "its stderr ends:" and a newline, or ""
+// when it printed none.
+func reproStderr(repro store.NodeCheck) string {
+	tail := failtext.Tail(repro.Stderr)
+	if tail == "" {
+		return ""
+	}
+	return "its stderr ends:\n" + tail
 }
 
 // reproNoted returns the action that records outcome, a reproduction's outcome, as a note on the task's build, and
@@ -181,13 +193,13 @@ func reproNoted(view View, outcome string) (Action, bool) {
 	return noted(view, view.Task.Build, note), true
 }
 
-// decideReview returns the action for the review of the build's gate, once its step has ended. A done review holds
-// and moves to the next gate. A failed review with findings stores them and moves to their verification, or with verify
-// off stores them settled as confirmed and unverified. The test runs a review's return asks for are run by its own step,
-// which ends only once the reviewer has judged with their output.
-// Any other end gives no verdict: its first reruns the gate, and its second stores the review undetermined, with the
-// reason it ended so, and moves to the next gate. Past the last gate a design task moves to its design judge
-// (decideDesign), and any other task is accepted as reviewed, or as unreviewed when the epic has no review gates.
+// decideReview returns the action for the review of the build's gate, once its step has ended. A done review holds and
+// moves to the next gate. A failed review with findings stores them and moves to their verification, or with verify off
+// stores them settled as confirmed and unverified. The test runs a review's return asks for are run by its own step,
+// which ends only once the reviewer has judged with their output. Any other end gives no verdict: its first reruns the
+// gate, and its second stores the review undetermined, with the reason it ended so, and moves to the next gate. Past
+// the last gate a design task moves to its design judge (decideDesign), and any other task is accepted as reviewed, or
+// as unreviewed when the epic has no review gates.
 func decideReview(view View) Action {
 	build := view.Task.Build
 	if build.GatePos >= int64(len(view.ReviewGates)) {

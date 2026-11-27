@@ -450,15 +450,15 @@ func (s *Store) OpenAmendments(ctx context.Context) ([]EvidenceAmendment, error)
 // not stored yet.
 //
 // A checking amendment is settled by its red run. A red run that a restart lost is run again under the next attempt,
-// however often, and so is one that exited for its environment, unless it failed the same way as the red run of the
-// attempt before it (EnvironmentRepeatedRun): nothing changed between the two, so it refuses the amendment, saying so
+// however often, and so is one that exited for its environment, unless it failed the same way as the red run of an
+// earlier attempt (EnvironmentRepeatedRun): nothing changed between the two, so it refuses the amendment, saying so
 // (see refuseAmendment). A red run that passed, which is a red judged fails at the epic's base, applies the amendment
 // (see applyAmendment), unless an evidence, integrate or sync node run of the epic has work under way: then nothing is
 // written and the error matches ErrAmendmentDeferred. Any other red run refuses it.
 //
 // A capturing amendment is settled once its green run, and its reproduction check when it has one, have ended. A run or
 // check that a restart lost runs both again under the next attempt, however often, and so does one that exited for its
-// environment, unless each part that did failed the same way as at the attempt before it (greenRepeated): then it is
+// environment, unless each part that did failed the same way as at an earlier attempt (greenRepeated): then it is
 // applied with that as part of its outcome. A reproduction that ran and exited 0 without timing out waits for the
 // ruling of its judges:
 // until one settles it, nothing is written and the error matches ErrAmendmentJudging. Otherwise the amendment is
@@ -539,29 +539,63 @@ func settleRed(ctx context.Context, queries *sqlcgen.Queries, amendment Evidence
 }
 
 // redRepeated returns why run, the ended red run of a checking amendment, is not run again although it exited for its
-// environment: it failed the same way as the red run of the attempt before it (EnvironmentRepeatedRun), read in the
+// environment: it failed the same way as the red run of an earlier attempt (EnvironmentRepeatedRun), read in the
 // caller's write. It returns "" when run is not such a run, so it is rerun when it is rerunnable at all.
 func redRepeated(
 	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, run EvidenceRun,
 ) (string, error) {
-	if amendment.RedAttempt == 0 || run.NotCaptured == LostAtRestart {
+	if run.NotCaptured == LostAtRestart {
 		return "", nil
 	}
-	previous, found, err := endedRun(
-		ctx, queries, AmendmentWorkID(amendment.Epic, amendment.Seq, AmendmentRed, amendment.RedAttempt-1),
-	)
-	if err != nil || !found || !EnvironmentRepeatedRun(run, previous) {
+	earlier, found, err := repeatedRun(ctx, queries, run, amendment.RedAttempt, func(attempt int64) string {
+		return AmendmentWorkID(amendment.Epic, amendment.Seq, AmendmentRed, attempt)
+	})
+	if err != nil || !found {
 		return "", err
 	}
-	return amendmentRepeated(previous.ID), nil
+	return amendmentRepeated(earlier), nil
+}
+
+// repeatedRun returns the id of the first ended run, of those idOf names for the attempts before attempt, that run
+// repeats (EnvironmentRepeatedRun), read in the caller's write, and whether one does. Every earlier attempt is read, so
+// a failure that comes back after another one is caught too.
+func repeatedRun(
+	ctx context.Context, queries *sqlcgen.Queries, run EvidenceRun, attempt int64, idOf func(int64) string,
+) (string, bool, error) {
+	for earlier := range attempt {
+		before, found, err := endedRun(ctx, queries, idOf(earlier))
+		if err != nil {
+			return "", false, err
+		}
+		if found && EnvironmentRepeatedRun(run, before) {
+			return before.ID, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// repeatedCheck is repeatedRun for the ended checks idOf names (EnvironmentRepeated).
+func repeatedCheck(
+	ctx context.Context, queries *sqlcgen.Queries, check NodeCheck, attempt int64, idOf func(int64) string,
+) (string, bool, error) {
+	for earlier := range attempt {
+		before, found, err := endedCheck(ctx, queries, idOf(earlier))
+		if err != nil {
+			return "", false, err
+		}
+		if found && EnvironmentRepeated(check, before) {
+			return before.ID, true, nil
+		}
+	}
+	return "", false, nil
 }
 
 // amendmentRepeated returns the words an amendment's refusal or outcome gains when a run of its work exited
-// EnvironmentExit the same way as previous, the run of the attempt before it.
-func amendmentRepeated(previous string) string {
-	return fmt.Sprintf("; it exited %d, its gate's word that its environment failed it, as the run %s before it did "+
-		"at the same commit with the same stderr, so nothing changed between the runs and it was not run again",
-		EnvironmentExit, previous)
+// EnvironmentExit the same way as earlier, the run of an earlier attempt.
+func amendmentRepeated(earlier string) string {
+	return fmt.Sprintf("; it exited %d, its gate's word that its environment failed it, as the earlier run %s did at "+
+		"the same commit with the same stderr, so nothing changed between the runs and it was not run again",
+		EnvironmentExit, earlier)
 }
 
 // amendmentRun reports whether run is a run of amendment's item, for its Requirement, in phase at revision.
@@ -835,33 +869,37 @@ func settleGreen(ctx context.Context, queries *sqlcgen.Queries, amendment Eviden
 
 // greenRepeated returns why the green run and reproduction of a capturing amendment, of which one at least gave no
 // result of its own, are not run again: neither was lost at a restart, and each that exited for its environment failed
-// the same way as the same part at the attempt before it (EnvironmentRepeatedRun, EnvironmentRepeated), read in the
+// the same way as the same part at an earlier attempt (EnvironmentRepeatedRun, EnvironmentRepeated), read in the
 // caller's write. It returns "" when they are to be run again.
 func greenRepeated(
 	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, green EvidenceRun, repro NodeCheck,
 ) (string, error) {
 	hasRepro := amendment.ReproCheck != ""
-	if amendment.GreenAttempt == 0 || green.NotCaptured == LostAtRestart ||
-		(hasRepro && repro.NotRun == LostAtRestart) {
+	if green.NotCaptured == LostAtRestart || (hasRepro && repro.NotRun == LostAtRestart) {
 		return "", nil
 	}
-	greenID, reproID := amendmentGreenIDs(amendment, amendment.GreenAttempt-1)
-	var previous []string
+	var earlier []string
 	if rerunnableRun(green) {
-		before, found, err := endedRun(ctx, queries, greenID)
-		if err != nil || !found || !EnvironmentRepeatedRun(green, before) {
+		id, found, err := repeatedRun(ctx, queries, green, amendment.GreenAttempt, func(attempt int64) string {
+			greenID, _ := amendmentGreenIDs(amendment, attempt)
+			return greenID
+		})
+		if err != nil || !found {
 			return "", err
 		}
-		previous = append(previous, before.ID)
+		earlier = append(earlier, id)
 	}
 	if hasRepro && rerunnableCheck(repro) {
-		before, found, err := endedCheck(ctx, queries, reproID)
-		if err != nil || !found || !EnvironmentRepeated(repro, before) {
+		id, found, err := repeatedCheck(ctx, queries, repro, amendment.GreenAttempt, func(attempt int64) string {
+			_, reproID := amendmentGreenIDs(amendment, attempt)
+			return reproID
+		})
+		if err != nil || !found {
 			return "", err
 		}
-		previous = append(previous, before.ID)
+		earlier = append(earlier, id)
 	}
-	return amendmentRepeated(strings.Join(previous, " and ")), nil
+	return amendmentRepeated(strings.Join(earlier, " and ")), nil
 }
 
 // reproRuling returns what the ruling that settles repro, the ended reproduction of a capturing amendment, says of it
@@ -1032,10 +1070,9 @@ func endedCheck(ctx context.Context, queries *sqlcgen.Queries, id string) (NodeC
 
 // rerunnableRun reports whether run, an ended evidence run, gave no result of its own: a restart lost its capture, or
 // its capture exited for its environment. Such a run is run again, unless it exited for its environment the same way as
-// the run before it (redRepeated, greenRepeated).
+// a run of an earlier attempt (redRepeated, greenRepeated).
 func rerunnableRun(run EvidenceRun) bool {
-	return run.NotCaptured == LostAtRestart || run.NotCaptured == NotCapturedEnvironment ||
-		(run.NotCaptured == "" && EnvironmentExited(run.Exit, run.TimedOut))
+	return run.NotCaptured == LostAtRestart || EnvironmentExited(run.Exit, run.TimedOut)
 }
 
 // rerunnableCheck reports whether check, an ended node check, gave no result of its own: a restart lost it, or it exited

@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/keylines"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -16,10 +17,10 @@ import (
 var ErrNoNodeCheck = errors.New("no node check")
 
 // EnvironmentExit is the exit status by which a gate, command or evidence capture says by convention that it failed in
-// its environment, not on its judgement: its box went away, its run was killed, it found no slot, or, as cli.ExitNoGrant
-// gives it, the command it wraps never got its grant. It is the gate's own word, read as information: a check that a
-// triage judges is triaged with it like any other failure, and a capture or check that no triage judges runs again
-// unless its run failed the same way as the run before it (EnvironmentRepeated).
+// its environment, not on its judgement: its box went away, its run was killed, it found no slot, or, as
+// cli.ExitNoGrant gives it, the command it wraps never got its grant. It is the gate's own word, read as information: a
+// check that a triage judges is triaged with it like any other failure, and a capture or check that no triage judges
+// runs again unless its run failed the same way as an earlier run of its part (EnvironmentRepeated).
 const EnvironmentExit = 75
 
 // EnvironmentExited reports whether a run that ended with exit, and timedOut, exited EnvironmentExit without timing out.
@@ -27,20 +28,26 @@ func EnvironmentExited(exit int, timedOut bool) bool {
 	return exit == EnvironmentExit && !timedOut
 }
 
-// EnvironmentRepeated reports whether check, a check that exited EnvironmentExit without timing out, failed the same way
-// as previous, the run of the same part just before it: previous exited EnvironmentExit without timing out too, at the
-// same revision, with the same stderr. Nothing changed between the two runs, so a rerun would show the same again.
-func EnvironmentRepeated(check, previous NodeCheck) bool {
+// EnvironmentRepeated reports whether check, a check that exited EnvironmentExit without timing out, failed the same
+// way as earlier, an ended run of the same part before it: earlier exited EnvironmentExit without timing out too, at
+// the same revision, and the newest lines of their stderr read the same once their numbers, ids and scratch paths are
+// taken out (failtext.Tail, failtext.Normalize). Nothing changed between the two runs, so a rerun would show the same
+// again. A caller compares check with each earlier run of its part, not only the one just before it, so a failure that
+// comes back after another one is caught too.
+func EnvironmentRepeated(check, earlier NodeCheck) bool {
 	return EnvironmentExited(check.Exit, check.TimedOut) && check.NotRun == "" &&
-		EnvironmentExited(previous.Exit, previous.TimedOut) && previous.NotRun == "" &&
-		previous.State == NodeEnded && check.Revision == previous.Revision && check.Stderr == previous.Stderr
+		EnvironmentExited(earlier.Exit, earlier.TimedOut) && earlier.NotRun == "" &&
+		earlier.State == NodeEnded && check.Revision == earlier.Revision &&
+		failtext.Normalize(failtext.Tail(check.Stderr)) == failtext.Normalize(failtext.Tail(earlier.Stderr))
 }
 
 // EnvironmentRepeatedRun is EnvironmentRepeated for two ended evidence runs of one item: run exited EnvironmentExit
-// without timing out, and so did previous, at the same revision, with a stderr log of the same hash.
-func EnvironmentRepeatedRun(run, previous EvidenceRun) bool {
-	return EnvironmentExited(run.Exit, run.TimedOut) && EnvironmentExited(previous.Exit, previous.TimedOut) &&
-		previous.State == runEnded && run.Revision == previous.Revision && run.StderrHash == previous.StderrHash
+// without timing out, and so did earlier, at the same revision, with the same reason it captured nothing once
+// normalized (failtext.Normalize). That reason holds the newest lines of the capture's stderr (EnvironmentNotCaptured).
+func EnvironmentRepeatedRun(run, earlier EvidenceRun) bool {
+	return EnvironmentExited(run.Exit, run.TimedOut) && EnvironmentExited(earlier.Exit, earlier.TimedOut) &&
+		earlier.State == runEnded && run.Revision == earlier.Revision &&
+		failtext.Normalize(run.NotCaptured) == failtext.Normalize(earlier.NotCaptured)
 }
 
 // NodeCheck is one holder run of a gate or command node, or of a test run an agent gate's return asks for: a check that

@@ -539,17 +539,20 @@ func attachRun(
 	return evidenceRunOf(ctx, queries, row)
 }
 
-// attachNotCaptured returns the reason a run attached to capture captured nothing, as evidenceCapture.end gives it: a capture
-// that timed out was killed at its limit, and one that exited EnvironmentExit failed in its environment. Any other capture
-// keeps the reason it has, which is empty when it captured.
+// attachNotCaptured returns the reason a run attached to capture captured nothing: the reason the capture's end gave
+// it, which for one that exited EnvironmentExit holds the newest lines of its stderr (EnvironmentNotCaptured). A
+// capture that stores no reason of its own was killed at its limit when it timed out, and failed in its environment
+// when it exited EnvironmentExit. Any other such capture captured, so the reason is empty.
 func attachNotCaptured(capture Capture) string {
 	switch {
+	case capture.NotCaptured != "":
+		return capture.NotCaptured
 	case capture.TimedOut:
 		return notCapturedKilled
 	case capture.Exit == EnvironmentExit:
 		return NotCapturedEnvironment
 	}
-	return capture.NotCaptured
+	return ""
 }
 
 // attachArtifacts returns the artifacts of a run whose item names paths, in the order given: the capture's file of each

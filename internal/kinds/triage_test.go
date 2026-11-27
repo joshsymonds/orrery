@@ -184,17 +184,20 @@ func failedChecks(part string, count int, verdicts, evidence []string) ([]store.
 }
 
 // TestTriageVerdictsHaveNoBudget: an environment or flake verdict reruns its part whatever reruns came before it, past
-// the two environment, one flake and three reruns the triage used to be held to, while each verdict quotes evidence
-// the triage before it did not; a verdict that repeats the triage before it, quoting the same evidence, ends the part
-// failed with that fact.
+// the two environment, one flake and three reruns the triage used to be held to, while each verdict quotes evidence no
+// earlier triage of its part did; a verdict that repeats an earlier triage, quoting the same evidence but for its
+// timings and ids, ends the part failed with that fact.
 func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 	t.Parallel()
 	node := gateNode("gate", true)
 	verdicts := []string{TriageEnvironment, TriageEnvironment, TriageFlake, TriageEnvironment, TriageFlake}
-	quotes := []string{"load 300", "load 280", "--- FAIL: TestRace", "load 310", "--- FAIL: TestRace"}
+	quotes := []string{
+		"gate-remote: load 300 on the box", "gate-remote: the box went away", "--- FAIL: TestRace (0.03s)",
+		"gate-remote: no slot after 12s", "--- FAIL: TestOther (0.20s)",
+	}
 	five, fiveTriages := failedChecks("check", 4, verdicts, quotes)
 	repeated, repeatedTriages := failedChecks("check", 1,
-		[]string{TriageFlake, TriageFlake}, []string{"--- FAIL: TestRace", "--- FAIL:   TestRace"})
+		[]string{TriageFlake, TriageFlake}, []string{"--- FAIL: TestRace (0.03s)", "--- FAIL:   TestRace (12.40s)"})
 	cases := []decideCase{
 		{
 			"a fifth verdict, past the old budget, reruns its part",
@@ -210,7 +213,7 @@ func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 				Triages: []store.GateTriage{
 					fiveTriages[0],
 					fiveTriages[1],
-					triaged(five[2].ID, TriageEnvironment, "load 9"),
+					triaged(five[2].ID, TriageEnvironment, "gate-remote: ssh to the box was refused"),
 				},
 			},
 			Action{Kind: ActStart, IDs: []string{workID(runWork("check", 3))}},
@@ -229,10 +232,22 @@ func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 			Rows{Checks: repeated, Triages: repeatedTriages},
 			Action{
 				Kind: ActEnd, Outcome: outcomeFailed,
-				Output: `triage: flake, quoting "--- FAIL:   TestRace"; the gate was rerun on its earlier triages' ` +
-					"verdicts (flake) and failed again; its triage answered flake quoting the same evidence as the " +
-					"triage of the run before it, at the same commit, so the rerun changed nothing and the gate was " +
-					"not run again",
+				Output: `triage: flake, quoting "--- FAIL:   TestRace (12.40s)"; the gate was rerun on its earlier ` +
+					"triages' verdicts (flake) and failed again; " + triageStallOf(TriageFlake, "check"),
+			},
+		},
+		{
+			"a flake verdict quoting the evidence of a triage before the one before it fails the part with why",
+			node,
+			Rows{Checks: five[:4], Triages: []store.GateTriage{
+				fiveTriages[0], fiveTriages[1], fiveTriages[2],
+				triaged(five[3].ID, TriageFlake, "--- FAIL: TestRace (1.10s)"),
+			}},
+			Action{
+				Kind: ActEnd, Outcome: outcomeFailed,
+				Output: `triage: flake, quoting "--- FAIL: TestRace (1.10s)"; the gate was rerun on its earlier ` +
+					"triages' verdicts (environment, environment, flake) and failed again; " +
+					triageStallOf(TriageFlake, runWork("check", 2)),
 			},
 		},
 		{
@@ -248,8 +263,9 @@ func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 }
 
 // TestTriageTriesAgainOnItsOwnFailure: a triage step that ends without a done return failed on its own infrastructure,
-// so its next try starts and nothing is recorded; a try that ends as the one before it did is recorded, which
-// JudgeTriage reads as nothing having judged the failure; a try that ends otherwise starts the next.
+// so its next try starts and nothing is recorded; a try whose end an earlier try ended with too, whatever its reason,
+// is recorded, which JudgeTriage reads as nothing having judged the failure; a try that ends otherwise than every
+// earlier try starts the next, and a restart's end is never compared.
 func TestTriageTriesAgainOnItsOwnFailure(t *testing.T) {
 	t.Parallel()
 	node := gateNode("gate", true)
@@ -283,6 +299,26 @@ func TestTriageTriesAgainOnItsOwnFailure(t *testing.T) {
 			tryAction(2, TriageRecord),
 		},
 		{
+			"a try that ends as a try before the one before it did is recorded, whatever its reason",
+			node,
+			Rows{Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{
+				crashed, {ID: triageTryID(2), End: "checks_failed", Reason: "the return failed its schema"},
+				{
+					ID: triageTryID(3), End: "failed",
+					Reason: "claude exited 1 after 12s (request 0f8e2c1a-77b4-4c2e-9a51-3d1e0b6f9a10)",
+				},
+			}},
+			tryAction(3, TriageRecord),
+		},
+		{
+			"a try a restart ended after another is not compared with it",
+			node,
+			Rows{Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{
+				restarted0(), {ID: triageTryID(2), End: "engine_restarted", Reason: "orreryd restarted"},
+			}},
+			tryAction(3, TriageStart),
+		},
+		{
 			"a try that ends done after a crash is recorded",
 			node,
 			Rows{Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{
@@ -308,6 +344,11 @@ func TestTriageTriesAgainOnItsOwnFailure(t *testing.T) {
 	if _, ok := TriagedCheck(rows, "plan/S1/unit", triageTryID(3)); ok {
 		t.Errorf("TriagedCheck of a third try whose second is not stored found a check")
 	}
+}
+
+// restarted0 returns the first try of the triage of the test run's gate, as a restart ended it.
+func restarted0() store.StepRow {
+	return store.StepRow{ID: triageTryID(1), End: "engine_restarted", Reason: "orreryd restarted"}
 }
 
 // TestIntegrateDoneGateTriage: a Done gate that fails starts its triage under the integrate run's id, an environment
@@ -453,13 +494,13 @@ func TestJudgeTriage(t *testing.T) {
 			},
 		},
 		{
-			"step that ended as the try before it did fails the gate as with no triage",
+			"step that ended as an earlier try did fails the gate as with no triage",
 			"stopped",
 			nil,
 			store.GateTriage{
 				Verdict: TriageChange,
-				Reason: "the triage step ended stopped, as the try before it did, so nothing judged the failure " +
-					"and the gate fails as it would with no triage",
+				Reason: "the triage step ended stopped, as an earlier try did, so nothing judged the failure and " +
+					"the gate fails as it would with no triage",
 			},
 		},
 	}

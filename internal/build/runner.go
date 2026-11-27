@@ -218,8 +218,8 @@ func (r *Runner) park(ctx context.Context, epic, reason string) error {
 // view returns the View of task, which is open in epic, with the epic's branch at tip and the epic's candidate. It
 // reads the evidence run or step of the task's current unit by its derived id, and the reproduction check of a test
 // item's green unit. The run is kept only while its spec is current with runItemOf(task), so a run whose item has
-// changed reads missing. It also reads the runs of a red or green unit at the rerun before its current one
-// (readBefore), so Decide can tell a run that exited store.EnvironmentExit the same way as the one before it. For an
+// changed reads missing. It also reads the runs of a red or green unit at its earlier reruns (readEarlier), so Decide
+// can tell a run that exited store.EnvironmentExit the same way as an earlier one. For an
 // ended implementer step it reads the HEAD of the workspace the step's row records, which is the worktree the step ran
 // in whatever path that has, and when the step's refs snapshot is set, the ref moves since it. It reads what a request
 // needs as readRequest gives.
@@ -250,7 +250,7 @@ func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTa
 
 // readUnit sets the parts of view that describe task's current unit: its evidence run or step by the derived id of the
 // unit, the reproduction check of a test item's green unit with the judge steps of a reproduction that exited 0 without
-// timing out, and the runs of the unit at the rerun before its current one (readBefore).
+// timing out, and the runs of the unit at its earlier reruns (readEarlier).
 func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
 	runID, stepID := unitIDs(unitScope(epic.ID, task), task.Seq, task.Build)
 	if runID != "" {
@@ -275,7 +275,7 @@ func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.Ep
 	if err != nil {
 		return err
 	}
-	return r.readBefore(ctx, epic, task, view)
+	return r.readEarlier(ctx, epic, task, view)
 }
 
 // readRequest sets the parts of view a request reads. An asked build reads whether its question is answered (answered). A
@@ -440,49 +440,78 @@ func (r *Runner) nodeCheck(ctx context.Context, id string) (store.NodeCheck, boo
 	return check, true, nil
 }
 
-// readBefore sets the parts of view a run that exited store.EnvironmentExit is compared with: Before, the evidence run
-// of the red or green unit task's build is on at the rerun before its current one, read under its derived id and kept
-// only while its spec is current, as the current run is; ReproBefore, a test item's reproduction there; and Stderr, the
-// stderr log of the unit's current run when that run exited store.EnvironmentExit the same way as Before. A unit at its
-// first run, and any other unit, has none. A stderr log that cannot be read is logged, and Stderr says so instead.
-func (r *Runner) readBefore(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
+// readEarlier sets the parts of view a run that exited store.EnvironmentExit is compared with, when the current run or
+// reproduction of the red or green unit task's build is on exited so: Earlier, the evidence runs of the unit at each
+// rerun before its current one at the same attempt, read under their derived ids and kept only while their spec is
+// current, as the current run is; and ReproEarlier, a test item's reproductions there. Every earlier rerun is read, so
+// a failure that comes back after another one is caught too. A unit at its first run, a unit whose current run did not
+// exit so, and any other unit read none.
+func (r *Runner) readEarlier(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
 	build := task.Build
 	if (build.Stage != StageRed && build.Stage != StageGreen) || build.Rerun == 0 {
 		return nil
 	}
-	scope := unitScope(epic.ID, task)
-	if build.Stage == StageGreen && task.Evidence.Kind == evidence.KindTest {
-		check, found, err := r.nodeCheck(ctx, RunID(scope, task.Seq, unitRepro, build.Attempt, build.Rerun-1))
+	if view.Repro != nil && store.EnvironmentExited(view.Repro.Exit, view.Repro.TimedOut) {
+		repros, err := r.earlierRepros(ctx, epic, task)
 		if err != nil {
 			return err
 		}
-		if found {
-			view.ReproBefore = &check
-		}
+		view.ReproEarlier = repros
 	}
-	runID, _ := unitIDs(
-		scope,
-		task.Seq,
-		store.TaskBuild{Stage: build.Stage, Attempt: build.Attempt, Rerun: build.Rerun - 1},
-	)
-	run, ok, err := r.evidenceRun(ctx, runID)
+	if view.Run == nil || !store.EnvironmentExited(view.Run.Exit, view.Run.TimedOut) {
+		return nil
+	}
+	runs, err := r.earlierRuns(ctx, epic, task)
 	if err != nil {
 		return err
 	}
-	if ok && evidence.Current(run.Spec, runItemOf(task)) {
-		view.Before = &run
-	}
-	if !view.runRepeated() {
-		return nil
-	}
-	data, _, err := r.evidence.StderrLog(ctx, view.Run.ID)
-	if err != nil {
-		r.logger.WarnContext(ctx, "read stderr log", "run", view.Run.ID, "err", err)
-		view.Stderr = "(its stderr log could not be read: " + err.Error() + ")"
-		return nil
-	}
-	view.Stderr = string(data)
+	view.Earlier = runs
 	return nil
+}
+
+// earlierRepros returns the stored reproductions of the green unit task's build is on, at each rerun before its
+// current one at the same attempt, in rerun order.
+func (r *Runner) earlierRepros(
+	ctx context.Context,
+	epic store.EpicRow,
+	task store.EpicTask,
+) ([]store.NodeCheck, error) {
+	build := task.Build
+	scope := unitScope(epic.ID, task)
+	var repros []store.NodeCheck
+	for rerun := range build.Rerun {
+		check, found, err := r.nodeCheck(ctx, RunID(scope, task.Seq, unitRepro, build.Attempt, rerun))
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			repros = append(repros, check)
+		}
+	}
+	return repros, nil
+}
+
+// earlierRuns returns the stored evidence runs of the red or green unit task's build is on, at each rerun before its
+// current one at the same attempt, in rerun order, each kept only while its spec is current with runItemOf(task).
+func (r *Runner) earlierRuns(
+	ctx context.Context,
+	epic store.EpicRow,
+	task store.EpicTask,
+) ([]store.EvidenceRun, error) {
+	build := task.Build
+	scope := unitScope(epic.ID, task)
+	var runs []store.EvidenceRun
+	for rerun := range build.Rerun {
+		runID, _ := unitIDs(scope, task.Seq, store.TaskBuild{Stage: build.Stage, Attempt: build.Attempt, Rerun: rerun})
+		run, ok, err := r.evidenceRun(ctx, runID)
+		if err != nil {
+			return nil, err
+		}
+		if ok && evidence.Current(run.Spec, runItemOf(task)) {
+			runs = append(runs, run)
+		}
+	}
+	return runs, nil
 }
 
 // head returns the commit HEAD names in the worktree at dir on epic's host. A worktree that cannot be read has no head:

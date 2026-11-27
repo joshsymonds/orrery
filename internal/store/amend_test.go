@@ -581,7 +581,7 @@ func TestSettleAmendmentRefusesARedWithNoVerdict(t *testing.T) {
 }
 
 // environmentRun stores an evidence run id of the amended Requirement, of phase at revision with spec, whose capture
-// exited EnvironmentExit with a stderr log of the hash stderr.
+// exited EnvironmentExit with stderr, which its reason quotes, as a capture's end records it.
 func environmentRun(t *testing.T, s *Store, spec evidence.Item, id, phase, revision, stderr string) {
 	t.Helper()
 	ctx := context.Background()
@@ -592,7 +592,7 @@ func environmentRun(t *testing.T, s *Store, spec evidence.Item, id, phase, revis
 		t.Fatalf("AddEvidenceRun %s: %v", id, err)
 	}
 	if err := s.RecordEvidenceCapture(ctx, id, EvidenceCapture{
-		Exit: EnvironmentExit, NotCaptured: NotCapturedEnvironment, StderrHash: stderr, At: amendAt(),
+		Exit: EnvironmentExit, NotCaptured: EnvironmentNotCaptured(stderr), At: amendAt(),
 	}); err != nil {
 		t.Fatalf("RecordEvidenceCapture %s: %v", id, err)
 	}
@@ -619,14 +619,16 @@ func TestSettleAmendmentRerunsARedLostAtARestart(t *testing.T) {
 }
 
 // TestSettleAmendmentRerunsAnEnvironmentRedThatChanged: a red run whose capture exited EnvironmentExit is run again
-// while each run's stderr differs from the run before it, past the two reruns it used to be held to.
+// while each run's stderr differs from every earlier run's, past the two reruns it used to be held to.
 func TestSettleAmendmentRerunsAnEnvironmentRedThatChanged(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	createAmendEpic(t, s)
 	amendOwner(t, s, newAmendItem())
 
-	for attempt, stderr := range []string{"slot", "box", "slot", "box"} {
+	stderrs := []string{noSlotStderr, boxGoneStderr, "gate-remote: ssh to i-0abc1234 refused (exit 255)\n",
+		"gate-remote: the run was killed on the box after 30s\n"}
+	for attempt, stderr := range stderrs {
 		at := int64(attempt)
 		environmentRun(t, s, newAmendItem(), AmendmentWorkID(amendEpic, 1, AmendmentRed, at), evidence.PhaseRed,
 			amendBase, stderr)
@@ -639,28 +641,44 @@ func TestSettleAmendmentRerunsAnEnvironmentRedThatChanged(t *testing.T) {
 }
 
 // TestSettleAmendmentRefusesARedThatRepeatsItsEnvironmentExit: a red run whose capture exited EnvironmentExit the same
-// way as the red run before it, with the same stderr, is not run again: nothing changed between the runs, so the
-// amendment is refused with that fact, which its amender reads, and no third run starts.
+// way as an earlier red run, its stderr the same but for its timings, load figures and ids, is not run again: nothing
+// changed between the runs, so the amendment is refused with that fact and the stderr, which its amender reads, and no
+// further run starts. The earlier run need not be the one just before it: a failure that comes back after another one
+// is caught too.
 func TestSettleAmendmentRefusesARedThatRepeatsItsEnvironmentExit(t *testing.T) {
 	t.Parallel()
-	s := openEpicStore(t)
-	createAmendEpic(t, s)
-	amendOwner(t, s, newAmendItem())
-	first := AmendmentWorkID(amendEpic, 1, AmendmentRed, 0)
-	second := AmendmentWorkID(amendEpic, 1, AmendmentRed, 1)
-	environmentRun(t, s, newAmendItem(), first, evidence.PhaseRed, amendBase, "slot")
-	settle(t, s)
-	environmentRun(t, s, newAmendItem(), second, evidence.PhaseRed, amendBase, "slot")
-	settle(t, s)
+	cases := []struct {
+		name    string
+		stderrs []string
+		earlier int64
+	}{
+		{"the run before it", []string{noSlotStderr, noSlotAgain}, 0},
+		{"a run before the one before it", []string{noSlotStderr, boxGoneStderr, noSlotAgain}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := openEpicStore(t)
+			createAmendEpic(t, s)
+			amendOwner(t, s, newAmendItem())
+			for attempt, stderr := range tc.stderrs {
+				id := AmendmentWorkID(amendEpic, 1, AmendmentRed, int64(attempt))
+				environmentRun(t, s, newAmendItem(), id, evidence.PhaseRed, amendBase, stderr)
+				settle(t, s)
+			}
 
-	want := fmt.Sprintf("the red run %s of the new item at the epic's base %s captured nothing: %s; it exited 75, its "+
-		"gate's word that its environment failed it, as the run %s before it did at the same commit with the same "+
-		"stderr, so nothing changed between the runs and it was not run again", second, amendBase,
-		NotCapturedEnvironment, first)
-	stored := storedAmendment(t, s, 1)
-	if stored.State != AmendmentRefused || stored.Refusal != want || stored.RedAttempt != 1 {
-		t.Errorf("amendment after a repeated exit 75 = %s at %d %q, want refused at 1 %q", stored.State,
-			stored.RedAttempt, stored.Refusal, want)
+			last := int64(len(tc.stderrs) - 1)
+			want := fmt.Sprintf("the red run %s of the new item at the epic's base %s captured nothing: %s; it exited "+
+				"75, its gate's word that its environment failed it, as the earlier run %s did at the same commit "+
+				"with the same stderr, so nothing changed between the runs and it was not run again",
+				AmendmentWorkID(amendEpic, 1, AmendmentRed, last), amendBase,
+				EnvironmentNotCaptured(tc.stderrs[last]), AmendmentWorkID(amendEpic, 1, AmendmentRed, tc.earlier))
+			stored := storedAmendment(t, s, 1)
+			if stored.State != AmendmentRefused || stored.Refusal != want || stored.RedAttempt != last {
+				t.Errorf("amendment after a repeated exit 75 = %s at %d %q, want refused at %d %q", stored.State,
+					stored.RedAttempt, stored.Refusal, last, want)
+			}
+		})
 	}
 }
 
@@ -965,8 +983,9 @@ func TestSettleAmendmentRerunsAGreenLostAtARestart(t *testing.T) {
 }
 
 // TestSettleAmendmentAppliesAGreenThatRepeatsItsEnvironmentExit: a green run at the stored base whose capture exited
-// EnvironmentExit the same way as the green run before it is not run again: the amendment is applied, and its trigger,
-// which wakes the planner, carries that fact. A green whose stderr changed is run again first.
+// EnvironmentExit the same way as an earlier green run, here the one before the one before it, is not run again: the
+// amendment is applied, and its trigger, which wakes the planner, carries that fact and the stderr. A green whose
+// stderr differs from every earlier one is run again first.
 func TestSettleAmendmentAppliesAGreenThatRepeatsItsEnvironmentExit(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -987,7 +1006,8 @@ func TestSettleAmendmentAppliesAGreenThatRepeatsItsEnvironmentExit(t *testing.T)
 		AmendmentWorkID(amendEpic, 1, AmendmentGreen, 0), AmendmentWorkID(amendEpic, 1, AmendmentGreen, 1),
 		AmendmentWorkID(amendEpic, 1, AmendmentGreen, 2),
 	}
-	for attempt, stderr := range []string{"box", "slot", "slot"} {
+	stderrs := []string{noSlotStderr, boxGoneStderr, noSlotAgain}
+	for attempt, stderr := range stderrs {
 		environmentRun(t, s, capture, runs[attempt], evidence.PhaseGreen, "stored-2", stderr)
 		settle(t, s)
 	}
@@ -999,9 +1019,9 @@ func TestSettleAmendmentAppliesAGreenThatRepeatsItsEnvironmentExit(t *testing.T)
 	}
 	_, cause := triggerRow(t, s, amendEpic, "amend-1")
 	want := "evidence of R1 amended by the owner (A1): the green run " + runs[2] + " at the stored base stored-2 " +
-		"captured nothing: " + NotCapturedEnvironment + "; it exited 75, its gate's word that its environment " +
-		"failed it, as the run " + runs[1] + " before it did at the same commit with the same stderr, so nothing " +
-		"changed between the runs and it was not run again"
+		"captured nothing: " + EnvironmentNotCaptured(noSlotAgain) + "; it exited 75, its gate's word that its " +
+		"environment failed it, as the earlier run " + runs[0] + " did at the same commit with the same stderr, so " +
+		"nothing changed between the runs and it was not run again"
 	if cause != want {
 		t.Errorf("trigger amend-1 cause = %q, want %q", cause, want)
 	}

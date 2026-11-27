@@ -294,8 +294,8 @@ func mergedChecks(
 
 // gateFailure returns what gate, the first Done gate that did not pass at revision, the commit of a round of the task
 // integrator, was: its name and how it ended, what its triage found and why it was not rerun when that is known
-// (chainNote), then the tails of its stdout and stderr that are not empty. A gate the verification choice skipped has no check, so doneGates never
-// gives it as the gate that failed.
+// (chainNote), then the tails of its stdout and stderr that are not empty. A gate the verification choice skipped has
+// no check, so doneGates never gives it as the gate that failed.
 func gateFailure(revision string, gate failedGate, triages []store.GateTriage) string {
 	check := gate.check
 	var how string
@@ -416,9 +416,9 @@ type failedGate struct {
 }
 
 // cause returns the cause an integrate run fails with for the gate: that it failed, and then what its triage found and
-// why it was not rerun, as chainNote gives it from triages, when that is known. A check that repeated the run before
-// it, with nothing changed between them, names that, so the planner reads that rerunning it as it is would show the
-// same.
+// why it was not rerun, as chainNote gives it from triages, when that is known. A check that repeated an earlier run of
+// its gate, with nothing changed between them, names that, so the planner reads that rerunning it as it is would show
+// the same.
 func (g failedGate) cause(triages []store.GateTriage) string {
 	cause := "Done gate " + g.name + " failed"
 	if note := chainNote(triages, g.end); note != "" {
@@ -450,8 +450,8 @@ func doneGates(run store.NodeRun, rows Rows, chosen Verification) (failedGate, A
 // gateCheck returns the check that decides Done gate i of the run, with where the walk over its reruns stopped: its
 // check, or the last rerun of it the walk reaches. A check lost at a restart is rerun, however often. A check that ran
 // and failed, whatever it exited, is triaged (triageAction), and is rerun when its triage found the failure in its
-// environment or a flake, unless that verdict repeated the triage of the run before it. It returns decided false, with
-// the action the gate asks for, while that check is not decided.
+// environment or a flake, unless that verdict repeated the triage of an earlier run of it. It returns decided false,
+// with the action the gate asks for, while that check is not decided.
 func gateCheck(
 	run store.NodeRun, i int, gate string, rows Rows,
 ) (store.NodeCheck, chainEnd, Action, bool) {
@@ -591,11 +591,11 @@ func baseText(rows Rows, base string) string {
 }
 
 // captures decides the captures of requirements, each of which names an evidence item. A capture with no run starts, and
-// one lost at a restart, or that exited store.EnvironmentExit otherwise than the run before it did, is started again as
-// its rerun, however often (evidenceOutcome). A capture still running makes it wait. Once every capture has ended, it
-// returns the capture each of requirements ended with. A capture that exited store.EnvironmentExit as the run before it
-// did is one of them: it captured nothing, so it fails the batch, and its cause says why it was not rerun
-// (captureCauses).
+// one lost at a restart, or that exited store.EnvironmentExit otherwise than every earlier run of it did, is started
+// again as its rerun, however often (evidenceOutcome). A capture still running makes it wait. Once every capture has
+// ended, it returns the capture each of requirements ended with. A capture that exited store.EnvironmentExit as an
+// earlier run of it did is one of them: it captured nothing, so it fails the batch, and its cause quotes its stderr and
+// says why it was not rerun (captureCauses).
 func captures(
 	run store.NodeRun, rows Rows, requirements []store.EpicRequirement,
 ) (map[string]store.EvidenceRun, Action, bool) {
@@ -663,27 +663,33 @@ func reproCheck(checks []store.NodeCheck, run store.NodeRun, id string) (store.N
 	}
 }
 
-// captureFailure returns why capture, one that did not run or was not judged, failed, as its cause names it: `not
-// captured: <reason>`, which for a brief its gatherer left on purpose is the gatherer's note, or `not judged`, then
-// `: <judge reason>` when the judge's end left one.
+// captureFailure returns why capture, an ended run that did not pass, failed, as a cause or an evidence node's line
+// names it: `not captured: <reason>`, which for a brief its gatherer left on purpose is the gatherer's note and for a
+// capture that exited store.EnvironmentExit holds the newest lines of its stderr; `not judged` for a run its judges
+// gave no verdict; or `judged <verdict>` for one they judged, such as undetermined. Either of the last two ends with `:
+// <judge reason>` when the judge left one.
 func captureFailure(capture store.EvidenceRun) string {
 	if capture.NotCaptured != "" {
 		return "not captured: " + capture.NotCaptured
 	}
-	if capture.JudgeReason == "" {
-		return "not judged"
+	why := "not judged"
+	if capture.Verdict != "" {
+		why = "judged " + capture.Verdict
 	}
-	return "not judged: " + capture.JudgeReason
+	if capture.JudgeReason == "" {
+		return why
+	}
+	return why + ": " + capture.JudgeReason
 }
 
 // captureCauses returns a line for each capture that did not run or was not judged, and for each Requirement that was
 // green at the base run composed its batch on and whose capture was judged and does not pass now. A capture that did
-// not run or was not judged names why (captureFailure), or why it was not run again when it stalled (chainEnd.stalled),
-// so the planner reads it. A capture with no verdict is a cause only as one that failed: it shows nothing about whether
-// its Requirement still holds, so it is no regression. A capture its judge found undetermined was judged, and is no
-// cause: it is carried when its Requirement was green at that base, and otherwise its Requirement is not yet green. A
-// regression also names the capture's exit, verdict and the judge's reason when the capture has a reason. A carried
-// capture is no cause (see carried), and neither is a Requirement captured holds no capture of.
+// not run or was not judged names why (captureFailure), then why it was not run again when it stalled
+// (chainEnd.stalled), so the planner reads it. A capture with no verdict is a cause only as one that failed: it shows
+// nothing about whether its Requirement still holds, so it is no regression. A capture its judge found undetermined was
+// judged, and is no cause: it is carried when its Requirement was green at that base, and otherwise its Requirement is
+// not yet green. A regression also names the capture's exit, verdict and the judge's reason when the capture has a
+// reason. A carried capture is no cause (see carried), and neither is a Requirement captured holds no capture of.
 func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []string {
 	base := composedBase(run, rows)
 	green := GreenAt(rows, base)
@@ -696,7 +702,7 @@ func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.Evide
 		if capture.NotCaptured != "" || capture.Verdict == "" {
 			why := captureFailure(capture)
 			if _, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID)); end.stalled != "" {
-				why = end.stalled
+				why += "; " + end.stalled
 			}
 			causes = append(causes, requirement.ID+" capture failed: "+why)
 		}
@@ -764,8 +770,8 @@ func judgeless(capture store.EvidenceRun) bool {
 	return ranClean(capture) && capture.Verdict == ""
 }
 
-// unshown reports whether a capture ran and exited 0 without timing out, and shows nothing about whether its Requirement
-// holds: the judge gave it no verdict, or found it undetermined.
+// unshown reports whether a capture ran and exited 0 without timing out, and shows nothing about whether its
+// Requirement holds: the judge gave it no verdict, or found it undetermined.
 func unshown(capture store.EvidenceRun) bool {
 	return ranClean(capture) && (capture.Verdict == "" || capture.Verdict == evidence.VerdictUndetermined)
 }
@@ -775,8 +781,8 @@ func ranClean(capture store.EvidenceRun) bool {
 	return capture.NotCaptured == "" && !capture.TimedOut && capture.Exit == 0
 }
 
-// unshownBy names what the judge did of an unshown capture, as a carried line says it: it found the capture undetermined,
-// or it gave the capture no verdict.
+// unshownBy names what the judge did of an unshown capture, as a carried line says it: it found the capture
+// undetermined, or it gave the capture no verdict.
 func unshownBy(capture store.EvidenceRun) string {
 	if capture.Verdict == evidence.VerdictUndetermined {
 		return "found undetermined"
@@ -810,14 +816,15 @@ func integrated(run store.NodeRun) bool {
 // GreenAt returns the Requirements whose capture passed in an integrate or legacy sync run that ended at revision,
 // passed or failed, at the run's attempt. A capture's verdict is its own: a run that failed for another Requirement's
 // capture, or for a Done gate, still ran this one, and its judge ruled on it there. A rerun stands for the capture it
-// reran. A passed run also holds a judgeless capture, which only the carry lets it hold, so that capture counts as green
-// too (see judgeless); a failed run's judgeless capture, and a capture of either that its judge found undetermined, counts
-// only when it was carried, its Requirement being green at the run's base (see unshown). A Requirement a passed run did not capture, since no task of its batch touched it, is green when it
-// is green at the base the run composed its batch on, and so is one a failed run did not capture that no task of its
-// batch touched (batchRequirements); a touched one it did not capture shows nothing there. A Requirement whose evidence
-// amendment ran its green run at revision is green there too when that run passed (see amendedGreen). A run's Done
-// gates are not read: a gate its verification choice skipped did not run there, and the green a run holds is its
-// captures' and its base's, never its gates'.
+// reran. A passed run also holds a judgeless capture, which only the carry lets it hold, so that capture counts as
+// green too (see judgeless); a failed run's judgeless capture, and a capture of either that its judge found
+// undetermined, counts only when it was carried, its Requirement being green at the run's base (see unshown). A
+// Requirement a passed run did not capture, since no task of its batch touched it, is green when it is green at the
+// base the run composed its batch on, and so is one a failed run did not capture that no task of its batch touched
+// (batchRequirements); a touched one it did not capture shows nothing there. A Requirement whose evidence amendment ran
+// its green run at revision is green there too when that run passed (see amendedGreen). A run's Done gates are not
+// read: a gate its verification choice skipped did not run there, and the green a run holds is its captures' and its
+// base's, never its gates'.
 func GreenAt(rows Rows, revision string) map[string]bool {
 	return greenAt(rows, revision, make(map[string]map[string]bool))
 }

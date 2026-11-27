@@ -61,9 +61,9 @@ func (Cost) Decide(node Node, rows Rows) Action {
 // checkRun decides a gate or command run: it prepares the run's revision, starts its check, waits while the check runs,
 // and starts the check's rerun when the check was lost at a restart. With triaged set, a check that ran and failed,
 // whatever it exited, is triaged (triageAction), and is rerun when its triage found the failure in its environment or a
-// flake. Without it, a check that exited store.EnvironmentExit is rerun unless it failed the same way as the run before
-// it. Otherwise it checks the run's refs, and ends passed or failed on the check, a failure's output led by what its
-// triage found and why its part was not rerun (chainNote).
+// flake. Without it, a check that exited store.EnvironmentExit is rerun unless it failed the same way as an earlier run
+// of its part. Otherwise it checks the run's refs, and ends passed or failed on the check, a failure's output led by
+// what its triage found and why its part was not rerun (chainNote).
 func checkRun(node Node, rows Rows, triaged bool) Action {
 	run := node.Run
 	if run.Revision == "" {
@@ -102,7 +102,7 @@ const (
 	// chainLost is a run lost at a restart, which is never the change's doing, so the next run of the part follows it.
 	chainLost
 	// chainEnvironment is a run that no triage judges and that exited store.EnvironmentExit without timing out, failing
-	// otherwise than the run before it did, so the next run of the part follows it.
+	// otherwise than every earlier run of the part did, so the next run of the part follows it.
 	chainEnvironment
 	// chainEnded is a run that ended any other way, which is decided as it always was. A run that stopped the walk for
 	// no progress (chainEnd.stalled) is one too.
@@ -117,9 +117,9 @@ const (
 )
 
 // chainEnd is where a walk over the runs of a part stopped: the work id and the work of the run that decides the part,
-// how that run ended, the work ids of the runs of the part before it in order, and stalled, why the walk did not rerun a
-// run whose kind of failure reruns, when it repeated the run before it with nothing changed. A stalled run decides its
-// part as chainEnded, and its reason is part of the failure the planner reads.
+// how that run ended, the work ids of the runs of the part before it in order, and stalled, why the walk did not rerun
+// a run whose kind of failure reruns, when it repeated an earlier run of the part with nothing changed. A stalled run
+// decides its part as chainEnded, and its reason is part of the failure the planner reads.
 type chainEnd struct {
 	id, work string
 	outcome  chainOutcome
@@ -129,27 +129,29 @@ type chainEnd struct {
 
 // chainWalk walks the runs of part at run's attempt, the first run and then each rerun of it in turn, and returns where
 // it stopped: the run that decides part, with how that run ended. outcome gives how the run with a work id ended, given
-// the work id of the run before it ("" for the first run), and why it stalled when it repeated that run with nothing
-// changed. A run that ends where rerunsAfter says the next run of the part follows is passed over, so the walk stops at
-// the first run that decides. No count stops it: only a run that decides, or one that repeats the run before it.
-func chainWalk(run store.NodeRun, part string, outcome func(id, previous string) (chainOutcome, string)) chainEnd {
+// before, the work ids of every run of the part before it in order (none for the first run), and why it stalled when it
+// repeated one of them with nothing changed. Every earlier run is given, not only the one just before it, so a failure
+// that comes back after another one is caught too. A run that ends where rerunsAfter says the next run of the part
+// follows is passed over, so the walk stops at the first run that decides. No count stops it: only a run that decides,
+// or one that repeats an earlier run.
+func chainWalk(
+	run store.NodeRun, part string, outcome func(id string, before []string) (chainOutcome, string),
+) chainEnd {
 	var end chainEnd
-	previous := ""
 	for k := 0; ; k++ {
 		end.work = runWork(part, k)
 		end.id = store.NodeWorkID(run.ID, run.Attempt, end.work)
-		end.outcome, end.stalled = outcome(end.id, previous)
+		end.outcome, end.stalled = outcome(end.id, end.before)
 		if !rerunsAfter(end.outcome) {
 			return end
 		}
 		end.before = append(end.before, end.id)
-		previous = end.id
 	}
 }
 
 // rerunsAfter reports whether a run that ended with outcome is followed by a rerun of its part: one lost at a restart,
 // one no triage judges that exited store.EnvironmentExit, and a triaged check whose triage found its environment or a
-// flake. A run that repeated the run before it reads chainEnded, so it is followed by none.
+// flake. A run that repeated an earlier run reads chainEnded, so it is followed by none.
 func rerunsAfter(outcome chainOutcome) bool {
 	switch outcome {
 	case chainLost, chainEnvironment, chainTriagedEnvironment, chainTriagedFlake:
@@ -161,10 +163,10 @@ func rerunsAfter(outcome chainOutcome) bool {
 }
 
 // checkOutcome returns how the check with id ended, as a walk over the reruns of a part that no triage judges reads it,
-// given previous, the id of the check before it. A check that exited store.EnvironmentExit without timing out is
-// chainEnvironment, unless it failed the same way as previous (store.EnvironmentRepeated): then it is chainEnded, with
-// the reason environmentStall gives.
-func checkOutcome(checks []store.NodeCheck, id, previous string) (chainOutcome, string) {
+// given before, the ids of the checks of the part before it. A check that exited store.EnvironmentExit without timing
+// out is chainEnvironment, unless it failed the same way as one of them (store.EnvironmentRepeated): then it is
+// chainEnded, with the reason environmentStall gives.
+func checkOutcome(checks []store.NodeCheck, id string, before []string) (chainOutcome, string) {
 	check, ok := checkByID(checks, id)
 	switch {
 	case !ok:
@@ -174,8 +176,10 @@ func checkOutcome(checks []store.NodeCheck, id, previous string) (chainOutcome, 
 	case check.NotRun == store.LostAtRestart:
 		return chainLost, ""
 	case check.NotRun == "" && store.EnvironmentExited(check.Exit, check.TimedOut):
-		if before, found := checkByID(checks, previous); found && store.EnvironmentRepeated(check, before) {
-			return chainEnded, environmentStall("its stderr")
+		for _, earlier := range before {
+			if prior, found := checkByID(checks, earlier); found && store.EnvironmentRepeated(check, prior) {
+				return chainEnded, environmentStall(earlier)
+			}
 		}
 		return chainEnvironment, ""
 	}
@@ -183,10 +187,10 @@ func checkOutcome(checks []store.NodeCheck, id, previous string) (chainOutcome, 
 }
 
 // evidenceOutcome returns how the evidence run with id ended, as a walk over the reruns of a part reads it, given
-// previous, the id of the run before it. A run that exited store.EnvironmentExit without timing out is chainEnvironment,
-// unless it failed the same way as previous (store.EnvironmentRepeatedRun): then it is chainEnded, with the reason
-// environmentStall gives.
-func evidenceOutcome(runs []store.EvidenceRun, id, previous string) (chainOutcome, string) {
+// before, the ids of the runs of the part before it. A run that exited store.EnvironmentExit without timing out is
+// chainEnvironment, unless it failed the same way as one of them (store.EnvironmentRepeatedRun): then it is chainEnded,
+// with the reason environmentStall gives.
+func evidenceOutcome(runs []store.EvidenceRun, id string, before []string) (chainOutcome, string) {
 	run, ok := evidenceByID(runs, id)
 	switch {
 	case !ok:
@@ -196,21 +200,25 @@ func evidenceOutcome(runs []store.EvidenceRun, id, previous string) (chainOutcom
 	case run.NotCaptured == store.LostAtRestart:
 		return chainLost, ""
 	case store.EnvironmentExited(run.Exit, run.TimedOut):
-		if before, found := evidenceByID(runs, previous); found && store.EnvironmentRepeatedRun(run, before) {
-			return chainEnded, environmentStall(fmt.Sprintf("the stderr log kept with run %s", run.ID))
+		for _, earlier := range before {
+			if prior, found := evidenceByID(runs, earlier); found && store.EnvironmentRepeatedRun(run, prior) {
+				return chainEnded, environmentStall(earlier)
+			}
 		}
 		return chainEnvironment, ""
 	}
 	return chainEnded, ""
 }
 
-// environmentStall returns why a run that exited store.EnvironmentExit was not run again: it failed the same way as the
-// run before it, where stderr names the output that was the same, so nothing changed between the two runs.
-func environmentStall(stderr string) string {
+// environmentStall returns why a run that exited store.EnvironmentExit was not run again: it failed the same way as
+// the earlier run of its part with the id earlier, at the same commit with the same stderr once normalized, so nothing
+// changed between the two runs. The failure the planner reads quotes that stderr: a check's output holds it, and an
+// evidence run's reason holds its newest lines (store.EnvironmentNotCaptured).
+func environmentStall(earlier string) string {
 	return fmt.Sprintf(
-		"it exited %d, its gate's word that its environment failed it, as the run before it did at the same commit "+
-			"with the same stderr, so nothing changed between the runs and it was not run again; %s says what failed",
-		store.EnvironmentExit, stderr,
+		"it exited %d, its gate's word that its environment failed it, as the earlier run %s did at the same commit "+
+			"with the same stderr, so nothing changed between the runs and it was not run again",
+		store.EnvironmentExit, earlier,
 	)
 }
 
@@ -218,11 +226,11 @@ func environmentStall(stderr string) string {
 // With triaged set, a check that ran and failed is read with its triage (triagedOutcome), and without it as
 // checkOutcome reads it. See chainWalk.
 func checkChain(run store.NodeRun, rows Rows, part string, triaged bool) (store.NodeCheck, chainEnd) {
-	end := chainWalk(run, part, func(id, previous string) (chainOutcome, string) {
+	end := chainWalk(run, part, func(id string, before []string) (chainOutcome, string) {
 		if triaged {
-			return triagedOutcome(rows, id, previous)
+			return triagedOutcome(rows, id, before)
 		}
-		return checkOutcome(rows.Checks, id, previous)
+		return checkOutcome(rows.Checks, id, before)
 	})
 	check, _ := checkByID(rows.Checks, end.id)
 	return check, end
@@ -231,24 +239,24 @@ func checkChain(run store.NodeRun, rows Rows, part string, triaged bool) (store.
 // evidenceChain returns the evidence run that decides part of run, with where the walk over its reruns stopped. See
 // chainWalk.
 func evidenceChain(run store.NodeRun, runs []store.EvidenceRun, part string) (store.EvidenceRun, chainEnd) {
-	end := chainWalk(run, part, func(id, previous string) (chainOutcome, string) {
-		return evidenceOutcome(runs, id, previous)
+	end := chainWalk(run, part, func(id string, before []string) (chainOutcome, string) {
+		return evidenceOutcome(runs, id, before)
 	})
 	evidence, _ := evidenceByID(runs, end.id)
 	return evidence, end
 }
 
-// EvidenceRunID returns the work id of the evidence run that decides part of run, as Evidence.Decide reads it: the first
-// run, or the rerun that a loss at a restart or a store.EnvironmentExit started. It is the first run's id when no run of
-// part is stored.
+// EvidenceRunID returns the work id of the evidence run that decides part of run, as Evidence.Decide reads it: the
+// first run, or the rerun that a loss at a restart or a store.EnvironmentExit started. It is the first run's id when no
+// run of part is stored.
 func EvidenceRunID(run store.NodeRun, runs []store.EvidenceRun, part string) string {
 	_, end := evidenceChain(run, runs, part)
 	return end.id
 }
 
 // chainNote returns the line a failure's text carries for the part end names: what its triage found (triageNote), then
-// why its last run was not rerun when it repeated the run before it (chainEnd.stalled), joined by "; ". It returns ""
-// when neither is so.
+// why its last run was not rerun when it repeated an earlier run (chainEnd.stalled), joined by "; ". It returns "" when
+// neither is so.
 func chainNote(triages []store.GateTriage, end chainEnd) string {
 	var parts []string
 	if note := triageNote(triages, end); note != "" {
@@ -297,8 +305,8 @@ func prepare(rows Rows) Action {
 // Decide decides an evidence run. It ends passed with a note when no Requirement names an evidence item, and when every
 // such Requirement was dropped as already met at the base. Otherwise it prepares the run's revision, starts a run for
 // each Requirement that has none and was not dropped, and starts the rerun of a capture lost at a restart or that
-// exited store.EnvironmentExit, unless that exit repeated the run before it (evidenceOutcome). Otherwise it waits until
-// every run has ended, checks the run's refs, and ends passed when every run passed.
+// exited store.EnvironmentExit, unless that exit repeated an earlier run of its Requirement (evidenceOutcome).
+// Otherwise it waits until every run has ended, checks the run's refs, and ends passed when every run passed.
 func (Evidence) Decide(node Node, rows Rows) Action {
 	named := itemRequirements(rows.Epic.Requirements)
 	if len(named) == 0 {
@@ -355,15 +363,17 @@ func itemRequirements(requirements []store.EpicRequirement) []store.EpicRequirem
 }
 
 // evidenceEnd ends passed when every run passed, failed otherwise. Its output has one line per Requirement in items
-// order, naming the run's phase and whether it passed, and then, for a run that was not rerun because it repeated the
-// run before it, why: stalled holds that reason for each run, "" for one that did not stall.
+// order, naming the run's phase and whether it passed, then for a run that did not pass why (captureFailure): the
+// reason it captured nothing, which for a brief its gatherer left is the gatherer's note, or its verdict and its
+// judge's reason, so the planner reads it. Then, for a run that was not rerun because it repeated an earlier run, why:
+// stalled holds that reason for each run, "" for one that did not stall.
 func evidenceEnd(items []store.EpicRequirement, runs []store.EvidenceRun, stalled []string) Action {
 	outcome := outcomePassed
 	lines := make([]string, 0, len(runs))
 	for i, run := range runs {
 		verdict := outcomePassed
 		if !run.Passed {
-			verdict, outcome = outcomeFailed, outcomeFailed
+			verdict, outcome = outcomeFailed+": "+captureFailure(run), outcomeFailed
 		}
 		line := fmt.Sprintf("%s %s: %s", items[i].ID, run.Phase, verdict)
 		if stalled[i] != "" {

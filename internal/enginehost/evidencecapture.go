@@ -166,9 +166,9 @@ func (c evidenceCapture) readoptRequest(
 	return c.captureGrantRequest(ctx, worktree, id, item)
 }
 
-// readoptLost ends the capture of a gate that readopt cannot re-adopt, so the gate is lost at a restart. Nothing reads its
-// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to do so is logged, as end
-// logs a failed clean-up.
+// readoptLost ends the capture of a gate that readopt cannot re-adopt, so the gate is lost at a restart. Nothing reads
+// its holder again, so the holder is stopped and cleared before the worktree is removed. A failure to do so is logged,
+// as end logs a failed clean-up.
 func (c evidenceCapture) readoptLost(
 	ctx context.Context, repo, worktree string, item evidence.Item, id string,
 ) store.EvidenceCapture {
@@ -216,8 +216,10 @@ func (c evidenceCapture) captureGate(
 
 // end keeps what a gate that ran left, then removes the worktree and clears the gate's holder directory, on every path.
 // result is the gate's result, or nil when no gate ran to one; reason is why the capture captured nothing when no gate
-// ran to one. A failure to keep what the gate left is added to NotCaptured, so the capture is never judged on output it
-// lost. A failure to clean up is logged and changes nothing the capture kept, since what it kept is already stored.
+// ran to one. A gate that ran past its limit was killed, and one that exited store.EnvironmentExit failed in its
+// environment, whose NotCaptured quotes the newest lines of its stderr (store.EnvironmentNotCaptured). A failure to
+// keep what the gate left is added to NotCaptured, so the capture is never judged on output it lost. A failure to clean
+// up is logged and changes nothing the capture kept, since what it kept is already stored.
 func (c evidenceCapture) end(
 	ctx context.Context,
 	repo, worktree string,
@@ -236,7 +238,7 @@ func (c evidenceCapture) end(
 		case result.TimedOut:
 			capture.NotCaptured = evidenceCaptureKilled
 		case result.Exit == store.EnvironmentExit:
-			capture.NotCaptured = store.NotCapturedEnvironment
+			capture.NotCaptured = store.EnvironmentNotCaptured(result.Stderr)
 		}
 		var logErr, stderrErr, artifactErr error
 		capture.LogHash, capture.LogBytes, logErr = c.keepLog(result.Stdout)

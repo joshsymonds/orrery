@@ -428,8 +428,8 @@ func TestCapStatKeepsItsSummary(t *testing.T) {
 }
 
 // TestTriageCrashedStepTriesAgain: a triage step that ends without a done return failed on its own, not on the gate, so
-// nothing is recorded and the next pass starts the triage's next try; a try that ends the same way as the one before it
-// is recorded a change that says nothing judged the failure, and the batch fails for the planner.
+// nothing is recorded and the next pass starts the triage's next try; a try that ends with the same end as an earlier
+// try is recorded a change that says nothing judged the failure, and the batch fails for the planner.
 func TestTriageCrashedStepTriesAgain(t *testing.T) {
 	t.Parallel()
 	w, candidate := triageWorld(t)
@@ -455,7 +455,7 @@ func TestTriageCrashedStepTriesAgain(t *testing.T) {
 	w.pass()
 	got := triageOf(t, w.s, gate)
 	if got.Verdict != kinds.TriageChange || got.Step != second.ID ||
-		!strings.Contains(got.Reason, "as the try before it did, so nothing judged the failure") {
+		!strings.Contains(got.Reason, "as an earlier try did, so nothing judged the failure") {
 		t.Errorf("triage = %+v, want a change recorded on the second try saying nothing judged the failure", got)
 	}
 	if run := runAt(t, w.s, integrateBatch); run.State != store.NodeEnded || run.Outcome != outcomeFailed {

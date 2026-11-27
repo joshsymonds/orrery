@@ -61,37 +61,36 @@ const noVerdictLimit = 2
 // View is what Decide reads of one open task: the epic and whether it is paused or parked, its review gates, whether
 // the reviewer at its gate position has verify off, the task, its branch, the epic's candidate, the step and evidence
 // run of its current unit when they exist, the reproduction check of a test item's green unit when it exists, the
-// primary checkout's HEAD, and the ref moves the implementer's step made. Before is the evidence run of a red or green
-// unit at the rerun just before its current one, when it is stored and current, and ReproBefore the reproduction of a
-// test item's green unit there, so a run that exited store.EnvironmentExit is compared with the run before it.
-// Stderr is the stderr log of the unit's run, read only when that run exited store.EnvironmentExit the same way as
-// Before. Returned is the implementer step whose end an orchestrate unit decides. Peers are the epic's tasks as a request reads
+// primary checkout's HEAD, and the ref moves the implementer's step made. Earlier are the evidence runs of a red or
+// green unit at each rerun before its current one, at the same attempt, that are stored and current, and ReproEarlier
+// the reproductions of a test item's green unit there, both read only when the unit's current run or reproduction
+// exited store.EnvironmentExit, so it is compared with every earlier run of the unit (runRepeated, reproRepeated).
+// Returned is the implementer step whose end an orchestrate unit decides. Peers are the epic's tasks as a request reads
 // them, read for an orchestrate unit whose step ended and for a waiting build. NewBase is the commit the next integrate
 // batch composes on, which a waiting build moves onto, and Answered is whether the question a build asked is no longer
 // open. ReproJudges are the judge steps of a test item's reproduction that exited 0 without
 // timing out, in judge order, each one started under the unit's current rerun.
 type View struct {
-	Epic        string
-	Paused      bool
-	Parked      bool
-	ReviewGates []string
-	NoVerify    bool
-	Task        store.EpicTask
-	Branch      string
-	Candidate   string
-	Step        *store.StepRow
-	Run         *store.EvidenceRun
-	Repro       *store.NodeCheck
-	Head        string
-	RefMoves    []RefMove
-	Before      *store.EvidenceRun
-	ReproBefore *store.NodeCheck
-	Stderr      string
-	Returned    *store.StepRow
-	Peers       []Peer
-	NewBase     string
-	Answered    bool
-	ReproJudges []store.StepRow
+	Epic         string
+	Paused       bool
+	Parked       bool
+	ReviewGates  []string
+	NoVerify     bool
+	Task         store.EpicTask
+	Branch       string
+	Candidate    string
+	Step         *store.StepRow
+	Run          *store.EvidenceRun
+	Repro        *store.NodeCheck
+	Head         string
+	RefMoves     []RefMove
+	Earlier      []store.EvidenceRun
+	ReproEarlier []store.NodeCheck
+	Returned     *store.StepRow
+	Peers        []Peer
+	NewBase      string
+	Answered     bool
+	ReproJudges  []store.StepRow
 }
 
 // ActionKind is what a pass does for a task.
@@ -192,45 +191,30 @@ func noted(view View, next store.TaskBuild, note string) Action {
 	return Action{Kind: ActMove, Next: next, Notes: notes, Tells: []string{note}}
 }
 
-// stderrTailMax is how many of the newest bytes of a capture's stderr a park reason quotes.
-const stderrTailMax = 512
-
 // environmentRerun returns the action for a run of unit, a red capture, a green capture or a reproduction, that exited
 // store.EnvironmentExit without timing out: its gate's word that its environment failed it. The unit reruns under its
-// next rerun, however often, unless repeated: the run failed the same way as the run of the unit before it, at the same
-// commit with the same stderr. Nothing changed between the two, so the task parks held parked as a planner park, with a
-// reason that names the capture, says so, and ends with the newest part of stderr, the run's stderr. The planner then
-// decides: its retry_epic runs the unit again, and fail_task, send_back or change_approach move the task on.
-func environmentRerun(view View, unit string, repeated bool, stderr string) Action {
+// next rerun, however often, unless earlier names the earlier run of the unit at the same attempt that it repeated, at
+// the same commit with the same stderr once normalized, the one just before it or any before that. Nothing changed
+// between the two, so the task parks held parked as a planner park, with a reason that names the capture and the
+// earlier run, says so, and ends with failed, what the run left: a capture's reason, which holds the newest lines of
+// its stderr (store.EnvironmentNotCaptured), or a reproduction's newest stderr lines. The planner then decides: its
+// retry_epic runs the unit again, and fail_task, send_back or change_approach move the task on.
+func environmentRerun(view View, unit, earlier, failed string) Action {
 	next := view.Task.Build
-	if !repeated {
+	if earlier == "" {
 		next.Rerun++
 		return Action{Kind: ActMove, Next: next}
 	}
 	next.Held = HeldParked
 	reason := fmt.Sprintf(
-		"%s %s %s exited %d, its gate's word that its environment failed it, as the run before it did at the same "+
+		"%s %s %s exited %d, its gate's word that its environment failed it, as the earlier run %s did at the same "+
 			"commit with the same stderr, so nothing changed between the runs and it was not run again",
-		taskLabel(view.Task.Seq), unit, strings.Join(view.Task.Evidence.Capture, " "), store.EnvironmentExit,
+		taskLabel(view.Task.Seq), unit, strings.Join(view.Task.Evidence.Capture, " "), store.EnvironmentExit, earlier,
 	)
-	if tail := stderrTail(stderr); tail != "" {
-		reason += "; its stderr ends:\n" + tail
+	if failed != "" {
+		reason += "; " + failed
 	}
 	return Action{Kind: ActPark, Next: next, Reason: reason}
-}
-
-// stderrTail returns the newest stderrTailMax bytes of stderr from the start of a line, trimmed: a longer stderr loses
-// its oldest bytes and the line they cut.
-func stderrTail(stderr string) string {
-	stderr = strings.TrimSpace(stderr)
-	if len(stderr) <= stderrTailMax {
-		return stderr
-	}
-	newest := stderr[len(stderr)-stderrTailMax:]
-	if i := strings.IndexByte(newest, '\n'); i >= 0 {
-		return newest[i+1:]
-	}
-	return newest
 }
 
 // Store is the store a Runner reads and moves tasks through.

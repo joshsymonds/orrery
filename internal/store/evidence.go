@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
@@ -17,10 +18,22 @@ var ErrNoEvidenceRun = errors.New("no evidence run")
 // ErrEvidenceState reports that a write does not fit the state its evidence run is in.
 var ErrEvidenceState = errors.New("evidence run is in another state")
 
-// NotCapturedEnvironment is the NotCaptured of a capture that exited EnvironmentExit. Its gate ran, but nothing it left is
-// judged: the gate said its environment failed it. The kinds that read it run it again unless it failed the same way as
-// the run before it (EnvironmentRepeatedRun).
+// NotCapturedEnvironment opens the NotCaptured of a capture that exited EnvironmentExit (EnvironmentNotCaptured). Its
+// gate ran, but nothing it left is judged: the gate said its environment failed it. The kinds that read such a run run
+// it again unless it failed the same way as an earlier run of its part (EnvironmentRepeatedRun).
 const NotCapturedEnvironment = "exited 75 for its environment"
+
+// EnvironmentNotCaptured returns the NotCaptured of a capture that exited EnvironmentExit with stderr as its stderr:
+// NotCapturedEnvironment, then the newest lines of stderr (failtext.Tail) after "; its stderr ends:" and a newline when
+// it has any. The reason carries the lines, so whoever reads the run, the planner among them, reads what failed, and
+// EnvironmentRepeatedRun compares them.
+func EnvironmentNotCaptured(stderr string) string {
+	tail := failtext.Tail(stderr)
+	if tail == "" {
+		return NotCapturedEnvironment
+	}
+	return NotCapturedEnvironment + "; its stderr ends:\n" + tail
+}
 
 // The states an evidence run moves through in order: waiting, then judging, then ended. A captured run waits as a brief and
 // may gather before a capture is attached to it (see RunWaiting and RunGathering), and a supplied run waits until its
@@ -30,11 +43,11 @@ const (
 	runEnded   = "ended"
 )
 
-// EvidenceRun is one run of an evidence item: a capture or supplied files that show a Requirement or task holds at
-// one revision in one phase. Spec is the item as the run was added, and Artifacts keep the order the capture gave them.
+// EvidenceRun is one run of an evidence item: a capture or supplied files that show a Requirement or task holds at one
+// revision in one phase. Spec is the item as the run was added, and Artifacts keep the order the capture gave them.
 // Capture is the id of the capture attached to the run, and Gatherer the gatherer step holding its brief. Retried is
-// whether a retry of the run's node started it, so it is judged afresh rather than taking an earlier run's verdict. Times
-// are stored at whole seconds, and Ended is zero until the run ends.
+// whether a retry of the run's node started it, so it is judged afresh rather than taking an earlier run's verdict.
+// Times are stored at whole seconds, and Ended is zero until the run ends.
 type EvidenceRun struct {
 	ID          string
 	Epic        string
@@ -97,10 +110,9 @@ type EvidenceVerdict struct {
 	At      time.Time
 }
 
-// AddEvidenceRun stores run as one write, in run.State or in state waiting when run.State is empty, with whether a retry
-// started it. Spec is stored as JSON and Created at whole seconds. The capture and verdict fields keep their zero values
-// until later writes set them.
-// An id already stored is refused by the primary key and changes nothing.
+// AddEvidenceRun stores run as one write, in run.State or in state waiting when run.State is empty, with whether a
+// retry started it. Spec is stored as JSON and Created at whole seconds. The capture and verdict fields keep their zero
+// values until later writes set them. An id already stored is refused by the primary key and changes nothing.
 func (s *Store) AddEvidenceRun(ctx context.Context, run EvidenceRun) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		spec, err := encodeItem(run.Spec)

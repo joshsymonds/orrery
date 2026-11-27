@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/keylines"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -14,8 +15,8 @@ import (
 // The verdicts a gate triage is recorded with: environment when the failure came from the machine the gate ran on,
 // such as its load or a lost connection, flake when the gate failed by chance and would pass if run again as it is, and
 // change when the change under test failed it. A triage whose answer was refused is recorded change too, and so is one
-// that could judge nothing: its start was refused for good, or its step ended without a done return the same way as the
-// try before it (JudgeTriage). Either way the gate fails as it would with no triage, and the planner reads why.
+// that could judge nothing: its start was refused for good, or its step ended without a done return the same way as an
+// earlier try did (JudgeTriage). Either way the gate fails as it would with no triage, and the planner reads why.
 const (
 	TriageEnvironment = "environment"
 	TriageFlake       = "flake"
@@ -109,13 +110,13 @@ func triagedBy(run store.NodeRun, steps []store.StepRow, work, step string) bool
 }
 
 // triagedOutcome returns how the check with id among rows.Checks ended as a walk that triages failed checks reads it,
-// given previous, the id of the check before it. A check lost at a restart is chainLost, and one that is not
-// triageable, such as one that passed or did not run, is chainEnded. A triageable check is chainTriage while no triage
-// of it is recorded, and chainEnded once its triage gave a change. Its triage's environment or flake verdict makes it
-// chainTriagedEnvironment or chainTriagedFlake, so its part is rerun, unless that verdict repeats the triage of
-// previous, the same verdict quoting the same evidence (triageRepeats): nothing changed between the two runs, so it is
-// chainEnded, with the reason triageStall gives.
-func triagedOutcome(rows Rows, id, previous string) (chainOutcome, string) {
+// given before, the ids of the checks of its part before it. A check lost at a restart is chainLost, and one that is
+// not triageable, such as one that passed or did not run, is chainEnded. A triageable check is chainTriage while no
+// triage of it is recorded, and chainEnded once its triage gave a change. Its triage's environment or flake verdict
+// makes it chainTriagedEnvironment or chainTriagedFlake, so its part is rerun, unless its sign is that of any earlier
+// check of before and its triage, the one just before it or one before that (triageSignOf): nothing changed between
+// the two runs, so it is chainEnded, with the reason triageStall gives.
+func triagedOutcome(rows Rows, id string, before []string) (chainOutcome, string) {
 	check, ok := checkByID(rows.Checks, id)
 	switch {
 	case !ok:
@@ -134,8 +135,13 @@ func triagedOutcome(rows Rows, id, previous string) (chainOutcome, string) {
 	if triage.Verdict != TriageEnvironment && triage.Verdict != TriageFlake {
 		return chainEnded, ""
 	}
-	if before, found := triageOf(rows.Triages, previous); found && triageRepeats(triage, before) {
-		return chainEnded, triageStall(triage)
+	sign := triageSignOf(check, triage)
+	for _, earlier := range before {
+		prior, triaged := triageOf(rows.Triages, earlier)
+		priorCheck, stored := checkByID(rows.Checks, earlier)
+		if triaged && stored && triageSignOf(priorCheck, prior) == sign {
+			return chainEnded, triageStall(triage, earlier)
+		}
 	}
 	if triage.Verdict == TriageEnvironment {
 		return chainTriagedEnvironment, ""
@@ -143,21 +149,30 @@ func triagedOutcome(rows Rows, id, previous string) (chainOutcome, string) {
 	return chainTriagedFlake, ""
 }
 
-// triageRepeats reports whether triage, an environment or flake verdict, repeats before, the triage of the run of its
-// part just before it: the same verdict, quoting the same evidence once each is read as TriageText reads it with its
-// spacing normalized. Both runs are at the same commit, so the rerun that followed before changed nothing the triage
-// could see.
-func triageRepeats(triage, before store.GateTriage) bool {
-	return triage.Verdict == before.Verdict &&
-		spaced(TriageText(triage.Evidence)) == spaced(TriageText(before.Evidence))
+// triageSign is what a triaged check's failure is compared by, to tell whether a rerun changed anything: the verdict
+// its triage gave, the evidence the triage quotes as TriageText reads it with its numbers, ids and scratch paths taken
+// out (failtext.Normalize), and the check's revision, exit and timeout.
+type triageSign struct {
+	verdict, evidence, revision string
+	exit                        int
+	timedOut                    bool
 }
 
-// triageStall returns why a check whose triage repeated the triage before it was not rerun: the verdict and the
-// evidence were the same as for the run before it, at the same commit.
-func triageStall(triage store.GateTriage) string {
+// triageSignOf returns the sign of check, a triaged check, and triage, its triage.
+func triageSignOf(check store.NodeCheck, triage store.GateTriage) triageSign {
+	return triageSign{
+		verdict: triage.Verdict, evidence: failtext.Normalize(TriageText(triage.Evidence)), revision: check.Revision,
+		exit: check.Exit, timedOut: check.TimedOut,
+	}
+}
+
+// triageStall returns why a check whose triage repeated the triage of earlier, an earlier check of its part, was not
+// rerun: the verdict, the evidence, the exit and the commit were the same, so the reruns changed nothing.
+func triageStall(triage store.GateTriage, earlier string) string {
 	return fmt.Sprintf(
-		"its triage answered %s quoting the same evidence as the triage of the run before it, at the same commit, so "+
-			"the rerun changed nothing and the gate was not run again", triage.Verdict,
+		"its triage answered %s quoting the same evidence as the triage of the earlier run %s, which exited the same "+
+			"way at the same commit, so rerunning changed nothing and the gate was not run again",
+		triage.Verdict, earlier,
 	)
 }
 
@@ -175,13 +190,15 @@ func triageOf(triages []store.GateTriage, id string) (store.GateTriage, bool) {
 // triageAction decides the triage of the check that decides a part of run, which end names: a check that ran and failed
 // and has no triage recorded. The triage runs as tries, each a step under the work triageWork names for its try under
 // run's id and attempt. A try whose step ended without a done return failed on its own infrastructure, not on the
-// check, so the next try follows it, unless it ended the same way as the try before it (sameEnding): then it is
-// recorded, and JudgeTriage records that nothing could judge the failure. A try with no step starts one (TriageStart),
-// and a paused or parked epic starts none. A try whose step is running waits, and one whose step ended done is
-// recorded (TriageRecord). The action's IDs are the try's step id, the check's id, and then the ids of the checks of
-// the part before it in order. Its Items are its mode and the name of the gate, "" for a command.
+// check, so the next try follows it, unless its step ended with the same end as an earlier try's, the one just before
+// it or any before that: then it is recorded, and JudgeTriage records that nothing could judge the failure. A try a
+// restart ended was not the triage's doing, so its end is never compared, and the next try follows it. A try with no
+// step starts one (TriageStart), and a paused or parked epic starts none. A try whose step is running waits, and one
+// whose step ended done is recorded (TriageRecord). The action's IDs are the try's step id, the check's id, and then
+// the ids of the checks of the part before it in order. Its Items are its mode and the name of the gate, "" for a
+// command.
 func triageAction(run store.NodeRun, rows Rows, end chainEnd, gate string) Action {
-	var previous *store.StepRow
+	var ends []string
 	for n := 0; ; n++ {
 		id := store.NodeWorkID(run.ID, run.Attempt, triageWork(end.work, n))
 		act := Action{
@@ -193,23 +210,19 @@ func triageAction(run store.NodeRun, rows Rows, end chainEnd, gate string) Actio
 		switch {
 		case started && step.End == "":
 			return Action{Kind: ActNone}
-		case started && (step.End == stepDone || (previous != nil && sameEnding(step, *previous))):
+		case started && (step.End == stepDone || slices.Contains(ends, step.End)):
 			act.Items[0] = TriageRecord
 			return act
 		case started:
-			previous = &step
+			if step.End != reviewEndEngineRestarted {
+				ends = append(ends, step.End)
+			}
 			continue
 		case rows.Epic.Paused || rows.Epic.Parked != "":
 			return Action{Kind: ActNone}
 		}
 		return act
 	}
-}
-
-// sameEnding reports whether row, a triage step that ended without a done return, ended the same way as previous, the
-// try before it: the same end, status and reason.
-func sameEnding(row, previous store.StepRow) bool {
-	return row.End == previous.End && row.Status == previous.Status && row.Reason == previous.Reason
 }
 
 // triageNote returns the line a failure's text carries for what triage found of the part end names, whose check
@@ -328,14 +341,14 @@ func citationFailures(check store.NodeCheck, ret triageReturn) []string {
 // flake verdict stands, with its evidence and reason, when its evidence passes (evidenceFailures). A change stands with
 // its citation when the check's output, its tails and key lines, holds the line it cites, and without it otherwise.
 // Every other answer is recorded change, with why: its return does not decode or names no known verdict, or a rerun
-// verdict's evidence fails. A row that did not end done is recorded only once it ended as the try before it did, so it
-// is recorded change with that: nothing judged the failure, and the planner reads why.
+// verdict's evidence fails. A row that did not end done is recorded only once it ended as an earlier try did, so it is
+// recorded change with that: nothing judged the failure, and the planner reads why.
 func JudgeTriage(check store.NodeCheck, row store.StepRow) store.GateTriage {
 	if row.End != stepDone {
 		return store.GateTriage{
 			Verdict: TriageChange,
-			Reason: "the triage step " + stepEnding(row) + ", as the try before it did, so nothing judged the " +
-				"failure and the gate fails as it would with no triage",
+			Reason: "the triage step " + stepEnding(row) + ", as an earlier try did, so nothing judged the failure " +
+				"and the gate fails as it would with no triage",
 		}
 	}
 	ret, err := decodeTriage([]byte(row.Result))

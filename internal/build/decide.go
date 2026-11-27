@@ -108,16 +108,33 @@ func DecideStartError(view View, err error) Action {
 	return Action{Kind: ActFail, Reason: fmt.Sprintf("%s did not start: %v", view.Task.Build.Stage, err)}
 }
 
-// runRepeated reports whether the run of view's unit exited store.EnvironmentExit the same way as Before, the run of the
-// unit before it (store.EnvironmentRepeatedRun).
-func (view View) runRepeated() bool {
-	return view.Run != nil && view.Before != nil && store.EnvironmentRepeatedRun(*view.Run, *view.Before)
+// runRepeated returns the id of the first of Earlier, the runs of view's unit at its earlier reruns, that the unit's
+// run repeats, having exited store.EnvironmentExit the same way (store.EnvironmentRepeatedRun), and "" when none does.
+func (view View) runRepeated() string {
+	if view.Run == nil {
+		return ""
+	}
+	for _, earlier := range view.Earlier {
+		if store.EnvironmentRepeatedRun(*view.Run, earlier) {
+			return earlier.ID
+		}
+	}
+	return ""
 }
 
-// reproRepeated reports whether the reproduction of view's unit exited store.EnvironmentExit the same way as
-// ReproBefore, the reproduction of the unit before it (store.EnvironmentRepeated).
-func (view View) reproRepeated() bool {
-	return view.Repro != nil && view.ReproBefore != nil && store.EnvironmentRepeated(*view.Repro, *view.ReproBefore)
+// reproRepeated returns the id of the first of ReproEarlier, the reproductions of view's unit at its earlier reruns,
+// that the unit's reproduction repeats, having exited store.EnvironmentExit the same way (store.EnvironmentRepeated),
+// and "" when none does.
+func (view View) reproRepeated() string {
+	if view.Repro == nil {
+		return ""
+	}
+	for _, earlier := range view.ReproEarlier {
+		if store.EnvironmentRepeated(*view.Repro, earlier) {
+			return earlier.ID
+		}
+	}
+	return ""
 }
 
 // releaseHold returns the action that releases a held build: it runs its unit again, with no held state.
@@ -147,11 +164,11 @@ func decideFresh(view View) Action {
 	return Action{Kind: ActMove, Next: build}
 }
 
-// decideRed returns the action for the red unit: its evidence run at the base, once it has ended. A red run that
-// exited store.EnvironmentExit reruns the unit, or hands it to the planner when it repeated the run before it, as
+// decideRed returns the action for the red unit: its evidence run at the base, once it has ended. A red run that exited
+// store.EnvironmentExit reruns the unit, or hands it to the planner when it repeated an earlier run of the unit, as
 // environmentRerun decides. Any other red run is judged for its note (redOutcome): red is not a gate, so a run whose
-// conclusion holds at the base, that was not captured, that its judge found undetermined, or whose judge gave no verdict
-// twice, passes into implement with its outcome recorded as a note.
+// conclusion holds at the base, that was not captured, that its judge found undetermined, or whose judge gave no
+// verdict twice, passes into implement with its outcome recorded as a note.
 func decideRed(view View) Action {
 	build := view.Task.Build
 	run := view.Run
@@ -167,8 +184,8 @@ func decideRed(view View) Action {
 	if run.Ended.IsZero() {
 		return Action{Kind: ActNone}
 	}
-	if run.NotCaptured == store.NotCapturedEnvironment {
-		return environmentRerun(view, StageRed+" capture", view.runRepeated(), view.Stderr)
+	if store.EnvironmentExited(run.Exit, run.TimedOut) {
+		return environmentRerun(view, StageRed+" capture", view.runRepeated(), "not captured: "+run.NotCaptured)
 	}
 	if run.NotCaptured != "" {
 		return redOutcome(view, run, "not captured: "+run.NotCaptured)

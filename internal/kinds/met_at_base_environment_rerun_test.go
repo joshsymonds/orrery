@@ -17,9 +17,10 @@ func envRedExited(part string) store.EvidenceRun {
 	}
 }
 
-// withStderr returns run with hash as the hash of its stderr log.
-func withStderr(run store.EvidenceRun, hash string) store.EvidenceRun {
-	run.StderrHash = hash
+// withStderr returns run with a reason that quotes stderr, as a capture that exited store.EnvironmentExit with that
+// stderr records it.
+func withStderr(run store.EvidenceRun, stderr string) store.EvidenceRun {
+	run.NotCaptured = store.EnvironmentNotCaptured(stderr)
 	return run
 }
 
@@ -63,7 +64,7 @@ func TestMetAtBaseQuestionEnvironmentExitRerunJudgedHolds(t *testing.T) {
 		"rerun judged holds ends the evidence node failed",
 		nodeWith(testRev, true),
 		rows,
-		Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 red: failed"},
+		Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 red: failed: judged holds"},
 	}})
 }
 
@@ -95,8 +96,8 @@ func TestMetAtBaseQuestionEnvironmentExitRerunPassedAtBase(t *testing.T) {
 }
 
 // TestMetAtBaseQuestionEnvironmentExitThirdRunRead checks that after two runs exited store.EnvironmentExit, each with
-// its own stderr so the second was rerun too, MetAtBase reads the third run, and names the Requirement when that run was
-// judged holds.
+// its own stderr so the second was rerun too, MetAtBase reads the third run, and names the Requirement when that run
+// was judged holds.
 func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 	t.Parallel()
 	node := Node{Run: store.NodeRun{ID: testRunID, Kind: "evidence", Attempt: 1}}
@@ -114,7 +115,7 @@ func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 		"third run judged holds ends the evidence node failed",
 		nodeWith(testRev, true),
 		rows,
-		Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 red: failed"},
+		Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 red: failed: judged holds"},
 	}})
 }
 
