@@ -155,8 +155,8 @@ func (s *Store) StopEpic(ctx context.Context, epic string, maker Maker, at time.
 	return step, nil
 }
 
-// RetryEpic ends the park of epic in one write and leaves its triggers pending. The failed turns up to the epic's
-// highest turn seq stop counting toward a park. Each loop of epic parked by ParkLoop turns running with one more
+// RetryEpic ends the park of epic in one write and leaves its triggers pending. It stores the epic's highest turn seq as
+// its retried seq, so a park that a turn claimed before the retry decides is void (parkVoided). Each loop of epic parked by ParkLoop turns running with one more
 // granted round. Each parked evidence run that an open park question for a red run judged holding at base names turns
 // running at its next attempt, and each open park question of epic is answered retry, in the same write. A retry that
 // ends a stall park also adds the pending trigger stall-retry:<latest stall seq>, which wakes the planner. The write
@@ -269,8 +269,9 @@ func rerunParkQuestionRun(ctx context.Context, queries *sqlcgen.Queries, epic st
 	return err
 }
 
-// endPark ends the park of epic in the caller's write: the failed turns up to the epic's highest turn seq stop counting
-// toward a park, and each loop of epic parked by ParkLoop turns running with one more granted round.
+// endPark ends the park of epic in the caller's write: the epic's highest turn seq becomes its retried seq, so a park
+// that a turn claimed before the retry decides is void (parkVoided), and each loop of epic parked by ParkLoop turns
+// running with one more granted round.
 func endPark(ctx context.Context, queries *sqlcgen.Queries, epic string) error {
 	highest, err := queries.MaxEpicTurnSeq(ctx, epic)
 	if err != nil {
