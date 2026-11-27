@@ -40,6 +40,15 @@ const evidenceSubscribeRetry = 5 * time.Second
 // evidencePauseRecheck is how long a judge waits before it reads its epic again while the epic is paused.
 const evidencePauseRecheck = 5 * time.Second
 
+// suppliedReadRetry is how long a supplied read that could not start or keep a file waits before it reads again, and
+// suppliedReadRetryMax the longest wait. Each failure that differs from the one before it multiplies the wait by
+// suppliedReadRetryGrowth, up to the longest.
+const (
+	suppliedReadRetry       = 5 * time.Second
+	suppliedReadRetryMax    = 5 * time.Minute
+	suppliedReadRetryGrowth = 2
+)
+
 // EvidenceStore is the store an evidence runner reads epics and records runs in. *store.Store satisfies it.
 type EvidenceStore interface {
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
@@ -423,8 +432,8 @@ func (e *Evidence) finish(id string) {
 	}
 }
 
-// drive runs the supplied run to its verdict. Its reading of its files is recorded (see recordCapture), even when ctx has
-// ended, and a run whose reading captured nothing ends there. A drive whose ctx has ended then stops before judging, and a
+// drive runs the supplied run to its verdict. Its reading of its files, read again while the machinery fails it (see
+// capture), is recorded (see recordCapture), even when ctx has ended, and a run whose reading captured nothing ends there. A drive whose ctx has ended then stops before judging, and a
 // Resume gives the judge. Otherwise its judge gives the verdict. A read cut short records nothing, so the next restart reads
 // the files again, and so does one whose epic's host cannot be read.
 func (e *Evidence) drive(ctx context.Context, repo string, run store.EvidenceRun) {
@@ -473,14 +482,36 @@ func (e *Evidence) recordJudge(ctx context.Context, id, step string) error {
 
 // capture reads the supplied files of run at repo's revision on host. A read that ctx cut short has not ended, so it returns
 // an error and a restart reads the files again rather than recording the cut.
+//
+// A read that could not start or could not keep a file failed in orrery's machinery, not in what the run shows, so it is
+// read again for free after a wait on after, which starts at suppliedReadRetry and doubles up to suppliedReadRetryMax. A
+// read that fails with the same reason as the read before it made no progress: it is returned not captured, with that
+// reason and the fact that a read again failed the same way, so the run ends and whoever reads it decides what follows.
 func (e *Evidence) capture(
 	ctx context.Context, host hostexec.Host, repo string, run store.EvidenceRun,
 ) (store.EvidenceCapture, error) {
-	capture := readSupplied(ctx, host, repo, run.Revision, run.Spec.Supplied, e.blobs)
-	if capture.NotCaptured != "" && ctx.Err() != nil {
-		return store.EvidenceCapture{}, fmt.Errorf("read evidence run %s: %w", run.ID, ctx.Err())
+	previous, wait := "", suppliedReadRetry
+	for {
+		capture := readSupplied(ctx, host, repo, run.Revision, run.Spec.Supplied, e.blobs)
+		if capture.NotCaptured != "" && ctx.Err() != nil {
+			return store.EvidenceCapture{}, fmt.Errorf("read evidence run %s: %w", run.ID, ctx.Err())
+		}
+		if capture.NotCaptured == "" {
+			return capture, nil
+		}
+		if capture.NotCaptured == previous {
+			capture.NotCaptured += "; read again after a wait, it failed the same way, so orrery reads it no more"
+			return capture, nil
+		}
+		e.logger.WarnContext(ctx, "supplied evidence read failed; read again after a wait",
+			"run", run.ID, "reason", capture.NotCaptured, "wait", wait)
+		select {
+		case <-ctx.Done():
+			return store.EvidenceCapture{}, fmt.Errorf("read evidence run %s: %w", run.ID, ctx.Err())
+		case <-e.after(wait):
+		}
+		previous, wait = capture.NotCaptured, min(suppliedReadRetryGrowth*wait, suppliedReadRetryMax)
 	}
-	return capture, nil
 }
 
 // evidenceRunCaptured returns run with the exit, timeout, logs and artifacts its capture left, which the judge reads.
