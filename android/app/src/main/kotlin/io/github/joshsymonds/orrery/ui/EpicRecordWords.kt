@@ -229,7 +229,7 @@ private fun stageNowOf(outcome: String): Int = when (outcome) {
     "accepted", "built" -> BUILD
     "reviewing", "correcting" -> REVIEW
     "clean", "releasing", "stopped" -> RELEASE
-    "released", "done", "met_at_base", "ended_with_gaps", "closed_superseded", "closed_shipped", "closed_abandoned" ->
+    "released", "done", "ended_with_gaps", "closed_superseded", "closed_shipped", "closed_abandoned" ->
         REPORT
     else -> CONTRACT
 }
@@ -304,7 +304,6 @@ private fun stateWordOf(detail: EpicDetail): Pill {
         "stopped" -> Pill("stopped", WordTone.BAD)
         "released", "done" -> Pill(detail.epic.outcome, WordTone.OK)
         "closed_shipped" -> Pill("shipped outside orrery", WordTone.OK)
-        "met_at_base" -> Pill("already met", WordTone.QUIET)
         "ended_with_gaps" -> Pill("ended with gaps", WordTone.ATTENTION)
         "closed_superseded" -> Pill("superseded", WordTone.QUIET)
         "closed_abandoned" -> Pill("abandoned", WordTone.QUIET)

@@ -253,8 +253,6 @@ function sentenceOf(outcome: string): string {
       return "Released.";
     case "done":
       return "Done.";
-    case "met_at_base":
-      return "Already met at its base.";
     case "ended_with_gaps":
       return "Ended with gaps. It did not release.";
     case "closed_superseded":

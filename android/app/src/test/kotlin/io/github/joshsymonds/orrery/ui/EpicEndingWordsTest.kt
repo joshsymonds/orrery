@@ -487,7 +487,6 @@ class EpicEndingWordsTest {
         val sentences = listOf(
             "released" to "Released.",
             "done" to "Done.",
-            "met_at_base" to "Already met at its base.",
             "ended_with_gaps" to "Ended with gaps. It did not release.",
             "closed_superseded" to "Closed as superseded.",
             "closed_shipped" to "Closed as shipped outside orrery.",
@@ -601,7 +600,6 @@ class EpicEndingWordsTest {
             val view = reviewOf(detail(outcome = phase, reviews = listOf(verdict(1L, "example-reviewer", "holds"))))
             assertEquals(phase, "1 reviewer · no findings", view?.words)
         }
-        assertNull(reviewOf(detail(outcome = "met_at_base", reviews = listOf(verdict(1L, "example-reviewer", "holds")))))
     }
 
     @Test

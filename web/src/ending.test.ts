@@ -62,14 +62,13 @@ function epicListed(id: string, slug: string, repoPath: string): Epic {
   return create(EpicSchema, { id, slug, path: repoPath, source: "orreryd" });
 }
 
-test("EpicReview: reached only in the review phases, never in accepted, built or met_at_base", () => {
+test("EpicReview: reached only in the review phases, never in accepted or built", () => {
   const reviewed: DetailInit = {
     reviews: [verdict("r1", "holds")],
     ledger: [finding({ id: "r1-1", reviewer: "r1", result: "confirmed" })],
   };
   assert.equal(reviewOf(epicIn("accepted", reviewed)), null);
   assert.equal(reviewOf(epicIn("built", reviewed)), null);
-  assert.equal(reviewOf(epicIn("met_at_base", reviewed)), null);
   assert.notEqual(reviewOf(epicIn("reviewing")), null);
   assert.notEqual(reviewOf(epicIn("released", reviewed)), null);
 });
@@ -324,7 +323,6 @@ test("EpicReport: each outcome has its sentence when the report is set", () => {
   const sentences: [string, string][] = [
     ["released", "Released."],
     ["done", "Done."],
-    ["met_at_base", "Already met at its base."],
     ["ended_with_gaps", "Ended with gaps. It did not release."],
     ["closed_superseded", "Closed as superseded."],
     ["closed_shipped", "Closed as shipped outside orrery."],

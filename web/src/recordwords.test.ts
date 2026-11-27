@@ -160,7 +160,6 @@ test("EpicWords: each state pill has its SPEC 8 word and tone", () => {
     ["stopped", 1, "stopped", "bad"],
     ["released", 1, "released", "ok"],
     ["done", 1, "done", "ok"],
-    ["met_at_base", 1, "already met", "quiet"],
     ["ended_with_gaps", 1, "ended with gaps", "attention"],
     ["closed_superseded", 1, "superseded", "quiet"],
     ["closed_shipped", 1, "shipped outside orrery", "ok"],

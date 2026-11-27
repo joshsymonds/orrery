@@ -279,7 +279,6 @@ private fun offerOf(phase: String, steps: List<EpicReleaseProofRow>): Long {
 private fun sentenceOf(outcome: String): String = when (outcome) {
     "released" -> "Released."
     "done" -> "Done."
-    "met_at_base" -> "Already met at its base."
     "ended_with_gaps" -> "Ended with gaps. It did not release."
     "closed_superseded" -> "Closed as superseded."
     "closed_shipped" -> "Closed as shipped outside orrery."

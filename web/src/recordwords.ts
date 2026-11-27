@@ -59,7 +59,6 @@ function stageIndexOf(phase: string): number {
       return 3;
     case "released":
     case "done":
-    case "met_at_base":
     case "ended_with_gaps":
     case "closed_superseded":
     case "closed_shipped":
@@ -162,8 +161,6 @@ function orrerydPill(detail: EpicsGetResponse): Pill {
       return { word: "released", tone: "ok" };
     case "done":
       return { word: "done", tone: "ok" };
-    case "met_at_base":
-      return { word: "already met", tone: "quiet" };
     case "ended_with_gaps":
       return { word: "ended with gaps", tone: "attention" };
     case "closed_superseded":
