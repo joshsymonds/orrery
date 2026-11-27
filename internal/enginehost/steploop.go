@@ -981,8 +981,7 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string,
 	result, err := r.runDoneGate(ctx, round)
 	r.endGate()
 	if err != nil {
-		// A failed run returns the zero gateResult, except a gate that exited store.EnvironmentExit on its last run, whose
-		// holder is cleared with the step's end.
+		// A failed run returns the zero gateResult, so there is no holder to clear.
 		return checks, result.Holder, fmt.Errorf("run gate of step %s: %w", r.id, err)
 	}
 	// The gate has ended, so the return's checks are what runs next, and the stage moves back to checks.
@@ -1055,59 +1054,21 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
 	return checks, gateDir, true
 }
 
-// runDoneGate runs the gate of round. A gate that exits store.EnvironmentExit without timing out runs again, up to
-// store.EnvironmentReruns times, and a gate that exits so on its last run returns its result with an error that names it.
-// Each attempt runs under its own session (see stepGateSession), so the holder a restored row stores says which attempt
-// it is, and a restart carries on from there. A gate the restored row stores as running in round is re-adopted from its
-// grant and holder, and its exit is the result, so that gate is not run again.
+// runDoneGate runs the gate of round once, under the step's gate session (stepGateSession). A gate the restored row
+// stores as running in round is re-adopted from its grant and the holder the row names, and its exit is the result, so
+// that gate is not run again. A gate that exits store.EnvironmentExit is not run again here: its check fails as a
+// failed gate's does, with what that exit says in its detail (stepLoopGateCheck), and the session that owns the return
+// decides whether to return again, which runs the gate again. A gate that is not re-adopted runs under a new grant, and
+// its Started stores that grant, holder and the gate stage before the gate launches.
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
-	attempt, err := r.gateAttemptOf(round)
-	if err != nil {
-		return gateResult{}, err
-	}
-	prev := ""
-	for {
-		result, runErr := r.runGateAttempt(ctx, round, attempt, prev)
-		if runErr != nil || !store.EnvironmentExited(result.Exit, result.TimedOut) {
-			return result, runErr
-		}
-		if attempt == store.EnvironmentReruns {
-			return result, fmt.Errorf("gate %s exited %d on its last run: an environment result, not a verdict",
-				r.gateName, store.EnvironmentExit)
-		}
-		attempt++
-		prev = result.Holder
-	}
-}
-
-// gateAttemptOf returns the attempt of the gate of round that the restored row stores as running, from the session of its
-// holder. It is 0 when no gate of round is stored as running, so the first attempt runs.
-func (r *stepRun) gateAttemptOf(round int) (int, error) {
-	restored := r.resumeGate
-	if restored.Holder == "" || restored.Round != round {
-		return 0, nil
-	}
-	session := filepath.Base(restored.Holder)
-	for attempt := 0; attempt <= store.EnvironmentReruns; attempt++ {
-		if stepGateSession(r.id, attempt) == session {
-			return attempt, nil
-		}
-	}
-	return 0, fmt.Errorf("gate holder %s of step %s is not a session its gate runs under", session, r.id)
-}
-
-// runGateAttempt runs attempt of the gate of round. A restored gate that is stored as running in this round is re-adopted
-// as the attempt its holder names. Any other attempt runs under a new grant, and its Started stores that grant, holder and
-// the gate stage before the gate launches. The holder of the attempt before it, prev, is cleared once that is stored, so
-// the row never names a holder that is gone.
-func (r *stepRun) runGateAttempt(ctx context.Context, round, attempt int, prev string) (gateResult, error) {
 	run := gateRun{
 		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Host: r.host,
-		Name: stepGateSession(r.id, attempt), StateDir: r.stateDir, Scope: r.scope,
+		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope,
 		Tail: stepGateLogTail,
 	}
 	if restored := r.resumeGate; restored.Holder != "" && restored.Round == round {
 		r.resumeGate = store.StepGate{}
+		run.Name = filepath.Base(restored.Holder)
 		// A holder an older orreryd launched keeps the default tail, and its exit record does not say which it kept, so
 		// a re-adopted gate's tails are redacted as cut from the default size: at worst a long tail loses its first line.
 		run.Tail = gateTailDefault
@@ -1116,21 +1077,14 @@ func (r *stepRun) runGateAttempt(ctx context.Context, round, attempt int, prev s
 	run.Started = func(ctx context.Context, grantID, dir string) error {
 		r.setStage(store.StepStageGate)
 		gate := store.StepGate{ID: r.id, Grant: grantID, Holder: dir, Round: round}
-		if err := r.writer.Commit(ctx, r.id, gate, r.loopState()); err != nil {
-			return err
-		}
-		return gateClear(ctx, r.host, prev)
+		return r.writer.Commit(ctx, r.id, gate, r.loopState())
 	}
 	return runGrantedGate(ctx, r.pools, r.grant, run)
 }
 
-// stepGateSession returns the session the gate of the step with id runs under on attempt. The first attempt's session is
-// the id with "-gate" added, as it always was, and each rerun's adds its attempt number.
-func stepGateSession(id string, attempt int) string {
-	if attempt == 0 {
-		return id + "-gate"
-	}
-	return fmt.Sprintf("%s-gate-%d", id, attempt)
+// stepGateSession returns the session the gate of the step with id runs under: the id with "-gate" added.
+func stepGateSession(id string) string {
+	return id + "-gate"
 }
 
 // stepGateRecord returns the record a granted gate's check detail opens with: the gate's name and the file it resolved
@@ -1184,8 +1138,10 @@ func stepLoopRecord(round int, c stepCheck) store.StepCheck {
 
 // stepLoopGateCheck returns the gate check of round for result. It passes when the gate exits 0 without passing limit.
 // Its detail gives the exit status, or the limit when the gate was killed for it, and then the processes its scope's
-// memory cap killed, when it killed any. Its Stdout and Stderr keep the newest
-// stepGateCheckTail bytes of the gate's two streams apart (see stepCheckTail).
+// memory cap killed, when it killed any. An exit of store.EnvironmentExit says what that exit means by convention, so
+// the session reads that the gate blamed its environment rather than the change, and that returning again runs it
+// again. Its Stdout and Stderr keep the newest stepGateCheckTail bytes of the gate's two streams apart (see
+// stepCheckTail).
 func stepLoopGateCheck(round int, result gateResult, limit time.Duration) store.StepCheck {
 	check := store.StepCheck{
 		Round:  round,
@@ -1194,9 +1150,14 @@ func stepLoopGateCheck(round int, result gateResult, limit time.Duration) store.
 		Stdout: stepCheckTail(result.Stdout),
 		Stderr: stepCheckTail(result.Stderr),
 	}
-	if result.TimedOut {
+	switch {
+	case result.TimedOut:
 		check.Detail = fmt.Sprintf("gate ran past its limit of %s and was killed", limit)
-	} else {
+	case store.EnvironmentExited(result.Exit, result.TimedOut):
+		check.Detail = fmt.Sprintf("gate exited %d, its word by convention that its environment failed it, not the "+
+			"change: its box went away, its run was killed or it found no slot, as its stderr says; returning again "+
+			"runs it again", result.Exit)
+	default:
 		check.Detail = fmt.Sprintf("gate exited %d", result.Exit)
 	}
 	if result.MemoryKills > 0 {
