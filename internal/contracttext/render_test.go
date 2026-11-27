@@ -139,3 +139,26 @@ func TestContractTextQualityBarLine(t *testing.T) {
 		})
 	}
 }
+
+func TestContractTextWithQualityBar(t *testing.T) {
+	verbatim := "Quality Bar: " + QualityBar
+	oneChanged := strings.Replace(verbatim, "Failing,", "failing,", 1)
+	tests := []struct {
+		name, checks, want string
+	}{
+		{name: "verbatim line kept where it is", checks: checksWith(verbatim), want: checksWith(verbatim)},
+		{name: "a copy not verbatim replaced", checks: checksWith(oneChanged),
+			want: checksWithoutQualityBar + "\n" + verbatim},
+		{name: "no Quality Bar line", checks: checksWithoutQualityBar, want: checksWithoutQualityBar + "\n" + verbatim},
+		{name: "trailing blank lines dropped", checks: checksWithoutQualityBar + "\n\n",
+			want: checksWithoutQualityBar + "\n" + verbatim},
+		{name: "empty", checks: "", want: verbatim},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := WithQualityBar(tt.checks); got != tt.want {
+				t.Errorf("WithQualityBar(%q) = %q, want %q", tt.checks, got, tt.want)
+			}
+		})
+	}
+}

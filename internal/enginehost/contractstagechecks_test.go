@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,9 +19,10 @@ import (
 // stageChecksQualityBar is the Quality Bar line a contract's checks carry verbatim.
 const stageChecksQualityBar = "Quality Bar: " + contracttext.QualityBar
 
-// stageChecksNotVerbatim returns the checks a propose or revise refuses for their Quality Bar line: one whose line
-// differs from the verbatim line by one character, one with a trailing space, and checks without the line.
-func stageChecksNotVerbatim() []struct {
+// stageChecksWithoutBar returns checks whose writer did not type the Quality Bar line verbatim: one whose line differs
+// from the verbatim line by one character, one with a trailing space, and checks without the line. The engine gives each
+// the verbatim line in place of the copy, so each is stored as stageChecksStored.
+func stageChecksWithoutBar() []struct {
 	name   string
 	checks string
 } {
@@ -33,6 +35,9 @@ func stageChecksNotVerbatim() []struct {
 		{name: "line missing", checks: "go test ./..."},
 	}
 }
+
+// stageChecksStored is the checks every case of stageChecksWithoutBar is stored with.
+const stageChecksStored = "go test ./...\n" + stageChecksQualityBar
 
 // stageChecksLength is a length case: a contract with lines lines above its checks, and the warning it gives, which is
 // "none", "warn" or "strong".
@@ -229,33 +234,34 @@ func testStageChecksLengths(t *testing.T, getenv func(string) string, warn, stro
 	}
 }
 
-// TestContractStageChecksProposeRefusesQualityBarNotVerbatim checks that a propose whose checks lack the Quality Bar
-// line, or carry it differing by one character or with a trailing space, is refused as not verbatim, and that it stores
-// nothing.
-func TestContractStageChecksProposeRefusesQualityBarNotVerbatim(t *testing.T) {
+// TestContractStageChecksProposeWritesTheQualityBar checks that a propose whose checks lack the Quality Bar line, or
+// carry it differing by one character or with a trailing space, is stored with the verbatim line in place of the copy.
+func TestContractStageChecksProposeWritesTheQualityBar(t *testing.T) {
 	t.Parallel()
-	for _, tc := range stageChecksNotVerbatim() {
+	for _, tc := range stageChecksWithoutBar() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			server := stageChecksServer(t, epicTestGetenv)
 			body := contractTestBody(server.repo)
 			body.Checks = tc.checks
 
-			_, err := proposeContract(t, server.contracts, headlessCaller, body, contractTestDecisions())
-			wantConnectError(t, err, connect.CodeInvalidArgument, "checks: the Quality Bar line is not verbatim")
-			_, err = server.contracts.GetContract(
-				t.Context(), connect.NewRequest(&v1.GetContractRequest{Id: epicServiceID}))
-			wantConnectError(t, err, connect.CodeNotFound, "contract "+epicServiceID+" not found")
+			got, err := proposeContract(t, server.contracts, headlessCaller, body, contractTestDecisions())
+			if err != nil {
+				t.Fatalf("ProposeContract: %v", err)
+			}
+			if checks := got.GetVersions()[0].GetContract().GetChecks(); checks != stageChecksStored {
+				t.Errorf("stored checks = %q, want %q", checks, stageChecksStored)
+			}
 		})
 	}
 }
 
-// TestContractStageChecksReviseRefusesQualityBarNotVerbatim checks that a revise whose checks lack the Quality Bar
-// line, or carry it differing by one character or with a trailing space, is refused as not verbatim, and that the
-// contract keeps its version 1.
-func TestContractStageChecksReviseRefusesQualityBarNotVerbatim(t *testing.T) {
+// TestContractStageChecksReviseWritesTheQualityBar checks that a revise whose checks lack the Quality Bar line, or carry
+// it differing by one character or with a trailing space, is stored as version 2 with the verbatim line, and that its
+// checks then read as unchanged from version 1, which carried the line.
+func TestContractStageChecksReviseWritesTheQualityBar(t *testing.T) {
 	t.Parallel()
-	for _, tc := range stageChecksNotVerbatim() {
+	for _, tc := range stageChecksWithoutBar() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			server := stageChecksServer(t, epicTestGetenv)
@@ -266,15 +272,16 @@ func TestContractStageChecksReviseRefusesQualityBarNotVerbatim(t *testing.T) {
 			req := reviseRequest(server.repo)
 			req.Contract.Checks = tc.checks
 
-			_, err := reviseContract(t.Context(), server.contracts, headlessCaller, req)
-			wantConnectError(t, err, connect.CodeInvalidArgument, "checks: the Quality Bar line is not verbatim")
-			got, err := server.contracts.GetContract(
-				t.Context(), connect.NewRequest(&v1.GetContractRequest{Id: epicServiceID}))
+			got, err := reviseContract(t.Context(), server.contracts, headlessCaller, req)
 			if err != nil {
-				t.Fatalf("GetContract: %v", err)
+				t.Fatalf("ReviseContract: %v", err)
 			}
-			if version := got.Msg.GetContract().GetVersion(); version != 1 {
-				t.Errorf("contract is at version %d after the refused revise, want 1", version)
+			second := got.GetVersions()[1]
+			if checks := second.GetContract().GetChecks(); checks != stageChecksStored {
+				t.Errorf("stored checks of version 2 = %q, want %q", checks, stageChecksStored)
+			}
+			if slices.Contains(second.GetChangedSections(), "checks") {
+				t.Errorf("changed sections of version 2 = %v, want checks unchanged", second.GetChangedSections())
 			}
 		})
 	}

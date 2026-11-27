@@ -13,11 +13,11 @@ import (
 // refusedContractID is the proposed contract the refusal tests keep refusals of.
 const refusedContractID = "synthetic-repo/refused"
 
-// refusedChecksText is the text of a refusal of a working copy whose Quality Bar line is not verbatim.
-const refusedChecksText = "checks: the Quality Bar line is not verbatim"
+// refusedRatingText is the text of a refusal of a working copy whose first failure's rating is no level.
+const refusedRatingText = "failures[0].rating: not limited, serious or severe"
 
 // TestRecordsRowsRefusalsServedOnGetOldestFirst checks that Get answers each refusal stored for a contract, oldest first,
-// with its seq, version, field, text, session and time: a refusal of the checks of a working copy among them, and one
+// with its seq, version, field, text, session and time: a refused rating of a working copy among them, and one
 // with no session.
 func TestRecordsRowsRefusalsServedOnGetOldestFirst(t *testing.T) {
 	t.Parallel()
@@ -31,7 +31,7 @@ func TestRecordsRowsRefusalsServedOnGetOldestFirst(t *testing.T) {
 		t.Fatalf("ProposeContract: %v", err)
 	}
 	for _, refusal := range []store.ContractRefusal{
-		{Version: 2, Field: "checks", Text: refusedChecksText, Session: contractWriterA, At: contractTimeB},
+		{Version: 2, Field: "failures[0].rating", Text: refusedRatingText, Session: contractWriterA, At: contractTimeB},
 		{Version: 2, Field: "intent", Text: "intent: empty", At: contractTimeBRev},
 	} {
 		if err := st.RefuseContract(ctx, refusedContractID, refusal); err != nil {
@@ -45,7 +45,7 @@ func TestRecordsRowsRefusalsServedOnGetOldestFirst(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 	want := []*orreryv1.ContractRefusal{
-		{Seq: 1, Version: 2, Field: "checks", Text: refusedChecksText, Session: contractWriterA, Time: contractTimeB},
+		{Seq: 1, Version: 2, Field: "failures[0].rating", Text: refusedRatingText, Session: contractWriterA, Time: contractTimeB},
 		{Seq: 2, Version: 2, Field: "intent", Text: "intent: empty", Time: contractTimeBRev},
 	}
 	refusals := got.Msg.GetRefusals()

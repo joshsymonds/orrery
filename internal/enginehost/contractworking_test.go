@@ -16,11 +16,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// contractWorkingChecks are checks that lack the Quality Bar line, so a propose or revise of them is refused as not
-// verbatim, and contractWorkingRefusal is that refusal's message.
+// contractWorkingRating is a failure rating that is no level, so a propose or revise of a body whose first failure has
+// it is refused by the body's checks; contractWorkingRefusal is that refusal's message, and contractWorkingField is the
+// field it names.
 const (
-	contractWorkingChecks  = "go test ./..."
-	contractWorkingRefusal = "checks: the Quality Bar line is not verbatim"
+	contractWorkingRating  = "dire"
+	contractWorkingField   = "failures[0].rating"
+	contractWorkingRefusal = contractWorkingField + ": not limited, serious or severe"
 )
 
 // bodyEdit returns the edit that sets the body of a draft or working copy to body, with decisions, as a row write of the
@@ -225,10 +227,10 @@ func TestRecordsRowsWorkingRefusedProposalKeptWithItsRefusals(t *testing.T) {
 	if err := proposeIntoDesign(t, server.contracts, draftTestDesign, body); err != nil {
 		t.Fatalf("ProposeContract into %s: %v", draftTestDesign, err)
 	}
-	unverbatim := contractTestBody(body.GetRepository())
-	unverbatim.Checks = contractWorkingChecks
-	writeContractRow(t, st, draftTestDesign, body.GetId(), "F1", bodyEdit(t, unverbatim, nil), 1)
-	writeContractRow(t, st, draftTestDesign, body.GetId(), "R1", bodyEdit(t, unverbatim, nil), 2)
+	unrated := contractTestBody(body.GetRepository())
+	unrated.Failures[0].Rating = contractWorkingRating
+	writeContractRow(t, st, draftTestDesign, body.GetId(), "F1", bodyEdit(t, unrated, nil), 1)
+	writeContractRow(t, st, draftTestDesign, body.GetId(), "R1", bodyEdit(t, unrated, nil), 2)
 
 	_, err := proposeWorking(t.Context(), server.contracts, headlessCaller, body.GetId(), contractTestReviseWords)
 	wantContractRefusal(t, err, connect.CodeInvalidArgument, contractWorkingRefusal)
@@ -243,7 +245,7 @@ func TestRecordsRowsWorkingRefusedProposalKeptWithItsRefusals(t *testing.T) {
 		t.Errorf("contract after the refused ProposeWorking = %v, want version 1 alone", stored)
 	}
 	wantContractRefusals(t, stored.GetRefusals(), []*v1.ContractRefusal{{
-		Seq: 1, Version: 2, Field: "checks", Text: contractWorkingRefusal, Session: contractTestHeadless,
+		Seq: 1, Version: 2, Field: contractWorkingField, Text: contractWorkingRefusal, Session: contractTestHeadless,
 		Time: contractTestAt().Unix(),
 	}})
 	if !slices.Equal(stored.GetWorking().GetChangedRows(), []string{"F1", "R1"}) {
@@ -271,7 +273,7 @@ func TestRecordsRowsWorkingRefusedNewProposeKeptUnderItsID(t *testing.T) {
 	server := startDesignServer(t, st)
 	createDesign(t, server.designs, draftTestDesign, "Design one")
 	body := contractTestBody(stepGitTestRepo(t))
-	body.Checks = contractWorkingChecks
+	body.Failures[0].Rating = contractWorkingRating
 	req := connect.NewRequest(&v1.ProposeContractRequest{
 		Id: body.GetId(), Contract: body, Decisions: contractTestDecisions(), Words: contractTestWords,
 		Design: draftTestDesign,
@@ -285,7 +287,7 @@ func TestRecordsRowsWorkingRefusedNewProposeKeptUnderItsID(t *testing.T) {
 		t.Fatalf("ContractRefusals: %v", err)
 	}
 	wantRefusals := []store.ContractRefusal{{
-		Contract: body.GetId(), Seq: 1, Version: 1, Field: "checks", Text: contractWorkingRefusal,
+		Contract: body.GetId(), Seq: 1, Version: 1, Field: contractWorkingField, Text: contractWorkingRefusal,
 		Session: contractTestHeadless, At: contractTestAt().Unix(),
 	}}
 	if !slices.Equal(refusals, wantRefusals) {
@@ -311,7 +313,7 @@ func TestRecordsRowsWorkingRefusedDraftProposalKeptUnderVersionOne(t *testing.T)
 	server := startDesignServer(t, st)
 	createDesign(t, server.designs, draftTestDesign, "Design one")
 	body := contractTestBody(stepGitTestRepo(t))
-	body.Checks = contractWorkingChecks
+	body.Failures[0].Rating = contractWorkingRating
 	if _, err := server.contracts.DraftContract(
 		t.Context(), draftTestRequest(body, contractTestDecisions(), contractTestWords, draftTestDesign)); err != nil {
 		t.Fatalf("DraftContract into %s: %v", draftTestDesign, err)
@@ -323,9 +325,9 @@ func TestRecordsRowsWorkingRefusedDraftProposalKeptUnderVersionOne(t *testing.T)
 	if err != nil {
 		t.Fatalf("ContractRefusals: %v", err)
 	}
-	if len(refusals) != 1 || refusals[0].Version != 1 || refusals[0].Field != "checks" ||
+	if len(refusals) != 1 || refusals[0].Version != 1 || refusals[0].Field != contractWorkingField ||
 		refusals[0].Text != contractWorkingRefusal {
-		t.Errorf("refusals of the draft = %+v, want one refusal of version 1 on checks", refusals)
+		t.Errorf("refusals of the draft = %+v, want one refusal of version 1 on the failure rating", refusals)
 	}
 	if _, err = st.ContractDraft(t.Context(), body.GetId()); err != nil {
 		t.Errorf("ContractDraft after the refused ProposeWorking: %v, want the draft kept", err)
@@ -343,7 +345,7 @@ func TestRecordsRowsWorkingRefusedReviseKept(t *testing.T) {
 	seedProposed(t, server)
 
 	checked := reviseRequest(server.repo)
-	checked.Contract.Checks = contractWorkingChecks
+	checked.Contract.Failures[0].Rating = contractWorkingRating
 	_, err := reviseContract(t.Context(), server.contracts, headlessCaller, checked)
 	wantContractRefusal(t, err, connect.CodeInvalidArgument, contractWorkingRefusal)
 	_, err = reviseContract(t.Context(), server.contracts, paneCaller, reviseRequest(server.repo))
@@ -359,7 +361,7 @@ func TestRecordsRowsWorkingRefusedReviseKept(t *testing.T) {
 		t.Errorf("contract is at version %d after the refused revise, want 1", version)
 	}
 	wantContractRefusals(t, got.Msg.GetContract().GetRefusals(), []*v1.ContractRefusal{{
-		Seq: 1, Version: 2, Field: "checks", Text: contractWorkingRefusal, Session: contractTestHeadless,
+		Seq: 1, Version: 2, Field: contractWorkingField, Text: contractWorkingRefusal, Session: contractTestHeadless,
 		Time: contractTestAt().Unix(),
 	}})
 }

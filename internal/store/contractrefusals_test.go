@@ -21,9 +21,9 @@ func TestRecordsRowsRefusalsKeptInOrder(t *testing.T) {
 	newDesign(t, s, design)
 	proposeInDesign(t, s, design, id, designProposal("/work/synthetic-repo", "Refused contract", contractProposedAt))
 
-	const checks = "checks: the Quality Bar line is not verbatim"
+	const rating = "failures[0].rating: not limited, serious or severe"
 	refusals := []store.ContractRefusal{
-		{Version: 2, Field: "checks", Text: checks, Session: rowWriteSession, At: rowWriteStart},
+		{Version: 2, Field: "failures[0].rating", Text: rating, Session: rowWriteSession, At: rowWriteStart},
 		{Version: 2, Field: "intent", Text: "intent: empty", At: rowWriteStart + 10},
 	}
 	for _, refusal := range refusals {
@@ -39,7 +39,7 @@ func TestRecordsRowsRefusalsKeptInOrder(t *testing.T) {
 	}
 
 	want := []store.ContractRefusal{
-		{Contract: id, Seq: 1, Version: 2, Field: "checks", Text: checks, Session: rowWriteSession, At: rowWriteStart},
+		{Contract: id, Seq: 1, Version: 2, Field: "failures[0].rating", Text: rating, Session: rowWriteSession, At: rowWriteStart},
 		{Contract: id, Seq: 2, Version: 2, Field: "intent", Text: "intent: empty", At: rowWriteStart + 10},
 	}
 	got, err := s.ContractRefusals(ctx, id)

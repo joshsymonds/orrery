@@ -1,5 +1,5 @@
 // Package contracttext renders an accepted epic contract as the design packet lays one out, and holds the Quality Bar
-// that every contract's checks carry verbatim. It imports only the generated engine types and the standard library, so
+// that every contract's checks carry verbatim, which the engine writes into them (WithQualityBar). It imports only the generated engine types and the standard library, so
 // the engine host and the contract stage can both use it.
 package contracttext
 
@@ -41,6 +41,25 @@ func flat(text string) string {
 // QualityBarLine reports whether one line of checks is exactly the Quality Bar line.
 func QualityBarLine(checks string) bool {
 	return slices.Contains(strings.Split(checks, "\n"), qualityBarLine)
+}
+
+// WithQualityBar returns checks carrying the Quality Bar line, which the engine writes so that no writer has to type it.
+// Checks that hold the line already are returned as they are. Otherwise every line that begins "Quality Bar:" is
+// dropped, since it is a copy that is not verbatim, and the verbatim line is appended as the last line.
+func WithQualityBar(checks string) string {
+	if QualityBarLine(checks) {
+		return checks
+	}
+	var kept []string
+	for line := range strings.SplitSeq(checks, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "Quality Bar:") {
+			kept = append(kept, line)
+		}
+	}
+	for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {
+		kept = kept[:len(kept)-1]
+	}
+	return strings.Join(append(kept, qualityBarLine), "\n")
 }
 
 // Render renders a contract as the design packet lays one out: its title and approval, its sections in order, and last

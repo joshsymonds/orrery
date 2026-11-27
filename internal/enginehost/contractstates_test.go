@@ -637,7 +637,8 @@ func TestContractRecordSetAsideRefusesAndStoresNothing(t *testing.T) {
 				)
 			},
 			code:    connect.CodeFailedPrecondition,
-			message: "state: accepted, and an epic holds its id",
+			message: "state: accepted, and an epic holds its id: the contract is the record of epic " + epicServiceID +
+				" and is not set aside; epic_close closes that epic to stop its work",
 		},
 		{
 			name: "already set aside",

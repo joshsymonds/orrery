@@ -278,7 +278,9 @@ func setAsideRefusal(id string, err error) error {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
 	case errors.Is(err, store.ErrContractEpic):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: accepted, and an epic holds its id")
+		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+			"state: accepted, and an epic holds its id: the contract is the record of epic %s and is not set aside; "+
+				"epic_close closes that epic to stop its work", id))
 	case errors.Is(err, store.ErrContractState):
 		return refuseEpic(connect.CodeFailedPrecondition, "state: not proposed, or accepted with no epic")
 	default:

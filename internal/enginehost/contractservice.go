@@ -284,7 +284,9 @@ func (s *contractService) controllerHost() (hostexec.Host, error) {
 }
 
 // checkContract refuses a contract whose id is not id, whose body fails the checks of a contract, or whose decisions are
-// malformed. Propose and revise both check their requests this way. The body's git runs on the controller's host.
+// malformed. Propose and revise both check their requests this way. The body's git runs on the controller's host. Once
+// the body passes, checkContract gives its checks the Quality Bar line when they lack it (contracttext.WithQualityBar),
+// so the version stored, and the rows and sections it is compared by, carry the line the writer did not type.
 func (s *contractService) checkContract(
 	ctx context.Context,
 	id string,
@@ -301,9 +303,7 @@ func (s *contractService) checkContract(
 	if err = checkContractBody(ctx, host, contract, s.contractGetenv()); err != nil {
 		return refuseEpic(connect.CodeInvalidArgument, err.Error())
 	}
-	if !contracttext.QualityBarLine(contract.GetChecks()) {
-		return refuseEpic(connect.CodeInvalidArgument, "checks: the Quality Bar line is not verbatim")
-	}
+	contract.Checks = contracttext.WithQualityBar(contract.GetChecks())
 	if err = checkContractDecisions(decisions); err != nil {
 		return refuseEpic(connect.CodeInvalidArgument, err.Error())
 	}
