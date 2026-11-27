@@ -33,9 +33,10 @@ func TestStepFactsMigration(t *testing.T) {
 		}
 	}
 	// A version 75 store has no host column, and the step ops read the step through GetStep, which names it. So the
-	// return, lines and end are written by the queries those ops run, with the same values. The loop query sets
+	// return and lines are written by the queries those ops run, with the same values. The loop query sets
 	// loop_failure, which a version 75 store does not have either, so the loop is written by an update of the columns
-	// the loop sets here, with the same values.
+	// the loop sets here, with the same values. The end is written in SQL with the columns a version 75 store has, since
+	// UpdateStepEnd also writes the fault a later migration adds.
 	queries := sqlcgen.New(s.db)
 	if err := queries.UpdateStepReturn(ctx, sqlcgen.UpdateStepReturnParams{
 		Result: `{"summary":"built"}`, Checks: `[]`, ID: "step-ended",
@@ -47,9 +48,10 @@ func TestStepFactsMigration(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("update lines of step-ended: %v", err)
 	}
-	if err := queries.UpdateStepEnd(ctx, sqlcgen.UpdateStepEndParams{
-		EndValue: "done", Status: "passed", Reason: "gate green", Ended: at.Add(time.Minute).Unix(), ID: "step-ended",
-	}); err != nil {
+	if _, err := s.db.DB.ExecContext(ctx,
+		`UPDATE steps SET end_value = ?, status = ?, reason = ?, ended = ? WHERE id = ?`,
+		"done", "passed", "gate green", at.Add(time.Minute).Unix(), "step-ended",
+	); err != nil {
 		t.Fatalf("update end of step-ended: %v", err)
 	}
 	if _, err := s.db.DB.ExecContext(ctx,

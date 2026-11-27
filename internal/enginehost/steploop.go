@@ -678,15 +678,15 @@ func (r *stepRun) continueWith(ctx context.Context, prompt StepPrompt) bool {
 }
 
 // continueStep sends prompt to the session as its next message, with the loop in turn as its Loop, so the loop state is
-// stored in the write that stores the prompt. A failed store or send ends the step failed and returns the error. A sent
-// prompt wakes the caller events (see wakeCaller).
+// stored in the write that stores the prompt. A failed store or send ends the step failed, naming the continue fault,
+// and returns the error. A sent prompt wakes the caller events (see wakeCaller).
 func (r *stepRun) continueStep(ctx context.Context, prompt StepPrompt) error {
 	r.setStage(store.StepStageTurn)
 	loop := r.loopState()
 	prompt.Loop = &loop
 	if err := r.sessions.Continue(ctx, r.id, prompt); err != nil {
 		err = fmt.Errorf("continue step %s: %w", r.id, err)
-		r.finish(ctx, stepLoopEndFailed, "", err.Error())
+		r.finishFault(ctx, store.StepFaultContinue, err.Error())
 		return err
 	}
 	r.wakeCaller()
@@ -1059,7 +1059,8 @@ func (r *stepRun) keepGateLog(ctx context.Context, round int, result gateResult)
 }
 
 // writingChecks runs the done checks of a writing step's return with doneChecks. A failed run ends the step: errGateLost
-// ends it engine_restarted, and any other error ends it failed. errGateDetach ends nothing: the gate runs on under its
+// ends it engine_restarted, errGateUngranted ends it failed naming the grant fault, since the gate's pool grant ended
+// before or while it ran, and any other error ends it failed. errGateDetach ends nothing: the gate runs on under its
 // holder, so the step is left open for re-adoption, with no end stored and no session stopped, and the holder's
 // directory is not cleared. It returns the checks, the gate's holder directory and whether the run goes on.
 func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
@@ -1069,11 +1070,15 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
 	case errors.Is(err, errGateDetach):
 		return checks, "", false
 	case err != nil:
-		end := stepLoopEndFailed
-		if errors.Is(err, errGateLost) {
-			end = stepRestartedEnd
+		stepEnd := store.StepEnd{ID: r.id, End: stepLoopEndFailed}
+		switch {
+		case errors.Is(err, errGateLost):
+			stepEnd.End = stepRestartedEnd
+		case errors.Is(err, errGateUngranted):
+			stepEnd.Fault = store.StepFaultGrant
 		}
-		r.finish(ctx, end, "", errors.Join(err, gateClear(ctx, r.host, gateDir)).Error())
+		stepEnd.Reason = errors.Join(err, gateClear(ctx, r.host, gateDir)).Error()
+		r.finishEnd(ctx, stepEnd)
 		return checks, "", false
 	}
 	return checks, gateDir, true
@@ -1306,11 +1311,22 @@ func stepLoopFailures(checks []store.StepCheck) []string {
 	return failures
 }
 
-// finish ends the step once. It stores StepEnd and publishes the end once it is stored, stops the session unless
-// limitReleased says a limit released it, runs cleanup and closes ended. A store, stop or cleanup error is logged, since
-// nothing above finish can act on it. A ctx that has ended stores no end, so finish does nothing then. It reports whether
-// this call acted.
+// finish ends the step once with end, status and reason, as finishEnd ends it. It reports whether this call acted.
 func (r *stepRun) finish(ctx context.Context, end, status, reason string) bool {
+	return r.finishEnd(ctx, store.StepEnd{ID: r.id, End: end, Status: status, Reason: reason})
+}
+
+// finishFault ends the step failed with reason, naming fault, a store.StepFault value for what the engine knows kept the
+// step from its work, as finishEnd ends it.
+func (r *stepRun) finishFault(ctx context.Context, fault, reason string) {
+	r.finishEnd(ctx, store.StepEnd{ID: r.id, End: stepLoopEndFailed, Reason: reason, Fault: fault})
+}
+
+// finishEnd ends the step once. It stores stepEnd and publishes the end once it is stored, stops the session unless
+// limitReleased says a limit released it, runs cleanup and closes ended. A store, stop or cleanup error is logged, since
+// nothing above finishEnd can act on it. A ctx that has ended stores no end, so finishEnd does nothing then. It reports
+// whether this call acted.
+func (r *stepRun) finishEnd(ctx context.Context, stepEnd store.StepEnd) bool {
 	if ctx.Err() != nil {
 		return false
 	}
@@ -1321,7 +1337,6 @@ func (r *stepRun) finish(ctx context.Context, end, status, reason string) bool {
 	r.once.Do(func() {
 		acted = true
 		defer close(r.ended)
-		stepEnd := store.StepEnd{ID: r.id, End: end, Status: status, Reason: reason}
 		if err := r.writer.Commit(ctx, r.id, stepEnd); err != nil {
 			r.logger.ErrorContext(ctx, "record step end", "step", r.id, "err", err)
 		} else {

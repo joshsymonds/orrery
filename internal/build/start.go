@@ -70,7 +70,8 @@ func (r *Runner) startStep(ctx context.Context, epic store.EpicRow, view View, a
 		return "", err
 	}
 	// The engine's start runs to its end under a context a shutdown cannot cancel. A start cut short after its row is
-	// committed ends the row failed under the derived id, and a restart then spends the attempt.
+	// committed ends the row failed under the derived id with the start fault, so a restart reruns the unit free
+	// (stepFault) and spends no attempt.
 	id, err := r.steps.Start(context.WithoutCancel(ctx), start)
 	if err != nil {
 		return "", fmt.Errorf("start step %s: %w", start.ID, err)

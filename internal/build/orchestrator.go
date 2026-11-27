@@ -825,10 +825,10 @@ func requestFallback(view View) Action {
 }
 
 // decideOrchestrate returns the action for the orchestrate unit. Without a step, its orchestrator starts under the
-// derived id of the unit, which counts the decisions made, once the epic is running. A stopped step holds the build, and
-// a step the engine ended on a restart reruns. A done return with status done is carried out (carry), and a blocked
-// return hands the request to the planner (blockedPark). Any other end, and a return that does not decode, are settled
-// by requestFallback.
+// derived id of the unit, which counts the decisions made, once the epic is running. A stopped step holds the build, a
+// step the engine ended on a restart reruns, and a step the engine ended failed for a fault it names reruns free
+// (stepFault). A done return with status done is carried out (carry), and a blocked return hands the request to the
+// planner (blockedPark). Any other end, and a return that does not decode, are settled by requestFallback.
 func decideOrchestrate(view View) Action {
 	build := view.Task.Build
 	step := view.Step
@@ -849,14 +849,10 @@ func decideOrchestrate(view View) Action {
 			),
 		}
 	}
-	switch step.End {
-	case "":
-		return Action{Kind: ActNone}
-	case endStopped:
-		return holdStopped(build)
-	case endEngineRestarted:
-		return restartUnit(build)
-	case endDone, endReturned:
+	if action, settled := commonEnd(view, step); settled {
+		return action
+	}
+	if step.End == endDone || step.End == endReturned {
 		ret, ok := parseOrchestratorReturn(step.Result)
 		switch {
 		case ok && ret.Status == statusDone && step.End == endDone:
@@ -1154,35 +1150,66 @@ func decisionText(seq int64, ret orchestratorReturn) string {
 	return head + ": " + ret.Reason
 }
 
-// decideWait returns the action for a build held waiting. It waits while the epic is paused or parked, or while a task
-// it waits for is pending. A task it waits for that is lost, or is not a task of the epic, climbs it. Once each is
-// integrated, the build resumes on NewBase: its worktree moves there, and the build is stored with that base and no
-// hold. Its After stays, the record that it waited, which a late walk of the plan reads.
+// decideWait returns the action for a build held waiting. It waits while the epic is paused or parked. A task it waits
+// for that is lost, or is not a task of the epic, will never be integrated, so the build stops waiting for it and the
+// planner is told, and the build climbs no rung: in one move the task leaves its After, the build's failure gains the
+// loss, `T<seq> lost dependency T<n>: <why>`, so its next implementer and any orchestrator it asks read it, and a
+// trigger with that cause wakes the planner (lostDependency). The build then waits while a task it still waits for is
+// pending. Once none is, the build resumes on NewBase: its worktree moves there, and the build is stored with that base
+// and no hold. Its After stays, the record of the tasks it waited for.
 func decideWait(view View) Action {
 	if view.Paused || view.Parked {
 		return Action{Kind: ActNone}
 	}
 	build := view.Task.Build
-	label := taskLabel(view.Task.Seq)
+	var kept []int64
+	var lost []store.NodeTrigger
+	pending := false
 	for _, seq := range AfterSeqs(build.After) {
 		peer, ok := peerOf(view.Peers, seq)
 		switch {
 		case !ok:
-			return Action{Kind: ActFail, Reason: fmt.Sprintf(
-				"%s waited on %s, which is not a task of the epic", label, taskLabel(seq))}
+			lost = append(lost, lostDependency(view.Task.Seq, seq, "is not a task of the epic"))
 		case peer.State == Lost:
-			return Action{
-				Kind:   ActFail,
-				Reason: fmt.Sprintf("%s waited on %s, which %s", label, taskLabel(seq), peer.Why),
-			}
-		case peer.State == Pending:
-			return Action{Kind: ActNone}
+			lost = append(lost, lostDependency(view.Task.Seq, seq, peer.Why))
+		default:
+			kept = append(kept, seq)
+			pending = pending || peer.State == Pending
 		}
+	}
+	if len(lost) > 0 {
+		next := build
+		next.After = afterText(kept)
+		for _, loss := range lost {
+			next.Failure = joinFailure(next.Failure, loss.Cause)
+		}
+		return Action{Kind: ActMove, Next: next, Triggers: lost}
+	}
+	if pending {
+		return Action{Kind: ActNone}
 	}
 	next := build
 	next.Held = ""
 	next.Base = view.NewBase
 	return Action{Kind: ActResume, Next: next, Revision: view.NewBase}
+}
+
+// lostDependency returns the trigger that tells the planner task seq lost dependency, a task it waited for that will
+// never be integrated, for why: the id `T<seq>-lost-T<dependency>`, and the cause
+// `T<seq> lost dependency T<dependency>: <why>`.
+func lostDependency(seq, dependency int64, why string) store.NodeTrigger {
+	return store.NodeTrigger{
+		ID:    fmt.Sprintf("%s-lost-%s", taskLabel(seq), taskLabel(dependency)),
+		Cause: fmt.Sprintf("%s lost dependency %s: %s", taskLabel(seq), taskLabel(dependency), why),
+	}
+}
+
+// joinFailure returns failure with text added after it, joined with `; `, or text alone when failure is empty.
+func joinFailure(failure, text string) string {
+	if failure == "" {
+		return text
+	}
+	return failure + "; " + text
 }
 
 // decideAsked returns the action for a build held on its question to the owner: once the question is no longer open,

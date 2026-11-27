@@ -13,10 +13,19 @@ func stepLoopFailureDownAndUp() migrationCheck {
 	return migrationCheck{
 		seed: func(t *testing.T, s *Store) {
 			t.Helper()
-			if err := s.ApplyEngine(context.Background(), []EngineOp{
-				stepAddOf("s1"), StepLoop{ID: "s1", Round: 3, Failure: "example-repeat-key"},
-			}, engineNowAt()); err != nil {
-				t.Fatalf("ApplyEngine: %v", err)
+			// A version 135 store has no column a later migration adds, which the step queries name, so the row is a
+			// raw insert of the one a StepAdd with no epic stores, with its loop set in SQL.
+			if _, err := s.db.DB.ExecContext(context.Background(), `INSERT INTO steps (id, agent, prompt,
+			output_schema, workspace, revision, worktree, checkout_head, checkout_hash, done_value, read_only, owned,
+			unowned, gate, gate_name, gate_source, gate_needs, gate_limit, model_limit, started, checks, result, status,
+			end_value, reason, ended, doing, verdicts, epic, task, loop_stage, loop_stage_from, agents, caller)
+			VALUES ('s1', 'implementer', 'do it', '', '', '', '', '', '', '', 0, 'null', 0, 'null', '', '', 'null', 0, 0,
+			1700000000, '[]', '', '', '', '', 0, '', '[]', '', '', 'turn', 1700000000, '', '')`); err != nil {
+				t.Fatalf("seed step s1: %v", err)
+			}
+			if _, err := s.db.DB.ExecContext(context.Background(),
+				`UPDATE steps SET loop_round = 3, loop_failure = 'example-repeat-key' WHERE id = 's1'`); err != nil {
+				t.Fatalf("set loop of step s1: %v", err)
 			}
 		},
 		down: func(t *testing.T, s *Store) {
@@ -39,13 +48,15 @@ func stepLoopFailureDownAndUp() migrationCheck {
 			if hasAny(columnsOf(t, s, "steps"), "loop_continues") {
 				t.Errorf("steps columns after Up = %v, want no loop_continues", columnsOf(t, s, "steps"))
 			}
-			row, err := s.Step(context.Background(), "s1")
-			if err != nil {
-				t.Fatalf("Step after Up: %v", err)
+			var round int
+			var key string
+			if err := s.db.DB.QueryRow(`SELECT loop_round, loop_failure FROM steps WHERE id = 's1'`).Scan(
+				&round, &key,
+			); err != nil {
+				t.Fatalf("read loop after Up: %v", err)
 			}
-			if row.LoopRound != 3 || row.LoopFailure != "" {
-				t.Errorf("loop after Down and Up = round %d key %q, want round 3 and no key", row.LoopRound,
-					row.LoopFailure)
+			if round != 3 || key != "" {
+				t.Errorf("loop after Down and Up = round %d key %q, want round 3 and no key", round, key)
 			}
 		},
 		// The Down adds loop_continues back after the steps' last column, where 00015_step_readopt.sql put it after

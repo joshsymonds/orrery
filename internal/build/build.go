@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -75,7 +76,8 @@ const noVerdictLimit = 2
 // batch composes on, which a waiting build moves onto, and Answered is whether the question a build asked is no longer
 // open. TestRunStep is the step of the test run a verify unit's review waits on, the first run of the review with no
 // step, when that step has started. ReproJudges are the judge steps of a test item's reproduction that exited 0 without
-// timing out, in judge order, each one started under the unit's current rerun.
+// timing out, in judge order, each one started under the unit's current rerun. Now is the Runner's clock when the view
+// was read.
 type View struct {
 	Epic              string
 	Paused            bool
@@ -97,6 +99,7 @@ type View struct {
 	Answered          bool
 	TestRunStep       *store.StepRow
 	ReproJudges       []store.StepRow
+	Now               time.Time
 }
 
 // ActionKind is what a pass does for a task.
@@ -112,7 +115,9 @@ type ActionKind string
 // orchestrator's rerun or grant, and ActAsk its question to the owner. ActResume moves a waiting build's worktree onto
 // Revision, the new base, before Next is stored. ActSettleVersion applies the checking version a red run judged, with
 // Settle, and moves the build to implement as Next. ActTestRun stores TestResult as the result of a test run of the
-// build's review.
+// build's review. ActFault stores Next, a free rerun of a unit an infrastructure failure kept from its work, with Fault
+// as the task's fault. ActBackoff waits, as ActNone does, while that rerun waits out Wait, and arms a wake of the epic
+// for when the wait ends.
 const (
 	ActNone          ActionKind = "none"
 	ActMove          ActionKind = "move"
@@ -134,6 +139,8 @@ const (
 	ActAsk           ActionKind = "ask"
 	ActResume        ActionKind = "resume"
 	ActSettleVersion ActionKind = "settle_version"
+	ActFault         ActionKind = "fault"
+	ActBackoff       ActionKind = "backoff"
 )
 
 // Action is one thing a pass does for a task. Next is the build the task moves to. Reason is what a fail or a park
@@ -150,7 +157,9 @@ const (
 // run that judged it. GateChanges is the whole list of gate-needed changes an ActGuard stores with its build when the guard
 // passes the commit, nil when the return declares nothing new. Notes is the whole list of notes the task holds after a
 // move that records one, nil when the move records none; Tells is the text of each note the move adds. TestRun is the
-// test run an ActStartStep of the testrun unit starts, and TestResult is the result an ActTestRun stores.
+// test run an ActStartStep of the testrun unit starts, and TestResult is the result an ActTestRun stores. Triggers are
+// the planner triggers a move adds in its write, nil for none. Fault is the task's fault an ActFault stores, and Wait
+// the rest of the wait an ActBackoff waits out.
 type Action struct {
 	Kind        ActionKind
 	Next        store.TaskBuild
@@ -173,6 +182,9 @@ type Action struct {
 	Notes       []string
 	TestRun     store.TaskTestRun
 	TestResult  store.TaskTestRunResult
+	Triggers    []store.NodeTrigger
+	Fault       *store.TaskFault
+	Wait        time.Duration
 }
 
 // spend returns the action for a unit of the build that failed with failure. On every rung the failure climbs the task
@@ -241,6 +253,13 @@ type Store interface {
 	) error
 	SetTaskBuildNotes(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, notes, tells []string, at time.Time,
+	) error
+	SetTaskBuildFault(
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, fault store.TaskFault,
+	) error
+	SetTaskBuildWaking(
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, triggers []store.NodeTrigger,
+		at time.Time,
 	) error
 	ClimbTask(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove,
@@ -346,7 +365,9 @@ func (packageGit) RemoveWorktrees(ctx context.Context, host hostexec.Host, repo,
 // StateDir is the directory the task worktrees live under. A nil Git makes the repository writes through the package's
 // own functions. Checks runs the reproductions of test items, and a test item whose green unit needs one has no
 // reproduction without it. Hosts resolves each epic's Host, which is the host the epic's repository writes and reads
-// run on; a nil Hosts is hostexec.LocalHosts.
+// run on; a nil Hosts is hostexec.LocalHosts. Wake, when set, is called with an epic whose task's unit waited out the
+// wait of a free rerun, once that wait has passed, so the epic's flow passes the task again; with none, the wait ends at
+// the next pass the flow makes for any other reason.
 type Config struct {
 	Store    Store
 	Steps    Steps
@@ -358,27 +379,37 @@ type Config struct {
 	Hosts    hostexec.Hosts
 	Now      func() time.Time
 	Logger   *slog.Logger
+	Wake     func(epics []string)
 }
 
-// Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks.
+// Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks. afterFunc
+// runs a function once a duration has passed, on a goroutine of its own; New makes it time.AfterFunc. waitMu guards
+// waking, the tasks, keyed by epic and seq, whose wake afterFunc holds and has not run.
 type Runner struct {
-	store    Store
-	steps    Steps
-	evidence Evidence
-	checks   Checks
-	getenv   func(string) string
-	stateDir string
-	git      Git
-	hosts    hostexec.Hosts
-	now      func() time.Time
-	logger   *slog.Logger
+	store     Store
+	steps     Steps
+	evidence  Evidence
+	checks    Checks
+	getenv    func(string) string
+	stateDir  string
+	git       Git
+	hosts     hostexec.Hosts
+	now       func() time.Time
+	logger    *slog.Logger
+	wake      func(epics []string)
+	afterFunc func(time.Duration, func())
+
+	waitMu sync.Mutex
+	waking map[string]bool
 }
 
 // New returns a Runner for cfg, with the defaults Config documents filled in.
 func New(cfg Config) *Runner {
 	runner := &Runner{
 		store: cfg.Store, steps: cfg.Steps, evidence: cfg.Evidence, checks: cfg.Checks, getenv: cfg.Getenv,
-		stateDir: cfg.StateDir, git: cfg.Git, hosts: cfg.Hosts, now: cfg.Now, logger: cfg.Logger,
+		stateDir: cfg.StateDir, git: cfg.Git, hosts: cfg.Hosts, now: cfg.Now, logger: cfg.Logger, wake: cfg.Wake,
+		afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
+		waking:    map[string]bool{},
 	}
 	if runner.git == nil {
 		runner.git = packageGit{}

@@ -741,6 +741,7 @@ type EpicTask struct {
 	Revises     int64
 	SplitFrom   int64
 	Silent      string
+	Fault       string
 }
 
 type EpicTaskContribute struct {
@@ -1333,6 +1334,7 @@ type Step struct {
 	Purpose         string
 	LoopFailure     string
 	Unjudged        int64
+	Fault           string
 }
 
 type StepListing struct {

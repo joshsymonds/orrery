@@ -311,8 +311,8 @@ func NewSteps(cfg StepsConfig) *Steps {
 // directory, which is removed when the step ends. Its checkout is
 // fingerprinted before its agent starts, and a git error there refuses the start the same way. A folder whose stamp
 // cannot be read refuses the start the same way. The step's monitor and judge calls carry the env of the stamp in
-// effect for its folder. Any other StartStep error, after the row is written, ends the step failed and returns its id
-// with the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
+// effect for its folder. Any other StartStep error, after the row is written, ends the step failed with the start fault
+// and returns its id with the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
 // the start does not wait for; a failed call or write is only logged.
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
@@ -563,14 +563,15 @@ func (s *Steps) resolveStart(
 }
 
 // startFailed handles a StartStep error for the step id run runs. A refusal stored nothing, so it removes the step's
-// worktree and returns the refusal with an empty id. Any other error ends the step failed and returns its id with the
-// error. The caller's ctx may have ended the start, so the removal and the failed end run without it.
+// worktree and returns the refusal with an empty id. Any other error ends the step failed, naming the start fault, since
+// its session never started, and returns its id with the error. The caller's ctx may have ended the start, so the
+// removal and the failed end run without it.
 func (s *Steps) startFailed(ctx context.Context, id string, run *stepRun, err error) (string, error) {
 	var refused stepRefusedError
 	if errors.As(err, &refused) {
 		return s.refuseStart(ctx, id, run.cleanup, refused.err)
 	}
-	run.finish(context.WithoutCancel(ctx), stepLoopEndFailed, "", err.Error())
+	run.finishFault(context.WithoutCancel(ctx), store.StepFaultStart, err.Error())
 	return id, fmt.Errorf("start step %s: %w", id, err)
 }
 

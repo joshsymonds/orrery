@@ -690,13 +690,20 @@ func TestDecideOrchestrateWithoutTheImplementerStepFails(t *testing.T) {
 	}})
 }
 
-func TestDecideStartErrorOfOrchestrateSettlesAsBefore(t *testing.T) {
+// An orchestrator that did not start settles nothing: its unit reruns free under its next rerun, so the request is
+// decided by an orchestrator once one starts, and the task climbs no rung.
+func TestStartFaultOfOrchestrateRerunsTheOrchestrator(t *testing.T) {
 	t.Parallel()
-	got := DecideStartError(orchView(0, nil), errGitRefused)
-	want := orchFail()
-	want.Reason += "; orchestrate did not start: git refused the write"
-	if !slices.Equal([]string{got.Reason}, []string{want.Reason}) || got.Kind != ActFail {
-		t.Errorf("DecideStartError = %+v, want %+v", got, want)
+	view := orchView(0, nil)
+	got := startFault(view, orchID(0, 0), errGitRefused)
+	next := view.Task.Build
+	next.Rerun++
+	want := Action{Kind: ActFault, Next: next, Fault: &store.TaskFault{
+		Position: buildPosition(view.Task, next), Text: "orchestrate did not start: git refused the write",
+		Wait: faultWait,
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("startFault = %+v, want %+v", got, want)
 	}
 }
 
@@ -735,21 +742,51 @@ func TestDecideWaitAndAsked(t *testing.T) {
 			want: Action{Kind: ActResume, Next: resumed, Revision: "new-base"},
 		},
 		{
-			name: "a waited task that failed fails the build",
+			name: "a waited task that failed is waited for no more, and the planner is told",
 			view: wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"}, integrated(5)),
-			want: Action{Kind: ActFail, Reason: "T3 waited on T4, which failed"},
+			want: Action{
+				Kind: ActMove,
+				Next: lostMove(waiting, "5", "T3 lost dependency T4: failed"),
+				Triggers: []store.NodeTrigger{
+					{ID: "T3-lost-T4", Cause: "T3 lost dependency T4: failed"},
+				},
+			},
 		},
 		{
-			name: "a waited task left out of its batch fails the build",
-			view: wait(integrated(4), Peer{
+			name: "a waited task left out of its batch is waited for no more while another is still pending",
+			view: wait(openPeer(4), Peer{
 				Task: store.EpicTask{Seq: 5, Status: taskDone}, State: Lost, Why: "was left out of its batch: overlap",
 			}),
-			want: Action{Kind: ActFail, Reason: "T3 waited on T5, which was left out of its batch: overlap"},
+			want: Action{
+				Kind: ActMove,
+				Next: lostMove(waiting, "4", "T3 lost dependency T5: was left out of its batch: overlap"),
+				Triggers: []store.NodeTrigger{
+					{ID: "T3-lost-T5", Cause: "T3 lost dependency T5: was left out of its batch: overlap"},
+				},
+			},
 		},
 		{
-			name: "a waited task that is not stored fails the build",
+			name: "a waited task that is not stored is waited for no more, and the planner is told",
 			view: wait(integrated(4)),
-			want: Action{Kind: ActFail, Reason: "T3 waited on T5, which is not a task of the epic"},
+			want: Action{
+				Kind: ActMove, Next: lostMove(waiting, "4", "T3 lost dependency T5: is not a task of the epic"),
+				Triggers: []store.NodeTrigger{
+					{ID: "T3-lost-T5", Cause: "T3 lost dependency T5: is not a task of the epic"},
+				},
+			},
+		},
+		{
+			name: "a build whose waited tasks were all lost resumes on the new base",
+			view: func() View {
+				v := wait()
+				v.Task.Build.After = ""
+				return v
+			}(),
+			want: Action{Kind: ActResume, Next: func() store.TaskBuild {
+				b := resumed
+				b.After = ""
+				return b
+			}(), Revision: "new-base"},
 		},
 		{
 			name: "a paused epic does not resume",
@@ -767,6 +804,14 @@ func TestDecideWaitAndAsked(t *testing.T) {
 			want: Action{Kind: ActMove, Next: released},
 		},
 	})
+}
+
+// lostMove returns waiting as a lost dependency moves it: still held waiting, now on after, with cause added to its
+// failure.
+func lostMove(waiting store.TaskBuild, after, cause string) store.TaskBuild {
+	waiting.After = after
+	waiting.Failure = joinFailure(waiting.Failure, cause)
+	return waiting
 }
 
 func TestIntegrationOfReadsTheBatchThatClaimedTheTask(t *testing.T) {

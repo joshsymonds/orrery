@@ -402,6 +402,9 @@ func TestStepLoopExitedEndsFailed(t *testing.T) {
 	if row.End != stepLoopEndFailed || row.Reason != "claude exited: status 1" {
 		t.Fatalf("end = %q reason %q, want failed with the exit reason", row.End, row.Reason)
 	}
+	if row.Fault != "" {
+		t.Errorf("fault = %q, want none: the engine does not know an exit to be no failure of the work", row.Fault)
+	}
 	if got, want := f.sessions.stoppedIDs(), []string{stepLoopID}; !reflect.DeepEqual(got, want) {
 		t.Errorf("stopped = %v, want %v", got, want)
 	}
@@ -523,6 +526,10 @@ func TestStepLoopContinueErrorEndsFailed(t *testing.T) {
 	row := f.row(t)
 	if row.End != stepLoopEndFailed || !strings.Contains(row.Reason, "session refused") {
 		t.Fatalf("end = %q reason %q, want failed naming the Continue error", row.End, row.Reason)
+	}
+	if row.Fault != store.StepFaultContinue {
+		t.Errorf("fault = %q, want %q, since the engine could not deliver the Continue", row.Fault,
+			store.StepFaultContinue)
 	}
 }
 

@@ -182,8 +182,9 @@ func reproNoted(view View, outcome string) (Action, bool) {
 // decideReview returns the action for the review of the build's gate, once its step has ended. A done review holds
 // and moves to the next gate. A failed review with findings stores them, with the test runs its return requests when
 // verify is on, and moves to their verification, or with verify off stores them settled as confirmed and unverified.
-// Any other end gives no verdict: its first reruns the gate, and its second stores the review undetermined, with the
-// reason it ended so, and moves to the next gate. Past the last gate a design task moves to its design judge
+// A step the engine ended failed for a fault it names reruns free (stepFault). Any other end gives no verdict: its
+// first reruns the gate, and its second stores the review undetermined, with the reason it ended so, and moves to the
+// next gate. Past the last gate a design task moves to its design judge
 // (decideDesign), and any other task is accepted as reviewed, or as unreviewed when the epic has no review gates.
 func decideReview(view View) Action {
 	build := view.Task.Build
@@ -218,13 +219,10 @@ func decideReview(view View) Action {
 			),
 		}
 	}
+	if action, settled := commonEnd(view, step); settled {
+		return action
+	}
 	switch step.End {
-	case "":
-		return Action{Kind: ActNone}
-	case endStopped:
-		return holdStopped(build)
-	case endEngineRestarted:
-		return restartUnit(build)
 	case endDone:
 		review := store.TaskReview{
 			Attempt: build.Attempt, Position: build.GatePos, Gate: gate, Step: step.ID, Verdict: verdictHolds,
@@ -270,8 +268,9 @@ func decideReview(view View) Action {
 // decideVerify returns the action for the verifier of the build's finding, once its step has ended. Before the first
 // verifier, each test run of the review that has no step runs first (decideTestRun). A done or returned verifier
 // stores the finding's result. Once every finding of the review is verified, a confirmed one spends the attempt, and
-// otherwise the build moves to the next gate. Any other end gives no verdict: its first reruns the verifier, and its
-// second stores the finding undecided, with the reason it ended so.
+// otherwise the build moves to the next gate. A step the engine ended failed for a fault it names reruns free
+// (stepFault). Any other end gives no verdict: its first reruns the verifier, and its second stores the finding
+// undecided, with the reason it ended so.
 func decideVerify(view View) Action {
 	build := view.Task.Build
 	if run, ok := pendingTestRun(view.Task); ok {
@@ -300,13 +299,10 @@ func decideVerify(view View) Action {
 			),
 		}
 	}
+	if action, settled := commonEnd(view, step); settled {
+		return action
+	}
 	switch step.End {
-	case "":
-		return Action{Kind: ActNone}
-	case endStopped:
-		return holdStopped(build)
-	case endEngineRestarted:
-		return restartUnit(build)
 	case endDone:
 		if ret, ok := parseVerifierReturn(step.Result); ok && len(ret.Results) > 0 {
 			return verifiedAction(view, step.ID, verifiedResult(ret.Results[0].Result), ret.Results[0].Evidence)
@@ -323,8 +319,9 @@ func decideVerify(view View) Action {
 // decideTestRun returns the action for run, the first test run of the build's review with no step. Its step is started
 // under its derived id, and once the step has ended its output is stored as the run's result: a done run's return as
 // testrunner.Output renders it, and a returned run as blocked with its reason. A run that is stopped holds the build,
-// and one the engine restarted reruns the unit. Any other end gives no verdict: its first reruns the unit, and its
-// second stores how it ended as the run's output.
+// one the engine restarted reruns the unit, and one the engine ended failed for a fault it names reruns the unit free
+// (stepFault). Any other end gives no verdict: its first reruns the unit, and its second stores how it ended as the
+// run's output.
 func decideTestRun(view View, run store.TaskTestRun) Action {
 	build := view.Task.Build
 	step := view.TestRunStep
@@ -340,13 +337,10 @@ func decideTestRun(view View, run store.TaskTestRun) Action {
 	result := store.TaskTestRunResult{
 		Attempt: build.Attempt, Review: build.GatePos, Position: run.Position, Step: step.ID,
 	}
+	if action, settled := commonEnd(view, step); settled {
+		return action
+	}
 	switch step.End {
-	case "":
-		return Action{Kind: ActNone}
-	case endStopped:
-		return holdStopped(build)
-	case endEngineRestarted:
-		return restartUnit(build)
 	case endDone:
 		result.Output = testrunner.Output(step.Result)
 		return storedTestRun(build, result)
@@ -581,6 +575,23 @@ func reviewFindings(view View) []store.TaskFinding {
 func holdStopped(build store.TaskBuild) Action {
 	build.Held = HeldStopped
 	return Action{Kind: ActPause, Next: build}
+}
+
+// commonEnd returns the action for the ends of a unit's step that every unit reads alike, and reports whether step has
+// one: an open step waits, a stopped one holds the build, one the engine ended on a restart reruns the unit, and one the
+// engine ended failed for a fault it names reruns free (stepFault). Any other end is the unit's to decide.
+func commonEnd(view View, step *store.StepRow) (Action, bool) {
+	switch {
+	case step.End == "":
+		return Action{Kind: ActNone}, true
+	case step.End == endStopped:
+		return holdStopped(view.Task.Build), true
+	case step.End == endEngineRestarted:
+		return restartUnit(view.Task.Build), true
+	case step.Fault != "":
+		return stepFault(view, step), true
+	}
+	return Action{}, false
 }
 
 // restartUnit returns the action for a step the engine ended on a restart: the unit reruns.

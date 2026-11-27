@@ -86,6 +86,8 @@ func epicTableColumns() map[string][]string {
 			"split_from",
 			// The key of the implementer's last return that gave no verdict, from 00137_task_build_repeats.sql.
 			"silent",
+			// The infrastructure failure the task's build last reran its unit for, from 00138_step_ends.sql.
+			"fault",
 		},
 		"epic_task_files":        {"epic", "task", "position", "path"},
 		"epic_task_requirements": {"epic", "task", "position", "requirement"},

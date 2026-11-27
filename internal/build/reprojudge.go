@@ -25,7 +25,8 @@ func reproJudgeID(scope string, seq int64, build store.TaskBuild, judge int64) s
 // decideReproJudge returns the action for the judge of a test item's reproduction that ran and exited 0 without timing
 // out. Whether that contradicts red is the judge's ruling, never the exit's: a refactor, rename or removal task's tests
 // are meant to pass on base code. With no judge started, the first starts under its derived id (reproJudgeID). A judge
-// still running waits, a stopped one holds the build, and one the engine ended at a restart reruns the unit. A judge
+// still running waits, a stopped one holds the build, one the engine ended at a restart reruns the unit, and one the
+// engine ended failed for a fault it names reruns the unit free (stepFault). A judge
 // that ruled, holds for a reproduction that does not contradict red and fails for one that does, is a note with its
 // ruling and reason (reproNoted), so the ruling gates nothing. A first judge that gave no verdict starts the second,
 // and a second that gave none is a note with its reason. It reports false once the note is kept, so the green run
@@ -35,6 +36,9 @@ func decideReproJudge(view View) (Action, bool) {
 	judges := view.ReproJudges
 	if n := len(judges); n > 0 {
 		step := judges[n-1]
+		if step.Fault != "" {
+			return stepFault(view, &step), true
+		}
 		switch step.End {
 		case "":
 			return Action{Kind: ActNone}, true

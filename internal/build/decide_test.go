@@ -2,7 +2,6 @@ package build
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -454,46 +453,6 @@ func TestDecideStages(t *testing.T) {
 				Reviews: verifyReviews(1, "", ""),
 			}},
 			want: Action{Kind: ActStartStep, Unit: StageVerify, ID: StepID(decideEpic, 3, StageVerify, 1, 0, 0, 0)},
-		},
-	})
-}
-
-func TestDecideStartError(t *testing.T) {
-	t.Parallel()
-	boom := errors.New("boom")
-	withStage := func(build store.TaskBuild) View {
-		return View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: build}}
-	}
-	runDecideCases(t, func(view View) Action { return DecideStartError(view, boom) }, []decideCase{
-		{
-			name: "red that did not start fails",
-			view: withStage(store.TaskBuild{Stage: StageRed, Base: decideBranch}),
-			want: Action{Kind: ActFail, Reason: "red not captured: boom"},
-		},
-		{
-			name: "green that did not start on the first attempt spends it",
-			view: withStage(store.TaskBuild{Stage: StageGreen, Base: decideBranch, Attempt: 1, RedRun: "red-run"}),
-			want: Action{Kind: ActFail, Reason: "green not captured: boom"},
-		},
-		{
-			name: "green that did not start on the second attempt fails",
-			view: withStage(store.TaskBuild{Stage: StageGreen, Base: decideBranch, Attempt: 2, RedRun: "red-run"}),
-			want: Action{Kind: ActFail, Reason: "green not captured: boom"},
-		},
-		{
-			name: "implement that did not start fails",
-			view: withStage(store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1}),
-			want: Action{Kind: ActFail, Reason: "implement did not start: boom"},
-		},
-		{
-			name: "review that did not start fails",
-			view: withStage(store.TaskBuild{Stage: StageReview, Base: decideBranch, Attempt: 1}),
-			want: Action{Kind: ActFail, Reason: "review did not start: boom"},
-		},
-		{
-			name: "verify that did not start fails",
-			view: withStage(store.TaskBuild{Stage: StageVerify, Base: decideBranch, Attempt: 1}),
-			want: Action{Kind: ActFail, Reason: "verify did not start: boom"},
 		},
 	})
 }

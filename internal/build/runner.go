@@ -222,11 +222,11 @@ func (r *Runner) park(ctx context.Context, epic, reason string) error {
 // unit that exited store.EnvironmentExit in a row, so Decide knows how many runs of the unit have done so. For an
 // ended implementer step it reads the HEAD of the workspace the step's row records, which is the worktree the step ran
 // in whatever path that has, and when the step's refs snapshot is set, the ref moves since it. It reads what a request
-// needs as readRequest gives.
+// needs as readRequest gives, and the Runner's clock as the view's Now.
 func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTask, tip string) (View, error) {
 	view := View{
 		Epic: epic.ID, Paused: epic.Paused, Parked: epic.Parked != "", ReviewGates: epic.ReviewGates,
-		NoVerify: noVerify(epic, task), Task: task, Branch: tip, Candidate: epic.Candidate,
+		NoVerify: noVerify(epic, task), Task: task, Branch: tip, Candidate: epic.Candidate, Now: r.now(),
 	}
 	if err := r.readUnit(ctx, epic, task, &view); err != nil {
 		return View{}, err

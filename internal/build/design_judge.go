@@ -84,8 +84,9 @@ func DesignJudgeCheck(value json.RawMessage) []string {
 // decideDesign returns the action for the design judge of a design task, once its build is past its last review gate.
 // A design review already stored for the attempt decides the task: a fails verdict spends the attempt with the judge's
 // reasons, and a holds verdict accepts it. With no step the judge starts. A done return that gives a verdict is stored
-// as the design review, and the next pass decides the task on it. Any other end is a no verdict: its first reruns the
-// judge, and its second spends the attempt with how it ended.
+// as the design review, and the next pass decides the task on it. A step the engine ended failed for a fault it names
+// reruns free (stepFault). Any other end is a no verdict: its first reruns the judge, and its second spends the attempt
+// with how it ended.
 func decideDesign(view View) Action {
 	build := view.Task.Build
 	if review, ok := designReview(view); ok {
@@ -104,21 +105,15 @@ func decideDesign(view View) Action {
 			ID: StepID(unitScope(view.Epic, view.Task), view.Task.Seq, StageDesign, build.Attempt, build.Rerun, 0, 0),
 		}
 	}
-	switch step.End {
-	case "":
-		return Action{Kind: ActNone}
-	case endStopped:
-		return holdStopped(build)
-	case endEngineRestarted:
-		return restartUnit(build)
-	case endDone:
-		if verdict, reason, ok := designVerdict(step.Result); ok {
-			review := store.TaskReview{
-				Attempt: build.Attempt, Position: int64(len(view.ReviewGates)), Gate: designGate, Step: step.ID,
-				Verdict: verdict, Reason: reason,
-			}
-			return Action{Kind: ActReview, Review: review, Next: build}
+	if action, settled := commonEnd(view, step); settled {
+		return action
+	}
+	if verdict, reason, ok := designVerdict(step.Result); step.End == endDone && ok {
+		review := store.TaskReview{
+			Attempt: build.Attempt, Position: int64(len(view.ReviewGates)), Gate: designGate, Step: step.ID,
+			Verdict: verdict, Reason: reason,
 		}
+		return Action{Kind: ActReview, Review: review, Next: build}
 	}
 	if action, again := silentRerun(view); again {
 		return action

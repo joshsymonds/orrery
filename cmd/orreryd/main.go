@@ -1794,6 +1794,8 @@ func (h *sessionHost) startFlow(
 		Resolve:    resolve,
 		OriginMain: enginehost.FetchOriginMain,
 	})
+	// The build wakes the flow through the relay when a task's free rerun has waited out its wait: the relay hands the
+	// wake to the interpreter, which subscribeFlowWake below sets it to.
 	buildRun := build.New(build.Config{
 		Store:    st,
 		Steps:    h.steps,
@@ -1803,6 +1805,7 @@ func (h *sessionHost) startFlow(
 		StateDir: stateDir,
 		Hosts:    hosts,
 		Logger:   logger,
+		Wake:     h.flowWake.Wake,
 	})
 	var flowCtx context.Context
 	flowCtx, h.stopFlow = context.WithCancel(ctx)

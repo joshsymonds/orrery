@@ -389,7 +389,8 @@ func insertClimbEnd(
 
 // insertClimbTrigger adds a pending trigger with cause to epic, in the caller's write, under id, or under the first of
 // id-2, id-3 and so on that no trigger holds. A task a send_back reopened can climb onto the same rung or end as a gap
-// again, and its trigger under id is stored already, so the planner is woken under the next free id.
+// again, or lose the same dependency again, and its trigger under id is stored already, so the planner is woken under
+// the next free id.
 func insertClimbTrigger(
 	ctx context.Context,
 	queries *sqlcgen.Queries,

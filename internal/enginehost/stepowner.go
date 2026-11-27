@@ -253,7 +253,7 @@ func (r *stepRun) autoResumeLimited(ctx context.Context, resets time.Time) error
 
 // resumeWith sends prompt to a limited run, which respawns its released process in its session. It runs in the loop
 // goroutine. Owner words queued while the run was limited follow the prompt's text in the same prompt, which is then the
-// owner's, and the resume clears them. A failed Continue ends the step failed. A
+// owner's, and the resume clears them. A failed Continue ends the step failed, naming the continue fault. A
 // sent resume clears the limit, moves the loop into turn, restarts an agent gate step's limit from now, so the wait for the
 // reset never ends it overtime, and stores the loop state with the step's stored rate limit deleted and its due rows closed
 // in one write. A resume that is stored wakes the caller events (see wakeCaller).
@@ -264,7 +264,7 @@ func (r *stepRun) resumeWith(ctx context.Context, prompt StepPrompt) error {
 	}
 	if err := r.sessions.Continue(ctx, r.id, prompt); err != nil {
 		err = fmt.Errorf("continue step %s: %w", r.id, err)
-		r.finish(ctx, stepLoopEndFailed, "", err.Error())
+		r.finishFault(ctx, store.StepFaultContinue, err.Error())
 		return err
 	}
 	r.ownerNudge = ""

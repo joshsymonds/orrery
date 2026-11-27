@@ -33,7 +33,8 @@ type implementerReturn struct {
 // releases it, a waiting build until the tasks it waits for are integrated (decideWait), and an asked build until its
 // question is answered (decideAsked). A task on ApproachRung waits for its change of approach before its first unit
 // (approachAwaited), and a task whose change of approach is checking moves to red before its implementer (approachDue).
-// Every other build is decided by its stage (decideStage).
+// A unit an infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). Every other build
+// is decided by its stage (decideStage).
 func Decide(view View) Action {
 	build := view.Task.Build
 	switch build.Held {
@@ -62,6 +63,9 @@ func Decide(view View) Action {
 		build.NoVerdict = 0
 		return Action{Kind: ActMove, Next: build}
 	}
+	if action, waiting := faultWaiting(view); waiting {
+		return action
+	}
 	return decideStage(view)
 }
 
@@ -87,21 +91,6 @@ func decideStage(view View) Action {
 		return decideDesign(view)
 	}
 	return Action{Kind: ActNone}
-}
-
-// DecideStartError returns the action for a unit whose start the engine refused with err. A red unit climbs the task,
-// a green unit spends its attempt as a capture that failed does, an orchestrate unit settles its request as it was
-// settled before the orchestrator (requestFallback), and any other unit climbs the task.
-func DecideStartError(view View, err error) Action {
-	switch view.Task.Build.Stage {
-	case StageRed:
-		return Action{Kind: ActFail, Reason: fmt.Sprintf("red not captured: %v", err)}
-	case StageGreen:
-		return spend(view, fmt.Sprintf("green not captured: %v", err))
-	case StageOrchestrate:
-		return withNote(requestFallback(view), fmt.Sprintf("orchestrate did not start: %v", err))
-	}
-	return Action{Kind: ActFail, Reason: fmt.Sprintf("%s did not start: %v", view.Task.Build.Stage, err)}
 }
 
 // releaseHold returns the action that releases a held build: it runs its unit again, with no held state.
@@ -249,9 +238,10 @@ func silentKey(view View) string {
 
 // decideImplement returns the action for the implement unit. Without a step, the refs are snapshotted and then the
 // implementer starts. An ended step first checks the ref moves it made, and then its end: a finished return guards its
-// commit before the build moves to green there, or to review for a closure-kind task, which runs no green. Any other
-// end spends the attempt, pauses or reruns the unit. A returned end that ruleGrant cannot grant, and a checks_failed end
-// whose only failed check is owned, are requests: the orchestrator decides them (request).
+// commit before the build moves to green there, or to review for a closure-kind task, which runs no green. A step the
+// engine ended failed for a fault it names reruns free (stepFault). Any other end spends the attempt, pauses or reruns
+// the unit. A returned end that ruleGrant cannot grant, and a checks_failed end whose only failed check is owned, are
+// requests: the orchestrator decides them (request).
 func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
@@ -276,6 +266,9 @@ func decideImplement(view View) Action {
 		reason, tells := implementerMoves(view)
 		build.Refs = ""
 		return Action{Kind: ActRefs, Next: build, Reason: reason, Tells: tells}
+	}
+	if step.Fault != "" {
+		return stepFault(view, step)
 	}
 	switch step.End {
 	case endDone:

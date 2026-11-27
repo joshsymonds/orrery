@@ -119,13 +119,25 @@ type StepReturn struct {
 	Lines  *StepLines
 }
 
-// StepEnd sets a step's end, status and reason, and its ended time now.
+// StepEnd sets a step's end, status, reason and fault, and its ended time now. Fault is one of the StepFault values for
+// a failed end the engine knows the cause of, and "" for any other end.
 type StepEnd struct {
 	ID     string
 	End    string
 	Status string
 	Reason string
+	Fault  string
 }
+
+// The faults a step that ended failed names when the engine knows what kept it from its work, which is no failure of
+// the work: StepFaultStart for a step whose session did not start once its row was stored, StepFaultContinue for one
+// whose next prompt could not be sent, and StepFaultGrant for one whose gate's pool grant ended before or while the
+// gate ran. A failed end with any other cause names none.
+const (
+	StepFaultStart    = "start"
+	StepFaultContinue = "continue"
+	StepFaultGrant    = "grant"
+)
 
 // StepLoop sets a step's loop state: its round, the repeat key of the latest round its loop sent back for failed checks
 // (Failure, empty when none), the nudge texts the next turn end is continued with, whether a watchdog nudge is open (it
@@ -185,7 +197,8 @@ type StepBlock struct {
 // StepRow is a step row. Ended is zero while End is empty, LoopLimitResets is zero when the limit's reset is unknown,
 // LoopGateFrom is zero unless an agent gate step was resumed from a usage limit, and LoopStageFrom is zero when the
 // stage was stored with no start. Caller is the id of the sessions row that started the step, "" when none resolved.
-// Lines is the step's line counts, zero when no count was taken. Unjudged is whether the step was started unjudged.
+// Lines is the step's line counts, zero when no count was taken. Unjudged is whether the step was started unjudged, and
+// Fault the StepFault value its failed end names, "" for none.
 type StepRow struct {
 	ID              string
 	Agent           string
@@ -216,6 +229,7 @@ type StepRow struct {
 	Status          string
 	End             string
 	Reason          string
+	Fault           string
 	Ended           time.Time
 	Epic            string
 	Task            string
@@ -400,7 +414,7 @@ func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 		return err
 	}
 	if err := queries.UpdateStepEnd(ctx, sqlcgen.UpdateStepEndParams{
-		EndValue: op.End, Status: op.Status, Reason: op.Reason, Ended: now.Unix(), ID: op.ID,
+		EndValue: op.End, Status: op.Status, Reason: op.Reason, Fault: op.Fault, Ended: now.Unix(), ID: op.ID,
 	}); err != nil {
 		return fmt.Errorf("update end of step %s: %w", op.ID, err)
 	}
@@ -613,6 +627,7 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		Status:          row.Status,
 		End:             row.EndValue,
 		Reason:          row.Reason,
+		Fault:           row.Fault,
 		Ended:           ended,
 		Epic:            row.Epic,
 		Task:            row.Task,
