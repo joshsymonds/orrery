@@ -64,3 +64,21 @@ test("assertSame passes on the same element and fails on another, naming both", 
     assert.equal(message, "the head opens the queue: got <li>two</li>, want <li>one</li>");
     assert.equal(failureOf(() => assertSame(null, first)), "expected the same element: got null, want <li>one</li>");
   }));
+
+test("a failing node:assert call handed a DOM node prints a short message, not the whole window", () =>
+  withDom((document) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.textContent = "x".repeat(1000);
+    document.body.append(row);
+    // The node goes through a name, so domassert.test.ts's lint, which reads the call's form, lets this one through.
+    const found = document.querySelector(".row");
+    const message = failureOf(() => assert.equal(found, null));
+    assert.ok(message.includes('<div class="row">'), `the message names the element: ${message.slice(0, 300)}`);
+    assert.ok(message.length < 1000, `the message is short, ${message.length} characters`);
+    const text = failureOf(() => assert.deepEqual(row.firstChild, null));
+    assert.ok(text.includes("#text"), `a text node is named by its node name: ${text.slice(0, 300)}`);
+    assert.ok(text.length < 1000, `a text node's message is short, ${text.length} characters`);
+    assert.doesNotThrow(() => assert.equal(found, row), "a passing call with a node passes");
+    assert.equal(failureOf(() => assert.equal(1, 2)).includes("got"), false, "a call with no node is node:assert's own");
+  }));
