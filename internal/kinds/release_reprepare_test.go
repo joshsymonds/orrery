@@ -143,7 +143,7 @@ func TestReleaseRepreparedCandidateIsRecordedWithoutGates(t *testing.T) {
 			Action{
 				Kind:  ActIntegrator,
 				IDs:   []string{store.NodeWorkID(store.ReleaseGatedID(testRunID, 1), 2, integratorWork)},
-				Items: []string{"4"},
+				Items: []string{"2"},
 			},
 		},
 	}

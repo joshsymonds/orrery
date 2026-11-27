@@ -8,9 +8,8 @@ import (
 
 // integratorWork is the part of the work of a release run that its release integrator runs under. The step's id is
 // store.NodeWorkID of the run's id at the generation of its candidate (gatedRun), its attempt and this part, so a
-// restart finds the step under that id. The integrator once ran up to three rounds of a generation, under integrator 1
-// to integrator 3, and its one round keeps the first round's part, so a step a live store holds is found again.
-const integratorWork = "integrator 1"
+// restart finds the step under that id.
+const integratorWork = "integrator"
 
 // integratorAction decides a releasing epic whose prepare found origin's commit not in the tip, whether git's merge of
 // the two conflicts or not. The release integrator merges origin's commit into the tip, runs the epic's Done gates on

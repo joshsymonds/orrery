@@ -77,7 +77,7 @@ func integratorRoles(t *testing.T) func(string) string {
 // generation of its candidate. It is the id a store that ran up to three rounds a generation gave the first of them.
 func (w *releaseWorld) integratorID() string {
 	w.t.Helper()
-	return workID(w.t, w.s, releaseNodePath, "integrator 1")
+	return workID(w.t, w.s, releaseNodePath, "integrator")
 }
 
 // integratorDir returns the directory the release integrator's worktree is under, named by the run and its attempt.
