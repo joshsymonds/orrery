@@ -149,9 +149,9 @@ func decideFresh(view View) Action {
 
 // decideRed returns the action for the red unit: its evidence run at the base, once it has ended. A red run that
 // exited store.EnvironmentExit reruns the unit, or hands it to the planner when it repeated the run before it, as
-// environmentRerun decides. Any other red run is judged for
-// its note (redOutcome): red is not a gate, so a run whose conclusion holds at the base, that was not captured, or
-// whose judge gave no verdict twice, passes into implement with its outcome recorded as a note.
+// environmentRerun decides. Any other red run is judged for its note (redOutcome): red is not a gate, so a run whose
+// conclusion holds at the base, that was not captured, that its judge found undetermined, or whose judge gave no verdict
+// twice, passes into implement with its outcome recorded as a note.
 func decideRed(view View) Action {
 	build := view.Task.Build
 	run := view.Run
@@ -178,6 +178,10 @@ func decideRed(view View) Action {
 			return action
 		}
 		return redOutcome(view, run, "the judge gave no verdict twice: "+run.JudgeReason)
+	}
+	if run.Verdict == evidence.VerdictUndetermined {
+		return redOutcome(view, run,
+			"the judge could not tell whether the conclusion holds at the base: "+run.JudgeReason)
 	}
 	if !run.Passed {
 		return redOutcome(view, run, fmt.Sprintf("the conclusion holds at the base (exit %d)", run.Exit))

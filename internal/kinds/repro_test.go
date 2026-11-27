@@ -181,9 +181,10 @@ func reproJudgeAction(mode, id, part string, judge int64) Action {
 
 // TestIntegrateReproJudges covers the judges of an integrate run's reproductions: a reproduction that ran and exited 0
 // without timing out gets a judge, in contract order, under its derived id; the run waits while a judge runs and no
-// other needs an action; an ended judge is recorded; a first judge with no verdict starts the second; and the run
-// settles once each such reproduction's rulings settle it, whatever they rule. A reproduction that exited non-zero,
-// timed out or did not run gets no judge.
+// other needs an action; an ended judge is recorded; a judge with no verdict starts the next, however many came before,
+// until one ends as the judge before it did; and the run settles once each such reproduction's rulings settle it,
+// whatever they rule, undetermined among them. A reproduction that exited non-zero, timed out or did not run gets no
+// judge.
 func TestIntegrateReproJudges(t *testing.T) {
 	t.Parallel()
 	epic := reproEpic()
@@ -199,8 +200,15 @@ func TestIntegrateReproJudges(t *testing.T) {
 	passed := []store.NodeCheck{passedCheck("repro R1"), passedCheck("repro R3")}
 	r1Passed := []store.NodeCheck{passedCheck("repro R1"), failedCheck("repro R3")}
 	silent := ruled("repro R1", "")
+	silent.End, silent.Reason = "overtime", "overtime"
 	unstarted := store.ReproRuling{Check: workID("repro R1"), Reason: "the judge did not start: refused"}
-	secondSilent := store.ReproRuling{Check: workID("repro R1"), Judge: 1, Step: "judge-1", Reason: "overtime"}
+	secondSilent := store.ReproRuling{
+		Check: workID("repro R1"), Judge: 1, Step: "judge-1", End: "overtime", Reason: "overtime",
+	}
+	secondFailed := store.ReproRuling{
+		Check: workID("repro R1"), Judge: 1, Step: "judge-1", End: "failed", Reason: "failed: claude exited 1",
+	}
+	undetermined := ruled("repro R1", evidence.VerdictUndetermined)
 	const allGreen = "R1 green\nR2 green\nR3 green"
 	cases := []decideCase{
 		{
@@ -252,9 +260,21 @@ func TestIntegrateReproJudges(t *testing.T) {
 			reproJudgeAction(ReproJudgeRecord, "R1", "repro R1", 1),
 		},
 		{
-			"a second judge with no verdict settles as no verdict and adds no cause",
+			"a second judge that ended another way starts a third",
+			batchNode(testRev, composedOne(), true),
+			rows(r1Passed, []store.ReproRuling{silent, secondFailed}),
+			reproJudgeAction(ReproJudgeStart, "R1", "repro R1", 2),
+		},
+		{
+			"a second judge that ended as the first did settles as no verdict and adds no cause",
 			batchNode(testRev, composedOne(), true),
 			rows(r1Passed, []store.ReproRuling{silent, secondSilent}),
+			Action{Kind: ActAdvance, Output: allGreen},
+		},
+		{
+			"an undetermined ruling settles and adds no cause",
+			batchNode(testRev, composedOne(), true),
+			rows(r1Passed, []store.ReproRuling{undetermined}),
 			Action{Kind: ActAdvance, Output: allGreen},
 		},
 		{

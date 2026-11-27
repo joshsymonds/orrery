@@ -1200,6 +1200,7 @@ type ReproRuling struct {
 	Verdict    string
 	Reason     string
 	Created    int64
+	StepEnd    string
 }
 
 type RouteBinding struct {

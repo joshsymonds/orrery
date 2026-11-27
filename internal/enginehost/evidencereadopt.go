@@ -67,42 +67,67 @@ func (e *Evidence) readoptDrive(ctx context.Context, repo string, run store.Evid
 }
 
 // readoptJudge gives judging run its verdict as judgeRun does. It waits for the judge step the run holds, or for the judge a
-// restart finds under the next derived id, and a judge that ends with no verdict is followed by another, up to evidenceJudgeTries
-// attempts in all. A run that holds no judge step and has a verdict without a judge (see unjudgedVerdict) is recorded with it,
-// and no judge starts. The verdict is recorded once.
+// restart finds under the next derived id, and decides what follows its end as judgeNext does, comparing it with the end of
+// the judge before it (see judgeEndBefore); a judge that follows runs as judgeOn runs it. A run that holds no judge step and
+// has a verdict without a judge (see unjudgedVerdict) is recorded with it, and no judge starts. The verdict is recorded once.
 func (e *Evidence) readoptJudge(ctx context.Context, repo string, run store.EvidenceRun) {
 	step, judges, err := e.readoptJudgeStep(ctx, run)
 	if err != nil {
 		e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", err)
 		return
 	}
-	verdict, reason := "", ""
 	if step == "" {
 		if unjudged, why, ok := e.unjudgedVerdict(ctx, repo, run); ok {
 			e.recordVerdict(ctx, run, unjudged, why)
 			return
 		}
+		e.judgeOn(ctx, repo, run, judges, "")
+		return
 	}
-	if step != "" {
-		row, waitErr := e.awaitJudge(ctx, step)
-		if waitErr != nil {
-			e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", waitErr)
-			return
-		}
-		verdict, reason = judgeVerdict(row)
+	next, err := e.readoptNext(ctx, run, step, judges)
+	if err != nil {
+		e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", err)
+		return
 	}
-	for tries := judges; verdict == "" && tries < evidenceJudgeTries; tries++ {
-		var started bool
-		started, verdict, reason, err = e.judgeOnce(ctx, repo, run, judges+1)
-		if err != nil {
-			e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", err)
-			return
-		}
-		if started {
-			judges++
-		}
+	if !next.again {
+		e.recordVerdict(ctx, run, next.verdict, next.reason)
+		return
 	}
-	e.recordVerdict(ctx, run, verdict, reason)
+	e.judgeOn(ctx, repo, run, judges, next.previous)
+}
+
+// readoptNext waits for step, judge number judges of run, to end, and returns what follows it, as judgeNext decides with the
+// end of the judge before it (see judgeEndBefore). An error is returned when the step cannot be waited for or read.
+func (e *Evidence) readoptNext(ctx context.Context, run store.EvidenceRun, step string, judges int) (judgeStep, error) {
+	row, err := e.awaitJudge(ctx, step)
+	if err != nil {
+		return judgeStep{}, err
+	}
+	previous, err := e.judgeEndBefore(ctx, run, judges)
+	if err != nil {
+		return judgeStep{}, err
+	}
+	return e.judgeNext(ctx, run, row, previous)
+}
+
+// judgeEndBefore returns the end of the judge before judge number judge of run, as judgeNext compares it: the end of judge
+// number judge-1, read from the store under its derived id. It is "" for a first judge, for a judge before it the store does
+// not hold, and for one a restart ended, which judgeNext does not compare. An error is returned when the step cannot be read.
+func (e *Evidence) judgeEndBefore(ctx context.Context, run store.EvidenceRun, judge int) (string, error) {
+	if judge <= 1 {
+		return "", nil
+	}
+	row, err := e.store.Step(ctx, evidenceJudgeID(run.ID, judge-1))
+	if errors.Is(err, store.ErrNoStep) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("judge %d of evidence run %s: %w", judge-1, run.ID, err)
+	}
+	if row.End == stepRestartedEnd {
+		return "", nil
+	}
+	return row.End, nil
 }
 
 // readoptJudgeStep returns the judge step run holds and the judges the store counts for it. A run's next judge starts under the

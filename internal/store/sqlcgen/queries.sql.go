@@ -5627,8 +5627,8 @@ func (q *Queries) InsertPromptState(ctx context.Context, arg InsertPromptStatePa
 }
 
 const insertReproRuling = `-- name: InsertReproRuling :exec
-INSERT INTO repro_rulings (epic, repro_check, judge, step, verdict, reason, created)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO repro_rulings (epic, repro_check, judge, step, verdict, reason, created, step_end)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (epic, repro_check, judge) DO NOTHING
 `
 
@@ -5640,6 +5640,7 @@ type InsertReproRulingParams struct {
 	Verdict    string
 	Reason     string
 	Created    int64
+	StepEnd    string
 }
 
 func (q *Queries) InsertReproRuling(ctx context.Context, arg InsertReproRulingParams) error {
@@ -5651,6 +5652,7 @@ func (q *Queries) InsertReproRuling(ctx context.Context, arg InsertReproRulingPa
 		arg.Verdict,
 		arg.Reason,
 		arg.Created,
+		arg.StepEnd,
 	)
 	return err
 }
@@ -8652,7 +8654,7 @@ func (q *Queries) ListEpicReleaseStepsPassedAfter(ctx context.Context, arg ListE
 }
 
 const listEpicReproRulings = `-- name: ListEpicReproRulings :many
-SELECT epic, repro_check, judge, step, verdict, reason, created FROM repro_rulings WHERE epic = ? ORDER BY repro_check, judge
+SELECT epic, repro_check, judge, step, verdict, reason, created, step_end FROM repro_rulings WHERE epic = ? ORDER BY repro_check, judge
 `
 
 func (q *Queries) ListEpicReproRulings(ctx context.Context, epic string) ([]ReproRuling, error) {
@@ -8672,6 +8674,7 @@ func (q *Queries) ListEpicReproRulings(ctx context.Context, epic string) ([]Repr
 			&i.Verdict,
 			&i.Reason,
 			&i.Created,
+			&i.StepEnd,
 		); err != nil {
 			return nil, err
 		}

@@ -582,7 +582,7 @@ func listsAsNull(item evidence.Item) evidence.Item {
 }
 
 // redRefusal returns why the red run of amendment refuses it: its new item holds at the epic's base, which would weaken
-// what the Requirement claims, or the run gave no verdict.
+// what the Requirement claims, its judge could not tell whether it fails there, or the run gave no verdict.
 func redRefusal(amendment EvidenceAmendment, run EvidenceRun) string {
 	where := fmt.Sprintf("the red run %s of the new item at the epic's base %s", run.ID, amendment.Base)
 	switch {
@@ -590,6 +590,9 @@ func redRefusal(amendment EvidenceAmendment, run EvidenceRun) string {
 		return where + " captured nothing: " + run.NotCaptured
 	case run.Verdict == evidence.VerdictHolds:
 		return where + " was judged holds, so the new item does not fail at the base: " + run.JudgeReason
+	case run.Verdict == evidence.VerdictUndetermined:
+		return where + " was judged undetermined, so it does not show that the new item fails at the base: " +
+			run.JudgeReason
 	}
 	return where + " gave no verdict: " + run.JudgeReason
 }
@@ -896,8 +899,9 @@ func applyCaptured(
 }
 
 // greenOutcome returns the outcome of the green run and reproduction of a capturing amendment, as its trigger's cause
-// carries it: whether green passed at the stored base, and for a test item how its reproduction at the epic's base ended,
-// then ruling, what its judges' ruling says of it (reproRuling), after "; " when there is one.
+// carries it: whether green passed at the stored base, with the judge's reason when it found green undetermined or gave
+// no verdict, and for a test item how its reproduction at the epic's base ended, then ruling, what its judges' ruling
+// says of it (reproRuling), after "; " when there is one.
 func greenOutcome(amendment EvidenceAmendment, green EvidenceRun, repro NodeCheck, ruling string) string {
 	outcome := fmt.Sprintf("the green run %s at the stored base %s ", green.ID, amendment.StoredBase)
 	switch {
@@ -907,6 +911,8 @@ func greenOutcome(amendment EvidenceAmendment, green EvidenceRun, repro NodeChec
 		outcome += nodePassedOutcome
 	case green.Verdict == "":
 		outcome += "gave no verdict: " + green.JudgeReason
+	case green.Verdict == evidence.VerdictUndetermined:
+		outcome += fmt.Sprintf("did not pass: verdict %s, exit %d: %s", green.Verdict, green.Exit, green.JudgeReason)
 	default:
 		outcome += fmt.Sprintf("did not pass: verdict %s, exit %d", green.Verdict, green.Exit)
 	}

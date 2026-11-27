@@ -322,9 +322,11 @@ func TestGreenReproductionJudgeThatDoesNotStartIsANote(t *testing.T) {
 	}
 }
 
-// TestGreenReproductionJudgeGivesNoVerdictTwice: a first judge with no verdict starts a second under its own id, and
-// the reproduction does not run again. A second with no verdict is a note with its reason, and the green run starts.
-func TestGreenReproductionJudgeGivesNoVerdictTwice(t *testing.T) {
+// TestGreenReproductionJudgeStopsWhenNoVerdictRepeats: a judge with no verdict starts the next under its own id, and the
+// reproduction does not run again, with no count of judges: a second judge that ends another way than the first starts
+// a third. A judge that ends as the judge before it did made no progress, so it is a note with its reason, and the
+// green run starts.
+func TestGreenReproductionJudgeStopsWhenNoVerdictRepeats(t *testing.T) {
 	t.Parallel()
 	f, checks := newReproFixture(t)
 	toReproGreen(f)
@@ -337,14 +339,20 @@ func TestGreenReproductionJudgeGivesNoVerdictTwice(t *testing.T) {
 	if got := f.steps.starts[len(f.steps.starts)-1].ID; got != second {
 		t.Fatalf("last step started = %s, want the second judge %s", got, second)
 	}
+	f.setStep(second, "failed", "")
+	f.pass()
+	third := reproJudgeID(passEpic, 1, build, 2)
+	if got := f.steps.starts[len(f.steps.starts)-1].ID; got != third {
+		t.Fatalf("last step started = %s, want the third judge %s after a second that ended another way", got, third)
+	}
 	if len(checks.runs) != 1 || len(f.task().Notes) != 0 || guardGreenRuns(f) != 0 {
-		t.Fatalf("reproductions %d, notes %q, green runs %d after the first silent judge; want 1, none, none",
+		t.Fatalf("reproductions %d, notes %q, green runs %d after two silent judges; want 1, none, none",
 			len(checks.runs), f.task().Notes, guardGreenRuns(f))
 	}
-	f.setStep(second, "overtime", "")
+	f.setStep(third, "failed", "")
 	f.pass()
 	note := "T1 attempt 1 reproduction: exited 0 on the base with the commit's test files; the judge gave no " +
-		"verdict twice: overtime"
+		"verdict, and ended failed as the judge before it did: failed"
 	if got := f.task().Notes; !reflect.DeepEqual(got, []string{note}) {
 		t.Errorf("notes = %q, want the one note %q", got, note)
 	}

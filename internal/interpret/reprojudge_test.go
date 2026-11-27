@@ -124,7 +124,8 @@ func TestIntegrateJudgeRulingIsRecordedAndShownAsTheDisagreement(t *testing.T) {
 	check := reproCheckOf(t, w)
 	reason := "it asserts nothing the base lacks: TestRunner passes on the base"
 	want := []store.ReproRuling{{
-		Check: check, Judge: 0, Step: id, Verdict: evidence.VerdictFails, Reason: reason, Created: runClock(),
+		Check: check, Judge: 0, Step: id, End: judgeGateFailed, Verdict: evidence.VerdictFails, Reason: reason,
+		Created: runClock(),
 	}}
 	if got := rulingsOf(t, w.s); !reflect.DeepEqual(got, want) {
 		t.Errorf("rulings = %+v, want %+v", got, want)
@@ -146,10 +147,11 @@ func TestIntegrateJudgeRulingIsRecordedAndShownAsTheDisagreement(t *testing.T) {
 	}
 }
 
-// TestIntegrateJudgeWithNoVerdictStartsASecond: a first judge whose step ends with no verdict is recorded as no
-// verdict, and the second judge starts under its own id in the same pass; the reproduction does not run again. A
-// second with no verdict settles the reproduction as no verdict, and the batch advances.
-func TestIntegrateJudgeWithNoVerdictStartsASecond(t *testing.T) {
+// TestIntegrateJudgeWithNoVerdictStopsWhenItsEndRepeats: a judge whose step ends with no verdict is recorded as no verdict,
+// with its step's end, and the next judge starts under its own id in the same pass; the reproduction does not run again.
+// A second judge that ends another way starts a third, with no count of judges. A judge that ends as the one before it
+// did made no progress: it settles the reproduction as no verdict, and the batch advances.
+func TestIntegrateJudgeWithNoVerdictStopsWhenItsEndRepeats(t *testing.T) {
 	t.Parallel()
 	w, first := toBuiltJudge(t)
 	checks := len(w.fakes.checks.calls)
@@ -164,18 +166,28 @@ func TestIntegrateJudgeWithNoVerdictStartsASecond(t *testing.T) {
 		t.Errorf("checks started after the first judge = %d, want %d: the reproduction does not run again", got,
 			checks)
 	}
-	endTaskStep(t, w.s, second, "overtime", "failed", nil)
+	endTaskStep(t, w.s, second, "failed", "failed", nil)
+	w.pass()
+	third := kinds.ReproJudgeID(runAt(t, w.s, reproBuiltBatch), "R1", 2)
+	if got := w.fakes.steps.calls[len(w.fakes.steps.calls)-1].ID; got != third {
+		t.Fatalf("last step started = %s, want the third judge %s after a second that ended another way", got, third)
+	}
+	if run := runAt(t, w.s, reproBuiltBatch); run.State != store.NodeRunning {
+		t.Errorf("batch while its third judge runs = %+v, want running", run)
+	}
+	endTaskStep(t, w.s, third, "failed", "failed", nil)
 	w.pass()
 	check := reproCheckOf(t, w)
 	want := []store.ReproRuling{
-		{Check: check, Judge: 0, Step: first, Reason: "overtime", Created: runClock()},
-		{Check: check, Judge: 1, Step: second, Reason: "overtime", Created: runClock()},
+		{Check: check, Judge: 0, Step: first, End: "overtime", Reason: "overtime", Created: runClock()},
+		{Check: check, Judge: 1, Step: second, End: "failed", Reason: "failed", Created: runClock()},
+		{Check: check, Judge: 2, Step: third, End: "failed", Reason: "failed", Created: runClock()},
 	}
 	if got := rulingsOf(t, w.s); !reflect.DeepEqual(got, want) {
 		t.Errorf("rulings = %+v, want %+v", got, want)
 	}
 	if run := runAt(t, w.s, reproBuiltBatch); run.State != store.NodeEnded || run.Outcome != outcomePassed {
-		t.Errorf("batch once its judges gave no verdict twice = %+v, want ended passed", run)
+		t.Errorf("batch once a judge ended as the one before it = %+v, want ended passed", run)
 	}
 }
 
@@ -260,6 +272,8 @@ func TestReadoptGateRebuildsReproductionJudgeGates(t *testing.T) {
 			},
 		},
 		Runs: []store.NodeRun{run},
+		// R1's first judge has its ruling, so its second may run: a judge's number is the count of rulings before it.
+		Rulings: []store.ReproRuling{{Check: "repro-r1", Judge: 0, Step: kinds.ReproJudgeID(run, "R1", 0)}},
 	}}
 	readopt := ReadoptGate(epics)
 	row := func(id, task string) store.StepRow {

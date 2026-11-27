@@ -438,3 +438,40 @@ func TestEvidenceReadoptGateRebuildsTheJudgeGateOfAJudgeRow(t *testing.T) {
 		t.Fatalf("judge row of a run not stored = %v, want an error matching ErrNoEvidenceRun", err)
 	}
 }
+
+// TestEvidenceReadoptJudgeEndingAsTheOneBeforeItRecordsNoVerdict resumes a judging run whose second judge, the one it holds,
+// ended failed, as its first judge had. The comparison reads the first judge's end from the store under its derived id, so
+// the second made no progress: the run records no verdict with that fact, and no third judge starts.
+func TestEvidenceReadoptJudgeEndingAsTheOneBeforeItRecordsNoVerdict(t *testing.T) {
+	t.Parallel()
+	repo, head := evidenceRunRepo(t, "exit 0\n")
+	st := epicTestStore(t)
+	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
+	const id = "repeated"
+	first, second := evidenceJudgeID(id, 1), evidenceJudgeID(id, 2)
+	evidenceReadoptJudging(t, st, id, head, evidenceRunItem(), first)
+	if err := st.SetEvidenceJudge(t.Context(), id, second); err != nil {
+		t.Fatalf("SetEvidenceJudge %s: %v", second, err)
+	}
+	evidenceReadoptStep(t, st, first, repo, head)
+	ended := []store.EngineOp{store.StepEnd{ID: first, End: stepLoopEndFailed}}
+	if err := st.ApplyEngine(t.Context(), ended, time.Unix(1700000002, 0)); err != nil {
+		t.Fatalf("ApplyEngine end of the first judge: %v", err)
+	}
+	steps := &evidenceIDSteps{
+		judges: []evidenceIDJudge{{end: store.StepRow{End: stepLoopEndDone}}},
+		ended:  map[string]store.StepRow{second: {ID: second, End: stepLoopEndFailed, Reason: "claude exited 1"}},
+	}
+	ev := evidenceRunNew(t, st, steps)
+
+	if err := ev.Resume(t.Context()); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	got := evidenceRunSettled(t, engineOf(ev), st, id)
+	const wantReason = "failed: claude exited 1; the judge before it ended failed too, on the same kept output, " +
+		"so orrery judged it no further"
+	if got.Verdict != "" || got.JudgeReason != wantReason || got.Judges != 2 || len(steps.startIDs()) != 0 {
+		t.Fatalf("run = verdict %q reason %q judges %d starts %q, want no verdict, reason %q, two judges, no start",
+			got.Verdict, got.JudgeReason, got.Judges, steps.startIDs(), wantReason)
+	}
+}

@@ -2364,8 +2364,8 @@ WHERE epic = sqlc.arg(epic) AND path = sqlc.arg(path) AND attempt = sqlc.arg(att
 SELECT * FROM integrate_rounds WHERE epic = ? ORDER BY path, attempt, task, round;
 
 -- name: InsertReproRuling :exec
-INSERT INTO repro_rulings (epic, repro_check, judge, step, verdict, reason, created)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO repro_rulings (epic, repro_check, judge, step, verdict, reason, created, step_end)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (epic, repro_check, judge) DO NOTHING;
 
 -- name: ListEpicReproRulings :many

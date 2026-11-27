@@ -667,8 +667,10 @@ func reproCheck(checks []store.NodeCheck, run store.NodeRun, id string) (store.N
 // green at the base run composed its batch on and whose capture was judged and does not pass now. A capture with no
 // verdict is a cause only as one that failed: it shows nothing about whether its Requirement still holds, so it is no
 // regression. A capture that failed as the run before it did, with nothing changed between them, says so after its
-// line (chainEnd.stalled). A regression also names the capture's exit, verdict and the judge's reason when the capture
-// has a reason. A carried capture is no cause (see carried), and neither is a Requirement captured holds no capture of.
+// line (chainEnd.stalled). A capture its judge found undetermined was judged, and is no cause: it is carried when its
+// Requirement was green at that base, and otherwise its Requirement is not yet green. A regression also names the
+// capture's exit, verdict and the judge's reason when the capture has a reason. A carried capture is no cause (see
+// carried), and neither is a Requirement captured holds no capture of.
 func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []string {
 	base := composedBase(run, rows)
 	green := GreenAt(rows, base)
@@ -724,8 +726,9 @@ func requirementLines(run store.NodeRun, rows Rows, captured map[string]store.Ev
 			lines = append(lines, requirement.ID+" green")
 		case carried(capture, green[requirement.ID]):
 			lines = append(lines, fmt.Sprintf(
-				"%s green: the judge gave no verdict on its exit-0 capture (%s), so its verdict at %s carries",
+				"%s green: the judge %s its exit-0 capture (%s), so its verdict at %s carries",
 				requirement.ID,
+				unshownBy(capture),
 				capture.JudgeReason,
 				baseText(rows, base),
 			))
@@ -736,16 +739,36 @@ func requirementLines(run store.NodeRun, rows Rows, captured map[string]store.Ev
 	return lines
 }
 
-// carried reports whether a capture carries its Requirement's earlier verdict: the capture is judgeless, and the
+// carried reports whether a capture carries its Requirement's earlier verdict: the capture is unshown, and the
 // Requirement was green at the base its batch composed on. A carried capture passes its node, with a note
 // (requirementLines).
 func carried(capture store.EvidenceRun, green bool) bool {
-	return green && judgeless(capture)
+	return green && unshown(capture)
 }
 
 // judgeless reports whether a capture ran and exited 0 without timing out, yet the judge gave it no verdict.
 func judgeless(capture store.EvidenceRun) bool {
-	return capture.NotCaptured == "" && !capture.TimedOut && capture.Exit == 0 && capture.Verdict == ""
+	return ranClean(capture) && capture.Verdict == ""
+}
+
+// unshown reports whether a capture ran and exited 0 without timing out, and shows nothing about whether its Requirement
+// holds: the judge gave it no verdict, or found it undetermined.
+func unshown(capture store.EvidenceRun) bool {
+	return ranClean(capture) && (capture.Verdict == "" || capture.Verdict == evidence.VerdictUndetermined)
+}
+
+// ranClean reports whether a capture ran and exited 0 without timing out.
+func ranClean(capture store.EvidenceRun) bool {
+	return capture.NotCaptured == "" && !capture.TimedOut && capture.Exit == 0
+}
+
+// unshownBy names what the judge did of an unshown capture, as a carried line says it: it found the capture undetermined,
+// or it gave the capture no verdict.
+func unshownBy(capture store.EvidenceRun) string {
+	if capture.Verdict == evidence.VerdictUndetermined {
+		return "found undetermined"
+	}
+	return "gave no verdict on"
 }
 
 // settle ends an integrate run once its refs are checked: failed with its causes when there are any, and advanced
@@ -775,8 +798,8 @@ func integrated(run store.NodeRun) bool {
 // passed or failed, at the run's attempt. A capture's verdict is its own: a run that failed for another Requirement's
 // capture, or for a Done gate, still ran this one, and its judge ruled on it there. A rerun stands for the capture it
 // reran. A passed run also holds a judgeless capture, which only the carry lets it hold, so that capture counts as green
-// too (see judgeless); a failed run's judgeless capture counts only when it was carried, its Requirement being green at
-// the run's base. A Requirement a passed run did not capture, since no task of its batch touched it, is green when it
+// too (see judgeless); a failed run's judgeless capture, and a capture of either that its judge found undetermined, counts
+// only when it was carried, its Requirement being green at the run's base (see unshown). A Requirement a passed run did not capture, since no task of its batch touched it, is green when it
 // is green at the base the run composed its batch on, and so is one a failed run did not capture that no task of its
 // batch touched (batchRequirements); a touched one it did not capture shows nothing there. A Requirement whose evidence
 // amendment ran its green run at revision is green there too when that run passed (see amendedGreen). A run's Done
@@ -808,7 +831,7 @@ func greenAt(rows Rows, revision string, known map[string]map[string]bool) map[s
 }
 
 // runGreen adds to green the Requirements that run, an integrate or legacy sync run that ended, holds green (see
-// GreenAt): each whose capture passed, each whose capture is judgeless in a passed run or carried in a failed one, and
+// GreenAt): each whose capture passed, each whose capture is judgeless in a passed run or carried in either, and
 // each it did not capture that is green at its base (baseGreen), unless the run failed and its batch touched it.
 func runGreen(rows Rows, run store.NodeRun, known map[string]map[string]bool, green map[string]bool) {
 	passed := run.Outcome == outcomePassed
@@ -828,7 +851,7 @@ func runGreen(rows Rows, run store.NodeRun, known map[string]map[string]bool, gr
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
 		capture, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID))
 		if end.outcome != chainNone {
-			if capture.Passed || (judgeless(capture) && (passed || baseOf()[requirement.ID])) {
+			if capture.Passed || (judgeless(capture) && passed) || (unshown(capture) && baseOf()[requirement.ID]) {
 				green[requirement.ID] = true
 			}
 			continue

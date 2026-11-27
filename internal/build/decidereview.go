@@ -64,9 +64,11 @@ type verifierResult struct {
 // decideGreen returns the action for the green unit of a task: its evidence run at the commit, once it has ended. A
 // test item's unit first decides its reproduction at the commit, and starts the run only once the reproduction's
 // outcome is kept (decideRepro). A run that exited store.EnvironmentExit reruns the unit, or hands it to the planner
-// when it repeated the run before it, as environmentRerun decides. A run that is not captured otherwise or not met spends the attempt. A run whose judge gave no verdict twice
-// goes on to review with a note, and its first no verdict reruns the unit. A met run is kept as the green run and goes
-// to the review gates; with none, decideReview accepts it unreviewed.
+// when it repeated the run before it, as environmentRerun decides. A run that is not captured otherwise or not met
+// spends the attempt, and so does one its judge found undetermined, which did not show its conclusion: its failure names
+// the verdict and the judge's reason, which names what evidence was missing (greenNotMet). A run whose judge gave no
+// verdict twice goes on to review with a note, and its first no verdict reruns the unit. A met run is kept as the green
+// run and goes to the review gates; with none, decideReview accepts it unreviewed.
 func decideGreen(view View) Action {
 	build := view.Task.Build
 	run := view.Run

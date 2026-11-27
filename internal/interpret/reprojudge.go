@@ -152,13 +152,14 @@ func (r *Runner) reproJudgeStart(
 	}, nil
 }
 
-// recordJudgeRuling records ruling, its check and judge number, from row, the step of that judge, which has ended. Its
-// verdict and reason read as enginehost.ReproJudgeVerdict reads them: holds for a reproduction that does not contradict
-// red, fails for one that does, and no verdict, with how the step ended, for any other end.
+// recordJudgeRuling records ruling, its check and judge number, from row, the step of that judge, which has ended, with the
+// end it ended with. Its verdict and reason read as enginehost.ReproJudgeVerdict reads them: holds for a reproduction that
+// does not contradict red, fails for one that does, undetermined for one the judge found shows neither, and no verdict,
+// with how the step ended, for any other end.
 func (r *Runner) recordJudgeRuling(
 	ctx context.Context, epic store.EpicRow, ruling store.ReproRuling, row store.StepRow, at time.Time,
 ) error {
-	ruling.Step = row.ID
+	ruling.Step, ruling.End = row.ID, row.End
 	ruling.Verdict, ruling.Reason = enginehost.ReproJudgeVerdict(row)
 	return r.recordRuling(ctx, epic, ruling, at)
 }
@@ -231,16 +232,18 @@ func ReadoptGate(
 		if i < 0 {
 			return nil, nil
 		}
-		return integrateJudgeGate(flow.Epic, flow.Runs[i], row)
+		return integrateJudgeGate(flow, flow.Runs[i], row)
 	}
 }
 
 // integrateJudgeGate returns the reproduction judge's gate for the judge of the item of the Requirement of epic one of
-// whose judge ids at the attempt of run, the integrate run row is labeled with, is row's id. A row whose id is no
-// judge's of run is an error.
-func integrateJudgeGate(epic store.EpicRow, run store.NodeRun, row store.StepRow) (*gates.Gate, error) {
+// whose judge ids at the attempt of run, the integrate run row is labeled with, is row's id. A judge's number is the count of
+// the rulings recorded on its reproduction before it, so no judge's number passes the count of rulings, which flow
+// holds. A row whose id is no judge's of run is an error.
+func integrateJudgeGate(flow store.EpicFlow, run store.NodeRun, row store.StepRow) (*gates.Gate, error) {
+	epic := flow.Epic
 	for _, requirement := range epic.Requirements {
-		for judge := range int64(store.ReproJudges) {
+		for judge := range int64(len(flow.Rulings) + 1) {
 			if kinds.ReproJudgeID(run, requirement.ID, judge) == row.ID {
 				gate := enginehost.ReproJudgeGate(requirement.Item.Judge)
 				return &gate, nil

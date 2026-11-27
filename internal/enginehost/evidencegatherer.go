@@ -41,9 +41,6 @@ const gathererIDNamespace = "orrery-evidence-gatherer"
 // gathererIDLen is the number of hex digits of a gatherer's step id, the form StepStart.ID requires.
 const gathererIDLen = 32
 
-// gathererHistoryLimit is how many earlier judged runs of a brief's item the brief's block lists: the latest 3.
-const gathererHistoryLimit = 3
-
 // GathererStore is the store a gatherer records its steps in, takes its briefs with, and reads the earlier judged runs
 // of each brief's item and their captures from. *store.Store satisfies it.
 type GathererStore interface {
@@ -541,8 +538,8 @@ type judgedRun struct {
 	captured bool
 }
 
-// judgedRuns returns the runs of epic that a judge gave a verdict, in the order EvidenceRuns gives them: by created,
-// then id.
+// judgedRuns returns the runs of epic that a judge gave a verdict, holds, fails or undetermined, in the order EvidenceRuns
+// gives them: by created, then id.
 func (g *Gatherers) judgedRuns(ctx context.Context, epic string) ([]store.EvidenceRun, error) {
 	runs, err := g.cfg.Store.EvidenceRuns(ctx, epic)
 	if err != nil {
@@ -551,8 +548,8 @@ func (g *Gatherers) judgedRuns(ctx context.Context, epic string) ([]store.Eviden
 	return slices.DeleteFunc(runs, func(run store.EvidenceRun) bool { return run.Verdict == "" }), nil
 }
 
-// earlierJudged returns the runs of judged that are of run's item, in any phase, other than run itself: the latest
-// gathererHistoryLimit of them, oldest first, each with the argv of the capture it names, which it reads from the store.
+// earlierJudged returns the runs of judged that are of run's item, in any phase, other than run itself: every one of them,
+// oldest first, each with the argv of the capture it names, which it reads from the store.
 func (g *Gatherers) earlierJudged(
 	ctx context.Context, judged []store.EvidenceRun, run store.EvidenceRun,
 ) ([]judgedRun, error) {
@@ -562,7 +559,6 @@ func (g *Gatherers) earlierJudged(
 			same = append(same, prior)
 		}
 	}
-	same = same[max(0, len(same)-gathererHistoryLimit):]
 	earlier := make([]judgedRun, 0, len(same))
 	for _, prior := range same {
 		if prior.Capture == "" {
