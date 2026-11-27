@@ -26,7 +26,6 @@ const (
 	MovedByCannotMeet   = "cannot_meet"
 	MovedByFailTask     = "fail_task"
 	MovedBySendBack     = "send_back"
-	MovedByDependency   = "dependency"
 )
 
 // The outcomes a rung can end with. RungGapped is the outcome 'gap', the same word as the kind RungGap.
@@ -145,16 +144,18 @@ func RungKind(rung int64) string {
 }
 
 // ClimbedBuild returns the build a task holds on rung after it climbs there from from, failed by failure. The build is
-// on rung, in stage red when from was in red and in implement otherwise, and its failure is failure. Its rerun, no
-// verdicts, held, step, revision, refs, green run and review are cleared, as are its gate and finding positions, its
-// question and the orchestrator decisions carried out since it last parked or asked. Base, RedRun, Decisions, After
-// and Guard are kept.
+// on rung, in stage red when from was in red, with no stage when from had none, as a task that never started has, so it
+// starts at red on a base of its own as a fresh task does, and in implement otherwise, and its failure is failure. Its
+// rerun, no verdicts, held, step, revision, refs, green run and review are cleared, as are its gate and finding
+// positions, its question and the orchestrator decisions carried out since it last parked or asked. Base, RedRun,
+// Decisions, After and Guard are kept.
 func ClimbedBuild(from TaskBuild, rung int64, failure string) TaskBuild {
 	to := from
 	to.Attempt = rung
-	if from.Stage == "red" {
-		to.Stage = "red"
-	} else {
+	switch from.Stage {
+	case "red", "":
+		to.Stage = from.Stage
+	default:
 		to.Stage = "implement"
 	}
 	to.Rerun, to.NoVerdicts, to.Decided = 0, "", ""
@@ -291,7 +292,7 @@ func checkClimb(epic string, seq int64, from, to TaskBuild, move RungMove) error
 // not among them: sentBackBuild and restartLadder move a task onto rung 1 without a climb.
 func knownMovedBy(movedBy string) bool {
 	switch movedBy {
-	case MovedByUnit, MovedByFinding, MovedByFailDecision, MovedByCannotMeet, MovedByFailTask, MovedByDependency:
+	case MovedByUnit, MovedByFinding, MovedByFailDecision, MovedByCannotMeet, MovedByFailTask:
 		return true
 	default:
 		return false

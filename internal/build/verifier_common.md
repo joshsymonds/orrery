@@ -4,7 +4,7 @@
 
 Inspect only the revision the prompt names. This worktree is checked out there. Do not inspect a moving branch or any other revision. Do not edit files, make commits, or make corrections.
 
-You may run a check in this worktree, under the machine's wrapper for heavy commands when it has one. A check may write build output, but never a tracked file: orreryd sends a verifier whose checkout changed back to restore it, and ends it with no verdict when a later return finds the checkout changed as it was in a return sent back before. Code generators, formatters and the recipes that run them, such as `just gen`, `just gen-diff`, `just fmt` and `just check`, rewrite tracked files, so do not run them; to judge generated code, read it and compare it with `git diff` and `git show` instead.
+You may run a check in this worktree, under the machine's wrapper for heavy commands when it has one. A check may write build output, but never a tracked file: orreryd sends a verifier whose checkout changed back to restore it, and ends it with no verdict when a later return finds the checkout changed as it was in a return sent back before. Code generators, formatters and the recipes or scripts that run them rewrite tracked files, and so does a check that runs one of them, such as a gate that regenerates code to compare it with what is committed; the repository's own instructions, its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, name them. Do not run them; to judge generated code, read it and compare it with `git diff` and `git show` instead.
 
 ## Evidence
 

@@ -639,14 +639,14 @@ test("each send-back draws a CHECKS block of its own round's checks, with its fi
       assert.deepEqual(badChipTexts(second), []);
 
       assert.equal(first.querySelector("p")?.textContent, "gate failed: exit 1", "the first line is the note");
-      assert.equal(first.querySelector(".opened"), null, "the rest is folded until opened");
+      assertNone(first.querySelector(".opened"), "the rest is folded until opened");
       const toggle = first.querySelector<HTMLButtonElement>(".end button");
       assert.ok(toggle !== null, "a multi-line send-back has a chevron that opens its rest");
       await clickControl(toggle);
       assert.equal(first.querySelector(".opened")?.textContent?.includes("line three"), true, "the rest is shown after a click");
       assert.equal(first.querySelector(".opened")?.textContent?.includes("gate failed"), false, "the rest leaves out the first line");
 
-      assert.equal(second.querySelector(".end button"), null, "a one-line send-back has no chevron");
+      assertNone(second.querySelector(".end button"), "a one-line send-back has no chevron");
       assert.equal(second.querySelector("p")?.textContent, "all checks passed on round two");
     },
   ));
@@ -744,7 +744,7 @@ test("CronDeliver: a sender cron prompt draws as a labelled CRON row", () =>
       const cron = container.querySelector<HTMLElement>(".t > .body > .event");
       assert.ok(cron !== null, "the cron prompt is an event block");
       assert.equal(cron.querySelector(".label")?.textContent, "CRON");
-      assert.equal(cron.querySelector(".words"), null, "a cron names no words");
+      assertNone(cron.querySelector(".words"), "a cron names no words");
       assert.equal(cron.querySelector("p > strong")?.textContent, "orrery", "the text draws as Markdown");
       assert.equal(cron.textContent?.includes("check the build"), true, "the whole text is shown");
       assertNone(container.querySelector(".you"), "the cron prompt is not YOU");
@@ -2212,7 +2212,7 @@ test("a sending entry draws a sending row after the items, and the stored prompt
       });
       const after = container.querySelectorAll<HTMLElement>(".reader > .t");
       assert.equal(after.length, 3, "the stored prompt takes the sending row's place");
-      assert.equal(after[2].querySelector(".block.pending"), null, "the row is no longer sending");
+      assertNone(after[2].querySelector(".block.pending"), "the row is no longer sending");
       assert.equal(after[2].querySelector(".label")?.textContent, "YOU");
       assert.equal(after[2].querySelector(".you")?.textContent?.includes("fix the build"), true);
       assertNone(container.querySelector(".pending"), "nothing is marked sending");
@@ -2343,11 +2343,7 @@ test("TranscriptSearch: exactly one mark is current, and the current mark moves 
 
     await rerender({ ...props, find: findProps(items, "build", 2) });
     assert.equal(currentMarkIndex(container), 2, "the third mark is current, and the first is no longer");
-    assert.equal(
-      scrolled.at(-1),
-      container.querySelector("mark.current"),
-      "the mark that became current is scrolled to",
-    );
+    assertSame(scrolled.at(-1), container.querySelector("mark.current"), "the mark that became current is scrolled to");
   });
 });
 
@@ -2355,8 +2351,8 @@ test("TranscriptSearch: a current match in a call's hidden result opens the call
   const items = [callItem("c1", "make"), resultItem("c1", "built output")];
   const props: Props = { conversation: conversation({ items }), seenAt: 1000, open: false };
   await withScrollingReader({ ...props, find: findProps(items, "output", -1) }, async (container, rerender) => {
-    assert.equal(container.querySelector("mark"), null, "the result is hidden, so its match is not marked");
-    assert.equal(container.querySelector(".result"), null, "the result is folded");
+    assertNone(container.querySelector("mark"), "the result is hidden, so its match is not marked");
+    assertNone(container.querySelector(".result"), "the result is folded");
 
     await rerender({ ...props, find: findProps(items, "output", 0) });
     const shown = container.querySelector(".result mark.current");
@@ -2371,10 +2367,10 @@ test("TranscriptSearch: the owner can close a fold a find opened, and the find o
     assert.ok(container.querySelector(".result mark.current") !== null, "the find opens the call");
 
     await clickControl(foldLine(container));
-    assert.equal(container.querySelector(".result"), null, "the owner closes the result");
+    assertNone(container.querySelector(".result"), "the owner closes the result");
 
     await rerender({ ...props, find: findProps(items, "output", 0) });
-    assert.equal(container.querySelector(".result"), null, "the match is still current, and the result stays closed");
+    assertNone(container.querySelector(".result"), "the match is still current, and the result stays closed");
 
     await rerender({ ...props, find: findProps(items, "output", -1) });
     await rerender({ ...props, find: findProps(items, "output", 0) });
@@ -2395,23 +2391,23 @@ test("TranscriptSearch: a step's fold line is drawn as written and never marked,
     find: findProps(items, "engine", -1),
   };
   await withScrollingReader(props, async (container, rerender) => {
-    assert.equal(container.querySelector(".opened"), null, "both folds are closed");
+    assertNone(container.querySelector(".opened"), "both folds are closed");
     assert.equal(
       container.querySelector(".fold.engine .names")?.textContent,
       "watchdog: the engine stalled",
       "the engine line is drawn as written",
     );
-    assert.equal(container.querySelector("mark"), null, "a match in a closed fold is not marked, and no line is");
+    assertNone(container.querySelector("mark"), "a match in a closed fold is not marked, and no line is");
 
     await rerender({ ...props, find: findProps(items, "engine", 0) });
-    assert.equal(container.querySelector(".fold.engine .names mark"), null, "the engine line is not marked");
+    assertNone(container.querySelector(".fold.engine .names mark"), "the engine line is not marked");
     assert.equal(
       container.querySelector(".opened mark.current")?.textContent,
       "engine",
       "the engine fold opens and marks its match",
     );
     assert.equal(container.querySelectorAll("mark").length, 1, "the match in the fold's text is the only mark");
-    assert.equal(container.querySelector(".fold.brief mark"), null, "the brief's line is not marked");
+    assertNone(container.querySelector(".fold.brief mark"), "the brief's line is not marked");
   });
 });
 
@@ -2426,11 +2422,11 @@ test("TranscriptSearch: a current match in a call inside a folded tool run opens
   ];
   const props: Props = { conversation: conversation({ items }), seenAt: 1000, open: false };
   await withScrollingReader({ ...props, find: findProps(items, "make", -1) }, async (container, rerender) => {
-    assert.equal(container.querySelector("div.calls"), null, "the run is folded");
+    assertNone(container.querySelector("div.calls"), "the run is folded");
 
     await rerender({ ...props, find: findProps(items, "make", 0) });
     assert.equal(container.querySelector("div.calls mark.current")?.textContent, "make", "the run opens and marks it");
-    assert.equal(container.querySelector("div.calls .result"), null, "the call of the match stays folded");
+    assertNone(container.querySelector("div.calls .result"), "the call of the match stays folded");
   });
 });
 
@@ -2596,12 +2592,12 @@ test("Find: a compaction's summary opens when the current match moves into it, a
 test("TranscriptSearch: a reader drawn without a find, or with an empty query, has no mark", async () => {
   const items = [item({ kind: "reply", time: 100n, text: "build it" }), callItem("c1", "make build")];
   await withReader({ conversation: conversation({ items }), seenAt: 1000, open: false }, (container) => {
-    assert.equal(container.querySelector("mark"), null, "a reader without find marks nothing");
+    assertNone(container.querySelector("mark"), "a reader without find marks nothing");
   });
   await withReader(
     { conversation: conversation({ items }), seenAt: 1000, open: false, find: { query: "", matches: [], current: -1 } },
     (container) => {
-      assert.equal(container.querySelector("mark"), null, "a reader with an empty query marks nothing");
+      assertNone(container.querySelector("mark"), "a reader with an empty query marks nothing");
     },
   );
 });
@@ -2755,7 +2751,7 @@ test("RenderOnce: a running call re-renders its row when it gets its result, or 
         open: false,
       });
       assert.deepEqual(itemsRendered(counter), [call], "the call's row renders again as its running state changes");
-      assert.equal(container.querySelector(".call.running"), null, "the call is no longer running");
+      assertNone(container.querySelector(".call.running"), "the call is no longer running");
 
       counter.clear();
       await rerender({
@@ -2766,7 +2762,7 @@ test("RenderOnce: a running call re-renders its row when it gets its result, or 
       const rendered = itemsRendered(counter);
       assert.equal(rendered.length, 1, "one row renders again");
       assert.equal(rendered[0], call, "the row is the call that got its result");
-      assert.equal(container.querySelector(".running-mark"), null);
+      assertNone(container.querySelector(".running-mark"));
     },
   );
 });
@@ -3158,8 +3154,8 @@ test("Shapes: a compaction Rule that is open draws its summary, and a closed one
   const compaction = item({ kind: "compaction", time: localAt(20, 9, 0), text: "Synthetic summary.", trigger: "auto" });
   const props = { conversation: conversation({ items: [compaction] }), seenAt: lookedAt, now: today, onToggleOpen: () => {} };
   await withReader({ ...props, open: false }, (container) => {
-    assert.equal(container.querySelector(".compaction .summary"), null, "the summary is folded while closed");
-    assert.equal(container.querySelector(".rule.compaction.open"), null);
+    assertNone(container.querySelector(".compaction .summary"), "the summary is folded while closed");
+    assertNone(container.querySelector(".rule.compaction.open"));
   });
   await withReader({ ...props, open: true }, (container) => {
     assert.ok(container.querySelector(".rule.compaction.open") !== null, "the open Rule is marked open");
@@ -3292,7 +3288,7 @@ test("Shapes: a brief draws one EngineFold Brief line, with and without a step, 
     },
   );
   await withReader({ conversation: conversation({ items: [brief] }), seenAt: 10_000, open: false }, async (container) => {
-    assert.equal(container.querySelector(".owner-turn"), null, "a brief without a step is not the owner's turn");
+    assertNone(container.querySelector(".owner-turn"), "a brief without a step is not the owner's turn");
     assert.equal(container.querySelectorAll('[data-shape="line"]').length, 1, "one line is drawn");
     await clickControl(briefLine(container));
     assert.equal(briefLine(container).nextElementSibling?.textContent?.includes("Owned: export.go"), true);
@@ -3315,7 +3311,7 @@ test("Shapes: an engine round-0 prompt draws one EngineFold Engine line, with an
     },
   );
   await withReader({ conversation: conversation({ items: [round0] }), seenAt: 10_000, open: false }, async (container) => {
-    assert.equal(container.querySelector(".you"), null, "a round-0 prompt without a step is not YOU");
+    assertNone(container.querySelector(".you"), "a round-0 prompt without a step is not YOU");
     await clickControl(engineLine(container));
     assert.equal(engineLine(container).nextElementSibling?.textContent?.includes("second line"), true);
   });
@@ -3408,9 +3404,9 @@ test("Shapes: an event prompt draws one EventBlock from the engine, and a cron p
           "the event is labelled EVENT and the cron CRON",
         );
         assert.equal(blocks[0].querySelector(".words")?.textContent, "from the engine", "an event says from the engine");
-        assert.equal(blocks[1].querySelector(".words"), null, "a cron says no words");
+        assertNone(blocks[1].querySelector(".words"), "a cron says no words");
         assert.equal(blocks[0].dataset.tone, "engine");
-        assert.equal(container.querySelector(".you"), null, "neither prompt is YOU");
+        assertNone(container.querySelector(".you"), "neither prompt is YOU");
       },
     );
   }
@@ -3457,7 +3453,7 @@ test("Shapes: a reply draws one Reply, and unfinished text draws one live Reply 
     (container) => {
       const replies = [...container.querySelectorAll<HTMLElement>('[data-shape="reply"]')];
       assert.equal(replies.length, 2, "the reply and the live text are each one Reply");
-      assert.equal(replies[0].querySelector(".caret"), null, "a finished reply has no caret");
+      assertNone(replies[0].querySelector(".caret"), "a finished reply has no caret");
       assert.equal(replies[1].lastElementChild?.classList.contains("caret"), true, "the live reply ends in its caret");
     },
   ));
@@ -3487,7 +3483,7 @@ test("Shapes: an agent_finished item draws one TaskLine ending finished, failed 
       assert.deepEqual(lines.map((line) => line.querySelector(".name")?.textContent), ["Explore", "general-purpose"]);
       assert.deepEqual(lines.map((line) => line.querySelector(".arg")?.textContent), ["Map the repo", "Run the suite"]);
       assert.deepEqual(lines.map((line) => line.querySelector(".end")?.textContent), ["finished", "failed"]);
-      assert.equal(container.querySelector(".agent-finished"), null, "no agent_finished rule is drawn");
+      assertNone(container.querySelector(".agent-finished"), "no agent_finished rule is drawn");
     },
   ));
 
@@ -3562,7 +3558,7 @@ test("Shapes: a sending entry draws one YouBlock marked SENDING, with no time", 
       assert.ok(block !== null, "the sending entry draws a YouBlock");
       assert.equal(block.classList.contains("pending"), true, "the block is pending");
       assert.equal(block.querySelector(".label")?.textContent, "SENDING");
-      assert.equal(block.querySelector(".at"), null, "a sending block has no time");
+      assertNone(block.querySelector(".at"), "a sending block has no time");
       assert.equal(block.textContent?.includes("keep the pin"), true, "the block holds the text");
     },
   ));
@@ -3593,7 +3589,7 @@ test("StepEndFacts: a step end draws the rounds, time, files and lines of its it
 test("StepEndFacts: a step end with no facts draws no facts line, and uncounted facts draw only rounds and time", async () => {
   const bare = item({ kind: "prompt", time: 100n, sender: "event", text: stepEndText });
   await withReader({ conversation: conversation({ items: [bare] }), seenAt: 10_000, open: false }, (container) => {
-    assert.equal(container.querySelector(".facts"), null, "no facts were given, so no facts line is drawn");
+    assertNone(container.querySelector(".facts"), "no facts were given, so no facts line is drawn");
   });
   const uncounted = item({
     kind: "prompt",

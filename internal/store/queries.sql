@@ -643,7 +643,7 @@ ORDER BY epics.id;
 
 -- name: ListBuildEpics :many
 SELECT epics.id FROM epics
-WHERE epics.base <> '' AND epics.phase NOT IN ('met_at_base', 'clean', 'ended_with_gaps', 'released', 'done', 'stopped',
+WHERE epics.base <> '' AND epics.phase NOT IN ('clean', 'ended_with_gaps', 'released', 'done', 'stopped',
     'closed_superseded', 'closed_shipped', 'closed_abandoned')
   AND EXISTS (SELECT 1 FROM epic_tasks WHERE epic_tasks.epic = epics.id AND epic_tasks.status = 'open')
 ORDER BY epics.id;
@@ -735,9 +735,6 @@ INSERT INTO epic_requirements (epic, position, id, text, evidence, kind, item) V
 
 -- name: ListEpicRequirements :many
 SELECT * FROM epic_requirements WHERE epic = ? ORDER BY position;
-
--- name: DropEpicRequirement :exec
-UPDATE epic_requirements SET dropped_by = sqlc.arg(decision) WHERE epic = sqlc.arg(epic) AND id = sqlc.arg(id);
 
 -- name: SetEpicRequirementItem :execrows
 UPDATE epic_requirements SET item = sqlc.arg(item) WHERE epic = sqlc.arg(epic) AND id = sqlc.arg(id);
@@ -1338,12 +1335,6 @@ SELECT * FROM epic_questions WHERE epic = ? AND state = 'open' ORDER BY seq;
 -- name: GetEpicQuestion :one
 SELECT * FROM epic_questions WHERE epic = ? AND seq = ?;
 
--- name: InsertEpicMetAtBase :exec
-INSERT INTO epic_met_at_base (epic, question, path, attempt, requirements) VALUES (?, ?, ?, ?, ?);
-
--- name: GetEpicMetAtBase :one
-SELECT * FROM epic_met_at_base WHERE epic = ? AND question = ?;
-
 -- name: InsertEpicParkQuestionRun :exec
 INSERT INTO epic_park_question_runs (epic, question, path) VALUES (?, ?, ?);
 
@@ -1595,8 +1586,9 @@ UPDATE due_resumes SET state = 'done' WHERE id = ?;
 UPDATE due_resumes SET state = 'done' WHERE kind = ? AND target = ?;
 
 -- name: InsertEpicNodeCheck :exec
-INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
+    on_controller)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: GetEpicNodeCheck :one
@@ -1751,10 +1743,10 @@ SELECT epic, at FROM epic_seen;
 
 -- name: InsertPlannerAction :exec
 INSERT INTO planner_actions (
-    epic, turn, position, kind, node, task, close_kind, by_epic, undo_none, reason, state, refusal, requirement, item,
+    epic, turn, position, kind, node, task, close_kind, by_epic, reason, state, refusal, requirement, item,
     deliverable, files, remove_files, reviewer, split_tasks
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListPendingPlannerActions :many
 SELECT * FROM planner_actions WHERE state = 'pending' ORDER BY epic, turn, position;
@@ -2089,7 +2081,7 @@ ORDER BY planner_unresolvable.position;
 SELECT * FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn;
 
 -- name: InsertEpicGapTurn :exec
-INSERT INTO epic_gap_turns (epic, gap, turn, reason, created) VALUES (?, ?, ?, ?, ?);
+INSERT INTO epic_gap_turns (epic, gap, turn, reason, base, signature, created) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicGapTurns :many
 SELECT * FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn;
@@ -2267,7 +2259,12 @@ SELECT edges.after AS contract,
            SELECT newest.state FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
        ), '') AS TEXT) AS state,
-       CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase
+       CAST(COALESCE((
+           SELECT newest.at FROM contract_states AS newest
+           WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
+       ), 0) AS INTEGER) AS state_at,
+       CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase,
+       CAST(COALESCE(after_epics.phase_at, 0) AS INTEGER) AS phase_at
 FROM design_edges AS edges
 LEFT JOIN epics AS after_epics ON after_epics.id = edges.after
 WHERE edges.contract = ?
@@ -2275,15 +2272,15 @@ ORDER BY edges.after;
 
 -- name: ListHeldEpics :many
 SELECT epics.id, epics.repository, epics.host,
-       CAST(COALESCE((
-           SELECT held.seq FROM epic_questions AS held
-           WHERE held.epic = epics.id AND held.label = 'held' ORDER BY held.seq DESC LIMIT 1
-       ), 0) AS INTEGER) AS question,
-       CAST(COALESCE((
-           SELECT held.choice FROM epic_questions AS held
-           WHERE held.epic = epics.id AND held.label = 'held' ORDER BY held.seq DESC LIMIT 1
-       ), '') AS TEXT) AS answer
-FROM epics WHERE epics.phase = 'held' ORDER BY epics.created, epics.id;
+       CAST(COALESCE(held.seq, 0) AS INTEGER) AS question,
+       CAST(COALESCE(held.text, '') AS TEXT) AS question_text,
+       CAST(COALESCE(held.state, '') AS TEXT) AS question_state,
+       CAST(COALESCE(held.choice, '') AS TEXT) AS answer
+FROM epics
+LEFT JOIN epic_questions AS held ON held.epic = epics.id AND held.seq = (
+    SELECT MAX(newest.seq) FROM epic_questions AS newest WHERE newest.epic = epics.id AND newest.label = 'held'
+)
+WHERE epics.phase = 'held' ORDER BY epics.created, epics.id;
 
 -- name: StartHeldEpic :execrows
 UPDATE epics SET base = sqlc.arg(base), stored_base = sqlc.arg(base), phase = 'accepted', phase_at = sqlc.arg(at)
@@ -2335,8 +2332,10 @@ WHERE NOT EXISTS (
 ORDER BY contracts.created, contracts.id;
 
 -- name: InsertIntegrateRound :exec
-INSERT INTO integrate_rounds (epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, created)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO integrate_rounds (
+    epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, signature, created
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (epic, path, attempt, task, round) DO NOTHING;
 
 -- name: ComposeIntegrateRound :execrows
@@ -2360,7 +2359,7 @@ WHERE epic = sqlc.arg(epic) AND path = sqlc.arg(path) AND attempt = sqlc.arg(att
   AND result = sqlc.arg(was);
 
 -- name: FailIntegrateRound :execrows
-UPDATE integrate_rounds SET outcome = 'failed', failure = sqlc.arg(failure)
+UPDATE integrate_rounds SET outcome = 'failed', failure = sqlc.arg(failure), signature = sqlc.arg(signature)
 WHERE epic = sqlc.arg(epic) AND path = sqlc.arg(path) AND attempt = sqlc.arg(attempt)
   AND task = sqlc.arg(task) AND round = sqlc.arg(round) AND outcome = '';
 

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { type JSX, render } from "preact";
 
 import { CompactHead, type CompactBadge } from "./compacthead";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // withHead renders the element into a fresh test DOM, runs the check on its container, and removes the DOM.
 async function withHead(element: JSX.Element, check: (container: HTMLElement) => void): Promise<void> {
@@ -28,7 +28,7 @@ test("PhoneHead: with nothing asking the line has no attention class and no cask
     const line = container.querySelector(".compact");
     assert.notEqual(line, null);
     assert.equal(line?.classList.contains("attention") ?? true, false);
-    assert.equal(container.querySelector(".cask"), null);
+    assertNone(container.querySelector(".cask"));
   });
 });
 

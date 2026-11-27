@@ -10,7 +10,7 @@ import { gets } from "./fixtures/epics";
 import type { EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 import type { Phase } from "./phases";
 import { ContextBand, EpicPin } from "./taskband";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // now is the fixtures' instant in unix seconds: the clock the band reads its durations against.
 const now = Date.parse(liveEpoch) / 1000;
@@ -74,7 +74,7 @@ test("TaskBand: a quiet epic's pin draws no blocker", () =>
     assert.ok(pin !== null, "the pin is not a button.epic-pin");
     assert.equal(textOf(pin, ".slug"), "orbit-labels");
     assert.equal(textOf(pin, ".words"), "releasing · 4 min · 3 of 3 tasks done");
-    assert.equal(pin.querySelector(".blocker"), null);
+    assertNone(pin.querySelector(".blocker"));
   }));
 
 test("TaskBand: pressing the pin opens the epic once", () => {

@@ -9,7 +9,7 @@ import (
 
 // inboxTidyFinalPhases returns the stored phases that end an epic for good, which the final-epic rule ages out.
 func inboxTidyFinalPhases() []string {
-	return []string{"released", "done", "closed_superseded", "closed_shipped", "closed_abandoned", "met_at_base"}
+	return []string{"released", "done", "closed_superseded", "closed_shipped", "closed_abandoned"}
 }
 
 // inboxTidyFinalStored returns the stored epic id, in phase, last changed at changed and last seen at seen, unix seconds.

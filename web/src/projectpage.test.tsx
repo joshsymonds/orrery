@@ -154,7 +154,7 @@ test("ProjectPage titles its row with the project's name, and New session here c
     assert.equal(one(page, "header .crumb.here").textContent, "app");
     buttonNamed(one(page, ".acts"), "New session here").click();
     assert.deepEqual(calls, [`new:${directory}`]);
-    assert.equal(page.querySelector(".cmdbar"), null, "wide, the New session here button is in the title row, not a foot bar");
+    assertNone(page.querySelector(".cmdbar"), "wide, the New session here button is in the title row, not a foot bar");
   });
 });
 
@@ -207,12 +207,12 @@ test("ProjectPage draws every conversation of the project, an epic with no liste
     assert.equal(one(waiting, ".said.asked").textContent, "Which branch should I merge?");
     assert.equal(one(waiting, ".end .id").textContent, "1m");
     assert.equal(one(working, ".said").textContent, "step_start alpha · 1:40");
-    assert.equal(working.querySelector(".said.asked"), null, "a working pane asks nothing");
+    assertNone(working.querySelector(".said.asked"), "a working pane asks nothing");
     assert.equal(one(own, ".t").textContent, "gamma", "the row names the epic it holds");
     assert.equal(one(own, "svg.glyph").getAttribute("data-state"), "working", "the row reads the epic's state");
     assertNone(own.querySelector(".said"), "the row says nothing it last said");
     assert.equal(one(own, ".end .id").textContent, "5m");
-    assert.equal(container.querySelector(".pconv .ctx"), null, "no row draws a context meter (DL-G5)");
+    assertNone(container.querySelector(".pconv .ctx"), "no row draws a context meter (DL-G5)");
     own.click();
     assert.deepEqual(calls, [`open:${project.convos[2].key}`]);
   });
@@ -237,7 +237,7 @@ test("ProjectPage unfolds its ended line into the ended conversations and their 
   await withDom((container) => {
     const calls: string[] = [];
     draw(container, <ProjectPage project={projectOfTree()} now={now} narrow={false} {...handlersOf(calls)} />);
-    assert.equal(container.querySelector('button.pc-row[data-key="session:done"]'), null);
+    assertNone(container.querySelector('button.pc-row[data-key="session:done"]'));
     const line = one(container, "button.fold-line");
     assert.equal(line.textContent.trim(), "1 ended conversation");
     act(() => {
@@ -291,8 +291,8 @@ test("WaitsOnYou: a project page draws a put-off waiting conversation quiet: the
     const line = one(container, 'button.pc-row[data-key="pane:%1"]');
     assert.equal(one(line, "svg.glyph").getAttribute("data-state"), "idle");
     assert.equal(one(line, ".said").textContent, "Which branch should I merge?", "its words stay");
-    assert.equal(line.querySelector(".said.asked"), null, "a put-off question is not drawn as asking");
-    assert.equal(container.querySelector(".counts .is-attention"), null, "nothing is counted as waiting on you");
+    assertNone(line.querySelector(".said.asked"), "a put-off question is not drawn as asking");
+    assertNone(container.querySelector(".counts .is-attention"), "nothing is counted as waiting on you");
   });
 });
 
@@ -312,6 +312,6 @@ test("WaitsOnYou: a project page in the Archived view draws an archived waiting 
     draw(container, <ProjectPage project={project} now={now} narrow={false} {...handlersOf([])} />);
     const line = one(container, 'button.pc-row[data-key="pane:%1"]');
     assert.equal(one(line, "svg.glyph").getAttribute("data-state"), "idle");
-    assert.equal(line.querySelector(".said.asked"), null, "an archived question is not drawn as asking");
+    assertNone(line.querySelector(".said.asked"), "an archived question is not drawn as asking");
   });
 });

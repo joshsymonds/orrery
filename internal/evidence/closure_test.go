@@ -98,24 +98,4 @@ func TestClosureEvidenceKind(t *testing.T) {
 			}
 		}
 	})
-	t.Run("test files are Go, web and android/app/src/test Kotlin tests", func(t *testing.T) {
-		t.Parallel()
-		cases := []struct {
-			file string
-			want bool
-		}{
-			{"internal/x/x_test.go", true},
-			{"web/src/x.test.ts", true},
-			{"web/src/x.test.tsx", true},
-			{"android/app/src/test/x/A.kt", true},
-			{"android/app/src/main/x/A.kt", false},
-			{"internal/x/x.go", false},
-			{"web/src/x.ts", false},
-		}
-		for _, c := range cases {
-			if got := TestFile(c.file); got != c.want {
-				t.Errorf("TestFile(%q) = %t, want %t", c.file, got, c.want)
-			}
-		}
-	})
 }

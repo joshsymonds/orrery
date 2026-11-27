@@ -129,14 +129,13 @@ func readSide(ctx context.Context, host hostexec.Host, repo, rev string, paths [
 	return content, nil
 }
 
-// watchedPaths returns the changed paths a guard names, and every changed node test file, which the DOM assert rule
-// reads, in change order.
+// watchedPaths returns the changed paths the set names, as guarded files or capture files, in change order.
 func watchedPaths(set Set, changed []string) []string {
 	guarded := members(set.Guarded)
 	captures := members(set.Captures)
 	watched := make([]string, 0, len(changed))
 	for _, name := range changed {
-		if guarded[name] || captures[name] || nodeTestPath(name) {
+		if guarded[name] || captures[name] {
 			watched = append(watched, name)
 		}
 	}

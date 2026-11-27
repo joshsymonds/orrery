@@ -175,42 +175,6 @@ func TestDoneOvertakesTheOpenQuestion(t *testing.T) {
 	}
 }
 
-// TestMetAtBaseEndOvertakesTheOtherOpenQuestions checks that the owner's end answer to a met-at-base park question,
-// which ends the epic met_at_base, overtakes the planner's question still open in the same write, and leaves the park
-// question answered end.
-func TestMetAtBaseEndOvertakesTheOtherOpenQuestions(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openEpicStore(t)
-	keepOld := overtakenKeepOld()
-	questionedEpic(t, s, keepOld)
-	parkRedMetAtBase(t, s)
-
-	at := overtakenAt()
-	if _, err := s.AnswerQuestion(ctx, claimEpic, "D3", "", 2, ChoiceEnd, Maker{By: MakerOwner}, at); err != nil {
-		t.Fatalf("AnswerQuestion end: %v", err)
-	}
-
-	if row := storedEpicRow(t, s); row.Phase != phaseMetAtBase {
-		t.Fatalf("phase after the end answer = %q, want met_at_base", row.Phase)
-	}
-	park := metAtBaseQuestionR1()
-	park.Seq, park.State, park.Choice = 2, QuestionAnswered, ChoiceEnd
-	if got, want := questionsOf(t, s), []EpicQuestion{overtakenKeepOldQ1(), park}; !reflect.DeepEqual(
-		got, want,
-	) {
-		t.Errorf("questions after the end answer = %+v, want %+v", got, want)
-	}
-	const why = "the epic is met_at_base, and it ended without its answer"
-	want := []EpicDecision{{
-		Seq: 4, ID: "overtaken:Q1", Text: "Q1 keep-old-tasks closed as overtaken: " + why + ".", Time: at,
-		Maker: Maker{By: MakerOrreryd},
-	}}
-	if got := overtakenDecisionsOf(t, s); !reflect.DeepEqual(got, want) {
-		t.Errorf("overtaken decisions after the end answer = %+v, want %+v", got, want)
-	}
-}
-
 // TestAnEpicNotEndedForGoodKeepsItsOpenQuestions checks that an ending a release, a correction or a replan still moves
 // the epic on from overtakes nothing: an epic that ends clean, before its release, and one that ends with gaps, whose
 // owner may still correct it, keep the planner's question open and record no overtaken decision.
@@ -265,7 +229,7 @@ func TestAQuestionLeftOpenThroughGapsIsOvertakenWhenTheReleaseEnds(t *testing.T)
 	); err != nil {
 		t.Fatalf("EndEpicWithGaps: %v", err)
 	}
-	if err := s.ReleaseEpic(ctx, claimEpic, nil, Maker{By: MakerOwner}, completedAt()); err != nil {
+	if err := s.ReleaseEpic(ctx, claimEpic, Maker{By: MakerOwner}, completedAt()); err != nil {
 		t.Fatalf("ReleaseEpic: %v", err)
 	}
 	if got := questionsOf(t, s)[0]; !reflect.DeepEqual(got, openStored(keepOld, 1, 1)) {
@@ -333,13 +297,13 @@ func TestStartHeldEpicOvertakesAnOpenHeldQuestion(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 
 	const base = "0123456789abcdef0123456789abcdef01234567"
 	at := overtakenAt()
-	if err := s.StartHeldEpic(ctx, claimEpic, base, at); err != nil {
+	if err := s.StartHeldEpic(ctx, claimEpic, base, "once its last predecessor shipped", at); err != nil {
 		t.Fatalf("StartHeldEpic: %v", err)
 	}
 
@@ -348,7 +312,7 @@ func TestStartHeldEpicOvertakesAnOpenHeldQuestion(t *testing.T) {
 	if got := questionsOf(t, s); !reflect.DeepEqual(got, []EpicQuestion{question}) {
 		t.Errorf("questions after the start = %+v, want the held question overtaken", got)
 	}
-	const why = "the epic started at base " + base + " once its predecessors shipped, without its answer"
+	const why = "the epic started at base " + base + " once its last predecessor shipped, without its answer"
 	want := []EpicDecision{{
 		Seq: 4, ID: "overtaken:Q1", Text: "Q1 held closed as overtaken: " + why + ".", Time: at,
 		Maker: Maker{By: MakerOrreryd},
@@ -371,7 +335,7 @@ func TestStartHeldEpicKeepsAHeldQuestionAnsweredStart(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 	if _, err := s.AnswerQuestion(
@@ -380,7 +344,9 @@ func TestStartHeldEpicKeepsAHeldQuestionAnsweredStart(t *testing.T) {
 		t.Fatalf("AnswerQuestion start: %v", err)
 	}
 
-	if err := s.StartHeldEpic(ctx, claimEpic, "0123456789abcdef0123456789abcdef01234567", overtakenAt()); err != nil {
+	if err := s.StartHeldEpic(
+		ctx, claimEpic, "0123456789abcdef0123456789abcdef01234567", "as the answer start to Q1 chose", overtakenAt(),
+	); err != nil {
 		t.Fatalf("StartHeldEpic: %v", err)
 	}
 
@@ -394,13 +360,12 @@ func TestStartHeldEpicKeepsAHeldQuestionAnsweredStart(t *testing.T) {
 	}
 }
 
-// TestFinalPhaseNamesThePhasesAnEpicEndsInForGood checks that met_at_base, released, done and the closed phases are
-// final, and that every other phase, the ended phases a release, a correction or a replan moves on from among them, is
+// TestFinalPhaseNamesThePhasesAnEpicEndsInForGood checks that released, done and the closed phases are final, and that every other phase, the ended phases a release, a correction or a replan moves on from among them, is
 // not.
 func TestFinalPhaseNamesThePhasesAnEpicEndsInForGood(t *testing.T) {
 	t.Parallel()
 	for phase, want := range map[string]bool{
-		"met_at_base": true, "released": true, "done": true,
+		"released": true, "done": true,
 		PhaseClosedSuperseded: true, PhaseClosedShipped: true, PhaseClosedAbandoned: true,
 		"clean": false, "ended_with_gaps": false, "stopped": false, "releasing": false, "correcting": false,
 		"accepted": false, "held": false, "built": false, "reviewing": false,

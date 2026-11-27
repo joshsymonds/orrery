@@ -113,7 +113,7 @@ test("an orreryd epic's state word is its track part in each track phase, and it
     ["clean", "releasing"],
     ["releasing", "releasing"],
     ["stopped", "stopped"],
-    ["met_at_base", "met_at_base"],
+    ["held", "held"],
   ];
   for (const [phase, word] of words) {
     assert.equal(stateOf(detail({ epic: { ...orreryd, outcome: phase } })), word, phase);

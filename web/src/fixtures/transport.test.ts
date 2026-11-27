@@ -834,7 +834,7 @@ test("FixtureTransport: page/ask-error keeps the Ask open with the refused-answe
       askText(root, ".inote.error")?.includes("Not answered: the question changed before your answer arrived.") === true,
     (root) => {
       assertNoFailure(root);
-      assert.equal(askOf(root)?.querySelector(".opt.picked"), null, "no option is held once the answer is refused");
+      assertNone(askOf(root)?.querySelector(".opt.picked"), "no option is held once the answer is refused");
       assert.equal(askText(root, ".foot .inote"), null, "no sending foot is drawn");
     },
   );
@@ -947,7 +947,7 @@ test("FixtureTransport: page/ask-unanswerable draws the note that the question c
     (root) => askText(root, "p.inote") === "This question cannot be answered from here. Reply in words below.",
     (root) => {
       assertNoFailure(root);
-      assert.equal(askOf(root)?.querySelector(".opts"), null, "no option is drawn");
+      assertNone(askOf(root)?.querySelector(".opts"), "no option is drawn");
     },
   );
 });
@@ -999,7 +999,7 @@ test("EpicReview: page/epic-reviewing draws Review with both reviewers and the f
         "round 1 · open · a fix plan will close it",
         "its open closure is drawn under it",
       );
-      assert.equal(root.querySelector(".epic-page section.release"), null, "no Release is drawn before the release");
+      assertNone(root.querySelector(".epic-page section.release"), "no Release is drawn before the release");
     },
   );
 });
@@ -1020,30 +1020,7 @@ test("ReleaseTable: page/epic-releasing draws Release with step 2 running and th
         "Then: the judge reads the tag and the notes, and the epic ends released.",
         "the Then line is drawn under the table",
       );
-      assert.equal(root.querySelector(".epic-page section.release .call-line"), null, "no release call is made");
-    },
-  );
-});
-
-test("ReleaseFrom: page/epic-release-failed draws step 2 failed and Release from step 2 offered, no call made", (t) => {
-  mockTimers(t, ["setTimeout"]);
-  return withStory(
-    t,
-    Page["epic-release-failed"],
-    (root) => root.querySelector('.epic-page section.release [data-step="2"] .cell.bad') !== null,
-    (root) => {
-      assertNoFailure(root);
-      assert.ok(root.querySelector('.epic-page section.release [data-step="2"] .cell')?.textContent.includes("failed"));
-      assert.ok(
-        root.querySelector(".epic-page section.release .tr-detail .inote.error")?.textContent.includes("CI is red on the tag"),
-        "step 2's reason is drawn",
-      );
-      const offered = [...root.querySelectorAll(".epic-page section.release button")].filter(
-        (button) => button.textContent === "Release from step 2",
-      );
-      assert.equal(offered.length, 1, "Release from step 2 is offered once");
-      assert.equal(root.querySelector(".epic-page section.release .sure"), null, "no confirm is open");
-      assert.equal(root.querySelector(".epic-page section.release .call-line"), null, "no release call is made");
+      assertNone(root.querySelector(".epic-page section.release .call-line"), "no release call is made");
     },
   );
 });
@@ -1065,8 +1042,8 @@ test("EpicClose: page/epic-ended-gaps draws Report with Release it anyway and Cl
       );
       const owner = [...root.querySelectorAll(".epic-page section.report .gaps-acts button")].map((button) => button.textContent);
       assert.deepEqual(owner, ["Release it anyway", "Close as…"], "the two owner calls are drawn");
-      assert.equal(root.querySelector(".epic-page section.report .sure"), null, "no confirm is open");
-      assert.equal(root.querySelector(".epic-page section.report .call-line"), null, "no close call is made");
+      assertNone(root.querySelector(".epic-page section.report .sure"), "no confirm is open");
+      assertNone(root.querySelector(".epic-page section.report .call-line"), "no close call is made");
     },
   );
 });
@@ -1263,7 +1240,7 @@ test("FixtureTransport: page/worker-running draws the worker session with a live
         dock?.querySelector("textarea")?.getAttribute("placeholder"),
         "Nudge export-cli. It interrupts the turn, then gives it your words",
       );
-      assert.equal(root.querySelector(".worker-session .step-card"), null, "no step end is drawn while the step runs");
+      assertNone(root.querySelector(".worker-session .step-card"), "no step end is drawn while the step runs");
     },
   );
 });
@@ -1467,7 +1444,7 @@ test("SteerMenu: page/epic-handover at the desk draws the menu headed Steer rota
       const offered = [...(menu?.querySelectorAll(".steer-row:not(.current):not(.new) .t") ?? [])].map((row) => row.textContent);
       assert.ok(offered.includes("Retry backoff and jitter for the telemetry uploader"), "the project's live conversation is offered");
       assert.equal(menu?.querySelector(".steer-row.new .t")?.textContent, "A new conversation in lighthouse");
-      assert.equal(root.querySelector("ul.talk"), null, "the Talk list is gone");
+      assertNone(root.querySelector("ul.talk"), "the Talk list is gone");
       assert.ok(!titleRowTexts(root).includes("Talk"), "the title row has no Talk command");
     },
     wideWidth,
@@ -1487,9 +1464,12 @@ test("SteerMenu: at 412 wide page/epic-handover opens the menu from the foot bar
         [...root.querySelectorAll(".epic-page .cmdbar button")].some((button) => button.textContent === "More"),
         "the foot bar holds More",
       );
-      assert.equal(root.querySelector(".epic-page .title-row .icon"), null, "the title row holds no steering command");
-      assert.equal(root.querySelector(".steer-anchor"), null, "no desk anchor is drawn at this width");
-      assert.equal(root.querySelector('[role="dialog"][aria-label="rota-export"]'), null, "More's sheet closes once its item opens the menu");
+      assertNone(root.querySelector(".epic-page .title-row .icon"), "the title row holds no steering command");
+      assertNone(root.querySelector(".steer-anchor"), "no desk anchor is drawn at this width");
+      assertNone(
+        root.querySelector('[role="dialog"][aria-label="rota-export"]'),
+        "More's sheet closes once its item opens the menu",
+      );
     },
     412,
   );
@@ -1691,7 +1671,7 @@ test("FixtureTransport: page/epic-parked draws notices-usable on the owner's par
         ["Retry"],
         "the park's Ask answers with Retry alone, and no Something else",
       );
-      assert.equal(park?.querySelector("textarea"), null, "no question's answer box is drawn");
+      assertNone(park?.querySelector("textarea"), "no question's answer box is drawn");
       assert.deepEqual(
         [...root.querySelectorAll(".epic-page section.now .doors button")].map((button) => button.textContent),
         ["Stop…"],
@@ -1752,7 +1732,7 @@ test("FixtureTransport: page/epic-planning draws buoy-feeds with its summary, ro
       root.querySelector(".epic-page .happen.just") !== null,
     (root) => {
       assertNoFailure(root);
-      assert.equal(root.querySelector(".epic-page section.tasks"), null, "no Tasks section is drawn");
+      assertNone(root.querySelector(".epic-page section.tasks"), "no Tasks section is drawn");
       assert.equal(nowAsk(root), null, "no Ask is drawn");
       assert.deepEqual(
         [...root.querySelectorAll(".epic-page .happen.just .what")].map((what) => what.textContent),
@@ -1808,7 +1788,7 @@ test("FixtureTransport: page/epic-evidence draws R4 open, both runs' logs, and t
         "shots/export-refused.png · kept · 49152 bytes",
         "trace.zip · too large to keep · 52428800 bytes",
       ]);
-      assert.equal(root.querySelector(".epic-page section.requirements .unavailable"), null, "every log and image is read");
+      assertNone(root.querySelector(".epic-page section.requirements .unavailable"), "every log and image is read");
     },
   );
 });
@@ -1923,7 +1903,7 @@ test("FixtureTransport: page/epic-stop-confirm at 412 wide draws the confirm she
     (root) => root.querySelector('[role="dialog"][aria-label="Stop rota-export?"]') !== null,
     (root) => {
       assertNoFailure(root);
-      assert.equal(root.querySelector('[role="dialog"][aria-label="rota-export"]'), null, "More's sheet is closed");
+      assertNone(root.querySelector('[role="dialog"][aria-label="rota-export"]'), "More's sheet is closed");
     },
     phoneWidth,
   );
@@ -2007,7 +1987,7 @@ test("FixtureTransport: page/inbox-rail draws the inbox collapsed to its rail be
     (root) => {
       assertNoFailure(root);
       assert.ok(root.querySelectorAll("nav.rail.start .rail-tiles .vtile").length > 0, "the rail draws a tile per project");
-      assert.equal(root.querySelector(".pfly"), null, "no flyout is open");
+      assertNone(root.querySelector(".pfly"), "no flyout is open");
     },
   );
 });
@@ -2036,7 +2016,7 @@ test("FixtureTransport: page/inbox-narrow draws the expanded inbox beside pane %
     (root) => convoWorking(root),
     (root) => {
       assertNoFailure(root);
-      assert.equal(root.querySelector("nav.rail.start"), null, "no rail is drawn");
+      assertNone(root.querySelector("nav.rail.start"), "no rail is drawn");
     },
   );
 });

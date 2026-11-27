@@ -596,7 +596,7 @@ func (s *Store) ClaimTurn(ctx context.Context, epic string, at time.Time) (EpicT
 }
 
 // checkClaimable returns ErrNoEpic for an unknown epic, and ErrNotClaimable when the epic is in a final phase
-// (FinalPhase: met_at_base, released, done or closed), paused or question parked, has a running turn, or has no pending
+// (FinalPhase: released, done or closed), paused or question parked, has a running turn, or has no pending
 // trigger. A planner park leaves the epic claimable.
 func checkClaimable(ctx context.Context, queries *sqlcgen.Queries, epic string) error {
 	head, err := epicHead(ctx, queries, epic)
@@ -1173,9 +1173,9 @@ func endTurn(ctx context.Context, queries *sqlcgen.Queries, epic string, turn in
 }
 
 // setParked parks epic with reason, cut to TurnReasonMax bytes, as class of subject, in the caller's write. A question
-// class opens the park question of epic for it, which is final when the epic's phase is met_at_base, so a park of an epic the
-// owner ended declares no choice. A planner class is stored by parkPlanner. setParked returns the seq of the park question
-// it opens, and 0 when the planner is woken instead. An unknown epic is ErrNoEpic.
+// class opens the park question of epic for it. A release_owner_stop park is stored with no question. A planner class
+// is stored by parkPlanner. setParked returns the seq of the park question it opens, and 0 when the planner is woken or
+// no question opens. An unknown epic is ErrNoEpic.
 func setParked(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1185,15 +1185,17 @@ func setParked(
 	reason string,
 	at time.Time,
 ) (int64, error) {
-	head, err := epicHead(ctx, queries, epic)
-	if err != nil {
+	if _, err := epicHead(ctx, queries, epic); err != nil {
 		return 0, err
 	}
 	park := capTurnText(reason)
 	if !class.OpensQuestion() {
 		return parkPlanner(ctx, queries, epic, class, subject, park, at)
 	}
-	return openPark(ctx, queries, epic, park, class, parkQuestion(park, head.Phase == phaseMetAtBase))
+	if class == ParkClassReleaseOwnerStop {
+		return 0, setPark(ctx, queries, epic, park, class)
+	}
+	return openPark(ctx, queries, epic, park, class, parkQuestion(park))
 }
 
 // openPark parks epic with park as class and opens question as its park question, in the caller's write. It returns
@@ -1218,10 +1220,12 @@ func setPark(ctx context.Context, queries *sqlcgen.Queries, epic, park string, c
 }
 
 // parkEpicAs parks epic with reason as class of subject, in the caller's write. A question class opens the park question
-// and adds reason as a tell that carries it, and the epic's steerer is told of the question. A planner class opens no
-// question and adds no tell: it adds the pending trigger that wakes the planner, which carries reason as its cause. A
-// planner park that parkPlanner sends to the owner is stored as retry_bound instead: parkPlanner has opened its question
-// and added its tell, so no trigger is added.
+// and adds reason as a tell that carries it, and the epic's steerer is told of the question. A release_owner_stop park
+// opens no question and adds reason as a tell with no question, and no trigger. A release_step park adds reason as a
+// tell with no question, and a trigger that wakes the planner with the whole of reason as its cause. A planner class
+// opens no question and adds no tell: it adds the pending trigger that wakes the planner, which carries reason as its
+// cause. A planner park that parkPlanner sends to the owner is stored as retry_bound instead: parkPlanner has opened its
+// question and added its tell, so no trigger is added.
 func parkEpicAs(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1237,7 +1241,9 @@ func parkEpicAs(
 
 // parkEpicQuestion parks epic as parkEpicAs does, in the caller's write, and returns the seq of the park question it
 // opens: a question class's question, or the retry_bound question of a planner park parkPlanner sends to the owner. It
-// returns 0 when the park opens none, which wakes the planner instead.
+// returns 0 when the park opens none, which wakes the planner instead, or, for release_owner_stop, which the owner holds
+// with its tell and no trigger. A release_step park's tell is cut to TurnReasonMax bytes like its park, but its trigger
+// carries the whole of reason, since the planner's prompt shows a trigger's cause in full.
 func parkEpicQuestion(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1252,10 +1258,18 @@ func parkEpicQuestion(
 	if err != nil {
 		return 0, err
 	}
-	if class.OpensQuestion() {
+	switch {
+	case class == ParkClassReleaseOwnerStop:
+		return 0, insertTell(ctx, queries, epic, park, at)
+	case class == ParkClassReleaseStep:
+		err = insertTell(ctx, queries, epic, park, at)
+		if err != nil {
+			return 0, err
+		}
+		return 0, insertParkTrigger(ctx, queries, epic, reason, at)
+	case class.OpensQuestion():
 		return question, insertQuestionTell(ctx, queries, epic, park, question, at)
-	}
-	if question == 0 {
+	case question == 0:
 		return 0, insertParkTrigger(ctx, queries, epic, park, at)
 	}
 	return question, nil

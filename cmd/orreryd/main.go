@@ -1192,7 +1192,7 @@ func startSessions(
 		return nil, err
 	}
 	if st != nil {
-		stateDir, childEnviron, err := adoptSessionState(ctx, st, hostName, getenv)
+		stateDir, childEnviron, err := adoptSessionState(ctx, st, hostName, getenv, logger)
 		if err != nil {
 			return nil, err
 		}
@@ -1249,7 +1249,7 @@ func startSessions(
 		host.startCron(ctx)
 		host.startEvidence(ctx, st, stateDir, opts, childEnviron, hosts, logger)
 		evidence = host.evidence
-		host.startNodeChecks(ctx, st, stateDir, opts, childEnviron, hosts, logger)
+		host.startNodeChecks(ctx, st, stateDir, opts, childEnviron, hosts, hostName, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
 			planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), stateDir, hosts, logger,
@@ -1399,8 +1399,9 @@ func adoptSessionState(
 	st *store.Store,
 	hostName string,
 	getenv func(string) string,
+	logger *slog.Logger,
 ) (string, []string, error) {
-	stateDir, childEnviron, err := sessionState(ctx, getenv)
+	stateDir, childEnviron, err := sessionState(ctx, getenv, logger)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1649,14 +1650,16 @@ func (h *sessionHost) stop() error {
 
 // sessionState returns the state directory getenv names and the environment of every child a holder runs: sessions,
 // steps and gates alike build with Gradle daemonless (enginehost.GradleEnviron), since a holder's scope is stopped when
-// the holder ends, which would end a daemon another step's build runs in.
-func sessionState(ctx context.Context, getenv func(string) string) (string, []string, error) {
+// the holder ends, which would end a daemon another step's build runs in, and with the machine's own Gradle settings
+// from the orrery config directory (enginehost.MachineGradleDir).
+func sessionState(ctx context.Context, getenv func(string) string, logger *slog.Logger) (string, []string, error) {
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
 		return "", nil, fmt.Errorf("step worktrees: %w", err)
 	}
 	environ, err := enginehost.GradleEnviron(
-		ctx, hostexec.NewLocal(), os.Environ(), stateDir, enginehost.UserGradleHome(os.Getenv))
+		ctx, hostexec.NewLocal(), os.Environ(), stateDir, enginehost.UserGradleHome(os.Getenv),
+		enginehost.MachineGradleDir(getenv), logger)
 	if err != nil {
 		return "", nil, fmt.Errorf("session environment: %w", err)
 	}
@@ -1738,7 +1741,7 @@ func (h *sessionHost) startCaptures(
 // startNodeChecks builds the node checks runner over st and the pools, with its check worktrees under stateDir and its
 // gates under stateDir/gates, and takes up the open checks a previous run left. A failure to take them up is logged and
 // serving goes on. Its gates run in environ, under the holder scope and its memory cap that opts name. Its checks run on
-// the hosts of their epics, which hosts resolves.
+// the hosts of their epics, which hosts resolves, and a check on the controller runs on hostName, the controller's own.
 func (h *sessionHost) startNodeChecks(
 	ctx context.Context,
 	st *store.Store,
@@ -1746,11 +1749,13 @@ func (h *sessionHost) startNodeChecks(
 	opts options,
 	environ []string,
 	hosts hostexec.Hosts,
+	hostName string,
 	logger *slog.Logger,
 ) {
 	h.checks = enginehost.NewNodeChecks(enginehost.NodeChecksConfig{
 		Store:        st,
 		Hosts:        hosts,
+		Controller:   hostName,
 		Pools:        h.pools,
 		Environ:      environ,
 		StateDir:     stateDir,
@@ -1792,7 +1797,7 @@ func (h *sessionHost) startFlow(
 		Agent:      func() (string, error) { return roles.Agent(getenv, "planner") },
 		Logger:     logger,
 		Resolve:    resolve,
-		OriginMain: enginehost.FetchOriginMain,
+		OriginHead: enginehost.FetchOriginHead,
 	})
 	// The build wakes the flow through the relay when a task's free rerun has waited out its wait: the relay hands the
 	// wake to the interpreter, which subscribeFlowWake below sets it to.

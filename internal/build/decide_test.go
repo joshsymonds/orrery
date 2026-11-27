@@ -101,6 +101,16 @@ func TestDecideFresh(t *testing.T) {
 			want: Action{Kind: ActMove, Next: store.TaskBuild{Stage: StageRed, Base: decideCandidate}},
 		},
 		{
+			name: "a task a fail_task climbed before it started starts at red on its rung and the branch",
+			view: View{
+				Epic: decideEpic, Branch: decideBranch,
+				Task: store.EpicTask{Seq: 3, Build: store.ClimbedBuild(store.TaskBuild{}, 2, "lost T1")},
+			},
+			want: Action{Kind: ActMove, Next: store.TaskBuild{
+				Stage: StageRed, Attempt: 2, Base: decideBranch, Failure: "lost T1",
+			}},
+		},
+		{
 			name: "a fresh task with no branch waits",
 			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3}},
 			want: Action{Kind: ActNone},

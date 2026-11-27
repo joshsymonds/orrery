@@ -185,15 +185,6 @@ class EpicEndingWordsTest {
     }
 
     @Test
-    fun isUndoNoneIsNoneTrimmedAndIgnoringCase() {
-        assertTrue(isUndoNone("none"))
-        assertTrue(isUndoNone("  NONE "))
-        assertFalse(isUndoNone("none once someone has fetched the tag"))
-        assertFalse(isUndoNone("rollback"))
-        assertFalse(isUndoNone(""))
-    }
-
-    @Test
     fun aReleaseEpicReachesReleaseWithItsRowsAndThen() {
         val view = releaseOf(
             detail(
@@ -220,7 +211,6 @@ class EpicEndingWordsTest {
                     ),
                 ),
                 then = "Then: Roll it out.",
-                offer = 0L,
             ),
             view,
         )
@@ -365,92 +355,6 @@ class EpicEndingWordsTest {
     }
 
     @Test
-    fun theOfferIsTheFirstUnpassedFailedStepWithNoUndoWhileStopped() {
-        assertEquals(
-            2L,
-            releaseOf(
-                detail(
-                    outcome = "stopped",
-                    releaseProof = listOf(proof(1L, "passed"), proof(2L, "failed", undo = " None ")),
-                ),
-            )?.offer,
-        )
-    }
-
-    @Test
-    fun aFailedStepWithAnUndoIsNotOffered() {
-        assertEquals(
-            0L,
-            releaseOf(detail(outcome = "stopped", releaseProof = listOf(proof(1L, "failed", undo = "rollback"))))
-                ?.offer,
-        )
-    }
-
-    @Test
-    fun aFailedStepWhoseUndoIsNoneOnceFetchedIsNotOffered() {
-        assertEquals(
-            0L,
-            releaseOf(
-                detail(
-                    outcome = "stopped",
-                    releaseProof = listOf(proof(1L, "failed", undo = "none once someone has fetched the tag")),
-                ),
-            )?.offer,
-        )
-    }
-
-    @Test
-    fun noStepIsOfferedWhenAnEarlierUnpassedStepHasAnUndo() {
-        assertEquals(
-            0L,
-            releaseOf(
-                detail(
-                    outcome = "stopped",
-                    releaseProof = listOf(proof(1L, "failed", undo = "rollback"), proof(2L, "failed", undo = "none")),
-                ),
-            )?.offer,
-        )
-    }
-
-    @Test
-    fun aWaitingStepIsNotOfferedEvenWithNoUndo() {
-        assertEquals(
-            0L,
-            releaseOf(
-                detail(
-                    outcome = "stopped",
-                    releaseProof = listOf(proof(1L, "passed"), proof(2L, "waiting", undo = "none")),
-                ),
-            )?.offer,
-        )
-    }
-
-    @Test
-    fun onlyTheFirstUnpassedStepIsOfferedWhileStopped() {
-        assertEquals(
-            2L,
-            releaseOf(
-                detail(
-                    outcome = "stopped",
-                    releaseProof = listOf(
-                        proof(1L, "passed"),
-                        proof(2L, "failed", undo = "none"),
-                        proof(3L, "failed", undo = "none"),
-                    ),
-                ),
-            )?.offer,
-        )
-    }
-
-    @Test
-    fun noStepIsOfferedOutsideStoppedEvenWithAFailedNoneStep() {
-        for (phase in listOf("releasing", "released", "done")) {
-            val view = releaseOf(detail(outcome = phase, releaseProof = listOf(proof(1L, "failed", undo = "none"))))
-            assertEquals(0L, view?.offer)
-        }
-    }
-
-    @Test
     fun aReleaseWithNoStepsHasNoRelease() {
         assertNull(releaseOf(detail(outcome = "releasing")))
     }
@@ -487,7 +391,6 @@ class EpicEndingWordsTest {
         val sentences = listOf(
             "released" to "Released.",
             "done" to "Done.",
-            "met_at_base" to "Already met at its base.",
             "ended_with_gaps" to "Ended with gaps. It did not release.",
             "closed_superseded" to "Closed as superseded.",
             "closed_shipped" to "Closed as shipped outside orrery.",
@@ -601,7 +504,6 @@ class EpicEndingWordsTest {
             val view = reviewOf(detail(outcome = phase, reviews = listOf(verdict(1L, "example-reviewer", "holds"))))
             assertEquals(phase, "1 reviewer · no findings", view?.words)
         }
-        assertNull(reviewOf(detail(outcome = "met_at_base", reviews = listOf(verdict(1L, "example-reviewer", "holds")))))
     }
 
     @Test

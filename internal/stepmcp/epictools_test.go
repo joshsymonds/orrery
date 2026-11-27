@@ -594,27 +594,6 @@ func TestContractEpicCreateRefusesAContractKey(t *testing.T) {
 	}
 }
 
-func TestEpicCreatePrintsEachWarningLine(t *testing.T) {
-	warnings := []string{
-		"requirements[0].item.capture: -run pattern \"X\" matches TestX in ./pkg at the base: name a new top-level test",
-		"release_steps[1].step: names the fixed version v0.86.3: a release step's tag is chosen when the step runs; " +
-			"name the next version above the newest tag instead",
-	}
-	fake := &fakeEpics{createReply: &v1.CreateEpicResponse{Epic: storedEpicOf(fullContract()), Warnings: warnings}}
-	p := newPeer(t, nil, fake)
-
-	outcome := p.tool("epic_create", `{"id":"`+testEpicID+`"}`)
-
-	if outcome.isError {
-		t.Fatalf("epic_create returned an error: %s", outcome.text)
-	}
-	wantText := "epic " + testEpicID + ": phase accepted\ncreated with 1 requirements and 2 decisions\n" +
-		"warning: " + warnings[0] + "\nwarning: " + warnings[1]
-	if outcome.text != wantText {
-		t.Fatalf("epic_create text = %q, want %q", outcome.text, wantText)
-	}
-}
-
 func TestEpicCreateRefusalNamesTheField(t *testing.T) {
 	fake := &fakeEpics{err: connect.NewError(connect.CodeInvalidArgument,
 		errors.New("release_steps[0].undo: empty"))}
@@ -1062,22 +1041,16 @@ func TestEpicRetryPassesTheNodeInOneCall(t *testing.T) {
 	}
 }
 
-// TestEpicReleasePassesTheIDAndPositionsInOneCall checks that epic_release sends one ReleaseEpic call carrying the id
-// and the undo-none positions it names, and an empty list when it names none.
-func TestEpicReleasePassesTheIDAndPositionsInOneCall(t *testing.T) {
+// TestEpicReleasePassesTheIDInOneCall checks that epic_release sends one ReleaseEpic call carrying the id.
+func TestEpicReleasePassesTheIDInOneCall(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name     string
-		args     string
-		undoNone []int32
-		want     string
+		name string
+		args string
+		want string
 	}{
 		{
-			name: "named positions", args: `{"id":"` + testEpicID + `","undoNone":[2,3]}`, undoNone: []int32{2, 3},
-			want: "epic " + testEpicID + ": phase accepted\nrelease started; undo-none steps 2, 3 run again",
-		},
-		{
-			name: "no positions", args: `{"id":"` + testEpicID + `"}`,
+			name: "id only", args: `{"id":"` + testEpicID + `"}`,
 			want: "epic " + testEpicID + ": phase accepted\nrelease started",
 		},
 	}
@@ -1100,9 +1073,8 @@ func TestEpicReleasePassesTheIDAndPositionsInOneCall(t *testing.T) {
 			if len(calls.releases) != 1 {
 				t.Fatalf("epic_release made %d ReleaseEpic calls, want 1", len(calls.releases))
 			}
-			if got := calls.releases[0]; got.GetId() != testEpicID || !slices.Equal(got.GetUndoNone(), tc.undoNone) {
-				t.Fatalf("ReleaseEpic request = id %q undo_none %v, want id %q undo_none %v",
-					got.GetId(), got.GetUndoNone(), testEpicID, tc.undoNone)
+			if got := calls.releases[0]; got.GetId() != testEpicID {
+				t.Fatalf("ReleaseEpic request = id %q, want id %q", got.GetId(), testEpicID)
 			}
 			if outcome.text != tc.want {
 				t.Fatalf("epic_release text = %q, want %q", outcome.text, tc.want)

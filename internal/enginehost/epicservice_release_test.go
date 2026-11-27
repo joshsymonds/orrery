@@ -26,9 +26,16 @@ const (
 	releaseTestBase = "0123456789abcdef0123456789abcdef01234567"
 )
 
-// stoppedReleaseEpic creates epicServiceID clean at repo, based at releaseTestBase, and starts its release. Its
-// release node run stops at publish, the second step, which failed after the first step passed.
+// stoppedReleaseEpic creates epicServiceID clean at repo, based at releaseTestBase, with the release steps of
+// releaseTestSteps, and starts its release. Its release node run stops at publish, the second step, which failed after
+// the first step passed.
 func stoppedReleaseEpic(t *testing.T, repo string) *store.Store {
+	t.Helper()
+	return stoppedReleaseEpicWithSteps(t, repo, releaseTestSteps())
+}
+
+// stoppedReleaseEpicWithSteps is stoppedReleaseEpic with the release steps given.
+func stoppedReleaseEpicWithSteps(t *testing.T, repo string, steps []store.EpicReleaseStep) *store.Store {
 	t.Helper()
 	ctx := t.Context()
 	st := epicTestStore(t)
@@ -40,7 +47,7 @@ func stoppedReleaseEpic(t *testing.T, repo string) *store.Store {
 		Phase:        store.PhaseClean,
 		Created:      now,
 		Changed:      now,
-		ReleaseSteps: releaseTestSteps(),
+		ReleaseSteps: steps,
 	}
 	if err := st.CreateEpic(ctx, row); err != nil {
 		t.Fatalf("CreateEpic clean: %v", err)
@@ -73,15 +80,13 @@ func stoppedReleaseEpic(t *testing.T, repo string) *store.Store {
 	return st
 }
 
-func TestEpicReleaseResumesStoppedReleaseAtNamedUndoNone(t *testing.T) {
+func TestEpicReleaseResumesStoppedReleaseAtFirstUnfinishedStep(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	st := stoppedReleaseEpic(t, releaseTestRepo)
 	client := newEpicsClient(t, startEpicServer(t, st))
 
-	released, err := client.ReleaseEpic(ctx, connect.NewRequest(&v1.ReleaseEpicRequest{
-		Id: epicServiceID, UndoNone: []int32{2},
-	}))
+	released, err := client.ReleaseEpic(ctx, connect.NewRequest(&v1.ReleaseEpicRequest{Id: epicServiceID}))
 	if err != nil {
 		t.Fatalf("ReleaseEpic: %v", err)
 	}
@@ -94,14 +99,8 @@ func TestEpicReleaseResumesStoppedReleaseAtNamedUndoNone(t *testing.T) {
 	if got := getEpicOK(t, client); !proto.Equal(got, released.Msg.GetEpic()) {
 		t.Fatalf("GetEpic = %v, want the released epic %v", got, released.Msg.GetEpic())
 	}
-	runs := released.Msg.GetEpic().GetReleases()
-	if len(runs) != 3 {
-		t.Fatalf("releases = %d runs in the ReleaseEpic reply, want 3", len(runs))
-	}
-	named := runs[2]
-	if named.GetPart() != store.ReleasePartNamed || named.GetPosition() != 2 || named.GetAttempt() != 2 ||
-		named.GetStep() != "publish" || named.GetReason() != "owner named it" {
-		t.Fatalf("last release = %v, want the named run of publish at position 2, attempt 2", named)
+	if runs := released.Msg.GetEpic().GetReleases(); len(runs) != 2 {
+		t.Fatalf("releases = %d runs in the ReleaseEpic reply, want the 2 that stopped it", len(runs))
 	}
 }
 
@@ -123,20 +122,8 @@ func TestEpicReleaseRefusesMalformedAndUnknownRequests(t *testing.T) {
 			message: "id: empty",
 		},
 		{
-			name:    "undo_none of zero",
-			request: &v1.ReleaseEpicRequest{Id: epicServiceID, UndoNone: []int32{0}},
-			code:    connect.CodeInvalidArgument,
-			message: "undo_none: position 0 is below 1",
-		},
-		{
-			name:    "undo_none of minus one",
-			request: &v1.ReleaseEpicRequest{Id: epicServiceID, UndoNone: []int32{2, -1}},
-			code:    connect.CodeInvalidArgument,
-			message: "undo_none: position -1 is below 1",
-		},
-		{
 			name:    "unknown epic",
-			request: &v1.ReleaseEpicRequest{Id: "synthetic-repo-0a1b2c3/no-such-epic", UndoNone: []int32{2}},
+			request: &v1.ReleaseEpicRequest{Id: "synthetic-repo-0a1b2c3/no-such-epic"},
 			code:    connect.CodeNotFound,
 			message: "id: no epic synthetic-repo-0a1b2c3/no-such-epic",
 		},
@@ -151,15 +138,19 @@ func TestEpicReleaseRefusesMalformedAndUnknownRequests(t *testing.T) {
 }
 
 // TestEpicReleaseStoreRefusalIsFailedPrecondition checks that a store refusal of ReleaseEpic comes back as
-// failed_precondition carrying the store's text. The store's own tests pin each refusal.
+// failed_precondition carrying the store's text. The store's own tests pin each refusal. The second call releases an
+// epic that the first call already resumed, so it is refused as not stopped.
 func TestEpicReleaseStoreRefusalIsFailedPrecondition(t *testing.T) {
 	t.Parallel()
 	st := stoppedReleaseEpic(t, releaseTestRepo)
 	client := newEpicsClient(t, startEpicServer(t, st))
 
-	_, err := client.ReleaseEpic(t.Context(), connect.NewRequest(&v1.ReleaseEpicRequest{Id: epicServiceID}))
-	wantConnectError(t, err, connect.CodeFailedPrecondition,
-		"release step 2 of epic "+epicServiceID+" is undo-none and failed; name it to run it again")
+	release := connect.NewRequest(&v1.ReleaseEpicRequest{Id: epicServiceID})
+	if _, err := client.ReleaseEpic(t.Context(), release); err != nil {
+		t.Fatalf("ReleaseEpic: %v", err)
+	}
+	_, err := client.ReleaseEpic(t.Context(), release)
+	wantConnectError(t, err, connect.CodeFailedPrecondition, "epic "+epicServiceID+" is not stopped")
 }
 
 func TestEpicGetShowsReleaseRuns(t *testing.T) {

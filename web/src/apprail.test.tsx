@@ -8,7 +8,7 @@ import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import type { Row } from "./rows";
 import type { SeenClock } from "./seen";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
 const now = 1000;
 const wideWidth = 1024;
@@ -201,7 +201,7 @@ function railLabels(container: HTMLElement): string[] {
 test("InboxRail: at 760px and wider the inbox is expanded, draws no rail, and its foot draws the collapse control after Keys", (t) =>
   withDesk(t.signal, wideWidth, (container) => {
     assert.equal(inboxState(container), "expanded");
-    assert.equal(container.querySelector("nav.rail.start"), null);
+    assertNone(container.querySelector("nav.rail.start"));
     const foot = Array.from(container.querySelectorAll(".inbox-foot > *")).map(labelOf);
     assert.deepEqual(foot.slice(-2), ["Keys", "Collapse the inbox"]);
     assert.equal(footCollapse(container)?.getAttribute("title"), "Collapse the inbox  b");
@@ -230,7 +230,7 @@ test("InboxRail: collapsed, the rail draws the mark, a tile per project in the t
     assert.equal(tileOf(container, "docs").classList.contains("quiet"), false, "docs has a new row");
     await press(tileOf(container, "Expand the inbox"));
     assert.equal(inboxState(container), "expanded", "the mark expands the inbox");
-    assert.equal(container.querySelector("nav.rail.start"), null);
+    assertNone(container.querySelector("nav.rail.start"));
   }));
 
 test("InboxRail: b collapses the inbox and b again expands it, and B does neither", (t) =>
@@ -268,7 +268,7 @@ test("InboxRail: under 760px the inbox is drawn as the stacked layout draws it, 
     assert.equal(footCollapse(container), null, "the foot draws no collapse control");
     await key("b");
     assert.equal(inboxState(container), "expanded", "b does not collapse the stacked inbox");
-    assert.equal(container.querySelector("nav.rail.start"), null);
+    assertNone(container.querySelector("nav.rail.start"));
   }));
 
 test("InboxRail: the tile of the project holding the open page is current, whether a conversation or the project's page is open", (t) =>
@@ -287,7 +287,7 @@ test("InboxRail: a click on a tile goes to the project's oldest waiting row, els
     await collapse(container);
     await press(tileOf(container, "api"));
     assert.equal(cursorKey(container), "a-old", "api's oldest waiting row is opened");
-    assert.equal(document.activeElement, container.querySelector(".reply:not([hidden]) textarea"), "into its reply box");
+    assertSame(document.activeElement, container.querySelector(".reply:not([hidden]) textarea"), "into its reply box");
     await blur();
     await press(tileOf(container, "docs"));
     assert.equal(cursorKey(container), "c", "docs waits on nothing, so its new row is opened");
@@ -370,7 +370,7 @@ test("InboxRail: p with no project's page open opens the flyout on the first til
     await key("v");
     assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "archived");
     await collapse(container);
-    assert.equal(rail(container).querySelector(".vtile.cur"), null, "no tile is current in an empty Archived view");
+    assertNone(rail(container).querySelector(".vtile.cur"), "no tile is current in an empty Archived view");
     await key("p");
     assert.equal(flyoutName(container), "api");
   }));
@@ -426,7 +426,7 @@ for (const name of ["j", "k", "ArrowDown", "ArrowUp", "g", "G", "/", "v"]) {
       assert.equal(inboxState(container), "expanded", `${name} expands the inbox`);
       assert.equal(cursorKey(container), "b", "the cursor row is unchanged");
       assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "inbox", "the view is unchanged");
-      assert.equal(container.querySelector(".inbox-search input"), null, "no search field opened");
+      assertNone(container.querySelector(".inbox-search input"), "no search field opened");
     }));
 }
 
@@ -453,7 +453,7 @@ test("InboxRail: Shift+Tab from a reply box expands a collapsed inbox and focuse
     });
     assert.equal(tab.defaultPrevented, true);
     assert.equal(inboxState(container), "expanded", "Shift+Tab expands the inbox");
-    assert.equal(document.activeElement, container.querySelector(".row.cur"), "the focus is on the cursor row");
+    assertSame(document.activeElement, container.querySelector(".row.cur"), "the focus is on the cursor row");
     assert.equal(cursorKey(container), "b");
   }));
 

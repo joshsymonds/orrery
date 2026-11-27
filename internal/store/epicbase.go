@@ -24,7 +24,13 @@ func (s *Store) MoveEpicBase(ctx context.Context, epic, from, to string, at time
 			return nil
 		}
 		moved = true
-		return insertTell(ctx, queries, epic, fmt.Sprintf("base moved from %s to %s, origin's main", from, to), at)
+		return insertTell(
+			ctx,
+			queries,
+			epic,
+			fmt.Sprintf("base moved from %s to %s, origin's default branch", from, to),
+			at,
+		)
 	})
 	if err != nil {
 		return false, err

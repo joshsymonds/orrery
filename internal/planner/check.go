@@ -107,28 +107,19 @@ func checkAmendKeeps(ret Return, requirements []store.EpicRequirement) []string 
 const phaseCorrecting = "correcting"
 
 // checkClosureTasks returns the refusals of the tasks of ret whose evidence is of kind closure, for an epic in phase. A
-// closure task is planned only in a correction round, so each such task gets one line outside phaseCorrecting. It names
-// only test files, so each file it names that is not a test file gets one line, named by its index in files.
+// closure task is planned only in a correction round, so each such task gets one line outside phaseCorrecting. Which
+// files it names is the planner's call: the role text says a closure task names only test files, and its reviewers
+// read the change itself.
 func checkClosureTasks(ret Return, phase string) []string {
 	var refusals []string
 	for i, task := range ret.Tasks {
-		if task.Evidence.Kind != evidence.KindClosure {
+		if task.Evidence.Kind != evidence.KindClosure || phase == phaseCorrecting {
 			continue
 		}
-		if phase != phaseCorrecting {
-			refusals = append(refusals, fmt.Sprintf(
-				`tasks[%d] "%s" evidence.kind: closure is only for a task planned in a correction round; `+
-					`this epic is in phase %s`,
-				i, task.Title, phase))
-		}
-		for j, file := range task.Files {
-			if !evidence.TestFile(file) {
-				refusals = append(refusals, fmt.Sprintf(
-					`tasks[%d] "%s" files[%d]: not a test file; a closure-kind task names only test files `+
-						`(Go _test.go, web .test.ts or .test.tsx, Kotlin under android/app/src/test/)`,
-					i, task.Title, j))
-			}
-		}
+		refusals = append(refusals, fmt.Sprintf(
+			`tasks[%d] "%s" evidence.kind: closure is only for a task planned in a correction round; `+
+				`this epic is in phase %s`,
+			i, task.Title, phase))
 	}
 	return refusals
 }
@@ -378,71 +369,53 @@ func calledQuestionReason(
 	return ""
 }
 
-// checkSpentGaps returns one refusal for each rerun_review action of ret that names a reviewer whose gap, "reviewer:" and
-// the reviewer's name, has had store.GapTurnBound planner turns in turns, the planner turns each gap of the epic was
-// given before the checked turn. Such a gap goes to the owner, so the planner declares it in unresolvable instead. An
-// action that names no reviewer gets none; checkNeededFields refuses it.
-func checkSpentGaps(ret Return, turns []store.GapTurn) []string {
-	var refusals []string
-	for i, action := range ret.Actions {
-		if action.Kind != store.ActionRerunReview || action.Reviewer == "" {
-			continue
-		}
-		gap := "reviewer:" + action.Reviewer
-		given := 0
-		for _, turn := range turns {
-			if turn.Gap == gap {
-				given++
-			}
-		}
-		if given >= store.GapTurnBound {
-			refusals = append(refusals, fmt.Sprintf(
-				`actions[%d] "%s" %s: gap %s has had its %d planner turns; declare it in unresolvable instead`,
-				i, action.Kind, argReviewer, gap, store.GapTurnBound))
+// checkGapCall returns the refusal of a return that leaves the gaps the turn was given as they are. given holds the key
+// of each gap the turn's gap triggers give it (givenGaps). A return with a task, an action or a question passes, and so
+// does one whose unresolvable declares every given gap. Any other return would end the gap round with nothing done, and
+// the conclusion would give the same gaps the same round again, so its line names each undeclared gap and what the
+// planner may return for it.
+func checkGapCall(ret Return, given []string) []string {
+	if len(given) == 0 || len(ret.Tasks) > 0 || len(ret.Actions) > 0 || len(ret.Questions) > 0 {
+		return nil
+	}
+	declared := make(map[string]bool, len(ret.Unresolvable))
+	for _, entry := range ret.Unresolvable {
+		declared[entry.Gap] = true
+	}
+	var left []string
+	for _, key := range given {
+		if !declared[key] {
+			left = append(left, key)
 		}
 	}
-	return refusals
+	if len(left) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf(
+		"unresolvable: this turn was given gap %s, and a return with no task, action or question leaves it as it "+
+			"is, so the conclusion gives it the same gap round again; plan a task, return rerun_review for a review "+
+			"gap whose cause is fixed, send_back or amend_evidence where the contract allows, ask a question, or "+
+			"declare each such gap in unresolvable", strings.Join(left, ", "))}
 }
 
 // gapTriggerPrefix is the prefix of the id of each trigger a gap round writes for a live gap.
 const gapTriggerPrefix = "gap:"
 
-// priorGapTurns returns the planner turns of turns that were given before the turn woken by triggers. A gap round
-// records each gap's turn when it starts, so the checked turn's own turn is already among turns. For each gap the checked
-// turn was given, its highest-Turn entry is left out, and every other entry is kept, in order. The checked turn was given
-// gap K when one of triggers has an id that starts gapTriggerPrefix and a cause whose first line starts "gap K: ". K is
-// the text between "gap " and the first ": " of that line. A key holds no ": ", so K is the whole key.
-func priorGapTurns(turns []store.GapTurn, triggers []store.EpicTrigger) []store.GapTurn {
-	given := make(map[string]bool, len(triggers))
+// givenGaps returns the key of each gap that triggers give the turn they woke, in trigger order, each once. A trigger
+// gives gap K when its id starts gapTriggerPrefix and its cause's first line starts "gap K: " (gapKeyOf).
+func givenGaps(triggers []store.EpicTrigger) []string {
+	var keys []string
 	for _, trigger := range triggers {
-		if key, ok := gapKeyOf(trigger); ok {
-			given[key] = true
+		if key, ok := gapKeyOf(trigger); ok && !slices.Contains(keys, key) {
+			keys = append(keys, key)
 		}
 	}
-	left := make(map[int]bool, len(given))
-	for key := range given {
-		last, found := 0, false
-		var highest int64
-		for i, turn := range turns {
-			if turn.Gap == key && (!found || turn.Turn > highest) {
-				last, highest, found = i, turn.Turn, true
-			}
-		}
-		if found {
-			left[last] = true
-		}
-	}
-	prior := make([]store.GapTurn, 0, len(turns))
-	for i, turn := range turns {
-		if !left[i] {
-			prior = append(prior, turn)
-		}
-	}
-	return prior
+	return keys
 }
 
-// gapKeyOf returns the gap key that trigger is a gap trigger for, read from its cause's first line as priorGapTurns
-// describes, and whether trigger is a gap trigger with one.
+// gapKeyOf returns the gap key that trigger is a gap trigger for, read from its cause's first line, and whether trigger
+// is a gap trigger with one. K is the text between "gap " and the first ": " of that line; a key holds no ": ", so K is
+// the whole key.
 func gapKeyOf(trigger store.EpicTrigger) (string, bool) {
 	if !strings.HasPrefix(trigger.ID, gapTriggerPrefix) {
 		return "", false
@@ -501,9 +474,6 @@ func checkTask(
 	for _, line := range evidence.CheckTask(task.Evidence) {
 		refusals = append(refusals, prefix+" evidence."+line)
 	}
-	if testItemOfTestsOnly(task) {
-		refusals = append(refusals, prefix+" evidence.kind: "+reasonTestsOnly)
-	}
 	refusals = append(refusals, graph.dependsOnRefusals(i)...)
 	if strings.TrimSpace(task.Gate) != "" {
 		if err := gate(task.Gate); err != nil {
@@ -516,19 +486,6 @@ func checkTask(
 		}
 	}
 	return refusals
-}
-
-// reasonTestsOnly is why a test item is refused on a task whose files are all test files.
-const reasonTestsOnly = "test, but every file of the task is a test file. A test item's green first runs its tests at " +
-	"the base with the rest of the commit left out, and they must fail there; with no other file in the change " +
-	"that run is the commit itself, so it passes as green does and the task can never be met. Give a task that " +
-	"only adds, rewrites or fixes tests kind capture with no tests, and a conclusion its base output cannot show"
-
-// testItemOfTestsOnly reports whether task's evidence is a test item while every one of its files is a test file
-// (evidence.TestFile). Its reproduction overlays its tests on the base, so the change it would leave out is empty.
-func testItemOfTestsOnly(task Task) bool {
-	return task.Evidence.Kind == evidence.KindTest && len(task.Files) > 0 && !slices.ContainsFunc(task.Files,
-		func(file string) bool { return !evidence.TestFile(file) })
 }
 
 // testChangeRefusals returns one refusal per test_changes element of task that is not one of the task's files.
@@ -609,8 +566,6 @@ func actionKinds() []string {
 }
 
 // actionFields returns the fields kind uses, by the names the return gives them, and whether kind is one of actionKinds.
-// resume_release uses undo_none, so the shape check passes a named position on to the engine, which refuses it: only the
-// owner names an undo-none step.
 func actionFields(kind string) ([]string, bool) {
 	switch kind {
 	case store.ActionRetryNode:
@@ -620,7 +575,7 @@ func actionFields(kind string) ([]string, bool) {
 	case store.ActionFailTask:
 		return []string{argTask}, true
 	case store.ActionResumeRelease:
-		return []string{argUndoNone}, true
+		return nil, true
 	case store.ActionCloseEpic:
 		return []string{argClose, argBy}, true
 	case store.ActionAmendEvidence:
@@ -853,7 +808,6 @@ func checkUnusedFields(action EngineAction, used []string, refuse func(field, re
 		{argBy, action.By != ""},
 		{argRequirement, action.Requirement != ""},
 		{argItem, itemSet(action.Item)},
-		{argUndoNone, len(action.UndoNone) > 0},
 		{argDeliverable, action.Deliverable != ""},
 		{argFiles, len(action.Files) > 0},
 		{argRemove, len(action.Remove) > 0},

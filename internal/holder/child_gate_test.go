@@ -1,11 +1,14 @@
 package holder
 
 import (
+	"fmt"
 	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/keylines"
 )
 
 const (
@@ -104,27 +107,34 @@ func TestGateChildGateTailHoldsThatManyBytesOfEachStream(t *testing.T) {
 }
 
 // TestGateChildKeepsTheKeyLinesOfTheWholeOutput: a gate child's exit record carries the key lines of its stdout and its
-// stderr, read from the whole of each stream, the line stdout ends on without a newline included, although each tail
-// keeps only its newest 8 KiB and has cut the early lines off.
+// stderr, read from the whole of each stream, although each tail keeps only its newest 8 KiB and has cut the early
+// lines off: each stream's first keylines.HeadLines lines, which hold the wrapper's line on stderr, and after them its
+// failure lines, the line stdout ends on without a newline included, and no other line.
 func TestGateChildKeepsTheKeyLinesOfTheWholeOutput(t *testing.T) {
 	t.Parallel()
 
-	const remote = "gate-remote: running just check here (no box; load 9.00 8.00 7.00, nproc 4)"
-	script := `echo '` + remote + `' >&2; head -c 20480 /dev/zero | tr '\000' b >&2; echo >&2; ` +
-		`echo stderr-end >&2; echo '--- FAIL: TestX (0.10s)'; head -c 20480 /dev/zero | tr '\000' a; echo; ` +
+	const wrapper = "runner: running just check here (no box; load 9.00 8.00 7.00, nproc 4)"
+	script := `echo '` + wrapper + `' >&2; head -c 20480 /dev/zero | tr '\000' b >&2; echo >&2; ` +
+		`echo stderr-end >&2; ` +
+		fmt.Sprintf(`i=0; while [ "$i" -lt %d ]; do echo "ok $i"; i=$((i + 1)); done; `, keylines.HeadLines) +
+		`echo '--- FAIL: TestX (0.10s)'; head -c 20480 /dev/zero | tr '\000' a; echo; ` +
 		`printf 'FAIL\tgithub.com/x/y'`
 	child, _ := startGateChild(t, script, newFakeClock())
 	awaitChildDone(t, child)
 	exit := child.Exit(ReasonExited)
-	for _, want := range []string{remote, "--- FAIL: TestX (0.10s)", "FAIL\tgithub.com/x/y"} {
+	for _, want := range []string{wrapper, "stderr-end", "ok 0", "--- FAIL: TestX (0.10s)", "FAIL\tgithub.com/x/y"} {
 		if !slices.Contains(exit.KeyLines, want) {
 			t.Errorf("KeyLines = %q, want it to hold %q", exit.KeyLines, want)
 		}
 	}
-	if len(exit.KeyLines) != 3 {
-		t.Errorf("KeyLines = %q, want only the three key lines", exit.KeyLines)
+	// stderr's three lines are its head; stdout's head is its ok lines, and of the rest the two failure lines are kept.
+	if len(exit.KeyLines) != 3+keylines.HeadLines+2 || slices.ContainsFunc(exit.KeyLines, func(line string) bool {
+		return strings.HasPrefix(line, "aaaa")
+	}) {
+		t.Errorf("KeyLines = %q, want stderr's three lines, stdout's first %d and its two failure lines",
+			exit.KeyLines, keylines.HeadLines)
 	}
-	if strings.Contains(exit.Stderr, "gate-remote") || strings.Contains(exit.Stdout, "--- FAIL") {
+	if strings.Contains(exit.Stderr, "runner: ") || strings.Contains(exit.Stdout, "--- FAIL") {
 		t.Errorf("tails hold the early key lines, want them cut off: stderr starts %q, stdout starts %q",
 			exit.Stderr[:16], exit.Stdout[:16])
 	}
