@@ -4935,14 +4935,11 @@ func (x *CreateEpicRequest) GetHost() string {
 	return ""
 }
 
-// CreateEpicResponse carries the stored epic and the warnings its contract drew. The epic is stored with them.
+// CreateEpicResponse carries the stored epic.
 type CreateEpicResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The stored epic.
-	Epic *StoredEpic `protobuf:"bytes,1,opt,name=epic,proto3" json:"epic,omitempty"`
-	// One warning for each lint finding that does not refuse the contract: a go test whose -run pattern matches a test at
-	// the base, or a release step that names a fixed version. Each names its field and reason.
-	Warnings      []string `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	Epic          *StoredEpic `protobuf:"bytes,1,opt,name=epic,proto3" json:"epic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4980,13 +4977,6 @@ func (*CreateEpicResponse) Descriptor() ([]byte, []int) {
 func (x *CreateEpicResponse) GetEpic() *StoredEpic {
 	if x != nil {
 		return x.Epic
-	}
-	return nil
-}
-
-func (x *CreateEpicResponse) GetWarnings() []string {
-	if x != nil {
-		return x.Warnings
 	}
 	return nil
 }
@@ -8095,10 +8085,9 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\bworkflow\x18\x03 \x01(\tR\bworkflow\x12\x0e\n" +
 	"\x02id\x18\x04 \x01(\tR\x02id\x12\x12\n" +
 	"\x04base\x18\x05 \x01(\tR\x04base\x12\x12\n" +
-	"\x04host\x18\x06 \x01(\tR\x04hostJ\x04\b\x01\x10\x02R\bcontract\"b\n" +
+	"\x04host\x18\x06 \x01(\tR\x04hostJ\x04\b\x01\x10\x02R\bcontract\"V\n" +
 	"\x12CreateEpicResponse\x120\n" +
-	"\x04epic\x18\x01 \x01(\v2\x1c.orrery.engine.v1.StoredEpicR\x04epic\x12\x1a\n" +
-	"\bwarnings\x18\x02 \x03(\tR\bwarnings\":\n" +
+	"\x04epic\x18\x01 \x01(\v2\x1c.orrery.engine.v1.StoredEpicR\x04epicJ\x04\b\x02\x10\x03R\bwarnings\":\n" +
 	"\x0eGetEpicRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\ahistory\x18\x02 \x01(\bR\ahistory\"C\n" +

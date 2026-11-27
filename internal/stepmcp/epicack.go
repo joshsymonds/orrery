@@ -42,14 +42,14 @@ func ackHead(id, status string) string {
 	return fmt.Sprintf("epic %s: %s", capRunes(id, ackIDCap), status)
 }
 
-// epicAck returns the acknowledgement of a write whose response carries epic, with a warning line for each of warnings.
+// epicAck returns the acknowledgement of a write whose response carries epic.
 // The epic's id is its contract's id, or requestID when the response carries no epic, and its phase is the epic's phase.
-func epicAck(epic *v1.StoredEpic, requestID, change string, warnings ...string) ToolResult {
+func epicAck(epic *v1.StoredEpic, requestID, change string) ToolResult {
 	id := requestID
 	if epic != nil {
 		id = epic.GetContract().GetId()
 	}
-	return ackResult(ackText(ackHead(id, "phase "+epic.GetPhase()), change, warnings...))
+	return ackResult(ackText(ackHead(id, "phase "+epic.GetPhase()), change))
 }
 
 // answerPhase returns the status of an answer's first line: the phase of the epic that its GetEpic read returned, or
