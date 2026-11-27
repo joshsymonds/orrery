@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"time"
@@ -29,7 +30,8 @@ const evidenceCaptureKilled = "killed at its limit"
 // evidenceCapture runs an evidence item's capture at a revision in a detached worktree, under the holder and the pool
 // grant its gate queues for, and keeps what the capture leaves. worktrees is the directory the worktrees are added under,
 // one per run id. gateStateDir is the state directory the holder directories live under, gateScope the systemd-run
-// scope the holders run in when it is set. blobs keeps the bytes.
+// scope the holders run in when it is set. blobs keeps the bytes. logger logs a clean-up that failed, and a nil logger
+// discards (see log).
 type evidenceCapture struct {
 	pools        PoolCommands
 	environ      []string
@@ -37,6 +39,7 @@ type evidenceCapture struct {
 	gateStateDir string
 	gateScope    string
 	blobs        evidenceBlobs
+	logger       *slog.Logger
 	// host is the Host the capture's git, worktrees, gate and artifact reads run on: the host its epic is stored on. It is
 	// set with on, and a capture run without one has no Host to run on (see hostOf).
 	host hostexec.Host
@@ -45,6 +48,14 @@ type evidenceCapture struct {
 	// logTail is the number of newest output bytes a capture keeps, and the size at which a log read back counts as
 	// cut, in place of evidenceCaptureLogTail when it is not zero. Tests set it to keep their logs small.
 	logTail int
+}
+
+// log returns the logger the capture logs a failed clean-up to: its logger, or one that discards when it has none.
+func (c evidenceCapture) log() *slog.Logger {
+	if c.logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return c.logger
 }
 
 // tail returns the number of newest output bytes a capture keeps: logTail, or evidenceCaptureLogTail when it is zero.
@@ -156,8 +167,8 @@ func (c evidenceCapture) readoptRequest(
 }
 
 // readoptLost ends the capture of a gate that readopt cannot re-adopt, so the gate is lost at a restart. Nothing reads its
-// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to do so is kept as not
-// finished.
+// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to do so is logged, as end
+// logs a failed clean-up.
 func (c evidenceCapture) readoptLost(
 	ctx context.Context, repo, worktree string, item evidence.Item, id string,
 ) store.EvidenceCapture {
@@ -165,7 +176,10 @@ func (c evidenceCapture) readoptLost(
 	if err == nil {
 		err = gateClear(ctx, c.hostOf(), plan.dir)
 	}
-	return captureFinished(c.end(ctx, repo, worktree, item, nil, store.LostAtRestart), err)
+	if err != nil {
+		c.log().WarnContext(ctx, "evidence capture cleanup failed", "worktree", worktree, "err", err)
+	}
+	return c.end(ctx, repo, worktree, item, nil, store.LostAtRestart)
 }
 
 // captureGrantRequest returns the grant request run id's capture queues in worktree: one member of the default gate pool.
@@ -202,7 +216,8 @@ func (c evidenceCapture) captureGate(
 
 // end keeps what a gate that ran left, then removes the worktree and clears the gate's holder directory, on every path.
 // result is the gate's result, or nil when no gate ran to one; reason is why the capture captured nothing when no gate
-// ran to one. A failure to keep or clean up is added to NotCaptured, so it is never silent.
+// ran to one. A failure to keep what the gate left is added to NotCaptured, so the capture is never judged on output it
+// lost. A failure to clean up is logged and changes nothing the capture kept, since what it kept is already stored.
 func (c evidenceCapture) end(
 	ctx context.Context,
 	repo, worktree string,
@@ -233,8 +248,12 @@ func (c evidenceCapture) end(
 		removeStepWorktree(context.WithoutCancel(ctx), c.hostOf(), repo, worktree),
 		gateClear(ctx, c.hostOf(), holder),
 	)
+	if cleanErr != nil {
+		c.log().
+			WarnContext(ctx, "evidence capture cleanup failed", "worktree", worktree, "holder", holder, "err", cleanErr)
+	}
 	capture.At = time.Now()
-	return captureFinished(capture, errors.Join(keepErr, cleanErr))
+	return captureFinished(capture, keepErr)
 }
 
 // keepLog stores one of the capture's output tails as a log blob and returns its hash and size. An empty tail stores no
@@ -349,7 +368,7 @@ func captureNotStarted(err error) string {
 }
 
 // captureNotFinished is the reason a capture captured nothing because its gate did not finish: what it left could not be
-// kept, its worktree or holder could not be cleared, or its context ended while it ran.
+// kept, or its context ended while it ran.
 func captureNotFinished(err error) string {
 	return "could not finish: " + err.Error()
 }

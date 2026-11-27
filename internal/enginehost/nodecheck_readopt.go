@@ -140,16 +140,23 @@ func (n *NodeChecks) readoptRequest(
 }
 
 // readoptLost ends check, whose gate cannot be readopted because of cause, as lost at a restart. Nothing reads its
-// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to clear it is kept as
-// not finished.
+// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to clear it is logged, as
+// end logs a failed clean-up.
 func (n *NodeChecks) readoptLost(
 	ctx context.Context, host hostexec.Host, repo, worktree string, check store.NodeCheck, cause error,
 ) store.NodeCheckEnd {
 	n.logger.WarnContext(ctx, "node check lost at a restart", "check", check.ID, "err", cause)
-	clearErr := gateClear(ctx, host, check.Holder)
-	ended := n.end(ctx, host, repo, worktree, nil, store.LostAtRestart)
-	if clearErr != nil {
-		ended.NotRun += "; " + captureNotFinished(clearErr)
+	if clearErr := gateClear(ctx, host, check.Holder); clearErr != nil {
+		n.logger.WarnContext(
+			ctx,
+			"node check cleanup failed",
+			"check",
+			check.ID,
+			"holder",
+			check.Holder,
+			"err",
+			clearErr,
+		)
 	}
-	return ended
+	return n.end(ctx, host, repo, worktree, nil, store.LostAtRestart)
 }

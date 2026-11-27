@@ -308,7 +308,7 @@ func (n *NodeChecks) gate(
 
 // end removes worktree on host and clears holder on every path, and returns how the check ended: the outcome of result when
 // its gate ran to one, with its tails and key lines, else reason as the reason it did not run. A failure to clean up is
-// added to NotRun, so the check is never passed on a clean-up that failed.
+// logged and changes nothing the check found: what the gate left is already in hand, so a check that passed still passes.
 func (n *NodeChecks) end(
 	ctx context.Context, host hostexec.Host, repo, worktree string, result *gateResult, reason string,
 ) store.NodeCheckEnd {
@@ -327,11 +327,7 @@ func (n *NodeChecks) end(
 		gateClear(ctx, host, holder),
 	)
 	if cleanErr != nil {
-		finished := captureNotFinished(cleanErr)
-		if ended.NotRun != "" {
-			finished = ended.NotRun + "; " + finished
-		}
-		ended.NotRun = finished
+		n.logger.WarnContext(ctx, "node check cleanup failed", "worktree", worktree, "holder", holder, "err", cleanErr)
 	}
 	return ended
 }
