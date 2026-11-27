@@ -590,7 +590,7 @@ func (s *Store) ClaimTurn(ctx context.Context, epic string, at time.Time) (EpicT
 }
 
 // checkClaimable returns ErrNoEpic for an unknown epic, and ErrNotClaimable when the epic is in a final phase
-// (FinalPhase: met_at_base, released, done or closed), paused or question parked, has a running turn, or has no pending
+// (FinalPhase: released, done or closed), paused or question parked, has a running turn, or has no pending
 // trigger. A planner park leaves the epic claimable.
 func checkClaimable(ctx context.Context, queries *sqlcgen.Queries, epic string) error {
 	head, err := epicHead(ctx, queries, epic)
@@ -1166,8 +1166,7 @@ func endTurn(ctx context.Context, queries *sqlcgen.Queries, epic string, turn in
 }
 
 // setParked parks epic with reason, cut to TurnReasonMax bytes, as class of subject, in the caller's write. A question
-// class opens the park question of epic for it, which is final when the epic's phase is met_at_base, so a park of an epic the
-// owner ended declares no choice. A planner class is stored by parkPlanner. setParked returns the seq of the park question
+// class opens the park question of epic for it. A planner class is stored by parkPlanner. setParked returns the seq of the park question
 // it opens, and 0 when the planner is woken instead. An unknown epic is ErrNoEpic.
 func setParked(
 	ctx context.Context,
@@ -1178,15 +1177,14 @@ func setParked(
 	reason string,
 	at time.Time,
 ) (int64, error) {
-	head, err := epicHead(ctx, queries, epic)
-	if err != nil {
+	if _, err := epicHead(ctx, queries, epic); err != nil {
 		return 0, err
 	}
 	park := capTurnText(reason)
 	if !class.OpensQuestion() {
 		return parkPlanner(ctx, queries, epic, class, subject, park, at)
 	}
-	return openPark(ctx, queries, epic, park, class, parkQuestion(park, head.Phase == phaseMetAtBase))
+	return openPark(ctx, queries, epic, park, class, parkQuestion(park))
 }
 
 // openPark parks epic with park as class and opens question as its park question, in the caller's write. It returns

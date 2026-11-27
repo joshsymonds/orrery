@@ -12,9 +12,8 @@ import (
 // The phases an epic ends in, or stops in, besides the closed phases and the held one. An epic in one of them is not
 // live, so no stall is found for it.
 const (
-	phaseMetAtBase = "met_at_base"
-	phaseDone      = "done"
-	phaseReleased  = "released"
+	phaseDone     = "done"
+	phaseReleased = "released"
 )
 
 // turnRunning is the state of a planner turn that has not ended. A turn runs its planner step, which the epic's steps
@@ -147,7 +146,7 @@ func livePhase(phase string) bool {
 		return false
 	}
 	switch phase {
-	case phaseMetAtBase, phaseEndedWithGaps, phaseDone, phaseReleased, store.PhaseStopped:
+	case phaseEndedWithGaps, phaseDone, phaseReleased, store.PhaseStopped:
 		return false
 	}
 	return true

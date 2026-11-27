@@ -88,7 +88,7 @@ func (w *releaseWorld) releasedEpic(id string) {
 // restClean is the one epic of restWorld that is not at rest before the first pass: clean, with no release steps.
 const restClean = "orrery-1a2b3c4/epic-clean"
 
-// restWorld returns a world whose store holds many released epics, one an owner ended met at base with its run parked,
+// restWorld returns a world whose store holds many released epics, one whose release stopped with its run parked,
 // one ended with gaps whose release run waits for the owner, one closed, and restClean, which the first pass ends done.
 func restWorld(t *testing.T) *releaseWorld {
 	t.Helper()
@@ -98,10 +98,10 @@ func restWorld(t *testing.T) *releaseWorld {
 	for n := range released {
 		w.releasedEpic(fmt.Sprintf("orrery-1a2b3c4/epic-released-%02d", n))
 	}
-	const metAtBase = "orrery-1a2b3c4/epic-met-at-base"
-	w.createEpic(metAtBase, "met_at_base")
-	w.startRelease(metAtBase)
-	execStoreFile(t, w.path, "UPDATE epic_node_runs SET state = 'parked' WHERE epic = ?", metAtBase)
+	const stopped = "orrery-1a2b3c4/epic-stopped"
+	w.createEpic(stopped, store.PhaseStopped)
+	w.startRelease(stopped)
+	execStoreFile(t, w.path, "UPDATE epic_node_runs SET state = 'parked' WHERE epic = ?", stopped)
 	const gaps = "orrery-1a2b3c4/epic-gaps"
 	w.createEpic(gaps, "ended_with_gaps")
 	w.startRelease(gaps)
@@ -110,8 +110,8 @@ func restWorld(t *testing.T) *releaseWorld {
 	return w
 }
 
-// TestPassReadsNoEpicAtRest counts the EpicFlow reads of the passes over a store of many released epics, one an owner
-// ended met at base with its run parked, one ended with gaps whose release run waits for the owner, one closed, and one
+// TestPassReadsNoEpicAtRest counts the EpicFlow reads of the passes over a store of many released epics, one whose
+// release stopped with its run parked, one ended with gaps whose release run waits for the owner, one closed, and one
 // clean epic with no release steps. Every pass reads the node run states of the open epics once. The first pass reads
 // only the clean epic, which it ends done and whose release run it ends; the second reads none, since every epic is
 // then at rest. Before the rest check, each pass read every epic that is not closed at least once: with nothing to
@@ -282,7 +282,7 @@ func TestRestsAgreesWithDecide(t *testing.T) {
 	}{
 		{"no run yet", "accepted", nil, false},
 		{"red running", "accepted", []store.NodeRun{{Path: "red", State: store.NodeRunning}}, false},
-		{"red parked", "met_at_base", []store.NodeRun{{Path: "red", State: store.NodeParked}}, true},
+		{"red parked", "accepted", []store.NodeRun{{Path: "red", State: store.NodeParked}}, true},
 		{"red ended failed", "accepted", []store.NodeRun{{
 			Path: "red", State: store.NodeEnded, Outcome: outcomeFailed,
 		}}, true},

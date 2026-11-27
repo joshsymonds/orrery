@@ -642,7 +642,7 @@ ORDER BY epics.id;
 
 -- name: ListBuildEpics :many
 SELECT epics.id FROM epics
-WHERE epics.base <> '' AND epics.phase NOT IN ('met_at_base', 'clean', 'ended_with_gaps', 'released', 'done', 'stopped',
+WHERE epics.base <> '' AND epics.phase NOT IN ('clean', 'ended_with_gaps', 'released', 'done', 'stopped',
     'closed_superseded', 'closed_shipped', 'closed_abandoned')
   AND EXISTS (SELECT 1 FROM epic_tasks WHERE epic_tasks.epic = epics.id AND epic_tasks.status = 'open')
 ORDER BY epics.id;
@@ -734,9 +734,6 @@ INSERT INTO epic_requirements (epic, position, id, text, evidence, kind, item) V
 
 -- name: ListEpicRequirements :many
 SELECT * FROM epic_requirements WHERE epic = ? ORDER BY position;
-
--- name: DropEpicRequirement :exec
-UPDATE epic_requirements SET dropped_by = sqlc.arg(decision) WHERE epic = sqlc.arg(epic) AND id = sqlc.arg(id);
 
 -- name: SetEpicRequirementItem :execrows
 UPDATE epic_requirements SET item = sqlc.arg(item) WHERE epic = sqlc.arg(epic) AND id = sqlc.arg(id);
@@ -1333,12 +1330,6 @@ SELECT * FROM epic_questions WHERE epic = ? AND state = 'open' ORDER BY seq;
 
 -- name: GetEpicQuestion :one
 SELECT * FROM epic_questions WHERE epic = ? AND seq = ?;
-
--- name: InsertEpicMetAtBase :exec
-INSERT INTO epic_met_at_base (epic, question, path, attempt, requirements) VALUES (?, ?, ?, ?, ?);
-
--- name: GetEpicMetAtBase :one
-SELECT * FROM epic_met_at_base WHERE epic = ? AND question = ?;
 
 -- name: InsertEpicParkQuestionRun :exec
 INSERT INTO epic_park_question_runs (epic, question, path) VALUES (?, ?, ?);

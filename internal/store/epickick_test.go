@@ -70,7 +70,7 @@ func TestEpicKickRefusesEveryEndedPhaseAndWritesNothing(t *testing.T) {
 	ctx := context.Background()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
-	endedPhases := []string{"met_at_base", "clean", "ended_with_gaps", "released", "done", "stopped"}
+	endedPhases := []string{"clean", "ended_with_gaps", "released", "done", "stopped"}
 	for _, phase := range endedPhases {
 		if _, err := s.fixtureExec(ctx, `UPDATE epics SET phase = ? WHERE id = ?`, phase, claimEpic); err != nil {
 			t.Fatalf("set phase %s: %v", phase, err)

@@ -112,7 +112,7 @@ An epic with no predecessor starts exactly as before. The held phase, the check 
 
 ## 5. The state phrase
 
-Each design has one phrase, which serve gives. The phrase reads the design's **live** contracts: those whose state is `proposed` or `accepted`, not `set_aside`. A contract's epic is the epic with its id. An epic is **ended** when its phase is one of `met_at_base`, `clean`, `ended_with_gaps`, `released`, `done`, `stopped`, `closed_superseded`, `closed_shipped` or `closed_abandoned`.
+Each design has one phrase, which serve gives. The phrase reads the design's **live** contracts: those whose state is `proposed` or `accepted`, not `set_aside`. A contract's epic is the epic with its id. An epic is **ended** when its phase is one of `clean`, `ended_with_gaps`, `released`, `done`, `stopped`, `closed_superseded`, `closed_shipped` or `closed_abandoned`.
 
 The counts are:
 
