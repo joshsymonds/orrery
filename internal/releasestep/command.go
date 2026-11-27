@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
@@ -78,7 +80,17 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		stdout:  stdout,
 		stderr:  stderr,
 	}
-	return release.main(ctx, args)
+	return release.mainOnSignals(ctx, args)
+}
+
+// mainOnSignals runs main under a context that SIGTERM and SIGINT end. The step's holder stops it with SIGTERM when its
+// limit passes, so the step ends as a done context ends it: its git and machine commands are stopped, its deferred
+// cleanup runs, such as the removal of a pin's temporary worktree, and its end says it was stopped. Without it the
+// signal would end the process with no cleanup.
+func (s *step) mainOnSignals(ctx context.Context, args []string) int {
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	return s.main(ctx, args)
 }
 
 // main parses args and runs the kind they name, and returns the command's exit status.

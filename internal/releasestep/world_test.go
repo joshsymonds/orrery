@@ -201,6 +201,25 @@ func (w *world) runWith(ctx context.Context, git gitHost, args ...string) result
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
+// runOnSignals runs a step of kind with params from candidate as Main does, under a context SIGTERM and SIGINT end
+// (mainOnSignals).
+func (w *world) runOnSignals(kind string, params Params, candidate string) result {
+	w.t.Helper()
+	var stdout, stderr bytes.Buffer
+	s := &step{
+		git:     hostexec.NewLocal(),
+		machine: w.machine,
+		repo:    w.repo,
+		home:    filepath.Dir(w.flake),
+		tempDir: w.t.TempDir(),
+		stdout:  &stdout,
+		stderr:  &stderr,
+	}
+	argv := Argv("orrery", kind, params, candidate, "the change")
+	code := s.mainOnSignals(context.Background(), argv[2:])
+	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
+}
+
 // runStep runs a step of kind with params from candidate, with the argv Argv builds for it.
 func (w *world) runStep(kind string, params Params, candidate string) result {
 	w.t.Helper()
@@ -299,6 +318,8 @@ type fakeMachine struct {
 	links map[string]string
 	// nix runs `nix ...` in dir, when a test sets it.
 	nix func(dir string, argv []string) error
+	// nixCtx runs `nix ...` in dir under the step's context, in place of nix, when a test sets it.
+	nixCtx func(ctx context.Context, dir string, argv []string) error
 	// update runs a step's run argv in dir, when a test sets it.
 	update func(dir string, argv []string) error
 }
@@ -317,14 +338,16 @@ func newFakeMachine(t *testing.T) *fakeMachine {
 
 // Run records the command and runs it: systemctl show prints a unit's properties, nix and anything else run their
 // handlers, and a command with no handler fails.
-func (m *fakeMachine) Run(_ context.Context, dir string, argv []string, stdout, _ io.Writer) error {
+func (m *fakeMachine) Run(ctx context.Context, dir string, argv []string, stdout, _ io.Writer) error {
 	m.mu.Lock()
 	m.calls = append(m.calls, call{dir: dir, argv: slices.Clone(argv)})
-	nix, update := m.nix, m.update
+	nix, nixCtx, update := m.nix, m.nixCtx, m.update
 	m.mu.Unlock()
 	switch {
 	case len(argv) > 3 && argv[0] == "systemctl" && argv[1] == "--user" && argv[2] == "show":
 		return m.show(argv[len(argv)-1], stdout)
+	case argv[0] == "nix" && nixCtx != nil:
+		return nixCtx(ctx, dir, argv)
 	case argv[0] == "nix" && nix != nil:
 		return nix(dir, argv)
 	case argv[0] != "nix" && argv[0] != "systemctl" && update != nil:

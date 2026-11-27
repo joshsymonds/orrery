@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // The files of a flake a pin reads and commits.
@@ -110,7 +112,7 @@ func (p *pinFlake) pinnedTag(url string, containing []versionTag) (versionTag, b
 }
 
 // act makes the pin on the flake origin's branch without touching the flake repository's checkout. When origin refuses
-// the push because its branch moved while the pin was made, the step starts again from the fetch, which may find the
+// the push as a non-fast-forward (nonFastForward) because its branch moved while the pin was made, the step starts again from the fetch, which may find the
 // pin already holds, for as long as origin keeps moving. Each new start follows a refusal after which the branch names
 // a commit other than the one the pin was made on, which is another writer's progress; a refusal with the branch
 // unmoved ends the step with origin's reason (pin). The step's limit bounds the starts: its holder stops the step when
@@ -174,6 +176,9 @@ func (p *pinFlake) pin(ctx context.Context) (moved bool, err error) {
 			p.origin))
 		return false, nil
 	}
+	if !nonFastForward(pushErr) {
+		return false, fmt.Errorf("%s refused the push of the pin to %s: %w", Remote, p.branch, pushErr)
+	}
 	now, err := p.s.fetchBranch(ctx, p.flake, p.branch)
 	if err != nil {
 		return false, err
@@ -181,9 +186,22 @@ func (p *pinFlake) pin(ctx context.Context) (moved bool, err error) {
 	if now == p.origin {
 		return false, fmt.Errorf("%s refused the push of the pin to %s: %w", Remote, p.branch, pushErr)
 	}
-	p.s.say(fmt.Sprintf("%s %s of %s moved from %s to %s while the pin was made, so the step starts again",
-		Remote, p.branch, p.flake, p.origin, now))
+	p.s.say(fmt.Sprintf("%s %s of %s moved from %s to %s while the pin was made, so the step starts again; "+
+		"the push was refused: %v", Remote, p.branch, p.flake, p.origin, now, pushErr))
 	return true, nil
+}
+
+// nonFastForward reports whether err is git refusing a push because the remote branch holds commits the pushed one
+// does not: git names that refusal non-fast-forward, or fetch first when it does not have the remote's commits. Any
+// other refusal, such as a hook's or a protected branch's, is not one, whatever the branch has done meanwhile.
+func nonFastForward(err error) bool {
+	var gitErr *hostexec.GitError
+	if !errors.As(err, &gitErr) {
+		return false
+	}
+	text := string(gitErr.Stderr) + string(gitErr.Stdout)
+	return strings.Contains(text, "[rejected]") &&
+		(strings.Contains(text, "(non-fast-forward)") || strings.Contains(text, "(fetch first)"))
 }
 
 // rewrite sets the input's url line in worktree's flake.nix to the tag, runs `nix flake update <input>` there, and

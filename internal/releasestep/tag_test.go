@@ -201,3 +201,50 @@ func TestTagDoneContextEndsTheNames(t *testing.T) {
 		t.Errorf("pushes = %d, want 1", git.pushes)
 	}
 }
+
+// TestTagPushThatLandedButFailedMakesNoSecondTag: the push of v0.1.1 lands on origin, yet git reports it refused, as a
+// push whose answer is lost does. The step reads its postcondition again before it tries a name, finds v0.1.1 holding
+// the candidate, and is met with that one tag.
+func TestTagPushThatLandedButFailedMakesNoSecondTag(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.originTag("v0.1.0", w.base)
+	candidate := w.commit("change.txt")
+	w.pushMain()
+	runs := countingHook(t, w.repo,
+		"read -r local_ref _ remote_ref _\ngit push -q --no-verify origin \"$local_ref:$remote_ref\"\nexit 1\n")
+
+	res := w.runStep(KindTag, tagParams(), candidate)
+	wantCode(t, res, exitHeld)
+	wantOut(t, "stdout", res.stdout, "already holds a version tag that contains the candidate")
+	wantSignedTag(t, w, "v0.1.1", candidate, "v0.1.1: the change")
+	if got := hookRuns(t, runs); got != "1" {
+		t.Errorf("pushes = %s, want 1", got)
+	}
+	if got := w.originTags(); strings.Contains(got, "v0.1.2") {
+		t.Errorf("origin's tags = %s, want no second tag", got)
+	}
+}
+
+// TestTagNewerTagContainingTheCandidateMakesNoSecondTag: while the step pushes v0.1.1, another release tags v0.1.1 at
+// the candidate first, so origin refuses this push and its name is taken. That tag contains the candidate, so the step
+// is met and pushes no v0.1.2.
+func TestTagNewerTagContainingTheCandidateMakesNoSecondTag(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.originTag("v0.1.0", w.base)
+	candidate := w.commit("change.txt")
+	w.pushMain()
+	runs := countingHook(t, w.repo, fmt.Sprintf(
+		"read -r _ _ remote_ref _\ngit --git-dir=%q update-ref \"$remote_ref\" %s\n", w.origin, candidate))
+
+	res := w.runStep(KindTag, tagParams(), candidate)
+	wantCode(t, res, exitHeld)
+	wantOut(t, "stdout", res.stdout, "already holds a version tag that contains the candidate")
+	if got := hookRuns(t, runs); got != "1" {
+		t.Errorf("pushes = %s, want 1", got)
+	}
+	if got := w.originTags(); strings.Contains(got, "v0.1.2") {
+		t.Errorf("origin's tags = %s, want no second tag", got)
+	}
+}

@@ -44,6 +44,8 @@ func tagFacts(tag versionTag, candidate string) []string {
 // act creates a signed annotated tag at the candidate and pushes it. Its name is the next patch above the newest version
 // among origin's tags and the repository's own, so a name either already has is skipped. When origin refuses the push
 // because the name was taken there meanwhile, the next free name is tried, for as long as origin keeps taking them.
+// Before each new name the step's postcondition is read again (check): a push that landed though it reported an error,
+// or another release's tag that contains the candidate, meets the step, so no second tag is made.
 // Each new name follows a refusal after which origin holds the name just tried, which it did not hold when that name was
 // chosen above every tag it listed, so another release has tagged; a refusal that leaves the name free on origin ends
 // the step with origin's reason. The step's limit bounds the names tried: its holder stops the step when the limit
@@ -63,18 +65,39 @@ func (t *tagStep) act(ctx context.Context) error {
 			t.s.say(fmt.Sprintf("pushed signed annotated tag %s at %s to %s", name, t.candidate, Remote))
 			return nil
 		}
+		// The push may have landed though git reported an error, or another release may have tagged a commit that
+		// contains the candidate meanwhile: either meets the step, and a second tag would only add a version.
+		met, err := t.check(ctx)
+		if err != nil {
+			return t.stopped(ctx, err)
+		}
+		if met.held {
+			t.s.say(fmt.Sprintf("%s refused or lost the push of tag %s (%v), but already holds a version tag that "+
+				"contains the candidate: %s", Remote, name, pushErr, strings.Join(met.facts, "; ")))
+			return nil
+		}
 		taken, err := t.onOrigin(ctx, name)
 		if err != nil {
-			return err
+			return t.stopped(ctx, err)
 		}
 		if !taken {
 			return fmt.Errorf("%s refused the push of tag %s: %w", Remote, name, pushErr)
 		}
-		t.s.say(fmt.Sprintf("%s took %s while this step ran, so the step takes the next free name", Remote, name))
+		t.s.say(fmt.Sprintf("%s took %s while this step ran, so the step takes the next free name; the push was "+
+			"refused: %v", Remote, name, pushErr))
 		if err = ctx.Err(); err != nil {
-			return fmt.Errorf("%s took each name this step tried until the step was stopped: %w", Remote, err)
+			return t.stopped(ctx, err)
 		}
 	}
+}
+
+// stopped returns err, a failure of the step's reads of origin between names, as the step's end: when ctx is done, the
+// reads failed because the step was stopped, and the end says so with ctx's cause.
+func (t *tagStep) stopped(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%s took each name this step tried until the step was stopped: %w", Remote, ctxErr)
+	}
+	return err
 }
 
 // message is the message of the tag named name: the name, then the change's title when it has one.
