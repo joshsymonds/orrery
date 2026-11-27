@@ -337,34 +337,36 @@ func TestStepLoopChangingFailuresAreSentBackPastFourRounds(t *testing.T) {
 	}
 }
 
-// TestStepLoopRoundThatRepeatsTheOneBeforeEndsChecksFailed returns a failing value, another failing value, the first
-// again and then the first once more. Only the round before is compared, so the third round is sent back, and the
-// fourth, which fails as the third did, ends the step checks_failed with a reason that says it repeated that round.
-func TestStepLoopRoundThatRepeatsTheOneBeforeEndsChecksFailed(t *testing.T) {
+// TestStepLoopRoundThatRepeatsAnEarlierRoundEndsChecksFailed returns a failing value, another failing value, then the
+// first again. Every round sent back since the last round that passed its checks is compared, not only the round
+// before, so the third round, which fails otherwise than the second but as the first did, ends the step checks_failed
+// with a reason that says it repeated the first: rounds that alternate between two failures end too.
+func TestStepLoopRoundThatRepeatsAnEarlierRoundEndsChecksFailed(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	_, done := f.start(t)
 
-	for _, value := range []string{`{"status":1}`, `{"status":true}`, `{"status":1}`, `{"status":1}`} {
+	for _, value := range []string{`{"status":1}`, `{"status":true}`, `{"status":1}`} {
 		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(value)})
 	}
 	waitRunEnd(t, done)
 
 	continued := f.sessions.continuedTexts()
-	if len(continued) != 3 {
-		t.Fatalf("Continue called %d times, want 3", len(continued))
+	if len(continued) != 2 {
+		t.Fatalf("Continue called %d times, want 2", len(continued))
 	}
-	const ends = "A next return that fails the same checks with the same lines ends the step."
+	const ends = "A later return that fails the same checks with the same lines as this one or an earlier one sent " +
+		"back since your last return that passed its checks ends the step."
 	if !strings.HasSuffix(continued[0], "\n"+ends) {
 		t.Errorf("Continue text %q does not end with %q", continued[0], ends)
 	}
 	row := f.row(t)
-	const reason = "round 4 repeated round 3: the same checks failed with the same lines; " +
+	const reason = "round 3 repeated round 1: the same checks failed with the same lines; " +
 		"schema: $.status: expected string, got number"
 	if row.End != stepLoopEndChecksFailed || row.Reason != reason {
 		t.Fatalf("end = %q reason %q, want checks_failed with %q", row.End, row.Reason, reason)
 	}
-	if len(row.Checks) != 4 {
+	if len(row.Checks) != 3 {
 		t.Fatalf("checks = %+v, want one per round", row.Checks)
 	}
 }

@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // loopSettled returns once the loop has taken the return the test handed it and has handled it, and once the writer has
@@ -38,9 +40,10 @@ func TestStepLoopSaveRetryStoresRoundAndRepeatKey(t *testing.T) {
 	}
 	row := f.row(t)
 	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
-	if row.LoopRound != 1 || key == "" || row.LoopFailure != key {
-		t.Fatalf("loop round %d repeat key %q, want round 1 and the key %q of round 1 after it is sent back",
-			row.LoopRound, row.LoopFailure, key)
+	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; row.LoopRound != 1 || key == "" ||
+		!slices.Equal(row.LoopFailures, want) {
+		t.Fatalf("loop round %d rounds sent back %+v, want round 1 and %+v after it is sent back",
+			row.LoopRound, row.LoopFailures, want)
 	}
 }
 
@@ -56,10 +59,10 @@ func TestStepLoopSaveFailedContinueStoresNoRepeatKey(t *testing.T) {
 	if row.End != stepLoopEndFailed {
 		t.Fatalf("end = %q, want failed", row.End)
 	}
-	if row.LoopRound != 1 || row.LoopFailure != "" {
-		t.Fatalf("loop round %d repeat key %q, want round 1 and no key: the round's return stores the loop before "+
-			"the retry, and the round's key is stored only in the write of the prompt that sends it back",
-			row.LoopRound, row.LoopFailure)
+	if row.LoopRound != 1 || len(row.LoopFailures) != 0 {
+		t.Fatalf("loop round %d rounds sent back %+v, want round 1 and none: the round's return stores the loop "+
+			"before the retry, and the round's key is stored only in the write of the prompt that sends it back",
+			row.LoopRound, row.LoopFailures)
 	}
 }
 
@@ -78,9 +81,10 @@ func TestStepLoopSaveRepeatStoresRoundAndKeyOfRoundBeforeAtChecksFailed(t *testi
 		t.Fatalf("end = %q, want checks_failed", row.End)
 	}
 	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
-	if row.LoopRound != 2 || row.LoopFailure != key {
-		t.Fatalf("loop round %d repeat key %q, want round 2 and the key %q of round 1, which round 2 repeated",
-			row.LoopRound, row.LoopFailure, key)
+	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; row.LoopRound != 2 ||
+		!slices.Equal(row.LoopFailures, want) {
+		t.Fatalf("loop round %d rounds sent back %+v, want round 2 and %+v, the round 2 repeated",
+			row.LoopRound, row.LoopFailures, want)
 	}
 }
 

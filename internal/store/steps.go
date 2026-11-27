@@ -36,6 +36,13 @@ type StepCheck struct {
 	Log string `json:"log,omitempty"`
 }
 
+// StepLoopFailure is one round a step's loop sent back for its failed checks: the round's number and its repeat key,
+// which each later failed round is compared with.
+type StepLoopFailure struct {
+	Round int    `json:"round"`
+	Key   string `json:"key"`
+}
+
 // StepVerdict is one Haiku verdict on a step: a monitor call on a trip, or a judge call on a done return. Verdict is
 // empty when the call failed, and Error then says why. At is the unix second the verdict was recorded.
 type StepVerdict struct {
@@ -139,8 +146,9 @@ const (
 	StepFaultGrant    = "grant"
 )
 
-// StepLoop sets a step's loop state: its round, the repeat key of the latest round its loop sent back for failed checks
-// (Failure, empty when none), the nudge texts the next turn end is continued with, whether a watchdog nudge is open (it
+// StepLoop sets a step's loop state: its round, the rounds its loop sent back for failed checks since the last round
+// that passed its checks or the owner's last words to the step, each with its repeat key (Failures, oldest first, none
+// when no such round stands), the nudge texts the next turn end is continued with, whether a watchdog nudge is open (it
 // landed, and no monitor verdict since has carried the step on), whether it is held, whether its judge has sent it
 // back, and its usage-limit hold:
 // whether it is limited, the kind of limit and the time it resets, zero when the reset is unknown, and the time an
@@ -152,7 +160,7 @@ const (
 type StepLoop struct {
 	ID          string
 	Round       int
-	Failure     string
+	Failures    []StepLoopFailure
 	Nudge       string
 	OwnerNudge  string
 	Nudged      bool
@@ -235,7 +243,7 @@ type StepRow struct {
 	Task            string
 	Purpose         string
 	LoopRound       int
-	LoopFailure     string
+	LoopFailures    []StepLoopFailure
 	LoopNudge       string
 	LoopOwnerNudge  string
 	LoopNudged      bool
@@ -350,8 +358,12 @@ func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ 
 	if !op.StageFrom.IsZero() {
 		stageFrom = op.StageFrom.Unix()
 	}
+	failures, err := encodeLoopFailures(op.Failures)
+	if err != nil {
+		return fmt.Errorf("encode loop failures of step %s: %w", op.ID, err)
+	}
 	if err = queries.UpdateStepLoop(ctx, sqlcgen.UpdateStepLoopParams{
-		LoopRound: int64(op.Round), LoopFailure: op.Failure, LoopNudge: op.Nudge,
+		LoopRound: int64(op.Round), LoopFailures: failures, LoopNudge: op.Nudge,
 		LoopOwnerNudge: op.OwnerNudge, LoopNudged: op.Nudged, LoopHeld: op.Held, LoopJudgeSent: op.JudgeSent,
 		LoopLimited: op.Limited, LoopLimitKind: op.LimitKind, LoopLimitResets: resets, LoopGateFrom: gateFrom,
 		LoopStage: op.Stage, LoopStageFrom: stageFrom, ID: op.ID,
@@ -583,6 +595,10 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 	if err != nil {
 		return StepRow{}, fmt.Errorf("decode verdicts of step %s: %w", row.ID, err)
 	}
+	failures, err := decodeLoopFailures(row.LoopFailures)
+	if err != nil {
+		return StepRow{}, fmt.Errorf("decode loop failures of step %s: %w", row.ID, err)
+	}
 	var ended time.Time
 	if row.EndValue != "" {
 		ended = time.Unix(row.Ended, 0)
@@ -633,7 +649,7 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		Task:            row.Task,
 		Purpose:         row.Purpose,
 		LoopRound:       int(row.LoopRound),
-		LoopFailure:     row.LoopFailure,
+		LoopFailures:    failures,
 		LoopNudge:       row.LoopNudge,
 		LoopOwnerNudge:  row.LoopOwnerNudge,
 		LoopNudged:      row.LoopNudged,
@@ -677,6 +693,30 @@ func decodeStepChecks(raw string) ([]StepCheck, error) {
 	var out []StepCheck
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return nil, fmt.Errorf("decode step checks: %w", err)
+	}
+	return out, nil
+}
+
+// encodeLoopFailures returns failures as steps.loop_failures holds them: a JSON list, [] for none.
+func encodeLoopFailures(failures []StepLoopFailure) (string, error) {
+	if len(failures) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal(failures)
+	if err != nil {
+		return "", fmt.Errorf("encode loop failures: %w", err)
+	}
+	return string(raw), nil
+}
+
+// decodeLoopFailures returns the rounds steps.loop_failures holds, nil for none.
+func decodeLoopFailures(raw string) ([]StepLoopFailure, error) {
+	var out []StepLoopFailure
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, fmt.Errorf("decode loop failures: %w", err)
+	}
+	if len(out) == 0 {
+		return nil, nil
 	}
 	return out, nil
 }

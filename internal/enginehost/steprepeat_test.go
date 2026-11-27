@@ -1,6 +1,7 @@
 package enginehost
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -116,7 +117,8 @@ func TestStepLoopGateFailingAlikeOnOneCommitEndsChecksFailed(t *testing.T) {
 	if len(continued) != 1 {
 		t.Fatalf("Continue called %d times, want 1", len(continued))
 	}
-	const ends = "A next return that fails the same checks with the same lines, with no new commit, ends the step."
+	const ends = "A later return that fails the same checks with the same lines as this one or an earlier one sent " +
+		"back since your last return that passed its checks, with no new commit since that one, ends the step."
 	if !strings.HasSuffix(continued[0], "\n"+ends) {
 		t.Errorf("Continue text %q does not end with %q", continued[0], ends)
 	}
@@ -222,5 +224,40 @@ func TestStepLoopRoundAfterAJudgeSendBackIsNotARepeat(t *testing.T) {
 	}
 	if len(row.Verdicts) != 1 {
 		t.Errorf("stored %d verdicts, want the judge's one on round 2: %+v", len(row.Verdicts), row.Verdicts)
+	}
+}
+
+// TestStepLoopOwnerWordsClearTheRoundsSentBack fails a step's schema, has the owner's words reach the step, and then
+// fails the schema as round 1 did, twice. The owner's words are information round 1 did not have, so round 2 is
+// compared with no round before it and is sent back, and round 3, which repeats round 2, ends the step.
+func TestStepLoopOwnerWordsClearTheRoundsSentBack(t *testing.T) {
+	t.Parallel()
+	f := newStepLoopFixture(t, nil)
+	_, done := f.start(t)
+
+	bad := session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":1}`)}
+	f.run.Return(bad)
+	f.loopSettled(t)
+	if err := f.run.do(t.Context(), func(ctx context.Context) error {
+		return f.run.nudgeOwner(ctx, "read the schema before you return")
+	}); err != nil {
+		t.Fatalf("owner nudge of a step with no turn running: %v", err)
+	}
+	f.settle(t)
+	if row := f.row(t); len(row.LoopFailures) != 0 {
+		t.Fatalf("rounds sent back after the owner's words = %+v, want none", row.LoopFailures)
+	}
+	f.run.Return(bad)
+	f.run.Return(bad)
+	waitRunEnd(t, done)
+
+	continued := f.sessions.continuedTexts()
+	if len(continued) != 3 || continued[1] != "read the schema before you return" {
+		t.Fatalf("Continue texts = %q, want round 1 sent back, the owner's words, then round 2 sent back", continued)
+	}
+	row := f.row(t)
+	if want := "round 3 repeated round 2: "; row.End != stepLoopEndChecksFailed ||
+		!strings.HasPrefix(row.Reason, want) {
+		t.Fatalf("end = %q reason %q, want checks_failed with a reason that opens %q", row.End, row.Reason, want)
 	}
 }

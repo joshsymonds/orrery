@@ -219,8 +219,9 @@ func (r *stepRun) restoreOwnerWords(row store.StepRow) {
 
 // continueOwner continues the step with words, the owner's words that waited for round, the round its gate checked, once
 // its return is stored. They take the place of the round's outcome, so no judge, send-back or end comes before the step
-// hears them, and the send counts toward nothing. A round with failed checks names them ahead of the words, so the step
-// still learns what to fix. It reports whether the run goes on.
+// hears them. A round with failed checks names them ahead of the words, so the step still learns what to fix. The words
+// are new information, so the send clears the rounds sent back (see ownerSpoke) and adds none: the round is not compared
+// with those before it, and the rounds after it are compared only with each other. It reports whether the run goes on.
 func (r *stepRun) continueOwner(ctx context.Context, round int, checks []store.StepCheck, words string) bool {
 	prompt := StepPrompt{Text: words, Sender: store.PromptSenderOwner}
 	if failures := stepLoopFailures(checks); len(failures) > 0 {
@@ -253,7 +254,7 @@ func (r *stepRun) autoResumeLimited(ctx context.Context, resets time.Time) error
 
 // resumeWith sends prompt to a limited run, which respawns its released process in its session. It runs in the loop
 // goroutine. Owner words queued while the run was limited follow the prompt's text in the same prompt, which is then the
-// owner's, and the resume clears them. A failed Continue ends the step failed, naming the continue fault. A
+// owner's, and the resume clears them and the rounds sent back (see ownerSpoke). A failed Continue ends the step failed, naming the continue fault. A
 // sent resume clears the limit, moves the loop into turn, restarts an agent gate step's limit from now, so the wait for the
 // reset never ends it overtime, and stores the loop state with the step's stored rate limit deleted and its due rows closed
 // in one write. A resume that is stored wakes the caller events (see wakeCaller).
@@ -267,6 +268,7 @@ func (r *stepRun) resumeWith(ctx context.Context, prompt StepPrompt) error {
 		r.finishFault(ctx, store.StepFaultContinue, err.Error())
 		return err
 	}
+	r.ownerSpoke(prompt)
 	r.ownerNudge = ""
 	r.limited = false
 	r.limitKind, r.limitResets = "", time.Time{}

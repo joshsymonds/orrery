@@ -6,9 +6,9 @@ import (
 )
 
 // stepLoopFailureDownAndUp checks migration 00135_step_loop_failure.sql, which drops a step's continue count and adds
-// the repeat key of the latest round its loop sent back. The seeded step is mid-loop with a key. The Down takes the key
-// away and gives the step back its count at 0, beside the round it kept; the Up drops the count and gives the step back
-// the key column, empty, since the Down lost the key, and the round is kept through both.
+// the rounds its loop sent back with their repeat keys. The seeded step is mid-loop with two rounds sent back. The Down
+// takes the rounds away and gives the step back its count at 0, beside the round it kept; the Up drops the count and
+// gives the step back the rounds column, empty, since the Down lost the rounds, and the round is kept through both.
 func stepLoopFailureDownAndUp() migrationCheck {
 	return migrationCheck{
 		seed: func(t *testing.T, s *Store) {
@@ -24,14 +24,15 @@ func stepLoopFailureDownAndUp() migrationCheck {
 				t.Fatalf("seed step s1: %v", err)
 			}
 			if _, err := s.db.DB.ExecContext(context.Background(),
-				`UPDATE steps SET loop_round = 3, loop_failure = 'example-repeat-key' WHERE id = 's1'`); err != nil {
+				`UPDATE steps SET loop_round = 3, loop_failures = '[{"round":1,"key":"example-key-1"},`+
+					`{"round":2,"key":"example-key-2"}]' WHERE id = 's1'`); err != nil {
 				t.Fatalf("set loop of step s1: %v", err)
 			}
 		},
 		down: func(t *testing.T, s *Store) {
 			t.Helper()
-			if hasAny(columnsOf(t, s, "steps"), "loop_failure") {
-				t.Errorf("steps columns after Down = %v, want no loop_failure", columnsOf(t, s, "steps"))
+			if hasAny(columnsOf(t, s, "steps"), "loop_failures") {
+				t.Errorf("steps columns after Down = %v, want no loop_failures", columnsOf(t, s, "steps"))
 			}
 			var round, continues int
 			if err := s.db.DB.QueryRow(`SELECT loop_round, loop_continues FROM steps WHERE id = 's1'`).Scan(
@@ -49,14 +50,14 @@ func stepLoopFailureDownAndUp() migrationCheck {
 				t.Errorf("steps columns after Up = %v, want no loop_continues", columnsOf(t, s, "steps"))
 			}
 			var round int
-			var key string
-			if err := s.db.DB.QueryRow(`SELECT loop_round, loop_failure FROM steps WHERE id = 's1'`).Scan(
-				&round, &key,
+			var failures string
+			if err := s.db.DB.QueryRow(`SELECT loop_round, loop_failures FROM steps WHERE id = 's1'`).Scan(
+				&round, &failures,
 			); err != nil {
 				t.Fatalf("read loop after Up: %v", err)
 			}
-			if round != 3 || key != "" {
-				t.Errorf("loop after Down and Up = round %d key %q, want round 3 and no key", round, key)
+			if round != 3 || failures != "[]" {
+				t.Errorf("loop after Down and Up = round %d rounds sent back %q, want round 3 and []", round, failures)
 			}
 		},
 		// The Down adds loop_continues back after the steps' last column, where 00015_step_readopt.sql put it after

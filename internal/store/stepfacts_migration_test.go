@@ -34,7 +34,7 @@ func TestStepFactsMigration(t *testing.T) {
 	}
 	// A version 75 store has no host column, and the step ops read the step through GetStep, which names it. So the
 	// return and lines are written by the queries those ops run, with the same values. The loop query sets
-	// loop_failure, which a version 75 store does not have either, so the loop is written by an update of the columns
+	// loop_failures, which a version 75 store does not have either, so the loop is written by an update of the columns
 	// the loop sets here, with the same values. The end is written in SQL with the columns a version 75 store has, since
 	// UpdateStepEnd also writes the fault a later migration adds.
 	queries := sqlcgen.New(s.db)

@@ -1332,7 +1332,7 @@ type Step struct {
 	LinesRemoved    int64
 	Host            string
 	Purpose         string
-	LoopFailure     string
+	LoopFailures    string
 	Unjudged        int64
 	Fault           string
 }

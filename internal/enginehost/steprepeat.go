@@ -26,10 +26,10 @@ type stepLoopRepeat struct {
 	Head  string   `json:"head,omitempty"`
 }
 
-// repeatKey returns the repeat key of a failed round with checks, which retry compares with the key of the round sent
-// back before it, and, for a writing step, the HEAD of its checkout, or the error that reading it gave. The key is a
-// SHA-256 over the round's repeat lines (see repeatLines) and that HEAD, so a writing step that made a new commit since
-// the round before has a new key whatever its checks say. A read-only step's HEAD is not read: its checkout check fails
+// repeatKey returns the repeat key of a failed round with checks, which retry compares with the key of each round sent
+// back before it since the last round that passed its checks, and, for a writing step, the HEAD of its checkout, or the
+// error that reading it gave. The key is a SHA-256 over the round's repeat lines (see repeatLines) and that HEAD, so a
+// writing step that made a new commit since an earlier round has a new key whatever its checks say. A read-only step's HEAD is not read: its checkout check fails
 // when HEAD moves. The key is empty only when it cannot be encoded, and an empty key repeats nothing.
 func (r *stepRun) repeatKey(ctx context.Context, checks []store.StepCheck) (key, head string) {
 	repeat := stepLoopRepeat{Lines: r.repeatLines(checks)}
@@ -50,9 +50,9 @@ func (r *stepRun) repeatKey(ctx context.Context, checks []store.StepCheck) (key,
 	return hex.EncodeToString(sum[:]), head
 }
 
-// repeatLines returns the lines a failed round with checks is compared with the round before it by. A round whose
-// checkout check failed is compared by that check's line alone: a read-only step must restore its checkout before
-// anything else it returns counts, so a checkout moved as it was in the round before repeats that round, whatever else
+// repeatLines returns the lines a failed round with checks is compared with the rounds sent back before it by. A round
+// whose checkout check failed is compared by that check's line alone: a read-only step must restore its checkout before
+// anything else it returns counts, so a checkout moved as it was in an earlier round repeats that round, whatever else
 // the round's return changed. Otherwise each failed check gives its line as stepLoopFailures gives it, except a gate
 // check, which gives the lines gateLines gives.
 func (r *stepRun) repeatLines(checks []store.StepCheck) []string {
@@ -116,20 +116,23 @@ func (r *stepRun) sendBackText(failures []string, moved bool) string {
 		fmt.Fprintf(&text, "\nThis step is read-only, so its checkout must stay as the step started it. "+
 			"Restore the checkout to commit %s, with no changed, staged or untracked file that git does not ignore, "+
 			"and base your next return on the code as it is at that commit. "+
-			"A next return whose checkout check fails as this one did ends the step.", r.checkout.head)
+			"A later return whose checkout check fails as this one or an earlier one sent back did ends the step.",
+			r.checkout.head)
 	case r.writing:
-		text.WriteString("\nA next return that fails the same checks with the same lines, with no new commit, " +
+		text.WriteString("\nA later return that fails the same checks with the same lines as this one or an earlier " +
+			"one sent back since your last return that passed its checks, with no new commit since that one, " +
 			"ends the step.")
 	default:
-		text.WriteString("\nA next return that fails the same checks with the same lines ends the step.")
+		text.WriteString("\nA later return that fails the same checks with the same lines as this one or an earlier " +
+			"one sent back since your last return that passed its checks ends the step.")
 	}
 	return text.String()
 }
 
-// stepLoopRepeatReason returns the reason a step ends checks_failed when round repeats the round before it: that the
-// checkout check failed with the same line, when it failed, or that the same checks failed with the same lines and, for
-// a writing step, that HEAD is still head, then the round's failure lines joined with "; ".
-func stepLoopRepeatReason(round int, moved, writing bool, head string, failures []string) string {
+// stepLoopRepeatReason returns the reason a step ends checks_failed when round repeats earlier, a round sent back before
+// it: that the checkout check failed with the same line, when it failed, or that the same checks failed with the same
+// lines and, for a writing step, that HEAD is still head, then the round's failure lines joined with "; ".
+func stepLoopRepeatReason(round, earlier int, moved, writing bool, head string, failures []string) string {
 	what := "the same checks failed with the same lines"
 	switch {
 	case moved:
@@ -137,5 +140,5 @@ func stepLoopRepeatReason(round int, moved, writing bool, head string, failures 
 	case writing:
 		what += fmt.Sprintf(" and HEAD is still %s, with no new commit", head)
 	}
-	return fmt.Sprintf("round %d repeated round %d: %s; %s", round, round-1, what, strings.Join(failures, "; "))
+	return fmt.Sprintf("round %d repeated round %d: %s; %s", round, earlier, what, strings.Join(failures, "; "))
 }

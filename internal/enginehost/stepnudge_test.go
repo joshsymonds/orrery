@@ -677,9 +677,14 @@ func TestStepsNudgeDuringGateReachesTheStepsNextTurn(t *testing.T) {
 				t.Errorf("prompt %q, want the failed checks named only after a failed gate", prompts[0].Text)
 			}
 			row := f.status(t, id)
-			if row.End != "" || row.LoopOwnerNudge != "" || row.LoopFailure != "" {
-				t.Fatalf("end %q, pending words %q, repeat key %q; want the step running, the words sent and no "+
-					"send-back stored", row.End, row.LoopOwnerNudge, row.LoopFailure)
+			if row.End != "" || row.LoopOwnerNudge != "" || len(row.LoopFailures) != 0 {
+				t.Fatalf(
+					"end %q, pending words %q, rounds sent back %+v; want the step running, the words sent and no "+
+						"send-back stored",
+					row.End,
+					row.LoopOwnerNudge,
+					row.LoopFailures,
+				)
 			}
 			var gateCheck *store.StepCheck
 			for i := range row.Checks {

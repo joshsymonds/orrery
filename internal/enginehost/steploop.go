@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -242,10 +243,10 @@ type stepRun struct {
 	// loop-state write stores them.
 	stage     string
 	stageFrom time.Time
-	// failure is the repeat key of the latest round, when the loop sent that round back for its failed checks (see
-	// repeatKey), and empty when the latest round passed its checks or no round has been sent back. A failed round whose
-	// key equals it repeats the round before it, which ends the step checks_failed.
-	failure string
+	// failures are the rounds the loop sent back for their failed checks since the last round that passed its checks, or
+	// since the owner's words last reached the step, each with its repeat key (see repeatKey), oldest first. A failed
+	// round whose key is one of theirs repeats that round, which ends the step checks_failed (see retry).
+	failures []store.StepLoopFailure
 	// resumeGate is the gate a restored step's row stores as running: its grant and holder, and the round it runs in.
 	// runDoneGate re-adopts it in that round, and clears it then.
 	resumeGate store.StepGate
@@ -512,7 +513,7 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	row := restore.Row
 	r.round = row.LoopRound
 	r.stage, r.stageFrom = row.LoopStage, row.LoopStageFrom
-	r.failure = row.LoopFailure
+	r.failures = row.LoopFailures
 	r.nudge = row.LoopNudge
 	r.restoreOwnerWords(row)
 	r.judgeSent = row.LoopJudgeSent
@@ -678,9 +679,11 @@ func (r *stepRun) continueWith(ctx context.Context, prompt StepPrompt) bool {
 }
 
 // continueStep sends prompt to the session as its next message, with the loop in turn as its Loop, so the loop state is
-// stored in the write that stores the prompt. A failed store or send ends the step failed, naming the continue fault,
-// and returns the error. A sent prompt wakes the caller events (see wakeCaller).
+// stored in the write that stores the prompt. A prompt that carries the owner's words clears the rounds sent back in
+// that write (see ownerSpoke). A failed store or send ends the step failed, naming the continue fault, and returns the
+// error. A sent prompt wakes the caller events (see wakeCaller).
 func (r *stepRun) continueStep(ctx context.Context, prompt StepPrompt) error {
+	r.ownerSpoke(prompt)
 	r.setStage(store.StepStageTurn)
 	loop := r.loopState()
 	prompt.Loop = &loop
@@ -693,6 +696,15 @@ func (r *stepRun) continueStep(ctx context.Context, prompt StepPrompt) error {
 	return nil
 }
 
+// ownerSpoke clears the rounds sent back when prompt carries the owner's words. Those words are information no round
+// before them had, so a later round that fails as one of them did is no sign that the step made no progress, and it is
+// compared only with the rounds sent back after the words.
+func (r *stepRun) ownerSpoke(prompt StepPrompt) {
+	if prompt.Sender == store.PromptSenderOwner {
+		r.failures = nil
+	}
+}
+
 // wakeCaller calls the run's wake, when it has one, so a caller event that waited on the step is offered again. A nil
 // wake does nothing.
 func (r *stepRun) wakeCaller() {
@@ -701,8 +713,8 @@ func (r *stepRun) wakeCaller() {
 	}
 }
 
-// loopState returns the loop state the run stores: its round and the repeat key of the round it last sent back, the
-// nudges pending for the next turn end, whether the watch has a nudge open, whether the run is held, whether the judge
+// loopState returns the loop state the run stores: its round and the rounds it sent back that a failed round is compared
+// with, the nudges pending for the next turn end, whether the watch has a nudge open, whether the run is held, whether the judge
 // has sent the step back, its usage limit, and its stage with the time the stage started.
 func (r *stepRun) loopState() store.StepLoop {
 	r.gateMu.Lock()
@@ -714,7 +726,7 @@ func (r *stepRun) loopState() store.StepLoop {
 // queued while a gate ran, of which at most one is set.
 func (r *stepRun) loopStateLocked() store.StepLoop {
 	return store.StepLoop{
-		ID: r.id, Round: r.round, Failure: r.failure, Nudge: r.nudge,
+		ID: r.id, Round: r.round, Failures: slices.Clone(r.failures), Nudge: r.nudge,
 		OwnerNudge: joinNudges(r.ownerNudge, r.afterRound),
 		Nudged:     r.watch.nudgeIsOpen(), Held: r.held.Load(), JudgeSent: r.judgeSent,
 		Limited: r.limited, LimitKind: r.limitKind, LimitResets: r.limitResets, GateFrom: r.gateFrom,
@@ -748,11 +760,11 @@ func (r *stepRun) enterChecks(ctx context.Context) bool {
 
 // commitReturn stores ret with the loop state of round, the round the return is stored as. Until it is stored, the loop
 // state holds the round before round, so a restart judges the turn end again as round. A return whose checks all pass
-// clears the repeat key in that write: the round after it has no failed round before it to repeat (see retry).
+// clears the rounds sent back in that write: a round after it is compared with no failed round before it (see retry).
 func (r *stepRun) commitReturn(ctx context.Context, round int, ret store.StepReturn) error {
 	r.round = round
 	if len(stepLoopFailures(ret.Checks)) == 0 {
-		r.failure = ""
+		r.failures = nil
 	}
 	return r.writer.Commit(ctx, r.id, ret, r.loopState())
 }
@@ -1261,22 +1273,27 @@ func stepCheckTail(tail string) string {
 	return newest
 }
 
-// retry sends the failed checks of round back to the session, unless round repeats the round before it: its repeat key
-// (see repeatKey) is the key of the round the loop sent back last, which commitReturn clears when a round passes its
-// checks.
-// Nothing changed between the two rounds that the checks or the commit show, so a repeat ends the step checks_failed,
-// with a reason that says what repeated (stepLoopRepeatReason). Otherwise the round is sent back with sendBackText, and
-// its key is stored in the write of the prompt that sends it (continueStep), so a restart compares the next round with
+// retry sends the failed checks of round back to the session, unless round repeats a round sent back before it: its
+// repeat key (see repeatKey) is the key of one of the rounds the loop sent back since the last round that passed its
+// checks (commitReturn) or the owner's last words (ownerSpoke), each of which it is compared with, so a step whose
+// rounds alternate between two failures ends too. Nothing changed between the two rounds that the checks or the
+// commit show, so a repeat ends the step checks_failed, with a reason that names the earlier round and says what
+// repeated (stepLoopRepeatReason). Otherwise the round is sent back with sendBackText, and its key is added to the
+// rounds sent back in the write of the prompt that sends it (continueStep), so a restart compares the next round with
 // it. The turn stage is stored before the Continue sends the prompt. It reports whether the run goes on.
 func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck) bool {
 	failures := stepLoopFailures(checks)
 	_, moved := stepLoopCheckoutFailure(checks)
 	key, head := r.repeatKey(ctx, checks)
-	if key != "" && key == r.failure {
-		r.finish(ctx, stepLoopEndChecksFailed, "", stepLoopRepeatReason(round, moved, r.writing, head, failures))
-		return false
+	if key != "" {
+		i := slices.IndexFunc(r.failures, func(sent store.StepLoopFailure) bool { return sent.Key == key })
+		if i >= 0 {
+			reason := stepLoopRepeatReason(round, r.failures[i].Round, moved, r.writing, head, failures)
+			r.finish(ctx, stepLoopEndChecksFailed, "", reason)
+			return false
+		}
+		r.failures = append(r.failures, store.StepLoopFailure{Round: round, Key: key})
 	}
-	r.failure = key
 	prompt := StepPrompt{Text: r.sendBackText(failures, moved), Sender: store.PromptSenderEngine, Round: round}
 	return r.continueStep(ctx, prompt) == nil
 }

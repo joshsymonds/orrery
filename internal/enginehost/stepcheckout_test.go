@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -110,7 +111,7 @@ func stepCheckoutSentBack(
 func stepCheckoutRestore(head string) string {
 	return "Restore the checkout to commit " + head + ", with no changed, staged or untracked file that git does not " +
 		"ignore, and base your next return on the code as it is at that commit. " +
-		"A next return whose checkout check fails as this one did ends the step."
+		"A later return whose checkout check fails as this one or an earlier one sent back did ends the step."
 }
 
 // stepCheckoutRepeated is the reason a step ends with when round repeats the moved checkout of the round before it,
@@ -200,9 +201,9 @@ func TestStepCheckoutMovedReturnIsSentBackThenEndsWhenStillMoved(t *testing.T) {
 			tc.move(t, wt)
 
 			text, row := stepCheckoutSentBack(t, f, sessions, id, json.RawMessage(`{"status":"done"}`), 1)
-			if row.End != "" || row.LoopFailure == "" {
-				t.Fatalf("end = %q repeat key %q, want the step open with the round's key stored", row.End,
-					row.LoopFailure)
+			if row.End != "" || len(row.LoopFailures) != 1 {
+				t.Fatalf("end = %q rounds sent back %+v, want the step open with the round's key stored", row.End,
+					row.LoopFailures)
 			}
 			if len(row.Verdicts) != 0 {
 				t.Errorf("stored %d verdicts, want no judge call", len(row.Verdicts))
@@ -437,14 +438,17 @@ func TestStepCheckoutRunWithoutBeforeStateIsNotCompared(t *testing.T) {
 }
 
 // stepCheckoutResumed returns a loop fixture whose read-only step started at commit abc123 and is re-adopted from a row
-// whose stored returns are rounds of checks, the last of which failed its checkout check, and whose repeat key is key.
-func stepCheckoutResumed(t *testing.T, checks []store.StepCheck, round int, key string) *stepLoopFixture {
+// whose stored returns are rounds of checks, the last of which failed its checkout check, and whose rounds sent back are
+// sent.
+func stepCheckoutResumed(
+	t *testing.T, checks []store.StepCheck, round int, sent []store.StepLoopFailure,
+) *stepLoopFixture {
 	t.Helper()
 	f := newStepLoopFixture(t, nil)
 	f.run.checkout = stepCheckout{head: "abc123", hash: "example-hash"}
 	const value = `{"status":"DONE"}`
 	f.run.restore = &stepRestore{
-		Row:   store.StepRow{ID: stepLoopID, Result: value, LoopRound: round, LoopFailure: key, Checks: checks},
+		Row:   store.StepRow{ID: stepLoopID, Result: value, LoopRound: round, LoopFailures: sent, Checks: checks},
 		Turn:  store.StepTurnEnd{Output: value, Returned: true},
 		Found: true,
 	}
@@ -460,7 +464,7 @@ func TestStepLoopResumedCheckoutFailureIsSentBack(t *testing.T) {
 		{Round: 1, Name: stepLoopSchemaName, OK: true},
 		{Round: 1, Name: "checkout", Detail: "changed paths: notes.txt"},
 	}
-	f := stepCheckoutResumed(t, checks, 1, "")
+	f := stepCheckoutResumed(t, checks, 1, nil)
 	f.start(t)
 	f.loopSettled(t)
 
@@ -470,8 +474,10 @@ func TestStepLoopResumedCheckoutFailureIsSentBack(t *testing.T) {
 		t.Fatalf("continued with %q, want the failed checkout sent back with the restore to abc123", got)
 	}
 	key, _ := f.run.repeatKey(t.Context(), checks)
-	if row := f.row(t); row.End != "" || row.LoopFailure != key {
-		t.Errorf("end = %q repeat key %q, want the step open with key %q", row.End, row.LoopFailure, key)
+	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; f.row(t).End != "" ||
+		!slices.Equal(f.row(t).LoopFailures, want) {
+		t.Errorf("end = %q rounds sent back %+v, want the step open with %+v", f.row(t).End, f.row(t).LoopFailures,
+			want)
 	}
 }
 
@@ -487,7 +493,7 @@ func TestStepLoopResumedCheckoutStillMovedEndsChecksFailed(t *testing.T) {
 		}
 	}
 	key, _ := repeatKeyRun(nil).repeatKey(t.Context(), moved(1))
-	f := stepCheckoutResumed(t, append(moved(1), moved(2)...), 2, key)
+	f := stepCheckoutResumed(t, append(moved(1), moved(2)...), 2, []store.StepLoopFailure{{Round: 1, Key: key}})
 	_, done := f.start(t)
 	waitRunEnd(t, done)
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,36 +75,43 @@ func TestStepLoopResumeReturnedFailureGoesBackOnce(t *testing.T) {
 	}
 	row = f.row(t)
 	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
-	if row.LoopRound != 1 || row.LoopFailure != key || row.End != "" {
-		t.Fatalf("loop round %d repeat key %q end %q, want round 1, the key %q of round 1 and no end",
-			row.LoopRound, row.LoopFailure, row.End, key)
+	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; row.LoopRound != 1 ||
+		!slices.Equal(row.LoopFailures, want) || row.End != "" {
+		t.Fatalf("loop round %d rounds sent back %+v end %q, want round 1, %+v and no end",
+			row.LoopRound, row.LoopFailures, row.End, want)
 	}
 }
 
-// TestStepLoopResumeReturnedRepeatEndsChecksFailed resumes a step whose row stores the repeat key of round 1, which the
-// loop sent back, and whose stored round 2 failed the same check with the same detail. The restart compares round 2
-// with the stored key, so the step ends checks_failed with nothing sent back, and its reason says round 2 repeated
-// round 1.
+// TestStepLoopResumeReturnedRepeatEndsChecksFailed resumes a step whose row stores rounds 1 and 2, which the loop sent
+// back for two different failures, and whose stored round 3 failed as round 1 did. The restart compares round 3 with
+// every stored round, not only the latest, so the step ends checks_failed with nothing sent back, and its reason says
+// round 3 repeated round 1.
 func TestStepLoopResumeReturnedRepeatEndsChecksFailed(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
-	failed := func(round int) store.StepCheck {
-		return store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: false, Detail: "$.status: want string"}
+	failed := func(round int, detail string) store.StepCheck {
+		return store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: false, Detail: detail}
 	}
-	key, _ := f.run.repeatKey(t.Context(), []store.StepCheck{failed(1)})
+	const first, second = "$.status: want string", "$.summary: missing"
+	keyOne, _ := f.run.repeatKey(t.Context(), []store.StepCheck{failed(1, first)})
+	keyTwo, _ := f.run.repeatKey(t.Context(), []store.StepCheck{failed(2, second)})
 	row := f.commit(t,
-		store.StepReturn{ID: stepLoopID, Result: `{"status":1}`, Checks: []store.StepCheck{failed(1), failed(2)}},
-		store.StepLoop{ID: stepLoopID, Round: 2, Failure: key},
+		store.StepReturn{ID: stepLoopID, Result: `{"status":1}`, Checks: []store.StepCheck{
+			failed(1, first), failed(2, second), failed(3, first),
+		}},
+		store.StepLoop{ID: stepLoopID, Round: 3, Failures: []store.StepLoopFailure{
+			{Round: 1, Key: keyOne}, {Round: 2, Key: keyTwo},
+		}},
 	)
 	f.resumeFrom(stepRestore{Row: row, Turn: store.StepTurnEnd{Seq: 4, Returned: true}, Found: true})
 	_, done := f.start(t)
 	waitRunEnd(t, done)
 
 	if got := f.sessions.continuedTexts(); len(got) != 0 {
-		t.Fatalf("Continue texts = %q, want none for a round that repeats the one sent back", got)
+		t.Fatalf("Continue texts = %q, want none for a round that repeats one sent back", got)
 	}
 	row = f.row(t)
-	const reason = "round 2 repeated round 1: the same checks failed with the same lines; schema: $.status: want string"
+	const reason = "round 3 repeated round 1: the same checks failed with the same lines; schema: $.status: want string"
 	if row.End != stepLoopEndChecksFailed || row.Reason != reason {
 		t.Fatalf("end %q reason %q, want checks_failed with %q", row.End, row.Reason, reason)
 	}
