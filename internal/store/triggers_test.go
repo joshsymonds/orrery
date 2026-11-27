@@ -31,8 +31,7 @@ func claimEpicStore(t *testing.T) *Store {
 // triggerWriters returns one case for each write that can add a trigger to an epic already in a final phase. The writes
 // that refuse such an epic before they add one, a kick, an amendment's start and a release's replan, and those whose
 // own question or phase rules keep them from it, an answer to an overtaken question and a correction of an ended
-// epic's gaps, are not among them; CreateEpic never creates an epic in a final phase. An answer to the final park
-// question of an epic in met_at_base is TestAnAnswerOnAMetAtBaseEpicWritesNoTrigger.
+// epic's gaps, are not among them; CreateEpic never creates an epic in a final phase.
 func triggerWriters() []triggerWriter {
 	at := callsAt()
 	onClaimEpic := func(write func(s *Store) error) func(t *testing.T) (*Store, string, func() error) {

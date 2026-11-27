@@ -67,10 +67,10 @@ The predecessors of contract C are the contracts A with an edge "C starts after 
 | State | When |
 |---|---|
 | shipped | its contract's epic (the epic with the same id) has phase `released`, `done` or `closed_shipped` (`store.ShippedPhase`, the one definition of shipped that the hold at creation, the start and the state phrase read) |
-| under way | not shipped, its contract is not `set_aside`, and its epic is live or held: the engine works it on with no call. A live phase is any phase but a closed one, `held`, `met_at_base`, `ended_with_gaps`, `done`, `released` or `stopped`, so a `clean` epic is under way, since its release begins at once (`store.LivePhase`). A held predecessor waits on its own predecessors, and its own steering conversation hears about them. |
-| stopped short | anything else: its contract is `set_aside`, it has no epic (its contract proposed or accepted), or its epic is in `met_at_base`, `ended_with_gaps`, `stopped`, `closed_superseded` or `closed_abandoned` (`store.PredecessorStoppedShort`). |
+| under way | not shipped, its contract is not `set_aside`, and its epic is live or held: the engine works it on with no call. A live phase is any phase but a closed one, `held`, `ended_with_gaps`, `done`, `released` or `stopped`, so a `clean` epic is under way, since its release begins at once (`store.LivePhase`). A held predecessor waits on its own predecessors, and its own steering conversation hears about them. |
+| stopped short | anything else: its contract is `set_aside`, it has no epic (its contract proposed or accepted), or its epic is in `ended_with_gaps`, `stopped`, `closed_superseded` or `closed_abandoned` (`store.PredecessorStoppedShort`). |
 
-Stopped short says only that the predecessor needs a call before it can ship. It is not a judgement that it will not ship: an epic that ended with gaps can be released, a stopped release resumed, a contract with no epic given one. Whether the held epic waits, starts or closes is the steering conversation's call (4.3). `met_at_base` is stopped short and not shipped: the owner's `end` answer that sets it ends the epic with no change landed, and only the Requirements its question named were found met at the base, so whether the rest of the contract holds is a judgement for the steering conversation, not a rule. The state is read again at each check.
+Stopped short says only that the predecessor needs a call before it can ship. It is not a judgement that it will not ship: an epic that ended with gaps can be released, a stopped release resumed, a contract with no epic given one. Whether the held epic waits, starts or closes is the steering conversation's call (4.3). An epic an owner had ended in `met_at_base` reads as `closed_shipped` since migration `00155_drop_met_at_base_park.sql`, so it is shipped. The state is read again at each check.
 
 ### 4.2 Epic creation
 
@@ -118,7 +118,7 @@ An epic with no predecessor starts exactly as before. The held phase, the check 
 
 ## 5. The state phrase
 
-Each design has one phrase, which serve gives. The phrase reads the design's **live** contracts: those whose state is `proposed` or `accepted`, not `set_aside`. A contract's epic is the epic with its id. An epic is **ended** when its phase is one of `met_at_base`, `clean`, `ended_with_gaps`, `released`, `done`, `stopped`, `closed_superseded`, `closed_shipped` or `closed_abandoned`.
+Each design has one phrase, which serve gives. The phrase reads the design's **live** contracts: those whose state is `proposed` or `accepted`, not `set_aside`. A contract's epic is the epic with its id. An epic is **ended** when its phase is one of `clean`, `ended_with_gaps`, `released`, `done`, `stopped`, `closed_superseded`, `closed_shipped` or `closed_abandoned`.
 
 The counts are:
 

@@ -43,8 +43,10 @@ func shortRoot() (string, error) {
 	return root, nil
 }
 
-// holderRoot returns a short temporary state directory for the holders of a test. The root is removed when the test
-// ends, after the holders in it are cleared.
+// holderRoot returns a short temporary state directory for the holders of a test. When the test ends, every holder
+// still running under the root is stopped (stopHoldersAt), and then the root is removed. The cleanup is registered
+// here, before any manager the test makes over the root registers its Close, so it runs after that Close, which
+// detaches a session under a scope or on another host and leaves its holder running.
 func holderRoot(t *testing.T) string {
 	t.Helper()
 	root, err := shortRoot()
@@ -52,11 +54,48 @@ func holderRoot(t *testing.T) string {
 		t.Fatalf("%v", err)
 	}
 	t.Cleanup(func() {
+		stopHoldersAt(t, root)
 		if err := os.RemoveAll(root); err != nil {
 			t.Errorf("remove %s: %v", root, err)
 		}
 	})
 	return root
+}
+
+// stopHolders registers the stop of every holder still running under each state dir in roots when the test ends
+// (stopHoldersAt). A test registers it before the manager or host whose Close leaves holders running there, so it runs
+// after that Close.
+func stopHolders(t *testing.T, roots ...string) {
+	t.Helper()
+	t.Cleanup(func() {
+		for _, root := range roots {
+			stopHoldersAt(t, root)
+		}
+	})
+}
+
+// stopHoldersAt stops the holder of each session directory under root's holders directory and empties it, as
+// holder.Clear does. A holder detaches from the test binary, so one left running outlives the test run. A root with no
+// holders directory holds none.
+func stopHoldersAt(t *testing.T, root string) {
+	t.Helper()
+	dirs, err := os.ReadDir(filepath.Join(root, "holders"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		t.Errorf("list the holders under %s: %v", root, err)
+		return
+	}
+	ctx := context.WithoutCancel(t.Context())
+	for _, dir := range dirs {
+		if !dir.IsDir() {
+			continue
+		}
+		if err := holder.Clear(ctx, filepath.Join(root, "holders", dir.Name())); err != nil {
+			t.Errorf("stop the holder in %s: %v", dir.Name(), err)
+		}
+	}
 }
 
 // holderDir returns the directory of the holder of session id under the state dir root.

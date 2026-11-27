@@ -9,7 +9,7 @@ import { createClients, createTransport } from "./client";
 import { start as startPage } from "./main";
 import { mockTimers } from "./testclock";
 import { turn, until } from "./testwait";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
 const panesPath = "/orrery.v1.Panes/List";
 const sessionsPath = "/orrery.v1.Sessions/List";
@@ -535,7 +535,7 @@ test("InboxTree: a failed Panes.List draws the server did not answer and Try now
       assert.ok(blankText(root).includes("Trying again every few seconds."), "the error does not say it retries");
       assert.ok(tryNow(root) !== null, "the error offers no Try now");
       assert.deepEqual(labels(root), [], "the tree was drawn beside the error");
-      assert.equal(root.querySelector('[role="alert"]'), null, "a fixed error line was drawn");
+      assertNone(root.querySelector('[role="alert"]'), "a fixed error line was drawn");
     } finally {
       stop();
     }
@@ -844,7 +844,7 @@ test("InboxTree: a proposed contract from Contracts.List hangs under its convers
       const asked = server.epicsListCalls;
       await until(t.signal, () => server.epicsListCalls >= asked + 2, "two epics loads with Contracts.List failing");
       assert.ok(drawn(), "the held contract left the inbox when Contracts.List failed");
-      assert.equal(root.querySelector(".error"), null, "a failed Contracts.List drew an error line");
+      assertNone(root.querySelector(".error"), "a failed Contracts.List drew an error line");
     } finally {
       stop();
     }

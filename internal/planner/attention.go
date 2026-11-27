@@ -393,18 +393,15 @@ func bodyOf(need attentionNeed, entry store.EpicAttention) string {
 	}
 }
 
-// parkBody returns the body of a park with reason, given its park question, which is nil for a park with none. A
-// question that declares a choice leads the body with its advice head and advice lines, then the reason. A final park's
-// question declares no choice, so the reason leads and the advice follows. A park with no question is its reason alone.
+// parkBody returns the body of a park with reason, given its park question, which is nil for a park with none. A park
+// question leads the body with its advice head and advice lines, then the reason. A park with no question is its reason
+// alone.
 func parkBody(reason string, question *store.EpicQuestion) string {
 	reasonLine := parkedPrefix + reason
 	if question == nil {
 		return reasonLine
 	}
 	advice := append([]string{adviceHead(*question)}, adviceLines(*question)...)
-	if len(question.Choices) == 0 {
-		return strings.Join(append([]string{reasonLine}, advice...), "\n")
-	}
 	return strings.Join(append(advice, reasonLine), "\n")
 }
 

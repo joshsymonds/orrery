@@ -113,6 +113,13 @@ func TestCheck(t *testing.T) {
 			spec: Spec{CaptureArgs: []string{"scripts", "scripts/*.sh", ".", "", "/" + captureSh, newScript}},
 		},
 		{
+			name: "a node test file in no set is not judged, whatever its asserts compare",
+			base: map[string]string{"web/src/a.test.tsx": "test(\"a\", () => {\n  assert.ok(1);\n});\n"},
+			head: map[string]string{
+				"web/src/a.test.tsx": "test(\"a\", () => {\n  assert.equal(document.activeElement, box);\n});\n",
+			},
+		},
+		{
 			name: "unchanged commit gives no refusal",
 			base: map[string]string{testFile: goFile(testA2), captureSh: "old"},
 			head: map[string]string{testFile: goFile(testA2), captureSh: "old"},
@@ -133,6 +140,15 @@ func TestCheck(t *testing.T) {
 				t.Errorf("refusals = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestWatchedPathsNamesOnlyTheSetsFiles(t *testing.T) {
+	t.Parallel()
+	set := Set{Guarded: []string{testFile}, Captures: []string{captureSh}}
+	changed := []string{"web/src/a.test.tsx", captureSh, "web/src/b.test.ts", testFile, "lib/c.test.js"}
+	if got, want := watchedPaths(set, changed), []string{captureSh, testFile}; !slices.Equal(got, want) {
+		t.Errorf("watchedPaths() = %v, want %v", got, want)
 	}
 }
 

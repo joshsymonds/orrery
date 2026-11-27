@@ -343,7 +343,7 @@ func ShippedPhase(phase string) bool {
 }
 
 // LivePhase reports whether an epic in phase is live: the engine works it on with no call. It is neither closed, held,
-// nor one of the phases an epic ends or stops in: met_at_base, ended_with_gaps, done, released or stopped. clean is
+// nor one of the phases an epic ends or stops in: ended_with_gaps, done, released or stopped. clean is
 // live, since an epic's release begins at once from it. A pass reads only a live epic for a stall, and a predecessor
 // whose epic is live is under way (PredecessorStoppedShort).
 func LivePhase(phase string) bool {
@@ -351,7 +351,7 @@ func LivePhase(phase string) bool {
 		return false
 	}
 	switch phase {
-	case phaseMetAtBase, phaseEndedWithGaps, phaseDone, phaseReleased, PhaseStopped:
+	case phaseEndedWithGaps, phaseDone, phaseReleased, PhaseStopped:
 		return false
 	}
 	return true
@@ -360,7 +360,7 @@ func LivePhase(phase string) bool {
 // PredecessorStoppedShort reports whether predecessor, a contract a held epic starts after, has stopped short of
 // shipping: its epic is not in a shipped phase (ShippedPhase), and nothing under way takes it there without a call.
 // That is when its contract is set aside, when it has no epic, or when its epic is neither live (LivePhase) nor held:
-// met_at_base, ended_with_gaps, stopped, closed_superseded or closed_abandoned. A predecessor whose epic is live, or
+// ended_with_gaps, stopped, closed_superseded or closed_abandoned. A predecessor whose epic is live, or
 // held itself after contracts of its own, is under way. It says when the steering conversation of the held epic hears
 // about its predecessors; it judges nothing about whether the predecessor will ship.
 func PredecessorStoppedShort(predecessor HeldPredecessor) bool {

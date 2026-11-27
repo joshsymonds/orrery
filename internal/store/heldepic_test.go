@@ -153,7 +153,6 @@ func TestDesignHeldEpicPredecessorPhaseDecidesHold(t *testing.T) {
 		{phase: store.PhaseClosedShipped, want: "accepted"},
 		{phase: store.PhaseClosedSuperseded, want: store.PhaseHeld},
 		{phase: store.PhaseClosedAbandoned, want: store.PhaseHeld},
-		{phase: "met_at_base", want: store.PhaseHeld},
 		{phase: store.PhaseStopped, want: store.PhaseHeld},
 	}
 	for _, tc := range cases {

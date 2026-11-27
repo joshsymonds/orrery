@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 
 import type { ReviewView } from "./ending";
 import { EpicReview } from "./review";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // The synthetic review: made-up reviewers, findings and locations only.
 const view: ReviewView = {
@@ -185,13 +185,13 @@ test("EpicReview: a finding with no reason and no closures draws no detail, and 
 test("EpicReview: no reviewer table is drawn with no reviewers", () =>
   withReview(async (container) => {
     await draw(container, { ...view, words: "no verdict yet · 4 findings", reviewers: [] });
-    assert.equal(container.querySelector(".tbl.reviews"), null);
+    assertNone(container.querySelector(".tbl.reviews"));
     assert.ok(container.querySelector(".tbl.findings") !== null, "the findings table is still drawn");
   }));
 
 test("EpicReview: no findings table is drawn with no findings", () =>
   withReview(async (container) => {
     await draw(container, { ...view, words: "4 reviewers · no findings", findings: [] });
-    assert.equal(container.querySelector(".tbl.findings"), null);
+    assertNone(container.querySelector(".tbl.findings"));
     assert.ok(container.querySelector(".tbl.reviews") !== null, "the reviewer table is still drawn");
   }));

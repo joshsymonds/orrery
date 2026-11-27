@@ -132,15 +132,6 @@ func TestDesignHeldEpicAskedWhenAPredecessorStopsShort(t *testing.T) {
 			says: "its epic stopped since " + heldSince(endedAt),
 		},
 		{
-			name: "epic met at base",
-			world: func(t *testing.T, s *store.Store) {
-				t.Helper()
-				heldStartWorld(t, s, heldStartPredecessor)
-				heldPredecessorAt(t, s, "met_at_base", endedAt)
-			},
-			says: "its epic met_at_base since " + heldSince(endedAt),
-		},
-		{
 			name: "epic ended with gaps",
 			world: func(t *testing.T, s *store.Store) {
 				t.Helper()

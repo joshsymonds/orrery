@@ -419,19 +419,20 @@ func gateSignature(gate failedGate) string {
 	return fmt.Sprintf("gate %s %s [%s]", gate.name, how, strings.Join(names, ", "))
 }
 
-// failureName matches the name a failure line of a gate's output gives (keylines.Key), in one of its groups: a failing
-// Go test, a failing Go package, the file of a compiler's or linter's finding, or a failed Gradle task.
+// failureName matches the name a failure line of a gate's output (keylines.Failure) gives, in one of its groups: a
+// failing Go test, a failing Go package, the file of a compiler's or linter's finding, or a failed Gradle task.
 var failureName = regexp.MustCompile(
 	`^\s*--- FAIL: (\S+)|^FAIL\s+(\S+)|^(\S+\.\w+):\d+:\d+: |Execution failed for task '([^']+)'`,
 )
 
-// failingNames returns the names the failure lines of output give, sorted and each once: each line that keylines reads
-// as a failure line, read with its terminal escapes taken out, and matched by failureName. A line that names nothing,
-// such as a failure message, gives no name.
+// failingNames returns the names the failure lines of output give, sorted and each once: each line keylines.Failure
+// picks, read with its terminal escapes taken out, and matched by failureName. keylines decides which lines say a gate
+// failed; failureName only reads the name out of one, and a failure line that names nothing, such as a failure
+// message, gives no name.
 func failingNames(output string) []string {
 	var names []string
 	for line := range strings.SplitSeq(keylines.Plain(output), "\n") {
-		if !keylines.Key(line) {
+		if !keylines.Failure(line) {
 			continue
 		}
 		match := failureName.FindStringSubmatch(line)
@@ -1124,8 +1125,8 @@ func Unbuilt(rows Rows) []string {
 
 // Recapture returns, in contract order, the Requirements whose items the epic captures once more at its stored base
 // before its plan parks it as not built. Those are the ones Unbuilt names as not green at the stored base that no
-// recapture has captured there yet: a Requirement that names an item, is not held by a gap, was not dropped as met at
-// the base, and has no recapture at the stored base (store.Recaptured) that is capturing or applied. A plan keeps
+// recapture has captured there yet: a Requirement that names an item, is not held by a gap, and has no recapture at the
+// stored base (store.Recaptured) that is capturing or applied. A plan keeps
 // running while a recapture is capturing, as it does for any amendment under way (amending), so the plan that ends
 // reads each recapture applied. It returns none while the stored base is the epic's base, where no batch has passed
 // and a recapture would capture nothing (the next integrate captures there).
@@ -1137,7 +1138,7 @@ func Recapture(rows Rows) []string {
 	green := GreenAt(rows, stored)
 	var ids []string
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		skip := green[requirement.ID] || gapHeld(rows.Epic.Tasks, requirement.ID) || droppedAsMet(requirement)
+		skip := green[requirement.ID] || gapHeld(rows.Epic.Tasks, requirement.ID)
 		if skip || recapturedAt(rows, requirement.ID, stored) {
 			continue
 		}
@@ -1216,14 +1217,10 @@ func baseReproductions(rows Rows, id string) []store.NodeCheck {
 // MetAtBase returns the Requirements that an evidence node at base found met at the epic's base: each whose red run at
 // the attempt of the node run was judged holding, in contract order. The node's other red runs must have passed, so a
 // node that failed for any other reason returns none. That red run is the one the rerun chain decides on, as
-// Evidence.Decide reads it. A Requirement dropped as already met has no red run to judge, so it is never named and does
-// not count.
+// Evidence.Decide reads it.
 func MetAtBase(node Node, rows Rows) []string {
 	var met []string
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		if droppedAsMet(requirement) {
-			continue
-		}
 		red, _, outcome := evidenceChain(node.Run, rows.Evidence, requirement.ID, false)
 		if outcome != chainEnded || red.Phase != evidence.PhaseRed {
 			return nil
@@ -1242,12 +1239,6 @@ func MetAtBase(node Node, rows Rows) []string {
 // hasItem reports whether a Requirement names an evidence item.
 func hasItem(requirement store.EpicRequirement) bool {
 	return !reflect.ValueOf(requirement.Item).IsZero()
-}
-
-// droppedAsMet reports whether the owner dropped a Requirement as already met at the epic's base: its DroppedBy is the
-// seq of that decision.
-func droppedAsMet(requirement store.EpicRequirement) bool {
-	return requirement.DroppedBy != 0
 }
 
 // gapHeld reports whether a task whose status is taskGap claims Requirement id among tasks.

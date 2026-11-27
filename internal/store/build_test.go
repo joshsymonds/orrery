@@ -166,7 +166,7 @@ func TestBuildEpicsListsEpicsWithBaseAndAnOpenTaskUnlessEnded(t *testing.T) {
 		onlyDone   = "orrery-1a2b3c4/only-done"
 		noTasks    = "orrery-1a2b3c4/no-tasks"
 	)
-	endedPhases := []string{"met_at_base", "clean", "ended_with_gaps", "released", "done", "stopped"}
+	endedPhases := []string{"clean", "ended_with_gaps", "released", "done", "stopped"}
 	stored := func(id, base, phase string) {
 		row := fullEpic(id)
 		row.Base, row.Phase = base, phase

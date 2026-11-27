@@ -1176,21 +1176,6 @@ func (q *Queries) DiscardUnstartedPrompts(ctx context.Context, id string) error 
 	return err
 }
 
-const dropEpicRequirement = `-- name: DropEpicRequirement :exec
-UPDATE epic_requirements SET dropped_by = ?1 WHERE epic = ?2 AND id = ?3
-`
-
-type DropEpicRequirementParams struct {
-	Decision int64
-	Epic     string
-	ID       string
-}
-
-func (q *Queries) DropEpicRequirement(ctx context.Context, arg DropEpicRequirementParams) error {
-	_, err := q.db.ExecContext(ctx, dropEpicRequirement, arg.Decision, arg.Epic, arg.ID)
-	return err
-}
-
 const endEpicNodeCheck = `-- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
     ended = ?
@@ -1982,28 +1967,6 @@ func (q *Queries) GetEpicHost(ctx context.Context, id string) (string, error) {
 	var host string
 	err := row.Scan(&host)
 	return host, err
-}
-
-const getEpicMetAtBase = `-- name: GetEpicMetAtBase :one
-SELECT epic, question, path, attempt, requirements FROM epic_met_at_base WHERE epic = ? AND question = ?
-`
-
-type GetEpicMetAtBaseParams struct {
-	Epic     string
-	Question int64
-}
-
-func (q *Queries) GetEpicMetAtBase(ctx context.Context, arg GetEpicMetAtBaseParams) (EpicMetAtBase, error) {
-	row := q.db.QueryRowContext(ctx, getEpicMetAtBase, arg.Epic, arg.Question)
-	var i EpicMetAtBase
-	err := row.Scan(
-		&i.Epic,
-		&i.Question,
-		&i.Path,
-		&i.Attempt,
-		&i.Requirements,
-	)
-	return i, err
 }
 
 const getEpicNodeCheck = `-- name: GetEpicNodeCheck :one
@@ -4101,29 +4064,6 @@ func (q *Queries) InsertEpicLedgerFinding(ctx context.Context, arg InsertEpicLed
 	return err
 }
 
-const insertEpicMetAtBase = `-- name: InsertEpicMetAtBase :exec
-INSERT INTO epic_met_at_base (epic, question, path, attempt, requirements) VALUES (?, ?, ?, ?, ?)
-`
-
-type InsertEpicMetAtBaseParams struct {
-	Epic         string
-	Question     int64
-	Path         string
-	Attempt      int64
-	Requirements string
-}
-
-func (q *Queries) InsertEpicMetAtBase(ctx context.Context, arg InsertEpicMetAtBaseParams) error {
-	_, err := q.db.ExecContext(ctx, insertEpicMetAtBase,
-		arg.Epic,
-		arg.Question,
-		arg.Path,
-		arg.Attempt,
-		arg.Requirements,
-	)
-	return err
-}
-
 const insertEpicNodeCheck = `-- name: InsertEpicNodeCheck :exec
 INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
     on_controller)
@@ -6167,7 +6107,7 @@ func (q *Queries) ListArchivedRows(ctx context.Context) ([]ArchivedRow, error) {
 
 const listBuildEpics = `-- name: ListBuildEpics :many
 SELECT epics.id FROM epics
-WHERE epics.base <> '' AND epics.phase NOT IN ('met_at_base', 'clean', 'ended_with_gaps', 'released', 'done', 'stopped',
+WHERE epics.base <> '' AND epics.phase NOT IN ('clean', 'ended_with_gaps', 'released', 'done', 'stopped',
     'closed_superseded', 'closed_shipped', 'closed_abandoned')
   AND EXISTS (SELECT 1 FROM epic_tasks WHERE epic_tasks.epic = epics.id AND epic_tasks.status = 'open')
 ORDER BY epics.id
@@ -8704,7 +8644,7 @@ func (q *Queries) ListEpicReproRulings(ctx context.Context, epic string) ([]Repr
 }
 
 const listEpicRequirements = `-- name: ListEpicRequirements :many
-SELECT epic, position, id, text, evidence, kind, item, dropped_by FROM epic_requirements WHERE epic = ? ORDER BY position
+SELECT epic, position, id, text, evidence, kind, item FROM epic_requirements WHERE epic = ? ORDER BY position
 `
 
 func (q *Queries) ListEpicRequirements(ctx context.Context, epic string) ([]EpicRequirement, error) {
@@ -8724,7 +8664,6 @@ func (q *Queries) ListEpicRequirements(ctx context.Context, epic string) ([]Epic
 			&i.Evidence,
 			&i.Kind,
 			&i.Item,
-			&i.DroppedBy,
 		); err != nil {
 			return nil, err
 		}

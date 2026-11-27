@@ -32,7 +32,7 @@ const line = (epic: string, slug: string, text: string, way: BandLine["way"]): B
 
 const threeLines: BandLine[] = [
   line("ep-rota", "rota-export", "asks: Bump the embedded tz database?", "Answer"),
-  line("ep-orbit", "orbit-labels", "is parked: R5 is already met at the epic’s base", "Decide"),
+  line("ep-orbit", "orbit-labels", "is parked: workflow node lint failed: just check exited 1", "Decide"),
   line("ep-notices", "notices-usable", "release step 2 (CI green on the tag) failed: runner lost", "Open"),
 ];
 
@@ -90,7 +90,7 @@ test("Band: four lines draw three and name the fourth in and 1 more ask", async 
     assert.equal(countOf(container, "button.subj"), 3);
     assert.equal(textOf(container, ".more .what"), "and 1 more ask");
     assert.equal(textOf(container, ".more .st"), "tide-alerts");
-    assert.equal(container.querySelector('[data-epic="ep-tide"]'), null);
+    assertNone(container.querySelector('[data-epic="ep-tide"]'));
   });
 });
 
@@ -110,7 +110,7 @@ test("Band: with no goal the lines draw and there is no hide control", async () 
   await withBand(<SubjectBand goal="" lines={threeLines} onOpen={() => {}} onHide={() => {}} />, (container) => {
     assert.equal(countOf(container, "button.subj"), 3);
     assert.equal(countOf(container, ".subj.goal"), 0);
-    assert.equal(container.querySelector('[aria-label="Hide the header"]'), null);
+    assertNone(container.querySelector('[aria-label="Hide the header"]'));
   });
 });
 
@@ -137,7 +137,7 @@ test("Band: the hide control is labelled Hide the header and calls onHide", asyn
 
 test("Band: the hide control is drawn only when onHide is given", async () => {
   await withBand(<SubjectBand goal="Every port’s tide table is cached." lines={[]} onOpen={() => {}} />, (container) => {
-    assert.equal(container.querySelector(".fold-head"), null);
+    assertNone(container.querySelector(".fold-head"));
   });
 });
 

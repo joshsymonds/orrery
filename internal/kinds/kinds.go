@@ -168,7 +168,6 @@ const (
 	outcomeFailed      = "failed"
 	runEnded           = "ended"
 	stepDone           = "done"
-	phaseMetAtBase     = "met_at_base"
 	phaseClean         = "clean"
 	phaseEndedWithGaps = "ended_with_gaps"
 	phaseReleased      = "released"
@@ -379,7 +378,7 @@ func composedSeqs(result string) ([]int64, error) {
 // in. Every other phase, the empty one included, is not ended.
 func Ended(phase string) bool {
 	switch phase {
-	case phaseMetAtBase, phaseClean, phaseEndedWithGaps, phaseReleased, phaseDone, phaseStopped:
+	case phaseClean, phaseEndedWithGaps, phaseReleased, phaseDone, phaseStopped:
 		return true
 	}
 	return store.IsClosedPhase(phase)

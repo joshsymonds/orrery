@@ -320,7 +320,8 @@ const reviewEvidenceHeading = "Evidence (the task's own evidence and the conclus
 
 // reviewEvidenceLines renders, for a task reviewer, the task's own evidence item as a bullet, or none when it has no
 // conclusion. A capture renders as `T<seq>: <conclusion> (capture: <argv>)`, supplied files as `T<seq>: <conclusion>
-// (supplied: <files>)`, and a closure item as `T<seq>: <conclusion> (closure: the round's closure check settles it)`.
+// (supplied: <files>)`, and a closure item as `T<seq>: <conclusion> (closure: the round's closure check settles it; a
+// closure task changes only tests)`.
 // The reviewer judges the task's change and its tests as a whole, so the contract's evidence for each Requirement the
 // task claims is not listed.
 func reviewEvidenceLines(task store.EpicTask) []string {
@@ -337,7 +338,8 @@ func reviewEvidenceLine(id string, item evidence.Item) (string, bool) {
 	case item.Conclusion == "":
 		return "", false
 	case item.Kind == evidence.KindClosure:
-		return id + ": " + item.Conclusion + " (closure: the round's closure check settles it)", true
+		return id + ": " + item.Conclusion + " (closure: the round's closure check settles it; a closure task changes " +
+			"only tests)", true
 	case len(item.Capture) > 0:
 		return id + ": " + item.Conclusion + " (capture: " + shellWords(item.Capture) + ")", true
 	default:
@@ -361,13 +363,14 @@ func requirementLines(declared []store.EpicRequirement, ids []string) []string {
 // evidenceLines renders the conclusion of a task's evidence item, then the capture it runs or the files a person
 // supplies in its place, then the line on how the evidence judge reads that capture's output or those files. A closure
 // item has neither: evidenceLines renders instead the line that it runs no red and no green and that the round's
-// closure check settles it, then the conclusion that check must find.
+// closure check settles it, the line that a closure task changes only tests, then the conclusion that check must find.
 func evidenceLines(item evidence.Item) []string {
 	if item.Kind == evidence.KindClosure {
 		return []string{
 			"Closure: this task runs no red and no green, and no evidence judge reads it. After the gate passes and " +
 				"the reviewers judge your commit, the round's closure check settles it: it judges each open finding " +
 				"of the round again on the integrated change.",
+			"A closure task changes only tests: change no file that is not a test.",
 			"What that check must find: " + item.Conclusion,
 		}
 	}

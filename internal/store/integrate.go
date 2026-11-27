@@ -14,13 +14,11 @@ import (
 
 // The epic phases the integration writes set or reads. An epic is built once the integrate batches of its plan have
 // passed and every Requirement is green at its stored base. An evidence node at the epic's base that finds a
-// Requirement already met ends passed with a tell, and the epic goes on. A park an evidence node made before that is
-// still answered: the owner's end answer to it sets met_at_base. A plan that ends built sets built only on an accepted
-// epic.
+// Requirement already met ends passed with a tell, and the epic goes on. A plan that ends built sets built only on an
+// accepted epic.
 const (
-	phaseAccepted  = "accepted"
-	phaseBuilt     = "built"
-	phaseMetAtBase = "met_at_base"
+	phaseAccepted = "accepted"
+	phaseBuilt    = "built"
 )
 
 // ClaimBatch stores revision, refs and result as the revision, refs and result of the running run at path of epic at
@@ -460,47 +458,6 @@ func endAndBuild(ctx context.Context, queries *sqlcgen.Queries, epic string, end
 	return setEpicPhase(ctx, queries, epic, phaseBuilt, at)
 }
 
-// ParkNodeMetAtBase parks the running run at path of epic at attempt with outcome and output, parks epic with reason,
-// adds reason as a tell and opens the park question for met, the Requirements that run judged holding at the epic's
-// base, in one write. The question offers retry, drop and end. The write also keeps the run's path and attempt and met,
-// which answering the question needs. A run at another attempt and a run that is not running change nothing, so a
-// repeat adds no tell. met is not empty.
-func (s *Store) ParkNodeMetAtBase(
-	ctx context.Context, epic, path string, attempt int64, outcome, output, reason string, met []string, at time.Time,
-) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		parked, err := parkRunningRun(ctx, queries, epic, path, attempt, outcome, output)
-		if err != nil || !parked {
-			return err
-		}
-		return parkMetAtBase(ctx, queries, epic, path, attempt, reason, met, at)
-	})
-}
-
-// parkMetAtBase parks epic with reason and opens its park question for met, as metAtBaseQuestion gives it. It stores
-// the run at path of attempt and met under that question, and adds reason as a tell that carries the question's seq, in
-// the caller's write.
-func parkMetAtBase(
-	ctx context.Context, queries *sqlcgen.Queries, epic, path string, attempt int64, reason string, met []string,
-	at time.Time,
-) error {
-	park := capTurnText(reason)
-	question, err := openPark(ctx, queries, epic, park, ParkClassMetAtBase, metAtBaseQuestion(park, met))
-	if err != nil {
-		return err
-	}
-	encoded, err := json.Marshal(met)
-	if err != nil {
-		return fmt.Errorf("requirements of the park of epic %s: %w", epic, err)
-	}
-	if err = queries.InsertEpicMetAtBase(ctx, sqlcgen.InsertEpicMetAtBaseParams{
-		Epic: epic, Question: question, Path: path, Attempt: attempt, Requirements: string(encoded),
-	}); err != nil {
-		return fmt.Errorf("record the park question %d of epic %s: %w", question, epic, err)
-	}
-	return insertQuestionTell(ctx, queries, epic, park, question, at)
-}
-
 // The phases ListUnreportedEpics reports that no other constant names.
 const (
 	phaseReleased = "released"
@@ -541,12 +498,6 @@ func setEpicPhase(ctx context.Context, queries *sqlcgen.Queries, epic, phase str
 		return fmt.Errorf("set phase of epic %s: %w", epic, err)
 	}
 	return nil
-}
-
-// metAtBaseRefusal is the refusal of a retry of an epic in phase met_at_base, which the owner's end answer set, with
-// the park reason it is parked with.
-func metAtBaseRefusal(epic, reason string) RefusalError {
-	return RefusalError(fmt.Sprintf("epic %s is parked for good: %s", epic, reason))
 }
 
 // batchComposition is the part of an integrate run's result the store reads: the tasks the batch composed into commits.

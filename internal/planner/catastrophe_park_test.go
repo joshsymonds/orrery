@@ -88,21 +88,4 @@ func TestCatastropheParkPlannerRoutesItsOwnerNotice(t *testing.T) {
 		requireQuestionPark(ctx, t, s, store.ParkClassOrchestrator, reason)
 		requireOneNotice(ctx, t, s, reason)
 	})
-	t.Run("met at base with no planner turn", func(t *testing.T) {
-		t.Parallel()
-		ctx := context.Background()
-		s := openRunnerStore(t)
-		createRunnerEpic(t, s)
-		const reason = "workflow node red: R1 met at the epic's base main"
-		runs := []store.NodeRun{{Path: "red", ID: "id-red", Node: "red", Kind: "evidence", Attempt: 1}}
-		if err := s.StartNodes(ctx, runnerEpicID, runs, nil, claimedAt()); err != nil {
-			t.Fatalf("StartNodes: %v", err)
-		}
-		if err := s.ParkNodeMetAtBase(ctx, runnerEpicID, "red", 1, "failed", "R1 red: failed", reason,
-			[]string{"R1"}, claimedAt()); err != nil {
-			t.Fatalf("ParkNodeMetAtBase: %v", err)
-		}
-		requireQuestionPark(ctx, t, s, store.ParkClassMetAtBase, reason)
-		requireOneNotice(ctx, t, s, reason)
-	})
 }

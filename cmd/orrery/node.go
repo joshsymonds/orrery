@@ -262,7 +262,8 @@ func newNodeAgent(
 		return nil, nil, fmt.Errorf("node: SHELL %q is not an absolute path", shell)
 	}
 	environ, err := enginehost.GradleEnviron(
-		ctx, hostexec.NewLocal(), os.Environ(), stateDir, enginehost.UserGradleHome(getenv))
+		ctx, hostexec.NewLocal(), os.Environ(), stateDir, enginehost.UserGradleHome(getenv),
+		enginehost.MachineGradleDir(getenv), logger)
 	if err != nil {
 		return nil, nil, fmt.Errorf("node: session environment: %w", err)
 	}

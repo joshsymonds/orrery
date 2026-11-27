@@ -96,8 +96,8 @@ test("Band: askLines gives a question an Answer line, its text the question with
 
 test("Band: askLines gives a park a Decide line, even with a question open", () => {
   const epic = makeEpic({ id: "repo-a/notices", slug: "notices" });
-  assert.deepEqual(lineFor(epic, { parked: "R5 is already met at the epic’s base", questions: [{ id: "Q1", text: "Ship?" }] }), [
-    { epic: "repo-a/notices", slug: "notices", text: "is parked: R5 is already met at the epic’s base", way: "Decide" },
+  assert.deepEqual(lineFor(epic, { parked: "workflow node lint failed: just check exited 1", questions: [{ id: "Q1", text: "Ship?" }] }), [
+    { epic: "repo-a/notices", slug: "notices", text: "is parked: workflow node lint failed: just check exited 1", way: "Decide" },
   ]);
 });
 

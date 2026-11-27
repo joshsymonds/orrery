@@ -288,9 +288,6 @@ func TestRecaptureNamesWhatNoRunCapturedAtTheStoredBase(t *testing.T) {
 		{"held by a gap", walked(func(rows *Rows) {
 			rows.Epic.Tasks[1].Status = taskGap
 		}), []string{"R3"}},
-		{"dropped as met at the base", walked(func(rows *Rows) {
-			rows.Epic.Requirements[1].DroppedBy = 4
-		}), []string{"R3"}},
 		{"recaptured at the stored base, capturing or applied", walked(func(rows *Rows) {
 			rows.Epic.Amendments = []store.EvidenceAmendment{
 				recaptureAt("R2", thirdPassed, store.AmendmentCapturing),
