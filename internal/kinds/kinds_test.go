@@ -230,12 +230,6 @@ func TestBuildDecide(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 		{
-			"open task on met_at_base epic gives none",
-			node,
-			buildRows("main", "met_at_base", open),
-			Action{Kind: ActNone},
-		},
-		{
 			"open task on clean epic gives none",
 			node,
 			buildRows("main", "clean", open),
@@ -283,7 +277,6 @@ func TestEnded(t *testing.T) {
 		phase string
 		want  bool
 	}{
-		{"met_at_base", true},
 		{"clean", true},
 		{"ended_with_gaps", true},
 		{"released", true},

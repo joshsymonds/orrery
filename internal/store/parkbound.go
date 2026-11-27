@@ -276,7 +276,7 @@ func streakNote(streak int) string {
 func boundPark(
 	ctx context.Context, queries *sqlcgen.Queries, epic, park string, chain, held int64, note string, at time.Time,
 ) (int64, error) {
-	head, err := epicHead(ctx, queries, epic)
+	_, err := epicHead(ctx, queries, epic)
 	if err != nil {
 		return 0, err
 	}
@@ -308,8 +308,7 @@ func boundPark(
 		return 0, err
 	}
 	text := boundQuestionText(park, note, earlier, lines)
-	question, err := openPark(ctx, queries, epic, park, ParkClassRetryBound,
-		parkQuestion(text, head.Phase == phaseMetAtBase))
+	question, err := openPark(ctx, queries, epic, park, ParkClassRetryBound, parkQuestion(text))
 	if err != nil {
 		return 0, err
 	}

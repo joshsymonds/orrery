@@ -114,7 +114,7 @@ test("Shapes: a message the page sent draws a YouBlock while sending: pending, l
     assert.equal(root.classList.contains("pending"), true);
     assert.equal(root.dataset.tone, "you");
     assert.equal(textOf(root, ".label"), "SENDING");
-    assert.equal(root.querySelector(".at"), null);
+    assertNone(root.querySelector(".at"));
   });
 });
 
@@ -161,7 +161,7 @@ test("Shapes: a Block draws exactly one block root holding its head and its chil
       assert.equal(textOf(root, ".head .end"), "done");
       assert.equal(root.querySelector(".head")?.innerHTML.includes(personIcon), true, "the head does not draw the icon");
       assert.equal(root.querySelector(".child")?.textContent, "body");
-      assert.equal(root.querySelector(".head .child"), null, "the body is drawn outside the head");
+      assertNone(root.querySelector(".head .child"), "the body is drawn outside the head");
     },
   );
 });
@@ -231,7 +231,7 @@ test("Shapes: a CheckBlock whose checks of its round all passed is tone ok", asy
       assert.ok(root, "the CheckBlock has no block root");
       assert.equal(root.dataset.tone, "ok");
       assert.equal(root.querySelectorAll(".chip").length, 2, "a chip per check of round 3");
-      assert.equal(root.querySelector(".chip.bad"), null, "no check failed, so no chip is bad");
+      assertNone(root.querySelector(".chip.bad"), "no check failed, so no chip is bad");
     },
   );
 });
@@ -261,7 +261,7 @@ test("Shapes: a CheckBlock's note is its text's first line, and a chevron in its
     async (container) => {
       const root = container.querySelector<HTMLElement>('[data-shape="block"]');
       assert.ok(root, "the CheckBlock has no block root");
-      assert.equal(root.querySelector(".opened"), null, "the rest is open before the chevron is clicked");
+      assertNone(root.querySelector(".opened"), "the rest is open before the chevron is clicked");
       assert.equal(root.textContent.includes("owned files"), true, "the note is not drawn");
       assert.equal(root.textContent.includes("Revert go.mod"), false, "the rest is drawn before it is opened");
       const chevron = root.querySelector<HTMLElement>(".end button");
@@ -277,7 +277,7 @@ test("Shapes: a CheckBlock's note is its text's first line, and a chevron in its
       await act(() => {
         chevron.click();
       });
-      assert.equal(root.querySelector(".opened"), null, "the rest does not fold again");
+      assertNone(root.querySelector(".opened"), "the rest does not fold again");
     },
   );
 });

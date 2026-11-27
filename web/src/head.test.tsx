@@ -14,7 +14,7 @@ import {
 import type { Conversation } from "./conversation";
 import { Head, type HeadMenu, type HeadProps } from "./head";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // withHead renders the element into a fresh test DOM, runs the check on its container, and removes the DOM.
 async function withHead(
@@ -129,8 +129,8 @@ test("HeadTitle: the place crumb is the row's directory, the page crumb is the t
   await withHead(<Head {...headProps({ row: makeRow({ project: "/home/owner/code/tidepool" }) })} />, (container) => {
     assert.equal(container.querySelector(".crumb.place")?.textContent ?? null, "tidepool");
     assert.equal(container.querySelector(".crumb.here")?.textContent ?? null, "Tide table cache warm-up");
-    assert.equal(container.querySelector(".state"), null);
-    assert.equal(container.querySelector(".blocker"), null);
+    assertNone(container.querySelector(".state"));
+    assertNone(container.querySelector(".blocker"));
   });
 });
 
@@ -182,13 +182,13 @@ test("HeadBand: the machine row is its own band after the title row, holding the
     const titleRow = container.querySelector(".convo-head > .title-row");
     const band = container.querySelector(".convo-head > .machine-band");
     assert.notEqual(band, null, "the machine band is a child of the head");
-    assert.equal(titleRow?.querySelector(".pane-strip"), null, "the title row holds no machine row");
+    assertNone(titleRow?.querySelector(".pane-strip"), "the title row holds no machine row");
     assert.equal(titleRow?.nextElementSibling, band, "the band follows the title row");
     assert.equal(band?.nextElementSibling?.classList.contains("subject") ?? false, true, "the goal follows the band");
     assert.equal(band?.querySelector(".pane-strip-host")?.textContent ?? null, "vermission");
-    assert.notEqual(band?.querySelector(".pane-strip-host svg.icon"), null, "the host is marked with the host icon");
+    assert.ok(band?.querySelector(".pane-strip-host svg.icon") !== null, "the host is marked with the host icon");
     assert.equal(band?.querySelectorAll(".meter").length, 0, "the band draws no meter");
-    assert.equal(band?.querySelector(".ctx"), null, "the context is not in the band");
+    assertNone(band?.querySelector(".ctx"), "the context is not in the band");
     assert.equal(container.querySelectorAll(".meter").length, 0, "the head draws no meter");
   });
 });
@@ -203,19 +203,19 @@ test("HeadBand: the context carries its name and tokens as its tooltip, for the 
 test("HeadBand: with no host the head draws no machine band, and with the meters hidden it draws neither band nor context", async () => {
   const conversation = conversationOf("", 86000n, 1000000n);
   await withHead(<Head {...headProps({ conversation, host: null, showStrip: true })} />, (container) => {
-    assert.equal(container.querySelector(".machine-band"), null);
-    assert.notEqual(container.querySelector(".title-row .ctx"), null, "the context still draws");
+    assertNone(container.querySelector(".machine-band"));
+    assert.ok(container.querySelector(".title-row .ctx") !== null, "the context still draws");
   });
   await withHead(<Head {...headProps({ conversation, host: loadedHost, showStrip: false })} />, (container) => {
-    assert.equal(container.querySelector(".machine-band"), null);
-    assert.equal(container.querySelector(".ctx"), null);
+    assertNone(container.querySelector(".machine-band"));
+    assertNone(container.querySelector(".ctx"));
   });
 });
 
 test("PhoneHead: a context with no tokens draws no context in the title row", async () => {
   const props = headProps({ conversation: conversationOf("", 0n, 200000n), showStrip: true, narrow: true });
   await withHead(<Head {...props} />, (container) => {
-    assert.equal(container.querySelector(".title-row .ctx"), null, "no empty context beside More");
+    assertNone(container.querySelector(".title-row .ctx"), "no empty context beside More");
   });
 });
 
@@ -228,9 +228,9 @@ test("PhoneHead: folded, the title row keeps the context beside More, and the ma
     narrow: true,
   });
   await withHead(<Head {...props} />, (container) => {
-    assert.notEqual(container.querySelector(".compact"), null, "the head is folded");
+    assert.ok(container.querySelector(".compact") !== null, "the head is folded");
     assert.equal(container.querySelector(".title-row .ctx")?.getAttribute("data-level") ?? null, "ok");
-    assert.equal(container.querySelector(".machine-band"), null);
+    assertNone(container.querySelector(".machine-band"));
   });
 });
 
@@ -298,7 +298,7 @@ test("HeadTitle: each menu item runs its callback and closes the menu", async ()
       assert.notEqual(item, undefined, `menu item ${index} is drawn`);
       await click(item?.element as HTMLElement);
       assert.equal(ran[index], name);
-      assert.equal(container.querySelector(".head-menu"), null, "choosing an item closes the menu");
+      assertNone(container.querySelector(".head-menu"), "choosing an item closes the menu");
     }
   });
 });
@@ -389,7 +389,7 @@ test("Band: the hide control is drawn only when narrow, and calls onHide", async
     hides += 1;
   };
   await withHead(<Head {...headProps({ conversation, narrow: false, onHide })} />, (container) => {
-    assert.equal(container.querySelector(".fold-head"), null, "wide, no hide control on the goal");
+    assertNone(container.querySelector(".fold-head"), "wide, no hide control on the goal");
   });
   await withHead(<Head {...headProps({ conversation, narrow: true, onHide })} />, async (container) => {
     const hide = container.querySelector<HTMLElement>(".subj.goal .fold-head");
@@ -407,8 +407,8 @@ test("PhoneHead: a folded head draws the title row and CompactHead, never the st
   });
   const props = headProps({ conversation, host, showStrip: true, lines: [rotaLine], narrow: true, askingWords: "rota-export asks" });
   await withHead(<Head {...props} fold="open" />, (container) => {
-    assert.notEqual(container.querySelector(".machine-band"), null, "open draws the machine band");
-    assert.notEqual(container.querySelector(".subject"), null, "open draws the band");
+    assert.ok(container.querySelector(".machine-band") !== null, "open draws the machine band");
+    assert.ok(container.querySelector(".subject") !== null, "open draws the band");
   });
   await withHead(<Head {...props} fold="reading" />, (container) => {
     assertFolded(container);
@@ -420,10 +420,10 @@ test("PhoneHead: a folded head draws the title row and CompactHead, never the st
 
 // assertFolded checks what a folded head draws: the title row and the folded line, and no strip and no band.
 function assertFolded(container: HTMLElement): void {
-  assert.notEqual(container.querySelector(".title-row"), null, "the title row is drawn");
-  assert.notEqual(container.querySelector(".compact"), null, "the folded line is drawn");
-  assert.equal(container.querySelector(".machine-band"), null, "the machine band is not drawn");
-  assert.equal(container.querySelector(".subject"), null, "the band is not drawn");
+  assert.ok(container.querySelector(".title-row") !== null, "the title row is drawn");
+  assert.ok(container.querySelector(".compact") !== null, "the folded line is drawn");
+  assertNone(container.querySelector(".machine-band"), "the machine band is not drawn");
+  assertNone(container.querySelector(".subject"), "the band is not drawn");
 }
 
 test("PhoneHead: a tap on the folded line calls onShow", async () => {

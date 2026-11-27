@@ -21,7 +21,7 @@ import { applyNotice, Notice, NoticeStack, noticeLifetimeMillis, watchNotices } 
 import { type NoticeAct, type NoticeHead, noticeAct } from "./noticewords";
 import type { Row } from "./rows";
 import { mockTimers } from "./testclock";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { installResizeObserver, placeRect } from "./testlayout";
 import { styleDeclaration } from "./teststyle";
 import { settledFlag, turn, until } from "./testwait";
@@ -893,7 +893,7 @@ test("NoticeStack: a head with no directory draws its words alone", async () => 
       });
     });
     const title = noticeRoot(container).querySelector(".t");
-    assert.equal(title?.querySelector(".dirn"), null, "an empty directory is drawn");
+    assertNone(title?.querySelector(".dirn"), "an empty directory is drawn");
     assert.equal(title?.textContent, "halyard usage limit reached");
   });
 });

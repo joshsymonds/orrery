@@ -115,7 +115,7 @@ func EpicPhaseEventKind(phase string) (string, bool) {
 	switch phase {
 	case "released", PhaseStopped:
 		return CallerKindRelease, true
-	case "met_at_base", "ended_with_gaps", "done":
+	case "ended_with_gaps", "done":
 		return CallerKindEnd, true
 	default:
 		return "", false

@@ -65,10 +65,6 @@ func TestDesignState(t *testing.T) {
 					stageContract("a", store.ContractAccepted, store.PhaseStopped),
 					stageContract("b", store.ContractAccepted, store.PhaseHeld, "a"),
 				),
-				stageRecord(
-					stageContract("a", store.ContractAccepted, "met_at_base"),
-					stageContract("b", store.ContractAccepted, store.PhaseHeld, "a"),
-				),
 				// A predecessor accepted with no epic, and one still proposed, have stopped short too.
 				stageRecord(
 					stageContract("a", store.ContractAccepted, ""),
@@ -186,7 +182,6 @@ func TestPredecessorStoppedShort(t *testing.T) {
 		{state: store.ContractSetAside, phase: "released", want: false},
 		{state: store.ContractProposed, phase: "", want: true},
 		{state: store.ContractAccepted, phase: "", want: true},
-		{state: store.ContractAccepted, phase: "met_at_base", want: true},
 		{state: store.ContractAccepted, phase: "ended_with_gaps", want: true},
 		{state: store.ContractAccepted, phase: store.PhaseStopped, want: true},
 		{state: store.ContractAccepted, phase: store.PhaseClosedSuperseded, want: true},

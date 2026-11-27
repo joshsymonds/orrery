@@ -468,7 +468,7 @@ test("RailAddress: an epic's address leaves the inbox expanded at 1600, as a row
   withRail(t.signal, 1600, { address: epicAddress("alpha") }, async (mount) => {
     await mount.rerender(arrived);
     assert.ok(mount.container.querySelector('.panes[data-inbox="expanded"]') !== null, "the inbox is expanded");
-    assert.equal(mount.container.querySelector("nav.rail.start"), null, "no rail is drawn");
+    assertNone(mount.container.querySelector("nav.rail.start"), "no rail is drawn");
   }));
 
 test("RailAddress: an epic's address draws the inbox as its rail at 1000, where the held card takes the room", (t) =>

@@ -1,6 +1,7 @@
 package build
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -9,7 +10,8 @@ import (
 )
 
 // TestBriefClosureEvidenceKind: a closure-kind task's brief shows no red block and no evidence instruction, and says
-// the round's closure check settles it.
+// the round's closure check settles it and that a closure task changes only tests. Its floor reviewer's prompt says
+// the same of its evidence.
 func TestBriefClosureEvidenceKind(t *testing.T) {
 	t.Parallel()
 	task := briefTask()
@@ -32,9 +34,20 @@ func TestBriefClosureEvidenceKind(t *testing.T) {
 		want := "Closure: this task runs no red and no green, and no evidence judge reads it. After the gate passes " +
 			"and the reviewers judge your commit, the round's closure check settles it: it judges each open finding " +
 			"of the round again on the integrated change.\n" +
+			"A closure task changes only tests: change no file that is not a test.\n" +
 			"What that check must find: the finding is closed\n"
 		if !strings.Contains(got, want) {
 			t.Fatalf("closure brief lacks the closure lines %q; brief:\n%s", want, got)
+		}
+	})
+	t.Run("its floor reviewer's prompt says a closure task changes only tests", func(t *testing.T) {
+		t.Parallel()
+		review := ReviewPrompt(briefEpic(), task, "floor", "base1", "rev1", store.StepCheck{}, nil)
+		want := reviewEvidenceHeading + "\n" +
+			fmt.Sprintf("- T%d: the finding is closed (closure: the round's closure check settles it; a closure "+
+				"task changes only tests)\n", task.Seq)
+		if !strings.Contains(review, want) {
+			t.Fatalf("floor review prompt lacks %q; prompt:\n%s", want, review)
 		}
 	})
 }

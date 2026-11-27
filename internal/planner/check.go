@@ -107,28 +107,19 @@ func checkAmendKeeps(ret Return, requirements []store.EpicRequirement) []string 
 const phaseCorrecting = "correcting"
 
 // checkClosureTasks returns the refusals of the tasks of ret whose evidence is of kind closure, for an epic in phase. A
-// closure task is planned only in a correction round, so each such task gets one line outside phaseCorrecting. It names
-// only test files, so each file it names that is not a test file gets one line, named by its index in files.
+// closure task is planned only in a correction round, so each such task gets one line outside phaseCorrecting. Which
+// files it names is the planner's call: the role text says a closure task names only test files, and its reviewers
+// read the change itself.
 func checkClosureTasks(ret Return, phase string) []string {
 	var refusals []string
 	for i, task := range ret.Tasks {
-		if task.Evidence.Kind != evidence.KindClosure {
+		if task.Evidence.Kind != evidence.KindClosure || phase == phaseCorrecting {
 			continue
 		}
-		if phase != phaseCorrecting {
-			refusals = append(refusals, fmt.Sprintf(
-				`tasks[%d] "%s" evidence.kind: closure is only for a task planned in a correction round; `+
-					`this epic is in phase %s`,
-				i, task.Title, phase))
-		}
-		for j, file := range task.Files {
-			if !evidence.TestFile(file) {
-				refusals = append(refusals, fmt.Sprintf(
-					`tasks[%d] "%s" files[%d]: not a test file; a closure-kind task names only test files `+
-						`(Go _test.go, web .test.ts or .test.tsx, Kotlin under android/app/src/test/)`,
-					i, task.Title, j))
-			}
-		}
+		refusals = append(refusals, fmt.Sprintf(
+			`tasks[%d] "%s" evidence.kind: closure is only for a task planned in a correction round; `+
+				`this epic is in phase %s`,
+			i, task.Title, phase))
 	}
 	return refusals
 }
@@ -501,9 +492,6 @@ func checkTask(
 	for _, line := range evidence.CheckTask(task.Evidence) {
 		refusals = append(refusals, prefix+" evidence."+line)
 	}
-	if testItemOfTestsOnly(task) {
-		refusals = append(refusals, prefix+" evidence.kind: "+reasonTestsOnly)
-	}
 	refusals = append(refusals, graph.dependsOnRefusals(i)...)
 	if strings.TrimSpace(task.Gate) != "" {
 		if err := gate(task.Gate); err != nil {
@@ -516,19 +504,6 @@ func checkTask(
 		}
 	}
 	return refusals
-}
-
-// reasonTestsOnly is why a test item is refused on a task whose files are all test files.
-const reasonTestsOnly = "test, but every file of the task is a test file. A test item's green first runs its tests at " +
-	"the base with the rest of the commit left out, and they must fail there; with no other file in the change " +
-	"that run is the commit itself, so it passes as green does and the task can never be met. Give a task that " +
-	"only adds, rewrites or fixes tests kind capture with no tests, and a conclusion its base output cannot show"
-
-// testItemOfTestsOnly reports whether task's evidence is a test item while every one of its files is a test file
-// (evidence.TestFile). Its reproduction overlays its tests on the base, so the change it would leave out is empty.
-func testItemOfTestsOnly(task Task) bool {
-	return task.Evidence.Kind == evidence.KindTest && len(task.Files) > 0 && !slices.ContainsFunc(task.Files,
-		func(file string) bool { return !evidence.TestFile(file) })
 }
 
 // testChangeRefusals returns one refusal per test_changes element of task that is not one of the task's files.

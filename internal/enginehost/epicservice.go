@@ -307,10 +307,6 @@ func (s *epicService) CreateEpic(
 	if err = applyProjectRelease(ctx, host, contract); err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, ".orrery/project.toml: "+err.Error())
 	}
-	warnings, err := contractLintWarnings(ctx, host, contract)
-	if err != nil {
-		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
-	}
 	merged, err := epicReviewers(ctx, host, contract, getenv)
 	if err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
@@ -350,7 +346,7 @@ func (s *epicService) CreateEpic(
 	if err != nil {
 		return nil, epicStoreError(err)
 	}
-	return connect.NewResponse(&v1.CreateEpicResponse{Epic: message, Warnings: warnings}), nil
+	return connect.NewResponse(&v1.CreateEpicResponse{Epic: message}), nil
 }
 
 // acceptedContract returns the body of the accepted version of the contract id, with its base set to base, the

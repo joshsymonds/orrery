@@ -156,7 +156,7 @@ test("InboxTree EpicRow blocker names the park of an epic with no open question"
   });
   assert.equal(
     epicRowWords(epicNode(parked, null, unasked), now).blocker,
-    "R5 is already met at the epic’s base",
+    "workflow node lint failed: just check exited 1",
   );
 });
 

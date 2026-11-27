@@ -139,7 +139,7 @@ CREATE TABLE epic_requirements (
     id TEXT NOT NULL,
     text TEXT NOT NULL,
     evidence TEXT NOT NULL,
-    kind TEXT NOT NULL, item TEXT NOT NULL DEFAULT '', dropped_by INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL, item TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_premises (
@@ -470,14 +470,6 @@ CREATE TABLE epic_sessions (
 CREATE TABLE epic_seen (
     epic TEXT NOT NULL PRIMARY KEY,
     at INTEGER NOT NULL
-);
-CREATE TABLE epic_met_at_base (
-    epic TEXT NOT NULL,
-    question INTEGER NOT NULL,
-    path TEXT NOT NULL,
-    attempt INTEGER NOT NULL,
-    requirements TEXT NOT NULL,
-    PRIMARY KEY (epic, question)
 );
 CREATE TABLE planner_actions (
     epic TEXT NOT NULL,
@@ -1269,6 +1261,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,155,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

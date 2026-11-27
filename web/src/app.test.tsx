@@ -891,7 +891,7 @@ test("a waiting row with a question leads its second line with a question mark, 
     const leadsWithMark = (key: string) => rowElement(container, key).querySelector(".l2.asks svg") !== null;
     assert.equal(leadsWithMark("q"), true, "a waiting row with a question");
     assert.equal(leadsWithMark("w"), false, "a waiting row without one");
-    assert.equal(container.querySelector(".ty"), null, "no row draws a type tag");
+    assertNone(container.querySelector(".ty"), "no row draws a type tag");
   }));
 
 test("no row draws a state element, and no row's title holds its state word", (t) =>
@@ -1711,7 +1711,7 @@ test("ComposerFocus: Shift+Tab in the reply box of a working session leaves it f
     const event = await pressIn(box, "Tab", { shiftKey: true });
     assert.equal(event.defaultPrevented, true, "Shift+Tab is prevented");
     assert.equal(document.activeElement === box, false, "the box lost focus");
-    assert.equal(document.activeElement, rowElement(container, "s1"), "the cursor's row has focus");
+    assertSame(document.activeElement, rowElement(container, "s1"), "the cursor's row has focus");
     await letTurnsRun();
     assert.equal(fake.callsTo(withdrawPath).length, 0, "nothing is taken back");
     assert.equal(fake.callsTo(interruptPath).length, 0, "nothing is interrupted");
@@ -1728,7 +1728,7 @@ test("ComposerFocus: | focuses the pinned row's reply box, and Shift+Tab leaves 
     assert.equal(document.activeElement === pinnedComposer(container), true, "the pinned reply box has focus");
     const event = await pressIn(pinnedComposer(container), "Tab", { shiftKey: true });
     assert.equal(event.defaultPrevented, true, "Shift+Tab is prevented");
-    assert.equal(document.activeElement, rowElement(container, "b"), "the cursor's row has focus");
+    assertSame(document.activeElement, rowElement(container, "b"), "the cursor's row has focus");
     await letTurnsRun();
     assert.equal(fake.callsTo(pullPath).length, 0, "nothing is pulled back");
     assert.equal(fake.callsTo(sendKeysPath).length, 0, "no Escape key is sent");
@@ -2682,7 +2682,7 @@ test("a double click on a row writes seen for that row, as Enter does for the cu
 
 test("InboxTree: the list draws no view tabs, and v opens the archived view", (t) =>
   withApp(t.signal, {}, async (container) => {
-    assert.equal(container.querySelector(".views"), null, "the list draws no view tabs");
+    assertNone(container.querySelector(".views"), "the list draws no view tabs");
     assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "inbox");
     await press("v");
     assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "archived");
@@ -4273,7 +4273,7 @@ test("WorkerSession: at the desk, the session's back returns to the task's recor
   withApp(t.signal, { epics: phaseEpic() }, async (container) => {
     await openSessionFromRecord(container);
     await clickButton(container, `${deskSession} .title-row`, "‹");
-    assert.equal(container.querySelector(deskSession), null, "the session is no longer drawn in the middle column");
+    assertNone(container.querySelector(deskSession), "the session is no longer drawn in the middle column");
     assert.ok(container.querySelector("article.held-card"), "the epic card is drawn again");
     assert.equal(phaseOutputShown(container), true, "the task's record is drawn in the panel");
     assert.equal(pageSlug(container), "Parser");
@@ -4287,7 +4287,7 @@ test("WorkerSession: at the desk, the session's task crumb returns to the task's
     );
     assert.ok(crumb, "the session's task crumb is drawn");
     await clickIn(crumb);
-    assert.equal(container.querySelector(deskSession), null, "the session is no longer drawn in the middle column");
+    assertNone(container.querySelector(deskSession), "the session is no longer drawn in the middle column");
     assert.ok(container.querySelector("article.held-card"), "the epic card is drawn");
     assert.equal(phaseOutputShown(container), true, "the task's record is drawn in the panel");
   }, 1600));
@@ -4298,7 +4298,7 @@ test("WorkerSession: under 760px the session is the page, and no session is draw
     await clickFirst(container, checkingCell);
     await clickPhaseHead(container, "implement");
     await clickButton(container, phaseBody, "Open the session›");
-    assert.equal(container.querySelector(deskSession), null, "no session is drawn in the middle column");
+    assertNone(container.querySelector(deskSession), "no session is drawn in the middle column");
     assertNone(container.querySelector("article.held-card"), "no epic card is drawn");
     assert.equal(sessionPageShown(container), true, "the session is the epic page");
   }, 400));
@@ -4312,7 +4312,7 @@ test("the record follows its brief step's session, and draws the planner's brief
       ["run1"],
       "the record follows the task's first implementer step",
     );
-    assert.equal(container.querySelector(".brief"), null, "no brief before the conversation holds it");
+    assertNone(container.querySelector(".brief"), "no brief before the conversation holds it");
     fake.emit(fake.callsTo(sessionWatchPath)[0], {
       transcript: "t1",
       seq: "1",
@@ -4493,7 +4493,7 @@ test("EpicCommands: a Stop… confirm open on one epic does not carry over to th
     await press("j");
     assert.equal(cursorKey(container), epicKey(second));
     assert.equal(pageSlug(container), "second");
-    assert.equal(container.querySelector(".epic-page .title-row .sure"), null, "the second epic shows no confirm");
+    assertNone(container.querySelector(".epic-page .title-row .sure"), "the second epic shows no confirm");
     const labels = [...container.querySelectorAll(".epic-page .title-row .acts button")].map((button) => button.textContent);
     assert.ok(labels.includes("Stop…"), "the second epic offers Stop…");
     await settle();
@@ -5025,7 +5025,7 @@ test("SteerMenu: at 412 wide the foot bar's More sheet holds 'Steer it from anot
   const rows = [steerRow("sess-old", { kind: "session", archiveKind: "session", state: "done", label: "old steerer" })];
   return withApp(t.signal, { rows: [...fixture(), ...rows], epics }, async (container) => {
     await clickRow(container, epicKey(epic));
-    assert.equal(container.querySelector(".epic-page .title-row .icon"), null, "the title row holds no steering command");
+    assertNone(container.querySelector(".epic-page .title-row .icon"), "the title row holds no steering command");
     const more = [...container.querySelectorAll<HTMLButtonElement>(".epic-page .cmdbar button")].find(
       (button) => button.textContent === "More",
     );
@@ -5036,7 +5036,7 @@ test("SteerMenu: at 412 wide the foot bar's More sheet holds 'Steer it from anot
       (button) => button.textContent === "Steer it from another conversation",
     );
     assert.ok(item !== undefined, "the More sheet holds the steering item");
-    assert.equal(container.querySelector(".steer-anchor"), null, "no desk anchor is drawn at this width");
+    assertNone(container.querySelector(".steer-anchor"), "no desk anchor is drawn at this width");
     await act(() => {
       item.dispatchEvent(new Event("click"));
     });
@@ -5044,7 +5044,7 @@ test("SteerMenu: at 412 wide the foot bar's More sheet holds 'Steer it from anot
       container.querySelector('[role="dialog"][aria-label="Steer first from"] .steer-menu') !== null,
       "the item opens the steering menu in a dialog",
     );
-    assert.equal(container.querySelector('[role="dialog"][aria-label="first"]'), null, "the More sheet closes");
+    assertNone(container.querySelector('[role="dialog"][aria-label="first"]'), "the More sheet closes");
   }, 412);
 });
 
