@@ -10,9 +10,8 @@ import (
 
 // StartGapRound stores run as StartNodes stores a running node run, adds each of triggers as a pending trigger created
 // at at unless a trigger with its id is stored in any state, and records each of turns as a gap turn of epic at at, in
-// one write. A turn's Turn is the conclude gap round the gap was given, 1 or 2, and not a planner turn seq. A turn whose
-// gap and turn are recorded already is left as it is. A turn whose gap already has GapTurnBound other turns makes the
-// write fail with an error wrapping ErrGapSpent, and nothing is written. A repeat of the same call changes nothing.
+// one write. A turn's Turn counts the conclude gap rounds its gap was given, and is not a planner turn seq. A turn whose
+// gap and turn are recorded already is left as it is, so a repeat of the same call changes nothing.
 func (s *Store) StartGapRound(
 	ctx context.Context, epic string, run NodeRun, triggers []NodeTrigger, turns []GapTurn, at time.Time,
 ) error {

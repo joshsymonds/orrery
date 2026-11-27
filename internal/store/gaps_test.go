@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -202,30 +201,27 @@ func TestCompleteTurnRefusesUnknownRecommendation(t *testing.T) {
 	}
 }
 
-// TestGapTurnsStopAtTwo checks that a gap takes two planner turns, that a third is refused with ErrGapSpent, and that
-// GapTurns holds exactly the two.
-func TestGapTurnsStopAtTwo(t *testing.T) {
+// TestGapTurnsHaveNoBound checks that a gap takes a third planner turn after its first two, with no refusal, and that
+// GapTurns holds all three in turn order.
+func TestGapTurnsHaveNoBound(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openIntegrateStore(t)
 	const gap = "gap-a"
-	if err := s.RecordGapTurn(ctx, integrateEpic, gap, 1, "first turn", gapsAt()); err != nil {
-		t.Fatalf("RecordGapTurn of turn 1: %v", err)
-	}
-	if err := s.RecordGapTurn(ctx, integrateEpic, gap, 2, "second turn", gapsAt()); err != nil {
-		t.Fatalf("RecordGapTurn of turn 2: %v", err)
-	}
-	if err := s.RecordGapTurn(ctx, integrateEpic, gap, 3, "third turn", gapsAt()); !errors.Is(err, ErrGapSpent) {
-		t.Fatalf("RecordGapTurn of turn 3 = %v, want an error matching %v", err, ErrGapSpent)
+	reasons := []string{"first turn", "second turn", "third turn"}
+	for i, reason := range reasons {
+		if err := s.RecordGapTurn(ctx, integrateEpic, gap, int64(i+1), reason, gapsAt()); err != nil {
+			t.Fatalf("RecordGapTurn of turn %d: %v", i+1, err)
+		}
 	}
 
 	got, err := s.GapTurns(ctx, integrateEpic)
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
 	}
-	want := []GapTurn{
-		{Gap: gap, Turn: 1, Reason: "first turn", Created: gapsAt()},
-		{Gap: gap, Turn: 2, Reason: "second turn", Created: gapsAt()},
+	want := make([]GapTurn, 0, len(reasons))
+	for i, reason := range reasons {
+		want = append(want, GapTurn{Gap: gap, Turn: int64(i + 1), Reason: reason, Created: gapsAt()})
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("GapTurns = %+v, want %+v", got, want)
@@ -233,7 +229,7 @@ func TestGapTurnsStopAtTwo(t *testing.T) {
 }
 
 // TestRecordGapTurnRepeatChangesNothing checks that recording a gap and turn already recorded returns nil, keeps the
-// first record's reason, and spends none of the gap's turns, so the gap still takes its second turn after the repeat.
+// first record's reason, and adds no turn, so the gap's next turn after the repeat is its second.
 func TestRecordGapTurnRepeatChangesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

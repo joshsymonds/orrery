@@ -378,71 +378,53 @@ func calledQuestionReason(
 	return ""
 }
 
-// checkSpentGaps returns one refusal for each rerun_review action of ret that names a reviewer whose gap, "reviewer:" and
-// the reviewer's name, has had store.GapTurnBound planner turns in turns, the planner turns each gap of the epic was
-// given before the checked turn. Such a gap goes to the owner, so the planner declares it in unresolvable instead. An
-// action that names no reviewer gets none; checkNeededFields refuses it.
-func checkSpentGaps(ret Return, turns []store.GapTurn) []string {
-	var refusals []string
-	for i, action := range ret.Actions {
-		if action.Kind != store.ActionRerunReview || action.Reviewer == "" {
-			continue
-		}
-		gap := "reviewer:" + action.Reviewer
-		given := 0
-		for _, turn := range turns {
-			if turn.Gap == gap {
-				given++
-			}
-		}
-		if given >= store.GapTurnBound {
-			refusals = append(refusals, fmt.Sprintf(
-				`actions[%d] "%s" %s: gap %s has had its %d planner turns; declare it in unresolvable instead`,
-				i, action.Kind, argReviewer, gap, store.GapTurnBound))
+// checkGapCall returns the refusal of a return that leaves the gaps the turn was given as they are. given holds the key
+// of each gap the turn's gap triggers name (givenGaps). A return with a task, an action or a question passes, and so
+// does one whose unresolvable declares every given gap. Any other return would end the gap round with nothing changed,
+// and the conclusion would give the same gaps the same round again, so its line names each undeclared gap and what the
+// planner may return for it.
+func checkGapCall(ret Return, given []string) []string {
+	if len(given) == 0 || len(ret.Tasks) > 0 || len(ret.Actions) > 0 || len(ret.Questions) > 0 {
+		return nil
+	}
+	declared := make(map[string]bool, len(ret.Unresolvable))
+	for _, entry := range ret.Unresolvable {
+		declared[entry.Gap] = true
+	}
+	var left []string
+	for _, key := range given {
+		if !declared[key] {
+			left = append(left, key)
 		}
 	}
-	return refusals
+	if len(left) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf(
+		"unresolvable: this turn was given gap %s, and a return with no task, action or question leaves it as it "+
+			"is, so the conclusion gives it the same gap round again; plan a task for a task gap, return "+
+			"rerun_review for a review gap whose cause is fixed or amend_evidence where the contract allows, or "+
+			"declare each such gap in unresolvable", strings.Join(left, ", "))}
 }
 
 // gapTriggerPrefix is the prefix of the id of each trigger a gap round writes for a live gap.
 const gapTriggerPrefix = "gap:"
 
-// priorGapTurns returns the planner turns of turns that were given before the turn woken by triggers. A gap round
-// records each gap's turn when it starts, so the checked turn's own turn is already among turns. For each gap the checked
-// turn was given, its highest-Turn entry is left out, and every other entry is kept, in order. The checked turn was given
-// gap K when one of triggers has an id that starts gapTriggerPrefix and a cause whose first line starts "gap K: ". K is
-// the text between "gap " and the first ": " of that line. A key holds no ": ", so K is the whole key.
-func priorGapTurns(turns []store.GapTurn, triggers []store.EpicTrigger) []store.GapTurn {
-	given := make(map[string]bool, len(triggers))
+// givenGaps returns the key of each gap that triggers give the turn they woke, in trigger order, each once. A trigger
+// gives gap K when its id starts gapTriggerPrefix and its cause's first line starts "gap K: " (gapKeyOf).
+func givenGaps(triggers []store.EpicTrigger) []string {
+	var keys []string
 	for _, trigger := range triggers {
-		if key, ok := gapKeyOf(trigger); ok {
-			given[key] = true
+		if key, ok := gapKeyOf(trigger); ok && !slices.Contains(keys, key) {
+			keys = append(keys, key)
 		}
 	}
-	left := make(map[int]bool, len(given))
-	for key := range given {
-		last, found := 0, false
-		var highest int64
-		for i, turn := range turns {
-			if turn.Gap == key && (!found || turn.Turn > highest) {
-				last, highest, found = i, turn.Turn, true
-			}
-		}
-		if found {
-			left[last] = true
-		}
-	}
-	prior := make([]store.GapTurn, 0, len(turns))
-	for i, turn := range turns {
-		if !left[i] {
-			prior = append(prior, turn)
-		}
-	}
-	return prior
+	return keys
 }
 
-// gapKeyOf returns the gap key that trigger is a gap trigger for, read from its cause's first line as priorGapTurns
-// describes, and whether trigger is a gap trigger with one.
+// gapKeyOf returns the gap key that trigger is a gap trigger for, read from its cause's first line, and whether trigger
+// is a gap trigger with one. K is the text between "gap " and the first ": " of that line; a key holds no ": ", so K is
+// the whole key.
 func gapKeyOf(trigger store.EpicTrigger) (string, bool) {
 	if !strings.HasPrefix(trigger.ID, gapTriggerPrefix) {
 		return "", false

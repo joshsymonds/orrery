@@ -109,10 +109,11 @@ func TestGapRoundStartsPlanWithTriggersAndTurns(t *testing.T) {
 	}
 }
 
-// TestGapRoundSecondRoundThenEndsAskingOwner: once the first round's plan ends with the gap still there, the
-// conclusion starts a second round, which gives the gap its second turn. Once that plan ends, the epic ends
-// ended_with_gaps with no third round, and asks the owner one question that holds both turns' reasons.
-func TestGapRoundSecondRoundThenEndsAskingOwner(t *testing.T) {
+// TestGapRoundSecondRoundThenEndsOnceDeclared: once the first round's plan ends with the gap still there, the
+// conclusion starts a second round, which gives the gap its second turn, and a third after that, since a gap has no
+// bound on its turns. Once a turn declares the gap and its plan ends, the epic ends ended_with_gaps with no further
+// round, and asks the owner one question that holds the planner's reason and each turn's reason.
+func TestGapRoundSecondRoundThenEndsOnceDeclared(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunStore(t)
@@ -134,10 +135,20 @@ func TestGapRoundSecondRoundThenEndsAskingOwner(t *testing.T) {
 
 	completeTurn(t, s, gapRoundPlanned())
 	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	if run := runAt(t, s, "conclude/G3/fix"); run.State != store.NodeRunning {
+		t.Fatalf("third gap round plan = %+v, want it running", run)
+	}
+
+	const declared = "the gap needs the owner"
+	plan := gapRoundPlanned()
+	plan.Unresolvable = []store.GapDeclaration{{Gap: gapRoundGap, Reason: declared, Recommended: store.ChoiceCorrect}}
+	completeTurn(t, s, plan)
+	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
 	if phase := epicOf(t, s).Phase; phase != "ended_with_gaps" {
 		t.Errorf("epic phase = %q, want ended_with_gaps", phase)
 	}
-	if paths, want := gapRoundPaths(t, s), []string{"conclude/G1/fix", "conclude/G2/fix"}; !slices.Equal(paths, want) {
+	want := []string{"conclude/G1/fix", "conclude/G2/fix", "conclude/G3/fix"}
+	if paths := gapRoundPaths(t, s); !slices.Equal(paths, want) {
 		t.Errorf("gap round plans = %q, want %q", paths, want)
 	}
 	questions, err := s.OpenQuestions(ctx, runEpic)
@@ -147,7 +158,10 @@ func TestGapRoundSecondRoundThenEndsAskingOwner(t *testing.T) {
 	if len(questions) != 1 || questions[0].Label != store.GapsLabel {
 		t.Fatalf("open questions = %+v, want one gaps question", questions)
 	}
-	for _, turn := range []string{"turn 1: " + gapRoundFullReason, "turn 2: " + gapRoundFullReason} {
+	for _, turn := range []string{
+		"planner: " + declared, "turn 1: " + gapRoundFullReason, "turn 2: " + gapRoundFullReason,
+		"turn 3: " + gapRoundFullReason,
+	} {
 		if !strings.Contains(questions[0].Text, turn) {
 			t.Errorf("gaps question %q does not hold %q", questions[0].Text, turn)
 		}

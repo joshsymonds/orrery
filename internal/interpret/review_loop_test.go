@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -269,7 +270,9 @@ func reviewLoopAnswer(t *testing.T, s *store.Store, script []reviewLoopEnd) {
 }
 
 // reviewLoopPlanTurn claims the planner turn the test epic waits on, if it waits on one, and completes it with a plan of
-// no task. It returns the cause of each trigger the turn claimed, and none when the epic waits on no turn.
+// no task. A turn a gap round woke declares each gap its gap triggers give it, as a planner that plans nothing for a gap
+// must (planner.checkGapCall). It returns the cause of each trigger the turn claimed, and none when the epic waits on no
+// turn.
 func reviewLoopPlanTurn(t *testing.T, s *store.Store) []string {
 	t.Helper()
 	ctx := context.Background()
@@ -285,14 +288,36 @@ func reviewLoopPlanTurn(t *testing.T, s *store.Store) []string {
 		t.Fatalf("TurnTriggers of turn %d: %v", turn.Seq, err)
 	}
 	causes := make([]string, 0, len(triggers))
+	plan := store.EpicPlan{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
 	for _, trigger := range triggers {
 		causes = append(causes, trigger.Cause)
+		if key, ok := reviewLoopGapKey(trigger); ok {
+			plan.Unresolvable = append(plan.Unresolvable, store.GapDeclaration{
+				Gap: key, Reason: reviewLoopDeclared, Recommended: store.ChoiceCorrect,
+			})
+		}
 	}
-	plan := store.EpicPlan{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
 	if err = s.CompleteTurn(ctx, runEpic, turn.Seq, plan, runClock()); err != nil {
 		t.Fatalf("CompleteTurn of turn %d: %v", turn.Seq, err)
 	}
 	return causes
+}
+
+// reviewLoopDeclared is the reason reviewLoopPlanTurn declares each gap it is given with.
+const reviewLoopDeclared = "the test's planner declares the gap"
+
+// reviewLoopGapKey returns the key of the gap that trigger, a gap round's trigger, gives its turn: the text between
+// "gap " and the first ": " of its cause's first line. It reports false for any other trigger.
+func reviewLoopGapKey(trigger store.EpicTrigger) (string, bool) {
+	if !strings.HasPrefix(trigger.ID, gapTriggerPrefix) {
+		return "", false
+	}
+	rest, ok := strings.CutPrefix(trigger.Cause, "gap ")
+	if !ok {
+		return "", false
+	}
+	key, _, ok := strings.Cut(rest, ": ")
+	return key, ok
 }
 
 // reviewLoopTurn completes the planner turn the test epic waits on, if it waits on one, and returns the cause of each
@@ -472,8 +497,8 @@ func TestReviewLoopClosedFindingEndsCleanInRoundOne(t *testing.T) {
 }
 
 // TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps: a confirmed finding that its closure leaves open in both rounds
-// wakes a fix plan in each round. Once the rounds run out, the finding's gap gets a gap round of its own in each of two
-// rounds, and the epic ends ended_with_gaps, naming the finding.
+// wakes a fix plan in each round. Once the rounds run out, the finding's gap gets a gap round, whose turn declares it,
+// and the epic ends ended_with_gaps, naming the finding.
 func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopFindingScript("open", "open"))
@@ -497,7 +522,6 @@ func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
 	}
 	reviewLoopWantCauses(t, got, []string{
 		reviewLoopCreatedCause, reviewLoopRoundOneCause, reviewLoopRoundTwoCause, reviewLoopOpenGapCause,
-		reviewLoopOpenGapCause,
 	})
 	reviewLoopWantEnd(t, got, "ended_with_gaps",
 		kinds.EndingBody("ended_with_gaps", []string{"security-1: open after 2 rounds"}, nil))
@@ -505,8 +529,8 @@ func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
 
 // TestReviewLoopCostlyReviewerEndsWithGap: a reviewer whose two tries end the same way in a row gives a gap, which the
 // review keeps as its verdict, with a reason that names both steps. The reviewer is started once more than the others,
-// its second try is the last, and the gap gets two gap rounds, after which the epic ends ended_with_gaps naming the
-// reviewer. The ledger trigger and each gap round's cause carry the gap's reason.
+// its second try is the last, and the gap gets a gap round, whose turn declares it, after which the epic ends
+// ended_with_gaps naming the reviewer. The ledger trigger and each gap round's cause carry the gap's reason.
 func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopCostlyScript())
@@ -529,7 +553,7 @@ func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
 	}
 	reviewLoopWantStarts(t, got, []string{"security", "security", "tests"})
 	reviewLoopWantCauses(t, got, []string{
-		reviewLoopCreatedCause, gapCause, gapRoundCause, gapRoundCause,
+		reviewLoopCreatedCause, gapCause, gapRoundCause,
 	})
 	reviewLoopWantEnd(t, got, "ended_with_gaps",
 		kinds.EndingBody("ended_with_gaps", []string{"reviewer security: " + reason}, nil))

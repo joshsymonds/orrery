@@ -2,19 +2,12 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
-
-// GapTurnBound is the most planner turns a gap is given: RecordGapTurn refuses a gap that has already had this many.
-const GapTurnBound = 2
-
-// ErrGapSpent reports that a gap has had GapTurnBound planner turns, so RecordGapTurn gives it no more.
-var ErrGapSpent = errors.New("gap has spent its planner turns")
 
 // GapDeclaration is one gap a planner turn declared it cannot resolve without the owner: the gap's id, the reason the
 // planner cannot resolve it, and what the planner recommends the owner do, release or correct.
@@ -30,8 +23,9 @@ type ReviewRerun struct {
 	Created        time.Time
 }
 
-// GapTurn is a turn a gap was given: the gap, the turn, the reason, and when it was recorded. Turn is the conclude gap
-// round the gap was given, 1 or 2, as StartGapRound records it, and not a planner turn seq.
+// GapTurn is a turn a gap was given: the gap, the turn, the reason, and when it was recorded. Turn counts the conclude
+// gap rounds the gap was given, 1 for its first and one more for each after, as StartGapRound records it, and is not a
+// planner turn seq.
 type GapTurn struct {
 	Gap     string
 	Turn    int64
@@ -126,8 +120,7 @@ func readReviewReruns(ctx context.Context, queries *sqlcgen.Queries, epic string
 }
 
 // RecordGapTurn records in one write that gap of epic was given to planner turn turn, for reason, at at. Recording a gap
-// and turn that are already recorded changes nothing and returns nil. A gap that already has GapTurnBound turns, and no
-// record of turn, is an error wrapping ErrGapSpent, and writes nothing.
+// and turn that are already recorded changes nothing and returns nil.
 func (s *Store) RecordGapTurn(ctx context.Context, epic, gap string, turn int64, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		return insertGapTurn(ctx, queries, epic, gap, turn, reason, at)
@@ -135,8 +128,7 @@ func (s *Store) RecordGapTurn(ctx context.Context, epic, gap string, turn int64,
 }
 
 // insertGapTurn records in the caller's write that gap of epic was given to turn for reason, at at. A gap and turn that
-// are recorded already change nothing and return nil. A gap that already has GapTurnBound turns, and no record of turn,
-// is an error wrapping ErrGapSpent, and writes nothing.
+// are recorded already change nothing and return nil.
 func insertGapTurn(
 	ctx context.Context, queries *sqlcgen.Queries, epic, gap string, turn int64, reason string, at time.Time,
 ) error {
@@ -146,9 +138,6 @@ func insertGapTurn(
 	}
 	if slices.ContainsFunc(given, func(row sqlcgen.EpicGapTurn) bool { return row.Turn == turn }) {
 		return nil
-	}
-	if len(given) >= GapTurnBound {
-		return fmt.Errorf("gap %s of epic %s has %d turns: %w", gap, epic, len(given), ErrGapSpent)
 	}
 	if err = queries.InsertEpicGapTurn(ctx, sqlcgen.InsertEpicGapTurnParams{
 		Epic: epic, Gap: gap, Turn: turn, Reason: reason, Created: at.Unix(),

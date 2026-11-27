@@ -14,13 +14,13 @@ const ActGapRound ActionKind = "gap_round"
 // Conclude is the conclude kind. Its run ends the epic once no gap is live: passed, with the phase clean when the
 // review and the epic's tasks leave no gap, and ended_with_gaps otherwise, with an output that names each gap and a
 // question the owner answers. A gap is one the review left (GapList), or a task that ended as a gap. While a gap is
-// live, the run gives a gap round, which gives each live gap a planner turn.
+// live, the run gives a gap round, which gives each live gap a planner turn. A gap stays live until the planner
+// declares it unresolvable, however many gap rounds it was given.
 type Conclude struct{}
 
 // Decide ends the epic passed, or asks for a gap round. With no gap in GapList of the review and the epic's tasks, its
-// phase is clean, with the stored base. Otherwise a gap is live unless the latest succeeded turn declared it, or it
-// has had store.GapTurnBound planner turns. While a gap is live the run gives a gap round of the live gaps, in
-// GapList order, and a paused or parked epic gives none. Once no gap is live, its phase is ended_with_gaps, and its
+// phase is clean, with the stored base. Otherwise a gap is live unless the latest succeeded turn declared it. While a
+// gap is live the run gives a gap round of the live gaps, in GapList order, and a paused or parked epic gives none. Once no gap is live, its phase is ended_with_gaps, and its
 // output and question are GapEnding's. Either output then names each finding an owner's answer closed (Decided).
 func (Conclude) Decide(_ Node, rows Rows) Action {
 	gaps, decided := GapList(rows.Review, rows.Epic.Tasks), Decided(rows.Review)
@@ -40,14 +40,11 @@ func (Conclude) Decide(_ Node, rows Rows) Action {
 }
 
 // liveGaps returns the gaps of gaps that rows leave live, in order: each gap that the latest succeeded turn did not
-// declare, and that has had fewer than store.GapTurnBound planner turns.
+// declare.
 func liveGaps(gaps []Gap, rows Rows) []Gap {
 	var live []Gap
 	for _, gap := range gaps {
-		if _, declared := declaredBy(gap.Key, rows.Unresolvable); declared {
-			continue
-		}
-		if GapTurnCount(gap.Key, rows.GapTurns) < store.GapTurnBound {
+		if _, declared := declaredBy(gap.Key, rows.Unresolvable); !declared {
 			live = append(live, gap)
 		}
 	}
