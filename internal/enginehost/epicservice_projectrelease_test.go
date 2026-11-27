@@ -1,8 +1,6 @@
 package enginehost
 
 import (
-	"fmt"
-	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -131,7 +129,7 @@ func TestCreateEpic_ProjectReleaseSteps_LaterCommitDoesNotChangeTheEpic(t *testi
 	}
 }
 
-func TestCreateEpic_ProjectReleaseSteps_CopiedStepWarnsAndIsStored(t *testing.T) {
+func TestCreateEpic_ProjectReleaseSteps_CopiedStepIsStored(t *testing.T) {
 	t.Parallel()
 	st := epicTestStore(t)
 	client := newEpicsClient(t, startEpicServer(t, st))
@@ -145,13 +143,8 @@ func TestCreateEpic_ProjectReleaseSteps_CopiedStepWarnsAndIsStored(t *testing.T)
 	req := noReleaseEpicCreate(repo)
 	acceptEpicContract(t, st, req.Contract)
 
-	created, err := client.CreateEpic(t.Context(), connect.NewRequest(req.request()))
-	if err != nil {
+	if _, err := client.CreateEpic(t.Context(), connect.NewRequest(req.request())); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
-	}
-	wantWarnings := []string{"release_steps[0].step: " + fmt.Sprintf(epicReasonReleaseVersion, "v0.86.3")}
-	if got := created.Msg.GetWarnings(); !slices.Equal(got, wantWarnings) {
-		t.Fatalf("CreateEpic warnings = %q, want %q", got, wantWarnings)
 	}
 	want := &v1.EpicContract{
 		ReleaseSteps: []*v1.EpicReleaseStep{{

@@ -13,14 +13,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// The phases an epic ends in, or stops in, besides the closed phases and the held one. An epic in one of them is not
-// live, so no stall is found for it.
-const (
-	phaseMetAtBase = "met_at_base"
-	phaseDone      = "done"
-	phaseReleased  = "released"
-)
-
 // turnRunning is the state of a planner turn that has not ended. A turn runs its planner step, which the epic's steps
 // do not list.
 const turnRunning = "running"
@@ -169,20 +161,7 @@ func stallIdle(flow store.EpicFlow, amending bool) bool {
 // it, wakes nothing more, so such an epic is read for a stall too. A pass reads an epic for a stall only when mayStall
 // holds, so no epic in a phase that ends or stops, and none whose park waits on a question, is read for one.
 func mayStall(epic store.EpicRow) bool {
-	return livePhase(epic.Phase) && !epic.Paused && (epic.Parked == "" || !epic.ParkClass.OpensQuestion())
-}
-
-// livePhase reports whether an epic in phase is live: it is neither closed, held, nor one of the phases it ends in or
-// stops in.
-func livePhase(phase string) bool {
-	if store.IsClosedPhase(phase) || phase == store.PhaseHeld {
-		return false
-	}
-	switch phase {
-	case phaseMetAtBase, phaseEndedWithGaps, phaseDone, phaseReleased, store.PhaseStopped:
-		return false
-	}
-	return true
+	return store.LivePhase(epic.Phase) && !epic.Paused && (epic.Parked == "" || !epic.ParkClass.OpensQuestion())
 }
 
 // stepRunning reports whether step has not ended.

@@ -4,10 +4,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/keylines"
 )
 
-// nodeCheckLoadLine is the line a long check prints as it starts, as scripts/gate-remote.sh prints it.
-const nodeCheckLoadLine = "gate-remote: running just check here (no box; load 139.20 121.48 131.33, nproc 32)"
+// nodeCheckLoadLine is the line a long check prints as it starts, as a wrapper that says where it runs the check and the
+// load there prints it.
+const nodeCheckLoadLine = "runner: running just check here (no box; load 139.20 121.48 131.33, nproc 32)"
 
 // nodeCheckLongScript prints the load line on stderr and a failing test on stdout, then 400 lines of filler on each,
 // some 10 KiB a stream, and then the end of a test run cut short by its budget.
@@ -26,8 +29,8 @@ exit 1
 
 // TestNodeChecksKeepTheKeyLinesTheTailsCutOff runs a check whose output is far longer than the tails the store keeps,
 // with its load line and its failing test at the start. The stored tails, the newest store.NodeOutputMax bytes of each
-// stream, have lost both, and the stored key lines, read from the whole output by the check's holder, keep them with
-// the lines at the end.
+// stream, have lost both, and the stored key lines, read from the whole output by the check's holder, keep them in the
+// head of each stream, keylines.HeadLines lines, with the failure lines at the end.
 func TestNodeChecksKeepTheKeyLinesTheTailsCutOff(t *testing.T) {
 	t.Parallel()
 	f := nodeCheckSetup(t)
@@ -53,8 +56,9 @@ func TestNodeChecksKeepTheKeyLinesTheTailsCutOff(t *testing.T) {
 			t.Errorf("stored key lines = %q, want them to hold %q", got.KeyLines, want)
 		}
 	}
-	if len(got.KeyLines) != 4 {
-		t.Errorf("stored key lines = %q, want only the four key lines", got.KeyLines)
+	if len(got.KeyLines) != 2*keylines.HeadLines+2 {
+		t.Errorf("stored key lines = %q, want each stream's first %d lines and the two failure lines at the end",
+			got.KeyLines, keylines.HeadLines)
 	}
 }
 

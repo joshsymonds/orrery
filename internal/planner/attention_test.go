@@ -317,19 +317,3 @@ func TestAttentionBodyShowsAnUnlabelledQuestionAsItsTextAndOtherOnly(t *testing.
 		t.Errorf("body = %q, want %q", got, want)
 	}
 }
-
-func TestAttentionBodyOfAFinalParkShowsOnlyOther(t *testing.T) {
-	t.Parallel()
-	entry := store.EpicAttention{
-		Parked: "budget spent",
-		Open: []store.EpicQuestion{{
-			Seq: 4, Turn: 0, Text: "budget spent", State: store.QuestionOpen, Label: store.ParkLabel,
-			Choices: []store.EpicChoice{},
-		}},
-	}
-
-	want := "parked: budget spent\nQ4 park:\n  other: answer in your own words"
-	if got := bodyOf(needPark, entry); got != want {
-		t.Errorf("body = %q, want %q", got, want)
-	}
-}

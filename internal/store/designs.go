@@ -67,20 +67,28 @@ type DesignRecord struct {
 	Contracts []DesignContract
 }
 
-// HeldPredecessor is a contract that a held epic starts after: its id, its state, and the phase of the epic it has,
-// "" when it has none.
+// HeldPredecessor is a contract that a held epic starts after: its id, its newest state and when that state was
+// written, and the phase of the epic it has and when the epic entered that phase. EpicPhase is "" and PhaseAt the zero
+// time when the contract has no epic.
 type HeldPredecessor struct {
 	Contract, ContractState, EpicPhase string
+	StateAt, PhaseAt                   time.Time
+}
+
+// HeldQuestion is the newest held question of a held epic: its seq, its text, its state (QuestionOpen,
+// QuestionAnswered or QuestionOvertaken) and the choice it was answered with, "" unless it was answered. It is the zero
+// HeldQuestion when the epic has no held question.
+type HeldQuestion struct {
+	Seq                 int64
+	Text, State, Choice string
 }
 
 // HeldEpic is a held epic as the held list shows it: its id, its repository and host, the contracts it starts after,
-// and its held question. Question is the seq of that question, 0 when there is none, and Answer is the choice it was
-// answered with, "" while it is open.
+// and its newest held question.
 type HeldEpic struct {
 	ID, Repository, Host string
 	Predecessors         []HeldPredecessor
-	Question             int64
-	Answer               string
+	Question             HeldQuestion
 }
 
 // CreateDesign stores the design as a new design. It stores the design's ID, Title, Conversation, Host and Created, and
@@ -185,10 +193,14 @@ func (r *Reader) Designs(ctx context.Context) ([]DesignRecord, error) {
 
 // ProposeContractInDesign proposes the contract id as ProposeContract does, and adds it to the design at the end of
 // the design's order, at the position after the design's highest. It returns an error that matches ErrNoDesign when no
-// design has the design id, and the error ProposeContract returns when it returns one. It stores nothing on an error.
+// design has the design id, a *WorkingConversationError when the proposal's writer is not the design's working
+// conversation, and the error ProposeContract returns when it returns one. It stores nothing on an error.
 func (s *Store) ProposeContractInDesign(ctx context.Context, designID, id string, proposal ContractVersion) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := requireDesign(ctx, queries, designID); err != nil {
+			return err
+		}
+		if err := requireDesignWriter(ctx, queries, designID, id, proposal.Writer); err != nil {
 			return err
 		}
 		if err := proposeContract(ctx, queries, id, proposal); err != nil {
@@ -312,20 +324,51 @@ func startsAfterShipped(ctx context.Context, queries *sqlcgen.Queries, contract 
 		return false, fmt.Errorf("list predecessors of contract %s: %w", contract, err)
 	}
 	for _, phase := range phases {
-		if !shippedPhase(phase) {
+		if !ShippedPhase(phase) {
 			return false, nil
 		}
 	}
 	return true, nil
 }
 
-// shippedPhase reports whether phase is one a predecessor of a held epic ships in: released, done or closed_shipped.
-func shippedPhase(phase string) bool {
+// ShippedPhase reports whether phase is one an epic ends in having shipped its change: released, done or
+// closed_shipped. It is the one definition of shipped that the hold of an epic at its creation, the start of a held
+// epic and the design's state phrase read.
+func ShippedPhase(phase string) bool {
 	switch phase {
 	case phaseReleased, phaseDone, PhaseClosedShipped:
 		return true
 	}
 	return false
+}
+
+// LivePhase reports whether an epic in phase is live: the engine works it on with no call. It is neither closed, held,
+// nor one of the phases an epic ends or stops in: ended_with_gaps, done, released or stopped. clean is
+// live, since an epic's release begins at once from it. A pass reads only a live epic for a stall, and a predecessor
+// whose epic is live is under way (PredecessorStoppedShort).
+func LivePhase(phase string) bool {
+	if IsClosedPhase(phase) || phase == PhaseHeld {
+		return false
+	}
+	switch phase {
+	case phaseEndedWithGaps, phaseDone, phaseReleased, PhaseStopped:
+		return false
+	}
+	return true
+}
+
+// PredecessorStoppedShort reports whether predecessor, a contract a held epic starts after, has stopped short of
+// shipping: its epic is not in a shipped phase (ShippedPhase), and nothing under way takes it there without a call.
+// That is when its contract is set aside, when it has no epic, or when its epic is neither live (LivePhase) nor held:
+// ended_with_gaps, stopped, closed_superseded or closed_abandoned. A predecessor whose epic is live, or
+// held itself after contracts of its own, is under way. It says when the steering conversation of the held epic hears
+// about its predecessors; it judges nothing about whether the predecessor will ship.
+func PredecessorStoppedShort(predecessor HeldPredecessor) bool {
+	if ShippedPhase(predecessor.EpicPhase) {
+		return false
+	}
+	return predecessor.ContractState == ContractSetAside || predecessor.EpicPhase == "" ||
+		!LivePhase(predecessor.EpicPhase) && predecessor.EpicPhase != PhaseHeld
 }
 
 // startsAfterPath returns the contracts of a path of starts-after edges from the contract from to the contract to, both
@@ -511,12 +554,20 @@ func readHeldEpics(ctx context.Context, queries *sqlcgen.Queries) ([]HeldEpic, e
 			return nil, fmt.Errorf("list predecessors of held epic %s: %w", row.ID, listErr)
 		}
 		epic := HeldEpic{
-			ID: row.ID, Repository: row.Repository, Host: row.Host, Question: row.Question, Answer: row.Answer,
+			ID: row.ID, Repository: row.Repository, Host: row.Host,
+			Question: HeldQuestion{
+				Seq: row.Question, Text: row.QuestionText, State: row.QuestionState, Choice: row.Answer,
+			},
 		}
 		for _, predecessor := range predecessors {
-			epic.Predecessors = append(epic.Predecessors, HeldPredecessor{
+			held := HeldPredecessor{
 				Contract: predecessor.Contract, ContractState: predecessor.State, EpicPhase: predecessor.EpicPhase,
-			})
+				StateAt: time.Unix(predecessor.StateAt, 0),
+			}
+			if predecessor.EpicPhase != "" {
+				held.PhaseAt = time.Unix(predecessor.PhaseAt, 0)
+			}
+			epic.Predecessors = append(epic.Predecessors, held)
 		}
 		held = append(held, epic)
 	}
@@ -527,12 +578,12 @@ func readHeldEpics(ctx context.Context, queries *sqlcgen.Queries) ([]HeldEpic, e
 const heldStartDecision = "held-start"
 
 // StartHeldEpic starts the held epic id at base, at at, in one write: its base and stored base become base, its phase
-// becomes accepted at at, and orreryd appends a decision, held-start, whose text names base as origin main, the commit
-// the epic starts from once its last predecessor shipped. A held question still open is overtaken in the same write,
-// after held-start (overtakeQuestion): an answer of start would have closed it, so the epic starts without its answer,
-// because its predecessors shipped, and the question's will-not-ship premise no longer holds. It returns an error that
-// matches ErrNoEpic when no epic has the id, and ErrNotHeld when the epic is not held. It stores nothing on an error.
-func (s *Store) StartHeldEpic(ctx context.Context, id, base string, at time.Time) error {
+// becomes accepted at at, and orreryd appends a decision, held-start, whose text names base as origin's default branch,
+// the commit the epic starts from, and why, the reason it starts, such as its last predecessor shipping or a start
+// answer. A held question still open is overtaken in the same write, after held-start (overtakeQuestion): an answer of
+// start would have closed it, so the epic starts without its answer. It returns an error that matches ErrNoEpic when no
+// epic has the id, and ErrNotHeld when the epic is not held. It stores nothing on an error.
+func (s *Store) StartHeldEpic(ctx context.Context, id, base, why string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		started, err := queries.StartHeldEpic(ctx, sqlcgen.StartHeldEpicParams{Base: base, At: at.Unix(), ID: id})
 		if err != nil {
@@ -541,14 +592,14 @@ func (s *Store) StartHeldEpic(ctx context.Context, id, base string, at time.Time
 		if started == 0 {
 			return heldEpicRefusal(ctx, queries, id)
 		}
-		text := fmt.Sprintf("Started at base %s, origin main, once its last predecessor shipped.", base)
+		text := fmt.Sprintf("Started at base %s, origin's default branch, %s.", base, why)
 		if _, err = appendDecision(
 			ctx, queries, id, heldStartDecision, text, 0, Maker{By: MakerOrreryd}, "", at,
 		); err != nil {
 			return fmt.Errorf("record start of held epic %s: %w", id, err)
 		}
 		return overtakeOpenQuestions(ctx, queries, id, overtaking{
-			why:   fmt.Sprintf("the epic started at base %s once its predecessors shipped, without its answer", base),
+			why:   fmt.Sprintf("the epic started at base %s %s, without its answer", base, why),
 			takes: isHeldQuestion,
 		}, at)
 	})

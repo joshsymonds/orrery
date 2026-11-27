@@ -248,37 +248,6 @@ func TestQuietParkNeedTellWithItsTurnToldRoutesOneNotice(t *testing.T) {
 	}
 }
 
-func TestQuietParkNeedFinalParkTellLeadsWithItsReason(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openRunnerStore(t)
-	createRunnerEpic(t, s)
-	settledRunner(t, s)
-	// Ending at the base sets the phase a final park reads, and its ending tell is routed and told before the park.
-	if err := s.EndEpic(
-		ctx, runnerEpicID, "met_at_base", "Met at the base.", nil, claimedAt().Add(time.Second),
-	); err != nil {
-		t.Fatalf("EndEpic met_at_base: %v", err)
-	}
-	attentionOver(s, &fakeAttentionRouter{}).pass(ctx)
-	if err := s.ParkEpic(
-		ctx, runnerEpicID, store.ParkClassBranch, "budget spent", claimedAt().Add(2*time.Second),
-	); err != nil {
-		t.Fatalf("ParkEpic: %v", err)
-	}
-	router := &fakeAttentionRouter{}
-
-	attentionOver(s, router).pass(ctx)
-
-	if len(router.notices) != 1 {
-		t.Fatalf("notices after the final park = %d, want exactly one", len(router.notices))
-	}
-	want := parkNoticeWant("parked: budget spent\nQ1 park:\n  other: answer in your own words")
-	if got := shownOf(t, router.notices[0]); !reflect.DeepEqual(got, want) {
-		t.Errorf("notice = %+v, want %+v", got, want)
-	}
-}
-
 func TestQuietParkNeedBodyOfAParkWithNoQuestionIsItsReason(t *testing.T) {
 	t.Parallel()
 	if got, want := parkBody("budget spent", nil), "parked: budget spent"; got != want {

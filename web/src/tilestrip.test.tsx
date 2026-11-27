@@ -359,8 +359,8 @@ test("TileStrip: under 760px the band holds the header's hide control, with no s
   withPhone(t.signal, onSession, async ({ container, server }) => {
     await feed(t.signal, server, "s1", background);
     await settleLinks(t.signal, container);
-    assert.equal(container.querySelector("aside.rail"), null, "no rail is drawn");
-    assert.equal(container.querySelector("aside.rpanel"), null, "no side panel is drawn");
+    assertNone(container.querySelector("aside.rail"), "no rail is drawn");
+    assertNone(container.querySelector("aside.rpanel"), "no side panel is drawn");
     const goal = container.querySelector<HTMLElement>(".subj.goal");
     assert.ok(goal !== null, "the band's goal line is drawn");
     assert.equal(goal.querySelectorAll(".fold-head").length, 1, "the hide control is drawn on the band's goal line");

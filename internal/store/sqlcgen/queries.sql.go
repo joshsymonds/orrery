@@ -1199,21 +1199,6 @@ func (q *Queries) DiscardUnstartedPrompts(ctx context.Context, id string) error 
 	return err
 }
 
-const dropEpicRequirement = `-- name: DropEpicRequirement :exec
-UPDATE epic_requirements SET dropped_by = ?1 WHERE epic = ?2 AND id = ?3
-`
-
-type DropEpicRequirementParams struct {
-	Decision int64
-	Epic     string
-	ID       string
-}
-
-func (q *Queries) DropEpicRequirement(ctx context.Context, arg DropEpicRequirementParams) error {
-	_, err := q.db.ExecContext(ctx, dropEpicRequirement, arg.Decision, arg.Epic, arg.ID)
-	return err
-}
-
 const endEpicNodeCheck = `-- name: EndEpicNodeCheck :exec
 UPDATE epic_node_checks SET state = 'ended', exit = ?, timed_out = ?, not_run = ?, stdout = ?, stderr = ?, key_lines = ?,
     ended = ?
@@ -1427,23 +1412,25 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 }
 
 const failIntegrateRound = `-- name: FailIntegrateRound :execrows
-UPDATE integrate_rounds SET outcome = 'failed', failure = ?1
-WHERE epic = ?2 AND path = ?3 AND attempt = ?4
-  AND task = ?5 AND round = ?6 AND outcome = ''
+UPDATE integrate_rounds SET outcome = 'failed', failure = ?1, signature = ?2
+WHERE epic = ?3 AND path = ?4 AND attempt = ?5
+  AND task = ?6 AND round = ?7 AND outcome = ''
 `
 
 type FailIntegrateRoundParams struct {
-	Failure string
-	Epic    string
-	Path    string
-	Attempt int64
-	Task    int64
-	Round   int64
+	Failure   string
+	Signature string
+	Epic      string
+	Path      string
+	Attempt   int64
+	Task      int64
+	Round     int64
 }
 
 func (q *Queries) FailIntegrateRound(ctx context.Context, arg FailIntegrateRoundParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, failIntegrateRound,
 		arg.Failure,
+		arg.Signature,
 		arg.Epic,
 		arg.Path,
 		arg.Attempt,
@@ -2012,30 +1999,8 @@ func (q *Queries) GetEpicHost(ctx context.Context, id string) (string, error) {
 	return host, err
 }
 
-const getEpicMetAtBase = `-- name: GetEpicMetAtBase :one
-SELECT epic, question, path, attempt, requirements FROM epic_met_at_base WHERE epic = ? AND question = ?
-`
-
-type GetEpicMetAtBaseParams struct {
-	Epic     string
-	Question int64
-}
-
-func (q *Queries) GetEpicMetAtBase(ctx context.Context, arg GetEpicMetAtBaseParams) (EpicMetAtBase, error) {
-	row := q.db.QueryRowContext(ctx, getEpicMetAtBase, arg.Epic, arg.Question)
-	var i EpicMetAtBase
-	err := row.Scan(
-		&i.Epic,
-		&i.Question,
-		&i.Path,
-		&i.Attempt,
-		&i.Requirements,
-	)
-	return i, err
-}
-
 const getEpicNodeCheck = `-- name: GetEpicNodeCheck :one
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines FROM epic_node_checks WHERE id = ?
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller FROM epic_node_checks WHERE id = ?
 `
 
 func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeCheck, error) {
@@ -2060,6 +2025,7 @@ func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeChec
 		&i.Created,
 		&i.Ended,
 		&i.KeyLines,
+		&i.OnController,
 	)
 	return i, err
 }
@@ -4028,15 +3994,17 @@ func (q *Queries) InsertEpicFailure(ctx context.Context, arg InsertEpicFailurePa
 }
 
 const insertEpicGapTurn = `-- name: InsertEpicGapTurn :exec
-INSERT INTO epic_gap_turns (epic, gap, turn, reason, created) VALUES (?, ?, ?, ?, ?)
+INSERT INTO epic_gap_turns (epic, gap, turn, reason, base, signature, created) VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicGapTurnParams struct {
-	Epic    string
-	Gap     string
-	Turn    int64
-	Reason  string
-	Created int64
+	Epic      string
+	Gap       string
+	Turn      int64
+	Reason    string
+	Base      string
+	Signature string
+	Created   int64
 }
 
 func (q *Queries) InsertEpicGapTurn(ctx context.Context, arg InsertEpicGapTurnParams) error {
@@ -4045,6 +4013,8 @@ func (q *Queries) InsertEpicGapTurn(ctx context.Context, arg InsertEpicGapTurnPa
 		arg.Gap,
 		arg.Turn,
 		arg.Reason,
+		arg.Base,
+		arg.Signature,
 		arg.Created,
 	)
 	return err
@@ -4151,32 +4121,10 @@ func (q *Queries) InsertEpicLedgerFinding(ctx context.Context, arg InsertEpicLed
 	return err
 }
 
-const insertEpicMetAtBase = `-- name: InsertEpicMetAtBase :exec
-INSERT INTO epic_met_at_base (epic, question, path, attempt, requirements) VALUES (?, ?, ?, ?, ?)
-`
-
-type InsertEpicMetAtBaseParams struct {
-	Epic         string
-	Question     int64
-	Path         string
-	Attempt      int64
-	Requirements string
-}
-
-func (q *Queries) InsertEpicMetAtBase(ctx context.Context, arg InsertEpicMetAtBaseParams) error {
-	_, err := q.db.ExecContext(ctx, insertEpicMetAtBase,
-		arg.Epic,
-		arg.Question,
-		arg.Path,
-		arg.Attempt,
-		arg.Requirements,
-	)
-	return err
-}
-
 const insertEpicNodeCheck = `-- name: InsertEpicNodeCheck :exec
-INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
+    on_controller)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING
 `
 
@@ -4192,6 +4140,7 @@ type InsertEpicNodeCheckParams struct {
 	NotRun       string
 	Created      int64
 	Ended        int64
+	OnController int64
 }
 
 func (q *Queries) InsertEpicNodeCheck(ctx context.Context, arg InsertEpicNodeCheckParams) error {
@@ -4207,6 +4156,7 @@ func (q *Queries) InsertEpicNodeCheck(ctx context.Context, arg InsertEpicNodeChe
 		arg.NotRun,
 		arg.Created,
 		arg.Ended,
+		arg.OnController,
 	)
 	return err
 }
@@ -5459,8 +5409,10 @@ func (q *Queries) InsertHold(ctx context.Context, arg InsertHoldParams) error {
 }
 
 const insertIntegrateRound = `-- name: InsertIntegrateRound :exec
-INSERT INTO integrate_rounds (epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, created)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO integrate_rounds (
+    epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, signature, created
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (epic, path, attempt, task, round) DO NOTHING
 `
 
@@ -5476,6 +5428,7 @@ type InsertIntegrateRoundParams struct {
 	Explanation string
 	Outcome     string
 	Failure     string
+	Signature   string
 	Created     int64
 }
 
@@ -5492,6 +5445,7 @@ func (q *Queries) InsertIntegrateRound(ctx context.Context, arg InsertIntegrateR
 		arg.Explanation,
 		arg.Outcome,
 		arg.Failure,
+		arg.Signature,
 		arg.Created,
 	)
 	return err
@@ -6230,7 +6184,7 @@ func (q *Queries) ListArchivedRows(ctx context.Context) ([]ArchivedRow, error) {
 
 const listBuildEpics = `-- name: ListBuildEpics :many
 SELECT epics.id FROM epics
-WHERE epics.base <> '' AND epics.phase NOT IN ('met_at_base', 'clean', 'ended_with_gaps', 'released', 'done', 'stopped',
+WHERE epics.base <> '' AND epics.phase NOT IN ('clean', 'ended_with_gaps', 'released', 'done', 'stopped',
     'closed_superseded', 'closed_shipped', 'closed_abandoned')
   AND EXISTS (SELECT 1 FROM epic_tasks WHERE epic_tasks.epic = epics.id AND epic_tasks.status = 'open')
 ORDER BY epics.id
@@ -7958,7 +7912,7 @@ func (q *Queries) ListEpicFailures(ctx context.Context, epic string) ([]EpicFail
 }
 
 const listEpicGapTurns = `-- name: ListEpicGapTurns :many
-SELECT epic, gap, turn, reason, created FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn
+SELECT epic, gap, turn, reason, created, base, signature FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn
 `
 
 func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapTurn, error) {
@@ -7976,6 +7930,8 @@ func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapT
 			&i.Turn,
 			&i.Reason,
 			&i.Created,
+			&i.Base,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}
@@ -7991,7 +7947,7 @@ func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapT
 }
 
 const listEpicGapTurnsOf = `-- name: ListEpicGapTurnsOf :many
-SELECT epic, gap, turn, reason, created FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn
+SELECT epic, gap, turn, reason, created, base, signature FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn
 `
 
 type ListEpicGapTurnsOfParams struct {
@@ -8014,6 +7970,8 @@ func (q *Queries) ListEpicGapTurnsOf(ctx context.Context, arg ListEpicGapTurnsOf
 			&i.Turn,
 			&i.Reason,
 			&i.Created,
+			&i.Base,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}
@@ -8105,7 +8063,7 @@ func (q *Queries) ListEpicGates(ctx context.Context, epic string) ([]EpicGate, e
 }
 
 const listEpicIntegrateRounds = `-- name: ListEpicIntegrateRounds :many
-SELECT epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, created FROM integrate_rounds WHERE epic = ? ORDER BY path, attempt, task, round
+SELECT epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, created, signature FROM integrate_rounds WHERE epic = ? ORDER BY path, attempt, task, round
 `
 
 func (q *Queries) ListEpicIntegrateRounds(ctx context.Context, epic string) ([]IntegrateRound, error) {
@@ -8130,6 +8088,7 @@ func (q *Queries) ListEpicIntegrateRounds(ctx context.Context, epic string) ([]I
 			&i.Outcome,
 			&i.Failure,
 			&i.Created,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}
@@ -8292,7 +8251,7 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 }
 
 const listEpicNodeChecks = `-- name: ListEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines FROM epic_node_checks WHERE epic = ? ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller FROM epic_node_checks WHERE epic = ? ORDER BY created, id
 `
 
 func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNodeCheck, error) {
@@ -8323,6 +8282,7 @@ func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNo
 			&i.Created,
 			&i.Ended,
 			&i.KeyLines,
+			&i.OnController,
 		); err != nil {
 			return nil, err
 		}
@@ -8810,7 +8770,7 @@ func (q *Queries) ListEpicReproRulings(ctx context.Context, epic string) ([]Repr
 }
 
 const listEpicRequirements = `-- name: ListEpicRequirements :many
-SELECT epic, position, id, text, evidence, kind, item, dropped_by FROM epic_requirements WHERE epic = ? ORDER BY position
+SELECT epic, position, id, text, evidence, kind, item FROM epic_requirements WHERE epic = ? ORDER BY position
 `
 
 func (q *Queries) ListEpicRequirements(ctx context.Context, epic string) ([]EpicRequirement, error) {
@@ -8830,7 +8790,6 @@ func (q *Queries) ListEpicRequirements(ctx context.Context, epic string) ([]Epic
 			&i.Evidence,
 			&i.Kind,
 			&i.Item,
-			&i.DroppedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -10793,23 +10752,25 @@ func (q *Queries) ListHeadlineDueSessions(ctx context.Context) ([]ListHeadlineDu
 
 const listHeldEpics = `-- name: ListHeldEpics :many
 SELECT epics.id, epics.repository, epics.host,
-       CAST(COALESCE((
-           SELECT held.seq FROM epic_questions AS held
-           WHERE held.epic = epics.id AND held.label = 'held' ORDER BY held.seq DESC LIMIT 1
-       ), 0) AS INTEGER) AS question,
-       CAST(COALESCE((
-           SELECT held.choice FROM epic_questions AS held
-           WHERE held.epic = epics.id AND held.label = 'held' ORDER BY held.seq DESC LIMIT 1
-       ), '') AS TEXT) AS answer
-FROM epics WHERE epics.phase = 'held' ORDER BY epics.created, epics.id
+       CAST(COALESCE(held.seq, 0) AS INTEGER) AS question,
+       CAST(COALESCE(held.text, '') AS TEXT) AS question_text,
+       CAST(COALESCE(held.state, '') AS TEXT) AS question_state,
+       CAST(COALESCE(held.choice, '') AS TEXT) AS answer
+FROM epics
+LEFT JOIN epic_questions AS held ON held.epic = epics.id AND held.seq = (
+    SELECT MAX(newest.seq) FROM epic_questions AS newest WHERE newest.epic = epics.id AND newest.label = 'held'
+)
+WHERE epics.phase = 'held' ORDER BY epics.created, epics.id
 `
 
 type ListHeldEpicsRow struct {
-	ID         string
-	Repository string
-	Host       string
-	Question   int64
-	Answer     string
+	ID            string
+	Repository    string
+	Host          string
+	Question      int64
+	QuestionText  string
+	QuestionState string
+	Answer        string
 }
 
 func (q *Queries) ListHeldEpics(ctx context.Context) ([]ListHeldEpicsRow, error) {
@@ -10826,6 +10787,8 @@ func (q *Queries) ListHeldEpics(ctx context.Context) ([]ListHeldEpicsRow, error)
 			&i.Repository,
 			&i.Host,
 			&i.Question,
+			&i.QuestionText,
+			&i.QuestionState,
 			&i.Answer,
 		); err != nil {
 			return nil, err
@@ -11539,7 +11502,7 @@ func (q *Queries) ListOpenEpicAmendments(ctx context.Context) ([]EpicAmendment, 
 }
 
 const listOpenEpicNodeChecks = `-- name: ListOpenEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, on_controller FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
 `
 
 func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, error) {
@@ -11570,6 +11533,7 @@ func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, 
 			&i.Created,
 			&i.Ended,
 			&i.KeyLines,
+			&i.OnController,
 		); err != nil {
 			return nil, err
 		}
@@ -12294,7 +12258,12 @@ SELECT edges.after AS contract,
            SELECT newest.state FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
        ), '') AS TEXT) AS state,
-       CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase
+       CAST(COALESCE((
+           SELECT newest.at FROM contract_states AS newest
+           WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
+       ), 0) AS INTEGER) AS state_at,
+       CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase,
+       CAST(COALESCE(after_epics.phase_at, 0) AS INTEGER) AS phase_at
 FROM design_edges AS edges
 LEFT JOIN epics AS after_epics ON after_epics.id = edges.after
 WHERE edges.contract = ?
@@ -12304,7 +12273,9 @@ ORDER BY edges.after
 type ListPredecessorStatesRow struct {
 	Contract  string
 	State     string
+	StateAt   int64
 	EpicPhase string
+	PhaseAt   int64
 }
 
 func (q *Queries) ListPredecessorStates(ctx context.Context, contract string) ([]ListPredecessorStatesRow, error) {
@@ -12316,7 +12287,13 @@ func (q *Queries) ListPredecessorStates(ctx context.Context, contract string) ([
 	var items []ListPredecessorStatesRow
 	for rows.Next() {
 		var i ListPredecessorStatesRow
-		if err := rows.Scan(&i.Contract, &i.State, &i.EpicPhase); err != nil {
+		if err := rows.Scan(
+			&i.Contract,
+			&i.State,
+			&i.StateAt,
+			&i.EpicPhase,
+			&i.PhaseAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

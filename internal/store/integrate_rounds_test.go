@@ -32,7 +32,7 @@ func TestIntegrateRoundRecordedAndRead(t *testing.T) {
 	}
 	late := IntegrateRound{
 		Path: path, Attempt: 1, Task: 2, Round: 1, Step: "step-2", Verdict: "clash", Head: "head-2",
-		Explanation: "both edit main.go",
+		Explanation: "both edit main.go", Signature: "clash",
 	}
 
 	if err := s.RecordIntegrateRound(ctx, integrateEpic, late, integrateStartedAt()); err != nil {
@@ -48,7 +48,7 @@ func TestIntegrateRoundRecordedAndRead(t *testing.T) {
 		},
 		{
 			Path: path, Attempt: 1, Task: 2, Round: 1, Step: "step-2", Verdict: "clash", Head: "head-2",
-			Explanation: "both edit main.go", Created: integrateStartedAt(),
+			Explanation: "both edit main.go", Signature: "clash", Created: integrateStartedAt(),
 		},
 	}
 	requireIntegrateRounds(t, s, want)
@@ -200,11 +200,12 @@ func TestIntegrateRoundFailKeepsEarlierRounds(t *testing.T) {
 		t.Fatalf("ComposeIntegrateRound: %v", err)
 	}
 
-	if err := s.FailIntegrateRound(ctx, integrateEpic, path, 1, 2, 2, "gate red on head-3",
+	if err := s.FailIntegrateRound(ctx, integrateEpic, path, 1, 2, 2, "gate red on head-3", "gate lint exit 1",
 		integrateEndedAt()); err != nil {
 		t.Fatalf("FailIntegrateRound: %v", err)
 	}
-	if err := s.FailIntegrateRound(ctx, integrateEpic, path, 1, 2, 1, "too late", integrateParkedAt()); err != nil {
+	if err := s.FailIntegrateRound(ctx, integrateEpic, path, 1, 2, 1, "too late", "gate test exit 2",
+		integrateParkedAt()); err != nil {
 		t.Fatalf("FailIntegrateRound of a composed round: %v", err)
 	}
 
@@ -213,6 +214,7 @@ func TestIntegrateRoundFailKeepsEarlierRounds(t *testing.T) {
 	first.Created = integrateStartedAt()
 	second.Outcome = "failed"
 	second.Failure = "gate red on head-3"
+	second.Signature = "gate lint exit 1"
 	second.Created = integrateStartedAt()
 	requireIntegrateRounds(t, s, []IntegrateRound{merged, first, second})
 }

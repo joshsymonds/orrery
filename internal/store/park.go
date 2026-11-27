@@ -19,8 +19,6 @@ const (
 	ParkClassBranch ParkClass = "branch"
 	// ParkClassRefMove is a ref move the ref guard parks as unexplained.
 	ParkClassRefMove ParkClass = "ref_move"
-	// ParkClassMetAtBase is a Requirement the evidence found met at the epic's base.
-	ParkClassMetAtBase ParkClass = "met_at_base"
 	// ParkClassOrchestrator is an orchestrator unable to run: its role or agent does not resolve, or its pinned workflow
 	// does not load.
 	ParkClassOrchestrator ParkClass = "orchestrator"
@@ -53,7 +51,7 @@ const (
 func (c ParkClass) OpensQuestion() bool {
 	switch c {
 	case "", ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove,
-		ParkClassMetAtBase, ParkClassOrchestrator:
+		ParkClassOrchestrator:
 		return true
 	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep:
 		return false

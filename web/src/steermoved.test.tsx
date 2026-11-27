@@ -11,7 +11,7 @@ import { type EpicsView, epicsView } from "./epics";
 import { type Epic, EpicSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import type { Address } from "./router";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 
 // Each test's name carries the token SteerMoved: a move or a continue that answered, and the epics list that names the
 // steerer. App mounts at the desk width, where the steering command is an icon in the epic panel's title row.
@@ -247,7 +247,7 @@ test("SteerMoved: a move answered and read back as the taker puts the taker's co
       await waitFor(probe, t.signal, () => probe.followed.includes("sess-new"), "the taker's stream");
       assert.deepEqual(callsTo(probe, movePath).map((call) => call.body), [{ id: `${repository}/first`, session: "sess-new" }], "one move, to the chosen session");
       assert.equal(callsTo(probe, getPath).length, 1, "the epic is read once after the move");
-      assert.equal(container.querySelector(".steer-menu"), null, "the menu closes once it steers");
+      assertNone(container.querySelector(".steer-menu"), "the menu closes once it steers");
       assert.equal(cursorKey(container), `epic:${repository}/first`, "the cursor stays on the epic");
       assert.equal(probe.followed.at(-1), "sess-new", "the middle is the taker's conversation, and its stream is the one that follows");
       assert.ok(panelHolds(container, "first"), "the epic panel stays open");

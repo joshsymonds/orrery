@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -54,4 +55,20 @@ func takesTriggers(ctx context.Context, queries *sqlcgen.Queries, epic string) (
 		return false, err
 	}
 	return !FinalPhase(head.Phase), nil
+}
+
+// TriggerIDs returns the ids of epic's triggers that start with prefix, in any state, ordered by creation time then id.
+// A decision that adds a trigger once under a derived id reads it here, so it does not add the same trigger again.
+func (s *Store) TriggerIDs(ctx context.Context, epic, prefix string) ([]string, error) {
+	triggers, err := sqlcgen.New(s.read).ListEpicTriggers(ctx, epic)
+	if err != nil {
+		return nil, fmt.Errorf("list triggers of epic %s: %w", epic, err)
+	}
+	var ids []string
+	for _, trigger := range triggers {
+		if strings.HasPrefix(trigger.ID, prefix) {
+			ids = append(ids, trigger.ID)
+		}
+	}
+	return ids, nil
 }

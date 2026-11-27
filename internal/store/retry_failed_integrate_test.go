@@ -246,48 +246,6 @@ func TestRetryFailedIntegrateLeavesParkedRunsRerunnable(t *testing.T) {
 	requireParkOfIntegrateEpic(t, s, "")
 }
 
-// TestRetryFailedIntegrateRefusedForEpicEndedAtBase checks that RetryNode of a failed integrate run in an epic the owner
-// ended as met at base is refused with the park reason, and changes nothing: the run stays failed and the epic stays
-// parked. R4: the phase is set by the owner's end answer, which the park question of a red run no longer does itself.
-func TestRetryFailedIntegrateRefusedForEpicEndedAtBase(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openIntegrateStore(t)
-	failIntegrateRun(t, s, retryLatestBatch, "id-s2", "rev-1", "lint failed")
-	startIntegrateRuns(t, s, NodeRun{Path: "red", ID: "id-red", Node: "red", Kind: "evidence", Attempt: 1})
-
-	const reason = "workflow node red: R1 met at the base; you can retry, drop or end"
-	if err := s.ParkNodeMetAtBase(ctx, integrateEpic, "red", 1, "failed", "R1 met", reason, []string{"R1"},
-		integrateParkedAt()); err != nil {
-		t.Fatalf("ParkNodeMetAtBase: %v", err)
-	}
-	if _, err := s.AnswerQuestion(
-		ctx,
-		integrateEpic,
-		"D3",
-		"",
-		1,
-		ChoiceEnd,
-		Maker{},
-		integrateParkedAt(),
-	); err != nil {
-		t.Fatalf("AnswerQuestion end: %v", err)
-	}
-
-	requireRefusal(t, s.RetryNode(ctx, integrateEpic, "integrate", Maker{By: MakerOwner}, time.Unix(1700000000, 0)),
-		"epic "+integrateEpic+" is parked for good: "+reason)
-	requireIntegrateRun(t, s, retryLatestBatch, NodeRun{
-		Path: retryLatestBatch, ID: "id-s2", Node: "integrate", Kind: "integrate", Attempt: 1,
-		Revision: "rev-1", Refs: "refs-1", Result: retryComposed, RefsChecked: true,
-		State: NodeEnded, Outcome: "failed", Output: "lint failed",
-		Started: integrateStartedAt(), Ended: integrateEndedAt(),
-	})
-	if row := integrateEpicRow(t, s); row.Parked != reason || row.Phase != phaseMetAtBase {
-		t.Errorf("parked and phase after the refused retry = %q and %q, want %q and %q",
-			row.Parked, row.Phase, reason, phaseMetAtBase)
-	}
-}
-
 // TestRetryFailedIntegrateRerunsALateWalkStartedAfterTheSettleWalk checks that the newest integrate run is the one that
 // started last: a late walk's run, under L<seq> with the seq of a task that waited, started after the settle walk at
 // S3, in the same second, and is the one RetryNode reruns, though its seq is lower.

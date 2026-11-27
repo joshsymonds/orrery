@@ -438,11 +438,13 @@ type EpicFailure struct {
 }
 
 type EpicGapTurn struct {
-	Epic    string
-	Gap     string
-	Turn    int64
-	Reason  string
-	Created int64
+	Epic      string
+	Gap       string
+	Turn      int64
+	Reason    string
+	Created   int64
+	Base      string
+	Signature string
 }
 
 type EpicGate struct {
@@ -483,14 +485,6 @@ type EpicLedger struct {
 	Reason     string
 }
 
-type EpicMetAtBase struct {
-	Epic         string
-	Question     int64
-	Path         string
-	Attempt      int64
-	Requirements string
-}
-
 type EpicNodeCheck struct {
 	ID           string
 	Epic         string
@@ -510,6 +504,7 @@ type EpicNodeCheck struct {
 	Created      int64
 	Ended        int64
 	KeyLines     string
+	OnController int64
 }
 
 type EpicNodeRun struct {
@@ -617,14 +612,13 @@ type EpicReleaseStep struct {
 }
 
 type EpicRequirement struct {
-	Epic      string
-	Position  int64
-	ID        string
-	Text      string
-	Evidence  string
-	Kind      string
-	Item      string
-	DroppedBy int64
+	Epic     string
+	Position int64
+	ID       string
+	Text     string
+	Evidence string
+	Kind     string
+	Item     string
 }
 
 type EpicReview struct {
@@ -1071,6 +1065,7 @@ type IntegrateRound struct {
 	Outcome     string
 	Failure     string
 	Created     int64
+	Signature   string
 }
 
 type LlmAccount struct {

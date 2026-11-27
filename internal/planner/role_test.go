@@ -173,14 +173,15 @@ func TestRoleEvidenceShown(t *testing.T) {
 
 // TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes: the role text names the plan mistakes that fail a task whose
 // code is right: a conclusion that holds at the base, a test item for a change of tests only, a spent line tried again,
-// and a deliverable that forbids the change its gate needs.
+// and a deliverable that forbids the change its gate needs. A test item on tests only is the planner's call, which no
+// check refuses, so the role states no such refusal.
 func TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
 		"So each conclusion names at least one thing the base's output cannot show",
 		"Before you return a task, read the base and confirm its conclusion is false there.",
 		"So a task that only adds tests for behavior the base already has, rewrites a test, or fixes a flake takes " +
-			"kind capture with no tests. The check refuses kind test on a task whose files are all test files.",
+			"kind capture with no tests.",
 		"A further try of a spent line is your judgment",
 		"Ask the owner a catastrophe question only to give up on the change or to change its scope",
 		"So a deliverable never forbids such a change.",
@@ -191,6 +192,9 @@ func TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes(t *testing.T) {
 			t.Errorf("role text lacks %q", want)
 		}
 	}
+	if absent := "The check refuses kind test"; strings.Contains(role, absent) {
+		t.Errorf("role text states a refusal no check makes: %q", absent)
+	}
 }
 
 // TestRoleMakesReconcilingWithOriginThePlannersJob: the role text tells the planner that a conflict with origin's main,
@@ -199,9 +203,10 @@ func TestRoleTellsThePlannerWhatFailsATaskBeforeItsCodeDoes(t *testing.T) {
 func TestRoleMakesReconcilingWithOriginThePlannersJob(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"When a merge with origin's main conflicts, or origin's changes break the epic's tasks, gates or evidence, " +
+		"When a merge with origin's default branch conflicts, or origin's changes break the epic's tasks, gates or " +
+			"evidence, " +
 			"reconciling is your job, not the owner's",
-		"plan a task that reconciles the epic with origin's main",
+		"plan a task that reconciles the epic with origin's default branch",
 		"or return amend_evidence when a Requirement's evidence item no longer runs as written on the new base",
 		"Ask only when reconciling would drop content from a Requirement",
 	} {

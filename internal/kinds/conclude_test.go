@@ -235,6 +235,7 @@ func TestLedgerCause(t *testing.T) {
 	openInRound1.Reason = "the claim holds"
 	undeterminedInRound1 := closureFinding(3, "confirmed",
 		store.Closure{Finding: "security-3", Round: 1, Result: "undetermined", Reason: "cannot tell"})
+	undeterminedInRound1.Reason = "the claim holds"
 
 	tests := []struct {
 		name   string
@@ -267,7 +268,7 @@ func TestLedgerCause(t *testing.T) {
 				"evidence: seen 1; reason: unverified: reviewer perf has verify off",
 		},
 		{
-			name: "round 2 lists only what round 1 left open",
+			name: "round 2 lists what round 1 left open or undetermined, and the undetermined closure's gap",
 			review: store.Review{Frozen: testRev, Ledger: []store.LedgerFinding{
 				closedInRound1, openInRound1, undeterminedInRound1,
 			}},
@@ -275,6 +276,8 @@ func TestLedgerCause(t *testing.T) {
 			want: "ledger round 2: open findings to correct\n" +
 				"security-2 (security): claim: claim 2; citation: file2.go:2; location: file2.go; " +
 				"evidence: seen 2; reason: the claim holds\n" +
+				"security-3 (security): claim: claim 3; citation: file3.go:3; location: file3.go; " +
+				"evidence: seen 3; reason: the claim holds\n" +
 				"gap closure:security-3:1: security-3: closure undetermined in round 1: cannot tell",
 		},
 		{

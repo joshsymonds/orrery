@@ -296,8 +296,7 @@ func epicRequirement(ctx context.Context, queries *sqlcgen.Queries, epic, id str
 	return EpicRequirement{}, RefusalError(fmt.Sprintf("epic %s has no Requirement %q", epic, id))
 }
 
-// amendmentRefusal returns why start may not amend requirement of epic, or "" when it may: a Requirement dropped as
-// already met at the base, an item evidence.Check refuses, with each of its lines, an item the Requirement already holds,
+// amendmentRefusal returns why start may not amend requirement of epic, or "" when it may: an item evidence.Check refuses, with each of its lines, an item the Requirement already holds,
 // whatever empty lists it gives as null or [], unless start is orreryd's recapture of it, an amendment by the planner or orreryd that changes the conclusion or the
 // kind, which only the owner and the conversation that steers the epic may change, a Requirement with an amendment that is
 // checking or capturing, and an amendment that keeps the conclusion and kind while evidence work of the epic is under way.
@@ -308,10 +307,6 @@ func amendmentRefusal(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, requirement EpicRequirement, start amendStart,
 ) (string, error) {
 	id := requirement.ID
-	if requirement.DroppedBy != 0 {
-		return fmt.Sprintf("%s was dropped as already met at the epic's base by decision %d", id,
-			requirement.DroppedBy), nil
-	}
 	if lines := evidence.Check(start.Item); len(lines) > 0 {
 		return "item: " + strings.Join(lines, "; "), nil
 	}

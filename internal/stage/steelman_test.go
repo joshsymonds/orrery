@@ -143,7 +143,9 @@ func TestStageSteelmanDiscoveryPromptHoldsContractsAndDrafts(t *testing.T) {
 		contracttext.Render(zeta, open),
 		contracttext.Render(alpha, nil),
 	}, "\n")
-	want := steelmanContract + "Pass: discovery\n\n" + packet
+	want := steelmanContract + "Pass: discovery\n\n" +
+		steelmanRepositories("- /repo (your working directory is a checkout of it): contract-a, contract-b, "+
+			"draft-zeta, draft-alpha") + packet
 	wantStart := enginehost.StepStart{
 		Agent: "steelman-agent", Prompt: want, Schema: steelmanSchema, Workspace: "/repo", ReadOnly: true,
 		DoneValue: "done",
@@ -167,9 +169,57 @@ func TestStageSteelmanContractOfOneIsItsOwnPacket(t *testing.T) {
 	if _, err := steelmanPass(t, fx, lone.GetId(), &v1.SteelmanRequest{}); err != nil {
 		t.Fatalf("Steelman on a contract of one: %v", err)
 	}
-	want := steelmanContract + "Pass: discovery\n\n" + contracttext.Render(lone, nil)
+	want := steelmanContract + "Pass: discovery\n\n" +
+		steelmanRepositories("- /repo (your working directory is a checkout of it): contract-one") +
+		contracttext.Render(lone, nil)
 	if len(fx.starter.starts) != 1 || fx.starter.starts[0].Prompt != want {
 		t.Fatalf("starts = %+v, want one discovery start with the contract's packet", fx.starter.starts)
+	}
+}
+
+// steelmanRepositories returns the opening of a steelman packet that names the repositories of lines, one line each.
+func steelmanRepositories(lines ...string) string {
+	return "Repositories: the design's contracts and drafts are based in these repositories. Read each contract's " +
+		"code in its own repository.\n" + strings.Join(lines, "\n") + "\n\n"
+}
+
+// TestStageSteelmanPacketNamesEveryRepository checks that a design whose contracts and drafts are based in several
+// repositories is steelmanned in the first one's checkout, with a packet that names every repository, its checkout and
+// the contracts and drafts based in it, in the order they first appear.
+func TestStageSteelmanPacketNamesEveryRepository(t *testing.T) {
+	t.Parallel()
+	fx := newStageSteelmanFixture(t)
+	first := steelmanFixtureContract(steelmanIDA, "Contract A")
+	second := steelmanFixtureContract(steelmanIDB, "Contract B")
+	second.Repository = "/other"
+	proposeSteelmanContract(t, fx, first)
+	proposeSteelmanContract(t, fx, second)
+	draft := steelmanFixtureContract("draft-third", "Third draft")
+	draft.Repository = "/third"
+	if err := fx.store.DraftContract(t.Context(), store.ContractDraft{
+		ID: draft.GetId(), Design: stageDesign, Repository: "/third", Title: draft.GetTitle(),
+		Body: steelmanBody(t, draft), Words: "words", Writer: "conversation-one", Created: stageResearchNow(),
+	}); err != nil {
+		t.Fatalf("DraftContract: %v", err)
+	}
+
+	if _, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{}); err != nil {
+		t.Fatalf("Steelman: %v", err)
+	}
+	if len(fx.starter.starts) != 1 {
+		t.Fatalf("starts = %d, want one discovery start", len(fx.starter.starts))
+	}
+	start := fx.starter.starts[0]
+	if start.Workspace != "/repo" {
+		t.Errorf("workspace = %q, want the first contract's repository /repo", start.Workspace)
+	}
+	opening := steelmanContract + "Pass: discovery\n\n" + steelmanRepositories(
+		"- /repo (your working directory is a checkout of it): contract-a",
+		"- /other (checked out at /other): contract-b",
+		"- /third (checked out at /third): draft-third",
+	)
+	if !strings.HasPrefix(start.Prompt, opening) {
+		t.Fatalf("prompt does not open with every repository:\n%s\nwant prefix:\n%s", start.Prompt, opening)
 	}
 }
 
@@ -282,7 +332,9 @@ func TestStageSteelmanClosurePromptCarriesLedgerAndDelta(t *testing.T) {
 		t.Fatalf("starts = %d, want the one closure start", len(fx.starter.starts))
 	}
 	prompt := fx.starter.starts[0].Prompt
-	if !strings.HasPrefix(prompt, steelmanContract+"Pass: closure\n\n"+contracttext.Render(contract, nil)) {
+	if !strings.HasPrefix(prompt, steelmanContract+"Pass: closure\n\n"+
+		steelmanRepositories("- /repo (your working directory is a checkout of it): "+contract.GetId())+
+		contracttext.Render(contract, nil)) {
 		t.Fatalf("closure prompt does not open with the closure pass and the packet:\n%s", prompt)
 	}
 	for _, row := range []string{
@@ -322,6 +374,8 @@ func TestStageSteelmanCountedThirdPassRefused(t *testing.T) {
 
 	_, err = steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{Delta: "another delta"})
 	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition, "steelman: budget spent")
+	requireLedgerRefusal(t, err, connect.CodeFailedPrecondition,
+		"design_dispose settles an open item as revised_after_closure or accepted_as_risk")
 	_, err = steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{
 		SkipClosure: true, Reason: "a rename", Maker: &v1.StageMaker{Kind: store.StageMakerOwnerServe},
 	})

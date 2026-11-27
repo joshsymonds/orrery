@@ -9,7 +9,7 @@ import { create } from "@bufbuild/protobuf";
 import { ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { Inbox, type InboxProps } from "./inbox";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import type { Convo, Project } from "./tree";
 import { projectWaiting } from "./treefilter";
 
@@ -122,12 +122,12 @@ test("InboxTree Inbox: the head draws the mark, orrery, a search control and New
     assert.equal(textOf(container, ".inbox-head .name"), "orrery");
     assert.ok(head.querySelector('button[aria-label="Search sessions and epics"]') !== null, "the head has no search control");
     assert.equal(buttonNamed(head, "New").textContent?.trim(), "New");
-    assert.equal(head.querySelector(".is-attention, .bell"), null, "the head draws a bell");
+    assertNone(head.querySelector(".is-attention, .bell"), "the head draws a bell");
   }));
 
 test("InboxTree Inbox: each chip is drawn only when its count is not zero", async () => {
   await withInbox({ counts: { waiting: 0, fresh: 0 } }, (container) => {
-    assert.equal(container.querySelector(".fchip"), null, "the inbox draws a chip with nothing counted");
+    assertNone(container.querySelector(".fchip"), "the inbox draws a chip with nothing counted");
   });
   await withInbox({ counts: { waiting: 2, fresh: 0 } }, (container) => {
     const chips = container.querySelectorAll(".fchip");
@@ -163,13 +163,13 @@ test("InboxTree Inbox: pressing a chip narrows by it, and pressing the chip that
 
 test("InboxTree Inbox: the archived view draws no chips", () =>
   withInbox({ view: "archived", counts: { waiting: 2, fresh: 3 } }, (container) => {
-    assert.equal(container.querySelector(".fchip"), null, "the archived view draws a chip");
+    assertNone(container.querySelector(".fchip"), "the archived view draws a chip");
   }));
 
 test("InboxTree Inbox: the search control opens search with an empty field, and the field draws only while search is open", async () => {
   const opened: Array<string | null> = [];
   await withInbox({ search: null, onSearch: (text) => { opened.push(text); } }, (container) => {
-    assert.equal(container.querySelector(".inbox-search"), null, "the inbox draws a search field while search is closed");
+    assertNone(container.querySelector(".inbox-search"), "the inbox draws a search field while search is closed");
     container.querySelector<HTMLButtonElement>('button[aria-label="Search sessions and epics"]')?.click();
   });
   assert.deepEqual(opened, [""], "the search control does not open search with an empty text");
@@ -203,7 +203,7 @@ test("InboxTree Inbox: typing in the search field calls onSearch with the text, 
 test("InboxTree Inbox: loading draws that the inbox is loading, and no project", () =>
   withInbox({ state: "loading", projects: [makeProject({ key: "a", name: "api" })] }, (container) => {
     assert.equal(textOf(container, ".inbox-rows .blank"), "loading…");
-    assert.equal(container.querySelector(".dir"), null, "a loading inbox draws a project");
+    assertNone(container.querySelector(".dir"), "a loading inbox draws a project");
   }));
 
 test("InboxTree Inbox: an empty inbox says nothing is running and offers New, which calls onNew", async () => {
@@ -227,7 +227,7 @@ test("InboxTree Inbox: an empty inbox says a session started in a directory show
 
 test("InboxTree Inbox: an empty Archived draws no empty state and keeps Back to the inbox", async () => {
   await withInbox({ view: "archived" }, (container) => {
-    assert.equal(container.querySelector(".inbox-rows .blank"), null, "the empty Archived draws the inbox's empty state");
+    assertNone(container.querySelector(".inbox-rows .blank"), "the empty Archived draws the inbox's empty state");
     assert.ok(textOf(container, ".inbox-foot").includes("Back to the inbox"), "the empty Archived has no way back");
   });
 });
@@ -317,7 +317,7 @@ test("InboxTree Inbox: a project's ended line calls onEnded with its key, and op
   });
   let ended: string[] = [];
   await withInbox({ projects: [api], onEnded: (key) => { ended = [...ended, key]; } }, (container) => {
-    assert.equal(container.querySelector('[data-key="old"]'), null, "a closed ended line draws its conversations");
+    assertNone(container.querySelector('[data-key="old"]'), "a closed ended line draws its conversations");
     container.querySelector<HTMLButtonElement>(".fold-line")?.click();
   });
   assert.deepEqual(ended, ["api"], "the ended line does not call onEnded with the project's key");
@@ -339,7 +339,7 @@ test("InboxTree Inbox: archived draws its title with the count, and Back to the 
 test("InboxTree Inbox: the foot's Archived calls onView with archived", async () => {
   const views: string[] = [];
   await withInbox({ onView: (view) => { views.push(view); } }, (container) => {
-    assert.equal(container.querySelector(".sec"), null, "the inbox draws the archived title");
+    assertNone(container.querySelector(".sec"), "the inbox draws the archived title");
     const foot = container.querySelector<HTMLElement>(".inbox-foot");
     assert.ok(foot !== null, "the inbox draws no foot");
     assert.equal(buttonNamed(foot, "Archived").querySelector("kbd")?.textContent, "v", "the foot's Archived does not name key v");

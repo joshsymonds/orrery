@@ -40,8 +40,8 @@ func epicTableColumns() map[string][]string {
 		"epic_revisions": {"epic", "revision"},
 		"epic_failures":  {"epic", "position", "id", "text", "rating", "response"},
 		"epic_additions": {"epic", "position", "location", "what", "why", "cost"},
-		// R4: dropped_by, the decision that dropped a Requirement as met at base, is 00044_met_at_base_question.sql.
-		"epic_requirements":  {"epic", "position", "id", "text", "evidence", "kind", "item", "dropped_by"},
+		// dropped_by, which 00044_met_at_base_question.sql added, is dropped by 00155_drop_met_at_base_park.sql.
+		"epic_requirements":  {"epic", "position", "id", "text", "evidence", "kind", "item"},
 		"epic_premises":      {"epic", "position", "id", "text", "if_wrong"},
 		"epic_exclusions":    {"epic", "position", "text"},
 		"epic_alternatives":  {"epic", "position", "alternative", "why_not", "reconsider"},
@@ -124,7 +124,7 @@ func epicTableColumns() map[string][]string {
 		},
 		"epic_node_checks": {
 			"id", "epic", "path", "revision", "argv", "limit_seconds", "needs", "state", "grant_id", "holder", "exit",
-			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines",
+			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
@@ -151,8 +151,6 @@ func epicTableColumns() map[string][]string {
 		"epic_review_holds":  {"epic", "step"},
 		"epic_sessions":      {"epic", "session", "call", "at", "creator"},
 		"epic_seen":          {"epic", "at"},
-		// R4: the parked run and the Requirements found met under a met-at-base park question, from 00044.
-		"epic_met_at_base": {"epic", "question", "path", "attempt", "requirements"},
 		// The node run each park question names, from 00071_park_question_runs.sql.
 		"epic_park_question_runs": {"epic", "question", "path"},
 		// R2: the actions a planner turn returned, from 00049_planner_actions.sql. park, the planner park an action
@@ -170,7 +168,7 @@ func epicTableColumns() map[string][]string {
 		"planner_unresolvable": {"epic", "turn", "position", "gap", "reason", "recommended"},
 		// The planner turns each gap was given, and the reruns of the review a rerun_review action asked for, from
 		// 00079_gap_reconcile.sql.
-		"epic_gap_turns":     {"epic", "gap", "turn", "reason", "created"},
+		"epic_gap_turns":     {"epic", "gap", "turn", "reason", "created", "base", "signature"},
 		"epic_review_reruns": {"epic", "reviewer", "turn", "position", "created"},
 		// The amendments of the epics' Requirement evidence items, from 00052_evidence_amendments.sql.
 		"epic_amendments": {

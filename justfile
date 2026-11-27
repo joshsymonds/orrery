@@ -246,7 +246,7 @@ round6-names:
 
 # Lint, coverage, typed-client, and generated-code gates. The pin check runs first. cover's test-budget lines are
 # printed again last: a gate keeps only the tail of its output, and the checks after cover print far more than it keeps.
-check: reap-test-tmux pin-check doc-cites lint proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test
+check: reap-test-tmux reap-test-holders pin-check doc-cites lint proto-lint proto-breaking cover sqlc-diff gen-diff web-check web-page alert-check gate-remote-test box-cache-test test-deadline-test test-budget-test
     cat test-artifacts/test-budget.lines
 
 # Stop the tmux servers tests started and outlived: a test binary that is killed, times out or panics runs no cleanup,
@@ -256,11 +256,18 @@ check: reap-test-tmux pin-check doc-cites lint proto-lint proto-breaking cover s
 reap-test-tmux:
     go run ./internal/tmuxtest/cmd/tmuxreap
 
+# Kill the orrery holders tests started and outlived: a test binary that is killed, times out or panics runs neither
+# its cleanup nor holdertest.Main's leak check, and a holder detaches and runs on until its idle timeout. Only a holder
+# run from orrery in a build directory /tmp/orrery-holder-bin-<pid>-<digits> whose test binary <pid> is gone is killed
+# (internal/holdertest.Reaper). check and check-changed run it first.
+reap-test-holders:
+    go run ./internal/holdertest/cmd/holderreap
+
 # The fast gate for a task in progress: run only the checks the changes since BASE can affect (BASE defaults to the
 # merge base of HEAD and origin/main), and the repo-wide scans when what they read changed. Integration and release run
 # the Done gates a verification choice picks, every Done gate when it falls back, and a gate declared always on every
 # run.
-check-changed BASE="": reap-test-tmux
+check-changed BASE="": reap-test-tmux reap-test-holders
     scripts/check-changed.sh {{BASE}}
 
 # Run a gate command on the orrery-gate EC2 box. When the box is gone it waits for the one its wake brings up, and runs
@@ -304,7 +311,7 @@ test-budget-test:
 # its two CPU seconds. A failing or timed-out run writes nothing. Run it on an idle machine, as load inflates CPU.
 # Re-measure every package's test CPU seconds and rewrite the baseline, testdata/test-budget.json.
 [script]
-test-budget-update: reap-test-tmux
+test-budget-update: reap-test-tmux reap-test-holders
     dir=$(mktemp -d /tmp/orrery-budget.XXXXXX)
     trap 'rm -rf "$dir"' EXIT
     for run in 1 2; do

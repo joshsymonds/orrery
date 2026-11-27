@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { createClients, createTransport } from "./client";
 import type { Row } from "./rows";
 import { NewPanel } from "./picker";
-import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { mockTimers } from "./testclock";
 import { turn, until } from "./testwait";
 
@@ -416,7 +416,7 @@ test("NewPanel: the field has focus, its placeholder and label, and the hint sho
   withDom(t.signal, async (container, server) => {
     await mountPalette(container, server);
     const box = input(container);
-    assert.equal(document.activeElement, box, "the field has focus on open");
+    assertSame(document.activeElement, box, "the field has focus on open");
     assert.equal(box.placeholder, "A directory, a session, or what you want to start");
     assert.equal(box.getAttribute("aria-label"), "New session");
     assert.equal(countOf(container), "⏎", "the field ends with the Enter key before an ask");

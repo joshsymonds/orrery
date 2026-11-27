@@ -67,6 +67,10 @@ func TestJudge(t *testing.T) {
 			want:    []Refusal{{File: "a_test.go", Rule: "guarded file deleted", Fact: true}},
 		},
 		{
+			name:    "a node test file in no set deleted is not judged",
+			changes: []Change{del("web/src/a.test.tsx", "test(\"a\", () => {\n  assert.ok(1);\n});\n")},
+		},
+		{
 			name:    "guarded file with no rules changed",
 			set:     Set{Guarded: []string{"lib/notes.txt"}},
 			changes: []Change{mod("lib/notes.txt", "a", "b")},
@@ -378,20 +382,20 @@ func TestGuardFactsPassTheGuard(t *testing.T) {
 	})
 }
 
-// TestGuardFactsRefuseOnlyCaptureAndDOM covers G18: in one change, a changed capture file and an added DOM-node assert
-// still refuse, and a lowered assertion is a fact that the refusals leave out.
-func TestGuardFactsRefuseOnlyCaptureAndDOM(t *testing.T) {
+// TestGuardFactsRefuseOnlyCapture covers G18: in one change, a changed capture file still refuses, a lowered assertion
+// is a fact that the refusals leave out, and a node test file in no set is not judged, whatever its asserts compare: a
+// rule about what one project's tests may compare belongs to that project's own checks.
+func TestGuardFactsRefuseOnlyCapture(t *testing.T) {
 	t.Parallel()
 	set := Set{Guarded: []string{"a_test.go"}, Captures: []string{"scripts/gen.sh"}}
+	const nodeBase = "test(\"a\", () => {\n  assert.ok(1);\n});\n"
 	judgments := Judge(set, []Change{
 		mod("scripts/gen.sh", "old", "new"),
 		mod("a_test.go", goFile(testA2), goFile(testA1)),
-		mod(domTestPath, domBase, withLine(`assert.equal(document.activeElement, box);`)),
+		mod("web/src/a.test.tsx", nodeBase, strings.Replace(nodeBase, "  assert.ok(1);\n",
+			"  assert.ok(1);\n  assert.equal(document.activeElement, box);\n", 1)),
 	})
-	wantRefusals := []Refusal{
-		{File: "scripts/gen.sh", Rule: "capture file changed"},
-		domRefusal("assert.equal", 3),
-	}
+	wantRefusals := []Refusal{{File: "scripts/gen.sh", Rule: "capture file changed"}}
 	if got := Refusals(judgments); !slices.Equal(got, wantRefusals) {
 		t.Errorf("Refusals() = %v, want %v", got, wantRefusals)
 	}

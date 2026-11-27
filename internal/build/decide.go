@@ -116,7 +116,8 @@ func releaseHold(build store.TaskBuild) Action {
 }
 
 // decideFresh returns the action for a task with no stage: it starts at red, once the epic is running and the branch
-// exists. A closure-kind task runs no red and no green, so it starts at implement, as attempt 1. Its base is the epic's
+// exists. A closure-kind task runs no red and no green, so it starts at implement, as attempt 1, or on the rung a
+// fail_task climbed it to before it started. Its base is the epic's
 // candidate when the epic has one (a red batch's fixes start from it), and otherwise the branch tip.
 func decideFresh(view View) Action {
 	if view.Paused || view.Parked || view.Branch == "" {
@@ -126,7 +127,7 @@ func decideFresh(view View) Action {
 	build.Stage = StageRed
 	if view.Task.Evidence.Kind == evidence.KindClosure {
 		build.Stage = StageImplement
-		build.Attempt = 1
+		build.Attempt = max(build.Attempt, 1)
 	}
 	build.Base = view.Branch
 	if view.Candidate != "" {

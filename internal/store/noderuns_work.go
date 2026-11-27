@@ -178,7 +178,7 @@ const (
 // decides again on the same candidate. An integrate run named by its path is that run: it is rerun when it is its
 // node's latest and ended failed, and an earlier one is refused, naming the latest. The latest integrate run is the one in the newest settle walk of the plan (latestIntegrateRun). The park
 // ends as RetryEpic ends it, and each open park question of epic is answered retry. A node with nothing to rerun is a
-// RefusalError, and so is an epic parked for good, which changes nothing. So is the release node, which only
+// RefusalError, which changes nothing. So is the release node, which only
 // ReleaseEpic resumes: retried here, it would run while the phase stays stopped and wait for good. The write appends one
 // retry action made by maker at at.
 func (s *Store) RetryNode(ctx context.Context, epic, node string, maker Maker, at time.Time) error {
@@ -225,8 +225,7 @@ func rerunNodeIn(ctx context.Context, queries *sqlcgen.Queries, epic, node strin
 }
 
 // retryNode turns the parked run of node in epic running at its next attempt, answers each open park question of epic
-// retry and unparks epic, in the caller's write, as RetryNode does. A node with no parked run is a RefusalError, and so
-// is an epic parked for good.
+// retry and unparks epic, in the caller's write, as RetryNode does. A node with no parked run is a RefusalError.
 func retryNode(ctx context.Context, queries *sqlcgen.Queries, epic, node string) error {
 	parked, err := retryParkedNode(ctx, queries, epic, node)
 	if err != nil {
@@ -341,17 +340,12 @@ func settleSeq(path string) (uint64, bool) {
 	return seq, err == nil
 }
 
-// unparkRetried answers each open park question of epic retry and unparks epic, in the caller's write. An epic in phase
-// met_at_base is parked for good, so it is a RefusalError and the write changes nothing.
+// unparkRetried answers each open park question of epic retry and unparks epic, in the caller's write.
 func unparkRetried(ctx context.Context, queries *sqlcgen.Queries, epic string) error {
-	head, err := epicHead(ctx, queries, epic)
-	if err != nil {
+	if _, err := epicHead(ctx, queries, epic); err != nil {
 		return err
 	}
-	if head.Phase == phaseMetAtBase {
-		return metAtBaseRefusal(epic, head.Parked)
-	}
-	err = closeParkQuestions(ctx, queries, epic)
+	err := closeParkQuestions(ctx, queries, epic)
 	if err != nil {
 		return err
 	}
