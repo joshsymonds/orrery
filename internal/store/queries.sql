@@ -1523,6 +1523,15 @@ SELECT c.* FROM evidence_captures c JOIN evidence_capture_briefs b ON b.capture 
 WHERE b.run = ? AND c.state = 'ended'
 ORDER BY c.created, c.id;
 
+-- name: InsertEvidenceBriefGatherer :exec
+INSERT OR IGNORE INTO evidence_brief_gatherers (run, step, crash_end) VALUES (?, ?, ?);
+
+-- name: GetEarlierBriefCrash :one
+SELECT b.step FROM evidence_brief_gatherers b JOIN evidence_gatherers g ON g.step = b.step
+WHERE b.run = sqlc.arg(run) AND b.crash_end = sqlc.arg(crash_end) AND b.crash_end != '' AND b.step != sqlc.arg(step)
+ORDER BY g.seq
+LIMIT 1;
+
 -- name: StartEvidenceGatherer :one
 INSERT INTO evidence_gatherers (epic, seq, step, started)
 VALUES (sqlc.arg(epic),

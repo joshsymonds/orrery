@@ -43,7 +43,7 @@ const gathererIDNamespace = "orrery-evidence-gatherer"
 const gathererIDLen = 32
 
 // GathererStore is the store a gatherer records its steps in, takes its briefs with, and reads the earlier judged runs
-// of each brief's item and their captures from, and the end of the gatherer before it. *store.Store satisfies it.
+// of each brief's item and their captures from. *store.Store satisfies it.
 type GathererStore interface {
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
 	OpenBriefs(ctx context.Context, epic string) ([]store.EvidenceRun, error)
@@ -53,7 +53,6 @@ type GathererStore interface {
 	EndEvidenceGatherer(
 		ctx context.Context, epic, step string, left store.GathererLeft, at time.Time,
 	) ([]store.EvidenceRun, error)
-	Step(ctx context.Context, id string) (store.StepRow, error)
 	RunningEvidenceGatherer(ctx context.Context, epic string) (store.EvidenceGatherer, bool, error)
 	RunningEvidenceGatherers(ctx context.Context) ([]store.EvidenceGatherer, error)
 	EvidenceGathererOf(ctx context.Context, step string) (store.EvidenceGatherer, bool, error)
@@ -350,9 +349,9 @@ func (g *Gatherers) awaitResume(ctx context.Context, epic string) (store.EpicRow
 // watch follows gatherer until it ends or ctx ends. The briefs inPrompt holds are the ones its prompt gave it, so they
 // are not delivered again. Every other brief the gatherer holds, and every brief that waits, is delivered to it as an
 // event, and a delivery refused as busy is tried again each gathererBriefRetry. The end of the gatherer is recorded
-// when its step ends, with the briefs it was given (see recordEnd), and the loop then reads the epic again, so a gatherer
-// starts for the briefs the end left waiting. A gatherer whose step has no row will never end, so its end is recorded at
-// once as a crash, and its briefs go to the next gatherer.
+// when its step ends, with the briefs it was given (see recordEnd), and the loop then reads the epic again, so a
+// gatherer starts for the briefs the end left waiting. A gatherer whose step has no row will never end, so its end is
+// recorded at once as a crash, and its briefs go to the next gatherer.
 func (g *Gatherers) watch(
 	ctx context.Context, epic string, loop *gathererLoop, gatherer store.EvidenceGatherer, inPrompt map[string]bool,
 ) {
@@ -481,18 +480,16 @@ func (g *Gatherers) deliver(ctx context.Context, epic, step string, delivered ma
 }
 
 // recordEnd records that step, the gatherer of epic, ended as row says, having been given the briefs given holds, and
-// settles the briefs it still holds with no running capture as gathererLeft decides. A write the store refuses is tried
-// again until it lands or ctx ends, and a gatherer left unrecorded at close is watched again by a restart's Resume.
+// settles the briefs it still holds with no running capture as gathererLeft reads row (see store.GathererLeft). A write
+// the store refuses is tried again until it lands or ctx ends, and a gatherer left unrecorded at close is watched again
+// by a restart's Resume.
 func (g *Gatherers) recordEnd(ctx context.Context, epic, step string, row store.StepRow, given map[string]bool) {
-	left, err := g.gathererLeft(ctx, epic, step, row)
-	if err != nil {
-		g.logFailure(ctx, err, "read the gatherer before it", "epic", epic, "step", step)
-	}
+	left := gathererLeft(row)
 	for id := range given {
 		left.Given = append(left.Given, id)
 	}
 	slices.Sort(left.Given)
-	err = retryStore(ctx, g.cfg.After, g.cfg.Logger, "evidence gatherer end", []any{"epic", epic, "step", step},
+	err := retryStore(ctx, g.cfg.After, g.cfg.Logger, "evidence gatherer end", []any{"epic", epic, "step", step},
 		func(storeCtx context.Context) error {
 			_, endErr := g.cfg.Store.EndEvidenceGatherer(storeCtx, epic, step, left, g.cfg.Now())
 			if endErr != nil {
@@ -506,56 +503,25 @@ func (g *Gatherers) recordEnd(ctx context.Context, epic, step string, row store.
 	}
 }
 
-// gathererLeft returns what the end row of step, the gatherer of epic, does with the briefs it was given and still holds
-// with no running capture (see store.GathererLeft). A gatherer that ended done left them on purpose, so they end not
-// captured with its note (gathererLeftReason), for whoever reads the runs to decide what follows. A gatherer that ended
-// any other way crashed, so they go to the next gatherer, unless it ended as the epic's gatherer before it did: the same
-// end twice in a row made no progress on them, so they end not captured with the reason that says so. A restart's end is
-// never compared, since it was not the gatherer's doing. An error is returned, with the briefs sent to the next gatherer,
-// when the gatherer before it cannot be read.
-func (g *Gatherers) gathererLeft(
-	ctx context.Context,
-	epic, step string,
-	row store.StepRow,
-) (store.GathererLeft, error) {
-	if row.End == stepLoopEndDone {
-		return store.GathererLeft{Reason: gathererLeftReason(row)}, nil
+// gathererLeft returns what row, the end of a gatherer's step, does with the briefs it was given and still holds with
+// no running capture (see store.GathererLeft). A gatherer that ended done left them on purpose, so they end not
+// captured with its note (gathererLeftReason), for whoever reads the runs to decide what follows. A restart's end was
+// not the gatherer's doing, so its briefs go to the next gatherer and nothing compares it. A gatherer that ended any
+// other way crashed: each of its briefs goes to the next gatherer unless an earlier gatherer given that same brief
+// crashed with the same end, which the store finds per brief, so a brief filed after one crash is never ended on that
+// crash.
+func gathererLeft(row store.StepRow) store.GathererLeft {
+	switch row.End {
+	case stepLoopEndDone:
+		return store.GathererLeft{Reason: gathererLeftReason(row)}
+	case stepRestartedEnd:
+		return store.GathererLeft{}
 	}
-	if row.End == stepRestartedEnd {
-		return store.GathererLeft{}, nil
-	}
-	previous, found, err := g.gathererBefore(ctx, epic, step)
-	if err != nil || !found || previous.End != row.End {
-		return store.GathererLeft{}, err
-	}
-	return store.GathererLeft{Reason: fmt.Sprintf(
-		"its gatherer %s ended %s holding it with no capture, as the gatherer before it, %s, did: %s",
-		step, gathererEndText(row), previous.ID, gathererEndText(previous),
-	)}, nil
+	return store.GathererLeft{Crash: row.End, Ending: gathererEndText(row)}
 }
 
-// gathererBefore returns the step row of the gatherer of epic that started before step, under the id its number derives,
-// and whether there is one. A first gatherer, and one whose earlier gatherer's step the store does not hold, have none.
-func (g *Gatherers) gathererBefore(ctx context.Context, epic, step string) (store.StepRow, bool, error) {
-	gatherer, recorded, err := g.cfg.Store.EvidenceGathererOf(ctx, step)
-	if err != nil {
-		return store.StepRow{}, false, fmt.Errorf("gatherer of step %s: %w", step, err)
-	}
-	if !recorded || gatherer.Seq <= 1 {
-		return store.StepRow{}, false, nil
-	}
-	row, err := g.cfg.Store.Step(ctx, gathererStepID(epic, gatherer.Seq-1))
-	if errors.Is(err, store.ErrNoStep) {
-		return store.StepRow{}, false, nil
-	}
-	if err != nil {
-		return store.StepRow{}, false, fmt.Errorf("gatherer %d of epic %s: %w", gatherer.Seq-1, epic, err)
-	}
-	return row, true, nil
-}
-
-// gathererLeftReason returns the reason a brief that a gatherer which ended done left without a capture ends not captured
-// with: that its gatherer left it, then the note its return gives, or that it gave none.
+// gathererLeftReason returns the reason a brief that a gatherer which ended done left without a capture ends not
+// captured with: that its gatherer left it, then the note its return gives, or that it gave none.
 func gathererLeftReason(row store.StepRow) string {
 	var ret struct {
 		Note string `json:"note"`
@@ -566,7 +532,8 @@ func gathererLeftReason(row store.StepRow) string {
 	return "left without a capture by its gatherer, which gave no note"
 }
 
-// gathererEndText returns how row's step ended, as a reason names it: its end, then its reason after ": " when it has one.
+// gathererEndText returns how row's step ended, as a reason names it: its end, then its reason after ": " when it has
+// one.
 func gathererEndText(row store.StepRow) string {
 	if row.Reason == "" {
 		return row.End
@@ -607,8 +574,8 @@ type judgedRun struct {
 	captured bool
 }
 
-// judgedRuns returns the runs of epic that a judge gave a verdict, holds, fails or undetermined, in the order EvidenceRuns
-// gives them: by created, then id.
+// judgedRuns returns the runs of epic that a judge gave a verdict, holds, fails or undetermined, in the order
+// EvidenceRuns gives them: by created, then id.
 func (g *Gatherers) judgedRuns(ctx context.Context, epic string) ([]store.EvidenceRun, error) {
 	runs, err := g.cfg.Store.EvidenceRuns(ctx, epic)
 	if err != nil {
@@ -617,8 +584,8 @@ func (g *Gatherers) judgedRuns(ctx context.Context, epic string) ([]store.Eviden
 	return slices.DeleteFunc(runs, func(run store.EvidenceRun) bool { return run.Verdict == "" }), nil
 }
 
-// earlierJudged returns the runs of judged that are of run's item, in any phase, other than run itself: every one of them,
-// oldest first, each with the argv of the capture it names, which it reads from the store.
+// earlierJudged returns the runs of judged that are of run's item, in any phase, other than run itself: every one of
+// them, oldest first, each with the argv of the capture it names, which it reads from the store.
 func (g *Gatherers) earlierJudged(
 	ctx context.Context, judged []store.EvidenceRun, run store.EvidenceRun,
 ) ([]judgedRun, error) {
@@ -681,9 +648,10 @@ func (g *Gatherers) prompt(ctx context.Context, row store.EpicRow, open []store.
 
 // briefBlock returns the lines that tell a gatherer of run: its run id, item, phase, commit, capture argv, limit,
 // artifacts and conclusion, then each capture of its commit that has ended, with its id, argv, runner, exit, whether it
-// timed out, its end and, for one that captured nothing, why, or a line that there is none, then each run of earlier, with its id, revision, phase, the argv
-// its capture ran (its brief's capture argv when it names no capture), exit, verdict and judge reason, or a line that
-// there is none. A judge reason's later lines are indented under its run's line.
+// timed out, its end and, for one that captured nothing, why, or a line that there is none, then each run of earlier,
+// with its id, revision, phase, the argv its capture ran (its brief's capture argv when it names no capture), exit,
+// verdict and judge reason, or a line that there is none. A judge reason's later lines are indented under its run's
+// line.
 func briefBlock(run store.EvidenceRun, captures []store.Capture, earlier []judgedRun) []string {
 	lines := []string{
 		"Brief " + run.ID + ":",

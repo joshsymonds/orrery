@@ -924,6 +924,12 @@ type EvidenceArtifact struct {
 	Size     int64
 }
 
+type EvidenceBriefGatherer struct {
+	Run      string
+	Step     string
+	CrashEnd string
+}
+
 type EvidenceCapture struct {
 	ID           string
 	Epic         string

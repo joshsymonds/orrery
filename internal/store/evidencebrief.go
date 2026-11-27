@@ -30,13 +30,19 @@ var ErrGathererRunning = errors.New("epic has a running gatherer")
 var ErrGathererNotRunning = errors.New("gatherer is not running")
 
 // GathererLeft is what the end of a gatherer does with the briefs it still holds that no running capture answers. Given
-// names the briefs the gatherer was given, in its prompt or as an event. Reason, when not empty, ends each held brief that
-// was given not captured with Reason, so no judge starts for it and whoever reads the run decides what follows: the
-// gatherer left it on purpose, or gatherers made no progress on it. Every other held brief goes back to waiting, for the
-// next gatherer: the gatherer crashed, or was never given it.
+// names the briefs the gatherer was given, in its prompt or as an event, and each is recorded as given to it. Reason,
+// when not empty, ends each held brief that was given not captured with Reason, so no judge starts for it and whoever
+// reads the run decides what follows: the gatherer ended done and left it on purpose. Crash is the end of a gatherer
+// that crashed, and Ending how it ended, as a reason names it: a held brief it was given ends not captured, saying so,
+// when an earlier gatherer given that same brief crashed with the same end, since the gatherers made no progress on it.
+// Crash is empty for a gatherer that ended done, and for one a restart ended, which was not its doing. Every other held
+// brief goes back to waiting, for the next gatherer: the gatherer crashed otherwise than any earlier gatherer given it,
+// a restart ended it, or it was never given the brief.
 type GathererLeft struct {
 	Reason string
 	Given  []string
+	Crash  string
+	Ending string
 }
 
 // Capture is one command orreryd ran for evidence: the command, the repository files it keeps, the evidence runs it
@@ -658,12 +664,13 @@ func takeBrief(ctx context.Context, queries *sqlcgen.Queries, id, step string) e
 	return nil
 }
 
-// EndEvidenceGatherer ends the running gatherer step of epic, which is step, at at, in one write. A brief step holds that a
-// running capture was started for stays gathering, for SettleCaptureBriefs to settle once that capture ends. Each other
-// brief step holds is settled as left says (see GathererLeft): one it was given ends not captured with left's reason when
-// there is one, so no judge starts for it, and any other goes back to waiting with no gatherer. The briefs that went back
-// to waiting are returned as stored. A step that is not the running gatherer of epic is ErrGathererNotRunning and changes
-// nothing.
+// EndEvidenceGatherer ends the running gatherer step of epic, which is step, at at, in one write. A brief step holds
+// that a running capture was started for stays gathering, for SettleCaptureBriefs to settle once that capture ends.
+// Each other brief step holds is settled as left says (see GathererLeft and leftReason): one it was given ends not
+// captured when it left it done or crashed as an earlier gatherer given it did, so no judge starts for it, and any
+// other goes back to waiting with no gatherer. Each brief step was given is recorded as given to it, with how it
+// crashed. The briefs that went back to waiting are returned as stored. A step that is not the running gatherer of epic
+// is ErrGathererNotRunning and changes nothing.
 func (s *Store) EndEvidenceGatherer(
 	ctx context.Context, epic, step string, left GathererLeft, at time.Time,
 ) ([]EvidenceRun, error) {
@@ -683,7 +690,8 @@ func (s *Store) EndEvidenceGatherer(
 }
 
 // endGathererBriefs ends the running gatherer step of epic within queries' write, settles the briefs it holds that no
-// running capture answers as left says, and returns the ids of those that went back to waiting.
+// running capture answers as left says, records each brief it was given as given to it, and returns the ids of those
+// that went back to waiting.
 func endGathererBriefs(
 	ctx context.Context, queries *sqlcgen.Queries, epic, step string, left GathererLeft, at time.Time,
 ) ([]string, error) {
@@ -702,8 +710,12 @@ func endGathererBriefs(
 	}
 	var waiting []string
 	for _, run := range held {
-		if left.Reason != "" && slices.Contains(left.Given, run.ID) {
-			if endErr := endBriefNotCaptured(ctx, queries, run.ID, left.Reason, at); endErr != nil {
+		reason, reasonErr := leftReason(ctx, queries, step, run.ID, left)
+		if reasonErr != nil {
+			return nil, reasonErr
+		}
+		if reason != "" {
+			if endErr := endBriefNotCaptured(ctx, queries, run.ID, reason, at); endErr != nil {
 				return nil, endErr
 			}
 			continue
@@ -713,7 +725,44 @@ func endGathererBriefs(
 		}
 		waiting = append(waiting, run.ID)
 	}
+	for _, id := range left.Given {
+		if givenErr := queries.InsertEvidenceBriefGatherer(ctx, sqlcgen.InsertEvidenceBriefGathererParams{
+			Run: id, Step: step, CrashEnd: left.Crash,
+		}); givenErr != nil {
+			return nil, fmt.Errorf("record brief %s given to gatherer %s: %w", id, step, givenErr)
+		}
+	}
 	return waiting, nil
+}
+
+// leftReason returns the reason the brief id, which gatherer step held at its end, ends not captured with as left says,
+// read in the caller's write, or "" when it goes back to waiting. A brief step was not given goes back. One it was
+// given ends with left's Reason when step ended done. When step crashed, it ends when an earlier gatherer given that
+// same brief crashed with the same end, the first such by gatherer number, with a reason that names both: the gatherers
+// made no progress on it, so whoever reads the run decides what follows. It goes back otherwise, however many gatherers
+// crashed holding it, so long as each crashed otherwise than every earlier one given it.
+func leftReason(ctx context.Context, queries *sqlcgen.Queries, step, id string, left GathererLeft) (string, error) {
+	switch {
+	case !slices.Contains(left.Given, id):
+		return "", nil
+	case left.Reason != "":
+		return left.Reason, nil
+	case left.Crash == "":
+		return "", nil
+	}
+	earlier, err := queries.GetEarlierBriefCrash(ctx, sqlcgen.GetEarlierBriefCrashParams{
+		Run: id, CrashEnd: left.Crash, Step: step,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the gatherers given brief %s: %w", id, err)
+	}
+	return fmt.Sprintf(
+		"its gatherer %s ended %s holding it with no capture, as gatherer %s, given it before, crashed %s too, so "+
+			"the gatherers made no progress on it", step, left.Ending, earlier, left.Crash,
+	), nil
 }
 
 // endBriefNotCaptured ends the brief id as not captured with reason at at.

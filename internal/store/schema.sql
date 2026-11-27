@@ -1185,6 +1185,12 @@ CREATE TABLE epic_question_calls (
     reason TEXT NOT NULL,
     PRIMARY KEY (epic, question, turn)
 );
+CREATE TABLE evidence_brief_gatherers (
+    run TEXT NOT NULL,
+    step TEXT NOT NULL,
+    crash_end TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (run, step)
+);
 CREATE TABLE evidence_runs (
     id TEXT PRIMARY KEY,
     epic TEXT NOT NULL,
@@ -1257,9 +1263,10 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (122,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (123,122,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,123,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,142,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,143,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,144,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,140,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,142,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,143,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,144,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

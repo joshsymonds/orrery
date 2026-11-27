@@ -1770,6 +1770,26 @@ func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error
 	return i, err
 }
 
+const getEarlierBriefCrash = `-- name: GetEarlierBriefCrash :one
+SELECT b.step FROM evidence_brief_gatherers b JOIN evidence_gatherers g ON g.step = b.step
+WHERE b.run = ?1 AND b.crash_end = ?2 AND b.crash_end != '' AND b.step != ?3
+ORDER BY g.seq
+LIMIT 1
+`
+
+type GetEarlierBriefCrashParams struct {
+	Run      string
+	CrashEnd string
+	Step     string
+}
+
+func (q *Queries) GetEarlierBriefCrash(ctx context.Context, arg GetEarlierBriefCrashParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getEarlierBriefCrash, arg.Run, arg.CrashEnd, arg.Step)
+	var step string
+	err := row.Scan(&step)
+	return step, err
+}
+
 const getEngineFirstPrompt = `-- name: GetEngineFirstPrompt :one
 SELECT CAST(COALESCE((
     SELECT json_extract(events.payload, '$.text') FROM events
@@ -5156,6 +5176,21 @@ func (q *Queries) InsertEvidenceArtifact(ctx context.Context, arg InsertEvidence
 		arg.Blob,
 		arg.Size,
 	)
+	return err
+}
+
+const insertEvidenceBriefGatherer = `-- name: InsertEvidenceBriefGatherer :exec
+INSERT OR IGNORE INTO evidence_brief_gatherers (run, step, crash_end) VALUES (?, ?, ?)
+`
+
+type InsertEvidenceBriefGathererParams struct {
+	Run      string
+	Step     string
+	CrashEnd string
+}
+
+func (q *Queries) InsertEvidenceBriefGatherer(ctx context.Context, arg InsertEvidenceBriefGathererParams) error {
+	_, err := q.db.ExecContext(ctx, insertEvidenceBriefGatherer, arg.Run, arg.Step, arg.CrashEnd)
 	return err
 }
 
