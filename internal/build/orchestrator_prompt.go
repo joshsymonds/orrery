@@ -386,7 +386,9 @@ func (r *Runner) historyLines(ctx context.Context, epic string, task store.EpicT
 
 // historyOf returns the History section of task from rows, its steps in the order they started: each earlier
 // orchestrator step that ended, with its decision, the fields its version changes or its question, and its reason, and
-// how the implementer's next run ended; a blocked one with what it lacked; or that it reached no decision.
+// how the implementer's next run ended, or, for a rerun, grant or re_brief that another orchestrator step followed
+// before any implementer ran, that orreryd did not carry it out; a blocked one with what it lacked; or that it reached
+// no decision.
 func historyOf(rows []store.StepRow, task store.EpicTask) []string {
 	var lines []string
 	for i, row := range rows {
@@ -403,13 +405,15 @@ func historyOf(rows []store.StepRow, task store.EpicTask) []string {
 			continue
 		}
 		lines = append(lines, "- "+decisionText(task.Seq, ret))
+		reruns := false
 		switch ret.Decision {
 		case decisionRerun, decisionGrant, decisionReBrief:
 			lines = append(lines, "  version: "+changesText(ret.Version.Changed))
+			reruns = true
 		case decisionAsk:
 			lines = append(lines, "  question: "+ret.Question.Text)
 		}
-		lines = append(lines, "  then: "+nextRun(rows[i+1:]))
+		lines = append(lines, "  then: "+nextRun(rows[i+1:], reruns))
 	}
 	return lines
 }
@@ -422,9 +426,14 @@ func changesText(changed []string) string {
 	return "changes " + strings.Join(changed, ", ")
 }
 
-// nextRun returns how the first implementer step among rows ended, or that none has run.
-func nextRun(rows []store.StepRow) string {
+// nextRun returns how the first implementer step among rows ended, or that none has run. For a decision that reruns
+// the implementer, an orchestrator step before any implementer step means orreryd did not carry the decision out: it
+// refused it on the state then, or handed it to the planner as a repeat.
+func nextRun(rows []store.StepRow, reruns bool) string {
 	for _, row := range rows {
+		if reruns && row.Schema == OrchestratorSchema {
+			return "orreryd did not carry it out, and " + row.ID + " decided the request again"
+		}
 		if row.Schema != ImplementerSchema {
 			continue
 		}

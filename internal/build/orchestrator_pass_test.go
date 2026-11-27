@@ -336,6 +336,39 @@ func TestOrchestratePassBlockedReturnParksForThePlanner(t *testing.T) {
 // TestOrchestratePassCarriesOutAFourthDecision: a task whose implementer keeps returning, with a new commit each time,
 // has each of its orchestrator's decisions carried out, the fourth among them, and its implementer runs again at the
 // fifth rerun with no rung spent.
+// TestOrchestratePassRefusedQuestionRerunsTheOrchestratorThenParks: an ask whose question the store refuses decides
+// nothing and climbs no rung: the orchestrator runs again under its next rerun, with no question opened. The same
+// question refused alike again is no progress, so the task parks for the planner with the refusal, still on its rung.
+func TestOrchestratePassRefusedQuestionRerunsTheOrchestratorThenParks(t *testing.T) {
+	t.Parallel()
+	f := newRequestFixture(t)
+	question := askQuestion()
+	question["label"] = store.ParkLabel
+	ask := orchReturn(t, map[string]any{"decision": "ask", "question": question})
+	rerun := f.task().Build.Rerun
+	f.endOrchestrator(orchID(rerun, 0), ask)
+	f.pass()
+	task := f.task()
+	if task.Build.Stage != StageOrchestrate || task.Build.Rerun != rerun+1 || task.Build.Held != "" ||
+		task.Build.Attempt != 1 || len(task.Rungs) != 0 || len(f.epic().Questions) != 0 {
+		t.Fatalf("build %+v rungs %+v questions %+v after a refused question, want the orchestrator run again on "+
+			"rung 1 with no question", task.Build, task.Rungs, f.epic().Questions)
+	}
+	f.endOrchestrator(orchID(rerun+1, 0), ask)
+	f.pass()
+	task = f.task()
+	if task.Build.Held != HeldParked || task.Build.Attempt != 1 || len(task.Rungs) != 0 {
+		t.Fatalf("build %+v rungs %+v after the same refusal again, want it parked on rung 1", task.Build, task.Rungs)
+	}
+	if epic := f.epic(); epic.ParkClass != store.ParkClassTask ||
+		!strings.Contains(epic.Parked, "returned a decision orreryd refused when it carried it out: ") ||
+		!strings.Contains(epic.Parked, "label: park is reserved for orrery") ||
+		!strings.Contains(epic.Parked, "as "+orchID(rerun, 0)+" did") {
+		t.Errorf("epic parked %q as %q, want a task park naming the refusal and the orchestrator it repeated",
+			epic.Parked, epic.ParkClass)
+	}
+}
+
 func TestOrchestratePassCarriesOutAFourthDecision(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
@@ -382,8 +415,9 @@ func TestOrchestratePassHandsARepeatedDecisionOnTheSameStateToThePlanner(t *test
 	}
 	epic := f.epic()
 	if epic.ParkClass != store.ParkClassTask || !strings.HasPrefix(epic.Parked, "T1 orchestrator "+orchID(1, 1)+
-		" returned rerun on the same state as the rerun orreryd last carried out, so it was not carried out: the "+
-		"implementer would run again under the same spec, at the same commit "+head+", after the same request.") {
+		" returned rerun on the same state as T1-request-1, the rerun orreryd carried out since the task last parked, "+
+		"so it was not carried out: the implementer would run again under the same spec, at the same commit "+head+
+		", after the same request.") {
 		t.Fatalf("epic parked %q as %q, want a task park stating the repeat", epic.Parked, epic.ParkClass)
 	}
 	if n := f.startCount(passStep(StageImplement, 1, 2)); n != 0 {

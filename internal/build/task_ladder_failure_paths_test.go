@@ -69,8 +69,9 @@ func ladderPathsVerifyBuild(f *passFixture) store.TaskBuild {
 
 // ladderPathsReturned fails the test unless an implementer step that ended returned with status and the kept return
 // result moves the build to orchestrate and climbs nothing, on a build with no decisions made and on one with three,
-// and unless the request's fallback, taken once its orchestrator's step failed, climbs task 1 with reason, carrying the
-// needs files wantNeeds.
+// and unless an orchestrator step that failed on it climbs nothing either: the orchestrator runs again under its next
+// rerun, on the task's rung, with no needs files stored. The request's fallback, which names the request in a decision's
+// record and a park, gives reason and carries the needs files wantNeeds.
 func ladderPathsReturned(t *testing.T, status, result, reason string, wantNeeds []string) {
 	t.Helper()
 	for _, decisions := range []int64{0, 3} {
@@ -87,18 +88,25 @@ func ladderPathsReturned(t *testing.T, status, result, reason string, wantNeeds 
 		if task := f.task(); task.Build.Stage != StageOrchestrate || task.Build.Attempt != 1 || len(task.Rungs) != 0 {
 			t.Errorf("task build %+v rungs %+v, want orchestrate at attempt 1 with no rungs", task.Build, task.Rungs)
 		}
-		action := Decide(View{
+		view := View{
 			Epic: passEpic, Task: f.task(), Returned: returned,
 			Step: &store.StepRow{ID: "orch-step", End: "failed", Reason: "claude exited"},
-		})
-		ladderPathsWantFail(t, action, reason)
-		if !slices.Equal(action.NeedsFiles, wantNeeds) {
-			t.Errorf("NeedsFiles = %v, want %v", action.NeedsFiles, wantNeeds)
+		}
+		action := Decide(view)
+		if action.Kind != ActMove || action.Next.Stage != StageOrchestrate ||
+			action.Next.Rerun != f.task().Build.Rerun+1 {
+			t.Fatalf("decision on a failed orchestrator = %v %+v, want the orchestrator run again", action.Kind,
+				action.Next)
 		}
 		ladderClimbExecute(f, action)
-		ladderClimbCheck(f, 1, store.MovedByUnit)
-		if !slices.Equal(f.task().NeedsFiles, wantNeeds) {
-			t.Errorf("task NeedsFiles = %v, want %v", f.task().NeedsFiles, wantNeeds)
+		if task := f.task(); task.Build.Attempt != 1 || len(task.Rungs) != 0 || len(task.NeedsFiles) != 0 {
+			t.Errorf("task build %+v rungs %+v needs files %v, want attempt 1 with no rungs and no needs files",
+				task.Build, task.Rungs, task.NeedsFiles)
+		}
+		fallback := requestFallback(view)
+		ladderPathsWantFail(t, fallback, reason)
+		if !slices.Equal(fallback.NeedsFiles, wantNeeds) {
+			t.Errorf("fallback NeedsFiles = %v, want %v", fallback.NeedsFiles, wantNeeds)
 		}
 	}
 }
@@ -169,8 +177,8 @@ func TestTaskLadderFailurePathsRedHoldsAtBase(t *testing.T) {
 }
 
 // TestTaskLadderFailurePathsReturned: an implementer step that ended returned is a request for the orchestrator however
-// many decisions its build has made, and the request's fallback, once its orchestrator's step fails, climbs the task
-// one rung with the status and summary of its return, carrying the files a needs_context return names.
+// many decisions its build has made, and an orchestrator step that fails on it climbs no rung but runs again. The
+// request's fallback names the status and summary of its return, carrying the files a needs_context return names.
 func TestTaskLadderFailurePathsReturned(t *testing.T) {
 	t.Parallel()
 	t.Run("needs_context", func(t *testing.T) {

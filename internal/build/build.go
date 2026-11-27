@@ -149,8 +149,7 @@ const (
 // review or finding action stores, and Tells are the texts the owner is told. Decision is the epic decision that
 // records an orchestrator's decision, written with the action. Version is the task spec version a decided rerun or
 // grant stores with its decision: the files it adds to the task and the fields it changes. Question is the owner
-// question an ask opens, with Reason as the tell that carries it. Fallback is what an ask does instead when the store
-// refuses its question. Settle is how an ActSettleVersion settles the task's checking version, applied, with the red
+// question an ask opens, with Reason as the tell that carries it. Settle is how an ActSettleVersion settles the task's checking version, applied, with the red
 // run that judged it. GateChanges is the whole list of gate-needed changes an ActGuard stores with its build when the guard
 // passes the commit, nil when the return declares nothing new. Notes is the whole list of notes the task holds after a
 // move that records one, nil when the move records none; Tells is the text of each note the move adds. TestRun is the
@@ -172,7 +171,6 @@ type Action struct {
 	Decision    *store.TaskDecision
 	Version     store.TaskVersionInput
 	Question    *store.EpicQuestionInput
-	Fallback    *Action
 	Settle      *store.TaskVersionSettle
 	Move        store.RungMove
 	GateChanges []store.GateChange

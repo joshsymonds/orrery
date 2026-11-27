@@ -301,8 +301,9 @@ func TestLadderRungReBriefRemovesFiles(t *testing.T) {
 }
 
 // TestLadderRungReBriefRefusesAnUnownedOrLastFileRemoval: a re-brief that removes a file the task does not own, or
-// that would leave the task no files, is refused, and the request climbs the task as an ordinary failure with the
-// refusal in its failure. The task's files do not change.
+// that would leave the task no files, is refused when it is carried out. The refusal decides nothing and climbs no
+// rung: the orchestrator runs again on the state as it is. The same re-brief refused alike again is no progress, so the
+// task parks for the planner with the refusal, still on its rung. The task's files do not change.
 func TestLadderRungReBriefRefusesAnUnownedOrLastFileRemoval(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -317,14 +318,22 @@ func TestLadderRungReBriefRefusesAnUnownedOrLastFileRemoval(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newRequestFixture(t)
-			f.endOrchestrator(orchID(0, 0), ladderRungReBriefFiles(t, tc.add, tc.remove))
+			rerun := f.task().Build.Rerun
+			f.endOrchestrator(orchID(rerun, 0), ladderRungReBriefFiles(t, tc.add, tc.remove))
 			f.pass()
 			build := f.task().Build
-			if build.Attempt != 2 || build.Stage != StageImplement {
-				t.Fatalf("build = %+v, want the task climbed to rung 2 after the refused re-brief", build)
+			if build.Attempt != 1 || build.Stage != StageOrchestrate || build.Rerun != rerun+1 || build.Held != "" {
+				t.Fatalf("build = %+v, want the orchestrator run again on rung 1 after the refused re-brief", build)
 			}
-			if !strings.Contains(build.Failure, tc.refuse) {
-				t.Errorf("failure %q, want the refusal %q", build.Failure, tc.refuse)
+			f.endOrchestrator(orchID(rerun+1, 0), ladderRungReBriefFiles(t, tc.add, tc.remove))
+			f.pass()
+			build = f.task().Build
+			if build.Attempt != 1 || build.Held != HeldParked {
+				t.Fatalf("build = %+v, want the task parked on rung 1 after the same refusal again", build)
+			}
+			if parked := f.epic().Parked; !strings.Contains(parked, "orreryd refused when it carried it out: "+
+				tc.refuse) || !strings.Contains(parked, "as "+orchID(rerun, 0)+" did") {
+				t.Errorf("park reason %q, want the refusal %q and the orchestrator it repeated", parked, tc.refuse)
 			}
 			if files := f.task().Files; !slices.Equal(files, []string{"thing.go"}) {
 				t.Errorf("task files = %q, want them unchanged", files)

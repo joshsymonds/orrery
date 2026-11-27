@@ -284,15 +284,16 @@ func (r *Runner) decide(ctx context.Context, epic store.EpicRow, view View, acti
 }
 
 // ask opens the owner question an orchestrator's ask names, with the tell that carries it, holds the build on it and
-// records the decision, in one write (store.Store.AskTask). A question the store refuses is settled as action's
-// fallback, with the refusal added.
+// records the decision, in one write (store.Store.AskTask). A question the store refuses decides nothing: the
+// orchestrator runs again, or the task parks for the planner when the refusal repeats, with the refusal as what it
+// was refused for (orchestratorRerun), and no rung is spent.
 func (r *Runner) ask(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	err := r.store.AskTask(
 		ctx, epic.ID, seq, view.Task.Build, action.Next, *action.Question, action.Reason, *action.Decision, r.now(),
 	)
-	if errors.Is(err, store.ErrBadQuestion) && action.Fallback != nil {
-		return r.execute(ctx, epic, view, refused(*action.Fallback, decisionAsk, []string{err.Error()}))
+	if errors.Is(err, store.ErrBadQuestion) && view.Step != nil {
+		return r.execute(ctx, epic, view, orchestratorRerun(view, view.Step.End, []string{err.Error()}))
 	}
 	return r.written(ctx, epic.ID, seq, "ask owner", err)
 }

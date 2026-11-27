@@ -80,8 +80,9 @@ func TestPeerLinesListOpenPendingIntegratedSinceTheBaseAndFailedTasks(t *testing
 }
 
 // TestHistoryOfListsEachDecisionAndWhatCameBack: History names each earlier decision with its version or question and
-// how the implementer's next run ended, a blocked return with what it lacked, and a step with no decision, and says
-// nothing of a count of decisions left.
+// how the implementer's next run ended, or, for a rerun, grant or re_brief another orchestrator followed before any
+// implementer ran, that orreryd did not carry it out; a blocked return with what it lacked, and a step with no
+// decision, and says nothing of a count of decisions left.
 func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	t.Parallel()
 	task := store.EpicTask{Seq: 1, Build: store.TaskBuild{Decisions: 2}}
@@ -118,9 +119,9 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 		"- o2: no decision (failed)",
 		"- o6: blocked, lacking: which field R1 means",
 		"- T1 re_brief: the code says so", "  version: changes files",
-		"  then: no implementer run since",
+		"  then: orreryd did not carry it out, and o4 decided the request again",
 		"- T1 grant b.go: the code says so", "  version: changes files",
-		"  then: no implementer run since",
+		"  then: orreryd did not carry it out, and o5 decided the request again",
 		"- T1 rerun: the code says so", "  version: changes nothing",
 		"  then: no implementer run since",
 	}

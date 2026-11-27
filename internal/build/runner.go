@@ -315,9 +315,7 @@ func (r *Runner) runJudge(ctx context.Context, view *View) error {
 // readRequest sets the parts of view a request reads. An asked build reads whether its question is answered (answered). A
 // waiting build reads the epic's tasks as peers and the base the next integrate batch composes on: the epic's candidate
 // when it has one, and its stored base otherwise. An implement unit whose step ended needs_context reads the peers a
-// rule grant of its files is checked against. An orchestrate unit reads the implementer step it decides, by the build's
-// step, and once its own step has ended done, the peers its decision is checked against and the HEAD of the worktree
-// that implementer step ran in, which its decision's key holds (decisionKey).
+// rule grant of its files is checked against. An orchestrate unit reads what readOrchestrate gives.
 func (r *Runner) readRequest(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
 	build := task.Build
 	switch {
@@ -342,6 +340,14 @@ func (r *Runner) readRequest(ctx context.Context, epic store.EpicRow, task store
 	case build.Stage != StageOrchestrate:
 		return nil
 	}
+	return r.readOrchestrate(ctx, epic, build, view)
+}
+
+// readOrchestrate sets the parts of view an orchestrate unit reads: the implementer step it decides, by the build's
+// step, and once its own step has ended, the HEAD of the worktree that implementer step ran in, which the keys of its
+// decision and of an end that decided nothing hold (decisionKey, orchestratorNoDecisionKey), and once it has ended
+// done, the peers its decision is checked against.
+func (r *Runner) readOrchestrate(ctx context.Context, epic store.EpicRow, build store.TaskBuild, view *View) error {
 	if build.Step != "" {
 		row, ok, err := r.stepRow(ctx, build.Step)
 		if err != nil {
@@ -351,11 +357,14 @@ func (r *Runner) readRequest(ctx context.Context, epic store.EpicRow, task store
 			view.Returned = &row
 		}
 	}
-	if view.Step == nil || view.Step.End != endDone {
+	if view.Step == nil || view.Step.End == "" {
 		return nil
 	}
 	if view.Returned != nil {
 		view.Head = r.head(ctx, epic, view.Returned.Workspace)
+	}
+	if view.Step.End != endDone {
+		return nil
 	}
 	peers, err := r.peers(ctx, epic)
 	view.Peers = peers

@@ -159,24 +159,28 @@ func TestNeedsFilesDecideGrantsOrRequests(t *testing.T) {
 	})
 }
 
-// TestNeedsFilesRequestFallbackCarriesThePathsOfANeedsContextReturn: the request's fallback, taken when its
-// orchestrator's step ends with no return to act on, climbs with the paths a needs_context return names, and with none
-// for a blocked return, even when it names some.
+// TestNeedsFilesRequestFallbackCarriesThePathsOfANeedsContextReturn: the request's fallback, which names the request in
+// a decision's record, in its refused files and in a park, carries the paths a needs_context return names, and none for
+// a blocked return, even when it names some.
 func TestNeedsFilesRequestFallbackCarriesThePathsOfANeedsContextReturn(t *testing.T) {
 	t.Parallel()
-	// failedOrchestrator returns the view of task 3 at orchestrate on the implementer step that ended returned with
-	// status and result, whose orchestrator's step failed.
-	failedOrchestrator := func(status, result string) View {
+	// requested returns the view of task 3 at orchestrate on the implementer step that ended returned with status and
+	// result.
+	requested := func(status, result string) View {
 		view := needsFilesView(status, result)
 		view.Returned = view.Step
 		view.Task.Build.Stage = StageOrchestrate
-		view.Step = &store.StepRow{ID: "orch-step", End: "failed", Reason: "claude exited"}
+		view.Step = &store.StepRow{ID: "orch-step"}
 		return view
 	}
-	runDecideCases(t, Decide, []decideCase{
+	for _, tc := range []struct {
+		name string
+		view View
+		want Action
+	}{
 		{
-			name: "needs_context climbs carrying the paths it names",
-			view: failedOrchestrator(
+			name: "needs_context carries the paths it names",
+			view: requested(
 				"needs_context",
 				`{"status":"needs_context","summary":"the spec is short","needs_files":["a.go",".git/config"]}`,
 			),
@@ -186,18 +190,20 @@ func TestNeedsFilesRequestFallbackCarriesThePathsOfANeedsContextReturn(t *testin
 			},
 		},
 		{
-			name: "needs_context without needs_files climbs carrying none",
-			view: failedOrchestrator("needs_context", `{"status":"needs_context","summary":"the spec is short"}`),
+			name: "needs_context without needs_files carries none",
+			view: requested("needs_context", `{"status":"needs_context","summary":"the spec is short"}`),
 			want: Action{Kind: ActFail, Reason: "returned needs_context: the spec is short"},
 		},
 		{
-			name: "blocked climbs carrying no paths even when its return names some",
-			view: failedOrchestrator(
-				"blocked", `{"status":"blocked","summary":"the gate is broken","needs_files":["a.go"]}`,
-			),
+			name: "blocked carries no paths even when its return names some",
+			view: requested("blocked", `{"status":"blocked","summary":"the gate is broken","needs_files":["a.go"]}`),
 			want: Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"},
 		},
-	})
+	} {
+		if got := requestFallback(tc.view); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: requestFallback = %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestNeedsFilesMalformedListGivesNoVerdictLikeAnyUnreadableReturn(t *testing.T) {
@@ -235,15 +241,17 @@ func newOwnerFixture(t *testing.T, file string) *passFixture {
 	return newPlanFixture(t, plan)
 }
 
-// failOrchestrator ends task 1's orchestrator step id failed, with no return to act on.
-func (f *passFixture) failOrchestrator(id string) {
-	f.steps.rows[id] = store.StepRow{ID: id, End: "failed", Reason: "claude exited", Schema: OrchestratorSchema}
+// failOrchestrator ends task 1's orchestrator step id end, with no return to act on and reason as its reason.
+func (f *passFixture) failOrchestrator(id, end, reason string) {
+	f.steps.rows[id] = store.StepRow{ID: id, End: end, Reason: reason, Schema: OrchestratorSchema}
 }
 
-// TestNeedsFilesPassStoresThePathsWithTheClimb covers R3: an implementer that returns needs_context with needs_files
-// that cannot be granted, since the planner refuses one, is a request; when its orchestrator's step fails, the request's
-// fallback climbs the task with the paths stored under it.
-func TestNeedsFilesPassStoresThePathsWithTheClimb(t *testing.T) {
+// TestNeedsFilesPassOrchestratorThatEndsSilentRerunsThenParks: an implementer that returns needs_context with
+// needs_files that cannot be granted, since the planner refuses one, is a request. An orchestrator step that ends silent
+// decides nothing and climbs no rung: the orchestrator runs again under its next rerun, with no paths stored. A second
+// that ends silent on the same request and state, with the watchdog's reason worded otherwise, parks the task for the
+// planner with that fact, and still climbs no rung.
+func TestNeedsFilesPassOrchestratorThatEndsSilentRerunsThenParks(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
@@ -259,23 +267,38 @@ func TestNeedsFilesPassStoresThePathsWithTheClimb(t *testing.T) {
 	if stage := f.task().Build.Stage; stage != StageOrchestrate {
 		t.Fatalf("build at %q, want orchestrate for the request", stage)
 	}
-	f.failOrchestrator(orchID(0, 0))
-	before := ladderClimbBefore(f, 1)
+	before, rungs := f.task().Build, len(f.task().Rungs)
+	f.failOrchestrator(orchID(before.Rerun, 0), "silent", "silent trip: the model is reading files")
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	task := f.task()
-	want := "returned needs_context: stuck"
-	if task.Build.Failure != want {
-		t.Errorf("task failure %q, want %q", task.Build.Failure, want)
+	if task.Build.Stage != StageOrchestrate || task.Build.Rerun != before.Rerun+1 ||
+		task.Build.Attempt != before.Attempt || len(task.Rungs) != rungs || len(task.NeedsFiles) != 0 {
+		t.Fatalf("build %+v rungs %+v needs files %v after a silent orchestrator, want orchestrate at the next rerun "+
+			"on the same rung with no paths", task.Build, task.Rungs, task.NeedsFiles)
 	}
-	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
-	if want := []string{".git/config"}; !reflect.DeepEqual(task.NeedsFiles, want) {
-		t.Errorf("NeedsFiles = %v, want %v", task.NeedsFiles, want)
+	if start := f.lastStart(); start.ID != orchID(before.Rerun+1, 0) {
+		t.Fatalf("last start %s, want the orchestrator at its next rerun", start.ID)
+	}
+	f.failOrchestrator(orchID(before.Rerun+1, 0), "silent", "silent trip: the model is waiting on a command")
+	f.runner.PassTasks(f.ctx, passEpic, first)
+	task = f.task()
+	if task.Build.Held != HeldParked || task.Build.Attempt != before.Attempt || len(task.Rungs) != rungs ||
+		len(task.NeedsFiles) != 0 {
+		t.Fatalf("build %+v needs files %v after a second silent orchestrator, want it parked on the same rung",
+			task.Build, task.NeedsFiles)
+	}
+	want := "T1 orchestrator " + orchID(before.Rerun+1, 0) + " ended silent with no decision to carry out " +
+		"(silent trip: the model is waiting on a command), as " + orchID(before.Rerun, 0) + " did on the same " +
+		"request and state"
+	if epic := f.epic(); epic.ParkClass != store.ParkClassTask || !strings.HasPrefix(epic.Parked, want) {
+		t.Errorf("epic parked %q as %q, want a task park that opens %q", epic.Parked, epic.ParkClass, want)
 	}
 }
 
-// TestNeedsFilesPassStoresNoPathsForABlockedReturn covers R3: a blocked return whose orchestrator's step fails climbs
-// the task through the request's fallback with no paths, even when it names some.
-func TestNeedsFilesPassStoresNoPathsForABlockedReturn(t *testing.T) {
+// TestNeedsFilesPassOrchestratorThatEndsOtherwiseRunsAgain: a blocked implementer return whose orchestrator step fails,
+// and whose next orchestrator step then ends overtime, runs the orchestrator a third time: each ended otherwise on
+// the request, so none repeats an earlier one, and no rung is climbed and no path is stored.
+func TestNeedsFilesPassOrchestratorThatEndsOtherwiseRunsAgain(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
 	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
@@ -285,12 +308,19 @@ func TestNeedsFilesPassStoresNoPathsForABlockedReturn(t *testing.T) {
 		Result: `{"status":"blocked","summary":"the gate is broken","needs_files":["internal/other/a.go"]}`,
 	}
 	f.pass()
-	f.failOrchestrator(orchID(0, 0))
-	before := ladderClimbBefore(f, 1)
+	before := f.task().Build
+	f.failOrchestrator(orchID(before.Rerun, 0), "failed", "claude exited")
 	f.pass()
-	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
-	if task := f.task(); len(task.NeedsFiles) != 0 {
-		t.Errorf("NeedsFiles = %v, want none", task.NeedsFiles)
+	f.failOrchestrator(orchID(before.Rerun+1, 0), "overtime", "overtime trip: past the model limit")
+	f.pass()
+	task := f.task()
+	if task.Build.Stage != StageOrchestrate || task.Build.Rerun != before.Rerun+2 || task.Build.Held != "" ||
+		task.Build.Attempt != before.Attempt || len(task.NeedsFiles) != 0 {
+		t.Fatalf("build %+v needs files %v, want orchestrate at rerun %d on the same rung with no paths", task.Build,
+			task.NeedsFiles, before.Rerun+2)
+	}
+	if start := f.lastStart(); start.ID != orchID(before.Rerun+2, 0) {
+		t.Errorf("last start %s, want the orchestrator at rerun %d", start.ID, before.Rerun+2)
 	}
 }
 

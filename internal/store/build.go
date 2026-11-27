@@ -25,10 +25,10 @@ var ErrTaskMoved = errors.New("task moved")
 // empty when it refused nothing. Decisions counts the orchestrator decisions carried out on the task. After is the seqs
 // of the tasks the build waits for an integrate batch to take, joined with commas, while it is held waiting, and the
 // tasks it last waited for once that hold ends; it is empty for a build that never waited. Question is the seq of the
-// owner question the build waits on, 0 while it waits on none. Decided is the key of the last rerun, grant or re-brief
-// orreryd carried out on the task's request, which the next such decision is compared with: an identical one on the
-// same state is handed to the planner instead (build.decisionKey). It is empty when no such decision stands, as after a
-// park or an ask.
+// owner question the build waits on, 0 while it waits on none. Decided holds the reruns, grants and re-briefs orreryd
+// carried out on the task's requests since the build last parked, asked or climbed, each a decision's id and key, which
+// every such decision is compared with: one identical to any of them on the same state is handed to the planner instead
+// (build.decisionKey, build.repeatPark). It is empty when none stands.
 type TaskBuild struct {
 	Stage, Base                            string
 	Attempt, Rerun                         int64

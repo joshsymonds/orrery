@@ -50,11 +50,12 @@ func TestDecideHeld(t *testing.T) {
 	parked := store.TaskBuild{
 		Stage: StageGreen, Base: decideBranch, Attempt: 1, Rerun: 1, Held: HeldParked,
 		Revision: "rev", RedRun: "red-run", NoVerdicts: withSeen("", "green-run", "green-key"),
+		Decided: withSeen("", "T3-request-1", "decision-key"),
 	}
 	unparked := parked
 	unparked.Held = ""
 	unparked.Rerun = 2
-	unparked.NoVerdicts = ""
+	unparked.NoVerdicts, unparked.Decided = "", ""
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "stopped and running is released with a rerun",
@@ -72,7 +73,7 @@ func TestDecideHeld(t *testing.T) {
 			want: Action{Kind: ActNone},
 		},
 		{
-			name: "parked and unparked is released with a rerun and no verdicts",
+			name: "parked and unparked is released with a rerun, no no verdicts and no decisions carried out",
 			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: parked}},
 			want: Action{Kind: ActMove, Next: unparked},
 		},
