@@ -265,7 +265,7 @@ func TestAQuestionLeftOpenThroughGapsIsOvertakenWhenTheReleaseEnds(t *testing.T)
 	); err != nil {
 		t.Fatalf("EndEpicWithGaps: %v", err)
 	}
-	if err := s.ReleaseEpic(ctx, claimEpic, nil, Maker{By: MakerOwner}, completedAt()); err != nil {
+	if err := s.ReleaseEpic(ctx, claimEpic, Maker{By: MakerOwner}, completedAt()); err != nil {
 		t.Fatalf("ReleaseEpic: %v", err)
 	}
 	if got := questionsOf(t, s)[0]; !reflect.DeepEqual(got, openStored(keepOld, 1, 1)) {
@@ -333,13 +333,13 @@ func TestStartHeldEpicOvertakesAnOpenHeldQuestion(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 
 	const base = "0123456789abcdef0123456789abcdef01234567"
 	at := overtakenAt()
-	if err := s.StartHeldEpic(ctx, claimEpic, base, at); err != nil {
+	if err := s.StartHeldEpic(ctx, claimEpic, base, "once its last predecessor shipped", at); err != nil {
 		t.Fatalf("StartHeldEpic: %v", err)
 	}
 
@@ -348,7 +348,7 @@ func TestStartHeldEpicOvertakesAnOpenHeldQuestion(t *testing.T) {
 	if got := questionsOf(t, s); !reflect.DeepEqual(got, []EpicQuestion{question}) {
 		t.Errorf("questions after the start = %+v, want the held question overtaken", got)
 	}
-	const why = "the epic started at base " + base + " once its predecessors shipped, without its answer"
+	const why = "the epic started at base " + base + " once its last predecessor shipped, without its answer"
 	want := []EpicDecision{{
 		Seq: 4, ID: "overtaken:Q1", Text: "Q1 held closed as overtaken: " + why + ".", Time: at,
 		Maker: Maker{By: MakerOrreryd},
@@ -371,7 +371,7 @@ func TestStartHeldEpicKeepsAHeldQuestionAnsweredStart(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 	if _, err := s.AnswerQuestion(
@@ -380,7 +380,9 @@ func TestStartHeldEpicKeepsAHeldQuestionAnsweredStart(t *testing.T) {
 		t.Fatalf("AnswerQuestion start: %v", err)
 	}
 
-	if err := s.StartHeldEpic(ctx, claimEpic, "0123456789abcdef0123456789abcdef01234567", overtakenAt()); err != nil {
+	if err := s.StartHeldEpic(
+		ctx, claimEpic, "0123456789abcdef0123456789abcdef01234567", "as the answer start to Q1 chose", overtakenAt(),
+	); err != nil {
 		t.Fatalf("StartHeldEpic: %v", err)
 	}
 

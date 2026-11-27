@@ -11,6 +11,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -80,15 +81,60 @@ func (s *contractService) ReviseContract(
 	return connect.NewResponse(&v1.ReviseContractResponse{Contract: stored, Warnings: warnings}), nil
 }
 
+// NotProposedRefusal returns the message a call that needs a proposed contract is refused with while the contract, or
+// the draft that holds its id, is in state, a contract state or store.ContractDraftState. It names the state and the
+// calls that make the contract proposed.
+func NotProposedRefusal(state string) string {
+	switch state {
+	case store.ContractDraftState:
+		return "state: a draft, not a proposed contract: contract_propose_working proposes the draft as version 1, " +
+			"and until then its rows are written with contract_row"
+	case store.ContractSetAside:
+		return "state: set_aside, not proposed: contract_reopen makes it proposed again"
+	case store.ContractAccepted:
+		return "state: accepted, not proposed: while no epic holds its id, contract_set_aside and then contract_reopen " +
+			"make it proposed again; once an epic holds it, the contract is that epic's record, and epic_close closes " +
+			"the epic"
+	}
+	return fmt.Sprintf("state: %s, not proposed", state)
+}
+
+// StateOf returns the state a store refusal err names, as a *store.ContractStateError carries it, or "" when err is
+// none.
+func StateOf(err error) string {
+	var state *store.ContractStateError
+	if errors.As(err, &state) {
+		return state.State
+	}
+	return ""
+}
+
+// WorkingConversationRefusal returns the message a write to design is refused with when the caller's session is not
+// working, the design's working conversation. It names working, and says that the owner's Continue moves the working
+// conversation to the session it starts.
+func WorkingConversationRefusal(session, working, design string) string {
+	return fmt.Sprintf("caller: resolves to session %s, not the working conversation %s of design %s; only the "+
+		"working conversation writes the design and its contracts, and the owner's Continue moves it to the session "+
+		"Continue starts", session, working, design)
+}
+
+// workingRefusal returns the refusal of a write to a contract by a session that is not the working conversation of its
+// design, as working reports it: permission denied, with WorkingConversationRefusal's message.
+func workingRefusal(working *store.WorkingConversationError) error {
+	return refuseEpic(connect.CodePermissionDenied,
+		WorkingConversationRefusal(working.Session, working.Working, working.Design))
+}
+
 // reviseRefusal returns the refusal a store revise of the contract id gets.
 func reviseRefusal(id string, err error) error {
+	var working *store.WorkingConversationError
 	switch {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
 	case errors.Is(err, store.ErrContractState):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: not proposed")
-	case errors.Is(err, store.ErrNotContractConversation):
-		return refuseEpic(connect.CodePermissionDenied, "caller: not the contract's conversation")
+		return refuseEpic(connect.CodeFailedPrecondition, NotProposedRefusal(StateOf(err)))
+	case errors.As(err, &working):
+		return workingRefusal(working)
 	case errors.Is(err, store.ErrContractVersion):
 		return refuseEpic(connect.CodeAborted, "version: moved, read the contract again")
 	default:
@@ -99,8 +145,8 @@ func reviseRefusal(id string, err error) error {
 // AcceptContract accepts the contract at its newest version, by the sessions row the caller resolves to or by the owner
 // when it resolves to none. Every decision of that version must have an answer. The accept records who made it, as
 // acceptMaker works out. Once the contract is read, the Contracts' AcceptCheck, when it is set, must pass: a refusal of
-// it stores nothing. The accept stores the commit origin's main names in the contract's repository as the contract's
-// base. When that commit cannot be read, the accept is refused and stores nothing.
+// it stores nothing. The accept stores the commit origin's default branch names in the contract's repository as the
+// contract's base. When that commit cannot be read, the accept is refused and stores nothing.
 func (s *contractService) AcceptContract(
 	ctx context.Context,
 	req *connect.Request[v1.AcceptContractRequest],
@@ -129,14 +175,17 @@ func (s *contractService) AcceptContract(
 			return nil, acceptCheckError(err)
 		}
 	}
-	base, err := s.originMain(ctx, record.Repository)
+	base, err := s.originHead(ctx, record.Repository)
 	if err != nil {
-		return nil, refuseEpic(connect.CodeFailedPrecondition, "base: fetch origin main: "+err.Error())
+		return nil, refuseEpic(connect.CodeFailedPrecondition, "base: fetch origin's default branch: "+err.Error())
 	}
 	change := s.contractChange(session, req.Msg.GetWords())
 	change.Base = base
 	change.Maker = maker
 	err = s.contracts.Store.AcceptContract(ctx, id, change)
+	if StateOf(err) == store.ContractAccepted {
+		return nil, s.acceptedAlready(ctx, id)
+	}
 	if err != nil {
 		return nil, acceptRefusal(id, err)
 	}
@@ -162,13 +211,34 @@ func acceptCheckError(err error) error {
 	return refuseEpic(connect.CodeFailedPrecondition, err.Error())
 }
 
+// acceptedAlready returns the refusal of an accept of the contract id, which is accepted already: it says so, and names
+// the epic that holds its id with that epic's phase, or that no epic holds it yet and epic_create makes one. A failed
+// read of the designs is internal.
+func (s *contractService) acceptedAlready(ctx context.Context, id string) error {
+	designs, err := s.contracts.Store.Designs(ctx)
+	if err != nil {
+		return epicStoreError(fmt.Errorf("list designs: %w", err))
+	}
+	for _, record := range designs {
+		for _, member := range record.Contracts {
+			if member.ID == id && member.Epic != "" {
+				return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+					"state: accepted already, and epic %s holds it, in phase %s; epic_get reads the epic",
+					member.Epic, member.EpicPhase))
+			}
+		}
+	}
+	return refuseEpic(connect.CodeFailedPrecondition,
+		"state: accepted already, and no epic holds it yet; epic_create makes its epic")
+}
+
 // acceptRefusal returns the refusal a store accept of the contract id gets.
 func acceptRefusal(id string, err error) error {
 	switch {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
 	case errors.Is(err, store.ErrContractState):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: not proposed")
+		return refuseEpic(connect.CodeFailedPrecondition, NotProposedRefusal(StateOf(err)))
 	case errors.Is(err, store.ErrOpenDecisions):
 		return refuseEpic(connect.CodeFailedPrecondition, "decisions: "+err.Error())
 	default:
@@ -262,9 +332,13 @@ func setAsideRefusal(id string, err error) error {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
 	case errors.Is(err, store.ErrContractEpic):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: accepted, and an epic holds its id")
+		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+			"state: accepted, and an epic holds its id: the contract is the record of epic %s and is not set aside; "+
+				"epic_close closes that epic to stop its work", id))
 	case errors.Is(err, store.ErrContractState):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: not proposed, or accepted with no epic")
+		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+			"state: %s: only a proposed contract, or an accepted one that no epic holds, is set aside; a set aside "+
+				"contract is set aside already, and contract_reopen makes it proposed again", StateOf(err)))
 	default:
 		return epicStoreError(err)
 	}
@@ -305,7 +379,10 @@ func reopenRefusal(id string, err error) error {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
 	case errors.Is(err, store.ErrContractState):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: not set aside")
+		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+			"state: %s, not set aside: only a set aside contract is reopened; a proposed contract is revised as it "+
+				"is, with contract_revise, and an accepted one that no epic holds is set aside first, with "+
+				"contract_set_aside", StateOf(err)))
 	default:
 		return epicStoreError(err)
 	}
@@ -316,45 +393,61 @@ func (s *contractService) contractChange(session, words string) store.ContractCh
 	return store.ContractChange{Session: session, Words: words, At: s.contracts.Now().Unix()}
 }
 
-// originMain returns the commit origin's main names in repository: what OriginMain returns when the Contracts sets it,
-// and otherwise the commit fetchOriginMain fetches on the controller's Host.
-func (s *contractService) originMain(ctx context.Context, repository string) (string, error) {
-	if s.contracts.OriginMain != nil {
-		return s.contracts.OriginMain(ctx, repository)
+// originHead returns the commit origin's default branch names in repository: what OriginHead returns when the
+// Contracts sets it, and otherwise the commit fetchOriginHead fetches on the controller's Host.
+func (s *contractService) originHead(ctx context.Context, repository string) (string, error) {
+	if s.contracts.OriginHead != nil {
+		return s.contracts.OriginHead(ctx, repository)
 	}
 	host, err := s.controllerHost()
 	if err != nil {
 		return "", err
 	}
-	return fetchOriginMain(ctx, host, repository)
+	return fetchOriginHead(ctx, host, repository)
 }
 
-// FetchOriginMain fetches origin's main into refs/remotes/origin/main of repository on this machine's Host, as
-// fetchOriginMain does, and returns the full commit that ref names.
-func FetchOriginMain(ctx context.Context, repository string) (string, error) {
+// FetchOriginHead fetches origin's default branch in repository on this machine's Host, as fetchOriginHead does, and
+// returns the full commit it names.
+func FetchOriginHead(ctx context.Context, repository string) (string, error) {
 	// This serves the controller's own work: the contract stage fetches origin on this machine, not on an epic's host.
-	return fetchOriginMain(ctx, hostexec.NewLocal(), repository)
+	return fetchOriginHead(ctx, hostexec.NewLocal(), repository)
 }
 
-// FetchOriginMainOn fetches origin's main into refs/remotes/origin/main of repository on host, as fetchOriginMain does,
-// and returns the full commit that ref names. A held epic starts from the commit it returns, on the host it lives on.
-func FetchOriginMainOn(ctx context.Context, host hostexec.Host, repository string) (string, error) {
-	return fetchOriginMain(ctx, host, repository)
+// FetchOriginHeadOn fetches origin's default branch in repository on host, as fetchOriginHead does, and returns the full
+// commit it names. A held epic starts from the commit it returns, on the host it lives on.
+func FetchOriginHeadOn(ctx context.Context, host hostexec.Host, repository string) (string, error) {
+	return fetchOriginHead(ctx, host, repository)
 }
 
-// fetchOriginMain fetches origin's main into refs/remotes/origin/main of repository on host, and returns the full
-// commit that ref names. The fetch is a remote run: git never prompts for a login (GIT_TERMINAL_PROMPT=0), so a fetch
-// that needs one fails, and the run's process group is killed whole once ctx ends, so a transport it started does not
-// outlive the accept.
-func fetchOriginMain(ctx context.Context, host hostexec.Host, repository string) (string, error) {
-	_, err := host.Git(ctx, hostexec.GitCall{
+// fetchOriginHead reads origin's default branch, the branch origin's HEAD names, with git ls-remote --symref origin
+// HEAD, as the release reads it (hostrepo.ParseRemoteHead). It fetches that branch into its remote-tracking ref of
+// repository on host, points refs/remotes/origin/HEAD at that ref (hostrepo.RecordOriginHead), so the ref-move guard
+// knows the branch without reaching origin, and returns the full commit the ref names. The ls-remote and the fetch are
+// remote runs: git never prompts for a login (GIT_TERMINAL_PROMPT=0), so a run that needs one fails, and the run's
+// process group is killed whole once ctx ends, so a transport it started does not outlive the accept.
+func fetchOriginHead(ctx context.Context, host hostexec.Host, repository string) (string, error) {
+	listing, err := host.Git(ctx, hostexec.GitCall{
+		Dir: repository, Args: hostrepo.LsRemoteHeadArgs("origin"), Remote: true, WaitDelay: originFetchGrace,
+	})
+	if err != nil {
+		return "", fmt.Errorf("git ls-remote origin: %w", err)
+	}
+	branch, _, err := hostrepo.ParseRemoteHead("origin", string(listing))
+	if err != nil {
+		return "", fmt.Errorf("read origin's default branch: %w", err)
+	}
+	tracking := hostrepo.TrackingRef(branch)
+	_, err = host.Git(ctx, hostexec.GitCall{
 		Dir:       repository,
-		Args:      []string{"fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"},
+		Args:      []string{"fetch", "--no-tags", "origin", "+" + branch + ":" + tracking},
 		Remote:    true,
 		WaitDelay: originFetchGrace,
 	})
 	if err != nil {
-		return "", fmt.Errorf("git fetch origin: %w", err)
+		return "", fmt.Errorf("git fetch origin %s: %w", branch, err)
 	}
-	return stepGitResolve(ctx, host, repository, "refs/remotes/origin/main")
+	if recordErr := hostrepo.RecordOriginHead(ctx, host, repository, branch); recordErr != nil {
+		return "", fmt.Errorf("%w", recordErr)
+	}
+	return stepGitResolve(ctx, host, repository, tracking)
 }

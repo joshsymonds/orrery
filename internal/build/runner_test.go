@@ -182,8 +182,8 @@ func newPassFixture(t *testing.T, reviewGates ...string) *passFixture {
 }
 
 // newPassFixtureWith returns a fixture whose epic declares revs as its reviewers. Its review gates are the names of its
-// enabled task-stage reviewers in order, as epic_create fills them. Its repository has main at the base, and the epic
-// has no branch yet.
+// enabled task-stage reviewers in order, as epic_create fills them. Its repository has main at the base, recorded as
+// origin's default branch, and the epic has no branch yet.
 func newPassFixtureWith(t *testing.T, revs []reviewers.Reviewer) *passFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -218,6 +218,7 @@ func newPassFixtureWith(t *testing.T, revs []reviewers.Reviewer) *passFixture {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
 	buildRun(t, setup.epic.Repository, "update-ref", "refs/heads/main", setup.base)
+	buildRun(t, setup.epic.Repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
 	fakeEvidence := &passEvidence{store: s}
 	return &passFixture{
@@ -598,6 +599,63 @@ func TestPassRedFailingAtBaseSnapshotsRefsAndStartsImplementer(t *testing.T) {
 	}
 	if want := ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}); start.Workspace != want {
 		t.Errorf("start Workspace = %s, want %s", start.Workspace, want)
+	}
+}
+
+// TestPassImplementerSnapshotResolvesAnUnrecordedDefaultBranch checks that an implementer's snapshot of a repository
+// whose origin remote exists but whose refs/remotes/origin/HEAD is not set, as after git init and a push, reads origin's
+// default branch from origin, trunk here, records it, and names it in the snapshot the step is checked against.
+func TestPassImplementerSnapshotResolvesAnUnrecordedDefaultBranch(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	buildRun(t, f.repo, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+	origin := t.TempDir()
+	buildRun(t, origin, "init", "-q", "--bare", "-b", "trunk")
+	buildRun(t, f.repo, "remote", "add", "origin", origin)
+	buildRun(t, f.repo, "push", "-q", "origin", f.base+":refs/heads/trunk")
+	f.pass()
+	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.pass()
+
+	if refs := f.task().Build.Refs; !strings.Contains(refs, `"default":"refs/heads/trunk"`) {
+		t.Fatalf("Refs = %s, want a snapshot naming refs/heads/trunk as the default branch", refs)
+	}
+	if got := buildRun(t, f.repo, "symbolic-ref", "refs/remotes/origin/HEAD"); got != "refs/remotes/origin/trunk" {
+		t.Fatalf("refs/remotes/origin/HEAD = %s, want refs/remotes/origin/trunk", got)
+	}
+	if len(f.steps.starts) != 1 || slices.ContainsFunc(f.tells(), func(tell string) bool {
+		return strings.Contains(tell, "ref guard")
+	}) {
+		t.Fatalf("starts = %d, tells = %q, want the implementer started and no ref guard tell", len(f.steps.starts),
+			f.tells())
+	}
+}
+
+// TestPassImplementerSnapshotWithOriginUnreadableTellsAndStarts checks that an implementer's snapshot of a repository
+// whose origin cannot be read, and which records no default branch, does not stop the step: the implementer starts, its
+// snapshot protects no branch by that name, and the epic is told why, with the read's error, in the snapshot's write.
+func TestPassImplementerSnapshotWithOriginUnreadableTellsAndStarts(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	buildRun(t, f.repo, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+	missing := filepath.Join(t.TempDir(), "no-origin")
+	buildRun(t, f.repo, "remote", "add", "origin", missing)
+	f.pass()
+	f.addRun(f.lastRun().id, evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
+	f.pass()
+
+	if len(f.steps.starts) != 1 {
+		t.Fatalf("Start calls = %d, want the implementer started", len(f.steps.starts))
+	}
+	if refs := f.task().Build.Refs; !strings.Contains(refs, `"default":""`) {
+		t.Fatalf("Refs = %s, want a snapshot naming no default branch", refs)
+	}
+	told := slices.ContainsFunc(f.tells(), func(tell string) bool {
+		return strings.HasPrefix(tell, "T1 the ref guard could not read origin's default branch") &&
+			strings.Contains(tell, missing)
+	})
+	if !told {
+		t.Fatalf("tells = %q, want one saying the ref guard could not read origin, naming %s", f.tells(), missing)
 	}
 }
 

@@ -153,8 +153,9 @@ func (r *Runner) startReleaseStep(ctx context.Context, epic store.EpicRow, act A
 // startKindStep starts the release step at position of epic, which names a kind, as a check of the release run act
 // names, stored under act's id, so the release reads the check as the step's work. The check runs `orrery release-step`
 // with the step's kind and parameters (releasestep.Argv) under a holder, in a worktree of the epic's repository detached
-// at act's start, within the kind's limit (releasestep.Limit). That command carries out the step's mechanics and checks
-// its postcondition in code, and the step passes when it exits 0 (recordKindStep). The command names the epic's title
+// at act's start, within the kind's limit (releasestep.Limit). A kind that does the controller's work runs on the
+// controller's own host (releasestep.OnController), and any other on the epic's host. That command carries out the step's
+// mechanics and checks its postcondition in code, and the step passes when it exits 0 (recordKindStep). The command names the epic's title
 // as the change. A runner given no orrery binary records the step failed at once.
 func (r *Runner) startKindStep(
 	ctx context.Context, epic store.EpicRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
@@ -165,8 +166,9 @@ func (r *Runner) startKindStep(
 	start := act.Items[1]
 	check := store.NodeCheck{
 		ID: act.IDs[0], Epic: epic.ID, Path: act.Path, Revision: start,
-		Argv:  releasestep.Argv(r.orrery, step.Kind, step.Params, start, epic.Title),
-		Limit: int64(releasestep.Limit(step.Kind) / time.Second),
+		Argv:         releasestep.Argv(r.orrery, step.Kind, step.Params, start, epic.Title),
+		Limit:        int64(releasestep.Limit(step.Kind) / time.Second),
+		OnController: releasestep.OnController(step.Kind),
 	}
 	if _, err := r.checks.Run(ctx, check); err != nil {
 		return fmt.Errorf("start release step %d of epic %s: %w", position, epic.ID, err)
@@ -344,9 +346,6 @@ func (r *Runner) originHeld(
 // passed is recorded with releaseDone.
 const releaseCheckFailed = "failed"
 
-// releaseReasonMax caps how many bytes of the last line a failed check wrote to its stderr the step's reason carries.
-const releaseReasonMax = 1024
-
 // recordKindStep records the release step at position of epic, which names a kind, once its check has ended. The step
 // passes when the check ran, did not time out and exited 0, which `orrery release-step` does only once it has checked
 // the step's postcondition in code and found it held. Its evidence is what the check wrote to its stdout, the facts that
@@ -385,9 +384,13 @@ func (r *Runner) recordKindStep(
 	return nil
 }
 
+// kindStepReasonLines is how many of the newest non-blank lines of each of a failed check's stdout and stderr its reason
+// keeps.
+const kindStepReasonLines = 20
+
 // kindStepReason returns why the check of a release step that names a kind did not pass, or "" when it did: the reason
-// it did not run, its limit when it ran past it, or the status it exited with and the last line it wrote to its stderr,
-// which is where the command says why the step failed.
+// it did not run, its limit when it ran past it, or the status it exited with, then the newest lines it wrote to its
+// stdout and to its stderr, where the command says why the step failed. A stream with no line to show is left out.
 func kindStepReason(check store.NodeCheck) string {
 	switch {
 	case check.NotRun != "":
@@ -395,24 +398,21 @@ func kindStepReason(check store.NodeCheck) string {
 	case check.TimedOut:
 		return fmt.Sprintf("the step ran past its limit of %ds", check.Limit)
 	case check.Exit != 0:
-		reason := fmt.Sprintf("the step exited %d", check.Exit)
-		if line := lastLine(check.Stderr); line != "" {
-			reason += ": " + line
-		}
-		return reason
+		return fmt.Sprintf("the step exited %d", check.Exit) +
+			outputBlock("stdout", check.Stdout) + outputBlock("stderr", check.Stderr)
 	}
 	return ""
 }
 
-// lastLine returns the last line of text that is not blank, trimmed and cut to releaseReasonMax bytes, or "" when every
-// line is blank.
-func lastLine(text string) string {
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	line := strings.TrimSpace(lines[len(lines)-1])
-	if len(line) > releaseReasonMax {
-		line = strings.ToValidUTF8(line[:releaseReasonMax], "")
+// outputBlock returns the block of a failed check's reason that shows the newest kindStepReasonLines non-blank lines of
+// text, which the check wrote to the stream name, under a line that names the stream. It is "" when text holds no
+// non-blank line.
+func outputBlock(name, text string) string {
+	lines := lastLines(text, kindStepReasonLines)
+	if lines == "" {
+		return ""
 	}
-	return line
+	return "\n" + name + ":\n" + lines
 }
 
 // releaseStepEnd returns the HEAD of the release step whose row is row, which ran in worktree wt on host from start, and
@@ -508,9 +508,10 @@ func (r *Runner) failJudge(ctx context.Context, epic store.EpicRow, act Action, 
 }
 
 // releaseJudgePrompt returns the prompt of a release judge: the release's promise, how a postcondition that names the
-// released commit is read (releaseHeldRule), the step, commits and evidence of each agent step of steps that passed,
-// and the step and evidence of each step that names a kind and passed, whose postcondition code checked and found held,
-// so the judge takes it as met. The judge decides from that and from read-only checks of the repository.
+// released commit is read (releaseHeldRule), the step, commits and evidence of each agent step of steps that passed
+// after the last replan, and the step and evidence of each such step that names a kind, whose postcondition code
+// checked and found held, so the judge takes it as met. The judge decides from that and from read-only checks of the
+// repository.
 func releaseJudgePrompt(then string, steps []store.EpicReleaseStep, runs []store.ReleaseRun) string {
 	var prompt strings.Builder
 	prompt.WriteString(
@@ -519,8 +520,9 @@ func releaseJudgePrompt(then string, steps []store.EpicReleaseStep, runs []store
 	)
 	fmt.Fprintf(&prompt, "The release promised:\n%s\n\n%s\n\n", then, releaseHeldRule)
 	var agentRuns, kindRuns []store.ReleaseRun
+	since := store.LastReplan(runs)
 	for _, run := range runs {
-		if run.Part != store.ReleasePartStep || !run.Passed {
+		if run.Part != store.ReleasePartStep || !run.Passed || run.Attempt <= since {
 			continue
 		}
 		if run.Position >= 1 && run.Position <= int64(len(steps)) && steps[run.Position-1].Kind != "" {

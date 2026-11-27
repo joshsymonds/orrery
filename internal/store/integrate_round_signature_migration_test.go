@@ -6,12 +6,22 @@ import (
 )
 
 // TestIntegrateRoundSignatureMigrationBackfillsRestarts checks that the migration adding integrate_rounds' signature
-// gives a round recorded before it whose step ended engine_restarted the signature of a restarted round, so the rounds
+// gives a round recorded before it, at the version just before it, whose step ended engine_restarted the signature of a restarted round, so the rounds
 // after it pass over it, and leaves every other round with none.
 func TestIntegrateRoundSignatureMigrationBackfillsRestarts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, provider := storeAtVersion(t, 124)
+	images, err := storeImages.versions()
+	if err != nil {
+		t.Fatalf("make store version images: %v", err)
+	}
+	var before int64
+	for version := range images {
+		if version < 145 {
+			before = max(before, version)
+		}
+	}
+	s, provider := storeAtVersion(t, before)
 	for _, step := range []struct{ id, end string }{{"step-restarted", "engine_restarted"}, {"step-stopped", "stopped"}} {
 		if _, err := s.fixtureExec(ctx, `INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision,
 			worktree, done_value, read_only, owned, gate, gate_limit, started, checks, result, status, end_value, reason,

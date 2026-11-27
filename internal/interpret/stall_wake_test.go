@@ -218,10 +218,10 @@ func TestEpicStallWakesBusyStatesKeepAnIdleEpicFromStalling(t *testing.T) {
 		}},
 		{name: "a pause", edit: func(flow *store.EpicFlow) { flow.Epic.Paused = true }},
 		{name: "a park", edit: func(flow *store.EpicFlow) { flow.Epic.Parked = "waiting for the owner" }},
-		{name: "the met_at_base phase", edit: setPhase(phaseMetAtBase)},
+		{name: "the met_at_base phase", edit: setPhase("met_at_base")},
 		{name: "the ended_with_gaps phase", edit: setPhase(phaseEndedWithGaps)},
-		{name: "the done phase", edit: setPhase(phaseDone)},
-		{name: "the released phase", edit: setPhase(phaseReleased)},
+		{name: "the done phase", edit: setPhase("done")},
+		{name: "the released phase", edit: setPhase("released")},
 		{name: "the stopped phase", edit: setPhase(store.PhaseStopped)},
 	}
 	for _, tc := range busy {

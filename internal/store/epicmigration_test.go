@@ -124,7 +124,7 @@ func epicTableColumns() map[string][]string {
 		},
 		"epic_node_checks": {
 			"id", "epic", "path", "revision", "argv", "limit_seconds", "needs", "state", "grant_id", "holder", "exit",
-			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines",
+			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
@@ -161,7 +161,7 @@ func epicTableColumns() map[string][]string {
 		// files and remove_files, the files a change_approach action adds and removes, are 00077_gambit_ladder.sql.
 		// reviewer, the reviewer a rerun_review action names, is 00079_gap_reconcile.sql.
 		"planner_actions": {
-			"epic", "turn", "position", "kind", "node", "task", "close_kind", "by_epic", "undo_none", "reason", "state",
+			"epic", "turn", "position", "kind", "node", "task", "close_kind", "by_epic", "reason", "state",
 			"refusal", "park", "requirement", "item", "deliverable", "files", "remove_files", "reviewer",
 			// The tasks a split action's descendants are, from 00104_task_split_test_runs.sql.
 			"split_tasks",

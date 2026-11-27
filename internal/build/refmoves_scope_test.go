@@ -10,6 +10,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+// scopeDefaultRef is the local branch of origin's default branch in the scope tests, whose move Compare marks Parks.
+const scopeDefaultRef = "refs/heads/main"
+
 // detachStep checks out the implementer's worktree of the test task at commit, as the implementer leaves it when it makes
 // commit, so commit is one of the step's commits.
 func detachStep(t *testing.T, f *passFixture, commit string) {
@@ -94,9 +97,16 @@ func TestRefMovesScopeKeepsBlamableMoves(t *testing.T) {
 		{name: "epic branch", move: RefMove{Ref: BranchRef(passEpic), From: base, To: unrelated}, want: true},
 		{name: "epic refs", move: RefMove{Ref: "refs/orrery/epic/state", To: unrelated}, want: true},
 		{name: "another epic's refs", move: RefMove{Ref: "refs/orrery/other/state", To: unrelated}},
-		{name: "main to an unrelated commit", move: RefMove{Ref: mainRef, From: base, To: unrelated, Parks: true}},
-		{name: "main to a step commit", move: RefMove{Ref: mainRef, From: base, To: holding, Parks: true}, want: true},
-		{name: "main deleted", move: RefMove{Ref: mainRef, From: base, Parks: true}},
+		{
+			name: "main to an unrelated commit",
+			move: RefMove{Ref: scopeDefaultRef, From: base, To: unrelated, Parks: true},
+		},
+		{
+			name: "main to a step commit",
+			move: RefMove{Ref: scopeDefaultRef, From: base, To: holding, Parks: true},
+			want: true,
+		},
+		{name: "main deleted", move: RefMove{Ref: scopeDefaultRef, From: base, Parks: true}},
 		{
 			name: "primary branch to an unrelated commit",
 			move: RefMove{Ref: "refs/heads/work", From: base, To: unrelated, Parks: true},
@@ -152,7 +162,7 @@ func TestRefMovesScopeCheckNodeKeepsOnlyTheEpicsOwnRefs(t *testing.T) {
 	moved := looseCommit(t, repo, base, "moved")
 	own := RefMove{Ref: BranchRef(passEpic), From: base, To: moved}
 	moves := []RefMove{
-		{Ref: mainRef, From: base, To: moved, Parks: true},
+		{Ref: scopeDefaultRef, From: base, To: moved, Parks: true},
 		own,
 		{Ref: headRef, From: "refs/heads/main " + base, To: "refs/heads/main " + moved, Parks: true},
 	}

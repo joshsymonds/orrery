@@ -78,7 +78,8 @@ func (r *Runner) record(ctx context.Context, epic store.EpicRow, view View, acti
 	}
 }
 
-// snapshotRefs stores the refs snapshot the implementer's step is checked against.
+// snapshotRefs stores the refs snapshot the implementer's step is checked against, with the tell snapshotOf gives when
+// origin's default branch could not be read, in the same write.
 func (r *Runner) snapshotRefs(ctx context.Context, epic store.EpicRow, view View) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	host, err := r.hostOf(epic)
@@ -86,13 +87,18 @@ func (r *Runner) snapshotRefs(ctx context.Context, epic store.EpicRow, view View
 		r.report(ctx, epic.ID, seq, "snapshot refs", err)
 		return false
 	}
-	snap, err := snapshotOf(ctx, host, r.store, epic)
+	snap, tell, err := snapshotOf(ctx, host, r.store, epic)
 	if err != nil {
 		r.report(ctx, epic.ID, seq, "snapshot refs", err)
 		return false
 	}
 	next := from
 	next.Refs = snap
+	if tell != "" {
+		tells := []string{taskLabel(seq) + " " + tell}
+		return r.written(ctx, epic.ID, seq, "store refs snapshot",
+			r.store.SetTaskBuildTelling(ctx, epic.ID, seq, from, next, tells, r.now()))
+	}
 	return r.written(ctx, epic.ID, seq, "store refs snapshot", r.store.SetTaskBuild(ctx, epic.ID, seq, from, next))
 }
 
