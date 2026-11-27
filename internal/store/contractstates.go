@@ -13,8 +13,28 @@ import (
 // ErrContractState reports that a contract is in a state the change does not apply to.
 var ErrContractState = errors.New("contract is in another state")
 
-// ErrNotContractConversation reports that the caller is not the conversation that proposed the contract.
-var ErrNotContractConversation = errors.New("caller is not the contract's conversation")
+// ContractDraftState is the State a ContractStateError names for an id that a draft holds, which is no contract yet.
+const ContractDraftState = "draft"
+
+// ContractStateError reports that Contract is in State, a state the change does not apply to, or a draft when State is
+// ContractDraftState. It matches ErrContractState.
+type ContractStateError struct{ Contract, State string }
+
+func (e *ContractStateError) Error() string {
+	return fmt.Sprintf("contract %s is %s: %v", e.Contract, e.State, ErrContractState)
+}
+
+// Unwrap returns ErrContractState.
+func (e *ContractStateError) Unwrap() error { return ErrContractState }
+
+// WorkingConversationError reports that the session writing a version of Contract is Session, not Working, the working
+// conversation of Design, the design the contract is in (the contract itself when it is in no design).
+type WorkingConversationError struct{ Contract, Design, Session, Working string }
+
+func (e *WorkingConversationError) Error() string {
+	return fmt.Sprintf("contract %s: session %s is not the working conversation %s of design %s",
+		e.Contract, e.Session, e.Working, e.Design)
+}
 
 // ErrContractVersion reports that the version a revision names is not the one after the contract's newest version.
 var ErrContractVersion = errors.New("contract version moved")
@@ -43,8 +63,8 @@ type ContractChange struct {
 
 // ReviseContract appends revision as the next version of the contract id, and deletes the contract's working copy in the
 // same write. It returns an error that matches ErrNoContract when no contract has id, ErrContractState unless the
-// contract is proposed, ErrNotContractConversation unless revision.Writer is the writer of version 1, and
-// ErrContractVersion unless revision.Version is one after the newest version. It appends no state.
+// contract is proposed, a *WorkingConversationError unless revision.Writer is the working conversation of the design the
+// contract is in, and ErrContractVersion unless revision.Version is one after the newest version. It appends no state.
 func (s *Store) ReviseContract(ctx context.Context, id string, revision ContractVersion) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		listing, err := readContractListing(ctx, queries, id)
@@ -52,10 +72,10 @@ func (s *Store) ReviseContract(ctx context.Context, id string, revision Contract
 			return err
 		}
 		if listing.State != ContractProposed {
-			return fmt.Errorf("contract %s is %s: %w", id, listing.State, ErrContractState)
+			return &ContractStateError{Contract: id, State: listing.State}
 		}
-		if revision.Writer != listing.Conversation {
-			return fmt.Errorf("contract %s: %w", id, ErrNotContractConversation)
+		if writerErr := requireWorkingWriter(ctx, queries, id, revision.Writer); writerErr != nil {
+			return writerErr
 		}
 		if revision.Version != listing.Version+1 {
 			return fmt.Errorf(
@@ -78,6 +98,35 @@ func (s *Store) ReviseContract(ctx context.Context, id string, revision Contract
 	})
 }
 
+// requireWorkingWriter returns a *WorkingConversationError unless writer is the working conversation of the design the
+// contract id is in, which is the contract itself when it is in no design, since a contract in no design reads as a
+// design of one (requireDesignWriter). Read with queries.
+func requireWorkingWriter(ctx context.Context, queries *sqlcgen.Queries, id, writer string) error {
+	design, err := contractDesignOf(ctx, queries, id)
+	if err != nil {
+		return err
+	}
+	if design == "" {
+		design = id
+	}
+	return requireDesignWriter(ctx, queries, design, id, writer)
+}
+
+// requireDesignWriter returns a *WorkingConversationError naming contract unless writer is the working conversation of
+// design. The working conversation is the design's newest conversation (readDesignConversation), so a session the
+// owner's Continue started writes the design and its contracts, and the session it replaced no longer does. Read with
+// queries.
+func requireDesignWriter(ctx context.Context, queries *sqlcgen.Queries, design, contract, writer string) error {
+	working, err := readDesignConversation(ctx, queries, design)
+	if err != nil {
+		return fmt.Errorf("read working conversation of design %s: %w", design, err)
+	}
+	if writer != working {
+		return &WorkingConversationError{Contract: contract, Design: design, Session: writer, Working: working}
+	}
+	return nil
+}
+
 // AcceptContract accepts the contract id at its newest version. It returns an error that matches ErrNoContract when no
 // contract has id, ErrContractState unless the contract is proposed, and an error that matches ErrOpenDecisions, ending
 // with the open ids joined by ", ", while a decision of the newest version has no answer.
@@ -88,7 +137,7 @@ func (s *Store) AcceptContract(ctx context.Context, id string, change ContractCh
 			return err
 		}
 		if listing.State != ContractProposed {
-			return fmt.Errorf("contract %s is %s: %w", id, listing.State, ErrContractState)
+			return &ContractStateError{Contract: id, State: listing.State}
 		}
 		newest, err := queries.GetContractVersion(ctx, sqlcgen.GetContractVersionParams{
 			Contract: id, Version: listing.Version,
@@ -123,7 +172,7 @@ func (s *Store) SetAsideContract(ctx context.Context, id string, change Contract
 			return err
 		}
 		if listing.State != ContractProposed && listing.State != ContractAccepted {
-			return fmt.Errorf("contract %s is %s: %w", id, listing.State, ErrContractState)
+			return &ContractStateError{Contract: id, State: listing.State}
 		}
 		if listing.State == ContractAccepted {
 			epics, countErr := queries.CountEpic(ctx, id)
@@ -147,7 +196,7 @@ func (s *Store) ReopenContract(ctx context.Context, id string, change ContractCh
 			return err
 		}
 		if listing.State != ContractSetAside {
-			return fmt.Errorf("contract %s is %s: %w", id, listing.State, ErrContractState)
+			return &ContractStateError{Contract: id, State: listing.State}
 		}
 		return appendContractState(withEpicEvent(ctx), queries, id, ContractProposed, listing.Version, change)
 	})

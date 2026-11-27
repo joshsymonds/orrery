@@ -8,6 +8,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -528,7 +529,7 @@ func (r *Runner) refMoves(ctx context.Context, epic store.EpicRow, before, base,
 	if err != nil {
 		return nil, err
 	}
-	after, err := snapshotOf(ctx, host, r.store, epic)
+	after, err := localSnapshotOf(ctx, host, r.store, epic)
 	if err != nil {
 		return nil, err
 	}
@@ -543,9 +544,30 @@ func (r *Runner) refMoves(ctx context.Context, epic store.EpicRow, before, base,
 	return moves, nil
 }
 
-// snapshotOf returns a snapshot of epic's repository. It leaves out the branch of every epic that shares the
-// repository, since an epic's own branch is the work the build commits and not a move the implementer made.
-func snapshotOf(ctx context.Context, host hostexec.Host, s Store, epic store.EpicRow) (string, error) {
+// snapshotOf returns the refs snapshot of epic's repository on host that its implementer's step is checked against,
+// leaving out the branch of every epic in that repository. The move guard protects origin's default branch, so a
+// repository that records none first has it read from origin and recorded (hostrepo.EnsureDefaultBranch). A read that
+// fails, as when origin cannot be reached or its HEAD names no branch, does not stop the step: the snapshot is taken
+// protecting no branch by that name, and the second return is the tell that says so, with the read's error, for the
+// epic's planner and steerer. It is "" when the branch was read or recorded.
+func snapshotOf(ctx context.Context, host hostexec.Host, st Store, epic store.EpicRow) (string, string, error) {
+	var tell string
+	if _, ensureErr := hostrepo.EnsureDefaultBranch(ctx, host, epic.Repository); ensureErr != nil {
+		tell = "the ref guard could not read origin's default branch, so this step's ref moves park only on the " +
+			"primary checkout's branch and HEAD, and each move is still told; the next snapshot reads origin again: " +
+			ensureErr.Error()
+	}
+	snap, err := localSnapshotOf(ctx, host, st, epic)
+	if err != nil {
+		return "", "", err
+	}
+	return snap, tell, nil
+}
+
+// localSnapshotOf returns the refs snapshot of epic's repository on host, leaving out the branch of every epic in that
+// repository, with origin's default branch as the repository records it. It reads no remote: the snapshot an
+// implementer's step ends with is compared with the one it started with, which names the branch (Compare).
+func localSnapshotOf(ctx context.Context, host hostexec.Host, s Store, epic store.EpicRow) (string, error) {
 	epics, err := s.Epics(ctx)
 	if err != nil {
 		return "", fmt.Errorf("list epics: %w", err)

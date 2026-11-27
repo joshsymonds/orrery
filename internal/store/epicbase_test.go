@@ -19,7 +19,7 @@ const (
 )
 
 // baseMovedText is the tell moving buildEpic from baseFrom to baseTo adds.
-const baseMovedText = "base moved from " + baseFrom + " to " + baseTo + ", origin's main"
+const baseMovedText = "base moved from " + baseFrom + " to " + baseTo + ", origin's default branch"
 
 // openBaseStore opens a fresh store with buildEpic accepted at base from, with no task, and returns it.
 func openBaseStore(ctx context.Context, t *testing.T, from string) *store.Store {

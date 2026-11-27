@@ -30,7 +30,7 @@ type Request struct {
 // OriginURL returns the URL of the origin remote of the checkout at repository on host, with the surrounding space
 // trimmed. It fails when git fails, as it does for a repository with no origin.
 func OriginURL(ctx context.Context, host hostexec.Host, repository string) (string, error) {
-	out, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: []string{"remote", "get-url", "origin"}})
+	out, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: []string{"remote", "get-url", originRemote}})
 	if err != nil {
 		return "", fmt.Errorf("origin of %s: %w", repository, err)
 	}

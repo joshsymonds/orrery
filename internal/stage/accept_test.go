@@ -131,6 +131,7 @@ func TestStageAcceptRefusesWhileDiscoveryHasNotCounted(t *testing.T) {
 	fx, _ := newStageAcceptFixture(t)
 	const noDiscovery = "no counted discovery"
 	requireAcceptRefusal(t, fx, acceptContract, noDiscovery)
+	requireAcceptRefusal(t, fx, acceptContract, "design_steelman runs the discovery pass")
 
 	running, err := steelmanPass(t, fx, stageDesign, &v1.SteelmanRequest{})
 	if err != nil {
@@ -160,7 +161,8 @@ func TestStageAcceptRefusesWhileFindingNamingContractIsOpen(t *testing.T) {
 	seedLedgerStep(t, fx, ledgerDiscovery, store.StepDiscovery, acceptDiscoveryReturn(t,
 		ledgerFinding("S1", acceptContract), ledgerFinding("S2", acceptOther)))
 
-	requireAcceptRefusal(t, fx, acceptContract, "item S1 is open and names contract "+acceptContract)
+	requireAcceptRefusal(t, fx, acceptContract, "item S1 is open and names contract "+acceptContract+
+		"; design_dispose stores its disposition")
 	disposeAcceptItem(t, fx, "S1", store.DispositionAdopted, "")
 	// S2 is still open, but it names the other contract, so it does not refuse this one.
 	requireAccepted(t, fx, acceptContract)
@@ -189,7 +191,7 @@ func TestStageAcceptRefusesWhileQuestionNamingContractIsUnanswered(t *testing.T)
 	seq := askAcceptQuestion(t, fx, acceptContract)
 
 	requireAcceptRefusal(t, fx, acceptContract,
-		fmt.Sprintf("question %d is unanswered and names contract %s", seq, acceptContract))
+		fmt.Sprintf("question %d is unanswered and names contract %s; design_answer answers it", seq, acceptContract))
 	// The question names the contract, so the other contract's accept is not refused by it.
 	requireAccepted(t, fx, acceptOther)
 	answerAcceptQuestion(t, fx, seq)

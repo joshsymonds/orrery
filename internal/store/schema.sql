@@ -353,7 +353,7 @@ CREATE TABLE epic_node_checks (
     stderr TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, key_lines TEXT NOT NULL DEFAULT '[]');
+, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
     alert TEXT PRIMARY KEY,
@@ -480,7 +480,6 @@ CREATE TABLE planner_actions (
     task INTEGER NOT NULL DEFAULT 0,
     close_kind TEXT NOT NULL DEFAULT '',
     by_epic TEXT NOT NULL DEFAULT '',
-    undo_none TEXT NOT NULL DEFAULT '[]',
     reason TEXT NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('pending', 'taken', 'refused')),
     refusal TEXT NOT NULL DEFAULT '', park INTEGER NOT NULL DEFAULT 0, requirement TEXT NOT NULL DEFAULT '', item TEXT NOT NULL DEFAULT '', deliverable TEXT NOT NULL DEFAULT '', files TEXT NOT NULL DEFAULT '[]', remove_files TEXT NOT NULL DEFAULT '[]', reviewer TEXT NOT NULL DEFAULT '', split_tasks TEXT NOT NULL DEFAULT '[]',
@@ -1260,7 +1259,9 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (122,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (123,122,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,123,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,155,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,155,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

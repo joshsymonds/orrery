@@ -254,7 +254,7 @@ func (s *Store) CreateContractEpic(ctx context.Context, row EpicRow, version int
 			return err
 		}
 		if listing.State != ContractAccepted {
-			return fmt.Errorf("contract %s is %s: %w", row.ID, listing.State, ErrContractState)
+			return &ContractStateError{Contract: row.ID, State: listing.State}
 		}
 		if listing.Version != version {
 			return fmt.Errorf(

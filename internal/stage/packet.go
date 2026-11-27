@@ -20,46 +20,84 @@ type packetRead struct {
 	version  int64
 }
 
+// packetRepository is a repository a design's contracts or drafts are based in, with the ids of those contracts and
+// drafts in packet order.
+type packetRepository struct {
+	path      string
+	contracts []string
+}
+
+// packet is what a steelman pass reads of a design: the text of its contracts and drafts, the repositories they are
+// based in, in the order they first appear, and the reads the text makes.
+type packet struct {
+	text         string
+	repositories []packetRepository
+	reads        []packetRead
+}
+
 // designPacket returns the packet a steelman pass checks the design record with: each contract of the design in
 // position order at its newest version, then each draft of the design in created order, each rendered by
-// contracttext.Render with only the decisions still open. It also returns the repository a pass runs in, that of the
-// design's first contract or else of its first draft, and the reads the packet makes: one for each contract and draft
-// it holds, at the version it holds. A design holding neither has no packet, and is refused as a failed precondition.
-func (s *Service) designPacket(ctx context.Context, record store.DesignRecord) (string, string, []packetRead, error) {
+// contracttext.Render with only the decisions still open. It also returns every repository those contracts and drafts
+// are based in, in the order they first appear, so a design that spans repositories is read in each; the pass runs in
+// the first that has a checkout (packetCheckouts). And it returns the reads the packet makes: one for each contract and draft it holds, at the version it
+// holds. A design holding neither has no packet, and is refused as a failed precondition.
+func (s *Service) designPacket(ctx context.Context, record store.DesignRecord) (packet, error) {
 	var blocks []string
-	var reads []packetRead
+	var out packet
 	for _, member := range record.Contracts {
 		block, version, err := s.contractBlock(ctx, member.ID)
 		if err != nil {
-			return "", "", nil, internalError(err)
+			return packet{}, internalError(err)
 		}
 		blocks = append(blocks, block)
-		reads = append(reads, packetRead{contract: member.ID, version: version})
+		out.reads = append(out.reads, packetRead{contract: member.ID, version: version})
+		out.repositories = withRepository(out.repositories, member.Repository, member.ID)
 	}
 	drafts, err := s.cfg.Store.DesignDrafts(ctx, record.ID)
 	if err != nil {
-		return "", "", nil, internalError(fmt.Errorf("list drafts of design %s: %w", record.ID, err))
+		return packet{}, internalError(fmt.Errorf("list drafts of design %s: %w", record.ID, err))
 	}
 	for _, draft := range drafts {
 		contract, decodeErr := packetContract(draft.Body)
 		if decodeErr != nil {
-			return "", "", nil, internalError(fmt.Errorf("draft %s: %w", draft.ID, decodeErr))
+			return packet{}, internalError(fmt.Errorf("draft %s: %w", draft.ID, decodeErr))
 		}
 		blocks = append(blocks, contracttext.Render(contract, openDecisions(draft.Decisions)))
-		reads = append(reads, packetRead{contract: draft.ID, version: 0})
+		out.reads = append(out.reads, packetRead{contract: draft.ID, version: 0})
+		out.repositories = withRepository(out.repositories, draft.Repository, draft.ID)
 	}
 	if len(blocks) == 0 {
-		return "", "", nil, refuse(connect.CodeFailedPrecondition,
+		return packet{}, refuse(connect.CodeFailedPrecondition,
 			fmt.Sprintf("steelman: design %s holds no contract or draft to steelman", record.ID))
 	}
-	// Blocks are non-empty, so a design with no contract has a draft to take the repository from.
-	var repository string
-	if len(record.Contracts) > 0 {
-		repository = record.Contracts[0].Repository
-	} else {
-		repository = drafts[0].Repository
+	out.text = strings.Join(blocks, "\n")
+	return out, nil
+}
+
+// withRepository returns repositories with contract added to the entry of path, and a new entry for path appended when
+// none holds it.
+func withRepository(repositories []packetRepository, path, contract string) []packetRepository {
+	for i := range repositories {
+		if repositories[i].path == path {
+			repositories[i].contracts = append(repositories[i].contracts, contract)
+			return repositories
+		}
 	}
-	return strings.Join(blocks, "\n"), repository, reads, nil
+	return append(repositories, packetRepository{path: path, contracts: []string{contract}})
+}
+
+// repositoriesText returns the lines that open a steelman pass's packet: each repository the design's contracts and
+// drafts are based in, where the pass reads it, which is places at the same index, and the contracts and drafts based
+// in it. The first is the pass's working directory.
+func repositoriesText(repositories []packetRepository, places []string) string {
+	var builder strings.Builder
+	builder.WriteString("Repositories: the design's contracts and drafts are based in these repositories. Read each " +
+		"contract's code in its own repository.\n")
+	for i, repository := range repositories {
+		fmt.Fprintf(&builder, "- %s (%s): %s\n", repository.path, places[i], strings.Join(repository.contracts, ", "))
+	}
+	builder.WriteString("\n")
+	return builder.String()
 }
 
 // contractBlock returns the rendering of the contract id at its newest version, with its open decisions, and the number

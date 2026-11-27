@@ -64,9 +64,13 @@ func (s *contractService) DraftContract(
 }
 
 // draftRefusal returns the refusal a draft of id in design gets when the store refuses it. An id a contract, an epic or
-// a design holds is already held, and a design no one holds is not found. Any other error is internal.
+// a design holds is already held, a design no one holds is not found, and a writer that is not the design's working
+// conversation is refused (workingRefusal). Any other error is internal.
 func draftRefusal(err error, id, design string) error {
+	var working *store.WorkingConversationError
 	switch {
+	case errors.As(err, &working):
+		return workingRefusal(working)
 	case errors.Is(err, store.ErrContractExists):
 		return refuseEpic(connect.CodeAlreadyExists, fmt.Sprintf("id: %s is already held by a contract or an epic", id))
 	case errors.Is(err, store.ErrNoDesign):

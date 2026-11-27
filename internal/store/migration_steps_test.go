@@ -123,6 +123,8 @@ func migrationChecks() map[int64]migrationCheck {
 		120: nodeCheckKeyLinesDownAndUp(),
 		121: gateAlwaysNoteDownAndUp(),
 		123: questionCallsDownAndUp(),
+		125: {columnsAtEnd: "planner_actions"},
+		126: nodeCheckOnControllerDownAndUp(),
 		155: metAtBaseParkDownAndUp(),
 	}
 }
