@@ -59,6 +59,7 @@ The nixpkgs revision is written as a literal in both `devenv.yaml` and `flake.ni
 
 - `just android-test` assembles the debug APK, then runs Android lint and the JVM unit tests in `android/`. CI runs it when `android/`, `proto/`, `flake.nix` or `flake.lock` changed. `just check` does not run it.
 - `just android-install` builds the debug APK and installs it on a connected device with `adb install -r`. The phone must be paired and connected first.
+- Every Gradle build of `android/` takes turns with the others that share its Gradle home: `android/settings.gradle.kts` holds an exclusive lock on `orrery-build.lock` in that home until the build ends, and a build that finds it held prints `orrery: waiting for another Gradle build on this host` and waits. `android/gradle.properties` caps a build at eight workers and runs the Kotlin compiler inside the build. Both are the project's own: orreryd's Gradle home sets only `org.gradle.daemon=false`.
 - `just android-font` regenerates the Orrery Mono font files (Regular, Bold and Italic) in `android/app/src/main/res/font/`. It subsets Maple Mono NF from the flake's pinned nixpkgs and renames it, because the OFL reserves the Maple Mono name.
 
 ### Remote gate box

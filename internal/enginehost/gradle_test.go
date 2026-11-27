@@ -1,6 +1,8 @@
 package enginehost
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -172,11 +174,8 @@ func TestGradleEnvironMakesADaemonlessHomeSharingTheUsersCaches(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read gradle.properties: %v", err)
 	}
-	const wantProps = "org.gradle.daemon=false\n" +
-		"kotlin.compiler.execution.strategy=in-process\n" +
-		"org.gradle.workers.max=8\n"
-	if string(props) != wantProps {
-		t.Fatalf("gradle.properties = %q", props)
+	if string(props) != "org.gradle.daemon=false\n" {
+		t.Fatalf("gradle.properties = %q, want only org.gradle.daemon=false", props)
 	}
 	entries, err := os.ReadDir(home)
 	if err != nil {
@@ -186,16 +185,8 @@ func TestGradleEnvironMakesADaemonlessHomeSharingTheUsersCaches(t *testing.T) {
 	for _, entry := range entries {
 		names = append(names, entry.Name())
 	}
-	if want := []string{"caches", "gradle.properties", "init.d", "wrapper"}; !slices.Equal(names, want) {
+	if want := []string{"caches", "gradle.properties", "wrapper"}; !slices.Equal(names, want) {
 		t.Fatalf("gradle home holds %q, want %q", names, want)
-	}
-	script, err := os.ReadFile(filepath.Join(home, "init.d", "orrery-build-lock.gradle"))
-	if err != nil {
-		t.Fatalf("read the build lock script: %v", err)
-	}
-	if !strings.Contains(string(script), "new File(gradle.gradleUserHomeDir, 'orrery-build.lock')") ||
-		!strings.Contains(string(script), "channel.lock()") {
-		t.Fatalf("init.d/orrery-build-lock.gradle = %q, want a script that holds the home's orrery-build.lock", script)
 	}
 	for _, name := range []string{"caches", "wrapper"} {
 		target, linkErr := os.Readlink(filepath.Join(home, name))
@@ -208,5 +199,33 @@ func TestGradleEnvironMakesADaemonlessHomeSharingTheUsersCaches(t *testing.T) {
 		t.Context(), hostexec.NewLocal(), []string{"GRADLE_USER_HOME=" + user}, stateDir, user,
 	); err != nil {
 		t.Fatalf("GradleEnviron again: %v", err)
+	}
+}
+
+// TestGradleEnvironRemovesTheStaleBuildLockScript starts on a Gradle home an earlier orreryd left with its build lock
+// script in init.d, where Gradle would run it before every build of every project. GradleEnviron removes that script and
+// leaves any other init script the home holds.
+func TestGradleEnvironRemovesTheStaleBuildLockScript(t *testing.T) {
+	t.Parallel()
+	stateDir := t.TempDir()
+	initDir := filepath.Join(stateDir, "gradle", "init.d")
+	if err := os.MkdirAll(initDir, 0o700); err != nil {
+		t.Fatalf("make the stale init.d: %v", err)
+	}
+	stale := filepath.Join(initDir, "orrery-build-lock.gradle")
+	other := filepath.Join(initDir, "other.gradle")
+	for _, file := range []string{stale, other} {
+		if err := os.WriteFile(file, []byte("// init script\n"), 0o600); err != nil {
+			t.Fatalf("write %s: %v", file, err)
+		}
+	}
+	if _, err := GradleEnviron(t.Context(), hostexec.NewLocal(), nil, stateDir, ""); err != nil {
+		t.Fatalf("GradleEnviron: %v", err)
+	}
+	if _, err := os.Lstat(stale); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stat the stale build lock script after GradleEnviron = %v, want it removed", err)
+	}
+	if _, err := os.Lstat(other); err != nil {
+		t.Fatalf("stat the other init script after GradleEnviron = %v, want it kept", err)
 	}
 }
