@@ -14,7 +14,7 @@ import (
 // zero.
 const defaultHeldRetry = time.Minute
 
-// passHeld starts each held epic that starts, from origin main on the host the epic lives on, and returns epics with
+// passHeld starts each held epic that starts, from origin's default branch on the host the epic lives on, and returns epics with
 // each epic it started replaced by its row as the store holds it now. A held epic starts when its newest held question
 // was answered start, or when its predecessors have all shipped (store.ShippedPhase). A held epic that does not start
 // tells its steering conversation about its predecessors when what it would say has changed (tellHeld). It runs first
@@ -133,18 +133,23 @@ func heldTime(at time.Time) string {
 	return at.UTC().Format(time.RFC3339)
 }
 
-// startHeldEpic fetches origin main of the epic's repository on the host the epic lives on, and starts the epic from the
-// commit it returns.
+// startHeldEpic fetches origin's default branch of the epic's repository on the host the epic lives on, and starts the
+// epic from the commit it returns, saying why it starts: a start answer to its held question, or its last predecessor
+// shipping.
 func (r *Runner) startHeldEpic(ctx context.Context, epic store.HeldEpic) error {
 	host, err := r.hosts.Host(epic.Host)
 	if err != nil {
 		return fmt.Errorf("host of epic %s: %w", epic.ID, err)
 	}
-	base, err := r.originMain(ctx, host, epic.Repository)
+	base, err := r.originHead(ctx, host, epic.Repository)
 	if err != nil {
-		return fmt.Errorf("origin main of epic %s: %w", epic.ID, err)
+		return fmt.Errorf("origin's default branch of epic %s: %w", epic.ID, err)
 	}
-	if err = r.store.StartHeldEpic(ctx, epic.ID, base, r.now()); err != nil {
+	why := "once its last predecessor shipped"
+	if epic.Question.Choice == store.ChoiceStart {
+		why = fmt.Sprintf("as the answer start to its held question Q%d chose", epic.Question.Seq)
+	}
+	if err = r.store.StartHeldEpic(ctx, epic.ID, base, why, r.now()); err != nil {
 		return fmt.Errorf("start held epic %s at %s: %w", epic.ID, base, err)
 	}
 	r.logger.InfoContext(ctx, "held epic started", "epic", epic.ID, "base", base)

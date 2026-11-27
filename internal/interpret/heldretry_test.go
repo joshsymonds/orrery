@@ -13,7 +13,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// heldRetryOrigin is the OriginMain of the held-retry tests. It counts every call, and returns an error while fail is set
+// heldRetryOrigin is the OriginHead of the held-retry tests. It counts every call, and returns an error while fail is set
 // and commit otherwise.
 type heldRetryOrigin struct {
 	calls  atomic.Int64
@@ -21,8 +21,8 @@ type heldRetryOrigin struct {
 	commit string
 }
 
-// OriginMain counts the call, and returns an error while fail is set and commit otherwise.
-func (o *heldRetryOrigin) OriginMain(_ context.Context, _ hostexec.Host, _ string) (string, error) {
+// OriginHead counts the call, and returns an error while fail is set and commit otherwise.
+func (o *heldRetryOrigin) OriginHead(_ context.Context, _ hostexec.Host, _ string) (string, error) {
 	o.calls.Add(1)
 	if o.fail.Load() {
 		return "", errors.New("origin main unreachable")
@@ -53,7 +53,7 @@ func (t *heldRetryTimers) snapshot() ([]time.Duration, []func()) {
 	return slices.Clone(t.durations), slices.Clone(t.funcs)
 }
 
-// startHeldRetryRun starts a Runner over s whose OriginMain is origin and whose timers are timers, and waits for its start
+// startHeldRetryRun starts a Runner over s whose OriginHead is origin and whose timers are timers, and waits for its start
 // pass. The Runner passes once more for each tick the run's pass sends, and nothing else passes it.
 func startHeldRetryRun(t *testing.T, s *store.Store, origin *heldRetryOrigin, timers *heldRetryTimers) *heldRun {
 	t.Helper()
@@ -61,7 +61,7 @@ func startHeldRetryRun(t *testing.T, s *store.Store, origin *heldRetryOrigin, ti
 	t.Cleanup(cancel)
 	run := &heldRun{ticks: make(chan time.Time), passed: make(chan struct{}), done: make(chan struct{}), cancel: cancel}
 	runner := New(Config{
-		Store: s, Planner: &fakePlanner{}, Builder: &fakeBuilder{}, Now: runClock, OriginMain: origin.OriginMain,
+		Store: s, Planner: &fakePlanner{}, Builder: &fakeBuilder{}, Now: runClock, OriginHead: origin.OriginHead,
 		Ticks: run.ticks,
 		Passed: func() {
 			select {

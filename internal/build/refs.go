@@ -11,24 +11,27 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 )
 
-// mainRef is main, whose move parks when the step made it, headRef names the move of the primary checkout's HEAD, and
-// refs under refsOrreryPrefix belong to the orchestrator and never appear in a snapshot. Neither do refs under
-// taskBranchesPrefix, the task branches the implementers commit to: those commits are the implementers' work, not ref
-// moves.
+// headRef names the move of the primary checkout's HEAD, and refs under refsOrreryPrefix belong to the orchestrator and
+// never appear in a snapshot. Neither do refs under taskBranchesPrefix, the task branches the implementers commit to:
+// those commits are the implementers' work, not ref moves.
 const (
-	mainRef            = "refs/heads/main"
 	headRef            = "HEAD"
 	refsOrreryPrefix   = "refs/orrery/"
 	taskBranchesPrefix = "refs/heads/orrery/"
+	// symrefField opens the third field of a line listRefs reads, the target of a symbolic ref, which is empty for any
+	// other ref; the field is never absent, so forEachRefFields counts it.
+	symrefField      = "symref="
+	forEachRefFields = 3
 	// symbolicRefDetached is the exit status of `git symbolic-ref -q HEAD` when HEAD is detached.
 	symbolicRefDetached = 1
 )
 
 // RefMove is one change Compare found between two snapshots. From is "" for a ref that was added and To is "" for
-// one that was removed. Parks marks a move that stops the step when the step made it (see ScopeMoves): a move of
-// refs/heads/main, of the branch the primary checkout had checked out before, or of HEAD.
+// one that was removed. Parks marks a move that stops the step when the step made it (see ScopeMoves): a move of the
+// local branch of origin's default branch, of the branch the primary checkout had checked out before, or of HEAD.
 type RefMove struct {
 	Ref, From, To string
 	Parks         bool
@@ -40,15 +43,19 @@ type snapshotHead struct {
 	Commit string `json:"commit"`
 }
 
-// snapshot is what Snapshot writes and Compare reads: the primary checkout's HEAD and every ref it kept.
+// snapshot is what Snapshot writes and Compare reads: the primary checkout's HEAD, the local branch of origin's default
+// branch, such as refs/heads/main, or "" when the repository records none, and every ref it kept.
 type snapshot struct {
-	Head snapshotHead      `json:"head"`
-	Refs map[string]string `json:"refs"`
+	Head    snapshotHead      `json:"head"`
+	Default string            `json:"default"`
+	Refs    map[string]string `json:"refs"`
 }
 
 // Snapshot returns the JSON of repo's refs on host and of its primary checkout's HEAD, which is the parent of repo's
-// common git directory. It leaves out refs under refs/orrery/, refs under refs/heads/orrery/ (the task branches), and
-// each ref named in exclude. It writes nothing to the repository.
+// common git directory, and the local branch of origin's default branch as the repository records it in
+// refs/remotes/origin/HEAD (hostrepo.DefaultBranch), which an accept or a held start's fetch of origin keeps current. It
+// leaves out the refs listRefs leaves out: symbolic refs, refs under refs/orrery/, refs under refs/heads/orrery/ (the
+// task branches), and each ref named in exclude. It reads no remote and writes nothing to the repository.
 func Snapshot(ctx context.Context, host hostexec.Host, repo string, exclude []string) (string, error) {
 	common, err := runGit(ctx, host, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -67,36 +74,60 @@ func Snapshot(ctx context.Context, host hostexec.Host, repo string, exclude []st
 	if err != nil {
 		return "", fmt.Errorf("read HEAD commit: %w", err)
 	}
-	listing, err := runGit(ctx, host, repo, "for-each-ref", "--format=%(refname) %(objectname)")
+	defaultBranch, err := hostrepo.DefaultBranch(ctx, host, repo)
 	if err != nil {
-		return "", fmt.Errorf("list refs: %w", err)
+		return "", fmt.Errorf("read default branch: %w", err)
 	}
-	refs := make(map[string]string)
-	for line := range strings.SplitSeq(listing, "\n") {
-		if line == "" {
-			continue
-		}
-		name, sha, found := strings.Cut(line, " ")
-		if !found {
-			return "", fmt.Errorf("unexpected for-each-ref line %q", line)
-		}
-		if strings.HasPrefix(name, refsOrreryPrefix) || strings.HasPrefix(name, taskBranchesPrefix) ||
-			slices.Contains(exclude, name) {
-			continue
-		}
-		refs[name] = sha
+	refs, err := listRefs(ctx, host, repo, exclude)
+	if err != nil {
+		return "", err
 	}
-	data, err := json.Marshal(snapshot{Head: snapshotHead{Branch: branch, Commit: commit}, Refs: refs})
+	data, err := json.Marshal(snapshot{
+		Head: snapshotHead{Branch: branch, Commit: commit}, Default: defaultBranch, Refs: refs,
+	})
 	if err != nil {
 		return "", fmt.Errorf("encode snapshot: %w", err)
 	}
 	return string(data), nil
 }
 
+// listRefs returns every ref of repo on host with the commit it names, but symbolic refs, which move only as their
+// targets do and those are listed themselves, refs under refs/orrery/, refs under refs/heads/orrery/ (the task
+// branches), and each ref named in exclude.
+func listRefs(ctx context.Context, host hostexec.Host, repo string, exclude []string) (map[string]string, error) {
+	listing, err := runGit(
+		ctx,
+		host,
+		repo,
+		"for-each-ref",
+		"--format=%(refname) %(objectname) "+symrefField+"%(symref)",
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list refs: %w", err)
+	}
+	refs := make(map[string]string)
+	for line := range strings.SplitSeq(listing, "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, " ")
+		if len(fields) != forEachRefFields {
+			return nil, fmt.Errorf("unexpected for-each-ref line %q", line)
+		}
+		name, sha, symref := fields[0], fields[1], strings.TrimPrefix(fields[2], symrefField)
+		if symref != "" || strings.HasPrefix(name, refsOrreryPrefix) || strings.HasPrefix(name, taskBranchesPrefix) ||
+			slices.Contains(exclude, name) {
+			continue
+		}
+		refs[name] = sha
+	}
+	return refs, nil
+}
+
 // Compare returns the moves from the before snapshot to the after snapshot: one for each ref added, removed or
-// changed, in ref name order, then one HEAD move when the primary checkout's branch or commit changed. A move of
-// refs/heads/main, of the branch the primary checkout had checked out before, or of HEAD is marked Parks; whether it
-// parks is ScopeMoves' to decide, by who made it.
+// changed, in ref name order, then one HEAD move when the primary checkout's branch or commit changed. A move of the
+// local branch of origin's default branch the before snapshot names, of the branch the primary checkout had checked out
+// before, or of HEAD is marked Parks; whether it parks is ScopeMoves' to decide, by who made it.
 func Compare(before, after string) ([]RefMove, error) {
 	prev, err := decodeSnapshot(before)
 	if err != nil {
@@ -114,7 +145,7 @@ func Compare(before, after string) ([]RefMove, error) {
 		if from == to {
 			continue
 		}
-		parks := name == mainRef || (prev.Head.Branch != "" && name == prev.Head.Branch)
+		parks := (prev.Default != "" && name == prev.Default) || (prev.Head.Branch != "" && name == prev.Head.Branch)
 		moves = append(moves, RefMove{Ref: name, From: from, To: to, Parks: parks})
 	}
 	if prev.Head != next.Head {
@@ -127,8 +158,9 @@ func Compare(before, after string) ([]RefMove, error) {
 // ScopeMoves returns the moves of those Compare found that the step made, in their order. Another worktree or the
 // primary checkout moving a ref is no concern of the epic's, so a move is kept only when it is the step's: a move of one
 // of the epic's own refs, its epic branch or a ref under refs/orrery/<epic slug>/, or a move whose new target holds one
-// of the commits the implementer made between base and head. That holds for main, for the primary checkout's branch and
-// for HEAD as for any other ref; a kept move of one of those keeps its Parks. Every other move is dropped, and so is a
+// of the commits the implementer made between base and head. That holds for the local branch of origin's default
+// branch, for the primary checkout's branch and for HEAD as for any other ref; a kept move of one of those keeps its
+// Parks. Every other move is dropped, and so is a
 // move that removes its ref, which has no target to hold a commit. Those commits are read only when a move needs them.
 // A check node makes no commits, so it passes "" for base and head, and only the epic's own refs are kept for it.
 func ScopeMoves(

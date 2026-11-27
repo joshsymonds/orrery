@@ -2,6 +2,8 @@ package interpret
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -350,5 +352,11 @@ func TestDesignHeldEpicAnswerStart(t *testing.T) {
 	}
 	if n := origin.fetches.Load(); n != 1 {
 		t.Errorf("origin main fetches = %d, want 1: the pass after the answer", n)
+	}
+	wantWhy := fmt.Sprintf("as the answer start to its held question Q%d chose", question.Seq)
+	if !slices.ContainsFunc(row.Decisions, func(decision store.EpicDecision) bool {
+		return decision.ID == "held-start" && strings.Contains(decision.Text, wantWhy)
+	}) {
+		t.Errorf("decisions = %+v, want a held-start decision saying it started %s", row.Decisions, wantWhy)
 	}
 }

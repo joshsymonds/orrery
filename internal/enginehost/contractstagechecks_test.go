@@ -150,7 +150,7 @@ func stageChecksServer(t *testing.T, getenv func(string) string) contractTestSer
 	st := epicTestStore(t)
 	seedContractSessions(t, st)
 	return startContractServer(t, st, &Contracts{
-		Store: st, Now: contractTestAt, Getenv: getenv, OriginMain: contractTestOriginMain,
+		Store: st, Now: contractTestAt, Getenv: getenv, OriginHead: contractTestOriginHead,
 	})
 }
 

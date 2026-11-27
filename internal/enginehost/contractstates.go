@@ -11,6 +11,7 @@ import (
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -115,8 +116,8 @@ func reviseRefusal(id string, err error) error {
 // AcceptContract accepts the contract at its newest version, by the sessions row the caller resolves to or by the owner
 // when it resolves to none. Every decision of that version must have an answer. The accept records who made it, as
 // acceptMaker works out. Once the contract is read, the Contracts' AcceptCheck, when it is set, must pass: a refusal of
-// it stores nothing. The accept stores the commit origin's main names in the contract's repository as the contract's
-// base. When that commit cannot be read, the accept is refused and stores nothing.
+// it stores nothing. The accept stores the commit origin's default branch names in the contract's repository as the
+// contract's base. When that commit cannot be read, the accept is refused and stores nothing.
 func (s *contractService) AcceptContract(
 	ctx context.Context,
 	req *connect.Request[v1.AcceptContractRequest],
@@ -145,9 +146,9 @@ func (s *contractService) AcceptContract(
 			return nil, acceptCheckError(err)
 		}
 	}
-	base, err := s.originMain(ctx, record.Repository)
+	base, err := s.originHead(ctx, record.Repository)
 	if err != nil {
-		return nil, refuseEpic(connect.CodeFailedPrecondition, "base: fetch origin main: "+err.Error())
+		return nil, refuseEpic(connect.CodeFailedPrecondition, "base: fetch origin's default branch: "+err.Error())
 	}
 	change := s.contractChange(session, req.Msg.GetWords())
 	change.Base = base
@@ -334,45 +335,61 @@ func (s *contractService) contractChange(session, words string) store.ContractCh
 	return store.ContractChange{Session: session, Words: words, At: s.contracts.Now().Unix()}
 }
 
-// originMain returns the commit origin's main names in repository: what OriginMain returns when the Contracts sets it,
-// and otherwise the commit fetchOriginMain fetches on the controller's Host.
-func (s *contractService) originMain(ctx context.Context, repository string) (string, error) {
-	if s.contracts.OriginMain != nil {
-		return s.contracts.OriginMain(ctx, repository)
+// originHead returns the commit origin's default branch names in repository: what OriginHead returns when the
+// Contracts sets it, and otherwise the commit fetchOriginHead fetches on the controller's Host.
+func (s *contractService) originHead(ctx context.Context, repository string) (string, error) {
+	if s.contracts.OriginHead != nil {
+		return s.contracts.OriginHead(ctx, repository)
 	}
 	host, err := s.controllerHost()
 	if err != nil {
 		return "", err
 	}
-	return fetchOriginMain(ctx, host, repository)
+	return fetchOriginHead(ctx, host, repository)
 }
 
-// FetchOriginMain fetches origin's main into refs/remotes/origin/main of repository on this machine's Host, as
-// fetchOriginMain does, and returns the full commit that ref names.
-func FetchOriginMain(ctx context.Context, repository string) (string, error) {
+// FetchOriginHead fetches origin's default branch in repository on this machine's Host, as fetchOriginHead does, and
+// returns the full commit it names.
+func FetchOriginHead(ctx context.Context, repository string) (string, error) {
 	// This serves the controller's own work: the contract stage fetches origin on this machine, not on an epic's host.
-	return fetchOriginMain(ctx, hostexec.NewLocal(), repository)
+	return fetchOriginHead(ctx, hostexec.NewLocal(), repository)
 }
 
-// FetchOriginMainOn fetches origin's main into refs/remotes/origin/main of repository on host, as fetchOriginMain does,
-// and returns the full commit that ref names. A held epic starts from the commit it returns, on the host it lives on.
-func FetchOriginMainOn(ctx context.Context, host hostexec.Host, repository string) (string, error) {
-	return fetchOriginMain(ctx, host, repository)
+// FetchOriginHeadOn fetches origin's default branch in repository on host, as fetchOriginHead does, and returns the full
+// commit it names. A held epic starts from the commit it returns, on the host it lives on.
+func FetchOriginHeadOn(ctx context.Context, host hostexec.Host, repository string) (string, error) {
+	return fetchOriginHead(ctx, host, repository)
 }
 
-// fetchOriginMain fetches origin's main into refs/remotes/origin/main of repository on host, and returns the full
-// commit that ref names. The fetch is a remote run: git never prompts for a login (GIT_TERMINAL_PROMPT=0), so a fetch
-// that needs one fails, and the run's process group is killed whole once ctx ends, so a transport it started does not
-// outlive the accept.
-func fetchOriginMain(ctx context.Context, host hostexec.Host, repository string) (string, error) {
-	_, err := host.Git(ctx, hostexec.GitCall{
+// fetchOriginHead reads origin's default branch, the branch origin's HEAD names, with git ls-remote --symref origin
+// HEAD, as the release reads it (hostrepo.ParseRemoteHead). It fetches that branch into its remote-tracking ref of
+// repository on host, points refs/remotes/origin/HEAD at that ref (hostrepo.RecordOriginHead), so the ref-move guard
+// knows the branch without reaching origin, and returns the full commit the ref names. The ls-remote and the fetch are
+// remote runs: git never prompts for a login (GIT_TERMINAL_PROMPT=0), so a run that needs one fails, and the run's
+// process group is killed whole once ctx ends, so a transport it started does not outlive the accept.
+func fetchOriginHead(ctx context.Context, host hostexec.Host, repository string) (string, error) {
+	listing, err := host.Git(ctx, hostexec.GitCall{
+		Dir: repository, Args: hostrepo.LsRemoteHeadArgs("origin"), Remote: true, WaitDelay: originFetchGrace,
+	})
+	if err != nil {
+		return "", fmt.Errorf("git ls-remote origin: %w", err)
+	}
+	branch, _, err := hostrepo.ParseRemoteHead("origin", string(listing))
+	if err != nil {
+		return "", fmt.Errorf("read origin's default branch: %w", err)
+	}
+	tracking := hostrepo.TrackingRef(branch)
+	_, err = host.Git(ctx, hostexec.GitCall{
 		Dir:       repository,
-		Args:      []string{"fetch", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"},
+		Args:      []string{"fetch", "--no-tags", "origin", "+" + branch + ":" + tracking},
 		Remote:    true,
 		WaitDelay: originFetchGrace,
 	})
 	if err != nil {
-		return "", fmt.Errorf("git fetch origin: %w", err)
+		return "", fmt.Errorf("git fetch origin %s: %w", branch, err)
 	}
-	return stepGitResolve(ctx, host, repository, "refs/remotes/origin/main")
+	if recordErr := hostrepo.RecordOriginHead(ctx, host, repository, branch); recordErr != nil {
+		return "", fmt.Errorf("%w", recordErr)
+	}
+	return stepGitResolve(ctx, host, repository, tracking)
 }

@@ -182,8 +182,8 @@ func newPassFixture(t *testing.T, reviewGates ...string) *passFixture {
 }
 
 // newPassFixtureWith returns a fixture whose epic declares revs as its reviewers. Its review gates are the names of its
-// enabled task-stage reviewers in order, as epic_create fills them. Its repository has main at the base, and the epic
-// has no branch yet.
+// enabled task-stage reviewers in order, as epic_create fills them. Its repository has main at the base, recorded as
+// origin's default branch, and the epic has no branch yet.
 func newPassFixtureWith(t *testing.T, revs []reviewers.Reviewer) *passFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -218,6 +218,7 @@ func newPassFixtureWith(t *testing.T, revs []reviewers.Reviewer) *passFixture {
 		t.Fatalf("CompleteTurn: %v", err)
 	}
 	buildRun(t, setup.epic.Repository, "update-ref", "refs/heads/main", setup.base)
+	buildRun(t, setup.epic.Repository, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	steps := &passSteps{rows: make(map[string]store.StepRow)}
 	fakeEvidence := &passEvidence{store: s}
 	return &passFixture{

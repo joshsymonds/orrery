@@ -212,7 +212,7 @@ func TestContractRecordReviseAppendsVersion(t *testing.T) {
 	seedContractSessions(t, st)
 	clock := newContractClock()
 	server := startContractServer(t, st, &Contracts{
-		Store: st, Now: clock.now, Getenv: epicTestGetenv, OriginMain: contractTestOriginMain,
+		Store: st, Now: clock.now, Getenv: epicTestGetenv, OriginHead: contractTestOriginHead,
 	})
 	proposed, err := proposeContract(t, server.contracts, headlessCaller, contractTestBody(server.repo),
 		contractTestDecisions())
@@ -284,7 +284,7 @@ func TestContractRecordStateChangesReadBackInOrder(t *testing.T) {
 	seedContractSessions(t, st)
 	clock := newContractClock()
 	server := startContractServer(t, st, &Contracts{
-		Store: st, Now: clock.now, Getenv: epicTestGetenv, OriginMain: contractTestOriginMain,
+		Store: st, Now: clock.now, Getenv: epicTestGetenv, OriginHead: contractTestOriginHead,
 	})
 	ctx := t.Context()
 	proposed, err := proposeContract(t, server.contracts, headlessCaller, contractTestBody(server.repo),
@@ -636,7 +636,7 @@ func TestContractRecordSetAsideRefusesAndStoresNothing(t *testing.T) {
 					t.Context(), server.contracts, headlessCaller, epicServiceID, contractTestSetAsideWords,
 				)
 			},
-			code:    connect.CodeFailedPrecondition,
+			code: connect.CodeFailedPrecondition,
 			message: "state: accepted, and an epic holds its id: the contract is the record of epic " + epicServiceID +
 				" and is not set aside; epic_close closes that epic to stop its work",
 		},

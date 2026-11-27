@@ -54,18 +54,18 @@ type ContractStore interface {
 }
 
 // Contracts is what orreryd's Contracts service answers with. Now is the clock every stored time is read from. Getenv
-// is the environment a contract's checks resolve in; nil reads the process environment. OriginMain returns the commit
-// origin's main names in a contract's repository, which an accept stores as the contract's base; nil fetches origin's
-// main with git. Hosts resolves host names to the Hosts that run a contract's git, and Host names the controller's
-// host: a contract's checks and its origin's fetch run on the Host that Hosts resolves Host to. A nil Hosts resolves
-// every name to this machine. AcceptCheck is what an accept asks of the contract's id after it reads the contract and
-// before it fetches origin's main: a refusal it returns stops the accept and stores nothing. A nil AcceptCheck checks
-// nothing.
+// is the environment a contract's checks resolve in; nil reads the process environment. OriginHead returns the commit
+// origin's default branch names in a contract's repository, which an accept stores as the contract's base; nil fetches
+// origin's default branch with git (fetchOriginHead). Hosts resolves host names to the Hosts that run a contract's git,
+// and Host names the controller's host: a contract's checks and its origin's fetch run on the Host that Hosts resolves
+// Host to. A nil Hosts resolves every name to this machine. AcceptCheck is what an accept asks of the contract's id after
+// it reads the contract and before it fetches origin's default branch: a refusal it returns stops the accept and stores
+// nothing. A nil AcceptCheck checks nothing.
 type Contracts struct {
 	Store       ContractStore
 	Now         func() time.Time
 	Getenv      func(string) string
-	OriginMain  func(ctx context.Context, repository string) (string, error)
+	OriginHead  func(ctx context.Context, repository string) (string, error)
 	Hosts       hostexec.Hosts
 	Host        string
 	AcceptCheck func(ctx context.Context, contract string) error

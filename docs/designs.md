@@ -106,7 +106,7 @@ A held epic starts, moving from `held` to `accepted`, in any of these cases:
 - Its newest held question is answered `start`.
 - A check at orreryd's start finds that every predecessor has shipped, which happens when a predecessor shipped while orreryd was down.
 
-To start, orreryd fetches origin main, so the epic's base is the newest origin main: the commit that origin main points to when the start runs. The base, the phase `accepted` and `phase_at` are written in one write, and the created trigger then runs its planner turn as it does for any epic that has a base. A `start` answer and an automatic start use the same fetch. If the fetch fails, nothing is written. The epic stays held, and a `start` answer that could not start it is kept and tried again at the next check.
+To start, orreryd reads origin's default branch, the branch origin's `HEAD` names, with `git ls-remote --symref origin HEAD` as the release reads it, and fetches it on the host the epic lives on, so the epic's base is the newest commit of that branch when the start runs (`enginehost.FetchOriginHeadOn`). The fetch also records the branch in the checkout's `refs/remotes/origin/HEAD`. The `held-start` decision names the base and why the epic started: its last predecessor shipped, or the `start` answer to its held question. The base, the phase `accepted` and `phase_at` are written in one write, and the created trigger then runs its planner turn as it does for any epic that has a base. A `start` answer and an automatic start use the same fetch. If the fetch fails, nothing is written. The epic stays held, and a `start` answer that could not start it is kept and tried again at the next check.
 
 ### 4.5 Survival
 
