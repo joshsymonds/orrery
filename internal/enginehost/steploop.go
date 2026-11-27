@@ -264,12 +264,14 @@ type stepRun struct {
 	deadlineAt   time.Time
 	// checked is the clock reading the deadline last fired at, zero before it fires.
 	checked time.Time
-	// gateMu guards gating and gateStart. gateStart is closed when a gate begins, which releases every owner action
-	// waiting for the loop, and replaced when the gate ends.
-	gateMu    sync.Mutex
-	gating    bool
-	gateStart chan struct{}
-	once      sync.Once
+	// gateMu guards gating, gateStart and afterRound, and the loop state while a gate runs. gateStart is closed when a
+	// gate begins, which releases every owner action waiting for the loop, and replaced when the gate ends. afterRound is
+	// the owner's words queued while the gate ran, which continue the step once the gate's round is stored.
+	gateMu     sync.Mutex
+	gating     bool
+	gateStart  chan struct{}
+	afterRound string
+	once       sync.Once
 }
 
 // newStepRun returns a stepRun built from cfg that is not running. Call run to start it. cfg's host is required and has no
@@ -509,7 +511,7 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	r.stage, r.stageFrom = row.LoopStage, row.LoopStageFrom
 	r.failure = row.LoopFailure
 	r.nudge = row.LoopNudge
-	r.ownerNudge = row.LoopOwnerNudge
+	r.restoreOwnerWords(row)
 	r.judgeSent = row.LoopJudgeSent
 	r.gateFrom = row.LoopGateFrom
 	r.held.Store(row.LoopHeld)
@@ -551,15 +553,19 @@ func (r *stepRun) awaitingChildren(ctx context.Context, value json.RawMessage) b
 }
 
 // resumeReturn takes up a step whose latest return is stored and covered by its turn end, so nothing has been sent
-// since that return. A return that is not done stays open while a step it started runs (see awaitingChildren). Its
-// failed checks, a failed checkout check among them, go to retry, as judge sends them, and are compared with the round
-// sent back before them, whose key the row stores. A done return is judged as judge judges it, and any other return
-// ends the step returned. It reports whether the run goes on.
+// since that return. A return that is not done stays open while a step it started runs (see awaitingChildren). Owner
+// words the row kept from the round's gate continue the step, as judge sends them (see continueOwner). Its failed
+// checks, a failed checkout check among them, go to retry, as judge sends them, and are compared with the round sent
+// back before them, whose key the row stores. A done return is judged as judge judges it, and any other return ends
+// the step returned. It reports whether the run goes on.
 func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 	if r.awaitingChildren(ctx, json.RawMessage(row.Result)) {
 		return true
 	}
 	checks := stepLoopRoundChecks(row.Checks, row.LoopRound)
+	if words := r.takeAfterRound(); words != "" {
+		return r.continueOwner(ctx, row.LoopRound, checks, words)
+	}
 	if len(stepLoopFailures(checks)) > 0 {
 		return r.retry(ctx, row.LoopRound, checks)
 	}
@@ -624,9 +630,9 @@ func (r *stepRun) turnEnded(ctx context.Context, ended session.TurnEnded) bool {
 }
 
 // limitTurn checks whether the turn that has just ended ended on a usage limit: the rate limit the store holds for the
-// step, or the rate limit error the session handed the run since the previous turn end. A limited turn drops the pending
-// nudges and the hold, stores the loop state with its limit, publishes the held step, and releases the step's process,
-// so the step stays open with no process running. It reports whether the turn was limited and, when it was, whether the run
+// step, or the rate limit error the session handed the run since the previous turn end. A limited turn drops the
+// watchdog's pending nudge and the hold, keeps the owner's pending words for the resume, stores the loop state with its
+// limit, publishes the held step, and releases the step's process, so the step stays open with no process running. It reports whether the turn was limited and, when it was, whether the run
 // goes on. A failed read, store or release ends the step failed.
 func (r *stepRun) limitTurn(ctx context.Context) (limited, goOn bool) {
 	errored := r.rateLimit.Swap(false)
@@ -643,7 +649,7 @@ func (r *stepRun) limitTurn(ctx context.Context) (limited, goOn bool) {
 	if found {
 		r.limitKind, r.limitResets = row.Kind, row.ResetsAt
 	}
-	r.nudge, r.ownerNudge = "", ""
+	r.nudge = ""
 	r.held.Store(false)
 	r.heldEnded = false
 	r.setStage(store.StepStageLimited)
@@ -696,9 +702,18 @@ func (r *stepRun) wakeCaller() {
 // nudges pending for the next turn end, whether the watch has a nudge open, whether the run is held, whether the judge
 // has sent the step back, its usage limit, and its stage with the time the stage started.
 func (r *stepRun) loopState() store.StepLoop {
+	r.gateMu.Lock()
+	defer r.gateMu.Unlock()
+	return r.loopStateLocked()
+}
+
+// loopStateLocked is loopState with gateMu held. The owner's words are those pending for the next turn end and those
+// queued while a gate ran, of which at most one is set.
+func (r *stepRun) loopStateLocked() store.StepLoop {
 	return store.StepLoop{
-		ID: r.id, Round: r.round, Failure: r.failure, Nudge: r.nudge, OwnerNudge: r.ownerNudge,
-		Nudged: r.watch.nudgeIsOpen(), Held: r.held.Load(), JudgeSent: r.judgeSent,
+		ID: r.id, Round: r.round, Failure: r.failure, Nudge: r.nudge,
+		OwnerNudge: joinNudges(r.ownerNudge, r.afterRound),
+		Nudged:     r.watch.nudgeIsOpen(), Held: r.held.Load(), JudgeSent: r.judgeSent,
 		Limited: r.limited, LimitKind: r.limitKind, LimitResets: r.limitResets, GateFrom: r.gateFrom,
 		Stage: r.stage, StageFrom: r.stageFrom,
 	}
@@ -788,8 +803,9 @@ func joinNudges(first, second string) string {
 // is never judged. An agent gate step's schema-valid return is also checked against the gate's assertions, and it ends
 // done or gate_failed without a judge call. A schema-valid return of a step with a return check is checked by it. A
 // done return whose checks all passed is judged, unless the step has a return check, which ends it done without a
-// judge call. Any other return ends the step, or its failed checks are sent back (see retry). It reports whether the
-// run goes on.
+// judge call. Any other return ends the step, or its failed checks are sent back (see retry). Owner words queued while
+// the round's gate ran take the place of all that once the return is stored (see continueOwner). It reports whether
+// the run goes on.
 func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) bool {
 	if !r.enterChecks(ctx) {
 		return false
@@ -833,10 +849,8 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 			errors.Join(err, gateClear(ctx, r.host, gateDir))))
 		return false
 	}
-	// The gate's holder keeps its exit record until the return that judges it is stored.
-	if err := gateClear(ctx, r.host, gateDir); err != nil {
-		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("clear gate of step %s: %v", r.id, err))
-		return false
+	if settled, goOn := r.settleStored(ctx, round, checks, gateDir); settled {
+		return goOn
 	}
 	if len(stepLoopFailures(checks)) > 0 {
 		return r.retry(ctx, round, checks)
@@ -850,6 +864,26 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 	}
 	r.endNotDone(ctx, head.Status, head.Commit)
 	return false
+}
+
+// settleStored follows the store of round's return, with checks, in judge. It clears the holder directory of the gate the
+// round ran, gateDir, since the holder keeps its exit record until the return that judges it is stored; a failed clear
+// ends the step failed. Owner words queued while the gate ran then continue the step in place of the round's outcome
+// (see continueOwner). It reports whether it settled the round, and if so whether the run goes on.
+func (r *stepRun) settleStored(
+	ctx context.Context,
+	round int,
+	checks []store.StepCheck,
+	gateDir string,
+) (settled, goOn bool) {
+	if err := gateClear(ctx, r.host, gateDir); err != nil {
+		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("clear gate of step %s: %v", r.id, err))
+		return true, false
+	}
+	if words := r.takeAfterRound(); words != "" {
+		return true, r.continueOwner(ctx, round, checks, words)
+	}
+	return false, true
 }
 
 // endNotDone ends the step on a return with status, which is not done, that passed its checks: goal_unmet when the
@@ -1101,9 +1135,8 @@ func (r *stepRun) runGateAttempt(ctx context.Context, round, attempt int, prev s
 		return readoptGrantedGate(ctx, r.pools, r.grant, run, restored.Grant)
 	}
 	run.Started = func(ctx context.Context, grantID, dir string) error {
-		r.setStage(store.StepStageGate)
 		gate := store.StepGate{ID: r.id, Grant: grantID, Holder: dir, Round: round}
-		if err := r.writer.Commit(ctx, r.id, gate, r.loopState()); err != nil {
+		if err := r.commitGateStart(ctx, gate); err != nil {
 			return err
 		}
 		return gateClear(ctx, r.host, prev)

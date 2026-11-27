@@ -3,16 +3,19 @@ package enginehost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -131,6 +134,94 @@ func newStepNudgeFixture(t *testing.T) *stepNudgeFixture {
 	})
 	t.Cleanup(steps.Close)
 	return &stepNudgeFixture{steps: steps, sessions: sessions, store: s, writer: writer}
+}
+
+// newStepNudgeGateFixture returns a stepNudgeFixture whose Steps runs gates: its pools grant at once, and its
+// environment names a config home whose machine pool file declares the pools stepGateFileText's gate needs.
+func newStepNudgeGateFixture(t *testing.T) *stepNudgeFixture {
+	t.Helper()
+	s, _ := openStore(t)
+	writer := NewWriter(WriterConfig{Applier: s})
+	startRun(t, writer)
+	home := t.TempDir()
+	stepGateMachinePoolsFile(t, home, "pool_a", "pool_b", gates.DefaultPool)
+	sessions := &nudgeSessions{stepStartSessions: &stepStartSessions{writer: writer}}
+	steps := NewSteps(StepsConfig{
+		Sessions:     sessions,
+		Store:        s,
+		Writer:       writer,
+		Pools:        &fakeGatePools{},
+		Worktrees:    t.TempDir(),
+		Environ:      []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home},
+		Logger:       slog.New(slog.DiscardHandler),
+		GateStateDir: gateShortStateDir(t),
+	})
+	t.Cleanup(steps.Close)
+	return &stepNudgeFixture{steps: steps, sessions: sessions, store: s, writer: writer}
+}
+
+// stepNudgeGate is a gate whose end the test decides: it writes its pid, then blocks reading a FIFO, then prints a line
+// and exits with exit. release writes the FIFO's one line, which ends the gate; its open waits for the gate's read to
+// open the FIFO, so nothing is timed.
+type stepNudgeGate struct {
+	pidFile string
+	fifo    string
+	exit    int
+}
+
+// newStepNudgeGate makes the gate's FIFO in a directory of its own. At cleanup the FIFO is opened for writing without
+// waiting, which ends a read a failed test left waiting.
+func newStepNudgeGate(t *testing.T, exit int) stepNudgeGate {
+	t.Helper()
+	dir := t.TempDir()
+	gate := stepNudgeGate{pidFile: filepath.Join(dir, "gate.pid"), fifo: filepath.Join(dir, "release"), exit: exit}
+	if err := syscall.Mkfifo(gate.fifo, 0o600); err != nil {
+		t.Fatalf("make the gate's FIFO: %v", err)
+	}
+	t.Cleanup(func() {
+		if f, err := os.OpenFile(gate.fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = f.Close()
+		}
+	})
+	return gate
+}
+
+// script returns the gate's shell script.
+func (g stepNudgeGate) script() string {
+	return fmt.Sprintf(`echo $$ > %q; read line < %q; echo gate ran; exit %d`, g.pidFile, g.fifo, g.exit)
+}
+
+// release ends the gate.
+func (g stepNudgeGate) release(t *testing.T) {
+	t.Helper()
+	f, err := os.OpenFile(g.fifo, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatalf("open the gate's FIFO: %v", err)
+	}
+	if _, err = f.WriteString("go\n"); err != nil {
+		t.Fatalf("write the gate's FIFO: %v", err)
+	}
+	if err = f.Close(); err != nil {
+		t.Fatalf("close the gate's FIFO: %v", err)
+	}
+}
+
+// startGated starts a writing step in a fresh linked worktree whose gate is gate, returns its done return at the
+// worktree's head, and waits for the gate to start. It returns the step's id.
+func (f *stepNudgeFixture) startGated(t *testing.T, gate stepNudgeGate) string {
+	t.Helper()
+	linked := stepWorktreeTestAddLinked(t, stepGitTestRepo(t))
+	gatesFile := filepath.Join(t.TempDir(), "gates.toml")
+	stepGateWriteFile(t, gatesFile, stepGateFileText(stepGateShell(t), gate.script(), 300))
+	id, err := f.steps.Start(t.Context(), stepGateNamedStart(linked, "unit", gatesFile))
+	if err != nil {
+		t.Fatalf("Start writing step: %v", err)
+	}
+	head := stepGitTestRun(t, linked, "rev-parse", "HEAD")
+	raw := fmt.Sprintf(`{"status":%q,"commit":%q}`, stepLoopDone, head)
+	f.sessions.first(t).Observer.Return(session.TurnEnded{StructuredOutput: []byte(raw)})
+	stepCtlAwaitGatePid(t, engineOf(f.steps), gate.pidFile)
+	return id
 }
 
 // start starts a read-only step at the head of a fresh repository and returns its id.
@@ -372,21 +463,58 @@ func TestStepsNudgeInterruptErrorLeavesNothingPending(t *testing.T) {
 	}
 }
 
-func TestStepsNudgeWithNoTurnRunningIsRefused(t *testing.T) {
+// TestStepsNudgeWithNoTurnRunningStartsItsNextTurn nudges a step that runs no turn and is not held, as a step waiting
+// for the steps it started is. Nothing is refused or interrupted: the words are sent at once, as the owner's, which
+// starts the step's next turn, and that turn's end is an ordinary round.
+func TestStepsNudgeWithNoTurnRunningStartsItsNextTurn(t *testing.T) {
 	t.Parallel()
 	f := newStepNudgeFixture(t)
 	id := f.start(t)
 
-	err := f.steps.Nudge(t.Context(), id, "owner text")
-	if !errors.Is(err, ErrStepNoTurn) {
-		t.Fatalf("Nudge with no turn running = %v, want ErrStepNoTurn", err)
+	if err := f.steps.Nudge(t.Context(), id, "owner text"); err != nil {
+		t.Fatalf("Nudge with no turn running: %v", err)
 	}
 	if got := f.sessions.interruptCount(); got != 0 {
 		t.Errorf("Interrupt calls = %d, want none", got)
 	}
-	if f.steps.Held(id) {
-		t.Error("Held = true after a refused nudge, want false")
+	prompts := f.sessions.continuedPrompts()
+	if len(prompts) != 1 || prompts[0].Text != "owner text" || prompts[0].Sender != store.PromptSenderOwner {
+		t.Fatalf("Continue prompts = %+v, want the owner's text once", prompts)
 	}
+	if f.steps.Held(id) {
+		t.Error("Held = true after a nudge, want false")
+	}
+	if row := f.status(t, id); row.LoopOwnerNudge != "" {
+		t.Errorf("owner nudge %q left pending, want it sent", row.LoopOwnerNudge)
+	}
+
+	f.beginTurn(t)
+	f.endTurn(t, false)
+	stepStartAwait(t, engineOf(f.steps), "the step to end", func() bool { return f.status(t, id).End != "" })
+	if end := f.status(t, id).End; end != stepLoopEndDone {
+		t.Errorf("end after the nudge's turn = %q, want an ordinary round ending %q", end, stepLoopEndDone)
+	}
+}
+
+// TestStepRunNudgeWithATurnEndHandedWaitsForIt nudges a run whose turn end has been handed to it and not yet taken. The
+// words wait for that turn end, which is continued with them in place of a round, rather than starting a turn of their
+// own ahead of it.
+func TestStepRunNudgeWithATurnEndHandedWaitsForIt(t *testing.T) {
+	t.Parallel()
+	f := newStepLoopFixture(t, nil)
+	f.run.returns <- session.TurnEnded{StructuredOutput: []byte(`{"status":"DONE"}`)}
+	if err := f.run.nudgeOwner(t.Context(), "owner text"); err != nil {
+		t.Fatalf("nudge with a turn end handed: %v", err)
+	}
+	if got := f.sessions.continuedTexts(); len(got) != 0 {
+		t.Fatalf("Continue texts before the turn end is taken = %q, want none", got)
+	}
+	f.start(t)
+	f.loopSettled(t)
+	if got := f.sessions.continuedTexts(); !reflect.DeepEqual(got, []string{"owner text"}) {
+		t.Fatalf("Continue texts = %q, want the owner's text in place of the round", got)
+	}
+	wantNoRound(t, f.row(t))
 }
 
 func TestStepsNudgeEmptyTextIsRefused(t *testing.T) {
@@ -472,9 +600,10 @@ func TestStepsHoldDropsPendingOwnerText(t *testing.T) {
 	}
 }
 
-// TestStepsNudgeAndHoldDuringGateRefusedPromptly checks that Hold and Nudge refuse at once while a step runs its gate.
-// The gate sleeps a minute, so a call that waited for the loop would not return within the test's timeout.
-func TestStepsNudgeAndHoldDuringGateRefusedPromptly(t *testing.T) {
+// TestStepsHoldDuringGateRefusedPromptlyAndNudgeQueued checks that Hold refuses at once while a step runs its gate, with
+// a refusal that names the nudge and the stop, and that Nudge returns at once with the words queued and stored. The gate
+// sleeps forever, so a call that waited for the loop would never return.
+func TestStepsHoldDuringGateRefusedPromptlyAndNudgeQueued(t *testing.T) {
 	t.Parallel()
 	f := newStepCtlFixture(t)
 	linked := stepWorktreeTestAddLinked(t, stepGitTestRepo(t))
@@ -482,21 +611,84 @@ func TestStepsNudgeAndHoldDuringGateRefusedPromptly(t *testing.T) {
 	id := f.startGated(t, linked, pidFile)
 	stepCtlAwaitGatePid(t, engineOf(f.steps), pidFile)
 
-	calls := []struct {
-		name string
-		call func() error
-	}{
-		{name: "Hold", call: func() error { return f.steps.Hold(t.Context(), id) }},
-		{name: "Nudge", call: func() error { return f.steps.Nudge(t.Context(), id, "owner text") }},
+	err := f.steps.Hold(t.Context(), id)
+	if !errors.Is(err, ErrStepGating) {
+		t.Fatalf("Hold during the gate = %v, want ErrStepGating", err)
 	}
-	for _, tc := range calls {
+	if msg := err.Error(); !strings.Contains(msg, "nudge") || !strings.Contains(msg, "stop") {
+		t.Errorf("Hold refusal %q, want it to name the nudge and the stop", msg)
+	}
+	if err := f.steps.Nudge(t.Context(), id, "owner text"); err != nil {
+		t.Fatalf("Nudge during the gate = %v, want it queued", err)
+	}
+	if err := f.steps.Nudge(t.Context(), id, "more owner text"); err != nil {
+		t.Fatalf("second Nudge during the gate = %v, want it queued", err)
+	}
+	stepStartAwait(t, engineOf(f.steps), "the queued words to be stored", func() bool {
+		row, err := f.steps.Status(t.Context(), id)
+		return err == nil && row.LoopOwnerNudge == "owner text\nmore owner text"
+	})
+	if row, err := f.steps.Status(t.Context(), id); err != nil || row.LoopStage != store.StepStageGate {
+		t.Fatalf("stage = %q (%v), want the step still in its gate", row.LoopStage, err)
+	}
+}
+
+// TestStepsNudgeDuringGateReachesTheStepsNextTurn nudges a step while its gate runs. The words wait for the gate, and once
+// the gate's round is stored they continue the step, as the owner's, in place of that round's outcome: after a failed
+// gate they follow the failed checks instead of a send-back, and after a passing gate they come instead of the end the
+// judge would have given. The round is stored either way.
+func TestStepsNudgeDuringGateReachesTheStepsNextTurn(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		exit   int
+		failed bool
+	}{
+		{name: "failed gate", exit: 1, failed: true},
+		{name: "passing gate", exit: 0},
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			errs := make(chan error, 1)
-			go func() { errs <- tc.call() }()
-			err := <-errs
-			if !errors.Is(err, ErrStepGating) {
-				t.Fatalf("%s during the gate = %v, want ErrStepGating", tc.name, err)
+			f := newStepNudgeGateFixture(t)
+			gate := newStepNudgeGate(t, tc.exit)
+			id := f.startGated(t, gate)
+
+			if err := f.steps.Nudge(t.Context(), id, "owner text"); err != nil {
+				t.Fatalf("Nudge during the gate: %v", err)
+			}
+			if got := f.sessions.continuedTexts(); len(got) != 0 {
+				t.Fatalf("Continue texts while the gate runs = %q, want none", got)
+			}
+			gate.release(t)
+			stepStartAwait(t, engineOf(f.steps), "the owner's words to reach the step", func() bool {
+				return len(f.sessions.continuedPrompts()) > 0
+			})
+			// The fake records the prompt before it stores the prompt's loop state, so the loop is settled before the row
+			// is read.
+			f.settle(t, id)
+
+			prompts := f.sessions.continuedPrompts()
+			if len(prompts) != 1 || prompts[0].Sender != store.PromptSenderOwner ||
+				!strings.HasSuffix(prompts[0].Text, "owner text") {
+				t.Fatalf("Continue prompts = %+v, want one owner prompt that ends with the words", prompts)
+			}
+			if tc.failed != strings.Contains(prompts[0].Text, "Your return failed these checks:") {
+				t.Errorf("prompt %q, want the failed checks named only after a failed gate", prompts[0].Text)
+			}
+			row := f.status(t, id)
+			if row.End != "" || row.LoopOwnerNudge != "" || row.LoopFailure != "" {
+				t.Fatalf("end %q, pending words %q, repeat key %q; want the step running, the words sent and no "+
+					"send-back stored", row.End, row.LoopOwnerNudge, row.LoopFailure)
+			}
+			var gateCheck *store.StepCheck
+			for i := range row.Checks {
+				if row.Checks[i].Name == stepLoopGateName {
+					gateCheck = &row.Checks[i]
+				}
+			}
+			if gateCheck == nil || gateCheck.Round != 1 || gateCheck.OK == tc.failed {
+				t.Fatalf("checks = %+v, want the gate's round-1 check stored, passing %t", row.Checks, !tc.failed)
 			}
 		})
 	}
@@ -517,6 +709,27 @@ func TestStepRunOwnerActionWaitingWhenGateBeginsIsRefused(t *testing.T) {
 	err := <-errs
 	if !errors.Is(err, ErrStepGating) {
 		t.Fatalf("owner action when the gate began = %v, want ErrStepGating", err)
+	}
+}
+
+// TestStepRunOwnerNudgeWaitingWhenGateBeginsIsQueued checks an owner nudge already waiting for the loop when a gate
+// begins: the gate releases it, and the words are queued beside the gate and stored, not refused.
+func TestStepRunOwnerNudgeWaitingWhenGateBeginsIsQueued(t *testing.T) {
+	t.Parallel()
+	f := newStepLoopFixture(t, nil)
+	errs := make(chan error, 1)
+	go func() { errs <- f.run.deliverOwner(t.Context(), "owner text") }()
+	f.run.beginGate()
+
+	if err := <-errs; err != nil {
+		t.Fatalf("owner nudge when the gate began = %v, want it queued", err)
+	}
+	f.settle(t)
+	if row := f.row(t); row.LoopOwnerNudge != "owner text" {
+		t.Fatalf("stored owner words = %q, want the queued words", row.LoopOwnerNudge)
+	}
+	if got := f.run.takeAfterRound(); got != "owner text" {
+		t.Fatalf("words queued for the gate's round = %q, want the owner's", got)
 	}
 }
 

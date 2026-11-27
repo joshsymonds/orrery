@@ -225,9 +225,9 @@ func TestStepLimitDropsHoldAndNudgesAndSpendsNothing(t *testing.T) {
 
 	limitTurn(f.run)
 	row := f.awaitLimited(t)
-	if row.LoopHeld || row.LoopNudge != "" || row.LoopOwnerNudge != "" {
-		t.Fatalf("held %t, nudge %q, owner nudge %q, want the hold and both nudges dropped",
-			row.LoopHeld, row.LoopNudge, row.LoopOwnerNudge)
+	if row.LoopHeld || row.LoopNudge != "" || row.LoopOwnerNudge != "owner nudge" {
+		t.Fatalf("held %t, nudge %q, owner nudge %q, want the hold and the watchdog's nudge dropped and the "+
+			"owner's words kept for the resume", row.LoopHeld, row.LoopNudge, row.LoopOwnerNudge)
 	}
 	if row.LoopRound != 0 || row.LoopFailure != "" || row.End != "" {
 		t.Fatalf(
@@ -242,6 +242,42 @@ func TestStepLimitDropsHoldAndNudgesAndSpendsNothing(t *testing.T) {
 	f.sessions.mu.Unlock()
 	if continued != 0 {
 		t.Fatalf("continues sent = %d, want none for a limited turn", continued)
+	}
+}
+
+// TestStepLimitedRunTakesOwnerWordsWithItsResume nudges a limited run. Nothing is refused or sent while the limit holds:
+// the words are stored, and the resume sends them after its own text, as one owner prompt, and clears them.
+func TestStepLimitedRunTakesOwnerWordsWithItsResume(t *testing.T) {
+	t.Parallel()
+	f := newStepLimitFixture(t)
+	f.start(t)
+	limitTurn(f.run)
+	f.awaitLimited(t)
+
+	if err := f.run.do(t.Context(), func(ctx context.Context) error {
+		return f.run.nudgeOwner(ctx, "owner text")
+	}); err != nil {
+		t.Fatalf("nudge of a limited run: %v", err)
+	}
+	f.settle(t)
+	if row := f.row(t); row.LoopOwnerNudge != "owner text" || !row.LoopLimited {
+		t.Fatalf("owner words %q, limited %t, want the words stored and the step still limited",
+			row.LoopOwnerNudge, row.LoopLimited)
+	}
+	if got := f.sessions.continuedTexts(); len(got) != 0 {
+		t.Fatalf("Continue texts while limited = %q, want none", got)
+	}
+
+	if err := f.run.do(t.Context(), f.run.resumeLimited); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	want := stepResumePrompt + "\nowner text"
+	if got := f.sessions.continuedPrompts(); len(got) != 1 || got[0].Text != want ||
+		got[0].Sender != store.PromptSenderOwner {
+		t.Fatalf("continue prompts = %+v, want the resume prompt with the owner's words, once", got)
+	}
+	if row := f.row(t); row.LoopOwnerNudge != "" || row.LoopLimited {
+		t.Fatalf("owner words %q, limited %t, want both cleared by the resume", row.LoopOwnerNudge, row.LoopLimited)
 	}
 }
 

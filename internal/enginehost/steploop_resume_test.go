@@ -109,6 +109,48 @@ func TestStepLoopResumeReturnedRepeatEndsChecksFailed(t *testing.T) {
 	}
 }
 
+// TestStepLoopResumeOwnerWordsFromAGateContinueTheRound restores a row whose return is stored with owner words its loop
+// kept from the round's gate, in the checks stage. The words continue the step, as the owner's, in place of the round's
+// outcome: the done return is not judged and the step stays open. Words stored in any other stage stay pending for the
+// next turn end.
+func TestStepLoopResumeOwnerWordsFromAGateContinueTheRound(t *testing.T) {
+	t.Parallel()
+	haiku := &judgeLoopHaiku{replies: []judgeLoopReply{judgeLoopVerdict("met", "the report is complete")}}
+	f := newJudgeLoopFixture(t, haiku, judgeLoopNoConfig)
+	row := f.commit(t,
+		store.StepReturn{ID: stepLoopID, Result: `{"status":"DONE"}`, Checks: []store.StepCheck{
+			{Round: 1, Name: stepLoopSchemaName, OK: true},
+		}},
+		store.StepLoop{ID: stepLoopID, Round: 1, OwnerNudge: "owner text", Stage: store.StepStageChecks},
+	)
+	f.resumeFrom(stepRestore{Row: row, Turn: store.StepTurnEnd{Seq: 4, Returned: true}, Found: true})
+	f.start(t)
+	f.loopSettled(t)
+
+	prompts := f.sessions.continuedPrompts()
+	if len(prompts) != 1 || prompts[0].Text != "owner text" || prompts[0].Sender != store.PromptSenderOwner {
+		t.Fatalf("Continue prompts = %+v, want the owner's words once", prompts)
+	}
+	if got := len(haiku.callInputs()); got != 0 {
+		t.Fatalf("judge called %d times, want none: the words come first", got)
+	}
+	if row = f.row(t); row.End != "" || row.LoopOwnerNudge != "" {
+		t.Fatalf("end %q, pending words %q, want the step open and the words sent", row.End, row.LoopOwnerNudge)
+	}
+
+	turn := newStepLoopFixture(t, nil)
+	pending := turn.commit(t, store.StepLoop{ID: stepLoopID, OwnerNudge: "owner text", Stage: store.StepStageTurn})
+	turn.resumeFrom(stepRestore{Row: pending})
+	turn.start(t)
+	turn.loopSettled(t)
+	if got := turn.sessions.continuedTexts(); len(got) != 0 {
+		t.Fatalf("Continue texts = %q, want the turn stage's words left for the next turn end", got)
+	}
+	if got := turn.row(t).LoopOwnerNudge; got != "owner text" {
+		t.Fatalf("pending words = %q, want the owner's words still pending", got)
+	}
+}
+
 func TestStepLoopResumeReturnedDoneReturnIsJudged(t *testing.T) {
 	t.Parallel()
 	haiku := &judgeLoopHaiku{replies: []judgeLoopReply{judgeLoopVerdict("met", "the report is complete")}}
