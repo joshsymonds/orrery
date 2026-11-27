@@ -1012,6 +1012,7 @@ type EvidenceRun struct {
 	StderrBytes int64
 	Capture     string
 	Gatherer    string
+	Retried     int64
 }
 
 type GateTriage struct {

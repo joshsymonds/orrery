@@ -224,7 +224,8 @@ func TestMetAtBaseRedContinuesRedJudgedHoldsEndsPassedWithATell(t *testing.T) {
 }
 
 // TestMetAtBaseQuestionRetryStartsANewRedRunJudgedByANewStep checks that answering retry reruns the red run at its next
-// attempt, so each Requirement gets a new red run under a new id, judged by a judge step of its own.
+// attempt, so each Requirement gets a new red run under a new id, marked retried so no earlier verdict is reused for it,
+// and judged by a judge step of its own.
 func TestMetAtBaseQuestionRetryStartsANewRedRunJudgedByANewStep(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -241,8 +242,11 @@ func TestMetAtBaseQuestionRetryStartsANewRedRunJudgedByANewStep(t *testing.T) {
 		t.Fatalf("red run of R1 after retry has the id %s it had before", again)
 	}
 	wantCalls := []evidenceCall{
-		{id: again, epic: runEpic, item: "R1", revision: w.base, phase: evidence.PhaseRed},
-		{id: workID(t, w.s, "red", "R2"), epic: runEpic, item: "R2", revision: w.base, phase: evidence.PhaseRed},
+		{id: again, epic: runEpic, item: "R1", revision: w.base, phase: evidence.PhaseRed, retried: true},
+		{
+			id: workID(t, w.s, "red", "R2"), epic: runEpic, item: "R2", revision: w.base, phase: evidence.PhaseRed,
+			retried: true,
+		},
 	}
 	if got := w.evidenceCallsOf(again, workID(t, w.s, "red", "R2")); !reflect.DeepEqual(got, wantCalls) {
 		t.Errorf("red runs started after retry = %+v, want %+v", got, wantCalls)

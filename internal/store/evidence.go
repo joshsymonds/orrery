@@ -32,8 +32,9 @@ const (
 
 // EvidenceRun is one run of an evidence item: a capture or supplied files that show a Requirement or task holds at
 // one revision in one phase. Spec is the item as the run was added, and Artifacts keep the order the capture gave them.
-// Capture is the id of the capture attached to the run, and Gatherer the gatherer step holding its brief. Times are stored
-// at whole seconds, and Ended is zero until the run ends.
+// Capture is the id of the capture attached to the run, and Gatherer the gatherer step holding its brief. Retried is
+// whether a retry of the run's node started it, so it is judged afresh rather than taking an earlier run's verdict. Times
+// are stored at whole seconds, and Ended is zero until the run ends.
 type EvidenceRun struct {
 	ID          string
 	Epic        string
@@ -58,6 +59,7 @@ type EvidenceRun struct {
 	Passed      bool
 	Capture     string
 	Gatherer    string
+	Retried     bool
 	Created     time.Time
 	Ended       time.Time
 }
@@ -95,8 +97,9 @@ type EvidenceVerdict struct {
 	At      time.Time
 }
 
-// AddEvidenceRun stores run as one write, in run.State or in state waiting when run.State is empty. Spec is stored as
-// JSON and Created at whole seconds. The capture and verdict fields keep their zero values until later writes set them.
+// AddEvidenceRun stores run as one write, in run.State or in state waiting when run.State is empty, with whether a retry
+// started it. Spec is stored as JSON and Created at whole seconds. The capture and verdict fields keep their zero values
+// until later writes set them.
 // An id already stored is refused by the primary key and changes nothing.
 func (s *Store) AddEvidenceRun(ctx context.Context, run EvidenceRun) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -110,7 +113,7 @@ func (s *Store) AddEvidenceRun(ctx context.Context, run EvidenceRun) error {
 		}
 		if err = queries.InsertEvidenceRun(ctx, sqlcgen.InsertEvidenceRunParams{
 			ID: run.ID, Epic: run.Epic, Item: run.Item, Revision: run.Revision, Phase: run.Phase, Source: run.Source,
-			State: state, Spec: spec, Created: run.Created.Unix(),
+			State: state, Spec: spec, Created: run.Created.Unix(), Retried: boolInt(run.Retried),
 		}); err != nil {
 			return fmt.Errorf("insert evidence run %s: %w", run.ID, err)
 		}
@@ -270,7 +273,7 @@ func evidenceRunWith(stored sqlcgen.EvidenceRun, artifacts []sqlcgen.EvidenceArt
 		Artifacts:   mapInOrder(artifacts, evidenceArtifactOf),
 		JudgeStep:   stored.JudgeStep, Judges: int(stored.Judges), Verdict: stored.Verdict,
 		JudgeReason: stored.JudgeReason, Passed: stored.Passed != 0, Capture: stored.Capture,
-		Gatherer: stored.Gatherer, Created: time.Unix(stored.Created, 0),
+		Gatherer: stored.Gatherer, Retried: stored.Retried != 0, Created: time.Unix(stored.Created, 0),
 	}
 	if stored.Ended != 0 {
 		run.Ended = time.Unix(stored.Ended, 0)

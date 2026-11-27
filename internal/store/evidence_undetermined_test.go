@@ -6,7 +6,7 @@ import (
 
 // evidenceRunsRebuildDownAndUp is the walk's check of 00142_evidence_runs_rebuild.sql: a run stored judged undetermined at
 // the migration keeps its judge reason through the Down, with no verdict, since the version before holds none, and keeps
-// both through the Up.
+// both through the Up, which reads it as not retried.
 func evidenceRunsRebuildDownAndUp() migrationCheck {
 	const id = "run-undetermined"
 	read := func(t *testing.T, s *Store, when string) (string, string) {
@@ -40,6 +40,12 @@ func evidenceRunsRebuildDownAndUp() migrationCheck {
 			t.Helper()
 			if verdict, reason := read(t, s, "after Up"); verdict != "" || reason != "missing: x" {
 				t.Errorf("run after Up = verdict %q reason %q, want no verdict and its reason", verdict, reason)
+			}
+			var retried int
+			if err := s.db.DB.QueryRow(`SELECT retried FROM evidence_runs WHERE id = ?`, id).
+				Scan(&retried); err != nil ||
+				retried != 0 {
+				t.Errorf("run after Up = retried %d (err %v), want not retried", retried, err)
 			}
 		},
 	}

@@ -1224,7 +1224,8 @@ CREATE TABLE evidence_runs (
     stderr_hash TEXT NOT NULL DEFAULT '',
     stderr_bytes INTEGER NOT NULL DEFAULT 0,
     capture TEXT NOT NULL DEFAULT '',
-    gatherer TEXT NOT NULL DEFAULT ''
+    gatherer TEXT NOT NULL DEFAULT '',
+    retried INTEGER NOT NULL DEFAULT 0 CHECK (retried IN (0, 1))
 );
 CREATE INDEX evidence_runs_epic_created ON evidence_runs (epic, created);
 CREATE TABLE repro_rulings (

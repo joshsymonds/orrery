@@ -2332,7 +2332,7 @@ func (q *Queries) GetEvidenceGathererOf(ctx context.Context, step string) (Evide
 }
 
 const getEvidenceRun = `-- name: GetEvidenceRun :one
-SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer FROM evidence_runs WHERE id = ?
+SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs WHERE id = ?
 `
 
 func (q *Queries) GetEvidenceRun(ctx context.Context, id string) (EvidenceRun, error) {
@@ -2365,6 +2365,7 @@ func (q *Queries) GetEvidenceRun(ctx context.Context, id string) (EvidenceRun, e
 		&i.StderrBytes,
 		&i.Capture,
 		&i.Gatherer,
+		&i.Retried,
 	)
 	return i, err
 }
@@ -5268,9 +5269,10 @@ func (q *Queries) InsertEvidenceCaptureFile(ctx context.Context, arg InsertEvide
 }
 
 const insertEvidenceRun = `-- name: InsertEvidenceRun :exec
-INSERT INTO evidence_runs (id, epic, item, revision, phase, source, state, spec, created)
+INSERT INTO evidence_runs (id, epic, item, revision, phase, source, state, spec, created, retried)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6,
-    COALESCE(NULLIF(CAST(?7 AS TEXT), ''), 'waiting'), ?8, ?9)
+    COALESCE(NULLIF(CAST(?7 AS TEXT), ''), 'waiting'), ?8, ?9,
+    ?10)
 `
 
 type InsertEvidenceRunParams struct {
@@ -5283,6 +5285,7 @@ type InsertEvidenceRunParams struct {
 	State    string
 	Spec     string
 	Created  int64
+	Retried  int64
 }
 
 func (q *Queries) InsertEvidenceRun(ctx context.Context, arg InsertEvidenceRunParams) error {
@@ -5296,6 +5299,7 @@ func (q *Queries) InsertEvidenceRun(ctx context.Context, arg InsertEvidenceRunPa
 		arg.State,
 		arg.Spec,
 		arg.Created,
+		arg.Retried,
 	)
 	return err
 }
@@ -10475,7 +10479,7 @@ func (q *Queries) ListEvidenceRunEpics(ctx context.Context, runs []string) ([]st
 }
 
 const listEvidenceRuns = `-- name: ListEvidenceRuns :many
-SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer FROM evidence_runs WHERE epic = ? ORDER BY created, id
+SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs WHERE epic = ? ORDER BY created, id
 `
 
 func (q *Queries) ListEvidenceRuns(ctx context.Context, epic string) ([]EvidenceRun, error) {
@@ -10514,6 +10518,7 @@ func (q *Queries) ListEvidenceRuns(ctx context.Context, epic string) ([]Evidence
 			&i.StderrBytes,
 			&i.Capture,
 			&i.Gatherer,
+			&i.Retried,
 		); err != nil {
 			return nil, err
 		}
@@ -11407,7 +11412,7 @@ func (q *Queries) ListNoticeHistorySince(ctx context.Context, time int64) ([]Not
 }
 
 const listOpenBriefsOfCapture = `-- name: ListOpenBriefsOfCapture :many
-SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer FROM evidence_runs
+SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs
 WHERE id IN (SELECT b.run FROM evidence_capture_briefs b WHERE b.capture = ?) AND state IN ('waiting', 'gathering')
 ORDER BY created, id
 `
@@ -11448,6 +11453,7 @@ func (q *Queries) ListOpenBriefsOfCapture(ctx context.Context, capture string) (
 			&i.StderrBytes,
 			&i.Capture,
 			&i.Gatherer,
+			&i.Retried,
 		); err != nil {
 			return nil, err
 		}
@@ -11793,7 +11799,7 @@ func (q *Queries) ListOpenEvidenceArtifacts(ctx context.Context) ([]EvidenceArti
 }
 
 const listOpenEvidenceBriefs = `-- name: ListOpenEvidenceBriefs :many
-SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer FROM evidence_runs
+SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs
 WHERE epic = ? AND state IN ('waiting', 'gathering') AND source = 'captured' ORDER BY created, id
 `
 
@@ -11833,6 +11839,7 @@ func (q *Queries) ListOpenEvidenceBriefs(ctx context.Context, epic string) ([]Ev
 			&i.StderrBytes,
 			&i.Capture,
 			&i.Gatherer,
+			&i.Retried,
 		); err != nil {
 			return nil, err
 		}
@@ -11848,7 +11855,7 @@ func (q *Queries) ListOpenEvidenceBriefs(ctx context.Context, epic string) ([]Ev
 }
 
 const listOpenEvidenceRuns = `-- name: ListOpenEvidenceRuns :many
-SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer FROM evidence_runs WHERE state <> 'ended' ORDER BY created, id
+SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs WHERE state <> 'ended' ORDER BY created, id
 `
 
 func (q *Queries) ListOpenEvidenceRuns(ctx context.Context) ([]EvidenceRun, error) {
@@ -11887,6 +11894,7 @@ func (q *Queries) ListOpenEvidenceRuns(ctx context.Context) ([]EvidenceRun, erro
 			&i.StderrBytes,
 			&i.Capture,
 			&i.Gatherer,
+			&i.Retried,
 		); err != nil {
 			return nil, err
 		}
@@ -13539,7 +13547,7 @@ func (q *Queries) ListToldLimitSteps(ctx context.Context) ([]ToldLimitStep, erro
 }
 
 const listUnansweredBriefsOfGatherer = `-- name: ListUnansweredBriefsOfGatherer :many
-SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer FROM evidence_runs
+SELECT id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash, log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture, gatherer, retried FROM evidence_runs
 WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
     WHERE b.run = evidence_runs.id AND c.state = 'running')
@@ -13582,6 +13590,7 @@ func (q *Queries) ListUnansweredBriefsOfGatherer(ctx context.Context, gatherer s
 			&i.StderrBytes,
 			&i.Capture,
 			&i.Gatherer,
+			&i.Retried,
 		); err != nil {
 			return nil, err
 		}

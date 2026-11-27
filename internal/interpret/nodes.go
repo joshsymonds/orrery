@@ -286,10 +286,13 @@ func (r *Runner) startEvidence(ctx context.Context, epic store.EpicRow, act Acti
 }
 
 // runItems runs the evidence item of each Requirement the action names, under the id it names, at the run's revision in
-// phase.
+// phase. A run whose attempt is past its first was started again by a retry (store.Store.RetryNode moves a run on by one
+// attempt), so its evidence runs are marked retried and judged afresh: a planner retries a node to have it ruled on again,
+// and an earlier verdict on the same output would only repeat itself.
 func (r *Runner) runItems(ctx context.Context, epic store.EpicRow, act Action, phase string) error {
+	retried := act.Run.Attempt > 0
 	for i, id := range act.IDs {
-		if _, err := r.evidence.RunItem(ctx, id, epic.ID, act.Items[i], act.Run.Revision, phase); err != nil {
+		if _, err := r.evidence.RunItem(ctx, id, epic.ID, act.Items[i], act.Run.Revision, phase, retried); err != nil {
 			return fmt.Errorf("run evidence %s: %w", act.Items[i], err)
 		}
 	}

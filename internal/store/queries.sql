@@ -1424,9 +1424,10 @@ WHERE engine_rate_limits.session_id = sqlc.arg(id) AND engine_rate_limits.status
   ), 0);
 
 -- name: InsertEvidenceRun :exec
-INSERT INTO evidence_runs (id, epic, item, revision, phase, source, state, spec, created)
+INSERT INTO evidence_runs (id, epic, item, revision, phase, source, state, spec, created, retried)
 VALUES (sqlc.arg(id), sqlc.arg(epic), sqlc.arg(item), sqlc.arg(revision), sqlc.arg(phase), sqlc.arg(source),
-    COALESCE(NULLIF(CAST(sqlc.arg(state) AS TEXT), ''), 'waiting'), sqlc.arg(spec), sqlc.arg(created));
+    COALESCE(NULLIF(CAST(sqlc.arg(state) AS TEXT), ''), 'waiting'), sqlc.arg(spec), sqlc.arg(created),
+    sqlc.arg(retried));
 
 -- name: GetEvidenceRunState :one
 SELECT state FROM evidence_runs WHERE id = ?;

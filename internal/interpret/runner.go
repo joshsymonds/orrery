@@ -128,7 +128,7 @@ type Checks interface {
 // Evidence runs the evidence item of a Requirement, or the item an evidence amendment asks a Requirement to hold, once per
 // id. *enginehost.Evidence satisfies it.
 type Evidence interface {
-	RunItem(ctx context.Context, id, epic, item, revision, phase string) (store.EvidenceRun, error)
+	RunItem(ctx context.Context, id, epic, item, revision, phase string, retried bool) (store.EvidenceRun, error)
 	RunAmendment(
 		ctx context.Context, id, epic, requirement string, spec evidence.Item, revision, phase string,
 	) (store.EvidenceRun, error)

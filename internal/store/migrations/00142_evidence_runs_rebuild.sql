@@ -2,10 +2,11 @@
 -- A judge's undetermined answer is a verdict: verdict may be undetermined, beside holds and fails, so a run whose judge
 -- found that the evidence shows neither keeps that answer, with its reasoning in judge_reason, where it kept no verdict
 -- before. The count of gatherers that left a brief goes: none decides anything, since a gatherer that leaves a brief on
--- purpose ends it, and one that crashed hands it on. evidence_runs is rebuilt with undetermined in its verdict check and
--- without that count, as 00113 rebuilt it: the old table is renamed out of the way, the table is created under its name,
--- the rows are copied across as they are, and the old table is dropped. No trigger, view or foreign key names
--- evidence_runs, so the rename rewrites nothing.
+-- purpose ends it, and one that crashed hands it on. retried is 1 for a run that a retry of its node started, which is
+-- judged afresh rather than taking an earlier run's verdict, and 0 otherwise, as every run stored before it reads.
+-- evidence_runs is rebuilt with undetermined in its verdict check, without that count and with retried, as 00113 rebuilt
+-- it: the old table is renamed out of the way, the table is created under its name, the rows are copied across as they
+-- are, and the old table is dropped. No trigger, view or foreign key names evidence_runs, so the rename rewrites nothing.
 ALTER TABLE evidence_runs RENAME TO evidence_runs_old;
 
 CREATE TABLE evidence_runs (
@@ -34,7 +35,8 @@ CREATE TABLE evidence_runs (
     stderr_hash TEXT NOT NULL DEFAULT '',
     stderr_bytes INTEGER NOT NULL DEFAULT 0,
     capture TEXT NOT NULL DEFAULT '',
-    gatherer TEXT NOT NULL DEFAULT ''
+    gatherer TEXT NOT NULL DEFAULT '',
+    retried INTEGER NOT NULL DEFAULT 0 CHECK (retried IN (0, 1))
 );
 
 INSERT INTO evidence_runs (
@@ -54,7 +56,8 @@ CREATE INDEX evidence_runs_epic_created ON evidence_runs (epic, created);
 
 -- +goose Down
 -- evidence_runs is rebuilt as 00113 left it, with no undetermined in its verdict check and with gatherers. A run judged
--- undetermined keeps no verdict, as it did before, and keeps its judge reason, and every run counts no gatherers.
+-- undetermined keeps no verdict, as it did before, and keeps its judge reason, every run counts no gatherers, and
+-- retried goes.
 ALTER TABLE evidence_runs RENAME TO evidence_runs_old;
 
 CREATE TABLE evidence_runs (
