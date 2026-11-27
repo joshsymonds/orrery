@@ -46,7 +46,7 @@ func cutParts(t *testing.T, got string) (string, int, string) {
 }
 
 // requireCutOf fails the test unless got is text cut to limit as cutKeepingEnd cuts it: at most limit bytes of valid
-// UTF-8, a start of text's first line, the cut line, and an end of text, with the cut line counting exactly the bytes
+// UTF-8, a start of text, the cut line, and an end of text, with the cut line counting exactly the bytes
 // between them.
 func requireCutOf(t *testing.T, text, got string, limit int) {
 	t.Helper()
@@ -57,9 +57,8 @@ func requireCutOf(t *testing.T, text, got string, limit int) {
 		t.Errorf("cut text is not valid UTF-8: %q", got)
 	}
 	head, n, tail := cutParts(t, got)
-	first, _, _ := strings.Cut(text, "\n")
-	if !strings.HasPrefix(first, head) {
-		t.Errorf("cut text starts %q, want a start of the first line %q", head, first)
+	if !strings.HasPrefix(text, head) {
+		t.Errorf("cut text starts %q, want a start of the text", head)
 	}
 	if !strings.HasSuffix(text, tail) {
 		t.Errorf("cut text ends %q, want an end of the text", tail)
@@ -70,7 +69,7 @@ func requireCutOf(t *testing.T, text, got string, limit int) {
 }
 
 // TestClimbCauseKeepsTheEndOfALongGateFailure: the cause of a climb off a gate failure longer than TurnReasonMax keeps
-// its first line, which names the end, the check and its exit, and its end, where the failing test and package are,
+// its leading lines, the first of which names the end, the check and its exit, and its end, where the failing test and package are,
 // and fills TurnReasonMax exactly. The cut used to keep the first TurnReasonMax bytes, which held passing packages only.
 func TestClimbCauseKeepsTheEndOfALongGateFailure(t *testing.T) {
 	t.Parallel()
@@ -81,7 +80,7 @@ func TestClimbCauseKeepsTheEndOfALongGateFailure(t *testing.T) {
 	if len(got) != TurnReasonMax {
 		t.Errorf("cause is %d bytes, want it to fill TurnReasonMax, %d", len(got), TurnReasonMax)
 	}
-	if !strings.HasPrefix(got, gateFailureHead+"\n[") {
+	if !strings.HasPrefix(got, gateFailureHead+"\n") || !strings.Contains(got, " bytes cut]\n") {
 		t.Errorf("cause does not keep its first line %q:\n%s", gateFailureHead, got)
 	}
 	if !strings.HasSuffix(got, gateFailureEnd) {
@@ -89,7 +88,7 @@ func TestClimbCauseKeepsTheEndOfALongGateFailure(t *testing.T) {
 	}
 }
 
-// TestClimbCauseOfADecisionKeepsItsEnd: a decided cause longer than TaskDecisionMax keeps its first line and its end
+// TestClimbCauseOfADecisionKeepsItsEnd: a decided cause longer than TaskDecisionMax keeps its leading lines and its end
 // the same way, and fills TaskDecisionMax.
 func TestClimbCauseOfADecisionKeepsItsEnd(t *testing.T) {
 	t.Parallel()
@@ -101,14 +100,14 @@ func TestClimbCauseOfADecisionKeepsItsEnd(t *testing.T) {
 	if len(got) != TaskDecisionMax {
 		t.Errorf("cause is %d bytes, want it to fill TaskDecisionMax, %d", len(got), TaskDecisionMax)
 	}
-	if !strings.HasPrefix(got, "T1 fail: the gate cannot pass\n[") || !strings.HasSuffix(got, "names the fix") {
+	if !strings.HasPrefix(got, "T1 fail: the gate cannot pass\n") || !strings.HasSuffix(got, "names the fix") {
 		t.Errorf("cause does not keep its first line and its end:\n%s", got)
 	}
 }
 
-// TestCutKeepingEnd covers the cut's edges: a text that fits is kept whole, a first line longer than a quarter of the
-// limit keeps that quarter, runes that straddle either cut are left out whole, and a limit too small for the cut line
-// keeps the newest bytes.
+// TestCutKeepingEnd covers the cut's edges: a text that fits is kept whole, the leading whole lines that fit in half
+// the limit are kept whole, a first line longer than half the limit keeps that half, runes that straddle either cut
+// are left out whole, and a limit too small for the cut line keeps the newest bytes.
 func TestCutKeepingEnd(t *testing.T) {
 	t.Parallel()
 	t.Run("a text that fits is kept whole", func(t *testing.T) {
@@ -118,13 +117,23 @@ func TestCutKeepingEnd(t *testing.T) {
 			t.Errorf("cut of a text of the limit = %q, want it whole", got)
 		}
 	})
-	t.Run("a long first line keeps a quarter of the limit", func(t *testing.T) {
+	t.Run("the leading lines that fit in half the limit are kept whole", func(t *testing.T) {
+		t.Parallel()
+		lead := "what failed\n- step 1 landed, undo: a\n- step 2 landed, undo: b"
+		text := lead + "\n" + strings.Repeat("o", 500) + "\nhow it failed"
+		got := cutKeepingEnd(text, 200)
+		requireCutOf(t, text, got, 200)
+		if head, _, _ := cutParts(t, got); head != lead {
+			t.Errorf("leading lines kept = %q, want %q", head, lead)
+		}
+	})
+	t.Run("a long first line keeps half of the limit", func(t *testing.T) {
 		t.Parallel()
 		text := strings.Repeat("h", 500) + "\n" + strings.Repeat("t", 500)
 		got := cutKeepingEnd(text, 200)
 		requireCutOf(t, text, got, 200)
-		if head, _, _ := cutParts(t, got); head != strings.Repeat("h", 50) {
-			t.Errorf("first line kept = %q, want the first 50 bytes", head)
+		if head, _, _ := cutParts(t, got); head != strings.Repeat("h", 100) {
+			t.Errorf("first line kept = %q, want the first 100 bytes", head)
 		}
 		if len(got) != 200 {
 			t.Errorf("cut text is %d bytes, want 200", len(got))
@@ -135,8 +144,8 @@ func TestCutKeepingEnd(t *testing.T) {
 		text := "a" + strings.Repeat("é", 300) + "\n" + strings.Repeat("ü", 300) + "b"
 		got := cutKeepingEnd(text, 201)
 		requireCutOf(t, text, got, 201)
-		if head, _, _ := cutParts(t, got); head != "a"+strings.Repeat("é", 24) {
-			t.Errorf("first line kept = %q, want a and 24 runes of é, 49 of the 50 bytes", head)
+		if head, _, _ := cutParts(t, got); head != "a"+strings.Repeat("é", 49) {
+			t.Errorf("first line kept = %q, want a and 49 runes of é, 99 of the 100 bytes", head)
 		}
 		if !strings.HasSuffix(got, "üb") {
 			t.Errorf("cut text ends %q, want the text's end", got[len(got)-10:])

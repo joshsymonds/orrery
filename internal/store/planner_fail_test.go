@@ -121,9 +121,9 @@ func TestFailTurnCapsTheReasonAt1024Bytes(t *testing.T) {
 		t.Fatalf("FailTurn: %v", err)
 	}
 
-	want := strings.Repeat("x", 256) + "\n[993 bytes cut]\n" + strings.Repeat("x", 751)
+	want := strings.Repeat("x", 512) + "\n[993 bytes cut]\n" + strings.Repeat("x", 495)
 	if got := storedTurnReason(t, s, id, 1); got != want {
-		t.Errorf("stored reason of a 2000-byte FailTurn = %q (%d bytes), want its first 256 bytes and its newest 751 "+
+		t.Errorf("stored reason of a 2000-byte FailTurn = %q (%d bytes), want its first 512 bytes and its newest 495 "+
 			"around the cut line, 1024 bytes", got, len(got))
 	}
 }
@@ -140,15 +140,15 @@ func TestFailTurnCapsTheReasonAtARuneBoundary(t *testing.T) {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
 
-	// Each 界 is three bytes. The first line keeps 85 runes, 255 bytes, since byte 256 falls inside the 86th, and the
-	// end's 751 bytes start inside a rune, so it keeps the 250 runes after it: 1023 bytes with the cut line.
+	// Each 界 is three bytes. The first line keeps 170 runes, 510 bytes, since byte 512 falls inside the 171st, and the
+	// end's 496 bytes start inside a rune, so it keeps the 165 runes after it: 1023 bytes with the cut line.
 	if err := s.FailTurn(ctx, id, 1, strings.Repeat("界", 700), failedAt()); err != nil {
 		t.Fatalf("FailTurn: %v", err)
 	}
 
-	want := strings.Repeat("界", 85) + "\n[1095 bytes cut]\n" + strings.Repeat("界", 250)
+	want := strings.Repeat("界", 170) + "\n[1095 bytes cut]\n" + strings.Repeat("界", 165)
 	if got := storedTurnReason(t, s, id, 1); got != want {
-		t.Errorf("stored reason of a 2100-byte FailTurn = %q (%d bytes), want 85 runes of 界, the cut line and 250 "+
+		t.Errorf("stored reason of a 2100-byte FailTurn = %q (%d bytes), want 170 runes of 界, the cut line and 165 "+
 			"runes (1023 bytes)", got, len(got))
 	}
 }
@@ -282,10 +282,10 @@ func TestFreeTurnWithParkCapsTheParkReasonAt1024Bytes(t *testing.T) {
 		t.Fatalf("FreeTurn: %v", err)
 	}
 
-	want := strings.Repeat("y", 256) + "\n[993 bytes cut]\n" + strings.Repeat("y", 751)
+	want := strings.Repeat("y", 512) + "\n[993 bytes cut]\n" + strings.Repeat("y", 495)
 	if _, parked := epicFlags(t, s); parked != want {
-		t.Errorf("parked reason of a 2000-byte FreeTurn Park = %q (%d bytes), want its first 256 bytes and its newest "+
-			"751 around the cut line", parked, len(parked))
+		t.Errorf("parked reason of a 2000-byte FreeTurn Park = %q (%d bytes), want its first 512 bytes and its newest "+
+			"495 around the cut line", parked, len(parked))
 	}
 }
 

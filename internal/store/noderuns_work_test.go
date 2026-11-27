@@ -352,9 +352,9 @@ func TestNodeOutputOverMaxKeepsItsFirstLineAndItsEnd(t *testing.T) {
 		if len(output) != store.NodeOutputMax {
 			t.Errorf("output of %s is %d bytes, want %d", path, len(output), store.NodeOutputMax)
 		}
-		if !strings.HasPrefix(output, "release step 4 failed: exit 1\n[") ||
+		if !strings.HasPrefix(output, "release step 4 failed: exit 1\n") ||
 			!strings.Contains(output, " bytes cut]\n") {
-			t.Errorf("output of %s does not keep its first line, then the cut line:\n%s", path, output[:200])
+			t.Errorf("output of %s does not keep its leading lines, then the cut line:\n%s", path, output[:200])
 		}
 		if !strings.HasSuffix(output, "the failing line é") {
 			t.Errorf("output of %s does not keep its end:\n%s", path, output[len(output)-200:])
