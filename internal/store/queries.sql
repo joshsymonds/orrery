@@ -1766,20 +1766,12 @@ WHERE epic = sqlc.arg(epic) AND turn = sqlc.arg(turn) AND position = sqlc.arg(po
 SELECT CAST(COALESCE(MAX(park), 0) AS INTEGER) FROM planner_actions WHERE epic = ? AND turn = ?;
 
 -- name: InsertEpicPark :exec
-INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, state, stored_base, candidate)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, stored_base, candidate)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
--- name: SetEpicParkState :exec
-UPDATE epic_parks SET state = sqlc.arg(state) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
-
--- RenewEpicParkChain moves the park seq of an epic, stored at the bound of its chain, to a chain of its own, which its
--- seq numbers, and makes it a park the planner answers. A park that is not at the bound is left as it is.
--- name: RenewEpicParkChain :execrows
-UPDATE epic_parks SET chain = seq, state = 'planner'
-WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'bound';
-
--- name: ListLatestEpicParks :many
-SELECT * FROM epic_parks WHERE epic = sqlc.arg(epic) ORDER BY seq DESC LIMIT sqlc.arg(count);
+-- ListEpicParksBefore lists the park rows of an epic stored before the park seq, the latest first.
+-- name: ListEpicParksBefore :many
+SELECT * FROM epic_parks WHERE epic = sqlc.arg(epic) AND seq < sqlc.arg(seq) ORDER BY seq DESC;
 
 -- LatestEpicPass returns the latest time, in unix seconds, a node run of an epic ended passed or a release step of it
 -- passed, or 0 when none has.

@@ -58,7 +58,7 @@ func releaseStepStop(t *testing.T, s *Store, reason string) {
 }
 
 // requireReleasePark fails unless claimEpic holds the release_step park with reason as the planner's to answer: no
-// question is open, a pending trigger wakes the planner with the reason, and no chain of its holds the park at the bound.
+// question is open, a pending trigger wakes the planner with the reason, and the park's history is its own.
 func requireReleasePark(t *testing.T, s *Store, reason string) {
 	t.Helper()
 	if epic := closeRow(t, s, claimEpic); epic.Parked != reason || epic.ParkClass != ParkClassReleaseStep {
@@ -70,70 +70,72 @@ func requireReleasePark(t *testing.T, s *Store, reason string) {
 	if !slices.Contains(pendingCauses(t, s), reason) {
 		t.Errorf("pending triggers = %v, want one that wakes the planner with %q", pendingCauses(t, s), reason)
 	}
-	if chain := boundChainOf(t, s); chain.Seq != 0 {
-		t.Errorf("bound chain = %+v, want none: a release stop is outside the park bound", chain)
+	if history := parkHistoryOf(t, s); history.Park != reason {
+		t.Errorf("park history = %+v, want the history of the release stop %q", history, reason)
 	}
 }
 
-// TestReplanRerunsStepsParkOutsideChainBound checks that release_step parks on one release never reach the chain bound:
-// five stops in a row, each answered by a taken retry_epic, all stay the planner's, and none opens a retry_bound question.
-func TestReplanRerunsStepsParkOutsideChainBound(t *testing.T) {
+// TestReleaseStopsInARowStayThePlanners checks that release_step parks on one release all stay the planner's: five stops
+// in a row, each answered by a taken retry_epic, open no question, and the fifth's history holds the four stops before it
+// on the release's chain, the four retries, and those four stops as parks with no progress since.
+func TestReleaseStopsInARowStayThePlanners(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	startRelease(t, s, releaseSteps())
+	const retry = "the release runs again from the round's tip"
+	var earlier, retries []string
 	for n := int64(1); n <= 5; n++ {
 		reason := releaseParkReason(n)
 		integratorRoundStop(t, s, n, reason)
 		requireReleasePark(t, s, reason)
-		answerPark(t, s, retryEpicAction("the release runs again from the round's tip"))
+		if n == 5 {
+			break
+		}
+		earlier = append(earlier, reason)
+		retries = append(retries, "retry epic: "+retry+" (taken)")
+		answerPark(t, s, retryEpicAction(retry))
 		if epic := closeRow(t, s, claimEpic); epic.Parked != "" {
 			t.Fatalf("park after retry %d = %q %q, want none: the retry is taken", n, epic.ParkClass, epic.Parked)
 		}
 	}
-	if got := questionsOf(t, s); len(got) != 0 {
-		t.Errorf("questions = %+v, want none: no release stop goes to the owner as retry_bound", got)
+	history := parkHistoryOf(t, s)
+	if !reflect.DeepEqual(history.Earlier, earlier) || !reflect.DeepEqual(history.Actions, retries) ||
+		history.Streak != 4 {
+		t.Errorf("history of the fifth stop = %+v, want earlier %q, actions %q and a streak of 4", history, earlier,
+			retries)
 	}
 }
 
-// TestReplanRerunsStepsParkOutsideStreak checks that a release_step park is outside the no-progress streak: after four node
-// parks answered with no progress it is still the planner's, and it neither counts toward a later node park's streak nor
-// ends it.
-func TestReplanRerunsStepsParkOutsideStreak(t *testing.T) {
+// TestReleaseStopParksCountInTheStreak checks that a release_step park counts in the no-progress streak as any planner
+// park does: a release stop after three node parks with no progress counts the three, and a node park after the stop
+// counts the stop too.
+func TestReleaseStopParksCountInTheStreak(t *testing.T) {
 	t.Parallel()
-	t.Run("after four node parks", func(t *testing.T) {
-		t.Parallel()
-		s := openEpicStore(t)
-		startRelease(t, s, releaseSteps())
-		parkChainNewTwice(t, s)
-		reason := "the publish step failed"
-		releaseStepStop(t, s, reason)
-		requireReleasePark(t, s, reason)
-	})
-	t.Run("not counted toward a later node park", func(t *testing.T) {
-		t.Parallel()
-		s := openEpicStore(t)
-		startRelease(t, s, releaseSteps())
-		parkChainToBound(t, s)
-		answerPark(t, s,
-			EpicActionInput{Kind: ActionParkNew, Reason: "run 3 failed another way"},
-			retryEpicAction("the check runs for the new failure"),
-		)
-		reason := releaseParkReason(1)
-		integratorRoundStop(t, s, 1, reason)
-		answerPark(t, s, retryEpicAction("the release runs again from the round's tip"))
-		if epic := closeRow(t, s, claimEpic); epic.Parked != "" {
-			t.Fatalf("park of epic after the release retry = %q %q, want none", epic.ParkClass, epic.Parked)
-		}
+	s := openEpicStore(t)
+	startRelease(t, s, releaseSteps())
+	for n := 1; n <= 3; n++ {
+		parkChainNode(t, s, n)
+		answerPark(t, s, retryEpicAction("the check runs again"))
+	}
+	const reason = "the publish step failed"
+	releaseStepStop(t, s, reason)
+	requireReleasePark(t, s, reason)
+	if got := parkHistoryOf(t, s).Streak; got != 3 {
+		t.Errorf("streak of the release stop = %d, want the 3 node parks before it", got)
+	}
+	answerPark(t, s, retryEpicAction("the release runs again"))
 
-		parkChainNode(t, s, 4)
-		requirePlannerPark(t, s, 4)
-	})
+	parkChainNode(t, s, 4)
+	requirePlannerPark(t, s, 4)
+	if got := parkHistoryOf(t, s).Streak; got != 4 {
+		t.Errorf("streak of the node park after the release stop = %d, want 4, the stop among them", got)
+	}
 }
 
-// TestReplanRerunsStepsParkRefusalsNotBound checks that refused actions on a release_step park do not bound it: two
-// refused send_back actions, each naming a task the epic does not hold, leave the park the planner's, with the refusal of
-// the last as its one pending trigger.
-func TestReplanRerunsStepsParkRefusalsNotBound(t *testing.T) {
+// TestReleaseStopRefusalsWakeThePlanner checks that refused actions on a release_step park leave it the planner's: two
+// refused send_back actions, each naming a task the epic does not hold, open no question, the refusal of the last is the
+// one pending trigger, and the park's history lists both refusals.
+func TestReleaseStopRefusalsWakeThePlanner(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	startRelease(t, s, releaseSteps())
@@ -154,7 +156,8 @@ func TestReplanRerunsStepsParkRefusalsNotBound(t *testing.T) {
 	if got := pendingCauses(t, s); !reflect.DeepEqual(got, want) {
 		t.Errorf("pending triggers after two refusals = %v, want %v", got, want)
 	}
-	if chain := boundChainOf(t, s); chain.Seq != 0 {
-		t.Errorf("bound chain after two refusals = %+v, want none: a release stop is outside the park bound", chain)
+	refused := "send back task 9: the publish step runs again (refused: " + missingTaskRefusal + ")"
+	if got := parkHistoryOf(t, s).Actions; !reflect.DeepEqual(got, []string{refused, refused}) {
+		t.Errorf("actions in the history after two refusals = %q, want both refusals", got)
 	}
 }

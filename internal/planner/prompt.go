@@ -27,19 +27,19 @@ const (
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
-// tasks, the Requirements no live task claims, the evidence amendments, the triggers, the park bound when the epic holds
-// a park at the bound of its chain, the spent lines and the failed turns that ran before turn. epic is read after the
-// turn is claimed, so its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow
-// counts per label, spent are the spent lines of failed tasks (spentLines), and chain is the chain of the park the epic
-// holds at the bound of its chain, the zero BoundChain when it holds none. It returns an error when a gate, a
-// Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
+// tasks, the Requirements no live task claims, the evidence amendments, the triggers, the park history when the epic
+// holds a planner park, the spent lines and the failed turns that ran before turn. epic is read after the turn is
+// claimed, so its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts
+// per label, spent are the spent lines of failed tasks (spentLines), and history is the history of the planner park the
+// epic holds, the zero ParkHistory when it holds none. It returns an error when a gate, a Requirement's evidence item, a
+// task's evidence item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
 	triggers []store.EpicTrigger,
 	follows []store.LabelFollow,
 	spent []SpentLine,
-	chain store.BoundChain,
+	history store.ParkHistory,
 ) (string, error) {
 	var out strings.Builder
 	fmt.Fprintln(&out, strings.TrimRight(role, "\n"))
@@ -66,8 +66,8 @@ func Prompt(
 	}
 	WriteSection(&out, "Evidence amendments", amendments)
 	WriteSection(&out, "Triggers", triggerLines(triggers))
-	if chain.Seq != 0 {
-		WriteSection(&out, "Park bound", boundLines(chain))
+	if history.Seq != 0 {
+		WriteSection(&out, "Park history", historyLines(history))
 	}
 	spentText := make([]string, len(spent))
 	for i, line := range spent {
@@ -657,15 +657,32 @@ func amendmentLines(amendments []store.EvidenceAmendment) ([]string, error) {
 	return lines, nil
 }
 
-// boundLines returns the Park bound section of a turn whose epic holds a park at the bound of its chain: the park as
-// `Park: reason`, then the earlier parks of the chain, the planner actions on it with their outcomes, and what changed
-// since the chain's previous park, each a list of `- item` lines under its label, or its label with None. when it has
-// none.
-func boundLines(chain store.BoundChain) []string {
-	lines := []string{"Park: " + chain.Park}
-	lines = append(lines, ListLines("Earlier parks on this chain", bulletItems(chain.Earlier))...)
-	lines = append(lines, ListLines("Planner actions on this chain", bulletItems(chain.Actions))...)
-	return append(lines, ListLines("Changed since the chain's previous park", bulletItems(chain.Changes))...)
+// historyLines returns the Park history section of a turn whose epic holds a planner park: the park as `Park: reason`,
+// then the earlier parks of its chain and the planner actions on the chain with their outcomes, each a list of `- item`
+// lines under its label, or its label with None. when it has none. What changed since the chain's previous park follows
+// as a list under its label when the chain has an earlier park, and the streak line when planner parks came before this
+// one with no progress since (streakLine).
+func historyLines(history store.ParkHistory) []string {
+	lines := []string{"Park: " + history.Park}
+	lines = append(lines, ListLines("Earlier parks on this chain", bulletItems(history.Earlier))...)
+	lines = append(lines, ListLines("Planner actions on this chain", bulletItems(history.Actions))...)
+	if len(history.Changes) > 0 {
+		lines = append(lines, ListLines("Changed since the chain's previous park", bulletItems(history.Changes))...)
+	}
+	if history.Streak > 0 {
+		lines = append(lines, streakLine(history.Streak))
+	}
+	return lines
+}
+
+// streakLine returns the line of the Park history section that says how many planner parks came in a row before this
+// one, streak, with no progress since the first of them.
+func streakLine(streak int) string {
+	parks := "the planner park before this one"
+	if streak > 1 {
+		parks = fmt.Sprintf("the first of the %d planner parks before this one", streak)
+	}
+	return "No progress since " + parks + ": no node run or release step passed, and the stored base did not move."
 }
 
 // bulletItems returns each of texts as `- text`.

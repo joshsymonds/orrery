@@ -501,7 +501,7 @@ CREATE TABLE epic_parks (
     subject TEXT NOT NULL,
     chain INTEGER NOT NULL,
     reason TEXT NOT NULL,
-    created INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'planner' CHECK (state IN ('planner', 'bound', 'owner')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL, stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE archived_rows (
@@ -1268,6 +1268,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (123,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,123,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,130,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

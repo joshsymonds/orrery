@@ -24,11 +24,6 @@ const (
 	// ParkClassOrchestrator is an orchestrator unable to run: its role or agent does not resolve, or its pinned workflow
 	// does not load.
 	ParkClassOrchestrator ParkClass = "orchestrator"
-	// ParkClassRetryBound is a planner park sent to the owner: one the planner called the same problem back with no
-	// progress at the bound of its chain, one whose chain holds two refused actions, one an action reached before the
-	// planner's call at the bound, or one that came after the planner answered four parks in a row with no progress. The
-	// planner is not woken again for it: the owner answers it.
-	ParkClassRetryBound ParkClass = "retry_bound"
 	// ParkClassStall is an epic the stall check found idle twice with nothing changed, or idle with no plan run to wake.
 	ParkClassStall ParkClass = "stall"
 )
@@ -56,7 +51,7 @@ const (
 func (c ParkClass) OpensQuestion() bool {
 	switch c {
 	case "", ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove,
-		ParkClassMetAtBase, ParkClassOrchestrator, ParkClassRetryBound, ParkClassStall:
+		ParkClassMetAtBase, ParkClassOrchestrator, ParkClassStall:
 		return true
 	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassReleaseStep:
 		return false

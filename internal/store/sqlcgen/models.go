@@ -536,7 +536,6 @@ type EpicPark struct {
 	Chain      int64
 	Reason     string
 	Created    int64
-	State      string
 	StoredBase string
 	Candidate  string
 }

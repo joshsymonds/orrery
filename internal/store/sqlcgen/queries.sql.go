@@ -2473,7 +2473,7 @@ func (q *Queries) GetLatestEndedEpicTurn(ctx context.Context, epic string) (Epic
 }
 
 const getLatestEpicPark = `-- name: GetLatestEpicPark :one
-SELECT epic, seq, class, subject, chain, reason, created, state, stored_base, candidate FROM epic_parks WHERE epic = ? ORDER BY seq DESC LIMIT 1
+SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate FROM epic_parks WHERE epic = ? ORDER BY seq DESC LIMIT 1
 `
 
 func (q *Queries) GetLatestEpicPark(ctx context.Context, epic string) (EpicPark, error) {
@@ -2487,7 +2487,6 @@ func (q *Queries) GetLatestEpicPark(ctx context.Context, epic string) (EpicPark,
 		&i.Chain,
 		&i.Reason,
 		&i.Created,
-		&i.State,
 		&i.StoredBase,
 		&i.Candidate,
 	)
@@ -2495,7 +2494,7 @@ func (q *Queries) GetLatestEpicPark(ctx context.Context, epic string) (EpicPark,
 }
 
 const getLatestEpicParkOf = `-- name: GetLatestEpicParkOf :one
-SELECT epic, seq, class, subject, chain, reason, created, state, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND class = ?2 AND subject = ?3
+SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND class = ?2 AND subject = ?3
 ORDER BY seq DESC LIMIT 1
 `
 
@@ -2516,7 +2515,6 @@ func (q *Queries) GetLatestEpicParkOf(ctx context.Context, arg GetLatestEpicPark
 		&i.Chain,
 		&i.Reason,
 		&i.Created,
-		&i.State,
 		&i.StoredBase,
 		&i.Candidate,
 	)
@@ -4200,8 +4198,8 @@ func (q *Queries) InsertEpicNodeRun(ctx context.Context, arg InsertEpicNodeRunPa
 }
 
 const insertEpicPark = `-- name: InsertEpicPark :exec
-INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, state, stored_base, candidate)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, stored_base, candidate)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicParkParams struct {
@@ -4212,7 +4210,6 @@ type InsertEpicParkParams struct {
 	Chain      int64
 	Reason     string
 	Created    int64
-	State      string
 	StoredBase string
 	Candidate  string
 }
@@ -4226,7 +4223,6 @@ func (q *Queries) InsertEpicPark(ctx context.Context, arg InsertEpicParkParams) 
 		arg.Chain,
 		arg.Reason,
 		arg.Created,
-		arg.State,
 		arg.StoredBase,
 		arg.Candidate,
 	)
@@ -7631,7 +7627,7 @@ func (q *Queries) ListEpicChainActions(ctx context.Context, arg ListEpicChainAct
 }
 
 const listEpicChainParks = `-- name: ListEpicChainParks :many
-SELECT epic, seq, class, subject, chain, reason, created, state, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND chain = ?2 ORDER BY seq
+SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND chain = ?2 ORDER BY seq
 `
 
 type ListEpicChainParksParams struct {
@@ -7656,7 +7652,6 @@ func (q *Queries) ListEpicChainParks(ctx context.Context, arg ListEpicChainParks
 			&i.Chain,
 			&i.Reason,
 			&i.Created,
-			&i.State,
 			&i.StoredBase,
 			&i.Candidate,
 		); err != nil {
@@ -8326,6 +8321,49 @@ func (q *Queries) ListEpicNodeRunsPassedAfter(ctx context.Context, arg ListEpicN
 			return nil, err
 		}
 		items = append(items, path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEpicParksBefore = `-- name: ListEpicParksBefore :many
+SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND seq < ?2 ORDER BY seq DESC
+`
+
+type ListEpicParksBeforeParams struct {
+	Epic string
+	Seq  int64
+}
+
+// ListEpicParksBefore lists the park rows of an epic stored before the park seq, the latest first.
+func (q *Queries) ListEpicParksBefore(ctx context.Context, arg ListEpicParksBeforeParams) ([]EpicPark, error) {
+	rows, err := q.db.QueryContext(ctx, listEpicParksBefore, arg.Epic, arg.Seq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicPark
+	for rows.Next() {
+		var i EpicPark
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Seq,
+			&i.Class,
+			&i.Subject,
+			&i.Chain,
+			&i.Reason,
+			&i.Created,
+			&i.StoredBase,
+			&i.Candidate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -11100,49 +11138,6 @@ func (q *Queries) ListLabelledSteps(ctx context.Context, task string) ([]Step, e
 			&i.LinesRemoved,
 			&i.Host,
 			&i.Purpose,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLatestEpicParks = `-- name: ListLatestEpicParks :many
-SELECT epic, seq, class, subject, chain, reason, created, state, stored_base, candidate FROM epic_parks WHERE epic = ?1 ORDER BY seq DESC LIMIT ?2
-`
-
-type ListLatestEpicParksParams struct {
-	Epic  string
-	Count int64
-}
-
-func (q *Queries) ListLatestEpicParks(ctx context.Context, arg ListLatestEpicParksParams) ([]EpicPark, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestEpicParks, arg.Epic, arg.Count)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []EpicPark
-	for rows.Next() {
-		var i EpicPark
-		if err := rows.Scan(
-			&i.Epic,
-			&i.Seq,
-			&i.Class,
-			&i.Subject,
-			&i.Chain,
-			&i.Reason,
-			&i.Created,
-			&i.State,
-			&i.StoredBase,
-			&i.Candidate,
 		); err != nil {
 			return nil, err
 		}
@@ -14709,26 +14704,6 @@ func (q *Queries) RenameLLMAccount(ctx context.Context, arg RenameLLMAccountPara
 	return result.RowsAffected()
 }
 
-const renewEpicParkChain = `-- name: RenewEpicParkChain :execrows
-UPDATE epic_parks SET chain = seq, state = 'planner'
-WHERE epic = ?1 AND seq = ?2 AND state = 'bound'
-`
-
-type RenewEpicParkChainParams struct {
-	Epic string
-	Seq  int64
-}
-
-// RenewEpicParkChain moves the park seq of an epic, stored at the bound of its chain, to a chain of its own, which its
-// seq numbers, and makes it a park the planner answers. A park that is not at the bound is left as it is.
-func (q *Queries) RenewEpicParkChain(ctx context.Context, arg RenewEpicParkChainParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renewEpicParkChain, arg.Epic, arg.Seq)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const replacedEpicTask = `-- name: ReplacedEpicTask :one
 SELECT CAST(COALESCE(MIN(failed.seq), 0) AS INTEGER)
 FROM epic_tasks AS failed
@@ -15122,21 +15097,6 @@ type SetEpicNodeCheckGrantParams struct {
 
 func (q *Queries) SetEpicNodeCheckGrant(ctx context.Context, arg SetEpicNodeCheckGrantParams) error {
 	_, err := q.db.ExecContext(ctx, setEpicNodeCheckGrant, arg.GrantID, arg.Holder, arg.ID)
-	return err
-}
-
-const setEpicParkState = `-- name: SetEpicParkState :exec
-UPDATE epic_parks SET state = ?1 WHERE epic = ?2 AND seq = ?3
-`
-
-type SetEpicParkStateParams struct {
-	State string
-	Epic  string
-	Seq   int64
-}
-
-func (q *Queries) SetEpicParkState(ctx context.Context, arg SetEpicParkStateParams) error {
-	_, err := q.db.ExecContext(ctx, setEpicParkState, arg.State, arg.Epic, arg.Seq)
 	return err
 }
 

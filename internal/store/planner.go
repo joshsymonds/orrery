@@ -1168,8 +1168,8 @@ func endTurn(ctx context.Context, queries *sqlcgen.Queries, epic string, turn in
 // setParked parks epic with reason, cut to TurnReasonMax bytes, as class of subject, in the caller's write. A question
 // class opens the park question of epic for it, which is final when the epic's phase is met_at_base, so a park of an epic the
 // owner ended declares no choice. A release_owner_stop park is stored with no question. A planner class is stored by
-// parkPlanner. setParked returns the seq of the park question it opens, and 0 when the planner is woken or no question
-// opens. An unknown epic is ErrNoEpic.
+// parkPlanner and opens no question. setParked returns the seq of the park question it opens, and 0 when it opens none.
+// An unknown epic is ErrNoEpic.
 func setParked(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1185,7 +1185,7 @@ func setParked(
 	}
 	park := capTurnText(reason)
 	if !class.OpensQuestion() {
-		return parkPlanner(ctx, queries, epic, class, subject, park, at)
+		return 0, parkPlanner(ctx, queries, epic, class, subject, park, at)
 	}
 	if class == ParkClassReleaseOwnerStop {
 		return 0, setPark(ctx, queries, epic, park, class)
@@ -1219,8 +1219,7 @@ func setPark(ctx context.Context, queries *sqlcgen.Queries, epic, park string, c
 // opens no question and adds reason as a tell with no question, and no trigger. A release_step park adds reason as a
 // tell with no question, and a trigger that wakes the planner with the whole of reason as its cause. A planner class
 // opens no question and adds no tell: it adds the pending trigger that wakes the planner, which carries reason as its
-// cause. A planner park that parkPlanner sends to the owner is stored as retry_bound instead: parkPlanner has opened its
-// question and added its tell, so no trigger is added.
+// cause.
 func parkEpicAs(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1235,10 +1234,10 @@ func parkEpicAs(
 }
 
 // parkEpicQuestion parks epic as parkEpicAs does, in the caller's write, and returns the seq of the park question it
-// opens: a question class's question, or the retry_bound question of a planner park parkPlanner sends to the owner. It
-// returns 0 when the park opens none, which wakes the planner instead, or, for release_owner_stop, which the owner holds
-// with its tell and no trigger. A release_step park's tell is cut to TurnReasonMax bytes like its park, but its trigger
-// carries the whole of reason, since the planner's prompt shows a trigger's cause in full.
+// opens, a question class's question. It returns 0 when the park opens none: a planner park, which wakes the planner
+// instead, or release_owner_stop, which the owner holds with its tell and no trigger. A release_step park's tell is cut
+// to TurnReasonMax bytes like its park, but its trigger carries the whole of reason, since the planner's prompt shows
+// a trigger's cause in full.
 func parkEpicQuestion(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1264,10 +1263,8 @@ func parkEpicQuestion(
 		return 0, insertParkTrigger(ctx, queries, epic, reason, at)
 	case class.OpensQuestion():
 		return question, insertQuestionTell(ctx, queries, epic, park, question, at)
-	case question == 0:
-		return 0, insertParkTrigger(ctx, queries, epic, park, at)
 	}
-	return question, nil
+	return 0, insertParkTrigger(ctx, queries, epic, park, at)
 }
 
 // insertParkTrigger adds to epic the pending trigger of a planner park with reason as its cause, in the caller's write.

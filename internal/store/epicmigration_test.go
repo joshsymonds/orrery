@@ -178,11 +178,11 @@ func epicTableColumns() map[string][]string {
 			"state", "red_attempt", "red_run", "stored_base", "green_attempt", "green_run", "repro_check", "refusal",
 			"created", "settled",
 		},
-		// R5: the planner-class parks of each epic and their chains, from 00051_park_bound.sql. state, stored_base and
-		// candidate, who answers a park under its chain's bound and the epic's heads when it was stored, are
-		// 00118_park_chain_calls.sql.
+		// R5: the planner-class parks of each epic and their chains, from 00051_park_bound.sql. stored_base and
+		// candidate, the epic's heads when the park was stored, are 00118_park_chain_calls.sql, whose state
+		// 00130_drop_park_bound.sql drops.
 		"epic_parks": {
-			"epic", "seq", "class", "subject", "chain", "reason", "created", "state", "stored_base", "candidate",
+			"epic", "seq", "class", "subject", "chain", "reason", "created", "stored_base", "candidate",
 		},
 		"engine_rate_limits": {"session_id", "status", "kind", "resets_at", "at"},
 		"evidence_runs": {
