@@ -35,6 +35,11 @@ UPDATE epics
 SET phase = 'closed_shipped', closed_by = 'owner', parked = '', park_class = '', paused = 0, pause_source = ''
 WHERE phase = 'met_at_base';
 
+-- Dropping dropped_by forgets each owner's drop of a Requirement as met at base. On an epic that has ended, nothing
+-- reads a Requirement's drop any more. On an epic still running, the Requirement would count again: its evidence node
+-- would start its red and the plan would recapture it. The owner's store held one dropped Requirement when this was
+-- written, R7 of a released epic, and no running epic with one, so no drop of a running epic is lost. The decision
+-- that dropped a Requirement stays among its epic's decisions.
 DROP TABLE epic_met_at_base;
 ALTER TABLE epic_requirements DROP COLUMN dropped_by;
 

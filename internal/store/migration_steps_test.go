@@ -123,6 +123,7 @@ func migrationChecks() map[int64]migrationCheck {
 		120: nodeCheckKeyLinesDownAndUp(),
 		121: gateAlwaysNoteDownAndUp(),
 		123: questionCallsDownAndUp(),
+		155: metAtBaseParkDownAndUp(),
 	}
 }
 

@@ -85,7 +85,7 @@ func seedMetAtBaseStore(t *testing.T, path string) {
 			},
 			metSeedStatement{
 				`INSERT INTO epic_requirements (epic, position, id, text, evidence, kind, dropped_by)
-				VALUES (?, 0, 'R1', 'R1 holds', 'evidence', 'behaviour', 2)`,
+				VALUES (?, 0, 'R1', 'R1 holds', 'evidence', 'behavior', 2)`,
 				[]any{epic.id},
 			},
 		)
@@ -163,5 +163,54 @@ func TestMetAtBaseParkMigration(t *testing.T) {
 	}
 	if len(runs) != 1 || runs[0].State != NodeRunning || runs[0].Attempt != 2 {
 		t.Errorf("red run after the retry = %+v, want it running at attempt 2", runs)
+	}
+
+	// The owner's drop of R1 is forgotten with the column: each epic still reads R1 back, whole, as a Requirement
+	// with no drop, so on the epic still running it counts again.
+	wantR1 := []EpicRequirement{{ID: "R1", Text: "R1 holds", Evidence: "evidence", Kind: "behavior"}}
+	for _, epic := range []EpicRow{ended, open} {
+		if !reflect.DeepEqual(epic.Requirements, wantR1) {
+			t.Errorf("requirements of %s after Open = %+v, want %+v", epic.ID, epic.Requirements, wantR1)
+		}
+	}
+}
+
+// metAtBaseParkDownAndUp is the walk's check of 00155_drop_met_at_base_park.sql: a Requirement stored at 155 keeps its
+// row through the Down, which adds epic_requirements.dropped_by back at 0 and epic_met_at_base back empty, and through
+// the Up, which drops both again.
+func metAtBaseParkDownAndUp() migrationCheck {
+	return migrationCheck{
+		seed: func(t *testing.T, s *Store) {
+			t.Helper()
+			if _, err := s.db.DB.Exec(`INSERT INTO epic_requirements (epic, position, id, text, evidence, kind)
+				VALUES ('repo/epic', 0, 'R1', 'R1 holds', 'evidence', 'behavior')`); err != nil {
+				t.Fatalf("insert requirement row: %v", err)
+			}
+		},
+		down: func(t *testing.T, s *Store) {
+			t.Helper()
+			if !tableNames(t, s)["epic_met_at_base"] {
+				t.Errorf("epic_met_at_base after Down: absent, want it back")
+			}
+			var dropped int64
+			if err := s.db.DB.QueryRow(`SELECT dropped_by FROM epic_requirements WHERE id = 'R1'`).
+				Scan(&dropped); err != nil || dropped != 0 {
+				t.Errorf("R1's dropped_by after Down = %d (err %v), want 0", dropped, err)
+			}
+		},
+		up: func(t *testing.T, s *Store) {
+			t.Helper()
+			if tableNames(t, s)["epic_met_at_base"] {
+				t.Errorf("epic_met_at_base after Down and Up: present, want dropped")
+			}
+			if columns := columnsOf(t, s, "epic_requirements"); slices.Contains(columns, "dropped_by") {
+				t.Errorf("epic_requirements columns after Down and Up = %v, want no dropped_by", columns)
+			}
+			var text string
+			if err := s.db.DB.QueryRow(`SELECT text FROM epic_requirements WHERE id = 'R1'`).Scan(&text); err != nil ||
+				text != "R1 holds" {
+				t.Errorf("R1 after Down and Up = %q (err %v), want its row kept", text, err)
+			}
+		},
 	}
 }

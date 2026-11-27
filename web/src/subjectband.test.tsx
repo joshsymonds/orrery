@@ -32,7 +32,7 @@ const line = (epic: string, slug: string, text: string, way: BandLine["way"]): B
 
 const threeLines: BandLine[] = [
   line("ep-rota", "rota-export", "asks: Bump the embedded tz database?", "Answer"),
-  line("ep-orbit", "orbit-labels", "is parked: R5 is already met at the epic’s base", "Decide"),
+  line("ep-orbit", "orbit-labels", "is parked: workflow node lint failed: just check exited 1", "Decide"),
   line("ep-notices", "notices-usable", "release step 2 (CI green on the tag) failed: runner lost", "Open"),
 ];
 
