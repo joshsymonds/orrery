@@ -2,22 +2,33 @@ package interpret
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// stoppedShortOpening opens the sentence of a held question that names its stopped-short predecessors, and
+// predecessorsOpening the list of every predecessor that follows it (heldQuestionText).
+const (
+	stoppedShortOpening = "Stopped short: "
+	predecessorsOpening = " Its predecessors now: "
 )
 
 // defaultHeldRetry is the wait before a held epic whose fetch or start failed is tried again, when Config.HeldRetry is
 // zero.
 const defaultHeldRetry = time.Minute
 
-// passHeld starts each held epic that starts, from origin main on the host the epic lives on, and returns epics with
-// each epic it started replaced by its row as the store holds it now. A held epic starts when its held question was
-// answered start, or when its predecessors have all shipped. A held epic that has a predecessor which will not ship is
-// asked about it, once, and stays held. It runs first in every pass, so a held epic starts on the pass that sees its
-// last predecessor ship. A held epic whose fetch or start fails is logged, stays held, and is tried again after the
-// held retry: until that retry fires, no pass fetches, starts or asks about it (retryHeld).
+// passHeld starts each held epic that starts, from origin's default branch on the host the epic lives on, and returns
+// epics with each epic it started replaced by its row as the store holds it now. A held epic starts when its newest
+// held question was answered start, or when its predecessors have all shipped (store.ShippedPhase). A held epic that does not start
+// tells its steering conversation about its predecessors when what it would say has changed (tellHeld). It runs first
+// in every pass, so a held epic starts on the pass that sees its last predecessor ship. A held epic whose fetch, start,
+// ask or overtake fails is logged, stays held, and is tried again after the held retry: until that retry fires, no pass
+// fetches, starts, asks or overtakes for it (retryHeld).
 func (r *Runner) passHeld(ctx context.Context, epics []store.EpicRow) []store.EpicRow {
 	held, err := r.store.HeldEpics(ctx)
 	if err != nil {
@@ -30,7 +41,7 @@ func (r *Runner) passHeld(ctx context.Context, epics []store.EpicRow) []store.Ep
 			continue
 		}
 		if !startsHeld(epic) {
-			r.askLostPredecessor(ctx, epic)
+			r.tellHeld(ctx, epic)
 			continue
 		}
 		if err = r.startHeldEpic(ctx, epic); err != nil {
@@ -46,79 +57,145 @@ func (r *Runner) passHeld(ctx context.Context, epics []store.EpicRow) []store.Ep
 	return r.replaceEpics(ctx, epics, started)
 }
 
-// startsHeld reports whether a held epic starts on this pass: its held question was answered start, or its predecessors
-// have all shipped.
+// startsHeld reports whether a held epic starts on this pass: its newest held question was answered start, or it has a
+// predecessor and every predecessor's epic is in a shipped phase (store.ShippedPhase). An epic with no predecessor is
+// not started, since it holds by no contract.
 func startsHeld(epic store.HeldEpic) bool {
-	return epic.Answer == store.ChoiceStart || predecessorsShipped(epic)
-}
-
-// askLostPredecessor asks the steering conversation of epic, once, when one of its predecessors will not ship. The
-// question names epic, that predecessor and why it will not ship. An epic with a held question already is not asked
-// again, and an epic whose predecessors may all still ship is not asked. A failed ask is logged and tried again after
-// the held retry.
-func (r *Runner) askLostPredecessor(ctx context.Context, epic store.HeldEpic) {
-	if epic.Question != 0 {
-		return
+	if epic.Question.Choice == store.ChoiceStart {
+		return true
 	}
-	for _, predecessor := range epic.Predecessors {
-		why := lossWhy(predecessor)
-		if why == "" {
-			continue
-		}
-		text := fmt.Sprintf("Epic %s is held after %s, which will not ship: %s.", epic.ID, predecessor.Contract, why)
-		if err := r.store.AskHeldEpic(ctx, epic.ID, text, r.now()); err != nil {
-			r.logger.ErrorContext(ctx, "ask held epic", "epic", epic.ID, "err", err)
-			r.retryHeld(epic.ID)
-		}
-		return
-	}
-}
-
-// lossWhy returns why predecessor will not ship, or "" when it may ship: its contract is set aside, or its epic is
-// closed superseded, closed abandoned or ended with gaps.
-func lossWhy(predecessor store.HeldPredecessor) string {
-	if predecessor.ContractState == store.ContractSetAside {
-		return "its contract is set aside"
-	}
-	switch predecessor.EpicPhase {
-	case store.PhaseClosedSuperseded:
-		return "its epic is closed superseded"
-	case store.PhaseClosedAbandoned:
-		return "its epic is closed abandoned"
-	case phaseEndedWithGaps:
-		return "its epic ended with gaps"
-	}
-	return ""
-}
-
-// predecessorsShipped reports whether epic has a predecessor and each predecessor's epic is in a phase that ships:
-// released, done or closed shipped. An epic with no predecessor is not started, since it holds by no contract.
-func predecessorsShipped(epic store.HeldEpic) bool {
 	if len(epic.Predecessors) == 0 {
 		return false
 	}
 	for _, predecessor := range epic.Predecessors {
-		switch predecessor.EpicPhase {
-		case "released", "done", store.PhaseClosedShipped:
-		default:
+		if !store.ShippedPhase(predecessor.EpicPhase) {
 			return false
 		}
 	}
 	return true
 }
 
-// startHeldEpic fetches origin main of the epic's repository on the host the epic lives on, and starts the epic from the
-// commit it returns.
+// tellHeld tells the steering conversation of a held epic that does not start what its predecessors are now, when what
+// its stopped-short predecessors are has changed since its newest held question. While some predecessor has stopped
+// short of shipping (store.PredecessorStoppedShort), the epic is asked a held question whose text names every
+// predecessor, its contract state, its epic phase or that it has none, and when each was entered (heldQuestionText).
+// Whether to ask is decided on the stopped-short predecessors alone (stoppedShortNow): the epic is asked when it has
+// no held question, when that question was overtaken, or when the stopped-short sentence the question carries
+// (stoppedShortOf) is not exactly the one it would carry now. So a pass that reads the same state again asks nothing,
+// a predecessor under way moving between live phases asks nothing, and a predecessor that stops short anew, even in a
+// phase it was in before, is asked about. The ask names the question it was decided on, so an answer written since,
+// such as a start, is never replaced (store.ErrHeldQuestionMoved): no retry is armed, and the next pass reads it. The
+// store overtakes an open held question as the new one opens. While no predecessor has stopped short, an open held
+// question is overtaken, since what it said no longer holds, and nothing is asked. A failed write is logged and tried
+// again after the held retry.
+func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
+	if !slices.ContainsFunc(epic.Predecessors, store.PredecessorStoppedShort) {
+		if epic.Question.State != store.QuestionOpen {
+			return
+		}
+		why := "no predecessor has stopped short of shipping now: " + predecessorsNow(epic.Predecessors)
+		if err := r.store.OvertakeHeldQuestion(ctx, epic.ID, why, r.now()); err != nil {
+			r.logger.ErrorContext(ctx, "overtake held question", "epic", epic.ID, "err", err)
+			r.retryHeld(epic.ID)
+		}
+		return
+	}
+	stopped := stoppedShortNow(epic.Predecessors)
+	if epic.Question.State != store.QuestionOvertaken && stoppedShortOf(epic.Question.Text) == stopped {
+		return
+	}
+	read := store.HeldQuestion{Seq: epic.Question.Seq, State: epic.Question.State}
+	err := r.store.AskHeldEpic(ctx, epic.ID, read, heldQuestionText(epic, stopped), r.now())
+	switch {
+	case errors.Is(err, store.ErrHeldQuestionMoved):
+		r.logger.InfoContext(ctx, "held question moved before the ask; the next pass reads it", "epic", epic.ID)
+	case err != nil:
+		r.logger.ErrorContext(ctx, "ask held epic", "epic", epic.ID, "err", err)
+		r.retryHeld(epic.ID)
+	}
+}
+
+// heldQuestionText returns the text of the held question of epic: that it is held, stopped, the sentence that names its
+// stopped-short predecessors (stoppedShortNow), what each of its predecessors is now, what start and close do, and what
+// happens while the question stays open.
+func heldQuestionText(epic store.HeldEpic, stopped string) string {
+	return fmt.Sprintf(
+		"Epic %s is held until every contract it starts after has shipped (released, done or closed shipped), and "+
+			"not every one is shipped or under way. %s"+predecessorsOpening+"%s. start starts the epic now from "+
+			"origin's default branch as it is then, whatever its predecessors are; close closes it abandoned. While "+
+			"this question is open the epic stays held: it starts on its own once every predecessor ships, and a new "+
+			"held question replaces this one when a predecessor stops short anew.",
+		epic.ID, stopped, predecessorsNow(epic.Predecessors),
+	)
+}
+
+// stoppedShortOf returns the stopped-short sentence a held question's text carries, from "Stopped short: " up to the
+// predecessors list heldQuestionText writes after it, or "" when the text carries none, as a question asked before held
+// questions carried it does not.
+func stoppedShortOf(text string) string {
+	start := strings.Index(text, stoppedShortOpening)
+	if start < 0 {
+		return ""
+	}
+	length := strings.Index(text[start:], predecessorsOpening)
+	if length < 0 {
+		return ""
+	}
+	return text[start : start+length]
+}
+
+// stoppedShortNow returns the sentence a held question names its stopped-short predecessors with: each one's contract,
+// its contract state and its epic phase with when each was entered, joined with "; ", in "Stopped short: ...". It is
+// the key a held epic is asked again on, so it holds nothing of the predecessors under way.
+func stoppedShortNow(predecessors []store.HeldPredecessor) string {
+	var stopped []store.HeldPredecessor
+	for _, predecessor := range predecessors {
+		if store.PredecessorStoppedShort(predecessor) {
+			stopped = append(stopped, predecessor)
+		}
+	}
+	return stoppedShortOpening + predecessorsNow(stopped) + "."
+}
+
+// predecessorsNow returns what each predecessor is now, joined with "; ": its contract, its contract state and when it
+// was entered, and its epic's phase and when it was entered, or that it has no epic.
+func predecessorsNow(predecessors []store.HeldPredecessor) string {
+	parts := make([]string, 0, len(predecessors))
+	for _, predecessor := range predecessors {
+		part := fmt.Sprintf("%s has its contract %s since %s", predecessor.Contract, predecessor.ContractState,
+			heldTime(predecessor.StateAt))
+		if predecessor.EpicPhase == "" {
+			part += " and no epic"
+		} else {
+			part += fmt.Sprintf(" and its epic %s since %s", predecessor.EpicPhase, heldTime(predecessor.PhaseAt))
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// heldTime returns at as a held question names it: RFC 3339 in UTC.
+func heldTime(at time.Time) string {
+	return at.UTC().Format(time.RFC3339)
+}
+
+// startHeldEpic fetches origin's default branch of the epic's repository on the host the epic lives on, and starts the
+// epic from the commit it returns, saying why it starts: a start answer to its held question, or its last predecessor
+// shipping.
 func (r *Runner) startHeldEpic(ctx context.Context, epic store.HeldEpic) error {
 	host, err := r.hosts.Host(epic.Host)
 	if err != nil {
 		return fmt.Errorf("host of epic %s: %w", epic.ID, err)
 	}
-	base, err := r.originMain(ctx, host, epic.Repository)
+	base, err := r.originHead(ctx, host, epic.Repository)
 	if err != nil {
-		return fmt.Errorf("origin main of epic %s: %w", epic.ID, err)
+		return fmt.Errorf("origin's default branch of epic %s: %w", epic.ID, err)
 	}
-	if err = r.store.StartHeldEpic(ctx, epic.ID, base, r.now()); err != nil {
+	why := "once its last predecessor shipped"
+	if epic.Question.Choice == store.ChoiceStart {
+		why = fmt.Sprintf("as the answer start to its held question Q%d chose", epic.Question.Seq)
+	}
+	if err = r.store.StartHeldEpic(ctx, epic.ID, base, why, r.now()); err != nil {
 		return fmt.Errorf("start held epic %s at %s: %w", epic.ID, base, err)
 	}
 	r.logger.InfoContext(ctx, "held epic started", "epic", epic.ID, "base", base)

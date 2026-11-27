@@ -112,8 +112,9 @@ type Store interface {
 	StopAmendment(ctx context.Context, epic string, seq int64, reason string, at time.Time) error
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
 	HeldEpics(ctx context.Context) ([]store.HeldEpic, error)
-	StartHeldEpic(ctx context.Context, epic, base string, at time.Time) error
-	AskHeldEpic(ctx context.Context, epic, text string, at time.Time) error
+	StartHeldEpic(ctx context.Context, epic, base, why string, at time.Time) error
+	AskHeldEpic(ctx context.Context, epic string, read store.HeldQuestion, text string, at time.Time) error
+	OvertakeHeldQuestion(ctx context.Context, epic, why string, at time.Time) error
 	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	LatestStall(ctx context.Context, epic string) (store.EpicStall, bool, error)
 	WakeStall(ctx context.Context, epic, cause string, mark store.StallMark, at time.Time) error
@@ -190,9 +191,9 @@ type Config struct {
 	// Hosts resolves each epic's Host to the host its repository work runs on, which the build functions the Runner calls
 	// are given. A nil Hosts is hostexec.LocalHosts.
 	Hosts hostexec.Hosts
-	// OriginMain returns the commit origin's main names in repository, fetched on host, the host the held epic lives on.
-	// A nil OriginMain is enginehost.FetchOriginMainOn. A held epic starts from the commit it returns.
-	OriginMain func(ctx context.Context, host hostexec.Host, repository string) (string, error)
+	// OriginHead returns the commit origin's default branch names in repository, fetched on host, the host the held
+	// epic lives on. A nil OriginHead is enginehost.FetchOriginHeadOn. A held epic starts from the commit it returns.
+	OriginHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
 	// HeldRetry is how long after a fetch or start of a held epic fails the Runner wakes to try that epic again. Zero means
 	// one minute.
 	HeldRetry time.Duration
@@ -223,7 +224,7 @@ type Runner struct {
 	stateDir   string
 	orrery     string
 	hosts      hostexec.Hosts
-	originMain func(ctx context.Context, host hostexec.Host, repository string) (string, error)
+	originHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
 	heldRetry  time.Duration
 	afterFunc  func(time.Duration, func())
 	getenv     func(string) string
@@ -257,7 +258,7 @@ func New(cfg Config) *Runner {
 		store: cfg.Store, planner: cfg.Planner, builder: cfg.Builder, checks: cfg.Checks, evidence: cfg.Evidence,
 		steps: cfg.Steps, reviewers: cfg.Reviewers, ending: cfg.Ending, stateDir: cfg.StateDir, orrery: cfg.Orrery,
 		hosts:      cfg.Hosts,
-		originMain: cfg.OriginMain, heldRetry: cfg.HeldRetry,
+		originHead: cfg.OriginHead, heldRetry: cfg.HeldRetry,
 		getenv: cfg.Getenv, now: cfg.Now, logger: cfg.Logger, ticks: cfg.Ticks, passed: cfg.Passed,
 		kinds: map[string]kinds.Kind{
 			kindPlan: kinds.Plan{}, kindBuild: kinds.Build{}, kindGate: kinds.Gate{}, kindCommand: kinds.Command{},
@@ -282,8 +283,8 @@ func New(cfg Config) *Runner {
 	if runner.hosts == nil {
 		runner.hosts = hostexec.LocalHosts()
 	}
-	if runner.originMain == nil {
-		runner.originMain = enginehost.FetchOriginMainOn
+	if runner.originHead == nil {
+		runner.originHead = enginehost.FetchOriginHeadOn
 	}
 	if runner.heldRetry == 0 {
 		runner.heldRetry = defaultHeldRetry

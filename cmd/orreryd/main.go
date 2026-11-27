@@ -1794,7 +1794,7 @@ func (h *sessionHost) startFlow(
 		Agent:      func() (string, error) { return roles.Agent(getenv, "planner") },
 		Logger:     logger,
 		Resolve:    resolve,
-		OriginMain: enginehost.FetchOriginMain,
+		OriginHead: enginehost.FetchOriginHead,
 	})
 	buildRun := build.New(build.Config{
 		Store:    st,
