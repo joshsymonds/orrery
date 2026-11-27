@@ -10,7 +10,7 @@ import { createClients, createTransport } from "./client";
 import { type InAppNotice, InAppNoticeSchema } from "./gen/orrery/v1/notice_pb";
 import type { Row } from "./rows";
 import { mockTimers } from "./testclock";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { until } from "./testwait";
 
 const noticesListPath = "/orrery.v1.Notices/List";
@@ -472,9 +472,9 @@ test("NoticeBell: no count is drawn on either bell when no notice is unread", (t
     await openCentre(container);
     await until(t.signal, () => centreRows(container).length === 1, "the log's one row");
     await press(one(container, 'section.ncentre button[aria-label="Close"]'));
-    assert.equal(headBell(container).querySelector(".n"), null);
+    assertNone(headBell(container).querySelector(".n"));
     await collapseInbox(container);
-    assert.equal(railBell(container).querySelector(".n"), null);
+    assertNone(railBell(container).querySelector(".n"));
   }));
 
 test("NoticeBell: a click on the head bell opens the notice centre", (t) =>

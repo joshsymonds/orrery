@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import type { ReportView } from "./ending";
 import type { CallOutcome } from "./ownercall";
 import { EpicReport } from "./report";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn, until } from "./testwait";
 
 // The synthetic epic: made-up slugs and ids only.
@@ -234,9 +234,9 @@ test("EpicReport: a report that shipped nothing draws the shipped door as none, 
       view: { sentence: "Ended with gaps. It did not release.", why: "", shipped: "none", notShipped: "", replacedBy: "", gaps: true },
     });
     assert.equal(textOf(container, ".door.shipped"), "shipped none");
-    assert.equal(container.querySelector(".door.not-shipped"), null);
-    assert.equal(container.querySelector(".report-why"), null);
-    assert.equal(container.querySelector(".replaced"), null);
+    assertNone(container.querySelector(".door.not-shipped"));
+    assertNone(container.querySelector(".report-why"));
+    assertNone(container.querySelector(".replaced"));
   }));
 
 test("EpicReport: no controls without gaps", () =>
@@ -244,8 +244,8 @@ test("EpicReport: no controls without gaps", () =>
     await draw(container, new Calls(false), {
       view: { sentence: "Done.", why: "", shipped: "rota-1", notShipped: "", replacedBy: "", gaps: false },
     });
-    assert.equal(container.querySelector(".gaps-acts"), null);
-    assert.equal(container.querySelector("button"), null);
+    assertNone(container.querySelector(".gaps-acts"));
+    assertNone(container.querySelector("button"));
   }));
 
 test("EpicClose: Release it anyway asks first, sends one release with no undo, and Keep sends nothing", (t) =>
@@ -257,7 +257,7 @@ test("EpicClose: Release it anyway asks first, sends one release with no undo, a
     assert.equal(textOf(container, ".sure"), "Release rota anyway?");
     assert.equal(container.querySelectorAll(".sure")[1]?.textContent, "Its gaps stay, and its release steps run.");
     await click(buttonNamed(container, "Keep it"));
-    assert.equal(container.querySelector(".sure"), null);
+    assertNone(container.querySelector(".sure"));
     assert.equal(calls.releases.length, 0, "keep sends nothing");
 
     await click(buttonNamed(container, "Release it anyway"));
@@ -270,7 +270,7 @@ test("EpicClose: Release it anyway asks first, sends one release with no undo, a
     assert.equal(lineText(container), "Sent. Reading the epic again…", "disabled until the read answers");
     await answerRead(calls.reads, 0, true);
     await settle(t, () => isIdle(container), "the group is back at rest");
-    assert.equal(container.querySelector(".call-line"), null, "a landed call that was read again leaves no line");
+    assertNone(container.querySelector(".call-line"), "a landed call that was read again leaves no line");
     assert.equal(calls.releases.length, 1);
   }));
 
@@ -363,7 +363,7 @@ test("EpicClose: superseded is disabled, and reads so, with no other epic in the
     const superseded = radio(container, "superseded");
     assert.equal(superseded.disabled, true);
     assert.equal(superseded.parentElement?.textContent?.trim(), "no other epic in this repository");
-    assert.equal(container.querySelector("select"), null);
+    assertNone(container.querySelector("select"));
   }));
 
 test("EpicClose: keep and presses while sending send nothing, and both controls are disabled", (t) =>
@@ -435,7 +435,7 @@ test("EpicClose: narrow, both confirms are in a dialog and the group stays under
     await click(buttonNamed(container, "Release it anyway"));
     const release = one(container, "[role='dialog']");
     assert.equal(release.getAttribute("aria-label"), "Release rota anyway?");
-    assert.equal(container.querySelector(".gaps-acts .sure"), null, "no in-place confirm when narrow");
+    assertNone(container.querySelector(".gaps-acts .sure"), "no in-place confirm when narrow");
     await click(buttonNamed(release, "Release it anyway"));
     assert.deepEqual(calls.releases, [[]]);
     await settle(t, () => isIdle(container), "the release is answered");
@@ -465,7 +465,7 @@ test("EpicClose: a replacement list that drops the picked epic clears the pick, 
     assert.equal(calls.closes.length, 0);
 
     await pickEpic(container, "widgets-5d0c1a7/lamp");
-    assert.equal(container.querySelector(".close-gone"), null, "picking again removes the line");
+    assertNone(container.querySelector(".close-gone"), "picking again removes the line");
     await click(buttonNamed(container, "Close as superseded"));
     await settle(t, () => isIdle(container), "the close is answered");
     assert.deepEqual(calls.closes, [{ kind: "superseded", by: "widgets-5d0c1a7/lamp" }]);

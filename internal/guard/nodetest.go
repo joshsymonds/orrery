@@ -3,6 +3,7 @@ package guard
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -10,26 +11,17 @@ import (
 // JavaScript parser: it lexes away comments, string, template and regular expression literals, and the text of JSX
 // elements, then reads each call to test, it or describe, with an optional .skip, .todo or .only, whose first
 // argument is a string or a template literal. Each assert call counts as an assertion, and each
-// skip form as a skip, toward the innermost declaration that encloses it.
+// skip form as a skip, toward the innermost declaration that encloses it (see isAssert and isSkip).
 func nodeTests(src []byte) ([]Test, error) {
-	toks, closes, err := lexNode(src)
-	if err != nil {
-		return nil, err
-	}
-	return declared(toks, closes), nil
-}
-
-// lexNode lexes a node test file and returns its lexemes, with the index of each open paren's closing paren.
-func lexNode(src []byte) ([]lexeme, []int, error) {
 	lex := &lexer{src: src}
 	if err := lex.code(false); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	closes, err := lex.matchParens()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return lex.toks, closes, nil
+	return declared(lex.toks, closes), nil
 }
 
 // kind is the kind of a lexeme.
@@ -482,19 +474,16 @@ func declaration(toks []lexeme, closes []int, i int) (string, int, bool) {
 	return name.text, closes[j], true
 }
 
-// isAssert reports whether the lexeme at i starts an assert call: assert( or assert.<name>(, or a call of one of the
-// DOM assertion helpers, assertNone( or assertSame(, and is not a member of another object.
+// isAssert reports whether the lexeme at i starts an assert call that is not a member of another object: assert( or
+// assert.<name>(, or a call of a function whose name begins assert, such as a project's own assertion helper.
 func isAssert(toks []lexeme, i int) bool {
-	if toks[i].kind != kindWord || isPunct(at(toks, i-1), ".") {
+	if toks[i].kind != kindWord || !strings.HasPrefix(toks[i].text, "assert") || isPunct(at(toks, i-1), ".") {
 		return false
 	}
-	switch toks[i].text {
-	case "assert":
+	if toks[i].text == "assert" {
 		return isPunct(at(toks, dotted(toks, i+1)), "(")
-	case domAssertNone, domAssertSame:
-		return isPunct(at(toks, i+1), "(")
 	}
-	return false
+	return isPunct(at(toks, i+1), "(")
 }
 
 // isSkip reports whether the lexeme at i is a skip: the dot of a .skip(, .todo( or .only( call, or the key of

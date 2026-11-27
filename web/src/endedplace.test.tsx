@@ -17,7 +17,7 @@ import {
 } from "./gen/orrery/v1/epics_pb";
 import type { Address } from "./router";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
 
 // Each test's name carries the token EndedBar: the bar that stands where a stopped or failed conversation's dock was, and
@@ -265,7 +265,7 @@ test("EndedBar: a stopped headless conversation steering a live orreryd epic dra
       const bar = reply.querySelector<HTMLElement>(".ended-bar");
       assert.ok(bar !== null, "the bar stands in the row's reply");
       assert.equal(bar.querySelector(".ended-lead")?.textContent, endedLead("rota"), "the bar's lead says the conversation ended");
-      assert.equal(reply.querySelector("textarea"), null, "no dock input is drawn");
+      assertNone(reply.querySelector("textarea"), "no dock input is drawn");
     },
   ));
 
@@ -280,7 +280,7 @@ test("EndedBar: a failed headless conversation steering a live orreryd epic draw
       const bar = reply.querySelector<HTMLElement>(".ended-bar");
       assert.ok(bar !== null, "the bar stands in the row's reply");
       assert.equal(bar.querySelector(".ended-lead")?.textContent, endedLead("rota"), "the bar's lead says the conversation ended");
-      assert.equal(reply.querySelector("textarea"), null, "no dock input is drawn");
+      assertNone(reply.querySelector("textarea"), "no dock input is drawn");
     },
   ));
 
@@ -293,7 +293,7 @@ test("EndedBar: a running headless conversation steering a live orreryd epic dra
       const reply = shownReply(container);
       assert.ok(reply !== null, "the running conversation's row is drawn");
       assert.ok(reply.querySelector("textarea") !== null, "the dock's input is drawn");
-      assert.equal(container.querySelector(".ended-bar"), null, "no bar is drawn");
+      assertNone(container.querySelector(".ended-bar"), "no bar is drawn");
     },
   ));
 
@@ -357,7 +357,7 @@ test("EndedBar: an ended epic with no steerer draws the no-conversation line and
       true,
       "the no-conversation line is drawn",
     );
-    assert.equal(middle.querySelector(".ended-bar"), null, "no bar is drawn");
+    assertNone(middle.querySelector(".ended-bar"), "no bar is drawn");
     const own = [...middle.querySelectorAll("button")].filter((control) => control.closest("article.held-card") === null);
     assert.equal(own.length, 0, "the middle draws no control of its own beside the card");
     assert.ok(middle.querySelector('article.held-card button[aria-label="Fold back"]') !== null, "the card draws its Fold back");
@@ -380,7 +380,7 @@ test("EndedBar: Continue on a stopped conversation, with the epics list rerender
     await press(button);
     await called(probe, "/Get");
     await rerender({ rows, epics: view([rota(named)]), address });
-    assert.equal(container.querySelector(".ended-bar"), null, "the bar is unmounted once the list names another steerer");
+    assertNone(container.querySelector(".ended-bar"), "the bar is unmounted once the list names another steerer");
 
     release(readingNaming(named));
     await until(t.signal, () => container.querySelector(".row.epic.cur") !== null, "the cursor reaches the epic's entry", {

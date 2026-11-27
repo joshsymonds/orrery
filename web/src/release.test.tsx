@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import type { ReleaseView } from "./ending";
 import type { CallOutcome } from "./ownercall";
 import { ReleaseTable } from "./release";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 async function withRender(node: JSX.Element, check: (container: HTMLElement) => void | Promise<void>): Promise<void> {
   const window = installTestDom();
@@ -201,7 +201,7 @@ test("ReleaseTable: a step with no target draws no target", () =>
       reread={reread}
     />,
     (container) => {
-      assert.equal(rowOf(container, 1).querySelector(".to"), null);
+      assertNone(rowOf(container, 1).querySelector(".to"));
       assert.equal(rowOf(container, 1).querySelector(".wide .strong")?.textContent, "Merge the epic branch to main");
     },
   ));
@@ -290,7 +290,7 @@ test("ReleaseTable: the Then line draws under the table when there is one", asyn
   await withRender(
     <ReleaseTable view={viewOf([row({ position: 1, step: "a" })])} narrow={false} onRelease={landed} reread={reread} />,
     (container) => {
-      assert.equal(container.querySelector("p.inote.then"), null);
+      assertNone(container.querySelector("p.inote.then"));
     },
   );
 });
@@ -324,7 +324,7 @@ test("ReleaseFrom: a press asks in place on the desk, naming the step and that i
         "Release from step 2?",
         "Step 2, CI green on the tag, cannot be undone.",
       ]);
-      assert.equal(container.querySelector('[role="dialog"]'), null);
+      assertNone(container.querySelector('[role="dialog"]'));
       assert.equal(buttonNamed(container, "Release from step 2").getAttribute("class"), "act primary");
       assert.equal(buttonNamed(container, "Keep it stopped").getAttribute("class"), "act");
     },
@@ -486,7 +486,7 @@ test("ReleaseFrom: narrow keep closes the dialog and sends nothing", () => {
       const dialog = container.querySelector<HTMLElement>('[role="dialog"]');
       assert.ok(dialog !== null, "a narrow confirm opens a dialog");
       await press(buttonNamed(dialog, "Keep it stopped"));
-      assert.equal(container.querySelector('[role="dialog"]'), null);
+      assertNone(container.querySelector('[role="dialog"]'));
       assert.deepEqual(fake.calls.releases, []);
     },
   );
