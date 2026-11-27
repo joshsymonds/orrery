@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/keylines"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -170,6 +172,8 @@ type roundsWalk struct {
 	previous string
 	ended    bool
 	ending   string
+	// stalled is the planner's cause when the rounds ended on a round that repeated an earlier one (RoundsStalled).
+	stalled string
 }
 
 // walkRounds walks the recorded rounds of the task integrator of the conflicting task seq of run in order. A round that
@@ -205,7 +209,7 @@ func walkRounds(run store.NodeRun, rows Rows, seq int64) roundsWalk {
 		if i := slices.IndexFunc(earlier, func(before store.IntegrateRound) bool {
 			return sameRound(before, record)
 		}); i >= 0 {
-			walk := roundsWalk{round: round, ended: true}
+			walk := roundsWalk{round: round, ended: true, stalled: stalledCause(run, seq, append(earlier, record))}
 			if stepStarted(record, rows) {
 				walk.ending = fmt.Sprintf(
 					"task integrator round %d ended as round %d did, with no change: %s",
@@ -244,6 +248,28 @@ func roundRecord(rounds []store.IntegrateRound, run store.NodeRun, seq, round in
 	return firstMatch(rounds, func(record store.IntegrateRound) bool {
 		return record.Path == run.Path && record.Attempt == run.Attempt && record.Task == seq && record.Round == round
 	})
+}
+
+// stalledCause returns the cause that wakes the planner when the task integrator rounds of task seq of run ended on a
+// round that repeated an earlier one: `T<seq>'s task integrator rounds in <path> made no progress`, then each costly
+// round, the last being the repeat, as `round <n>: <signature>`. The task is sent back to its implementer as well, and
+// a rebuild that meets the same rounds again would go round for ever, so the planner decides what becomes of it.
+func stalledCause(run store.NodeRun, seq int64, rounds []store.IntegrateRound) string {
+	lines := make([]string, 0, len(rounds))
+	for _, record := range rounds {
+		lines = append(lines, fmt.Sprintf("round %d: %s", record.Round, record.Signature))
+	}
+	return fmt.Sprintf(
+		"T%d's task integrator rounds in %s made no progress, the last ending as an earlier one did: %s. T%d is sent "+
+			"back to its implementer with that history; decide whether a rebuild can land it, or change its approach, "+
+			"fail it or plan other work",
+		seq, run.Path, strings.Join(lines, "; "), seq)
+}
+
+// RoundsStalled returns the cause that wakes the planner when the task integrator rounds of the conflicting task seq
+// of run ended on a round that repeated an earlier costly round (walkRounds, stalledCause), and "" when they did not.
+func RoundsStalled(rows Rows, run store.NodeRun, seq int64) string {
+	return walkRounds(run, rows, seq).stalled
 }
 
 // TaskEnding returns why the task integrator rounds of the conflicting task seq of run ended without composing it,
@@ -373,15 +399,53 @@ type roundFailure struct {
 }
 
 // gateSignature returns what gate's failure is, as rounds compare it: `gate <name> ` and how it ended, `not run`,
-// `timed out` or `exit <n>`. Its output, the triage's wording and the commit are not part of it.
+// `timed out` or `exit <n>`, then, in brackets, the failures its output names (failingNames). Its output's other lines,
+// timings and ids, the triage's wording and the commit are not part of it, so a round that fixed one failing test and
+// met another in the same gate is not read as a repeat.
 func gateSignature(gate failedGate) string {
+	var how string
 	switch {
 	case gate.check.NotRun != "":
-		return fmt.Sprintf("gate %s not run", gate.name)
+		how = "not run"
 	case gate.check.TimedOut:
-		return fmt.Sprintf("gate %s timed out", gate.name)
+		how = "timed out"
+	default:
+		how = fmt.Sprintf("exit %d", gate.check.Exit)
 	}
-	return fmt.Sprintf("gate %s exit %d", gate.name, gate.check.Exit)
+	names := failingNames(gate.check.Stdout + "\n" + gate.check.Stderr)
+	if len(names) == 0 {
+		return fmt.Sprintf("gate %s %s", gate.name, how)
+	}
+	return fmt.Sprintf("gate %s %s [%s]", gate.name, how, strings.Join(names, ", "))
+}
+
+// failureName matches the name a failure line of a gate's output gives (keylines.Key), in one of its groups: a failing
+// Go test, a failing Go package, the file of a compiler's or linter's finding, or a failed Gradle task.
+var failureName = regexp.MustCompile(
+	`^\s*--- FAIL: (\S+)|^FAIL\s+(\S+)|^(\S+\.\w+):\d+:\d+: |Execution failed for task '([^']+)'`,
+)
+
+// failingNames returns the names the failure lines of output give, sorted and each once: each line that keylines reads
+// as a failure line, read with its terminal escapes taken out, and matched by failureName. A line that names nothing,
+// such as a failure message, gives no name.
+func failingNames(output string) []string {
+	var names []string
+	for line := range strings.SplitSeq(keylines.Plain(output), "\n") {
+		if !keylines.Key(line) {
+			continue
+		}
+		match := failureName.FindStringSubmatch(line)
+		if len(match) == 0 {
+			continue
+		}
+		for _, name := range match[1:] {
+			if name != "" && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // captureSignature returns what failed captures are, as rounds compare them: `captures ` and, for each, its Requirement

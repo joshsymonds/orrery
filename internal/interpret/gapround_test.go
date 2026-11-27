@@ -159,8 +159,8 @@ func TestGapRoundSecondRoundThenEndsOnceDeclared(t *testing.T) {
 		t.Fatalf("open questions = %+v, want one gaps question", questions)
 	}
 	for _, turn := range []string{
-		"planner: " + declared, "turn 1: " + gapRoundFullReason, "turn 2: " + gapRoundFullReason,
-		"turn 3: " + gapRoundFullReason,
+		"planner: " + declared, "gap round G1: " + gapRoundFullReason, "gap round G2: " + gapRoundFullReason,
+		"gap round G3: " + gapRoundFullReason,
 	} {
 		if !strings.Contains(questions[0].Text, turn) {
 			t.Errorf("gaps question %q does not hold %q", questions[0].Text, turn)

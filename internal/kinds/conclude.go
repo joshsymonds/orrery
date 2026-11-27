@@ -7,10 +7,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// NoProgressPrefix opens the line a gap's cause carries after its first when the gap round before gave the gap a turn
-// and made no progress on it (interpret.pass.stalledGap). The planner's return check reads it (planner.checkGapCall).
-const NoProgressPrefix = "no progress: "
-
 // ActGapRound is the action a conclusion gives while a gap is live: a gap round, which gives each gap of Action.Gaps
 // a planner turn.
 const ActGapRound ActionKind = "gap_round"
@@ -68,8 +64,8 @@ func declaredBy(key string, declarations []store.GapDeclaration) (store.GapDecla
 // GapEnding returns the body and the gaps question of an ending with gaps. The body is EndingBody of ended_with_gaps
 // over the reason of each gap of GapList and the decided findings. The question has one entry per gap, in GapList
 // order: the gap's reason, then ` (` and its parts joined with `; ` and `)` when it has parts. The parts are
-// `planner: <reason>` when the latest turn declared the gap, then `turn <n>: <reason>` for each planner turn the gap
-// was given. The question recommends release when every gap is declared with release, and otherwise correct for the
+// `planner: <reason>` when the latest turn declared the gap, then `gap round G<n>: <reason>` for each gap round that
+// gave the gap a turn. The question recommends release when every gap is declared with release, and otherwise correct for the
 // gaps not declared with release.
 func GapEnding(rows Rows) (string, store.GapsQuestion) {
 	gaps := GapList(rows.Review, rows.Epic.Tasks)
@@ -99,7 +95,7 @@ func gapEntry(gap Gap, rows Rows) string {
 	}
 	for _, turn := range rows.GapTurns {
 		if turn.Gap == gap.Key {
-			parts = append(parts, fmt.Sprintf("turn %d: %s", turn.Turn, turn.Reason))
+			parts = append(parts, fmt.Sprintf("gap round G%d: %s", turn.Turn, turn.Reason))
 		}
 	}
 	if len(parts) == 0 {

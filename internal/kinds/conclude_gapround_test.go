@@ -86,7 +86,7 @@ func TestConcludeEndsWithGapsOnceNoGapIsLive(t *testing.T) {
 			rows: spent,
 			want: store.GapsQuestion{
 				Gaps: []string{"reviewer test_parsimony: " + parsimonyGapReason +
-					" (planner: the test needs the owner; turn 1: first answer; turn 2: second answer)"},
+					" (planner: the test needs the owner; gap round G1: first answer; gap round G2: second answer)"},
 				Recommended: store.ChoiceCorrect,
 				Why:         "correct for: reviewer:test_parsimony",
 			},

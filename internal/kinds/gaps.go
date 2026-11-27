@@ -137,3 +137,59 @@ func GapCause(gap Gap, review store.Review) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// GapSignature returns what the gap with key is in rows, with no free text in it, as a later gap round compares it
+// with each earlier turn of the gap (interpret.pass.stalledGap). A reviewer's gap gives `end ` and the signature of the
+// step its verdict names when that step ended costly (StepSignature), and `verdict gap` when the reviewer gave the gap
+// itself. A verifier's gap gives `verify <finding> <result>`, a closure's gap `closure <finding> <result>` for the
+// finding's latest closure, a finding still open `open <finding>`, and a task's gap `task T<seq>`, how its last rung
+// was moved and the gate that moved it. The review gap gives `no review`. It returns "" for a key rows give no gap for.
+func GapSignature(key string, rows Rows) string {
+	kind, rest, _ := strings.Cut(key, ":")
+	switch kind {
+	case "review":
+		return "no review"
+	case "reviewer":
+		return reviewerGapSignature(rest, rows)
+	case "verify":
+		return "verify " + rest + " " + reviewResultUndetermined
+	case "closure":
+		finding, _, _ := strings.Cut(rest, ":")
+		return "closure " + finding + " " + reviewResultUndetermined
+	case "open":
+		return "open " + rest
+	case "task":
+		return taskGapSignature(rest, rows.Epic.Tasks)
+	}
+	return ""
+}
+
+// reviewerGapSignature returns GapSignature's value for the gap verdict of reviewer in rows.
+func reviewerGapSignature(reviewer string, rows Rows) string {
+	i := slices.IndexFunc(rows.Review.Verdicts, func(verdict store.ReviewVerdict) bool {
+		return verdict.Reviewer == reviewer
+	})
+	if i < 0 {
+		return ""
+	}
+	j := slices.IndexFunc(rows.Steps, func(step store.StepRow) bool { return step.ID == rows.Review.Verdicts[i].Step })
+	if j < 0 || rows.Steps[j].End == "" || rows.Steps[j].End == reviewStatusDone {
+		return "verdict " + reviewVerdictGap
+	}
+	return "end " + StepSignature(rows.Steps[j])
+}
+
+// taskGapSignature returns GapSignature's value for the task gap of T<seq>, where label is `T<seq>`: the label, the
+// moved_by of its last rung and the gate that moved it.
+func taskGapSignature(label string, tasks []store.EpicTask) string {
+	i := slices.IndexFunc(tasks, func(task store.EpicTask) bool { return fmt.Sprintf("T%d", task.Seq) == label })
+	if i < 0 {
+		return ""
+	}
+	rungs := tasks[i].Rungs
+	if len(rungs) == 0 {
+		return "task " + label
+	}
+	last := rungs[len(rungs)-1]
+	return fmt.Sprintf("task %s moved_by %s gate %s", label, last.MovedBy, last.Gate)
+}

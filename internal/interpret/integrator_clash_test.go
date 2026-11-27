@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,7 +80,8 @@ func TestIntegratorClashSendsTheTaskBackWithItsExplanationAndTheDiff(t *testing.
 // TestIntegratorClashRepeatedFailedRoundSendsTheTaskBack: two rounds whose commits fail their Done gate the same way,
 // the same gate with the same exit though its output differs, each triaged a change, leave the task out with no third round, and the batch goes on at its candidate. The task is
 // sent back with the second round's failure as a repeat of the first, the candidate's change to b.go since the merge
-// base, and both rounds' records kept.
+// base, and both rounds' records kept, and the planner is woken with the rounds' history, since a rebuild that meets
+// the same rounds would go round again.
 func TestIntegratorClashRepeatedFailedRoundSendsTheTaskBack(t *testing.T) {
 	t.Parallel()
 	w := newRoundWorld(t)
@@ -103,6 +105,17 @@ func TestIntegratorClashRepeatedFailedRoundSendsTheTaskBack(t *testing.T) {
 	}
 	if n := len(w.roundStarts()); n != 2 {
 		t.Errorf("task integrator steps = %d, want two", n)
+	}
+	pending, err := w.s.TurnTriggers(t.Context(), runEpic, 0)
+	if err != nil {
+		t.Fatalf("TurnTriggers: %v", err)
+	}
+	wake := "T2's task integrator rounds in " + integrateBatch + " made no progress, the last ending as an earlier " +
+		"one did: round 1: gate lint exit 1; round 2: gate lint exit 1."
+	if !slices.ContainsFunc(pending, func(trigger store.EpicTrigger) bool {
+		return strings.HasPrefix(trigger.ID, roundsTriggerPrefix) && strings.HasPrefix(trigger.Cause, wake)
+	}) {
+		t.Errorf("pending triggers = %+v, want one under %q that starts %q", pending, roundsTriggerPrefix, wake)
 	}
 }
 

@@ -237,11 +237,11 @@ func anyTaskOpen(tasks []store.EpicTask) bool {
 }
 
 // Decide returns end with no outcome when the run's task is not open on the epic. An open task that has not started,
-// and that no fail_task climbed before it started, waits for the tasks it depends on, and only those: a design task holds a task only when the task names it in
-// depends_on. A lost one wakes the planner once, and the build waits on (awaitDependencies). A dependency that its batch
-// composed is lost too when Rows.Stranded holds it: a failed batch composed it, and the base a fresh task starts on
-// does not hold its work. Otherwise it returns run when the epic has a base and its phase is not ended, and none when it
-// does not.
+// and that no fail_task climbed before it started, waits for the tasks it depends on, and only those: a design task
+// holds a task only when the task names it in depends_on. A lost one wakes the planner once, and the build waits on
+// (awaitDependencies). A dependency that its batch composed is lost too when Rows.Stranded holds it: a failed batch
+// composed it, and the base a fresh task starts on does not hold its work. Otherwise it returns run when the epic has a
+// base and its phase is not ended, and none when it does not.
 func (Build) Decide(node Node, rows Rows) Action {
 	task, open := openTask(rows.Epic.Tasks, node.Run.Task)
 	if !open {

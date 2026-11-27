@@ -100,8 +100,9 @@ func (s *Store) SwapIntegrateRunResult(
 }
 
 // FailIntegrateRound fails the round at round of the task at task, which the run at path ran at attempt, with failure
-// and signature, what failed as the next rounds compare it, in one write. It changes nothing unless the round has no outcome yet, so a round that is already composed or failed
-// keeps its outcome, and the rounds before it are kept as they are. A change moves the epic's changed to at.
+// and signature, what failed as the next rounds compare it, in one write. It changes nothing unless the round has no
+// outcome yet, so a round that is already composed or failed keeps its outcome, and the rounds before it are kept as
+// they are. A change moves the epic's changed to at.
 func (s *Store) FailIntegrateRound(
 	ctx context.Context, epic, path string, attempt, task, round int64, failure, signature string, at time.Time,
 ) error {

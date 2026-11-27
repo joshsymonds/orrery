@@ -3973,15 +3973,17 @@ func (q *Queries) InsertEpicFailure(ctx context.Context, arg InsertEpicFailurePa
 }
 
 const insertEpicGapTurn = `-- name: InsertEpicGapTurn :exec
-INSERT INTO epic_gap_turns (epic, gap, turn, reason, created) VALUES (?, ?, ?, ?, ?)
+INSERT INTO epic_gap_turns (epic, gap, turn, reason, base, signature, created) VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicGapTurnParams struct {
-	Epic    string
-	Gap     string
-	Turn    int64
-	Reason  string
-	Created int64
+	Epic      string
+	Gap       string
+	Turn      int64
+	Reason    string
+	Base      string
+	Signature string
+	Created   int64
 }
 
 func (q *Queries) InsertEpicGapTurn(ctx context.Context, arg InsertEpicGapTurnParams) error {
@@ -3990,6 +3992,8 @@ func (q *Queries) InsertEpicGapTurn(ctx context.Context, arg InsertEpicGapTurnPa
 		arg.Gap,
 		arg.Turn,
 		arg.Reason,
+		arg.Base,
+		arg.Signature,
 		arg.Created,
 	)
 	return err
@@ -7884,7 +7888,7 @@ func (q *Queries) ListEpicFailures(ctx context.Context, epic string) ([]EpicFail
 }
 
 const listEpicGapTurns = `-- name: ListEpicGapTurns :many
-SELECT epic, gap, turn, reason, created FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn
+SELECT epic, gap, turn, reason, created, base, signature FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn
 `
 
 func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapTurn, error) {
@@ -7902,6 +7906,8 @@ func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapT
 			&i.Turn,
 			&i.Reason,
 			&i.Created,
+			&i.Base,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}
@@ -7917,7 +7923,7 @@ func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapT
 }
 
 const listEpicGapTurnsOf = `-- name: ListEpicGapTurnsOf :many
-SELECT epic, gap, turn, reason, created FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn
+SELECT epic, gap, turn, reason, created, base, signature FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn
 `
 
 type ListEpicGapTurnsOfParams struct {
@@ -7940,6 +7946,8 @@ func (q *Queries) ListEpicGapTurnsOf(ctx context.Context, arg ListEpicGapTurnsOf
 			&i.Turn,
 			&i.Reason,
 			&i.Created,
+			&i.Base,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}

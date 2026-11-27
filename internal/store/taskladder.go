@@ -142,10 +142,10 @@ func RungKind(rung int64) string {
 }
 
 // ClimbedBuild returns the build a task holds on rung after it climbs there from from, failed by failure. The build is
-// on rung, in stage red when from was in red, with no stage when from had none, as a task that never started has, so
-// it starts at red on a base of its own as a fresh task does, and in implement otherwise, and its failure is failure. Its rerun,
-// no-verdict, held, step, revision, refs, green run and review are cleared, as are its gate and finding positions and
-// its question. Base, RedRun, Decisions, After and Guard are kept.
+// on rung, in stage red when from was in red, with no stage when from had none, as a task that never started has, so it
+// starts at red on a base of its own as a fresh task does, and in implement otherwise, and its failure is failure. Its
+// rerun, no-verdict, held, step, revision, refs, green run and review are cleared, as are its gate and finding
+// positions and its question. Base, RedRun, Decisions, After and Guard are kept.
 func ClimbedBuild(from TaskBuild, rung int64, failure string) TaskBuild {
 	to := from
 	to.Attempt = rung

@@ -829,7 +829,7 @@ func returnCheck(
 	epic store.EpicRow,
 	review store.Review,
 	resolve Resolver,
-	gaps []givenGap,
+	gaps []string,
 	bound bool,
 ) func(value json.RawMessage) []string {
 	requirements := make([]string, 0, len(epic.Requirements))

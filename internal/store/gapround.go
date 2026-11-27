@@ -25,7 +25,7 @@ func (s *Store) StartGapRound(
 			}
 		}
 		for _, turn := range turns {
-			if err := insertGapTurn(ctx, queries, epic, turn.Gap, turn.Turn, turn.Reason, at); err != nil {
+			if err := insertGapTurn(ctx, queries, epic, turn, at); err != nil {
 				return err
 			}
 		}

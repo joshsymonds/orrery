@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
-	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -379,75 +378,48 @@ func calledQuestionReason(
 	return ""
 }
 
-// checkGapCall returns the refusals of a return that leaves the gaps the turn was given as they are. given holds each
-// gap the turn's gap triggers give it (givenGaps). A return with a task, an action or a question passes, and so does
-// one whose unresolvable declares every given gap. Any other return would end the gap round with nothing changed, and
+// checkGapCall returns the refusal of a return that leaves the gaps the turn was given as they are. given holds the key
+// of each gap the turn's gap triggers give it (givenGaps). A return with a task, an action or a question passes, and so
+// does one whose unresolvable declares every given gap. Any other return would end the gap round with nothing done, and
 // the conclusion would give the same gaps the same round again, so its line names each undeclared gap and what the
-// planner may return for it. A gap whose cause says the round before made no progress on it (kinds.NoProgressPrefix)
-// is not answered by rerun_review alone either: the rerun gave it at the same stored base already, so a return whose
-// only actions are reruns, with no task and no question, gets a line naming each such gap it leaves undeclared.
-func checkGapCall(ret Return, given []givenGap) []string {
-	if len(given) == 0 || len(ret.Tasks) > 0 || len(ret.Questions) > 0 {
+// planner may return for it.
+func checkGapCall(ret Return, given []string) []string {
+	if len(given) == 0 || len(ret.Tasks) > 0 || len(ret.Actions) > 0 || len(ret.Questions) > 0 {
 		return nil
 	}
 	declared := make(map[string]bool, len(ret.Unresolvable))
 	for _, entry := range ret.Unresolvable {
 		declared[entry.Gap] = true
 	}
-	onlyReruns := !slices.ContainsFunc(ret.Actions, func(action EngineAction) bool {
-		return action.Kind != store.ActionRerunReview
-	})
-	var left, stalled []string
-	for _, gap := range given {
-		switch {
-		case declared[gap.key]:
-		case len(ret.Actions) == 0:
-			left = append(left, gap.key)
-		case onlyReruns && gap.stalled:
-			stalled = append(stalled, gap.key)
+	var left []string
+	for _, key := range given {
+		if !declared[key] {
+			left = append(left, key)
 		}
 	}
-	var refusals []string
-	if len(left) > 0 {
-		refusals = append(refusals, fmt.Sprintf(
-			"unresolvable: this turn was given gap %s, and a return with no task, action or question leaves it as it "+
-				"is, so the conclusion gives it the same gap round again; plan a task for a task gap, return "+
-				"rerun_review for a review gap whose cause is fixed or amend_evidence where the contract allows, or "+
-				"declare each such gap in unresolvable", strings.Join(left, ", ")))
+	if len(left) == 0 {
+		return nil
 	}
-	if len(stalled) > 0 {
-		refusals = append(refusals, fmt.Sprintf(
-			"unresolvable: gap %s made no progress in the gap round before, where a rerun gave it again at the same "+
-				"stored base, so rerun_review alone leaves it as it is; plan the task that fixes its cause, send back "+
-				"or amend evidence where the contract allows, or declare it in unresolvable", strings.Join(stalled, ", ")))
-	}
-	return refusals
+	return []string{fmt.Sprintf(
+		"unresolvable: this turn was given gap %s, and a return with no task, action or question leaves it as it "+
+			"is, so the conclusion gives it the same gap round again; plan a task, return rerun_review for a review "+
+			"gap whose cause is fixed, send_back or amend_evidence where the contract allows, ask a question, or "+
+			"declare each such gap in unresolvable", strings.Join(left, ", "))}
 }
 
 // gapTriggerPrefix is the prefix of the id of each trigger a gap round writes for a live gap.
 const gapTriggerPrefix = "gap:"
 
-// givenGap is one gap a turn's gap triggers give it: its key, and whether its cause says the round before made no
-// progress on it.
-type givenGap struct {
-	key     string
-	stalled bool
-}
-
-// givenGaps returns each gap that triggers give the turn they woke, in trigger order, each once. A trigger gives gap K
-// when its id starts gapTriggerPrefix and its cause's first line starts "gap K: " (gapKeyOf), and the gap is stalled
-// when the cause's second line starts kinds.NoProgressPrefix.
-func givenGaps(triggers []store.EpicTrigger) []givenGap {
-	var gaps []givenGap
+// givenGaps returns the key of each gap that triggers give the turn they woke, in trigger order, each once. A trigger
+// gives gap K when its id starts gapTriggerPrefix and its cause's first line starts "gap K: " (gapKeyOf).
+func givenGaps(triggers []store.EpicTrigger) []string {
+	var keys []string
 	for _, trigger := range triggers {
-		key, ok := gapKeyOf(trigger)
-		if !ok || slices.ContainsFunc(gaps, func(gap givenGap) bool { return gap.key == key }) {
-			continue
+		if key, ok := gapKeyOf(trigger); ok && !slices.Contains(keys, key) {
+			keys = append(keys, key)
 		}
-		_, rest, _ := strings.Cut(trigger.Cause, "\n")
-		gaps = append(gaps, givenGap{key: key, stalled: strings.HasPrefix(rest, kinds.NoProgressPrefix)})
 	}
-	return gaps
+	return keys
 }
 
 // gapKeyOf returns the gap key that trigger is a gap trigger for, read from its cause's first line, and whether trigger

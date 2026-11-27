@@ -99,7 +99,12 @@ func TestStartGapRoundGivesAThirdTurn(t *testing.T) {
 	s := openIntegrateStore(t)
 	const gap = "gap-a"
 	for _, turn := range []int64{1, 2} {
-		if err := s.RecordGapTurn(ctx, integrateEpic, gap, turn, "earlier turn", gapsAt()); err != nil {
+		if err := s.RecordGapTurn(
+			ctx,
+			integrateEpic,
+			GapTurn{Gap: gap, Turn: turn, Reason: "earlier turn"},
+			gapsAt(),
+		); err != nil {
 			t.Fatalf("RecordGapTurn of turn %d: %v", turn, err)
 		}
 	}
@@ -256,7 +261,12 @@ func TestEpicFlowReadsGapRecords(t *testing.T) {
 	ctx := context.Background()
 	s := openIntegrateStore(t)
 	storeReviewVerdict(t, s, integrateEpic, "security", "gap")
-	if err := s.RecordGapTurn(ctx, integrateEpic, "gap-a", 1, "first turn", gapsAt()); err != nil {
+	if err := s.RecordGapTurn(
+		ctx,
+		integrateEpic,
+		GapTurn{Gap: "gap-a", Turn: 1, Reason: "first turn"},
+		gapsAt(),
+	); err != nil {
 		t.Fatalf("RecordGapTurn: %v", err)
 	}
 	if _, err := s.ClaimTurn(ctx, integrateEpic, claimedAt()); err != nil {

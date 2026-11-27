@@ -408,8 +408,9 @@ func TestConflictIntegratorEndedStepStartsTheNextRound(t *testing.T) {
 	endTaskStep(t, w.s, w.roundID(1), "stopped", "", nil)
 	w.pass()
 	got := w.roundRecord(1)
-	if got.Verdict != "ended" || !strings.Contains(got.Explanation, "task integrator ended stopped") {
-		t.Errorf("round 1 = %+v, want ended with how the step ended", got)
+	if got.Verdict != "ended" || !strings.Contains(got.Explanation, "task integrator ended stopped") ||
+		got.Signature != "end stopped" {
+		t.Errorf("round 1 = %+v, want ended with how the step ended and the signature end stopped", got)
 	}
 	if prompt := w.roundStart(2).Prompt; !strings.Contains(prompt,
 		"\n## Previous attempt\nround 1 gave no verdict: "+got.Explanation) {
@@ -479,7 +480,7 @@ func taskStatus(t *testing.T, s *store.Store, seq int64) string {
 
 // TestSendBacksSendsBackEveryLeftOutTask: a batch sends back each task it left out, with the reason it was left out,
 // whether its merge conflicted or it was built on a base the batch base does not build on, so no left-out task stays
-// claimed by the batch with its work never integrated. A task left out for its base is rebuilt on the stored base.
+// claimed by the batch with its work never integrated.
 func TestSendBacksSendsBackEveryLeftOutTask(t *testing.T) {
 	t.Parallel()
 	result := `{"base":"b","candidate":"c","composed":[{"task":1,"commit":"c1"}],"leftOut":[` +
@@ -487,7 +488,7 @@ func TestSendBacksSendsBackEveryLeftOutTask(t *testing.T) {
 		`{"task":3,"reason":"T3 was built on f, not on the batch base b"}]}`
 	want := []store.BatchSendBack{
 		{Seq: 2, Reason: "T2 conflicts with the candidate at b.go"},
-		{Seq: 3, Reason: "T3 was built on f, not on the batch base b", OnStoredBase: true},
+		{Seq: 3, Reason: "T3 was built on f, not on the batch base b"},
 	}
 	if got := sendBacks(result); !reflect.DeepEqual(got, want) {
 		t.Errorf("sendBacks = %+v, want %+v", got, want)
