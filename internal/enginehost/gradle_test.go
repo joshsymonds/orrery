@@ -1,8 +1,10 @@
 package enginehost
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,7 +66,7 @@ func gradleEnviron(t *testing.T, stateDir string, daemonless bool) []string {
 	if !daemonless {
 		return environ
 	}
-	environ, err := GradleEnviron(t.Context(), hostexec.NewLocal(), environ, stateDir, "", "")
+	environ, err := GradleEnviron(t.Context(), hostexec.NewLocal(), environ, stateDir, "", "", discardGradleLog())
 	if err != nil {
 		t.Fatalf("GradleEnviron: %v", err)
 	}
@@ -161,7 +163,7 @@ func TestGradleEnvironMakesADaemonlessHomeSharingTheUsersCaches(t *testing.T) {
 	}
 	environ, err := GradleEnviron(
 		t.Context(), hostexec.NewLocal(), []string{"HOME=/synthetic/home", "GRADLE_USER_HOME=" + user, "KEEP=1"},
-		stateDir, user, t.TempDir(),
+		stateDir, user, t.TempDir(), discardGradleLog(),
 	)
 	if err != nil {
 		t.Fatalf("GradleEnviron: %v", err)
@@ -196,7 +198,7 @@ func TestGradleEnvironMakesADaemonlessHomeSharingTheUsersCaches(t *testing.T) {
 	}
 	// A second start keeps the links and rewrites the properties.
 	if _, err = GradleEnviron(
-		t.Context(), hostexec.NewLocal(), []string{"GRADLE_USER_HOME=" + user}, stateDir, user, "",
+		t.Context(), hostexec.NewLocal(), []string{"GRADLE_USER_HOME=" + user}, stateDir, user, "", discardGradleLog(),
 	); err != nil {
 		t.Fatalf("GradleEnviron again: %v", err)
 	}
@@ -230,15 +232,23 @@ func TestGradleEnvironTakesTheMachinesGradleSettings(t *testing.T) {
 		t.Fatalf("write the machine's init script: %v", err)
 	}
 
-	if _, err := GradleEnviron(t.Context(), hostexec.NewLocal(), nil, stateDir, "", machine); err != nil {
+	if _, err := GradleEnviron(
+		t.Context(),
+		hostexec.NewLocal(),
+		nil,
+		stateDir,
+		"",
+		machine,
+		discardGradleLog(),
+	); err != nil {
 		t.Fatalf("GradleEnviron: %v", err)
 	}
 	props, err := os.ReadFile(filepath.Join(stateDir, "gradle", "gradle.properties"))
 	if err != nil {
 		t.Fatalf("read gradle.properties: %v", err)
 	}
-	if want := machineProps + "\norg.gradle.daemon=false\n"; string(props) != want {
-		t.Fatalf("gradle.properties = %q, want %q: the machine's, then the daemon off", props, want)
+	if want := machineProps + "\n\norg.gradle.daemon=false\n"; string(props) != want {
+		t.Fatalf("gradle.properties = %q, want %q: the machine's, a blank line, then the daemon off", props, want)
 	}
 	if _, err = os.Lstat(stale); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("stat the stale build lock script = %v, want it removed", err)
@@ -251,7 +261,15 @@ func TestGradleEnvironTakesTheMachinesGradleSettings(t *testing.T) {
 	if err = os.Remove(filepath.Join(machine, "init.d", "lock.gradle")); err != nil {
 		t.Fatalf("remove the machine's init script: %v", err)
 	}
-	if _, err = GradleEnviron(t.Context(), hostexec.NewLocal(), nil, stateDir, "", machine); err != nil {
+	if _, err = GradleEnviron(
+		t.Context(),
+		hostexec.NewLocal(),
+		nil,
+		stateDir,
+		"",
+		machine,
+		discardGradleLog(),
+	); err != nil {
 		t.Fatalf("GradleEnviron again: %v", err)
 	}
 	if _, err = os.Lstat(filepath.Join(initDir, "lock.gradle")); !errors.Is(err, fs.ErrNotExist) {
@@ -273,5 +291,83 @@ func TestMachineGradleDirIsInTheOrreryConfigDirectory(t *testing.T) {
 		if got := MachineGradleDir(env(tc.vars)); got != tc.want {
 			t.Errorf("MachineGradleDir(%v) = %q, want %q", tc.vars, got, tc.want)
 		}
+	}
+}
+
+// discardGradleLog returns a logger that writes nothing, for a GradleEnviron whose warnings a test does not read.
+func discardGradleLog() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
+}
+
+// TestGradleEnvironLeavesOutMachineSettingsItCannotRead: the machine's gradle.properties is a link to a file that is
+// gone and its one init script is unreadable. GradleEnviron logs each, writes the home with the daemon off alone and no
+// init script, and returns no error, so a broken optional file does not keep orreryd from starting.
+func TestGradleEnvironLeavesOutMachineSettingsItCannotRead(t *testing.T) {
+	t.Parallel()
+	stateDir, machine := t.TempDir(), t.TempDir()
+	if err := os.Symlink(
+		filepath.Join(machine, "gone.properties"),
+		filepath.Join(machine, "gradle.properties"),
+	); err != nil {
+		t.Fatalf("link the machine's properties: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(machine, "init.d"), 0o700); err != nil {
+		t.Fatalf("make the machine's init.d: %v", err)
+	}
+	if err := os.Symlink(
+		filepath.Join(machine, "gone.gradle"),
+		filepath.Join(machine, "init.d", "lock.gradle"),
+	); err != nil {
+		t.Fatalf("link the machine's init script: %v", err)
+	}
+	var logged bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logged, nil))
+
+	if _, err := GradleEnviron(t.Context(), hostexec.NewLocal(), nil, stateDir, "", machine, logger); err != nil {
+		t.Fatalf("GradleEnviron with unreadable machine settings = %v, want no error", err)
+	}
+	props, err := os.ReadFile(filepath.Join(stateDir, "gradle", "gradle.properties"))
+	if err != nil || string(props) != "org.gradle.daemon=false\n" {
+		t.Fatalf("gradle.properties = %q (%v), want the daemon off alone", props, err)
+	}
+	if _, err = os.Lstat(filepath.Join(stateDir, "gradle", "init.d", "lock.gradle")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stat the home's lock.gradle = %v, want none", err)
+	}
+	for _, want := range []string{
+		"machine gradle properties are a link to no file", "machine gradle init script cannot be read",
+	} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("log lacks %q:\n%s", want, logged.String())
+		}
+	}
+}
+
+// TestGradleEnvironEndsAMachineLineThatRunsOn: the machine's last property ends in a backslash, which Java reads as
+// running on to the next line. The blank line GradleEnviron writes after it ends that line, so the daemon setting is a
+// line of its own.
+func TestGradleEnvironEndsAMachineLineThatRunsOn(t *testing.T) {
+	t.Parallel()
+	stateDir, machine := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(machine, "gradle.properties"), []byte("org.gradle.jvmargs=-Xmx2g \\\n"),
+		0o600); err != nil {
+		t.Fatalf("write the machine's properties: %v", err)
+	}
+	if _, err := GradleEnviron(
+		t.Context(),
+		hostexec.NewLocal(),
+		nil,
+		stateDir,
+		"",
+		machine,
+		discardGradleLog(),
+	); err != nil {
+		t.Fatalf("GradleEnviron: %v", err)
+	}
+	props, err := os.ReadFile(filepath.Join(stateDir, "gradle", "gradle.properties"))
+	if err != nil {
+		t.Fatalf("read gradle.properties: %v", err)
+	}
+	if !strings.HasSuffix(string(props), "\\\n\norg.gradle.daemon=false\n") {
+		t.Fatalf("gradle.properties = %q, want a blank line between the running-on line and the daemon off", props)
 	}
 }
