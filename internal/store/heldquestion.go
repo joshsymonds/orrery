@@ -11,7 +11,7 @@ import (
 
 // The advice a held question gives: what each of its choices does. A held question recommends neither.
 const (
-	heldStartDoes = "Start the epic now from origin main as it is then"
+	heldStartDoes = "Start the epic now from origin's default branch as it is then"
 	heldCloseDoes = "Close the epic abandoned"
 )
 

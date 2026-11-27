@@ -18,7 +18,7 @@ func heldQuestionOpen() EpicQuestion {
 	return EpicQuestion{
 		Seq: 1, Turn: 0, State: QuestionOpen, Label: HeldLabel, Text: heldQuestionText,
 		Choices: []EpicChoice{
-			{ID: "start", Does: "Start the epic now from origin main as it is then"},
+			{ID: "start", Does: "Start the epic now from origin's default branch as it is then"},
 			{ID: "close", Does: "Close the epic abandoned"},
 		},
 	}

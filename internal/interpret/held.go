@@ -14,8 +14,8 @@ import (
 // zero.
 const defaultHeldRetry = time.Minute
 
-// passHeld starts each held epic that starts, from origin's default branch on the host the epic lives on, and returns epics with
-// each epic it started replaced by its row as the store holds it now. A held epic starts when its newest held question
+// passHeld starts each held epic that starts, from origin's default branch on the host the epic lives on, and returns
+// epics with each epic it started replaced by its row as the store holds it now. A held epic starts when its newest held question
 // was answered start, or when its predecessors have all shipped (store.ShippedPhase). A held epic that does not start
 // tells its steering conversation about its predecessors when what it would say has changed (tellHeld). It runs first
 // in every pass, so a held epic starts on the pass that sees its last predecessor ship. A held epic whose fetch, start,
@@ -103,10 +103,10 @@ func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
 func heldQuestionText(epic store.HeldEpic) string {
 	return fmt.Sprintf(
 		"Epic %s is held until every contract it starts after has shipped (released, done or closed shipped), and "+
-			"not every one is shipped or under way. Its predecessors now: %s. start starts the epic now from origin "+
-			"main as it is then, whatever its predecessors are; close closes it abandoned. While this question is "+
-			"open the epic stays held: it starts on its own once every predecessor ships, and a new held question "+
-			"replaces this one when a predecessor changes again.",
+			"not every one is shipped or under way. Its predecessors now: %s. start starts the epic now from origin's "+
+			"default branch as it is then, whatever its predecessors are; close closes it abandoned. While this "+
+			"question is open the epic stays held: it starts on its own once every predecessor ships, and a new held "+
+			"question replaces this one when a predecessor changes again.",
 		epic.ID, predecessorsNow(epic.Predecessors),
 	)
 }
