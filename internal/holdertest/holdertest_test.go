@@ -1,8 +1,11 @@
 package holdertest
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,8 +16,48 @@ import (
 	"testing"
 )
 
+// standInEnv names the environment variable that makes this test binary a stand-in holder (runStandIn) instead of a
+// test run: hold to take the session lock its arguments name, free to take none.
+const standInEnv = "HOLDERTEST_STAND_IN"
+
 func TestMain(m *testing.M) {
+	if mode := os.Getenv(standInEnv); mode != "" {
+		os.Exit(runStandIn(mode))
+	}
 	os.Exit(Main(m))
+}
+
+// runStandIn runs this binary as a stand-in for a holder a test left running. Started with the arguments bin holder
+// --session S --state-dir D, its command line reads as a holder's. With mode hold it takes the exclusive flock on the
+// session lock those arguments name, as a holder does. It then prints ready and waits until its stdin closes.
+func runStandIn(mode string) int {
+	if mode == "hold" {
+		lock := lockOf(argsOf(os.Args))
+		if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		file, err := os.OpenFile(lock, os.O_RDWR|os.O_CREATE, 0o600)
+		if err == nil {
+			err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	fmt.Println("ready")
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	return 0
+}
+
+// argsOf returns args as Leaked splits a command line.
+func argsOf(args []string) [][]byte {
+	out := make([][]byte, len(args))
+	for i, arg := range args {
+		out[i] = []byte(arg)
+	}
+	return out
 }
 
 func TestOrreryResolvesToBuiltBinaryFirstOnPath(t *testing.T) {
@@ -65,11 +108,12 @@ func TestLeakedNamesOnlyTheHoldersOfTheBuiltBinary(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	const bin = "/tmp/orrery-holder-bin-1/orrery"
-	writeProc(t, root, 101, bin, "holder", "--session", "s1", "--state-dir", "/tmp/hold1", "--", "sh")
+	writeProc(t, root, 101, bin, "holder", "--session", "s1", "--state-dir", "/tmp/hold1", "--", "sh", "--session", "x")
 	writeProc(t, root, 102, "/tmp/orrery-holder-bin-2/orrery", "holder", "--session", "s2")
 	writeProc(t, root, 103, bin, "hook", "cron")
 	writeProc(t, root, 104)
 	writeProc(t, root, 105, "/bin/sh", "-c", bin+" holder")
+	writeProc(t, root, 106, bin, "holder", "--session", "s6", "--", "sh")
 	if err := os.MkdirAll(filepath.Join(root, "self"), 0o700); err != nil {
 		t.Fatalf("make self: %v", err)
 	}
@@ -78,13 +122,19 @@ func TestLeakedNamesOnlyTheHoldersOfTheBuiltBinary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Leaked: %v", err)
 	}
-	want := []Leak{{PID: 101, Command: bin + " holder --session s1 --state-dir /tmp/hold1 -- sh"}}
+	want := []Leak{
+		{
+			PID: 101, Command: bin + " holder --session s1 --state-dir /tmp/hold1 -- sh --session x",
+			Lock: "/tmp/hold1/holders/s1/holder.lock",
+		},
+		{PID: 106, Command: bin + " holder --session s6 -- sh"},
+	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Leaked = %+v, want %+v: only a live holder of this run's binary", got, want)
+		t.Errorf("Leaked = %+v, want %+v: only the live holders of this run's binary, each with its lock", got, want)
 	}
 }
 
-func TestReportLeaksFailsARunThatLeftAHolder(t *testing.T) {
+func TestReportLeaksKeepsTheCodeOfARunWithNoHolder(t *testing.T) {
 	t.Parallel()
 	if got := reportLeaks(0, filepath.Join(t.TempDir(), "orrery")); got != 0 {
 		t.Errorf("reportLeaks with no holder of the binary = %d, want the run's own code 0", got)
@@ -94,36 +144,92 @@ func TestReportLeaksFailsARunThatLeftAHolder(t *testing.T) {
 	}
 }
 
-func TestReportLeaksKillsAHolderTheRunLeftAndFails(t *testing.T) {
-	t.Parallel()
-	sh, err := exec.LookPath("sh")
+// startStandIn starts this test binary as a stand-in holder in mode (runStandIn) whose command line names bin, session
+// and stateDir, and waits for its ready line, so the stand-in holds its lock when mode is hold. It returns the process
+// and the stdin whose close ends it.
+func startStandIn(t *testing.T, mode, bin, session, stateDir string) (*exec.Cmd, io.WriteCloser) {
+	t.Helper()
+	self, err := os.Executable()
 	if err != nil {
-		t.Fatalf("find sh: %v", err)
+		t.Fatalf("find this test binary: %v", err)
 	}
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "orrery")
-	// A shell that reads the script holder and waits on its stdin stands in for a holder a test left running: the proc
-	// file system shows it as bin holder. It waits until reportLeaks kills it, so the test waits on a signal alone.
-	if err = os.WriteFile(filepath.Join(dir, "holder"), []byte("read line\n"), 0o600); err != nil {
-		t.Fatalf("write the stand-in script: %v", err)
+	cmd := &exec.Cmd{
+		Path:        self,
+		Args:        []string{bin, "holder", "--session", session, "--state-dir", stateDir},
+		Env:         append(os.Environ(), standInEnv+"="+mode),
+		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
+		Stderr:      os.Stderr,
 	}
-	leaked := &exec.Cmd{
-		Path: sh, Args: []string{bin, "holder"}, Dir: dir, SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
-	}
-	stdin, err := leaked.StdinPipe()
+	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatalf("stdin of the stand-in holder: %v", err)
 	}
-	defer stdin.Close()
-	if err = leaked.Start(); err != nil {
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("stdout of the stand-in holder: %v", err)
+	}
+	if err = cmd.Start(); err != nil {
 		t.Fatalf("start the stand-in holder: %v", err)
 	}
-	if got := reportLeaks(0, bin); got != 1 {
-		t.Errorf("reportLeaks with a holder left running = %d, want 1", got)
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || line != "ready\n" {
+		_ = stdin.Close()
+		_ = cmd.Wait()
+		t.Fatalf("stand-in holder's first line = %q (%v), want ready", line, err)
 	}
-	err = leaked.Wait()
+	return cmd, stdin
+}
+
+func TestReportLeaksKillsAHolderTheRunLeftAndFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "orrery")
+	leaked, stdin := startStandIn(t, "hold", bin, "s1", dir)
+	defer stdin.Close()
+	if got := reportLeaks(0, bin); got != 1 {
+		// The stand-in is still alive: its stdin's close ends it before the wait below.
+		_ = stdin.Close()
+		_ = leaked.Wait()
+		t.Fatalf("reportLeaks with a holder holding its lock = %d, want 1", got)
+	}
+	err := leaked.Wait()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ProcessState.String() != "signal: killed" {
 		t.Errorf("stand-in holder ended with %v, want it killed", err)
+	}
+}
+
+func TestAHolderWhoseLockIsFreeIsAwaitedNotCountedALeak(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "orrery")
+	lock := filepath.Join(dir, "holders", "s1", "holder.lock")
+	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+		t.Fatalf("make the session dir: %v", err)
+	}
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatalf("write the free lock: %v", err)
+	}
+	exiting, stdin := startStandIn(t, "free", bin, "s1", dir)
+	type verdict struct {
+		leaked bool
+		err    error
+	}
+	done := make(chan verdict, 1)
+	go func() {
+		leaked, err := leaking(Leak{PID: exiting.Process.Pid, Lock: lock})
+		done <- verdict{leaked, err}
+	}()
+	// The stand-in exits once its stdin closes, whether the wait above has begun or not: a pidfd of a process that has
+	// exited but is not yet reaped reads as exited.
+	if err := stdin.Close(); err != nil {
+		t.Fatalf("close the stand-in's stdin: %v", err)
+	}
+	got := <-done
+	if err := exiting.Wait(); err != nil {
+		t.Fatalf("stand-in holder ended with %v, want exit 0", err)
+	}
+	if got.err != nil || got.leaked {
+		t.Errorf("leaking of a holder whose lock is free and that exits = %v, %v; want false, nil", got.leaked, got.err)
 	}
 }

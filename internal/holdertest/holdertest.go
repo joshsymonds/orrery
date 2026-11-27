@@ -25,7 +25,9 @@ func Main(m *testing.M, needing ...string) int {
 	if len(needing) > 0 && !selectsAny(needing) {
 		return m.Run()
 	}
-	dir, err := os.MkdirTemp("", "orrery-holder-bin-")
+	// The directory names this test binary's pid, so a reaper can tell its holders from a live run's once it is gone
+	// (Reaper).
+	dir, err := os.MkdirTemp("", fmt.Sprintf("%s%d-", binDirPrefix, os.Getpid()))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "make binary directory: %v\n", err)
 		return 1
