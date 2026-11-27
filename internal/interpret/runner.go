@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -26,6 +25,7 @@ type Store interface {
 	Epics(ctx context.Context) ([]store.EpicRow, error)
 	OpenNodeRunStates(ctx context.Context) (map[string][]store.NodeRun, error)
 	EpicFlow(ctx context.Context, id string) (store.EpicFlow, error)
+	TriggerIDs(ctx context.Context, epic, prefix string) ([]string, error)
 	StartNodes(ctx context.Context, epic string, runs []store.NodeRun, trigger *store.NodeTrigger, at time.Time) error
 	StartCorrectionPlan(ctx context.Context, epic string, plan store.NodeRun, at time.Time) error
 	StartGapRound(
@@ -533,6 +533,10 @@ func (r *Runner) decide(ctx context.Context, epic string, flow workflow.Workflow
 		if err != nil {
 			return store.EpicFlow{}, nil, fmt.Errorf("read stranded tasks of epic %s: %w", epic, err)
 		}
+		rows.Woken, err = r.store.TriggerIDs(ctx, epic, kinds.LostTriggerPrefix)
+		if err != nil {
+			return store.EpicFlow{}, nil, fmt.Errorf("read the lost-dependency triggers of epic %s: %w", epic, err)
+		}
 	}
 	if r.reviewers != nil {
 		rows.Reviewers = r.reviewers.Epic(read.Epic)
@@ -541,7 +545,8 @@ func (r *Runner) decide(ctx context.Context, epic string, flow workflow.Workflow
 }
 
 // awaitsDependencies reports whether one of tasks is open, has not started and depends on other tasks. A build of such
-// a task waits on them, and reads the stranded tasks of its epic (kinds.Rows.Stranded).
+// a task waits on them, and reads the stranded tasks of its epic (kinds.Rows.Stranded) and the lost-dependency triggers
+// it holds (kinds.Rows.Woken).
 func awaitsDependencies(tasks []store.EpicTask) bool {
 	return slices.ContainsFunc(tasks, func(task store.EpicTask) bool {
 		return task.Status == taskOpen && task.Build.Stage == "" && len(task.DependsOn) > 0
@@ -591,15 +596,8 @@ func (r *Runner) carry(ctx context.Context, epic store.EpicRow, act Action) erro
 		}
 	case ActRound, ActPark, ActParkNode, ActRebuild:
 		err = r.moveRun(ctx, epic.ID, act, at)
-	case ActGapTask:
-		cause := store.ClimbCause(act.Reason, false)
-		move := store.RungMove{MovedBy: store.MovedByDependency, Cause: cause, To: store.GapRung}
-		err = r.store.ClimbTask(
-			ctx, epic.ID, act.Task, act.Build, store.ClimbedBuild(act.Build, store.GapRung, cause), move, nil, nil, at,
-		)
-		if errors.Is(err, store.ErrTaskMoved) {
-			err = nil
-		}
+	case ActWake:
+		err = r.store.StartNodes(ctx, epic.ID, nil, act.Trigger, at)
 	case ActParkEpic:
 		err = r.store.ParkEpicWaking(ctx, epic.ID, act.Reason, *act.Trigger, at)
 	case ActRecapture:

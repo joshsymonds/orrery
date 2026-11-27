@@ -23,6 +23,13 @@ func rollingNode(seq int64) Node {
 	return Node{Run: store.NodeRun{ID: testRunID, Kind: kindBuild, Task: seq}}
 }
 
+// lostWake returns the wake a build of task gives while it waits on dep, which is lost for why, on an epic with no id
+// whose tasks are at generation 0 (LostTrigger).
+func lostWake(task, dep int64, why string) Action {
+	id, cause := LostTrigger("", store.EpicTask{Seq: task}, store.EpicTask{Seq: dep}, why)
+	return Action{Kind: ActWake, IDs: []string{id}, Reason: cause}
+}
+
 // rollingRows returns the rows of an epic at base-1 with tasks and runs.
 func rollingRows(tasks []store.EpicTask, runs []store.NodeRun) Rows {
 	return Rows{Epic: store.EpicRow{Base: "base-1", Tasks: tasks}, Runs: runs}
@@ -89,39 +96,39 @@ func TestRollingIntegrateBuildWaitsForDependencies(t *testing.T) {
 	checkDecisions(t, Build{}, cases)
 }
 
-// TestRollingIntegrateBuildGapsOnLostDependency checks that a task that has not started gives a gap naming its first
-// lost dependency in DependsOn order, lost whatever the others are doing.
-func TestRollingIntegrateBuildGapsOnLostDependency(t *testing.T) {
+// TestRollingIntegrateBuildWakesOnLostDependency checks that a task that has not started gives the wake of the trigger
+// naming its first lost dependency in DependsOn order, lost whatever the others are doing, and no gap.
+func TestRollingIntegrateBuildWakesOnLostDependency(t *testing.T) {
 	t.Parallel()
 	building := store.EpicTask{Seq: 2, Status: taskOpen, DependsOn: []int64{1}}
 	claimed := []store.EpicTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building}
 	cases := []decideCase{
 		{
-			"failed dependency gaps the build",
+			"failed dependency wakes the planner",
 			rollingNode(2),
 			rollingRows([]store.EpicTask{{Seq: 1, Status: taskFailed}, building}, nil),
-			Action{Kind: ActGap, Reason: "dependency T1 failed"},
+			lostWake(2, 1, "it failed"),
 		},
 		{
-			"dependency that ended as a gap gaps the build",
+			"dependency that ended as a gap wakes the planner",
 			rollingNode(2),
 			rollingRows([]store.EpicTask{{Seq: 1, Status: taskGap}, building}, nil),
-			Action{Kind: ActGap, Reason: "dependency T1 ended as a gap"},
+			lostWake(2, 1, "it ended as a gap"),
 		},
 		{
-			"dependency left out of its ended batch gaps the build",
+			"dependency left out of its ended batch wakes the planner",
 			rollingNode(2),
 			rollingRows(
 				[]store.EpicTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building},
 				[]store.NodeRun{rollingBatchRun(runEnded, rollingLeftOut)},
 			),
-			Action{Kind: ActGap, Reason: "dependency T1 was left out of its batch"},
+			lostWake(2, 1, "its batch "+rollingBatch+" left it out: T1 overlaps T2 at a.go"),
 		},
 		{
-			"dependency claimed by an ended run whose result does not decode gaps the build",
+			"dependency claimed by an ended run whose result does not decode wakes the planner",
 			rollingNode(2),
 			rollingRows(claimed, []store.NodeRun{rollingBatchRun(runEnded, rollingUndecodable)}),
-			Action{Kind: ActGap, Reason: "dependency T1 was claimed by a batch whose result does not decode"},
+			lostWake(2, 1, "its batch "+rollingBatch+" has a result that does not decode"),
 		},
 		{
 			"first lost dependency in DependsOn order names the reason",
@@ -131,18 +138,51 @@ func TestRollingIntegrateBuildGapsOnLostDependency(t *testing.T) {
 				{Seq: 2, Status: taskGap},
 				{Seq: 3, Status: taskOpen, DependsOn: []int64{2, 1}},
 			}, nil),
-			Action{Kind: ActGap, Reason: "dependency T2 ended as a gap"},
+			lostWake(3, 2, "it ended as a gap"),
 		},
 		{
-			"lost dependency gaps past a pending one",
+			"lost dependency wakes past a pending one",
 			rollingNode(3),
 			rollingRows([]store.EpicTask{
 				{Seq: 1, Status: taskOpen},
 				{Seq: 2, Status: taskFailed},
 				{Seq: 3, Status: taskOpen, DependsOn: []int64{1, 2}},
 			}, nil),
-			Action{Kind: ActGap, Reason: "dependency T2 failed"},
+			lostWake(3, 2, "it failed"),
 		},
 	}
 	checkDecisions(t, Build{}, cases)
+}
+
+// TestRollingIntegrateLostDependencyWakesOnce checks that a lost dependency whose trigger the epic holds gives no
+// second wake and leaves the build waiting, that the next lost dependency still wakes the planner for itself, that an
+// epic in an ended phase gives no wake, and that a loss after the dependency was reopened has a trigger of its own.
+func TestRollingIntegrateLostDependencyWakesOnce(t *testing.T) {
+	t.Parallel()
+	tasks := []store.EpicTask{
+		{Seq: 1, Status: taskFailed},
+		{Seq: 2, Status: taskGap},
+		{Seq: 3, Status: taskOpen, DependsOn: []int64{1, 2}},
+	}
+	first, _ := LostTrigger("", tasks[2], tasks[0], "it failed")
+	second, _ := LostTrigger("", tasks[2], tasks[1], "it ended as a gap")
+	woken := func(ids ...string) Rows {
+		rows := rollingRows(tasks, nil)
+		rows.Woken = ids
+		return rows
+	}
+	ended := rollingRows(tasks, nil)
+	ended.Epic.Phase = phaseEndedWithGaps
+	cases := []decideCase{
+		{"first loss woken wakes for the second", rollingNode(3), woken(first), lostWake(3, 2, "it ended as a gap")},
+		{"every loss woken waits", rollingNode(3), woken(first, second), Action{Kind: ActNone}},
+		{"ended epic waits", rollingNode(3), ended, Action{Kind: ActNone}},
+	}
+	checkDecisions(t, Build{}, cases)
+
+	reopened := tasks[0]
+	reopened.Generation = 1
+	if again, _ := LostTrigger("", tasks[2], reopened, "it failed"); again == first {
+		t.Errorf("LostTrigger after a reopen = %q, the id of the loss before it", again)
+	}
 }
