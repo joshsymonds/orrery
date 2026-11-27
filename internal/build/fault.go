@@ -2,6 +2,7 @@ package build
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,12 +44,14 @@ func stepFault(view View, step *store.StepRow) Action {
 
 // faultRerun returns the action for the unit of view's build that an infrastructure failure kept from its work, under
 // id, its derived id: text says what happened. It spends no attempt. The failure is compared with id taken out, since
-// each rerun has an id of its own. A failure the same as the one the task's previous free rerun followed, on the unit
-// that rerun started, is a failure with nothing changed between them: the task parks held parked, a planner park of
-// class task whose reason names the failure and that it repeated, and the planner decides what to do. Any other
-// failure reruns the unit free under its next rerun, with the failure stored as the task's fault: the rerun waits
-// faultWait from now, or twice the wait before it, up to faultWaitMost, when the failure follows a free rerun of the
-// same unit (faultWaiting).
+// each rerun has an id of its own. When the build stands where the task's last free rerun moved it, so it has not moved
+// off the unit since, the failure is compared with every failure the unit's free reruns followed since the build last
+// moved off it (TaskFault.Texts), not only the last, so failures that alternate settle too. A failure the same as any
+// of them is a failure the reruns did not cure: the task parks held parked, a planner park of class task whose reason
+// names the failure and which free rerun it repeated, and the planner decides what to do. Any other failure reruns the
+// unit free under its next rerun, with the failure added to the task's fault: the rerun waits faultWait from now, or
+// twice the wait before it, up to faultWaitMost, when the failure follows a free rerun of the same unit
+// (faultWaiting).
 func faultRerun(view View, id, text string) Action {
 	task := view.Task
 	build := task.Build
@@ -56,23 +59,29 @@ func faultRerun(view View, id, text string) Action {
 	if id != "" {
 		compared = strings.ReplaceAll(text, id, faultID)
 	}
-	at := buildPosition(task, build)
-	if task.Fault.Position == at && task.Fault.Text == compared {
+	var earlier []string
+	if task.Fault.Position == buildPosition(task, build) {
+		earlier = task.Fault.Texts
+	}
+	if i := slices.Index(earlier, compared); i >= 0 {
 		next := build
 		next.Held = HeldParked
 		return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
-			"%s %s failed the same way on its free rerun as on the run before it, and nothing changed between them, "+
-				"so orreryd does not run it again until the park is retried: %s",
-			taskLabel(task.Seq), build.Stage, text,
+			"%s %s failed on its free rerun as it failed before free rerun %d of the %d since the build moved onto "+
+				"this unit, so the reruns did not cure it, and orreryd does not run it again until the park is "+
+				"retried: %s",
+			taskLabel(task.Seq), build.Stage, i+1, len(earlier), text,
 		)}
 	}
 	wait := faultWait
-	if task.Fault.Position == at {
+	if len(earlier) > 0 {
 		wait = min(max(faultWaitGrowth*task.Fault.Wait, faultWait), faultWaitMost)
 	}
 	next := build
 	next.Rerun++
-	fault := store.TaskFault{Position: buildPosition(task, next), Text: compared, At: view.Now, Wait: wait}
+	fault := store.TaskFault{
+		Position: buildPosition(task, next), Texts: append(slices.Clone(earlier), compared), At: view.Now, Wait: wait,
+	}
 	return Action{Kind: ActFault, Next: next, Fault: &fault}
 }
 

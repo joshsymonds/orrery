@@ -752,7 +752,7 @@ func TestStartFaultOfOrchestrateRerunsTheOrchestrator(t *testing.T) {
 	next := view.Task.Build
 	next.Rerun++
 	want := Action{Kind: ActFault, Next: next, Fault: &store.TaskFault{
-		Position: buildPosition(view.Task, next), Text: "orchestrate did not start: git refused the write",
+		Position: buildPosition(view.Task, next), Texts: []string{"orchestrate did not start: git refused the write"},
 		Wait: faultWait,
 	}}
 	if !reflect.DeepEqual(got, want) {
