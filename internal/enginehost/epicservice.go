@@ -1519,8 +1519,8 @@ func planRows(flow store.EpicFlow, plan store.NodeRun) ([]int64, []int64) {
 }
 
 // evidenceRunIDs returns, for run's attempt, the id of the evidence run that decides each Requirement, in the contract's
-// order: the first run, or the rerun a store.EnvironmentExit started, as kinds.EvidenceRunID walks them. A Requirement
-// with no stored run at that attempt is left out.
+// order: the first run, or the rerun a loss at a restart or a store.EnvironmentExit started, as kinds.EvidenceRunID
+// walks them. A Requirement with no stored run at that attempt is left out.
 func evidenceRunIDs(flow store.EpicFlow, run store.NodeRun) []string {
 	var ids []string
 	for _, requirement := range flow.Epic.Requirements {

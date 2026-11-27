@@ -2,6 +2,7 @@ package kinds
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -24,16 +25,24 @@ func triaged(id, verdict, evidence string) store.GateTriage {
 	return store.GateTriage{Check: id, Verdict: verdict, Evidence: evidence}
 }
 
-// triageStepID returns the id of the triage step of the check whose work is part, of the test run at attempt 1.
+// triageStepID returns the id of the first try of the triage step of the check whose work is part, of the test run at
+// attempt 1.
 func triageStepID(part string) string {
 	return workID("triage " + part)
 }
 
-// triageStart returns the action that starts the triage of the check of part, with the checks before it, for gate,
-// with allowed the verdicts a rerun may still follow.
-func triageStart(part string, before []string, gate string, allowed ...string) Action {
+// triageTryID returns the id of try n, counted from 1, of the triage step of the check of the test run's gate.
+func triageTryID(n int) string {
+	if n == 1 {
+		return triageStepID("check")
+	}
+	return workID(fmt.Sprintf("triage check try %d", n))
+}
+
+// triageStart returns the action that starts the triage of the check of part, with the checks before it, for gate.
+func triageStart(part string, before []string, gate string) Action {
 	ids := append([]string{triageStepID(part), workID(part)}, before...)
-	return Action{Kind: ActTriage, IDs: ids, Items: append([]string{TriageStart, gate}, allowed...)}
+	return Action{Kind: ActTriage, IDs: ids, Items: []string{TriageStart, gate}}
 }
 
 // triageCheckCases returns the decisions a gate or command node of kind makes for a check that ran and failed, with gate
@@ -49,13 +58,13 @@ func triageCheckCases(kind, gate string) []decideCase {
 			"failed check starts its triage",
 			node,
 			Rows{Checks: []store.NodeCheck{failed}},
-			triageStart("check", nil, gate, TriageEnvironment, TriageFlake),
+			triageStart("check", nil, gate),
 		},
 		{
 			"timed out check starts its triage",
 			node,
 			Rows{Checks: []store.NodeCheck{timedOutCheck("check")}},
-			triageStart("check", nil, gate, TriageEnvironment, TriageFlake),
+			triageStart("check", nil, gate),
 		},
 		{
 			"failed check of a paused epic waits for its triage",
@@ -81,7 +90,7 @@ func triageCheckCases(kind, gate string) []decideCase {
 			Rows{Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{{ID: triageStepID("check"), End: "done"}}},
 			Action{
 				Kind: ActTriage, IDs: []string{triageStepID("check"), workID("check")},
-				Items: []string{TriageRecord, gate, TriageEnvironment, TriageFlake},
+				Items: []string{TriageRecord, gate},
 			},
 		},
 		{
@@ -110,13 +119,13 @@ func triageCheckCases(kind, gate string) []decideCase {
 			Action{Kind: ActEnd, Outcome: outcomePassed},
 		},
 		{
-			"rerun that fails starts its own triage within what is left",
+			"rerun that fails starts its own triage",
 			node,
 			Rows{
 				Checks:  []store.NodeCheck{failed, failedCheck("check rerun")},
 				Triages: []store.GateTriage{triaged(workID("check"), TriageFlake, "--- FAIL: TestRace")},
 			},
-			triageStart("check rerun", []string{workID("check")}, gate, TriageEnvironment),
+			triageStart("check rerun", []string{workID("check")}, gate),
 		},
 		{
 			"change triage fails the check with the triage's line",
@@ -160,119 +169,145 @@ func TestCostIsNeverTriaged(t *testing.T) {
 	}
 }
 
-// spentChecks returns the checks of part of the test run, the first and then count reruns, each failed, with the
-// triages verdicts give the first len(verdicts) of them.
-func spentChecks(part string, count int, verdicts ...string) ([]store.NodeCheck, []store.GateTriage) {
+// failedChecks returns the checks of part of the test run, the first and then count reruns, each failed, with the
+// triages that give verdicts in turn, each quoting the line of evidence its place in evidence gives.
+func failedChecks(part string, count int, verdicts, evidence []string) ([]store.NodeCheck, []store.GateTriage) {
 	checks := make([]store.NodeCheck, 0, count+1)
 	triages := make([]store.GateTriage, 0, len(verdicts))
 	for k := range count + 1 {
 		checks = append(checks, failedCheck(runWork(part, k)))
 		if k < len(verdicts) {
-			triages = append(triages, triaged(workID(runWork(part, k)), verdicts[k], "load 300"))
+			triages = append(triages, triaged(workID(runWork(part, k)), verdicts[k], evidence[k]))
 		}
 	}
 	return checks, triages
 }
 
-// TestTriageBudgets: environment verdicts rerun a part twice and a flake verdict once, three reruns in all, and a check
-// that fails once no rerun could follow it is not triaged and fails its part with what its triages found.
-func TestTriageBudgets(t *testing.T) {
+// TestTriageVerdictsHaveNoBudget: an environment or flake verdict reruns its part whatever reruns came before it, past
+// the two environment, one flake and three reruns the triage used to be held to, while each verdict quotes evidence
+// the triage before it did not; a verdict that repeats the triage before it, quoting the same evidence, ends the part
+// failed with that fact.
+func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 	t.Parallel()
 	node := gateNode("gate", true)
-	twoEnvironment, twoEnvironmentTriages := spentChecks("check", 2, TriageEnvironment, TriageEnvironment)
-	allSpent, allSpentTriages := spentChecks("check", 3, TriageEnvironment, TriageEnvironment, TriageFlake)
-	flakeSpent, flakeSpentTriages := spentChecks("check", 1, TriageFlake)
+	verdicts := []string{TriageEnvironment, TriageEnvironment, TriageFlake, TriageEnvironment, TriageFlake}
+	quotes := []string{"load 300", "load 280", "--- FAIL: TestRace", "load 310", "--- FAIL: TestRace"}
+	five, fiveTriages := failedChecks("check", 4, verdicts, quotes)
+	repeated, repeatedTriages := failedChecks("check", 1,
+		[]string{TriageFlake, TriageFlake}, []string{"--- FAIL: TestRace", "--- FAIL:   TestRace"})
 	cases := []decideCase{
 		{
-			"third failure after two environment reruns is triaged for a flake only",
+			"a fifth verdict, past the old budget, reruns its part",
 			node,
-			Rows{Checks: twoEnvironment, Triages: twoEnvironmentTriages},
-			triageStart("check rerun rerun", []string{workID("check"), workID("check rerun")}, "",
-				TriageFlake),
+			Rows{Checks: five, Triages: fiveTriages},
+			Action{Kind: ActStart, IDs: []string{workID(runWork("check", 5))}},
 		},
 		{
-			"failure after every triage rerun fails with no triage",
-			node,
-			Rows{Checks: allSpent, Triages: allSpentTriages},
-			Action{
-				Kind: ActEnd, Outcome: outcomeFailed,
-				Output: "triage: the gate was rerun on its earlier triages' verdicts (environment, environment, " +
-					"flake) and failed again",
-			},
-		},
-		{
-			"a third environment verdict past its budget fails",
+			"a third environment verdict, past the old budget, reruns its part",
 			node,
 			Rows{
-				Checks: append(twoEnvironment, failedCheck("check rerun rerun rerun")),
-				Triages: append(slices.Clone(twoEnvironmentTriages),
-					triaged(workID("check rerun rerun"), TriageEnvironment, "load 300")),
+				Checks: five[:3],
+				Triages: []store.GateTriage{
+					fiveTriages[0],
+					fiveTriages[1],
+					triaged(five[2].ID, TriageEnvironment, "load 9"),
+				},
 			},
+			Action{Kind: ActStart, IDs: []string{workID(runWork("check", 3))}},
+		},
+		{
+			"a failure after many reruns is still triaged",
+			node,
+			Rows{Checks: append(five, failedCheck(runWork("check", 5))), Triages: fiveTriages},
+			triageStart(runWork("check", 5), []string{
+				five[0].ID, five[1].ID, five[2].ID, five[3].ID, five[4].ID,
+			}, ""),
+		},
+		{
+			"a flake verdict quoting the same evidence as the flake before it fails the part with why",
+			node,
+			Rows{Checks: repeated, Triages: repeatedTriages},
 			Action{
 				Kind: ActEnd, Outcome: outcomeFailed,
-				Output: `triage: environment, quoting "load 300"; the gate was rerun on its earlier triages' ` +
-					"verdicts (environment, environment) and failed again",
+				Output: `triage: flake, quoting "--- FAIL:   TestRace"; the gate was rerun on its earlier triages' ` +
+					"verdicts (flake) and failed again; its triage answered flake quoting the same evidence as the " +
+					"triage of the run before it, at the same commit, so the rerun changed nothing and the gate was " +
+					"not run again",
 			},
 		},
 		{
-			"failure after the flake rerun is triaged for an environment only",
+			"an environment verdict after a flake on the same line reruns, the verdict having changed",
 			node,
-			Rows{Checks: flakeSpent, Triages: flakeSpentTriages},
-			triageStart("check rerun", []string{workID("check")}, "", TriageEnvironment),
+			Rows{Checks: repeated, Triages: []store.GateTriage{
+				repeatedTriages[0], triaged(repeated[1].ID, TriageEnvironment, "--- FAIL: TestRace"),
+			}},
+			Action{Kind: ActStart, IDs: []string{workID(runWork("check", 2))}},
 		},
 	}
 	checkDecisions(t, Gate{}, cases)
 }
 
-// TestTriageKeepsTheEnvironmentExitRule: an exit of 75 keeps its own two reruns beside the triage reruns, and a check
-// that exits 75 is never triaged, timed out or not.
-func TestTriageKeepsTheEnvironmentExitRule(t *testing.T) {
+// TestTriageTriesAgainOnItsOwnFailure: a triage step that ends without a done return failed on its own infrastructure,
+// so its next try starts and nothing is recorded; a try that ends as the one before it did is recorded, which
+// JudgeTriage reads as nothing having judged the failure; a try that ends otherwise starts the next.
+func TestTriageTriesAgainOnItsOwnFailure(t *testing.T) {
 	t.Parallel()
-	node := gateNode("gate", false)
-	flaked := []store.GateTriage{triaged(workID("check"), TriageFlake, "--- FAIL: TestRace")}
+	node := gateNode("gate", true)
+	failed := failedCheck("check")
+	crashed := store.StepRow{ID: triageTryID(1), End: "failed", Reason: "claude exited 1"}
+	restarted := store.StepRow{ID: triageTryID(2), End: "engine_restarted", Reason: "orreryd restarted"}
+	tryAction := func(n int, mode string) Action {
+		return Action{
+			Kind: ActTriage, IDs: []string{triageTryID(n), workID("check")}, Items: []string{mode, ""},
+		}
+	}
 	cases := []decideCase{
 		{
-			"exit 75 after a flake rerun reruns",
+			"a crashed triage starts its next try",
 			node,
-			Rows{
-				Checks:  []store.NodeCheck{failedCheck("check"), environmentCheck("check rerun")},
-				Triages: flaked,
-			},
-			Action{Kind: ActStart, IDs: []string{workID("check rerun rerun")}},
+			Rows{Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{crashed}},
+			tryAction(2, TriageStart),
 		},
 		{
-			"second exit 75 after a flake rerun reruns once more",
+			"a try that ends otherwise than the one before it starts a third",
 			node,
-			Rows{
-				Checks: []store.NodeCheck{
-					failedCheck("check"), environmentCheck("check rerun"), environmentCheck("check rerun rerun"),
-				},
-				Triages: flaked,
-			},
-			Action{Kind: ActStart, IDs: []string{workID("check rerun rerun rerun")}},
+			Rows{Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{crashed, restarted}},
+			tryAction(3, TriageStart),
 		},
 		{
-			"third exit 75 after a flake rerun parks",
+			"a try that ends as the one before it did is recorded",
 			node,
-			Rows{
-				Checks: []store.NodeCheck{
-					failedCheck("check"), environmentCheck("check rerun"), environmentCheck("check rerun rerun"),
-					environmentCheck("check rerun rerun rerun"),
-				},
-				Triages: flaked,
-			},
-			Action{Kind: ActPark, Output: "gate plan/S1/unit exited 75 on its last run: " + environmentReason},
+			Rows{Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{
+				crashed, {ID: triageTryID(2), End: "failed", Reason: "claude exited 1"},
+			}},
+			tryAction(2, TriageRecord),
 		},
 		{
-			"timed out exit 75 is not triaged",
-			gateNode("gate", true),
-			Rows{Checks: []store.NodeCheck{{
-				ID: workID("check"), State: store.NodeEnded, Exit: store.EnvironmentExit, TimedOut: true,
-			}}},
-			Action{Kind: ActEnd, Outcome: outcomeFailed},
+			"a try that ends done after a crash is recorded",
+			node,
+			Rows{Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{
+				crashed, {ID: triageTryID(2), End: "done"},
+			}},
+			tryAction(2, TriageRecord),
+		},
+		{
+			"the next try waits while the epic is paused",
+			node,
+			Rows{Epic: store.EpicRow{Paused: true}, Checks: []store.NodeCheck{failed}, Steps: []store.StepRow{crashed}},
+			Action{Kind: ActNone},
 		},
 	}
 	checkDecisions(t, Gate{}, cases)
+	rows := Rows{
+		Runs: []store.NodeRun{gateNode("gate", true).Run}, Checks: []store.NodeCheck{failed},
+		Steps: []store.StepRow{crashed},
+	}
+	if id, ok := TriagedCheck(rows, "plan/S1/unit", triageTryID(2)); !ok || id != failed.ID {
+		t.Errorf("TriagedCheck of the second try = %q, %v, want %q", id, ok, failed.ID)
+	}
+	if _, ok := TriagedCheck(rows, "plan/S1/unit", triageTryID(3)); ok {
+		t.Errorf("TriagedCheck of a third try whose second is not stored found a check")
+	}
 }
 
 // TestIntegrateDoneGateTriage: a Done gate that fails starts its triage under the integrate run's id, an environment
@@ -285,7 +320,7 @@ func TestIntegrateDoneGateTriage(t *testing.T) {
 			"failed Done gate starts its triage",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: []store.NodeCheck{failedCheck("done 1")}},
-			triageStart("done 1", nil, "just check", TriageEnvironment, TriageFlake),
+			triageStart("done 1", nil, "just check"),
 		},
 		{
 			"environment triage reruns the Done gate",
@@ -337,13 +372,11 @@ func triageRow(t *testing.T, end string, ret map[string]string) store.StepRow {
 
 func TestJudgeTriage(t *testing.T) {
 	t.Parallel()
-	both := []string{TriageEnvironment, TriageFlake}
 	cases := []struct {
-		name    string
-		end     string
-		ret     map[string]string
-		allowed []string
-		want    store.GateTriage
+		name string
+		end  string
+		ret  map[string]string
+		want store.GateTriage
 	}{
 		{
 			"environment whose evidence is in the tails stands",
@@ -353,7 +386,6 @@ func TestJudgeTriage(t *testing.T) {
 				"evidence": "load 139.20   121.48 131.33, nproc 32\ntests exceeded 360s budget",
 				"reason":   "the host was loaded",
 			},
-			both,
 			store.GateTriage{
 				Verdict:  TriageEnvironment,
 				Evidence: "load 139.20   121.48 131.33, nproc 32\ntests exceeded 360s budget",
@@ -364,14 +396,12 @@ func TestJudgeTriage(t *testing.T) {
 			"evidence quoting a line with its escapes taken out stands",
 			"done",
 			map[string]string{"verdict": "flake", "evidence": "warning: slow", "reason": "timing"},
-			both,
 			store.GateTriage{Verdict: TriageFlake, Evidence: "warning: slow", Reason: "timing"},
 		},
 		{
 			"environment with evidence not in the tails counts as a change",
 			"done",
 			map[string]string{"verdict": "environment", "evidence": "load was very high", "reason": "loaded"},
-			both,
 			store.GateTriage{Verdict: TriageChange, Reason: `the triage answered environment, but its evidence is ` +
 				`refused (evidence: "load was very high" does not appear in the gate's output; quote its lines ` +
 				`exactly as they stand), so the failure counts as a change; its reason: loaded`},
@@ -380,34 +410,26 @@ func TestJudgeTriage(t *testing.T) {
 			"environment with no evidence counts as a change",
 			"done",
 			map[string]string{"verdict": "environment", "evidence": "  ", "reason": "loaded"},
-			both,
 			store.GateTriage{Verdict: TriageChange, Reason: "the triage answered environment, but its evidence is " +
 				"refused (evidence: a verdict of environment quotes the line or lines of the gate's output that " +
 				"show it), so the failure counts as a change; its reason: loaded"},
 		},
 		{
-			"flake past its budget counts as a change",
+			"flake whose evidence is in the tails stands",
 			"done",
 			map[string]string{"verdict": "flake", "evidence": "--- FAIL: TestSlow", "reason": "racy"},
-			[]string{TriageEnvironment},
-			store.GateTriage{
-				Verdict: TriageChange, Evidence: "--- FAIL: TestSlow",
-				Reason: "the triage answered flake, but this gate's flake reruns are spent, so the failure counts " +
-					"as a change; its reason: racy",
-			},
+			store.GateTriage{Verdict: TriageFlake, Evidence: "--- FAIL: TestSlow", Reason: "racy"},
 		},
 		{
 			"change with a citation in the tails keeps it",
 			"done",
 			map[string]string{"verdict": "change", "citation": " --- FAIL: TestSlow (3.46s) ", "reason": "it hangs"},
-			both,
 			store.GateTriage{Verdict: TriageChange, Citation: "--- FAIL: TestSlow (3.46s)", Reason: "it hangs"},
 		},
 		{
 			"change with a citation not in the tails drops it",
 			"done",
 			map[string]string{"verdict": "change", "citation": "--- FAIL: TestOther", "reason": "it hangs"},
-			both,
 			store.GateTriage{
 				Verdict: TriageChange,
 				Reason:  `it hangs (its citation "--- FAIL: TestOther" does not appear in the gate's output)`,
@@ -417,7 +439,6 @@ func TestJudgeTriage(t *testing.T) {
 			"change with no citation stands without one",
 			"done",
 			map[string]string{"verdict": "change", "citation": "", "reason": "the tails show none"},
-			both,
 			store.GateTriage{
 				Verdict: TriageChange, Reason: "the tails show none (it cites no failing test or lint line)",
 			},
@@ -426,27 +447,26 @@ func TestJudgeTriage(t *testing.T) {
 			"unknown verdict counts as a change",
 			"done",
 			map[string]string{"verdict": "maybe", "reason": "unsure"},
-			both,
 			store.GateTriage{
 				Verdict: TriageChange, Reason: `the triage named no known verdict ("maybe"), so the failure counts ` +
 					"as a change",
 			},
 		},
 		{
-			"step that did not end done counts as a change",
+			"step that ended as the try before it did fails the gate as with no triage",
 			"stopped",
 			nil,
-			both,
 			store.GateTriage{
 				Verdict: TriageChange,
-				Reason:  "the triage step ended stopped, so the failure counts as a change",
+				Reason: "the triage step ended stopped, as the try before it did, so nothing judged the failure " +
+					"and the gate fails as it would with no triage",
 			},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := JudgeTriage(triageOutput(), triageRow(t, tc.end, tc.ret), tc.allowed)
+			got := JudgeTriage(triageOutput(), triageRow(t, tc.end, tc.ret))
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("JudgeTriage() = %+v, want %+v", got, tc.want)
 			}
@@ -457,7 +477,7 @@ func TestJudgeTriage(t *testing.T) {
 // TestJudgeTriageRefusesAReturnThatDoesNotDecode: a done step whose return is not a JSON object counts as a change.
 func TestJudgeTriageRefusesAReturnThatDoesNotDecode(t *testing.T) {
 	t.Parallel()
-	got := JudgeTriage(triageOutput(), store.StepRow{End: "done", Result: "not json"}, []string{TriageEnvironment})
+	got := JudgeTriage(triageOutput(), store.StepRow{End: "done", Result: "not json"})
 	if got.Verdict != TriageChange || !strings.HasPrefix(got.Reason, "the triage's return is refused") {
 		t.Errorf("JudgeTriage() = %+v, want a change with the refusal", got)
 	}

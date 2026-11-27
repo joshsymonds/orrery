@@ -17,6 +17,12 @@ func envRedExited(part string) store.EvidenceRun {
 	}
 }
 
+// withStderr returns run with hash as the hash of its stderr log.
+func withStderr(run store.EvidenceRun, hash string) store.EvidenceRun {
+	run.StderrHash = hash
+	return run
+}
+
 // envRedJudgedHolds returns an ended red run of part at the epic's base whose verdict holds, so its conclusion already
 // holds at the base.
 func envRedJudgedHolds(part string) store.EvidenceRun {
@@ -88,8 +94,9 @@ func TestMetAtBaseQuestionEnvironmentExitRerunPassedAtBase(t *testing.T) {
 	}
 }
 
-// TestMetAtBaseQuestionEnvironmentExitThirdRunRead checks that after two runs exited store.EnvironmentExit, MetAtBase
-// reads the third run, and names the Requirement when that run was judged holds.
+// TestMetAtBaseQuestionEnvironmentExitThirdRunRead checks that after two runs exited store.EnvironmentExit, each with
+// its own stderr so the second was rerun too, MetAtBase reads the third run, and names the Requirement when that run was
+// judged holds.
 func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 	t.Parallel()
 	node := Node{Run: store.NodeRun{ID: testRunID, Kind: "evidence", Attempt: 1}}
@@ -97,7 +104,7 @@ func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 	rows := Rows{
 		Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}},
 		Evidence: []store.EvidenceRun{
-			envRedExited("R1"), envRedExited("R1 rerun"), envRedJudgedHolds("R1 rerun rerun"),
+			envRedExited("R1"), withStderr(envRedExited("R1 rerun"), "box gone"), envRedJudgedHolds("R1 rerun rerun"),
 		},
 	}
 	if got, want := MetAtBase(node, rows), []string{"R1"}; !reflect.DeepEqual(got, want) {

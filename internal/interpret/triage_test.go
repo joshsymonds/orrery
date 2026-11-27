@@ -426,3 +426,71 @@ func TestCapStatKeepsItsSummary(t *testing.T) {
 		t.Errorf("capStat() = %q, want %d lines, then the count left out, then the summary", got, triageStatLines)
 	}
 }
+
+// TestTriageCrashedStepTriesAgain: a triage step that ends without a done return failed on its own, not on the gate, so
+// nothing is recorded and the next pass starts the triage's next try; a try that ends the same way as the one before it
+// is recorded a change that says nothing judged the failure, and the batch fails for the planner.
+func TestTriageCrashedStepTriesAgain(t *testing.T) {
+	t.Parallel()
+	w, candidate := triageWorld(t)
+	gate := workID(t, w.s, integrateBatch, "done 1")
+	nodeEndCheck(t, w.s, gate, 1, "lint failed")
+	w.pass()
+	first := w.triageAt(candidate)
+	endTaskStep(t, w.s, first.ID, "failed", "", nil)
+	w.pass()
+
+	if triages, err := w.s.GateTriages(context.Background(), runEpic); err != nil || len(triages) != 0 {
+		t.Fatalf("triages after a crashed triage = %+v, %v, want none recorded", triages, err)
+	}
+	second := w.triageAt(candidate)
+	if want := workID(t, w.s, integrateBatch, "triage done 1 try 2"); second.ID != want {
+		t.Fatalf("second triage start = %s, want the next try %s", second.ID, want)
+	}
+	if run := runAt(t, w.s, integrateBatch); run.State != store.NodeRunning {
+		t.Fatalf("batch = %+v, want running while its triage tries again", run)
+	}
+
+	endTaskStep(t, w.s, second.ID, "failed", "", nil)
+	w.pass()
+	got := triageOf(t, w.s, gate)
+	if got.Verdict != kinds.TriageChange || got.Step != second.ID ||
+		!strings.Contains(got.Reason, "as the try before it did, so nothing judged the failure") {
+		t.Errorf("triage = %+v, want a change recorded on the second try saying nothing judged the failure", got)
+	}
+	if run := runAt(t, w.s, integrateBatch); run.State != store.NodeEnded || run.Outcome != outcomeFailed {
+		t.Errorf("batch = %+v, want ended failed", run)
+	}
+	if n := triageStarts(w.fakes.steps); n != 2 {
+		t.Errorf("triage starts = %d, want two", n)
+	}
+}
+
+// TestTriageJudgesAGateThatExitedSeventyFive: a Done gate that exits 75 starts a triage whose prompt says what that
+// exit means by convention, and an environment verdict reruns it.
+func TestTriageJudgesAGateThatExitedSeventyFive(t *testing.T) {
+	t.Parallel()
+	w, candidate := triageWorld(t)
+	gate := workID(t, w.s, integrateBatch, "done 1")
+	const lost = "gate-remote: box-1 went away after the command started (exit 75)"
+	endCheckWith(t, w.s, gate, store.NodeCheckEnd{Exit: store.EnvironmentExit, Stderr: lost + "\n"})
+	w.pass()
+
+	prompt := w.triageAt(candidate).Prompt
+	for _, want := range []string{
+		"It exited 75, the exit by which a gate says by convention that its environment failed it, not the change",
+		"An exit of 75 is the gate's own word that its\n  environment failed it",
+		"judge from them whether another rerun can pass",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, "within a small budget") {
+		t.Errorf("prompt holds the triage to a budget:\n%s", prompt)
+	}
+	w.answerTriage(candidate, kinds.TriageEnvironment, lost, "")
+	if _, err := w.s.NodeCheck(context.Background(), workID(t, w.s, integrateBatch, "done 1 rerun")); err != nil {
+		t.Errorf("rerun of the Done gate after an environment verdict on exit 75: %v", err)
+	}
+}

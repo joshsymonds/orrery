@@ -346,7 +346,7 @@ func TestIntegrateSkippedGates(t *testing.T) {
 			Rows{Epic: epic, Checks: []store.NodeCheck{failedCheck("done 2")}},
 			Action{
 				Kind: ActTriage, IDs: []string{workID("triage done 2"), workID("done 2")},
-				Items: []string{TriageStart, "just lint", TriageEnvironment, TriageFlake},
+				Items: []string{TriageStart, "just lint"},
 			}},
 		{
 			"a gate that ran and failed fails the batch with the choice",

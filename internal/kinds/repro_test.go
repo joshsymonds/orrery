@@ -119,7 +119,7 @@ func TestIntegrateRepro(t *testing.T) {
 			Action{Kind: ActAdvance, Output: allGreen},
 		},
 		{
-			"reproduction lost at a restart reruns once",
+			"reproduction lost at a restart reruns",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: checks(lostCheck("repro R1"), passedCheck("repro R3")), Evidence: captured},
 			Action{Kind: ActRepro, IDs: []string{workID("repro R1 rerun")}, Items: []string{"R1"}},
@@ -133,12 +133,13 @@ func TestIntegrateRepro(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 		{
-			"rerun of a lost reproduction lost again parks",
+			"reproduction lost at a restart a third time reruns again",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: checks(
-				lostCheck("repro R1"), lostCheck("repro R1 rerun"), passedCheck("repro R3"),
+				lostCheck("repro R1"), lostCheck("repro R1 rerun"), lostCheck("repro R1 rerun rerun"),
+				passedCheck("repro R3"),
 			), Evidence: captured},
-			Action{Kind: ActPark, Output: "integrate plan/S1/integrate: reproduction R1 lost at a restart twice"},
+			Action{Kind: ActRepro, IDs: []string{workID("repro R1 rerun rerun rerun")}, Items: []string{"R1"}},
 		},
 		{
 			"rerun that passed stands for its lost reproduction",

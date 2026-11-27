@@ -374,11 +374,6 @@ func (p pass) running(def workflow.Node, run store.NodeRun, at scope) []Action {
 		return []Action{p.work(def, run, act)}
 	case kinds.ActReplan:
 		return []Action{p.replan(def, run, act)}
-	case kinds.ActPark:
-		return []Action{{
-			Kind: ActParkNode, Path: run.Path, Attempt: run.Attempt, Outcome: outcomeFailed, Output: act.Output,
-			Reason: act.Output,
-		}}
 	case kinds.ActHold:
 		return []Action{{Kind: ActHold, Path: run.Path, IDs: act.IDs, Reason: act.Output}}
 	case kinds.ActGapRound:

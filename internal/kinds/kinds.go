@@ -70,7 +70,7 @@ type ActionKind string
 // The actions a kind returns for its node run. ActNone leaves the run running. ActPrepare records the revision the
 // run's work runs at, ActStart starts work and ActRefs checks the refs the run was prepared with. ActCapture starts
 // Requirement captures, and ActRepro starts the reproductions of Requirements, with IDs and Items as for ActCapture.
-// ActAdvance moves the epic's branch to the run's candidate, and ActPark parks the run. ActHold pauses the epic once
+// ActAdvance moves the epic's branch to the run's candidate. ActHold pauses the epic once
 // for a review step its owner stopped. ActGap gives a build that waits for a lost dependency, whose Reason names it.
 // ActTaskIntegrator carries out one step of a conflicting task's integrator round of an integrate run, as the first of
 // its Items says: TaskStart, TaskRecord, TaskCompose or TaskFail. ActReproJudge carries out one step of the judge of an
@@ -88,7 +88,6 @@ const (
 	ActCapture        ActionKind = "capture"
 	ActRepro          ActionKind = "repro"
 	ActAdvance        ActionKind = "advance"
-	ActPark           ActionKind = "park"
 	ActHold           ActionKind = "hold"
 	ActGap            ActionKind = "gap"
 	ActTaskIntegrator ActionKind = "task_integrator"

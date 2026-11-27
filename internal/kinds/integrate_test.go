@@ -218,7 +218,7 @@ func TestIntegrateBatch(t *testing.T) {
 			Action{Kind: ActStart, IDs: []string{workID("done 2")}, Items: []string{"just lint"}},
 		},
 		{
-			"Done gate lost at a restart reruns once",
+			"Done gate lost at a restart reruns",
 			batchNode(testRev, composedOne(), false),
 			Rows{Epic: epic, Checks: []store.NodeCheck{lostCheck("done 1")}},
 			Action{Kind: ActStart, IDs: []string{workID("done 1 rerun")}, Items: []string{"just check"}},
@@ -230,10 +230,12 @@ func TestIntegrateBatch(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 		{
-			"rerun of a lost Done gate lost again parks",
+			"Done gate lost at a restart a third time reruns again",
 			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: []store.NodeCheck{lostCheck("done 1"), lostCheck("done 1 rerun")}},
-			Action{Kind: ActPark, Output: "integrate plan/S1/integrate: Done gate just check lost at a restart twice"},
+			Rows{Epic: epic, Checks: []store.NodeCheck{
+				lostCheck("done 1"), lostCheck("done 1 rerun"), lostCheck("done 1 rerun rerun"),
+			}},
+			Action{Kind: ActStart, IDs: []string{workID("done 1 rerun rerun rerun")}, Items: []string{"just check"}},
 		},
 		{
 			"rerun that passed stands for its lost Done gate",
@@ -300,7 +302,7 @@ func TestIntegrateBatch(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 		{
-			"capture lost at a restart reruns once",
+			"capture lost at a restart reruns",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
 				lostCapture("capture R1"), greenCapture("capture R2", true),
@@ -316,12 +318,13 @@ func TestIntegrateBatch(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 		{
-			"rerun of a lost capture lost again parks",
+			"capture lost at a restart a third time reruns again",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				lostCapture("capture R1"), lostCapture("capture R1 rerun"), greenCapture("capture R2", true),
+				lostCapture("capture R1"), lostCapture("capture R1 rerun"), lostCapture("capture R1 rerun rerun"),
+				greenCapture("capture R2", true),
 			}},
-			Action{Kind: ActPark, Output: "integrate plan/S1/integrate: capture R1 lost at a restart twice"},
+			Action{Kind: ActCapture, IDs: []string{workID("capture R1 rerun rerun rerun")}, Items: []string{"R1"}},
 		},
 		{
 			"rerun that passed stands for its lost capture and the epic advances",
