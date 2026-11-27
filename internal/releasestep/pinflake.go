@@ -112,11 +112,11 @@ func (p *pinFlake) pinnedTag(url string, containing []versionTag) (versionTag, b
 }
 
 // act makes the pin on the flake origin's branch without touching the flake repository's checkout. When origin refuses
-// the push as a non-fast-forward (nonFastForward) because its branch moved while the pin was made, the step starts again from the fetch, which may find the
-// pin already holds, for as long as origin keeps moving. Each new start follows a refusal after which the branch names
-// a commit other than the one the pin was made on, which is another writer's progress; a refusal with the branch
-// unmoved ends the step with origin's reason (pin). The step's limit bounds the starts: its holder stops the step when
-// the limit passes, and a ctx that is done ends them too.
+// the push as a non-fast-forward (nonFastForward) because its branch moved while the pin was made, the step starts
+// again from the fetch, which may find the pin already holds, for as long as origin keeps moving. Each new start
+// follows a refusal after which the branch names a commit other than the one the pin was made on, which is another
+// writer's progress; a refusal with the branch unmoved ends the step with origin's reason (pin). The step's limit
+// bounds the starts: its holder stops the step when the limit passes, and a ctx that is done ends them too.
 func (p *pinFlake) act(ctx context.Context) error {
 	for {
 		moved, err := p.pin(ctx)

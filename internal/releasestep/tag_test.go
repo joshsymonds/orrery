@@ -2,10 +2,13 @@ package releasestep
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // tagParams are the parameters of a tag step of v tags.
@@ -211,8 +214,10 @@ func TestTagPushThatLandedButFailedMakesNoSecondTag(t *testing.T) {
 	w.originTag("v0.1.0", w.base)
 	candidate := w.commit("change.txt")
 	w.pushMain()
-	runs := countingHook(t, w.repo,
-		"read -r local_ref _ remote_ref _\ngit push -q --no-verify origin \"$local_ref:$remote_ref\"\nexit 1\n")
+	// Only the first push lands and reports a refusal; a later push, which only a step that ignored the landed tag
+	// would make, goes through, so such a step fails the no-second-tag check below at once.
+	runs := countingHook(t, w.repo, "read -r local_ref _ remote_ref _\nif [ \"$n\" -eq 1 ]; then\n"+
+		"  git push -q --no-verify origin \"$local_ref:$remote_ref\"\n  exit 1\nfi\n")
 
 	res := w.runStep(KindTag, tagParams(), candidate)
 	wantCode(t, res, exitHeld)
@@ -235,8 +240,11 @@ func TestTagNewerTagContainingTheCandidateMakesNoSecondTag(t *testing.T) {
 	w.originTag("v0.1.0", w.base)
 	candidate := w.commit("change.txt")
 	w.pushMain()
+	// Only the first push finds its name taken; a later push goes through, so a step that tried another name would
+	// fail the no-second-tag check below at once.
 	runs := countingHook(t, w.repo, fmt.Sprintf(
-		"read -r _ _ remote_ref _\ngit --git-dir=%q update-ref \"$remote_ref\" %s\n", w.origin, candidate))
+		"read -r _ _ remote_ref _\nif [ \"$n\" -eq 1 ]; then\n  git --git-dir=%q update-ref \"$remote_ref\" %s\nfi\n",
+		w.origin, candidate))
 
 	res := w.runStep(KindTag, tagParams(), candidate)
 	wantCode(t, res, exitHeld)
@@ -247,4 +255,36 @@ func TestTagNewerTagContainingTheCandidateMakesNoSecondTag(t *testing.T) {
 	if got := w.originTags(); strings.Contains(got, "v0.1.2") {
 		t.Errorf("origin's tags = %s, want no second tag", got)
 	}
+}
+
+// failAfterRefusal is a git that runs each call on the local machine, and fails every ls-remote once a push has failed,
+// as a network that goes down between the push and the step's read of origin does.
+type failAfterRefusal struct {
+	refused bool
+}
+
+// Git runs call, or fails it when it is an ls-remote after a failed push.
+func (f *failAfterRefusal) Git(ctx context.Context, call hostexec.GitCall) ([]byte, error) {
+	if f.refused && call.Args[0] == "ls-remote" {
+		return nil, errors.New("could not resolve host")
+	}
+	out, err := hostexec.NewLocal().Git(ctx, call)
+	f.refused = f.refused || call.Args[0] == "push" && err != nil
+	return out, err
+}
+
+// TestTagRefusalThenAFailedReadKeepsOriginsReason: origin refuses the push with a reason of its own, and the step's read
+// of origin after it fails. The step ends naming both, so origin's reason is not lost behind the failed read.
+func TestTagRefusalThenAFailedReadKeepsOriginsReason(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.originTag("v0.1.0", w.base)
+	candidate := w.commit("change.txt")
+	w.pushMain()
+	countingHook(t, w.repo, "echo 'denied by the release policy' >&2\nexit 1\n")
+
+	res := w.runStepWith(t.Context(), &failAfterRefusal{}, KindTag, tagParams(), candidate)
+	wantCode(t, res, exitFailed)
+	wantOut(t, "stderr", res.stderr, "origin refused the push of tag v0.1.1", "denied by the release policy",
+		"reading origin again failed", "could not resolve host")
 }

@@ -69,7 +69,7 @@ func (t *tagStep) act(ctx context.Context) error {
 		// contains the candidate meanwhile: either meets the step, and a second tag would only add a version.
 		met, err := t.check(ctx)
 		if err != nil {
-			return t.stopped(ctx, err)
+			return t.stopped(ctx, refusedThen(name, pushErr, err))
 		}
 		if met.held {
 			t.s.say(fmt.Sprintf("%s refused or lost the push of tag %s (%v), but already holds a version tag that "+
@@ -78,7 +78,7 @@ func (t *tagStep) act(ctx context.Context) error {
 		}
 		taken, err := t.onOrigin(ctx, name)
 		if err != nil {
-			return t.stopped(ctx, err)
+			return t.stopped(ctx, refusedThen(name, pushErr, err))
 		}
 		if !taken {
 			return fmt.Errorf("%s refused the push of tag %s: %w", Remote, name, pushErr)
@@ -89,6 +89,13 @@ func (t *tagStep) act(ctx context.Context) error {
 			return t.stopped(ctx, err)
 		}
 	}
+}
+
+// refusedThen is the end of a step whose push of tag name origin refused with pushErr and whose read of origin after
+// it failed with err: it names both, so origin's own reason is not lost behind a failed read.
+func refusedThen(name string, pushErr, err error) error {
+	return fmt.Errorf("%s refused the push of tag %s (%w), and reading %s again failed: %w", Remote, name, pushErr,
+		Remote, err)
 }
 
 // stopped returns err, a failure of the step's reads of origin between names, as the step's end: when ctx is done, the
