@@ -663,14 +663,28 @@ func reproCheck(checks []store.NodeCheck, run store.NodeRun, id string) (store.N
 	}
 }
 
+// captureFailure returns why capture, one that did not run or was not judged, failed, as its cause names it: `not
+// captured: <reason>`, which for a brief its gatherer left on purpose is the gatherer's note, or `not judged`, then
+// `: <judge reason>` when the judge's end left one.
+func captureFailure(capture store.EvidenceRun) string {
+	if capture.NotCaptured != "" {
+		return "not captured: " + capture.NotCaptured
+	}
+	if capture.JudgeReason == "" {
+		return "not judged"
+	}
+	return "not judged: " + capture.JudgeReason
+}
+
 // captureCauses returns a line for each capture that did not run or was not judged, and for each Requirement that was
-// green at the base run composed its batch on and whose capture was judged and does not pass now. A capture with no
-// verdict is a cause only as one that failed: it shows nothing about whether its Requirement still holds, so it is no
-// regression. A capture that failed as the run before it did, with nothing changed between them, says so after its
-// line (chainEnd.stalled). A capture its judge found undetermined was judged, and is no cause: it is carried when its
-// Requirement was green at that base, and otherwise its Requirement is not yet green. A regression also names the
-// capture's exit, verdict and the judge's reason when the capture has a reason. A carried capture is no cause (see
-// carried), and neither is a Requirement captured holds no capture of.
+// green at the base run composed its batch on and whose capture was judged and does not pass now. A capture that did not
+// run or was not judged names why (captureFailure), so the planner reads it. A capture with no verdict is a cause only as
+// one that failed: it shows nothing about whether its Requirement still holds, so it is no regression. A capture that
+// failed as the run before it did, with nothing changed between them, says so after its line (chainEnd.stalled). A
+// capture its judge found undetermined was judged, and is no cause: it is carried when its Requirement was green at that
+// base, and otherwise its Requirement is not yet green. A regression also names the capture's exit, verdict and the
+// judge's reason when the capture has a reason. A carried capture is no cause (see carried), and neither is a
+// Requirement captured holds no capture of.
 func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []string {
 	base := composedBase(run, rows)
 	green := GreenAt(rows, base)
@@ -681,7 +695,7 @@ func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.Evide
 			continue
 		}
 		if capture.NotCaptured != "" || capture.Verdict == "" {
-			cause := requirement.ID + " capture failed"
+			cause := requirement.ID + " capture failed: " + captureFailure(capture)
 			if _, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID)); end.stalled != "" {
 				cause += ": " + end.stalled
 			}

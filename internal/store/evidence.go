@@ -32,9 +32,8 @@ const (
 
 // EvidenceRun is one run of an evidence item: a capture or supplied files that show a Requirement or task holds at
 // one revision in one phase. Spec is the item as the run was added, and Artifacts keep the order the capture gave them.
-// Capture is the id of the capture attached to the run, Gatherer the gatherer step holding its brief, and Gatherers the
-// count of gatherers that ended leaving it unattached. Times are stored at whole seconds, and Ended is zero until the
-// run ends.
+// Capture is the id of the capture attached to the run, and Gatherer the gatherer step holding its brief. Times are stored
+// at whole seconds, and Ended is zero until the run ends.
 type EvidenceRun struct {
 	ID          string
 	Epic        string
@@ -59,7 +58,6 @@ type EvidenceRun struct {
 	Passed      bool
 	Capture     string
 	Gatherer    string
-	Gatherers   int
 	Created     time.Time
 	Ended       time.Time
 }
@@ -272,7 +270,7 @@ func evidenceRunWith(stored sqlcgen.EvidenceRun, artifacts []sqlcgen.EvidenceArt
 		Artifacts:   mapInOrder(artifacts, evidenceArtifactOf),
 		JudgeStep:   stored.JudgeStep, Judges: int(stored.Judges), Verdict: stored.Verdict,
 		JudgeReason: stored.JudgeReason, Passed: stored.Passed != 0, Capture: stored.Capture,
-		Gatherer: stored.Gatherer, Gatherers: int(stored.Gatherers), Created: time.Unix(stored.Created, 0),
+		Gatherer: stored.Gatherer, Created: time.Unix(stored.Created, 0),
 	}
 	if stored.Ended != 0 {
 		run.Ended = time.Unix(stored.Ended, 0)

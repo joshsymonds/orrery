@@ -1530,12 +1530,6 @@ WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     WHERE b.run = evidence_runs.id AND c.state = 'running')
 ORDER BY created, id;
 
--- name: ReleaseUnansweredBriefs :exec
-UPDATE evidence_runs SET gatherer = '', state = 'waiting', gatherers = gatherers + 1
-WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
-    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND c.state = 'running');
-
 -- name: ListOpenBriefsOfCapture :many
 SELECT * FROM evidence_runs
 WHERE id IN (SELECT b.run FROM evidence_capture_briefs b WHERE b.capture = ?) AND state IN ('waiting', 'gathering')
@@ -1546,8 +1540,13 @@ SELECT COUNT(*) FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id 
 WHERE b.run = ? AND c.state = 'running';
 
 -- name: ReleaseEvidenceBrief :execrows
-UPDATE evidence_runs SET gatherer = '', state = 'waiting', gatherers = gatherers + 1
+UPDATE evidence_runs SET gatherer = '', state = 'waiting'
 WHERE id = ? AND state = 'gathering';
+
+-- name: ListEndedCapturesOfBrief :many
+SELECT c.* FROM evidence_captures c JOIN evidence_capture_briefs b ON b.capture = c.id
+WHERE b.run = ? AND c.state = 'ended'
+ORDER BY c.created, c.id;
 
 -- name: StartEvidenceGatherer :one
 INSERT INTO evidence_gatherers (epic, seq, step, started)

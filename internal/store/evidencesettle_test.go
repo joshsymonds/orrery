@@ -48,18 +48,32 @@ func settleSeed(t *testing.T, s *Store, ids ...string) {
 // settleAddCapture stores id as a running capture by settleGatherer, at the briefs' commit, started for briefs.
 func settleAddCapture(t *testing.T, s *Store, id string, briefs ...string) {
 	t.Helper()
+	settleAddCaptureOf(t, s, id, settleGatherer, []string{"go", "test"}, briefs...)
+}
+
+// settleAddCaptureOf stores id as a running capture of argv by step, at the briefs' commit, started for briefs.
+func settleAddCaptureOf(t *testing.T, s *Store, id, step string, argv []string, briefs ...string) {
+	t.Helper()
 	if err := s.AddCapture(context.Background(), Capture{
-		ID: id, Epic: runEpic, Repository: "/repo", Step: settleGatherer, Role: "evidence gatherer", Runner: "local",
-		Commit: "abc1234", Argv: []string{"go", "test"}, Briefs: briefs, Limit: 60, Created: runCreatedAt(),
+		ID: id, Epic: runEpic, Repository: "/repo", Step: step, Role: "evidence gatherer", Runner: "local",
+		Commit: "abc1234", Argv: argv, Briefs: briefs, Limit: 60, Created: runCreatedAt(),
 	}); err != nil {
 		t.Fatalf("AddCapture %s: %v", id, err)
 	}
 }
 
-// settleEndGatherer ends step, the running gatherer of runEpic, and returns the briefs its end sent back to waiting.
+// settleEndGatherer ends step, the running gatherer of runEpic, as a gatherer that crashed ends, so every brief it holds
+// that no running capture answers goes back to waiting, and returns those briefs.
 func settleEndGatherer(t *testing.T, s *Store, step string) []EvidenceRun {
 	t.Helper()
-	released, err := s.EndEvidenceGatherer(context.Background(), runEpic, step, "returned", settleAt())
+	return settleEndGathererLeft(t, s, step, GathererLeft{})
+}
+
+// settleEndGathererLeft ends step, the running gatherer of runEpic, as left says, and returns the briefs its end sent back
+// to waiting.
+func settleEndGathererLeft(t *testing.T, s *Store, step string, left GathererLeft) []EvidenceRun {
+	t.Helper()
+	released, err := s.EndEvidenceGatherer(context.Background(), runEpic, step, left, settleAt())
 	if err != nil {
 		t.Fatalf("EndEvidenceGatherer %s: %v", step, err)
 	}
@@ -69,28 +83,33 @@ func settleEndGatherer(t *testing.T, s *Store, step string) []EvidenceRun {
 // settleEndCapture ends settleCapture as end says, then settles its briefs, and returns the runs the settle moved.
 func settleEndCapture(t *testing.T, s *Store, end EvidenceCapture) []EvidenceRun {
 	t.Helper()
+	return settleEndCaptureOf(t, s, settleCapture, end)
+}
+
+// settleEndCaptureOf ends the capture id as end says, then settles its briefs, and returns the runs the settle moved.
+func settleEndCaptureOf(t *testing.T, s *Store, id string, end EvidenceCapture) []EvidenceRun {
+	t.Helper()
 	end.At = settleAt()
-	if err := s.RecordCaptureEnd(context.Background(), settleCapture, end); err != nil {
-		t.Fatalf("RecordCaptureEnd: %v", err)
+	if err := s.RecordCaptureEnd(context.Background(), id, end); err != nil {
+		t.Fatalf("RecordCaptureEnd %s: %v", id, err)
 	}
-	moved, err := s.SettleCaptureBriefs(context.Background(), settleCapture, settleAt())
+	moved, err := s.SettleCaptureBriefs(context.Background(), id, settleAt())
 	if err != nil {
-		t.Fatalf("SettleCaptureBriefs: %v", err)
+		t.Fatalf("SettleCaptureBriefs %s: %v", id, err)
 	}
 	return moved
 }
 
-// settleWant fails the test unless the run with id is stored in state, held by gatherer, with gatherers counted and
-// capture attached.
-func settleWant(t *testing.T, s *Store, id, state, gatherer string, gatherers int, capture string) EvidenceRun {
+// settleWant fails the test unless the run with id is stored in state, held by gatherer, with capture attached.
+func settleWant(t *testing.T, s *Store, id, state, gatherer, capture string) EvidenceRun {
 	t.Helper()
 	run, err := s.EvidenceRun(context.Background(), id)
 	if err != nil {
 		t.Fatalf("EvidenceRun %s: %v", id, err)
 	}
-	if run.State != state || run.Gatherer != gatherer || run.Gatherers != gatherers || run.Capture != capture {
-		t.Fatalf("run %s = state %q gatherer %q gatherers %d capture %q, want %q %q %d %q",
-			id, run.State, run.Gatherer, run.Gatherers, run.Capture, state, gatherer, gatherers, capture)
+	if run.State != state || run.Gatherer != gatherer || run.Capture != capture {
+		t.Fatalf("run %s = state %q gatherer %q capture %q, want %q %q %q",
+			id, run.State, run.Gatherer, run.Capture, state, gatherer, capture)
 	}
 	return run
 }
@@ -105,8 +124,7 @@ func settleIDs(runs []EvidenceRun) []string {
 }
 
 // TestEndEvidenceGathererKeepsABriefARunningCaptureAnswers ends a gatherer that holds two briefs while a capture it
-// started for the first still runs. The first stays gathering, uncounted, for its capture; only the second goes back to
-// waiting and counts the gatherer.
+// started for the first still runs. The first stays gathering for its capture; only the second goes back to waiting.
 func TestEndEvidenceGathererKeepsABriefARunningCaptureAnswers(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
@@ -118,8 +136,8 @@ func TestEndEvidenceGathererKeepsABriefARunningCaptureAnswers(t *testing.T) {
 	if ids := settleIDs(released); len(ids) != 1 || ids[0] != "brief-unanswered" {
 		t.Fatalf("EndEvidenceGatherer released %v, want only brief-unanswered", ids)
 	}
-	settleWant(t, s, "brief-answered", RunGathering, settleGatherer, 0, "")
-	settleWant(t, s, "brief-unanswered", RunWaiting, "", 1, "")
+	settleWant(t, s, "brief-answered", RunGathering, settleGatherer, "")
+	settleWant(t, s, "brief-unanswered", RunWaiting, "", "")
 }
 
 // TestSettleCaptureBriefsAttachesACaptureWhoseGathererEnded ends the gatherer while its capture runs, then ends the capture
@@ -137,7 +155,7 @@ func TestSettleCaptureBriefsAttachesACaptureWhoseGathererEnded(t *testing.T) {
 	if ids := settleIDs(moved); len(ids) != 1 || ids[0] != "brief-1" {
 		t.Fatalf("SettleCaptureBriefs moved %v, want brief-1", ids)
 	}
-	run := settleWant(t, s, "brief-1", "judging", settleGatherer, 0, settleCapture)
+	run := settleWant(t, s, "brief-1", "judging", settleGatherer, settleCapture)
 	if run.Exit != 1 || run.LogHash != "sha256-log" || run.NotCaptured != "" {
 		t.Fatalf("run brief-1 = exit %d log %q not captured %q, want the capture's exit 1 and log, captured",
 			run.Exit, run.LogHash, run.NotCaptured)
@@ -158,12 +176,11 @@ func TestSettleCaptureBriefsAttachesWhileItsGathererRuns(t *testing.T) {
 
 	settleEndCapture(t, s, EvidenceCapture{})
 
-	settleWant(t, s, "brief-1", "judging", settleGatherer, 0, settleCapture)
+	settleWant(t, s, "brief-1", "judging", settleGatherer, settleCapture)
 }
 
 // TestSettleCaptureBriefsReleasesABriefItsTimedOutCaptureLeft ends the gatherer while its capture runs, then times the
-// capture out. The brief, which no one answers now, goes back to waiting and counts the gatherer, so the next gatherer
-// takes it.
+// capture out. The brief, which no one answers now, goes back to waiting, so the next gatherer takes it.
 func TestSettleCaptureBriefsReleasesABriefItsTimedOutCaptureLeft(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
@@ -176,7 +193,7 @@ func TestSettleCaptureBriefsReleasesABriefItsTimedOutCaptureLeft(t *testing.T) {
 	if ids := settleIDs(moved); len(ids) != 1 || ids[0] != "brief-1" {
 		t.Fatalf("SettleCaptureBriefs moved %v, want brief-1", ids)
 	}
-	settleWant(t, s, "brief-1", RunWaiting, "", 1, "")
+	settleWant(t, s, "brief-1", RunWaiting, "", "")
 }
 
 // TestSettleCaptureBriefsLeavesAFailedCaptureToItsRunningGatherer times out a capture while the gatherer that started it
@@ -192,11 +209,11 @@ func TestSettleCaptureBriefsLeavesAFailedCaptureToItsRunningGatherer(t *testing.
 	if len(moved) != 0 {
 		t.Fatalf("SettleCaptureBriefs moved %v, want nothing", settleIDs(moved))
 	}
-	settleWant(t, s, "brief-1", RunGathering, settleGatherer, 0, "")
+	settleWant(t, s, "brief-1", RunGathering, settleGatherer, "")
 }
 
 // TestSettleCaptureBriefsLeavesAFailedCaptureToAnotherRunningCapture starts two captures for one brief and ends the
-// gatherer, then times the first out. The brief stays gathering for the second capture, uncounted.
+// gatherer, then times the first out. The brief stays gathering for the second capture.
 func TestSettleCaptureBriefsLeavesAFailedCaptureToAnotherRunningCapture(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
@@ -210,28 +227,76 @@ func TestSettleCaptureBriefsLeavesAFailedCaptureToAnotherRunningCapture(t *testi
 	if len(moved) != 0 {
 		t.Fatalf("SettleCaptureBriefs moved %v, want nothing", settleIDs(moved))
 	}
-	settleWant(t, s, "brief-1", RunGathering, settleGatherer, 0, "")
+	settleWant(t, s, "brief-1", RunGathering, settleGatherer, "")
 }
 
-// TestSettleCaptureBriefsEndsABriefAtTheGathererLimit leaves a brief unattached by two gatherers, then has a third start a
-// capture for it and end while it runs. The capture times out, which is the brief's third gatherer gone with nothing
-// attached: the brief takes the capture and ends not captured with its reason, as killed at its limit.
-func TestSettleCaptureBriefsEndsABriefAtTheGathererLimit(t *testing.T) {
+// TestSettleCaptureBriefsEndsABriefWhoseCommandCapturedNothingAgain has each of two gatherers start the same command for a
+// brief at its commit and end while it runs, and each capture times out. The first goes back to waiting for the next
+// gatherer. The second repeats a capture that captured nothing, which made no progress: the brief takes it and ends not
+// captured, with its reason and the earlier capture's, so no third gatherer is offered it.
+func TestSettleCaptureBriefsEndsABriefWhoseCommandCapturedNothingAgain(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	settleSeed(t, s, "brief-1")
-	settleEndGatherer(t, s, settleGatherer)
-	settleStartGatherer(t, s, settleNextGatherer)
-	settleEndGatherer(t, s, settleNextGatherer)
-	settleStartGatherer(t, s, settleGatherer+"-3")
 	settleAddCapture(t, s, settleCapture, "brief-1")
-	settleEndGatherer(t, s, settleGatherer+"-3")
-	settleWant(t, s, "brief-1", RunGathering, settleGatherer+"-3", 2, "")
-
+	settleEndGatherer(t, s, settleGatherer)
 	settleEndCapture(t, s, EvidenceCapture{TimedOut: true})
+	settleWant(t, s, "brief-1", RunWaiting, "", "")
 
-	run := settleWant(t, s, "brief-1", runEnded, settleGatherer+"-3", 2, settleCapture)
-	if run.NotCaptured != notCapturedKilled {
-		t.Fatalf("run brief-1 not captured = %q, want %q", run.NotCaptured, notCapturedKilled)
+	settleStartGatherer(t, s, settleNextGatherer)
+	settleAddCaptureOf(t, s, "settle-capture-2", settleNextGatherer, []string{"go", "test"}, "brief-1")
+	settleEndGatherer(t, s, settleNextGatherer)
+	settleEndCaptureOf(t, s, "settle-capture-2", EvidenceCapture{TimedOut: true})
+
+	run := settleWant(t, s, "brief-1", runEnded, settleNextGatherer, "settle-capture-2")
+	want := notCapturedKilled + "; capture " + settleCapture + " of the same command at the same commit captured " +
+		"nothing too (" + notCapturedKilled + "), so orrery offers the brief to no more gatherers"
+	if run.NotCaptured != want {
+		t.Fatalf("run brief-1 not captured = %q, want %q", run.NotCaptured, want)
 	}
+}
+
+// TestSettleCaptureBriefsReoffersABriefWhoseNewCommandCapturedNothing has the second gatherer of a brief start another
+// command than the first's, which captured nothing, and that capture captures nothing too. The new command was progress,
+// so the brief goes back to waiting for the next gatherer.
+func TestSettleCaptureBriefsReoffersABriefWhoseNewCommandCapturedNothing(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	settleSeed(t, s, "brief-1")
+	settleAddCapture(t, s, settleCapture, "brief-1")
+	settleEndGatherer(t, s, settleGatherer)
+	settleEndCapture(t, s, EvidenceCapture{TimedOut: true})
+	settleStartGatherer(t, s, settleNextGatherer)
+	settleAddCaptureOf(t, s, "settle-capture-2", settleNextGatherer, []string{"go", "test", "-run", "TestX"}, "brief-1")
+	settleEndGatherer(t, s, settleNextGatherer)
+
+	settleEndCaptureOf(t, s, "settle-capture-2", EvidenceCapture{TimedOut: true})
+
+	settleWant(t, s, "brief-1", RunWaiting, "", "")
+}
+
+// TestEndEvidenceGathererEndsTheBriefsItWasGivenWithItsReason ends a gatherer with a reason, as one that left its briefs on
+// purpose ends. A brief it was given and holds with no capture ends not captured with that reason and no judge; a brief
+// it holds that it was never given goes back to waiting, and one a running capture answers stays gathering.
+func TestEndEvidenceGathererEndsTheBriefsItWasGivenWithItsReason(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	settleSeed(t, s, "brief-given", "brief-not-given", "brief-answered")
+	settleAddCapture(t, s, settleCapture, "brief-answered")
+	const reason = "left without a capture by its gatherer: R1's evidence needs amending"
+
+	released := settleEndGathererLeft(t, s, settleGatherer, GathererLeft{
+		Reason: reason, Given: []string{"brief-given", "brief-answered"},
+	})
+
+	if ids := settleIDs(released); len(ids) != 1 || ids[0] != "brief-not-given" {
+		t.Fatalf("EndEvidenceGatherer released %v, want only brief-not-given", ids)
+	}
+	run := settleWant(t, s, "brief-given", runEnded, settleGatherer, "")
+	if run.NotCaptured != reason || !run.Ended.Equal(settleAt()) || run.JudgeStep != "" || run.Verdict != "" {
+		t.Fatalf("run brief-given = not captured %q ended %v judge %q verdict %q, want %q at %v with no judge",
+			run.NotCaptured, run.Ended, run.JudgeStep, run.Verdict, reason, settleAt())
+	}
+	settleWant(t, s, "brief-not-given", RunWaiting, "", "")
+	settleWant(t, s, "brief-answered", RunGathering, settleGatherer, "")
 }

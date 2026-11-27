@@ -306,6 +306,7 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 	for _, capture := range []store.Capture{
 		{ID: "ended-capture", Argv: []string{"/bin/sh", "-c", "echo earlier"}, Runner: localRunnerName, Commit: head},
 		{ID: "running-capture", Argv: []string{"/bin/sh", "-c", "echo running"}, Runner: localRunnerName, Commit: head},
+		{ID: "unstarted-capture", Argv: []string{"/bin/sh", "-c", "echo lost"}, Runner: localRunnerName, Commit: head},
 	} {
 		capture.Epic, capture.Repository, capture.Step, capture.Role = gathererTestEpic, repo, "step", captureRoleStep
 		capture.Created = time.Unix(1700000001, 0)
@@ -319,6 +320,11 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 		store.EvidenceCapture{At: time.Unix(1700000002, 0)},
 	); err != nil {
 		t.Fatalf("RecordCaptureEnd: %v", err)
+	}
+	if err := st.RecordCaptureEnd(ctx, "unstarted-capture", store.EvidenceCapture{
+		NotCaptured: "could not start: no grant", At: time.Unix(1700000002, 0),
+	}); err != nil {
+		t.Fatalf("RecordCaptureEnd unstarted-capture: %v", err)
 	}
 	steps := &gathererTestSteps{}
 	g := gathererTestRunner(t, st, steps, &captureTestDeliveries{}, gathererTestRoles)
@@ -341,6 +347,12 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 		"Run one capture per distinct command at a commit, with a --brief for every brief it shows.",
 		"When the capture ends, orrery attaches it to each of those briefs still open, so do not wait for it",
 		"Finish as soon as every brief has a capture started or attached,",
+		"    unstarted-capture: argv [\"/bin/sh\",\"-c\",\"echo lost\"], runner local, exit 0, timed out false, " +
+			"ended 2023-11-14T22:13:22Z, not captured: could not start: no grant\n",
+		"A brief you leave without a capture ends not captured, with your note as its reason, and whoever reads it, " +
+			"such as the planner, decides what follows, so name each such brief, its item and why.",
+		"A capture that captures nothing after you finish brings its brief back to a gatherer, unless the same argv " +
+			"at the same commit under the same runner captured nothing for it before.",
 		"Run the narrowest command that shows each conclusion.",
 		"Run a heavy command on the runner whose note favors it.",
 		"An earlier capture at a brief's commit may be attached to that brief when it shows the conclusion",

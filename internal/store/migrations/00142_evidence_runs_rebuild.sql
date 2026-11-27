@@ -1,9 +1,11 @@
 -- +goose Up
 -- A judge's undetermined answer is a verdict: verdict may be undetermined, beside holds and fails, so a run whose judge
 -- found that the evidence shows neither keeps that answer, with its reasoning in judge_reason, where it kept no verdict
--- before. evidence_runs is rebuilt with undetermined in its verdict check, as 00113 rebuilt it: the old table is renamed
--- out of the way, the table is created under its name, the rows are copied across as they are, and the old table is
--- dropped. No trigger, view or foreign key names evidence_runs, so the rename rewrites nothing.
+-- before. The count of gatherers that left a brief goes: none decides anything, since a gatherer that leaves a brief on
+-- purpose ends it, and one that crashed hands it on. evidence_runs is rebuilt with undetermined in its verdict check and
+-- without that count, as 00113 rebuilt it: the old table is renamed out of the way, the table is created under its name,
+-- the rows are copied across as they are, and the old table is dropped. No trigger, view or foreign key names
+-- evidence_runs, so the rename rewrites nothing.
 ALTER TABLE evidence_runs RENAME TO evidence_runs_old;
 
 CREATE TABLE evidence_runs (
@@ -32,19 +34,18 @@ CREATE TABLE evidence_runs (
     stderr_hash TEXT NOT NULL DEFAULT '',
     stderr_bytes INTEGER NOT NULL DEFAULT 0,
     capture TEXT NOT NULL DEFAULT '',
-    gatherer TEXT NOT NULL DEFAULT '',
-    gatherers INTEGER NOT NULL DEFAULT 0
+    gatherer TEXT NOT NULL DEFAULT ''
 );
 
 INSERT INTO evidence_runs (
     id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash,
     log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture,
-    gatherer, gatherers
+    gatherer
 )
 SELECT
     id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash,
     log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture,
-    gatherer, gatherers
+    gatherer
 FROM evidence_runs_old;
 
 DROP TABLE evidence_runs_old;
@@ -52,8 +53,8 @@ DROP TABLE evidence_runs_old;
 CREATE INDEX evidence_runs_epic_created ON evidence_runs (epic, created);
 
 -- +goose Down
--- evidence_runs is rebuilt as 00113 left it, with no undetermined in its verdict check. A run judged undetermined keeps no
--- verdict, as it did before, and keeps its judge reason.
+-- evidence_runs is rebuilt as 00113 left it, with no undetermined in its verdict check and with gatherers. A run judged
+-- undetermined keeps no verdict, as it did before, and keeps its judge reason, and every run counts no gatherers.
 ALTER TABLE evidence_runs RENAME TO evidence_runs_old;
 
 CREATE TABLE evidence_runs (
@@ -89,12 +90,12 @@ CREATE TABLE evidence_runs (
 INSERT INTO evidence_runs (
     id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash,
     log_bytes, judge_step, judges, verdict, judge_reason, passed, created, ended, stderr_hash, stderr_bytes, capture,
-    gatherer, gatherers
+    gatherer
 )
 SELECT
     id, epic, item, revision, phase, source, state, spec, grant_id, holder, exit, timed_out, not_captured, log_hash,
     log_bytes, judge_step, judges, CASE WHEN verdict = 'undetermined' THEN '' ELSE verdict END, judge_reason, passed,
-    created, ended, stderr_hash, stderr_bytes, capture, gatherer, gatherers
+    created, ended, stderr_hash, stderr_bytes, capture, gatherer
 FROM evidence_runs_old;
 
 DROP TABLE evidence_runs_old;

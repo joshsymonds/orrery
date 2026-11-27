@@ -188,7 +188,7 @@ func epicTableColumns() map[string][]string {
 		"evidence_runs": {
 			"id", "epic", "item", "revision", "phase", "source", "state", "spec", "grant_id", "holder", "exit",
 			"timed_out", "not_captured", "log_hash", "log_bytes", "judge_step", "judges", "verdict", "judge_reason",
-			"passed", "created", "ended", "stderr_hash", "stderr_bytes", "capture", "gatherer", "gatherers",
+			"passed", "created", "ended", "stderr_hash", "stderr_bytes", "capture", "gatherer",
 		},
 		"evidence_artifacts":  {"run", "position", "path", "state", "hash", "blob", "size"},
 		"pushed_epic_notices": {"epic", "time"},

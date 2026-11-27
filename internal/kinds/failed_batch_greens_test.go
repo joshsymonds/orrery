@@ -72,12 +72,12 @@ func batchCapture(run, id string, passed bool) store.EvidenceRun {
 	}
 }
 
-// unattachedCapture returns the ended capture of Requirement id by the integrate run run at attempt 1 that its
-// gatherers left without a capture.
+// unattachedCapture returns the ended capture of Requirement id by the integrate run run at attempt 1 that its gatherer
+// left without a capture.
 func unattachedCapture(run, id string) store.EvidenceRun {
 	return store.EvidenceRun{
 		ID: store.NodeWorkID(run, 1, "capture "+id), Item: id, Phase: evidence.PhaseGreen, State: runEnded,
-		NotCaptured: "left unattached by 3 gatherers",
+		NotCaptured: "left without a capture by its gatherer: no command shows it",
 	}
 }
 

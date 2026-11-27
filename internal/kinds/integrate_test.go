@@ -344,7 +344,24 @@ func TestIntegrateBatch(t *testing.T) {
 				},
 				greenCapture("capture R2", true),
 			}},
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 capture failed"},
+			Action{
+				Kind:    ActEnd,
+				Outcome: outcomeFailed,
+				Output:  "R1 capture failed: not captured: killed at its limit",
+			},
+		},
+		{
+			"a brief its gatherer left fails red with the gatherer's note, for the planner",
+			batchNode(testRev, composedOne(), true),
+			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
+				{
+					ID: workID("capture R1"), Phase: evidence.PhaseGreen, State: runEnded,
+					NotCaptured: "left without a capture by its gatherer: R1's evidence needs amending",
+				},
+				greenCapture("capture R2", true),
+			}},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 capture failed: not captured: left without a " +
+				"capture by its gatherer: R1's evidence needs amending"},
 		},
 		{
 			"capture with no verdict fails red",
@@ -353,7 +370,7 @@ func TestIntegrateBatch(t *testing.T) {
 				{ID: workID("capture R1"), Phase: evidence.PhaseGreen, State: runEnded},
 				greenCapture("capture R2", true),
 			}},
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 capture failed"},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 capture failed: not judged"},
 		},
 		{
 			"capture that does not hold advances when nothing regressed",
