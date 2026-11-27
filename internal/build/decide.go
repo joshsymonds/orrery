@@ -31,7 +31,8 @@ type implementerReturn struct {
 
 // Decide returns the next action for an open task from its view. A stopped or parked build waits until the owner
 // releases it, a waiting build until the tasks it waits for are integrated (decideWait), and an asked build until its
-// question is answered (decideAsked). A task on ApproachRung waits for its change of approach before its first unit
+// question is answered (decideAsked). A parked build's release clears its no verdicts, since the planner's retry is
+// new input for its unit. A task on ApproachRung waits for its change of approach before its first unit
 // (approachAwaited), and a task whose change of approach is checking moves to red before its implementer (approachDue).
 // A unit an infrastructure failure reran waits out its rerun's wait before it begins (faultWaiting). Every other build
 // is decided by its stage (decideStage).
@@ -51,7 +52,7 @@ func Decide(view View) Action {
 		if view.Parked {
 			return Action{Kind: ActNone}
 		}
-		build.NoVerdict = 0
+		build.NoVerdicts = ""
 		return releaseHold(build)
 	}
 	if approachAwaited(view) {
@@ -60,7 +61,7 @@ func Decide(view View) Action {
 	if approachDue(view) {
 		build.Stage = StageRed
 		build.Step = ""
-		build.NoVerdict = 0
+		build.NoVerdicts = ""
 		return Action{Kind: ActMove, Next: build}
 	}
 	if action, waiting := faultWaiting(view); waiting {
@@ -121,9 +122,11 @@ func decideFresh(view View) Action {
 }
 
 // decideRed returns the action for the red unit: its evidence run at the base, once it has ended. A red run that
-// exited store.EnvironmentExit reruns or parks the unit as environmentRerun decides. Any other red run is judged for
-// its note (redOutcome): red is not a gate, so a run whose conclusion holds at the base, that was not captured, or
-// whose judge gave no verdict twice, passes into implement with its outcome recorded as a note.
+// exited store.EnvironmentExit reruns or parks the unit as environmentRerun decides. A run whose judge gave no verdict
+// reruns the unit while it differs from every earlier no verdict of the unit (noVerdictRerun, runNoVerdictKey). Any
+// other red run is judged for its note (redOutcome): red is not a gate, so a run whose conclusion holds at the base,
+// that was not captured, or whose judge gave no verdict as an earlier run's did, passes into implement with its outcome
+// recorded as a note.
 func decideRed(view View) Action {
 	build := view.Task.Build
 	run := view.Run
@@ -146,10 +149,11 @@ func decideRed(view View) Action {
 		return redOutcome(view, run, "not captured: "+run.NotCaptured)
 	}
 	if run.Verdict == "" {
-		if action, again := silentRerun(view); again {
+		action, earlier, again := noVerdictRerun(view, run.ID, runNoVerdictKey(view, run))
+		if again {
 			return action
 		}
-		return redOutcome(view, run, "the judge gave no verdict twice: "+run.JudgeReason)
+		return redOutcome(view, run, runRepeated(earlier, run))
 	}
 	if !run.Passed {
 		return redOutcome(view, run, fmt.Sprintf("the conclusion holds at the base (exit %d)", run.Exit))
@@ -176,7 +180,7 @@ func redOutcome(view View, run *store.EvidenceRun, outcome string) Action {
 	build.Stage = StageImplement
 	build.Attempt = max(build.Attempt, 1)
 	build.Rerun = 0
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	build.RedRun = run.ID
 	if note == "" {
 		return Action{Kind: ActMove, Next: build}
@@ -185,11 +189,11 @@ func redOutcome(view View, run *store.EvidenceRun, outcome string) Action {
 }
 
 // settleVersion returns the action that applies the checking version and moves the build to implement, with its attempt,
-// its rerun and its refs kept, its verdict counted from zero and no step, and redRun as its red run.
+// its rerun and its refs kept, no no verdicts and no step, and redRun as its red run.
 func settleVersion(view View, version store.TaskVersion, redRun string) Action {
 	build := view.Task.Build
 	build.Stage = StageImplement
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	build.Step = ""
 	build.RedRun = redRun
 	settle := store.TaskVersionSettle{Version: version.Version, State: store.VersionApplied, RedRun: redRun}
@@ -197,43 +201,33 @@ func settleVersion(view View, version store.TaskVersion, redRun string) Action {
 }
 
 // silentSpend returns the action for an implementer step whose return gave no verdict for reason. Its no verdict is not
-// counted: it is compared with the implementer's previous one, by its key (silentKey). A no verdict whose key differs,
-// by a new commit, another end, reason or kept return, or another attempt or spec version, reruns the unit with its key
-// stored as the build's, since something changed since the previous one. One whose key is the build's, the same return
-// at the same commit, spends the attempt, with that fact in its failure.
+// counted: it is compared with each earlier no verdict of the implementer since the build moved onto it or onto new
+// input for it (noVerdictRerun), by a key of engine facts alone, the attempt and spec version, the step's end and status
+// and the HEAD of its worktree (implementerNoVerdictKey). A no verdict whose key is none of theirs reruns the unit, since
+// something changed: a new commit, another end or status, another rung or another spec. One whose key is one of theirs,
+// the same end and status at the same commit, spends the attempt, with that fact in its failure.
 func silentSpend(view View, reason string) Action {
-	key := silentKey(view)
-	if key != view.Task.Build.Silent {
-		next := view.Task.Build
-		next.Rerun++
-		next.Silent = key
-		return Action{Kind: ActMove, Next: next}
+	action, earlier, again := noVerdictRerun(view, view.Step.ID, implementerNoVerdictKey(view))
+	if again {
+		return action
 	}
 	commit := "no new commit since, at " + view.Head
 	if view.Head == "" {
 		commit = "its worktree's HEAD unread"
 	}
-	return spend(view, fmt.Sprintf("%s implement gave no verdict, with the same return as its previous no verdict and "+
-		"%s: %s", taskLabel(view.Task.Seq), commit, reason))
+	return spend(view, fmt.Sprintf("%s implement gave no verdict, ending as %s did, with the same status and %s: %s",
+		taskLabel(view.Task.Seq), earlier, commit, reason))
 }
 
-// silentKey returns the key of the no verdict the implementer step of view gave: the sha256, in hex, of the attempt and
-// the task's spec version it ran under, the step's end, status, reason and kept return, and the commit its worktree
-// holds.
-func silentKey(view View) string {
+// implementerNoVerdictKey returns the key of the no verdict the implementer step of view gave: its end, and its status
+// and the commit its worktree holds as what it judged (noVerdictKey). The step's reason and kept return are the model's
+// wording, which differs on every try, so they are left out.
+func implementerNoVerdictKey(view View) string {
 	step := view.Step
-	return keyOf(struct {
-		Attempt int64  `json:"attempt"`
-		Version int64  `json:"version"`
-		End     string `json:"end"`
-		Status  string `json:"status"`
-		Reason  string `json:"reason"`
-		Result  string `json:"result"`
-		Head    string `json:"head"`
-	}{
-		Attempt: view.Task.Build.Attempt, Version: view.Task.Version, End: step.End, Status: step.Status,
-		Reason: step.Reason, Result: step.Result, Head: view.Head,
-	})
+	return stepNoVerdictKey(view, StageImplement, struct {
+		Status string `json:"status"`
+		Head   string `json:"head"`
+	}{Status: step.Status, Head: view.Head}, step)
 }
 
 // decideImplement returns the action for the implement unit. Without a step, the refs are snapshotted and then the
@@ -310,7 +304,7 @@ func finishedBuild(view View, ret implementerReturn) store.TaskBuild {
 		build.Revision = ret.Commit
 	}
 	build.Rerun = 0
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	build.Step = ""
 	return build
 }
@@ -424,7 +418,7 @@ func ruleGrant(view View, fail Action) (Action, bool) {
 	}
 	next := view.Task.Build
 	next.Rerun++
-	next.NoVerdict = 0
+	next.NoVerdicts = ""
 	next.Step = ""
 	next.Failure = "you returned needs_context for files outside your list, and these are now yours: " +
 		strings.Join(grant, ", ") + ". Your earlier work is in this worktree; continue from it."

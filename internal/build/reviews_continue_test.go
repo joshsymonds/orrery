@@ -19,23 +19,26 @@ func reviewsContinueEnded() time.Time {
 	return time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 }
 
-// TestReviewsContinueUndeterminedReviewIsStoredAndMovesOn: a review gate whose second run gives no verdict is stored
-// as undetermined with the reason it ended so, and the task moves on to its next gate.
+// TestReviewsContinueUndeterminedReviewIsStoredAndMovesOn: a review gate whose run gives no verdict as an earlier run
+// of the gate did is stored as undetermined with the reason it ended so and that it repeated, and the task moves on to
+// its next gate.
 func TestReviewsContinueUndeterminedReviewIsStoredAndMovesOn(t *testing.T) {
 	t.Parallel()
 	view := View{
 		Epic: decideEpic, ReviewGates: []string{"lint", "security"},
 		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
-			Stage: StageReview, Base: "base", Attempt: 1, Rerun: 2, NoVerdict: 1, Revision: "rev", RedRun: "red-run",
+			Stage: StageReview, Base: "base", Attempt: 1, Rerun: 2, Revision: "rev", RedRun: "red-run",
 		}},
 		Step: &store.StepRow{ID: "review-step", End: endGateFailed, Result: "not json", Reason: "limit ran out"},
 	}
+	view.Task.Build.NoVerdicts = withSeen("", "review-step-1", reviewNoVerdictKey(view, "lint", view.Step))
 	got := decideReview(view)
 	want := Action{
 		Kind: ActReview,
 		Review: store.TaskReview{
 			Attempt: 1, Position: 0, Gate: "lint", Step: "review-step", Verdict: verdictUndetermined,
-			Reason: "gate_failed: limit ran out",
+			Reason: "gate_failed: limit ran out; it ended as review-step-1 did at the same revision, so the gate " +
+				"does not run again",
 		},
 		Next: store.TaskBuild{
 			Stage:    StageReview,
@@ -63,7 +66,8 @@ func TestReviewsContinueFirstSilentReviewReruns(t *testing.T) {
 	}
 	got := decideReview(view)
 	want := Action{Kind: ActMove, Next: store.TaskBuild{
-		Stage: StageReview, Base: "base", Attempt: 1, Rerun: 3, NoVerdict: 1, Revision: "rev", RedRun: "red-run",
+		Stage: StageReview, Base: "base", Attempt: 1, Rerun: 3, Revision: "rev", RedRun: "red-run",
+		NoVerdicts: withSeen("", "review-step", reviewNoVerdictKey(view, "lint", view.Step)),
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("decideReview with a first silent run = %+v, want %+v", got, want)
@@ -91,23 +95,25 @@ func TestReviewsContinueFindingStillSendsTheTaskBack(t *testing.T) {
 	}
 }
 
-// TestReviewsContinueSilentVerifierStoresItsFindingUndecided: a verifier silent twice leaves its finding undecided
-// with the reason, which does not send the task back.
+// TestReviewsContinueSilentVerifierStoresItsFindingUndecided: a verifier silent as an earlier verifier of its finding
+// was leaves the finding undecided with the reason and that it repeated, which does not send the task back.
 func TestReviewsContinueSilentVerifierStoresItsFindingUndecided(t *testing.T) {
 	t.Parallel()
 	view := View{
 		Epic: decideEpic, ReviewGates: []string{"lint"},
 		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
-			Stage: StageVerify, Base: "base", Attempt: 1, Rerun: 2, NoVerdict: 1, Revision: "rev",
+			Stage: StageVerify, Base: "base", Attempt: 1, Rerun: 2, Revision: "rev",
 		}, Reviews: verifyReviews(1, "", "")},
 		Step: &store.StepRow{ID: "verify-step", End: endGateFailed, Reason: "limit ran out"},
 	}
+	view.Task.Build.NoVerdicts = withSeen("", "verify-step-1", verifyNoVerdictKey(view, view.Step))
 	got := decideVerify(view)
 	want := Action{
 		Kind: ActFinding,
 		Finding: store.TaskFindingResult{
 			Attempt: 1, Review: 0, Position: 0, Step: "verify-step", Result: resultUndecided,
-			Reason: "gate_failed: limit ran out",
+			Reason: "gate_failed: limit ran out; it ended as verify-step-1 did on the same finding, so the finding " +
+				"is not verified again",
 		},
 		Next: store.TaskBuild{Stage: StageVerify, Base: "base", Attempt: 1, FindingPos: 1, Revision: "rev"},
 	}
@@ -116,34 +122,45 @@ func TestReviewsContinueSilentVerifierStoresItsFindingUndecided(t *testing.T) {
 	}
 }
 
-// TestReviewsContinueSilentJudgeProceedsWithANote: a red or green judge silent twice proceeds, and the note of its
-// silence is stored with the move and told to the owner.
+// earlierRun returns the no verdicts a build holds after run's unit gave one on a capture like run's, under id.
+func earlierRun(view View, id string) string {
+	earlier := *view.Run
+	earlier.ID = id
+	return withSeen("", id, runNoVerdictKey(view, &earlier))
+}
+
+// TestReviewsContinueSilentJudgeProceedsWithANote: a red or green judge silent on a capture like an earlier run's
+// proceeds, and the note of its silence, naming the earlier run, is stored with the move and told to the owner.
 func TestReviewsContinueSilentJudgeProceedsWithANote(t *testing.T) {
 	t.Parallel()
 	red := View{
 		Epic: decideEpic, Branch: decideBranch,
 		Run: &store.EvidenceRun{ID: "red-run", Ended: reviewsContinueEnded(), JudgeReason: "judge wrote nothing"},
 		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
-			Stage: StageRed, Base: decideBranch, Rerun: 1, NoVerdict: 1,
+			Stage: StageRed, Base: decideBranch, Rerun: 1,
 		}},
 	}
-	redNote := "T3 red: the judge gave no verdict twice: judge wrote nothing"
+	red.Task.Build.NoVerdicts = earlierRun(red, "red-run-0")
+	redNote := "T3 red: the judge gave no verdict, ending as the judge of run red-run-0 did on a capture like its: " +
+		"judge wrote nothing"
 	if got, want := Decide(red), (Action{
 		Kind:  ActMove,
 		Next:  store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1, RedRun: "red-run"},
 		Notes: []string{redNote}, Tells: []string{redNote},
 	}); !reflect.DeepEqual(got, want) {
-		t.Errorf("Decide of a red judge silent twice = %+v, want %+v", got, want)
+		t.Errorf("Decide of a red judge silent as an earlier run's = %+v, want %+v", got, want)
 	}
 
 	green := View{
 		Epic: decideEpic,
 		Run:  &store.EvidenceRun{ID: "green-run", Ended: reviewsContinueEnded(), JudgeReason: "judge wrote nothing"},
 		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
-			Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2, NoVerdict: 1, Revision: "rev", RedRun: "red-run",
+			Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2, Revision: "rev", RedRun: "red-run",
 		}},
 	}
-	greenNote := "T3 green: the judge gave no verdict twice: judge wrote nothing"
+	green.Task.Build.NoVerdicts = earlierRun(green, "green-run-1")
+	greenNote := "T3 green: the judge gave no verdict, ending as the judge of run green-run-1 did on a capture like " +
+		"its: judge wrote nothing"
 	if got, want := Decide(green), (Action{
 		Kind: ActMove,
 		Next: store.TaskBuild{
@@ -151,7 +168,7 @@ func TestReviewsContinueSilentJudgeProceedsWithANote(t *testing.T) {
 		},
 		Notes: []string{greenNote}, Tells: []string{greenNote},
 	}); !reflect.DeepEqual(got, want) {
-		t.Errorf("Decide of a green judge silent twice = %+v, want %+v", got, want)
+		t.Errorf("Decide of a green judge silent as an earlier run's = %+v, want %+v", got, want)
 	}
 }
 

@@ -715,7 +715,6 @@ type EpicTask struct {
 	Base        string
 	Attempt     int64
 	Rerun       int64
-	NoVerdict   int64
 	Held        string
 	Step        string
 	RedRun      string
@@ -740,7 +739,7 @@ type EpicTask struct {
 	Kind        string
 	Revises     int64
 	SplitFrom   int64
-	Silent      string
+	NoVerdicts  string
 	Fault       string
 }
 

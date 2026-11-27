@@ -67,8 +67,8 @@ func TestNeedsFilesSchemaAcceptsReturnWithoutNeedsFiles(t *testing.T) {
 // needsFilesView is the view of task 3 whose implementer step ended returned, with status and kept result.
 func needsFilesView(status, result string) View {
 	build := store.TaskBuild{
-		Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, NoVerdict: 1, Step: "impl-step",
-		RedRun: "red-run",
+		Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, Step: "impl-step",
+		RedRun: "red-run", NoVerdicts: withSeen("", "impl-step-0", "earlier-key"),
 	}
 	return View{
 		Epic: decideEpic,
@@ -94,7 +94,7 @@ func TestNeedsFilesDecideGrantsOrRequests(t *testing.T) {
 	// orchestrating returns the build of view moved to orchestrate on its implementer's step.
 	orchestrating := func(view View) Action {
 		next := view.Task.Build
-		next.Stage, next.NoVerdict = StageOrchestrate, 0
+		next.Stage, next.NoVerdicts = StageOrchestrate, ""
 		return Action{Kind: ActMove, Next: next}
 	}
 	fourth := atRerun(needsFilesView(
@@ -204,14 +204,14 @@ func TestNeedsFilesMalformedListGivesNoVerdictLikeAnyUnreadableReturn(t *testing
 	t.Parallel()
 	view := needsFilesView("needs_context", `{"status":"needs_context","summary":"stuck","needs_files":"a.go"}`)
 	view.Task.Build.Rerun = 0
-	view.Task.Build.NoVerdict = 0
+	view.Task.Build.NoVerdicts = ""
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "needs_context whose needs_files is not a list gives no verdict and reruns the implementer",
 			view: view,
 			want: Action{Kind: ActMove, Next: store.TaskBuild{
 				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, Step: "impl-step",
-				RedRun: "red-run", Silent: silentKey(view),
+				RedRun: "red-run", NoVerdicts: withSeen("", "impl-step", implementerNoVerdictKey(view)),
 			}},
 		},
 	})

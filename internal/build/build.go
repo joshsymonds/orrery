@@ -59,11 +59,6 @@ const (
 	ReviewReviewed   = "reviewed"
 )
 
-// noVerdictLimit is the count of judge, review, verifier and test run units in a row that gave no verdict at which the
-// unit decides what that means. The first no verdict reruns the unit; no unit parks on one. An implementer's no verdict
-// is not counted: it is compared with its previous one (silentSpend).
-const noVerdictLimit = 2
-
 // View is what Decide reads of one open task: the epic and whether it is paused or parked, its review gates, whether
 // the reviewer at its gate position has verify off, the task, its branch, the epic's candidate, the step and evidence
 // run of its current unit when they exist, the reproduction check of a test item's green unit when it exists, the HEAD
@@ -76,8 +71,9 @@ const noVerdictLimit = 2
 // batch composes on, which a waiting build moves onto, and Answered is whether the question a build asked is no longer
 // open. TestRunStep is the step of the test run a verify unit's review waits on, the first run of the review with no
 // step, when that step has started. ReproJudges are the judge steps of a test item's reproduction that exited 0 without
-// timing out, in judge order, each one started under the unit's current rerun. Now is the Runner's clock when the view
-// was read.
+// timing out, in judge order, each one started under the unit's current rerun. RunJudge is the judge step the evidence
+// run of the current unit names, read when the run ended with no verdict and names one. Now is the Runner's clock when
+// the view was read.
 type View struct {
 	Epic              string
 	Paused            bool
@@ -99,6 +95,7 @@ type View struct {
 	Answered          bool
 	TestRunStep       *store.StepRow
 	ReproJudges       []store.StepRow
+	RunJudge          *store.StepRow
 	Now               time.Time
 }
 
@@ -192,19 +189,6 @@ type Action struct {
 // to the next rung.
 func spend(_ View, failure string) Action {
 	return Action{Kind: ActFail, Reason: failure}
-}
-
-// silentRerun returns the action that reruns a unit whose judge, review, verifier or test runner gave no verdict, when
-// that is its first no verdict in a row, and reports false when it is the second. The unit then decides what a second
-// no verdict does: no unit parks on one.
-func silentRerun(view View) (Action, bool) {
-	next := view.Task.Build
-	next.NoVerdict++
-	if next.NoVerdict >= noVerdictLimit {
-		return Action{}, false
-	}
-	next.Rerun++
-	return Action{Kind: ActMove, Next: next}, true
 }
 
 // noted returns the action that moves the build to next and adds note to the task's notes, which the owner is told of

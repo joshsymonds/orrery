@@ -66,7 +66,7 @@ func epicTableColumns() map[string][]string {
 		"epic_turn_decisions": {"epic", "turn", "position", "text"},
 		"epic_tasks": {
 			"epic", "seq", "turn", "title", "deliverable", "status", "gate", "evidence", "stage", "base", "attempt",
-			"rerun", "no_verdict", "held", "step", "red_run", "green_run", "revision", "failure", "review", "refs",
+			"rerun", "held", "step", "red_run", "green_run", "revision", "failure", "review", "refs",
 			"gate_pos", "finding_pos", "batch", "guard", "needs_files", "decisions", "after_tasks", "question",
 			// The declared gate-needed changes, from 00065_task_gate_changes.sql.
 			"gate_changes",
@@ -84,8 +84,9 @@ func epicTableColumns() map[string][]string {
 			"revises",
 			// The seq of the task this task was split from, from 00104_task_split_test_runs.sql.
 			"split_from",
-			// The key of the implementer's last return that gave no verdict, from 00137_task_build_repeats.sql.
-			"silent",
+			// The no verdicts of the build's current unit, from 00137_task_build_repeats.sql, which drops the no_verdict
+			// count of 00021_task_build.sql.
+			"no_verdicts",
 			// The infrastructure failure the task's build last reran its unit for, from 00138_step_ends.sql.
 			"fault",
 		},

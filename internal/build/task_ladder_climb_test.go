@@ -250,7 +250,9 @@ func TestTaskLadderRedPassKeepsRung(t *testing.T) {
 	passed := &store.EvidenceRun{
 		ID: "red-run", Ended: time.Unix(1700000900, 0), Verdict: evidence.VerdictFails, Passed: true,
 	}
-	build := store.TaskBuild{Stage: StageRed, Base: decideBranch, Attempt: 2, Rerun: 1, NoVerdict: 1}
+	build := store.TaskBuild{
+		Stage: StageRed, Base: decideBranch, Attempt: 2, Rerun: 1, NoVerdicts: withSeen("", "red-run-0", "earlier-key"),
+	}
 	got := Decide(View{Epic: decideEpic, Run: passed, Task: store.EpicTask{Seq: 3, Build: build}})
 	want := Action{Kind: ActMove, Next: store.TaskBuild{
 		Stage: StageImplement, Base: decideBranch, Attempt: 2, RedRun: "red-run",

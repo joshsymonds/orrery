@@ -175,9 +175,10 @@ func reproJudgeReturn(result, evidenceText, claim string) string {
 
 // TestDecideGreenReproductionJudge table-drives Decide for the judge of a test item's reproduction that exited 0: the
 // judge's ruling, never the exit, is the note, and it gates nothing. A judge that rules either way is a note with its
-// ruling and reason, and the green run starts once the note is kept. A first judge with no verdict starts the second
-// under the same rerun, so the reproduction does not run again, and a second with none is a note with its reason. A
-// judge still running waits, a stopped one holds the build, and one ended at a restart reruns the unit.
+// ruling and reason, and the green run starts once the note is kept. A judge with no verdict starts the next under the
+// same rerun, so the reproduction does not run again, while it ends otherwise than every judge before it, and one that
+// ends as an earlier one did is a note that names that judge, with its reason. A judge still running waits, a stopped
+// one holds the build, and one ended at a restart reruns the unit.
 func TestDecideGreenReproductionJudge(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{
@@ -186,10 +187,12 @@ func TestDecideGreenReproductionJudge(t *testing.T) {
 	repro := &store.NodeCheck{ID: RunID(decideEpic, 3, unitRepro, 1, 2), State: store.NodeEnded}
 	task := store.EpicTask{Seq: 3, Build: build, Evidence: evidence.Item{Kind: evidence.KindTest}}
 	first, second := reproJudgeID(decideEpic, 3, build, 0), reproJudgeID(decideEpic, 3, build, 1)
+	third := reproJudgeID(decideEpic, 3, build, 2)
 	const prefix = "T3 attempt 1 reproduction: exited 0 on the base with the commit's test files; "
 	doesNot := prefix + "the judge ruled that it does not contradict red: the task renames the test"
 	contradicts := prefix + "the judge ruled that it contradicts red: TestName passes on the base: it asserts nothing new"
-	silent := prefix + "the judge gave no verdict twice: overtime: limit reached"
+	silent := prefix + "the judge gave no verdict, ending overtime as judge " + first + " did on the same " +
+		"reproduction: overtime: limit reached"
 	noted := func(note string) Action {
 		return Action{Kind: ActMove, Next: build, Notes: []string{note}, Tells: []string{note}}
 	}
@@ -240,9 +243,17 @@ func TestDecideGreenReproductionJudge(t *testing.T) {
 			want:   Action{Kind: ActStartStep, Unit: unitReproJudge, ID: second},
 		},
 		{
-			name:   "a second judge with no verdict is a note with its reason",
-			judges: []store.StepRow{overtime, {ID: second, End: "overtime", Reason: "limit reached"}},
-			want:   noted(silent),
+			name:   "a second judge with no verdict that ends otherwise starts the third",
+			judges: []store.StepRow{overtime, {ID: second, End: "failed", Reason: "claude exited"}},
+			want:   Action{Kind: ActStartStep, Unit: unitReproJudge, ID: third},
+		},
+		{
+			name: "a judge with no verdict that ends as an earlier one did is a note that names it, with its reason",
+			judges: []store.StepRow{
+				overtime, {ID: second, End: "failed", Reason: "claude exited"},
+				{ID: third, End: "overtime", Reason: "limit reached"},
+			},
+			want: noted(silent),
 		},
 		{
 			name:   "a stopped judge holds the build",

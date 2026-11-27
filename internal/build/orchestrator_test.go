@@ -336,12 +336,12 @@ func TestOrchestratorCheckRefusesStateTheEngineCannotCarryOut(t *testing.T) {
 func TestDecideRoutesRequestsToTheOrchestrator(t *testing.T) {
 	t.Parallel()
 	implement := store.TaskBuild{
-		Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, NoVerdict: 1, Step: orchImplStep,
-		RedRun: "red-run",
+		Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, Step: orchImplStep,
+		RedRun: "red-run", NoVerdicts: withSeen("", "impl-step-0", "earlier-key"),
 	}
 	orchestrating := implement
 	orchestrating.Stage = StageOrchestrate
-	orchestrating.NoVerdict = 0
+	orchestrating.NoVerdicts = ""
 	ownedOnly := &store.StepRow{
 		ID:     orchImplStep,
 		End:    endChecksFailed,
@@ -365,7 +365,7 @@ func TestDecideRoutesRequestsToTheOrchestrator(t *testing.T) {
 	decidedThrice.Decisions = 3
 	orchestratingAgain := decidedThrice
 	orchestratingAgain.Stage = StageOrchestrate
-	orchestratingAgain.NoVerdict = 0
+	orchestratingAgain.NoVerdicts = ""
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "blocked moves to orchestrate",

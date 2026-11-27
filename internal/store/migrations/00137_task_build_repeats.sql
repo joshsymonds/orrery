@@ -8,12 +8,18 @@
 ALTER TABLE epic_tasks RENAME COLUMN rebriefs TO decided;
 UPDATE epic_tasks SET decided = '';
 
--- silent holds the key of the implementer's last return that gave no verdict: the attempt and spec version it ran
--- under, the step's end, reason and kept return, and the commit its worktree holds. A no verdict whose key differs
--- reruns the implementer; one whose key equals it, with no new commit, spends the attempt. '' for none.
-ALTER TABLE epic_tasks ADD COLUMN silent TEXT NOT NULL DEFAULT '';
+-- no_verdict counted the judge, review, verifier and test run units in a row that gave no verdict, and the second
+-- settled the unit. A unit's no verdict is now compared with the no verdicts the build's current unit gave before it
+-- instead, so the count goes and no_verdicts holds them: a JSON list of each no verdict's step or evidence run and its
+-- key, a sha256 of the unit, the attempt and spec version, what the unit judged and how it ended, all facts the engine
+-- stored. A no verdict whose key is none of theirs reruns the unit; one whose key is one of theirs hands the unit on.
+-- '' for none.
+ALTER TABLE epic_tasks DROP COLUMN no_verdict;
+ALTER TABLE epic_tasks ADD COLUMN no_verdicts TEXT NOT NULL DEFAULT '';
 
 -- +goose Down
-ALTER TABLE epic_tasks DROP COLUMN silent;
+-- The count comes back as 00021_task_build.sql defined it, at 0, after the table's last column.
+ALTER TABLE epic_tasks DROP COLUMN no_verdicts;
+ALTER TABLE epic_tasks ADD COLUMN no_verdict INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE epic_tasks RENAME COLUMN decided TO rebriefs;
 UPDATE epic_tasks SET rebriefs = '';

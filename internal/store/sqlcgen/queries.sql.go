@@ -2199,7 +2199,7 @@ func (q *Queries) GetEpicSteererSession(ctx context.Context, id string) (GetEpic
 }
 
 const getEpicTask = `-- name: GetEpicTask :one
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, no_verdict, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, silent, fault FROM epic_tasks WHERE epic = ? AND seq = ?
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault FROM epic_tasks WHERE epic = ? AND seq = ?
 `
 
 type GetEpicTaskParams struct {
@@ -2223,7 +2223,6 @@ func (q *Queries) GetEpicTask(ctx context.Context, arg GetEpicTaskParams) (EpicT
 		&i.Base,
 		&i.Attempt,
 		&i.Rerun,
-		&i.NoVerdict,
 		&i.Held,
 		&i.Step,
 		&i.RedRun,
@@ -2248,7 +2247,7 @@ func (q *Queries) GetEpicTask(ctx context.Context, arg GetEpicTaskParams) (EpicT
 		&i.Kind,
 		&i.Revises,
 		&i.SplitFrom,
-		&i.Silent,
+		&i.NoVerdicts,
 		&i.Fault,
 	)
 	return i, err
@@ -9762,7 +9761,7 @@ func (q *Queries) ListEpicTaskVersions(ctx context.Context, epic string) ([]Epic
 }
 
 const listEpicTasks = `-- name: ListEpicTasks :many
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, no_verdict, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, silent, fault FROM epic_tasks WHERE epic = ? ORDER BY seq
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from, no_verdicts, fault FROM epic_tasks WHERE epic = ? ORDER BY seq
 `
 
 func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, error) {
@@ -9787,7 +9786,6 @@ func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, e
 			&i.Base,
 			&i.Attempt,
 			&i.Rerun,
-			&i.NoVerdict,
 			&i.Held,
 			&i.Step,
 			&i.RedRun,
@@ -9812,7 +9810,7 @@ func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, e
 			&i.Kind,
 			&i.Revises,
 			&i.SplitFrom,
-			&i.Silent,
+			&i.NoVerdicts,
 			&i.Fault,
 		); err != nil {
 			return nil, err
@@ -15374,21 +15372,21 @@ func (q *Queries) SetEpicSummary(ctx context.Context, arg SetEpicSummaryParams) 
 const setEpicTaskBuild = `-- name: SetEpicTaskBuild :execrows
 UPDATE epic_tasks
 SET stage = ?1, base = ?2, attempt = ?3,
-    rerun = ?4, no_verdict = ?5, held = ?6,
+    rerun = ?4, no_verdicts = ?5, held = ?6,
     step = ?7, red_run = ?8, green_run = ?9,
     revision = ?10, failure = ?11, review = ?12,
     refs = ?13, gate_pos = ?14, finding_pos = ?15,
     guard = ?16, decisions = ?17, after_tasks = ?18,
-    question = ?19, decided = ?20, silent = ?21
-WHERE epic = ?22 AND seq = ?23 AND status = 'open'
-  AND stage = ?24 AND base = ?25 AND attempt = ?26
-  AND rerun = ?27 AND no_verdict = ?28 AND held = ?29
-  AND step = ?30 AND red_run = ?31 AND green_run = ?32
-  AND revision = ?33 AND failure = ?34 AND review = ?35
-  AND refs = ?36 AND gate_pos = ?37 AND finding_pos = ?38
-  AND guard = ?39 AND decisions = ?40
-  AND after_tasks = ?41 AND question = ?42
-  AND decided = ?43 AND silent = ?44
+    question = ?19, decided = ?20
+WHERE epic = ?21 AND seq = ?22 AND status = 'open'
+  AND stage = ?23 AND base = ?24 AND attempt = ?25
+  AND rerun = ?26 AND no_verdicts = ?27 AND held = ?28
+  AND step = ?29 AND red_run = ?30 AND green_run = ?31
+  AND revision = ?32 AND failure = ?33 AND review = ?34
+  AND refs = ?35 AND gate_pos = ?36 AND finding_pos = ?37
+  AND guard = ?38 AND decisions = ?39
+  AND after_tasks = ?40 AND question = ?41
+  AND decided = ?42
 `
 
 type SetEpicTaskBuildParams struct {
@@ -15396,7 +15394,7 @@ type SetEpicTaskBuildParams struct {
 	ToBase         string
 	ToAttempt      int64
 	ToRerun        int64
-	ToNoVerdict    int64
+	ToNoVerdicts   string
 	ToHeld         string
 	ToStep         string
 	ToRedRun       string
@@ -15412,14 +15410,13 @@ type SetEpicTaskBuildParams struct {
 	ToAfterTasks   string
 	ToQuestion     int64
 	ToDecided      string
-	ToSilent       string
 	Epic           string
 	Seq            int64
 	FromStage      string
 	FromBase       string
 	FromAttempt    int64
 	FromRerun      int64
-	FromNoVerdict  int64
+	FromNoVerdicts string
 	FromHeld       string
 	FromStep       string
 	FromRedRun     string
@@ -15435,7 +15432,6 @@ type SetEpicTaskBuildParams struct {
 	FromAfterTasks string
 	FromQuestion   int64
 	FromDecided    string
-	FromSilent     string
 }
 
 func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildParams) (int64, error) {
@@ -15444,7 +15440,7 @@ func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildPara
 		arg.ToBase,
 		arg.ToAttempt,
 		arg.ToRerun,
-		arg.ToNoVerdict,
+		arg.ToNoVerdicts,
 		arg.ToHeld,
 		arg.ToStep,
 		arg.ToRedRun,
@@ -15460,14 +15456,13 @@ func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildPara
 		arg.ToAfterTasks,
 		arg.ToQuestion,
 		arg.ToDecided,
-		arg.ToSilent,
 		arg.Epic,
 		arg.Seq,
 		arg.FromStage,
 		arg.FromBase,
 		arg.FromAttempt,
 		arg.FromRerun,
-		arg.FromNoVerdict,
+		arg.FromNoVerdicts,
 		arg.FromHeld,
 		arg.FromStep,
 		arg.FromRedRun,
@@ -15483,7 +15478,6 @@ func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildPara
 		arg.FromAfterTasks,
 		arg.FromQuestion,
 		arg.FromDecided,
-		arg.FromSilent,
 	)
 	if err != nil {
 		return 0, err

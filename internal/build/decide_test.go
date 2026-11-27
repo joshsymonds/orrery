@@ -48,13 +48,13 @@ func TestDecideHeld(t *testing.T) {
 	released.Held = ""
 	released.Rerun = 3
 	parked := store.TaskBuild{
-		Stage: StageGreen, Base: decideBranch, Attempt: 1, Rerun: 1, NoVerdict: 2, Held: HeldParked,
-		Revision: "rev", RedRun: "red-run",
+		Stage: StageGreen, Base: decideBranch, Attempt: 1, Rerun: 1, Held: HeldParked,
+		Revision: "rev", RedRun: "red-run", NoVerdicts: withSeen("", "green-run", "green-key"),
 	}
 	unparked := parked
 	unparked.Held = ""
 	unparked.Rerun = 2
-	unparked.NoVerdict = 0
+	unparked.NoVerdicts = ""
 	runDecideCases(t, Decide, []decideCase{
 		{
 			name: "stopped and running is released with a rerun",
@@ -139,11 +139,32 @@ func TestDecideRed(t *testing.T) {
 	t.Parallel()
 	ended := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	red := store.TaskBuild{Stage: StageRed, Base: decideBranch, Rerun: 1}
+	silentRun := func(id string, exit int) *store.EvidenceRun {
+		return &store.EvidenceRun{
+			ID:          id,
+			Phase:       StageRed,
+			Revision:    decideBranch,
+			Ended:       ended,
+			Exit:        exit,
+			JudgeReason: "judge wrote nothing",
+		}
+	}
+	redView := View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: red}}
+	earlierKey := runNoVerdictKey(redView, silentRun("red-run-1", 1))
 	noVerdictOnce := red
 	noVerdictOnce.Rerun = 2
-	noVerdictOnce.NoVerdict = 1
+	noVerdictOnce.NoVerdicts = withSeen("", "red-run", earlierKey)
 	withVerdict := red
-	withVerdict.NoVerdict = 1
+	withVerdict.NoVerdicts = withSeen("", "red-run-1", earlierKey)
+	newCapture := withVerdict
+	newCapture.Rerun = 2
+	newCapture.NoVerdicts = withSeen(
+		withVerdict.NoVerdicts,
+		"red-run",
+		runNoVerdictKey(redView, silentRun("red-run", 0)),
+	)
+	const repeated = "T3 red: the judge gave no verdict, ending as the judge of run red-run-1 did on a capture like " +
+		"its: judge wrote nothing"
 	passed := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1, RedRun: "red-run"}
 	runDecideCases(t, Decide, []decideCase{
 		{
@@ -178,21 +199,28 @@ func TestDecideRed(t *testing.T) {
 			},
 		},
 		{
-			name: "no verdict once reruns red",
-			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
-				ID: "red-run", Ended: ended, JudgeReason: "judge wrote nothing",
-			}, Task: store.EpicTask{Seq: 3, Build: red}},
+			name: "a first no verdict reruns red with its key",
+			view: View{Epic: decideEpic, Run: silentRun("red-run", 1), Task: store.EpicTask{Seq: 3, Build: red}},
 			want: Action{Kind: ActMove, Next: noVerdictOnce},
 		},
 		{
-			name: "no verdict twice is a note and red moves on",
-			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
-				ID: "red-run", Ended: ended, JudgeReason: "judge wrote nothing",
-			}, Task: store.EpicTask{Seq: 3, Build: withVerdict}},
+			name: "a no verdict on a new capture reruns red",
+			view: View{
+				Epic: decideEpic,
+				Run:  silentRun("red-run", 0),
+				Task: store.EpicTask{Seq: 3, Build: withVerdict},
+			},
+			want: Action{Kind: ActMove, Next: newCapture},
+		},
+		{
+			name: "a no verdict on a capture like an earlier one's is a note and red moves on",
+			view: View{
+				Epic: decideEpic,
+				Run:  silentRun("red-run", 1),
+				Task: store.EpicTask{Seq: 3, Build: withVerdict},
+			},
 			want: Action{
-				Kind: ActMove, Next: passed,
-				Notes: []string{"T3 red: the judge gave no verdict twice: judge wrote nothing"},
-				Tells: []string{"T3 red: the judge gave no verdict twice: judge wrote nothing"},
+				Kind: ActMove, Next: passed, Notes: []string{repeated}, Tells: []string{repeated},
 			},
 		},
 		{
@@ -219,23 +247,23 @@ func TestDecideRed(t *testing.T) {
 func TestDecideImplement(t *testing.T) {
 	t.Parallel()
 	implement := store.TaskBuild{
-		Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, NoVerdict: 1, Step: "impl-step",
-		RedRun: "red-run",
+		Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, Step: "impl-step",
+		RedRun: "red-run", NoVerdicts: withSeen("", "impl-step-0", "earlier-key"),
 	}
 	snapped := implement
 	snapped.Refs = refsSnapshot
 	secondAttempt := implement
 	secondAttempt.Attempt = 2
 	unverdicted := implement
-	unverdicted.NoVerdict = 0
+	unverdicted.NoVerdicts = ""
 	decidedThrice := implement
 	decidedThrice.Decisions = 3
 	orchestrating := implement
 	orchestrating.Stage = StageOrchestrate
-	orchestrating.NoVerdict = 0
+	orchestrating.NoVerdicts = ""
 	orchestratingAgain := decidedThrice
 	orchestratingAgain.Stage = StageOrchestrate
-	orchestratingAgain.NoVerdict = 0
+	orchestratingAgain.NoVerdicts = ""
 	// implementStep is the implementer's step as ended: its end, status, kept return and reason.
 	implementStep := func(end, status, result, reason string) *store.StepRow {
 		return &store.StepRow{ID: "impl-step", End: end, Status: status, Result: result, Reason: reason}
@@ -342,7 +370,7 @@ func TestDecideImplement(t *testing.T) {
 			view: unreadable,
 			want: Action{Kind: ActMove, Next: store.TaskBuild{
 				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 2, Step: "impl-step", RedRun: "red-run",
-				Silent: silentKey(unreadable),
+				NoVerdicts: withSeen("", "impl-step", implementerNoVerdictKey(unreadable)),
 			}},
 		},
 		{
@@ -375,8 +403,8 @@ func TestDecideImplement(t *testing.T) {
 				Task: store.EpicTask{Seq: 3, Build: implement},
 			},
 			want: Action{Kind: ActPause, Next: store.TaskBuild{
-				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, NoVerdict: 1, Step: "impl-step",
-				RedRun: "red-run", Held: HeldStopped,
+				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, Step: "impl-step",
+				RedRun: "red-run", Held: HeldStopped, NoVerdicts: implement.NoVerdicts,
 			}},
 		},
 		{
@@ -386,8 +414,8 @@ func TestDecideImplement(t *testing.T) {
 				Task: store.EpicTask{Seq: 3, Build: implement},
 			},
 			want: Action{Kind: ActMove, Next: store.TaskBuild{
-				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 2, NoVerdict: 1, Step: "impl-step",
-				RedRun: "red-run",
+				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 2, Step: "impl-step",
+				RedRun: "red-run", NoVerdicts: implement.NoVerdicts,
 			}},
 		},
 		{

@@ -779,7 +779,6 @@ CREATE TABLE epic_tasks (
     base TEXT NOT NULL DEFAULT '',
     attempt INTEGER NOT NULL DEFAULT 0,
     rerun INTEGER NOT NULL DEFAULT 0,
-    no_verdict INTEGER NOT NULL DEFAULT 0,
     held TEXT NOT NULL DEFAULT '' CHECK (held IN ('', 'stopped', 'parked', 'waiting', 'asked')),
     step TEXT NOT NULL DEFAULT '',
     red_run TEXT NOT NULL DEFAULT '',
@@ -802,7 +801,7 @@ CREATE TABLE epic_tasks (
     generation INTEGER NOT NULL DEFAULT 0,
     depends_on TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'design')),
-    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, silent TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '',
+    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, no_verdicts TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE llm_accounts (

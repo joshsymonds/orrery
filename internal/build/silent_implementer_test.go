@@ -10,49 +10,66 @@ import (
 )
 
 // silentView returns the view of task 3 at implement on attempt 1, whose implementer step ended done with a return
-// that does not parse, at head, after a previous no verdict whose key is previous.
-func silentView(result, head, previous string) View {
+// that does not parse, at head, with the no verdicts earlier as its build's.
+func silentView(result, head, earlier string) View {
 	return View{
 		Epic: decideEpic, Head: head,
 		Task: store.EpicTask{Seq: 3, Version: 1, Build: store.TaskBuild{
-			Stage: StageImplement, Base: "base", Attempt: 1, Rerun: 1, Step: "impl-step", Silent: previous,
+			Stage: StageImplement, Base: "base", Attempt: 1, Rerun: 1, Step: "impl-step", NoVerdicts: earlier,
 		}},
 		Step: &store.StepRow{ID: "impl-step", End: endDone, Result: result, Reason: "bad return"},
 	}
 }
 
-// TestSilentImplementerIsComparedNotCounted: an implementer's no verdict reruns the unit while something changed since
-// its previous no verdict, a new commit, another return, another attempt or another spec version, however many came
-// before. Only one identical to the previous, at the same commit, spends the attempt, and its failure says so.
+// TestSilentImplementerIsComparedNotCounted: an implementer's no verdict reruns the unit while it differs from every
+// earlier one by an engine fact, a new commit, another end or status, another attempt or another spec version,
+// however many came before. One that repeats any earlier one, at the same commit, spends the attempt and its failure
+// says so, however its return and reason are worded, since those are the model's text and differ on every try.
 func TestSilentImplementerIsComparedNotCounted(t *testing.T) {
 	t.Parallel()
-	previous := silentKey(silentView("not json", "c1", ""))
+	earlier := withSeen("", "impl-step-0", implementerNoVerdictKey(silentView("not json", "c1", "")))
+	changed := func(change func(*View)) View {
+		view := silentView("not json", "c1", earlier)
+		change(&view)
+		return view
+	}
 	for name, view := range map[string]View{
-		"a new commit":           silentView("not json", "c2", previous),
-		"another return":         silentView("still not json", "c1", previous),
-		"another attempt":        func() View { v := silentView("not json", "c1", previous); v.Task.Build.Attempt = 2; return v }(),
-		"another spec version":   func() View { v := silentView("not json", "c1", previous); v.Task.Version = 2; return v }(),
-		"no previous no verdict": silentView("not json", "c1", ""),
+		"a new commit":          silentView("not json", "c2", earlier),
+		"another end":           changed(func(v *View) { v.Step.End = endReturned }),
+		"another status":        changed(func(v *View) { v.Step.Status = "blocked" }),
+		"another attempt":       changed(func(v *View) { v.Task.Build.Attempt = 2 }),
+		"another spec version":  changed(func(v *View) { v.Task.Version = 2 }),
+		"no earlier no verdict": silentView("not json", "c1", ""),
 	} {
 		got := decideImplement(view)
 		want := view.Task.Build
 		want.Rerun++
-		want.Silent = silentKey(view)
+		want.NoVerdicts = withSeen(view.Task.Build.NoVerdicts, "impl-step", implementerNoVerdictKey(view))
 		if got.Kind != ActMove || !reflect.DeepEqual(got.Next, want) {
 			t.Errorf("no verdict after %s = %v %+v, want a rerun keeping its key", name, got.Kind, got.Next)
 		}
 	}
-	got := decideImplement(silentView("not json", "c1", previous))
-	want := Action{Kind: ActFail, Reason: "T3 implement gave no verdict, with the same return as its previous no " +
-		"verdict and no new commit since, at c1: done: bad return"}
+	reworded := silentView("still not json, worded otherwise", "c1", earlier)
+	reworded.Step.Reason = "another bad return"
+	got := decideImplement(reworded)
+	want := Action{Kind: ActFail, Reason: "T3 implement gave no verdict, ending as impl-step-0 did, with the same " +
+		"status and no new commit since, at c1: done: another bad return"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("the same no verdict at the same commit = %+v, want %+v", got, want)
+		t.Errorf("an otherwise worded no verdict at the same commit = %+v, want %+v", got, want)
+	}
+	alternating := silentView("not json", "c1",
+		withSeen(earlier, "impl-step-1", implementerNoVerdictKey(silentView("not json", "c2", ""))))
+	if got := decideImplement(
+		alternating,
+	); got.Kind != ActFail ||
+		!strings.Contains(got.Reason, "ending as impl-step-0") {
+		t.Errorf("a no verdict at c1 after ones at c1 and c2 = %+v, want the attempt spent naming impl-step-0", got)
 	}
 }
 
 // TestSilentImplementerPassReruns: through the runner, an implementer that gives no verdict three times, with a new
-// commit each time, reruns each time on its attempt, the third time included; a fourth no verdict identical to the third,
-// with no new commit, climbs the task one rung with that fact as its failure.
+// commit each time, reruns each time on its attempt, the third time included; a fourth no verdict with the same end at
+// the third's commit, whose return is worded otherwise, climbs the task one rung with that fact as its failure.
 func TestSilentImplementerPassReruns(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
@@ -72,12 +89,12 @@ func TestSilentImplementerPassReruns(t *testing.T) {
 		}
 	}
 	head := buildHead(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}))
-	f.setStep(passStep(StageImplement, 1, 3), endDone, "not json")
+	f.setStep(passStep(StageImplement, 1, 3), endDone, "still not json")
 	before := ladderClimbBefore(f, 1)
 	f.pass()
 	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
-	if failure := f.task().Build.Failure; !strings.HasPrefix(failure, "T1 implement gave no verdict, with the same "+
-		"return as its previous no verdict and no new commit since, at "+head+": done: ") {
+	if failure := f.task().Build.Failure; !strings.HasPrefix(failure, "T1 implement gave no verdict, ending as "+
+		passStep(StageImplement, 1, 2)+" did, with the same status and no new commit since, at "+head+": done: ") {
 		t.Errorf("task failure %q, want the repeat named with its commit", failure)
 	}
 }

@@ -64,9 +64,10 @@ type verifierResult struct {
 // decideGreen returns the action for the green unit of a task: its evidence run at the commit, once it has ended. A
 // test item's unit first decides its reproduction at the commit, and starts the run only once the reproduction's
 // outcome is kept (decideRepro). A run that exited store.EnvironmentExit reruns or parks the unit as environmentRerun
-// decides. A run that is not captured otherwise or not met spends the attempt. A run whose judge gave no verdict twice
-// goes on to review with a note, and its first no verdict reruns the unit. A met run is kept as the green run and goes
-// to the review gates; with none, decideReview accepts it unreviewed.
+// decides. A run that is not captured otherwise or not met spends the attempt. A run whose judge gave no verdict reruns
+// the unit while it differs from every earlier no verdict of the unit, by its capture or by how its judge ended
+// (noVerdictRerun, runNoVerdictKey), and one that repeats an earlier one goes on to review with a note that says so. A
+// met run is kept as the green run and goes to the review gates; with none, decideReview accepts it unreviewed.
 func decideGreen(view View) Action {
 	build := view.Task.Build
 	run := view.Run
@@ -91,10 +92,11 @@ func decideGreen(view View) Action {
 		return spend(view, "green not captured: "+run.NotCaptured)
 	}
 	if run.Verdict == "" {
-		if action, again := silentRerun(view); again {
+		action, earlier, again := noVerdictRerun(view, run.ID, runNoVerdictKey(view, run))
+		if again {
 			return action
 		}
-		note := fmt.Sprintf("%s green: the judge gave no verdict twice: %s", taskLabel(view.Task.Seq), run.JudgeReason)
+		note := fmt.Sprintf("%s green: %s", taskLabel(view.Task.Seq), runRepeated(earlier, run))
 		return noted(view, greenToReview(build, run), note)
 	}
 	if !run.Passed {
@@ -114,14 +116,14 @@ func greenNotMet(run store.EvidenceRun) string {
 }
 
 // greenToReview returns build moved to the review gates with run as its green run: at the first gate, with its rerun
-// and its verdict counted from zero.
+// counted from zero and no no verdicts.
 func greenToReview(build store.TaskBuild, run *store.EvidenceRun) store.TaskBuild {
 	build.Stage = StageReview
 	build.GreenRun = run.ID
 	build.GatePos = 0
 	build.FindingPos = 0
 	build.Rerun = 0
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	return build
 }
 
@@ -182,9 +184,10 @@ func reproNoted(view View, outcome string) (Action, bool) {
 // decideReview returns the action for the review of the build's gate, once its step has ended. A done review holds
 // and moves to the next gate. A failed review with findings stores them, with the test runs its return requests when
 // verify is on, and moves to their verification, or with verify off stores them settled as confirmed and unverified.
-// A step the engine ended failed for a fault it names reruns free (stepFault). Any other end gives no verdict: its
-// first reruns the gate, and its second stores the review undetermined, with the reason it ended so, and moves to the
-// next gate. Past the last gate a design task moves to its design judge
+// A step the engine ended failed for a fault it names reruns free (stepFault). Any other end gives no verdict, which
+// reruns the gate while it ends otherwise than every earlier no verdict of the gate at the build's revision
+// (noVerdictRerun); one that ends as an earlier one did stores the review undetermined, with the reason it ended so and
+// that it repeated, and moves to the next gate. Past the last gate a design task moves to its design judge
 // (decideDesign), and any other task is accepted as reviewed, or as unreviewed when the epic has no review gates.
 func decideReview(view View) Action {
 	build := view.Task.Build
@@ -192,7 +195,7 @@ func decideReview(view View) Action {
 		if view.Task.Kind == store.TaskKindDesign {
 			build.Stage = StageDesign
 			build.Rerun = 0
-			build.NoVerdict = 0
+			build.NoVerdicts = ""
 			return Action{Kind: ActMove, Next: build}
 		}
 		if len(view.ReviewGates) == 0 {
@@ -229,7 +232,7 @@ func decideReview(view View) Action {
 		}
 		build.GatePos++
 		build.Rerun = 0
-		build.NoVerdict = 0
+		build.NoVerdicts = ""
 		return Action{Kind: ActReview, Review: review, Next: build}
 	case endGateFailed:
 		if findings, runs, ok := raisedReview(step.Result, build.Revision); ok {
@@ -248,20 +251,22 @@ func decideReview(view View) Action {
 				review.TestRuns = runs
 			}
 			build.Rerun = 0
-			build.NoVerdict = 0
+			build.NoVerdicts = ""
 			return Action{Kind: ActReview, Review: review, Next: build}
 		}
 	}
-	if action, again := silentRerun(view); again {
+	action, earlier, again := noVerdictRerun(view, step.ID, reviewNoVerdictKey(view, gate, step))
+	if again {
 		return action
 	}
 	review := store.TaskReview{
 		Attempt: build.Attempt, Position: build.GatePos, Gate: gate, Step: step.ID, Verdict: verdictUndetermined,
-		Reason: endText(step),
+		Reason: fmt.Sprintf("%s; it ended as %s did at the same revision, so the gate does not run again",
+			endText(step), earlier),
 	}
 	build.GatePos++
 	build.Rerun = 0
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	return Action{Kind: ActReview, Review: review, Next: build}
 }
 
@@ -269,8 +274,9 @@ func decideReview(view View) Action {
 // verifier, each test run of the review that has no step runs first (decideTestRun). A done or returned verifier
 // stores the finding's result. Once every finding of the review is verified, a confirmed one spends the attempt, and
 // otherwise the build moves to the next gate. A step the engine ended failed for a fault it names reruns free
-// (stepFault). Any other end gives no verdict: its first reruns the verifier, and its second stores the finding
-// undecided, with the reason it ended so.
+// (stepFault). Any other end gives no verdict, which reruns the verifier while it ends otherwise than every earlier no
+// verdict on the finding (noVerdictRerun); one that ends as an earlier one did stores the finding undecided, with the
+// reason it ended so and that it repeated.
 func decideVerify(view View) Action {
 	build := view.Task.Build
 	if run, ok := pendingTestRun(view.Task); ok {
@@ -310,18 +316,21 @@ func decideVerify(view View) Action {
 	case endReturned:
 		return verifiedAction(view, step.ID, resultUndecided, "blocked: "+step.Reason)
 	}
-	if action, again := silentRerun(view); again {
+	action, earlier, again := noVerdictRerun(view, step.ID, verifyNoVerdictKey(view, step))
+	if again {
 		return action
 	}
-	return verifiedAction(view, step.ID, resultUndecided, endText(step))
+	return verifiedAction(view, step.ID, resultUndecided, fmt.Sprintf(
+		"%s; it ended as %s did on the same finding, so the finding is not verified again", endText(step), earlier))
 }
 
 // decideTestRun returns the action for run, the first test run of the build's review with no step. Its step is started
 // under its derived id, and once the step has ended its output is stored as the run's result: a done run's return as
 // testrunner.Output renders it, and a returned run as blocked with its reason. A run that is stopped holds the build,
 // one the engine restarted reruns the unit, and one the engine ended failed for a fault it names reruns the unit free
-// (stepFault). Any other end gives no verdict: its first reruns the unit, and its second stores how it ended as the
-// run's output.
+// (stepFault). Any other end gives no verdict, which reruns the unit while it ends otherwise than every earlier no
+// verdict of the run (noVerdictRerun); one that ends as an earlier one did stores how it ended, and that it repeated, as
+// the run's output.
 func decideTestRun(view View, run store.TaskTestRun) Action {
 	build := view.Task.Build
 	step := view.TestRunStep
@@ -348,18 +357,20 @@ func decideTestRun(view View, run store.TaskTestRun) Action {
 		result.Output = "blocked: " + step.Reason
 		return storedTestRun(build, result)
 	}
-	if action, again := silentRerun(view); again {
+	action, earlier, again := noVerdictRerun(view, step.ID, testRunNoVerdictKey(view, run, step))
+	if again {
 		return action
 	}
-	result.Output = endText(step)
+	result.Output = fmt.Sprintf("%s; it ended as %s did on the same command, so the run is not made again",
+		endText(step), earlier)
 	return storedTestRun(build, result)
 }
 
 // storedTestRun returns the action that stores result as the result of a test run of the build's review. The build
-// stays at verify with its rerun and no-verdict count reset, as a stored verifier leaves it.
+// stays at verify with its rerun reset and no no verdicts, as a stored verifier leaves it.
 func storedTestRun(build store.TaskBuild, result store.TaskTestRunResult) Action {
 	build.Rerun = 0
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	return Action{Kind: ActTestRun, Next: build, TestResult: result}
 }
 
@@ -526,7 +537,7 @@ func verifiedAction(view View, stepID, result, reason string) Action {
 	}
 	build.FindingPos++
 	build.Rerun = 0
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	return Action{Kind: ActFinding, Finding: finding, Next: build}
 }
 
@@ -556,7 +567,7 @@ func settledFindings(view View, findings []store.TaskFinding) Action {
 	build.GatePos++
 	build.FindingPos = 0
 	build.Rerun = 0
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	return Action{Kind: ActMove, Next: build}
 }
 

@@ -249,8 +249,9 @@ func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTa
 }
 
 // readUnit sets the parts of view that describe task's current unit: its evidence run or step by the derived id of the
-// unit, the reproduction check of a test item's green unit with the judge steps of a reproduction that exited 0 without
-// timing out, the step of the test run a verify unit waits on, and how many environment reruns ran just before it.
+// unit, the judge step of an evidence run that ended with no verdict (runJudge), the reproduction check of a test
+// item's green unit with the judge steps of a reproduction that exited 0 without timing out, the step of the test run a
+// verify unit waits on, and how many environment reruns ran just before it.
 func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
 	runID, stepID := unitIDs(unitScope(epic.ID, task), task.Seq, task.Build)
 	if runID != "" {
@@ -260,6 +261,9 @@ func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.Ep
 		}
 		if ok && evidence.Current(run.Spec, runItemOf(task)) {
 			view.Run = &run
+		}
+		if judgeErr := r.runJudge(ctx, view); judgeErr != nil {
+			return judgeErr
 		}
 	}
 	if stepID != "" {
@@ -291,6 +295,21 @@ func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.Ep
 	}
 	view.EnvironmentBefore, err = r.environmentBefore(ctx, epic, task)
 	return err
+}
+
+// runJudge sets the judge step of view's evidence run as the view's RunJudge, when the run ended with no verdict and
+// names a judge step that is stored: how that judge ended is part of the run's no verdict (runNoVerdictKey).
+func (r *Runner) runJudge(ctx context.Context, view *View) error {
+	run := view.Run
+	if run == nil || run.Ended.IsZero() || run.Verdict != "" || run.JudgeStep == "" {
+		return nil
+	}
+	row, ok, err := r.stepRow(ctx, run.JudgeStep)
+	if err != nil || !ok {
+		return err
+	}
+	view.RunJudge = &row
+	return nil
 }
 
 // readRequest sets the parts of view a request reads. An asked build reads whether its question is answered (answered). A

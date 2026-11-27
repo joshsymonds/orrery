@@ -776,7 +776,7 @@ func request(view View) Action {
 	build := view.Task.Build
 	build.Stage = StageOrchestrate
 	build.Step = view.Step.ID
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	return Action{Kind: ActMove, Next: build}
 }
 
@@ -1030,7 +1030,7 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		next.Stage = StageRed
 	}
 	next.Rerun++
-	next.NoVerdict = 0
+	next.NoVerdicts = ""
 	next.Step = ""
 	next.Failure = fallbackText(fallback)
 	next.Decided = key

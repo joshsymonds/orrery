@@ -66,21 +66,43 @@ func TestDecideGreen(t *testing.T) {
 	t.Parallel()
 	ended := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
 	gates := []string{"lint", "security"}
+	silentRun := func(id string, exit int) *store.EvidenceRun {
+		return &store.EvidenceRun{
+			ID: id, Phase: StageGreen, Revision: "rev", Ended: ended, Exit: exit, JudgeReason: "judge wrote nothing",
+		}
+	}
+	greenView := View{Task: store.EpicTask{Build: store.TaskBuild{Stage: StageGreen, Attempt: 1}}}
+	earlierKey := runNoVerdictKey(greenView, silentRun("green-run-1", 1))
 	build := store.TaskBuild{
-		Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2, NoVerdict: 1, Revision: "rev", RedRun: "red-run",
+		Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 2, Revision: "rev", RedRun: "red-run",
+		NoVerdicts: withSeen("", "green-run-1", earlierKey),
 	}
 	firstAttempt := build
 	secondAttempt := build
 	secondAttempt.Attempt = 2
 	noVerdictOnce := build
-	noVerdictOnce.NoVerdict = 0
+	noVerdictOnce.NoVerdicts = ""
 	noVerdictOnce.Rerun = 2
 	reviewed := store.TaskBuild{
 		Stage: StageReview, Base: "base", Attempt: 1, Revision: "rev", RedRun: "red-run", GreenRun: "green-run",
 	}
 	rerunOnce := store.TaskBuild{
-		Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 3, NoVerdict: 1, Revision: "rev", RedRun: "red-run",
+		Stage: StageGreen, Base: "base", Attempt: 1, Rerun: 3, Revision: "rev", RedRun: "red-run",
+		NoVerdicts: withSeen("", "green-run", earlierKey),
 	}
+	newCapture := build
+	newCapture.Rerun = 3
+	newCapture.NoVerdicts = withSeen(
+		build.NoVerdicts,
+		"green-run",
+		runNoVerdictKey(greenView, silentRun("green-run", 0)),
+	)
+	judgedOtherwise := build
+	judgedOtherwise.Rerun = 3
+	judgedOtherwise.NoVerdicts = withSeen(build.NoVerdicts, "green-run", runNoVerdictKey(
+		View{Task: greenView.Task, RunJudge: &store.StepRow{End: "overtime"}}, silentRun("green-run", 1)))
+	const repeated = "T3 green: the judge gave no verdict, ending as the judge of run green-run-1 did on a capture " +
+		"like its: judge wrote nothing"
 	passed := &store.EvidenceRun{ID: "green-run", Ended: ended, Verdict: "holds", Passed: true}
 	tests := []struct {
 		name string
@@ -128,22 +150,31 @@ func TestDecideGreen(t *testing.T) {
 			want: Action{Kind: ActFail, Reason: "green not captured: no log"},
 		},
 		{
-			name: "no verdict once reruns the green run",
-			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
-				ID: "green-run", Ended: ended, JudgeReason: "judge wrote nothing",
-			}, Task: store.EpicTask{Seq: 3, Build: noVerdictOnce}},
+			name: "a first no verdict reruns the green run with its key",
+			view: View{
+				Epic: decideEpic,
+				Run:  silentRun("green-run", 1),
+				Task: store.EpicTask{Seq: 3, Build: noVerdictOnce},
+			},
 			want: Action{Kind: ActMove, Next: rerunOnce},
 		},
 		{
-			name: "no verdict twice moves on to review with a note",
-			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
-				ID: "green-run", Ended: ended, JudgeReason: "judge wrote nothing",
-			}, Task: store.EpicTask{Seq: 3, Build: build}},
-			want: Action{
-				Kind: ActMove, Next: reviewed,
-				Notes: []string{"T3 green: the judge gave no verdict twice: judge wrote nothing"},
-				Tells: []string{"T3 green: the judge gave no verdict twice: judge wrote nothing"},
+			name: "a no verdict on a new capture reruns the green run",
+			view: View{Epic: decideEpic, Run: silentRun("green-run", 0), Task: store.EpicTask{Seq: 3, Build: build}},
+			want: Action{Kind: ActMove, Next: newCapture},
+		},
+		{
+			name: "a no verdict whose judge ended otherwise reruns the green run",
+			view: View{
+				Epic: decideEpic, Run: silentRun("green-run", 1), RunJudge: &store.StepRow{End: "overtime"},
+				Task: store.EpicTask{Seq: 3, Build: build},
 			},
+			want: Action{Kind: ActMove, Next: judgedOtherwise},
+		},
+		{
+			name: "a no verdict on a capture like an earlier one's moves on to review with a note",
+			view: View{Epic: decideEpic, Run: silentRun("green-run", 1), Task: store.EpicTask{Seq: 3, Build: build}},
+			want: Action{Kind: ActMove, Next: reviewed, Notes: []string{repeated}, Tells: []string{repeated}},
 		},
 		{
 			name: "passed without review gates keeps the green run and moves to review",
@@ -207,14 +238,24 @@ func TestDecideReview(t *testing.T) {
 	verifying := store.TaskBuild{
 		Stage: StageVerify, Base: "base", Attempt: 1, Revision: "rev", RedRun: "red-run", GreenRun: "green-run",
 	}
-	noVerdictOnce := build
-	noVerdictOnce.Rerun = 2
-	noVerdictOnce.NoVerdict = 1
-	noVerdictTwice := build
-	noVerdictTwice.NoVerdict = 1
 	reviewStep := func(end, result, reason string) *store.StepRow {
 		return &store.StepRow{ID: "review-step", End: end, Result: result, Reason: reason}
 	}
+	reviewView := View{Task: store.EpicTask{Seq: 3, Build: build}}
+	// noVerdictOnce is the build a first no verdict that ended end reruns the gate with.
+	noVerdictOnce := func(end string) store.TaskBuild {
+		next := build
+		next.Rerun = 2
+		next.NoVerdicts = withSeen("", "review-step", reviewNoVerdictKey(reviewView, "lint", reviewStep(end, "", "")))
+		return next
+	}
+	noVerdictTwice := build
+	noVerdictTwice.NoVerdicts = withSeen("", "review-step-1",
+		reviewNoVerdictKey(reviewView, "lint", reviewStep("failed", "", "")))
+	endedOtherwise := noVerdictTwice
+	endedOtherwise.Rerun = 2
+	endedOtherwise.NoVerdicts = withSeen(noVerdictTwice.NoVerdicts, "review-step",
+		reviewNoVerdictKey(reviewView, "lint", reviewStep("overtime", "", "")))
 	fails := []store.TaskFinding{
 		{
 			Position: 0, ID: "F1", Claim: "claim one", Citation: "assertion one", Location: "a.go:1",
@@ -345,7 +386,7 @@ func TestDecideReview(t *testing.T) {
 				Step: reviewStep("gate_failed", gateFailedUndetermined, "limit ran out"),
 				Task: store.EpicTask{Seq: 3, Build: build},
 			},
-			want: Action{Kind: ActMove, Next: noVerdictOnce},
+			want: Action{Kind: ActMove, Next: noVerdictOnce("gate_failed")},
 		},
 		{
 			name: "gate failed with a blocked return gives no verdict once",
@@ -354,7 +395,7 @@ func TestDecideReview(t *testing.T) {
 				Step: reviewStep("gate_failed", gateBlocked, "gate failed"),
 				Task: store.EpicTask{Seq: 3, Build: build},
 			},
-			want: Action{Kind: ActMove, Next: noVerdictOnce},
+			want: Action{Kind: ActMove, Next: noVerdictOnce("gate_failed")},
 		},
 		{
 			name: "gate failed with no failed assertion gives no verdict once",
@@ -363,7 +404,7 @@ func TestDecideReview(t *testing.T) {
 				Step: reviewStep("gate_failed", gateNoFindings, "gate failed"),
 				Task: store.EpicTask{Seq: 3, Build: build},
 			},
-			want: Action{Kind: ActMove, Next: noVerdictOnce},
+			want: Action{Kind: ActMove, Next: noVerdictOnce("gate_failed")},
 		},
 		{
 			name: "failed gives no verdict once",
@@ -371,10 +412,18 @@ func TestDecideReview(t *testing.T) {
 				Epic: decideEpic, ReviewGates: gates, Step: reviewStep("failed", "", "boom"),
 				Task: store.EpicTask{Seq: 3, Build: build},
 			},
-			want: Action{Kind: ActMove, Next: noVerdictOnce},
+			want: Action{Kind: ActMove, Next: noVerdictOnce("failed")},
 		},
 		{
-			name: "failed twice stores the review undetermined and moves to the next gate",
+			name: "a no verdict that ends otherwise than the earlier one reruns the gate",
+			view: View{
+				Epic: decideEpic, ReviewGates: gates, Step: reviewStep("overtime", "", "past the limit"),
+				Task: store.EpicTask{Seq: 3, Build: noVerdictTwice},
+			},
+			want: Action{Kind: ActMove, Next: endedOtherwise},
+		},
+		{
+			name: "failed as an earlier no verdict did stores the review undetermined and moves to the next gate",
 			view: View{
 				Epic: decideEpic, ReviewGates: gates, Step: reviewStep("failed", "", "boom"),
 				Task: store.EpicTask{Seq: 3, Build: noVerdictTwice},
@@ -383,7 +432,8 @@ func TestDecideReview(t *testing.T) {
 				Kind: ActReview,
 				Review: store.TaskReview{
 					Attempt: 1, Position: 0, Gate: "lint", Step: "review-step", Verdict: verdictUndetermined,
-					Reason: "failed: boom",
+					Reason: "failed: boom; it ended as review-step-1 did at the same revision, so the gate does not " +
+						"run again",
 				},
 				Next: nextGate,
 			},
@@ -503,11 +553,20 @@ func TestDecideVerify(t *testing.T) {
 		Stage: StageReview, Base: "base", Attempt: 1, Revision: "rev", RedRun: "red-run", GreenRun: "green-run",
 		GatePos: 1,
 	}
-	noVerdictOnce := build
-	noVerdictOnce.Rerun = 2
-	noVerdictOnce.NoVerdict = 1
+	verifyView := View{Task: store.EpicTask{Seq: 3, Build: build}}
+	// noVerdictOnce is the build a first no verdict that ended end reruns the verifier with.
+	noVerdictOnce := func(end string) store.TaskBuild {
+		next := build
+		next.Rerun = 2
+		next.NoVerdicts = withSeen("", "verify-step", verifyNoVerdictKey(verifyView, &store.StepRow{End: end}))
+		return next
+	}
 	noVerdictTwice := build
-	noVerdictTwice.NoVerdict = 1
+	noVerdictTwice.NoVerdicts = withSeen(
+		"",
+		"verify-step-1",
+		verifyNoVerdictKey(verifyView, &store.StepRow{End: "failed"}),
+	)
 	stopped := build
 	stopped.Held = HeldStopped
 	restarted := build
@@ -644,17 +703,17 @@ func TestDecideVerify(t *testing.T) {
 					Seq: 3, Build: build, Reviews: verifyReviews(1, "", ""),
 				},
 			},
-			want: Action{Kind: ActMove, Next: noVerdictOnce},
+			want: Action{Kind: ActMove, Next: noVerdictOnce("done")},
 		},
 		{
 			name: "failed gives no verdict once",
 			view: View{Epic: decideEpic, Step: verifyStep("failed", "", "boom"), Task: store.EpicTask{
 				Seq: 3, Build: build, Reviews: verifyReviews(1, "", ""),
 			}},
-			want: Action{Kind: ActMove, Next: noVerdictOnce},
+			want: Action{Kind: ActMove, Next: noVerdictOnce("failed")},
 		},
 		{
-			name: "failed twice stores the finding undecided and moves on",
+			name: "failed as an earlier no verdict did stores the finding undecided and moves on",
 			view: View{Epic: decideEpic, Step: verifyStep("failed", "", "boom"), Task: store.EpicTask{
 				Seq: 3, Build: noVerdictTwice, Reviews: verifyReviews(1, "", ""),
 			}},
@@ -666,7 +725,8 @@ func TestDecideVerify(t *testing.T) {
 					Position: 0,
 					Step:     "verify-step",
 					Result:   resultUndecided,
-					Reason:   "failed: boom",
+					Reason: "failed: boom; it ended as verify-step-1 did on the same finding, so the finding is " +
+						"not verified again",
 				},
 				Next: nextFinding,
 			},
