@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os/exec"
 	"time"
+
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // defaultFetchLimit is how long a fetch of origin's main may take before its turn keeps its epic's base, when Config
@@ -97,9 +99,9 @@ func isAncestorCommit(ctx context.Context, repository, base, commit string) (boo
 	return false, fmt.Errorf("check that %s is an ancestor of %s: %w", base, commit, err)
 }
 
-// tellEpic adds text to epic as a tell. A tell the store refuses is logged.
+// tellEpic adds text to epic as a tell for the owner. A tell the store refuses is logged.
 func (r *Runner) tellEpic(ctx context.Context, epic, text string) {
-	if err := r.store.TellEpic(ctx, epic, text, r.now()); err != nil {
+	if err := r.store.TellEpic(ctx, epic, store.Tell{Text: text, Audience: store.TellOwner}, r.now()); err != nil {
 		r.logger.ErrorContext(ctx, "tell epic its base stays", "epic", epic, "err", err)
 	}
 }

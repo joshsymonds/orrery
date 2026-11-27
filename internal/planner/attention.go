@@ -188,8 +188,8 @@ func (a *Attention) storedIDs(ctx context.Context) (map[string]bool, error) {
 }
 
 // attend passes over one epic. An epic that needs nothing has its notice cleared. Each untold tell is then routed as
-// the epic's notice, unless it is a silent move tell (see store.SilentMoveTell) or a question tell the epic keeps to its
-// steerer (see steererQuestionTell), and marked told. Each open question that is escalated and not yet told is
+// the epic's notice, unless its audience keeps it from the owner (see store.TellAudience.OwnerTold) or it is a question
+// tell the epic keeps to its steerer (see steererQuestionTell), and marked told. Each open question that is escalated and not yet told is
 // routed as its escalation notice and marked told (see escalate), whether or not the epic is heard. Last, the latest
 // turn, when it has ended and is not told, tells the owner once, if the need is one the owner must answer (see
 // tellsOwner), and is marked told. Each notice routed here carries the mark of its turn, tell or escalation, which its
@@ -227,14 +227,15 @@ func (a *Attention) attend(ctx context.Context, entry store.EpicAttention, now t
 }
 
 // tell routes tell of entry as the epic's notice, with the tell's text, unless a stored notice carries its id, and
-// marks it told. A ref move that carries no park question is routed to no surface, so it is only marked told and stays
-// in the epic's tells (see store.SilentMoveTell). A question tell the epic keeps to its steerer is routed to no surface
-// either, and is marked told (see steererQuestionTell). The notice's row marks the tell told in the write that
+// marks it told. A tell whose audience keeps it from the owner is only marked told and stays in the epic's tells: a tell
+// for no one, a ref move that carries no park question, and a tell for the steerer, such as a failed planner turn, while
+// a steering session hears the epic (see store.TellAudience.OwnerTold). A question tell the epic keeps to its steerer is
+// routed to no surface either, and is marked told (see steererQuestionTell). The notice's row marks the tell told in the write that
 // stores it, so a restart after the route finds the tell told whether or not the row is still stored. The mark after
 // the route covers a tell whose row write failed, and a tell whose mark fails is routed again on the next pass only
 // when its notice is not stored.
 func (a *Attention) tell(ctx context.Context, entry store.EpicAttention, tell store.EpicTell, stored map[string]bool) {
-	if !store.SilentMoveTell(tell.Text, tell.Question != nil) && !steererQuestionTell(entry, tell) {
+	if tell.Audience.OwnerTold(entry.Heard) && !steererQuestionTell(entry, tell) {
 		id := tellNoticeID(entry.Epic, tell.Seq)
 		if !stored[id] {
 			a.notify(
@@ -359,12 +360,16 @@ func needOf(entry store.EpicAttention) attentionNeed {
 }
 
 // tellsOwner reports whether the latest turn of entry, whose need is need, gets a notice. A park that waits on the owner
-// and a limit always do. Open questions do when the turn succeeded, asked some, and its epic is not heard: a heard epic's steerer hears
-// its questions, so the turn gets no notice for them.
+// always does. A limit does only when nothing will resume it: no due row of the epic is still due, since a due row
+// resumes the epic at its reset or, for a limit with no known reset, once a limit reading shows the account usable or
+// its backoff has passed. Open questions do when the turn succeeded, asked some, and its epic is not heard: a heard
+// epic's steerer hears its questions, so the turn gets no notice for them.
 func tellsOwner(need attentionNeed, entry store.EpicAttention) bool {
 	switch need {
-	case needPark, needLimit:
+	case needPark:
 		return true
+	case needLimit:
+		return !entry.Resumes
 	case needQuestions:
 		return !entry.Heard && entry.Latest.State == turnSucceeded && entry.LatestAsked > 0
 	default:
@@ -373,16 +378,18 @@ func tellsOwner(need attentionNeed, entry store.EpicAttention) bool {
 }
 
 // bodyOf returns the body of the notice of need for entry: the park body of its open park question, the limit's reset
-// time or that it names none, or each open question with its advice.
+// time or that it names none, with the command that resumes an epic nothing else resumes, or each open question with
+// its advice.
 func bodyOf(need attentionNeed, entry store.EpicAttention) string {
 	switch need {
 	case needPark:
 		return parkBody(entry.Parked, openParkQuestion(entry))
 	case needLimit:
 		if entry.Latest.Resets.IsZero() {
-			return "usage limit, reset time unknown"
+			return "usage limit, reset time unknown, and nothing resumes the epic: orrery epic resume resumes it"
 		}
-		return "usage limit, resets " + entry.Latest.Resets.UTC().Format(time.RFC3339)
+		return "usage limit, resets " + entry.Latest.Resets.UTC().Format(time.RFC3339) +
+			", and nothing resumes the epic: orrery epic resume resumes it"
 	default:
 		lines := make([]string, 0, len(entry.Open))
 		for _, question := range entry.Open {

@@ -234,7 +234,7 @@ type Store interface {
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, changes []store.GateChange,
 	) error
 	SetTaskBuildTelling(
-		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []string, at time.Time,
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []store.Tell, at time.Time,
 	) error
 	SetTaskBuildNotes(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, notes, tells []string, at time.Time,
@@ -265,7 +265,7 @@ type Store interface {
 	StopTask(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
 	ParkTask(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, class store.ParkClass, reason string,
-		at time.Time, tells ...string,
+		at time.Time, tells ...store.Tell,
 	) error
 	ParkEpic(ctx context.Context, epic string, class store.ParkClass, reason string, at time.Time) error
 	SetEpicBranch(ctx context.Context, epic, state string) error

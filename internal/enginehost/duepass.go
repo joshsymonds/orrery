@@ -3,11 +3,42 @@ package enginehost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// LedgerDueAccounts names the account of a due row from the ledger: the account of the newest request of the Claude
+// session of the row's step, which Store reads (store.Store.DueClaudeSession) and Ledger looks up
+// (ledger.Reader.SessionAccount).
+type LedgerDueAccounts struct {
+	Store interface {
+		DueClaudeSession(ctx context.Context, row store.DueResume) (string, bool, error)
+	}
+	Ledger interface {
+		SessionAccount(ctx context.Context, claudeSession string) (string, bool, error)
+	}
+}
+
+// DueAccount returns the account the step of row last sent a request with, and whether it has one.
+func (a *LedgerDueAccounts) DueAccount(ctx context.Context, row store.DueResume) (string, bool, error) {
+	claude, ok, err := a.Store.DueClaudeSession(ctx, row)
+	if err != nil {
+		return "", false, fmt.Errorf("read the claude session of due row %s: %w", row.ID, err)
+	}
+	if !ok {
+		return "", false, nil
+	}
+	account, ok, err := a.Ledger.SessionAccount(ctx, claude)
+	if err != nil {
+		return "", false, fmt.Errorf("read the account of claude session %s: %w", claude, err)
+	}
+	return account, ok, nil
+}
 
 // dueGrace is how long past a due row's reset a pass waits before it resumes the row.
 const dueGrace = 60 * time.Second
@@ -28,17 +59,29 @@ type DueStore interface {
 	ResumeDueEpic(ctx context.Context, id string) (bool, error)
 }
 
-// DueSteps resumes the limited step with id for the usage limit that resets at resets. *Steps satisfies it.
+// DueSteps resumes a limited step. AutoResume resumes the step with id for the usage limit that resets at resets, and
+// ProbeResume the step with id for the limit with no known reset stored at since. *Steps satisfies it.
 type DueSteps interface {
 	AutoResume(ctx context.Context, id string, resets time.Time) error
+	ProbeResume(ctx context.Context, id string, since time.Time) error
 }
 
-// DuePassConfig configures DuePass. Store reads and settles the due rows, Steps resumes the limited steps, Now is the
-// clock, NewTimer arms a timer that sends on its channel once, after a duration, and returns the timer's stop, and Logger
-// logs a failed resume or close. A nil NewTimer wraps time.NewTimer, and a nil Logger discards.
+// DueAccounts names the account whose usage a due row waits on, and whether it knows one. *LedgerDueAccounts satisfies
+// it.
+type DueAccounts interface {
+	DueAccount(ctx context.Context, row store.DueResume) (string, bool, error)
+}
+
+// DuePassConfig configures DuePass. Store reads and settles the due rows, Steps resumes the limited steps, Accounts and
+// Readings say whether the account of a probe row is usable again (see probeMoment), Now is the clock, NewTimer arms a
+// timer that sends on its channel once, after a duration, and returns the timer's stop, and Logger logs a failed resume
+// or close. A nil Accounts or Readings leaves every probe row to its backoff. A nil NewTimer wraps time.NewTimer, and a
+// nil Logger discards.
 type DuePassConfig struct {
 	Store    DueStore
 	Steps    DueSteps
+	Accounts DueAccounts
+	Readings LimitProbeReadings
 	Now      func() time.Time
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
 	Logger   *slog.Logger
@@ -144,8 +187,13 @@ func (d *DuePass) pass(ctx context.Context) (time.Time, bool) {
 		return now.Add(dueRetry), true
 	}
 	var next dueMoment
+	readings := d.probeReadings(ctx, rows)
 	for _, row := range rows {
-		if moment := row.Resets.Add(dueGrace); now.Before(moment) {
+		moment := row.Resets.Add(dueGrace)
+		if row.Probe {
+			moment = d.probeMoment(ctx, row, readings, now)
+		}
+		if now.Before(moment) {
 			next.add(moment)
 			continue
 		}
@@ -179,11 +227,88 @@ func (m *dueMoment) add(moment time.Time) {
 	}
 }
 
+// probeReadings returns the limit readings a pass reads for its probe rows, or nil when rows holds none, the pass has no
+// Readings, or the read fails, which is logged: each probe row then waits for its backoff.
+func (d *DuePass) probeReadings(ctx context.Context, rows []store.DueResume) []ledger.Reading {
+	if d.cfg.Readings == nil || !slices.ContainsFunc(rows, func(row store.DueResume) bool { return row.Probe }) {
+		return nil
+	}
+	readings, err := d.cfg.Readings.Readings(ctx)
+	if err != nil {
+		d.cfg.Logger.ErrorContext(ctx, "read limit readings for probe rows", "error", err)
+		return nil
+	}
+	return readings
+}
+
+// probeMoment returns the moment the probe row row is resumed: a row for a limit with no known reset. Its account is
+// read through cfg.Accounts, and its readings from readings, the latest reading of each claim. A reading refuses the
+// account when it is rejected and its reset, if it names one, has not passed. When at least one of them was observed
+// after the limit was stored and none refuses the account, the account is usable again, and the moment is now. When
+// a reading observed after the limit refuses the account and names its reset, the moment is the latest such reset plus
+// dueGrace, as a row with that reset would wait. Otherwise, with no account, no reading since the limit, or a rejection
+// with no reset, the moment is the limit's time plus callRetryWait of the row's attempt, the backoff of a call that
+// failed that many times in a row. A failed account read is logged and leaves the row to its backoff.
+func (d *DuePass) probeMoment(
+	ctx context.Context,
+	row store.DueResume,
+	readings []ledger.Reading,
+	now time.Time,
+) time.Time {
+	backoff := row.Since.Add(callRetryWait(int(max(row.Attempt, 1))))
+	if d.cfg.Accounts == nil || readings == nil {
+		return backoff
+	}
+	account, ok, err := d.cfg.Accounts.DueAccount(ctx, row)
+	if err != nil {
+		d.cfg.Logger.ErrorContext(ctx, "read the account of a probe row", "id", row.ID, "error", err)
+		return backoff
+	}
+	if !ok {
+		return backoff
+	}
+	switch usable, reset := accountReadings(readings, account, row.Since, now); {
+	case usable:
+		return now
+	case reset != 0:
+		return time.Unix(reset, 0).Add(dueGrace)
+	}
+	return backoff
+}
+
+// accountReadings reads what readings say of account since the limit stored at since: usable when at least one of its
+// readings was observed after since and none refuses it, and otherwise reset, the latest reset a reading observed after
+// since names while it still refuses the account, or 0 for none. A reading refuses the account when it is rejected and
+// its reset, if it names one, has not passed at now.
+func accountReadings(readings []ledger.Reading, account string, since, now time.Time) (usable bool, reset int64) {
+	var fresh, rejected bool
+	for _, reading := range readings {
+		if reading.Account != account {
+			continue
+		}
+		refuses := reading.Status == rateLimitRejected && (reading.Reset == nil || *reading.Reset > now.Unix())
+		rejected = rejected || refuses
+		if reading.Observed <= since.Unix() {
+			continue
+		}
+		fresh = true
+		if refuses && reading.Reset != nil {
+			reset = max(reset, *reading.Reset)
+		}
+	}
+	return fresh && !rejected, reset
+}
+
 // resumeStep resumes the limited step of row for the reset row names. A refusal by the step's gate leaves the row due for
 // a retry, which it reports, and so does any other error, which is logged. A step that is not limited at that reset, has ended, or has no row is closed with no
 // resume. A successful resume is closed by its own write.
 func (d *DuePass) resumeStep(ctx context.Context, row store.DueResume) (retry bool) {
-	err := d.cfg.Steps.AutoResume(ctx, row.Target, row.Resets)
+	var err error
+	if row.Probe {
+		err = d.cfg.Steps.ProbeResume(ctx, row.Target, row.Since)
+	} else {
+		err = d.cfg.Steps.AutoResume(ctx, row.Target, row.Resets)
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, ErrStepGating):

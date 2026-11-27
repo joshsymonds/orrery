@@ -368,3 +368,43 @@ func TestLimitsProbeIdleFailures(t *testing.T) {
 		}
 	})
 }
+
+// TestLimitsProbeCallsProbedAfterAPassThatProbed checks that a pass that runs a probe calls Probed once its probes have
+// ended, so the due pass reads the new reading, and that a pass that probes nothing does not call it.
+func TestLimitsProbeCallsProbedAfterAPassThatProbed(t *testing.T) {
+	now := idleProbeStart()
+	for _, tc := range []struct {
+		name     string
+		readings []ledger.Reading
+		probes   int
+	}{
+		{name: "a due probe", probes: 1, readings: []ledger.Reading{
+			{Account: idleProbeStale, Claim: "5h", Observed: idleProbeObserved(now, 20*time.Minute)},
+		}},
+		{name: "no due probe", probes: 0, readings: []ledger.Reading{
+			{Account: idleProbeStale, Claim: "5h", Observed: idleProbeObserved(now, 5*time.Minute)},
+			{Account: idleProbeStale, Claim: idleProbeWeekly, Observed: idleProbeObserved(now, 5*time.Minute)},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			accounts := idleProbeAccounts{accounts: []store.Account{{ID: idleProbeStale}}}
+			rec := &idleProbeRecorder{}
+			cfg := idleProbeConfig(t, accounts, idleProbeReadings{readings: tc.readings},
+				func() time.Time { return now }, rec)
+			probed := 0
+			cfg.Probed = func() {
+				if len(rec.cmds) == 0 {
+					t.Error("Probed was called before the pass's probe ran")
+				}
+				probed++
+			}
+
+			NewLimitProber(cfg).Pass(t.Context())
+
+			if len(rec.cmds) != tc.probes || probed != tc.probes {
+				t.Errorf("the pass ran %d probes and called Probed %d times, want %d and %d",
+					len(rec.cmds), probed, tc.probes, tc.probes)
+			}
+		})
+	}
+}

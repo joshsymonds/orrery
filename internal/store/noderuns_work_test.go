@@ -177,16 +177,44 @@ func TestCheckNodeRefsOnlyAddsTellsOnce(t *testing.T) {
 		t.Fatalf("EndNodes: %v", err)
 	}
 
-	if err := s.CheckNodeRefs(ctx, workEpic, "check", 1, []string{"moved a"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"check",
+		1,
+		[]store.Tell{{Text: "moved a", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("CheckNodeRefs: %v", err)
 	}
-	if err := s.CheckNodeRefs(ctx, workEpic, "check", 1, []string{"moved b"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"check",
+		1,
+		[]store.Tell{{Text: "moved b", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("repeat CheckNodeRefs: %v", err)
 	}
-	if err := s.CheckNodeRefs(ctx, workEpic, "check", 2, []string{"moved c"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"check",
+		2,
+		[]store.Tell{{Text: "moved c", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("CheckNodeRefs at another attempt: %v", err)
 	}
-	if err := s.CheckNodeRefs(ctx, workEpic, "done", 1, []string{"moved d"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"done",
+		1,
+		[]store.Tell{{Text: "moved d", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("CheckNodeRefs of an ended run: %v", err)
 	}
 

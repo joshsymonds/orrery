@@ -57,10 +57,10 @@ func (s *Store) RecordNodeResult(ctx context.Context, epic, path string, attempt
 }
 
 // CheckNodeRefs records, in one write, that the refs of the running run at path of epic at attempt were checked, and
-// adds each of tells as a tell. A run whose refs were checked already, a run at another attempt and a run that is not
+// adds each of tells as a tell for its audience. A run whose refs were checked already, a run at another attempt and a run that is not
 // running change nothing, so a repeat adds no tell.
 func (s *Store) CheckNodeRefs(
-	ctx context.Context, epic, path string, attempt int64, tells []string, at time.Time,
+	ctx context.Context, epic, path string, attempt int64, tells []Tell, at time.Time,
 ) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		checked, err := queries.CheckEpicNodeRefs(ctx, sqlcgen.CheckEpicNodeRefsParams{
@@ -72,7 +72,7 @@ func (s *Store) CheckNodeRefs(
 		if checked == 0 {
 			return nil
 		}
-		return insertTells(ctx, queries, epic, tells, at)
+		return insertTellsOf(ctx, queries, epic, tells, at)
 	})
 }
 

@@ -290,7 +290,7 @@ CREATE TABLE epic_tells (
     seq INTEGER NOT NULL,
     text TEXT NOT NULL,
     at INTEGER NOT NULL,
-    told INTEGER NOT NULL DEFAULT 0, question INTEGER NOT NULL DEFAULT 0, steerer_delivered INTEGER NOT NULL DEFAULT 0,
+    told INTEGER NOT NULL DEFAULT 0, question INTEGER NOT NULL DEFAULT 0, steerer_delivered INTEGER NOT NULL DEFAULT 0, audience TEXT NOT NULL DEFAULT 'owner' CHECK (audience IN ('owner', 'steerer', 'none')),
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE epic_workflow_nodes (
@@ -309,7 +309,7 @@ CREATE TABLE due_resumes (
     target TEXT NOT NULL,
     resets INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('due', 'done'))
-);
+, probe INTEGER NOT NULL DEFAULT 0 CHECK (probe IN (0, 1)), since INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX due_resumes_target ON due_resumes (kind, target, resets);
 CREATE INDEX due_resumes_due ON due_resumes (resets, id) WHERE state = 'due';
 CREATE TABLE told_limit_steps (
@@ -1269,7 +1269,10 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,130,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,131,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,132,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (130,133,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);

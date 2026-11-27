@@ -139,14 +139,26 @@ func TestLimitedStepLoopWithLaterResetAddsSecondDueRow(t *testing.T) {
 	}
 }
 
-func TestStepLoopWithUnknownResetOrNoLimitAddsNoDueRow(t *testing.T) {
+// TestStepLoopWithUnknownResetAddsOneProbeRow: a limit with no known reset stores the step's probe row, stored at the
+// write's time, once however often the loop state is stored while the limit holds, and a loop state with no limit adds
+// none.
+func TestStepLoopWithUnknownResetAddsOneProbeRow(t *testing.T) {
 	t.Parallel()
 	s := openDueStore(t)
 	applyDue(t, s, StepLoop{ID: "s1", Limited: true, LimitKind: "usage"})
-	applyDue(t, s, StepLoop{ID: "s1", LimitResets: time.Unix(dueResetA, 0)})
+	applyDue(t, s, StepLoop{ID: "s1", Limited: true, LimitKind: "usage"})
+	applyDue(t, s, StepLoop{ID: "s2", LimitResets: time.Unix(dueResetA, 0)})
 
-	if got := dueIDs(t, s); len(got) != 0 {
-		t.Fatalf("due rows for an unknown reset or no limit = %v, want none", got)
+	rows, err := s.DueResumes(context.Background())
+	if err != nil {
+		t.Fatalf("DueResumes: %v", err)
+	}
+	want := []DueResume{{
+		ID: probeDueID(dueKindStep, "s1", 1), Kind: dueKindStep, Target: "s1", Probe: true,
+		Since: time.Unix(engineNowAt().Unix(), 0), Attempt: 1,
+	}}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("due rows for an unknown reset and no limit = %+v, want %+v", rows, want)
 	}
 }
 

@@ -275,11 +275,14 @@ type DesignStepRead struct {
 }
 
 type DueResume struct {
-	ID     string
-	Kind   string
-	Target string
-	Resets int64
-	State  string
+	ID      string
+	Kind    string
+	Target  string
+	Resets  int64
+	State   string
+	Probe   int64
+	Since   int64
+	Attempt int64
 }
 
 type EnginePromptFailed struct {
@@ -873,6 +876,7 @@ type EpicTell struct {
 	Told             int64
 	Question         int64
 	SteererDelivered int64
+	Audience         string
 }
 
 type EpicTrigger struct {

@@ -135,7 +135,7 @@ func TestEpicHistoryReadsTriggersByCreatedThenIDAndTellsBySeq(t *testing.T) {
 			{ID: "a-trigger", Cause: "first cause", State: "pending", Created: later},
 			{ID: "b-trigger", Cause: "second cause", State: "pending", Created: later},
 		},
-		Tells: []EpicTell{{Seq: 1, Text: "Parked for the history test", At: parkedAt}},
+		Tells: []EpicTell{{Seq: 1, Text: "Parked for the history test", At: parkedAt, Audience: TellOwner}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("EpicHistory = %+v, want %+v", got, want)

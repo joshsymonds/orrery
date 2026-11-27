@@ -73,7 +73,7 @@ type Store interface {
 	EndPlanBuilt(ctx context.Context, epic string, ends []store.NodeEnd, at time.Time) error
 	PrepareNode(ctx context.Context, epic, path string, attempt int64, revision, refs string) error
 	RecordNodeResult(ctx context.Context, epic, path string, attempt int64, result string) error
-	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []string, at time.Time) error
+	CheckNodeRefs(ctx context.Context, epic, path string, attempt int64, tells []store.Tell, at time.Time) error
 	StartRelease(ctx context.Context, epic string, at time.Time) error
 	StopRelease(ctx context.Context, epic, path string, attempt int64, reason string, at time.Time) error
 	ReplanRelease(

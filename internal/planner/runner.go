@@ -40,7 +40,7 @@ type Store interface {
 	GapTurns(ctx context.Context, epic string) ([]store.GapTurn, error)
 	ParkHistory(ctx context.Context, epic string) (store.ParkHistory, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
-	TellEpic(ctx context.Context, epic, text string, at time.Time) error
+	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
 }
 
 // Steps starts planner steps, subscribes to their ends and holds, and stops them. *enginehost.Steps satisfies it.

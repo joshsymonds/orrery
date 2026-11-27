@@ -104,7 +104,7 @@ func TestMoveEpicBase(t *testing.T) {
 		if row.Base != baseTo || row.StoredBase != baseTo {
 			t.Errorf("base and stored base = %q and %q, want both %q", row.Base, row.StoredBase, baseTo)
 		}
-		want := []store.EpicTell{{Seq: 1, Text: baseMovedText, At: at}}
+		want := []store.EpicTell{{Seq: 1, Text: baseMovedText, At: at, Audience: store.TellOwner}}
 		if got := untoldTellsOfBuildEpic(ctx, t, s); !reflect.DeepEqual(got, want) {
 			t.Errorf("tells after the move = %+v, want %+v", got, want)
 		}
@@ -158,10 +158,10 @@ func TestTellEpic(t *testing.T) {
 	s := openBaseStore(ctx, t, baseFrom)
 	at := time.Unix(1700000900, 0)
 
-	if err := s.TellEpic(ctx, buildEpic, "first tell", at); err != nil {
+	if err := s.TellEpic(ctx, buildEpic, store.Tell{Text: "first tell", Audience: store.TellOwner}, at); err != nil {
 		t.Fatalf("TellEpic: %v", err)
 	}
-	want := []store.EpicTell{{Seq: 1, Text: "first tell", At: at}}
+	want := []store.EpicTell{{Seq: 1, Text: "first tell", At: at, Audience: store.TellOwner}}
 	if got := untoldTellsOfBuildEpic(ctx, t, s); !reflect.DeepEqual(got, want) {
 		t.Errorf("tells after TellEpic = %+v, want %+v", got, want)
 	}

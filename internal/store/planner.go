@@ -1031,11 +1031,12 @@ func storedResetsOf(free TurnFree) (int64, bool) {
 	}
 }
 
-// pauseFreed pauses epic for the turn free ends and records the source of the pause. A turn that is not a Limit
-// records pauseOwner. A Limit records pauseLimit and, for a known reset, stores the epic's due row for that reset in
-// the same write. A Limit over a pause its owner made, recorded as pauseOwner or with no source, leaves that pause and
-// its source as they are and stores no row, since the owner's pause wins over a reset.
-func pauseFreed(ctx context.Context, queries *sqlcgen.Queries, epic string, free TurnFree) error {
+// pauseFreed pauses epic for the turn free ends at at and records the source of the pause. A turn that is not a Limit
+// records pauseOwner. A Limit records pauseLimit and stores the epic's due row in the same write: for a known reset, the
+// row of that reset, and for none, a probe row stored at at. A Limit over a pause its owner made, recorded as pauseOwner
+// or with no source, leaves that pause and its source as they are and stores no row, since the owner's pause wins over
+// a reset.
+func pauseFreed(ctx context.Context, queries *sqlcgen.Queries, epic string, free TurnFree, at time.Time) error {
 	if !free.Limit {
 		return pauseEpicAs(ctx, queries, epic, pauseOwner)
 	}
@@ -1046,16 +1047,17 @@ func pauseFreed(ctx context.Context, queries *sqlcgen.Queries, epic string, free
 	if head.Paused != 0 && head.PauseSource != pauseLimit {
 		return nil
 	}
-	return pauseLimitedEpic(ctx, queries, epic, free.Resets)
+	return pauseLimitedEpic(ctx, queries, epic, free.Resets, at)
 }
 
-// pauseLimitedEpic pauses epic with pauseLimit and, when resets is known, stores the epic's due row for that reset.
-func pauseLimitedEpic(ctx context.Context, queries *sqlcgen.Queries, epic string, resets time.Time) error {
+// pauseLimitedEpic pauses epic with pauseLimit and stores its due row: for a known resets the row of that reset, and
+// for none a probe row stored at at, which a limit reading or the backoff resumes.
+func pauseLimitedEpic(ctx context.Context, queries *sqlcgen.Queries, epic string, resets, at time.Time) error {
 	if err := pauseEpicAs(ctx, queries, epic, pauseLimit); err != nil {
 		return err
 	}
 	if resets.IsZero() {
-		return nil
+		return insertProbeDueResume(ctx, queries, dueKindEpic, epic, at)
 	}
 	return insertDueResume(ctx, queries, dueKindEpic, epic, resets.Unix())
 }
@@ -1074,8 +1076,9 @@ func pauseEpicAs(ctx context.Context, queries *sqlcgen.Queries, epic, source str
 }
 
 // FailTurn ends the running turn seq of epic as failed with reason, cut to TurnReasonMax bytes, and returns the triggers
-// it claimed to pending with turn 0, in one write. The same write tells the owner the failure as `planner turn <seq>
-// failed: <reason>`. A failed turn parks nothing, so the epic's next turn is claimed as any turn is. A turn that is not
+// it claimed to pending with turn 0, in one write. The same write adds the failure as a tell for the steerer
+// (TellSteerer), `planner turn <seq> failed: <reason>`, which the owner is told only while no steering session hears the
+// epic. A failed turn parks nothing, so the epic's next turn is claimed as any turn is. A turn that is not
 // running, or does not exist, is ErrTurnNotRunning and writes nothing.
 func (s *Store) FailTurn(ctx context.Context, epic string, turn int64, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -1083,7 +1086,14 @@ func (s *Store) FailTurn(ctx context.Context, epic string, turn int64, reason st
 		if err := endTurn(ctx, queries, epic, turn, "failed", stored, at); err != nil {
 			return err
 		}
-		return insertTell(ctx, queries, epic, fmt.Sprintf("planner turn %d failed: %s", turn, stored), at)
+		return insertTellTo(
+			ctx,
+			queries,
+			epic,
+			fmt.Sprintf("planner turn %d failed: %s", turn, stored),
+			TellSteerer,
+			at,
+		)
 	})
 }
 
@@ -1107,7 +1117,7 @@ func (s *Store) FreeTurn(ctx context.Context, epic string, turn int64, free Turn
 			}
 		}
 		if free.Pause {
-			if err := pauseFreed(ctx, queries, epic, free); err != nil {
+			if err := pauseFreed(ctx, queries, epic, free, at); err != nil {
 				return err
 			}
 		}

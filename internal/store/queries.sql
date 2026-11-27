@@ -1285,7 +1285,7 @@ SELECT * FROM epic_task_refused WHERE epic = ? ORDER BY task, created, path;
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_tells WHERE epic = ?;
 
 -- name: InsertEpicTell :exec
-INSERT INTO epic_tells (epic, seq, text, at, told) VALUES (?, ?, ?, ?, 0);
+INSERT INTO epic_tells (epic, seq, text, at, told, audience) VALUES (?, ?, ?, ?, 0, ?);
 
 -- name: InsertEpicQuestionTell :exec
 INSERT INTO epic_tells (epic, seq, text, at, told, question) VALUES (?, ?, ?, ?, 0, ?);
@@ -1297,7 +1297,8 @@ SELECT * FROM epic_tells WHERE epic = ? ORDER BY seq;
 UPDATE epic_tells SET told = 1 WHERE epic = ? AND seq = ?;
 
 -- name: ListUndeliveredEpicTells :many
-SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question
+SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question,
+    epic_tells.audience
 FROM epic_tells JOIN epics ON epics.id = epic_tells.epic
 WHERE epic_tells.steerer_delivered = 0
 ORDER BY epic_tells.epic, epic_tells.seq;
@@ -1577,6 +1578,20 @@ WHERE NOT EXISTS (
     WHERE due_resumes.kind = sqlc.arg(kind) AND due_resumes.target = sqlc.arg(target)
       AND due_resumes.resets >= sqlc.arg(resets)
 );
+
+-- name: CountProbeDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1;
+
+-- name: InsertProbeDueResume :exec
+INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt)
+SELECT sqlc.arg(id), sqlc.arg(kind), sqlc.arg(target), 0, 'due', 1, sqlc.arg(since), sqlc.arg(attempt)
+WHERE NOT EXISTS (
+    SELECT 1 FROM due_resumes
+    WHERE due_resumes.kind = sqlc.arg(kind) AND due_resumes.target = sqlc.arg(target) AND due_resumes.state = 'due'
+);
+
+-- name: CountOpenDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND state = 'due';
 
 -- name: GetDueResume :one
 SELECT * FROM due_resumes WHERE id = ?;

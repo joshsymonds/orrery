@@ -35,7 +35,10 @@ func TestAttentionListsUntoldTellsInSeqOrderAndTheLatestTellTime(t *testing.T) {
 	tellBuildEpic(ctx, t, s, "second tell", second)
 
 	got := attentionOfBuildEpic(ctx, t, s)
-	want := []store.EpicTell{{Seq: 1, Text: "first tell", At: first}, {Seq: 2, Text: "second tell", At: second}}
+	want := []store.EpicTell{
+		{Seq: 1, Text: "first tell", At: first, Audience: store.TellOwner},
+		{Seq: 2, Text: "second tell", At: second, Audience: store.TellOwner},
+	}
 	if !reflect.DeepEqual(got.Tells, want) {
 		t.Errorf("Tells = %+v, want %+v", got.Tells, want)
 	}
@@ -56,7 +59,7 @@ func TestMarkTellToldDropsTheTellFromAttentionAndKeepsTheLatestTellTime(t *testi
 		t.Fatalf("MarkTellTold of tell 1: %v", err)
 	}
 	got := attentionOfBuildEpic(ctx, t, s)
-	want := []store.EpicTell{{Seq: 2, Text: "second tell", At: second}}
+	want := []store.EpicTell{{Seq: 2, Text: "second tell", At: second, Audience: store.TellOwner}}
 	if !reflect.DeepEqual(got.Tells, want) {
 		t.Errorf("Tells after MarkTellTold of tell 1 = %+v, want %+v", got.Tells, want)
 	}

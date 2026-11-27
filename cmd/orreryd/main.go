@@ -1259,7 +1259,7 @@ func startSessions(
 		host.startTitles(ctx, st, haiku, logger)
 		host.startTurnEnded(ctx, st, haiku, opts.models, logger)
 		host.startReports(ctx, st, haiku, logger)
-		host.startDue(ctx, st, opts.dueNow, logger)
+		host.startDue(ctx, st, opts.dueNow, getenv, logger)
 		host.startIdle(ctx)
 		// Every loop above is started, so a failed prober start shuts down what shutdown stops.
 		if err := host.startProbes(ctx, st, opts, getenv, logger); err != nil {
@@ -2214,17 +2214,29 @@ func (h *sessionHost) startWriter(ctx context.Context) {
 
 // startDue resumes the due rows over st until stop, by the clock now, or time.Now when now is nil. It passes once when it
 // starts, then on each wake of the due relay (see dueWakeRelay) and at each due row's moment. Its steps are the host's
-// steps, which startSessions has re-adopted before it starts the pass.
-func (h *sessionHost) startDue(ctx context.Context, st *store.Store, now func() time.Time, logger *slog.Logger) {
+// steps, which startSessions has re-adopted before it starts the pass. A probe row, a limit with no known reset, is
+// resumed on the limit readings of the ledger beside st's store file, which getenv locates, and the account each row's
+// step last sent a request with; when the store path does not resolve, each probe row waits for its backoff.
+func (h *sessionHost) startDue(
+	ctx context.Context, st *store.Store, now func() time.Time, getenv func(string) string, logger *slog.Logger,
+) {
 	if now == nil {
 		now = time.Now
 	}
-	due := enginehost.NewDuePass(enginehost.DuePassConfig{
+	config := enginehost.DuePassConfig{
 		Store:  st,
 		Steps:  h.steps,
 		Now:    now,
 		Logger: logger,
-	})
+	}
+	if storePath, err := store.Path(getenv); err == nil {
+		reader := ledger.NewReader(ledger.Path(storePath))
+		config.Readings = reader
+		config.Accounts = &enginehost.LedgerDueAccounts{Store: st, Ledger: reader}
+	} else {
+		logger.ErrorContext(ctx, "due pass: probe rows wait for their backoff", "err", err)
+	}
+	due := enginehost.NewDuePass(config)
 	h.dueWake.set(due.Wake)
 	var dueCtx context.Context
 	dueCtx, h.stopDue = context.WithCancel(ctx)
@@ -2269,6 +2281,7 @@ func (h *sessionHost) startProbes(
 		NewTimer: opts.probeTimer,
 		Exec:     opts.probeExec,
 		Logger:   logger,
+		Probed:   h.dueWake.Wake,
 	})
 	st.OnAccountAdded(func(string) { prober.Wake() })
 	var probesCtx context.Context

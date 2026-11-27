@@ -611,6 +611,22 @@ func (q *Queries) CountMemberGrants(ctx context.Context, member string) (int64, 
 	return count, err
 }
 
+const countOpenDueResumesOf = `-- name: CountOpenDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND state = 'due'
+`
+
+type CountOpenDueResumesOfParams struct {
+	Kind   string
+	Target string
+}
+
+func (q *Queries) CountOpenDueResumesOf(ctx context.Context, arg CountOpenDueResumesOfParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOpenDueResumesOf, arg.Kind, arg.Target)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOpenRequirementAmendments = `-- name: CountOpenRequirementAmendments :one
 SELECT COUNT(*) FROM epic_amendments
 WHERE epic = ? AND requirement = ? AND state IN ('checking', 'capturing')
@@ -659,6 +675,22 @@ func (q *Queries) CountPendingEpicTriggers(ctx context.Context, epic string) (in
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const countProbeDueResumesOf = `-- name: CountProbeDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1
+`
+
+type CountProbeDueResumesOfParams struct {
+	Kind   string
+	Target string
+}
+
+func (q *Queries) CountProbeDueResumesOf(ctx context.Context, arg CountProbeDueResumesOfParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countProbeDueResumesOf, arg.Kind, arg.Target)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const countRouteContext = `-- name: CountRouteContext :one
@@ -1754,7 +1786,7 @@ func (q *Queries) GetDesignQuestion(ctx context.Context, arg GetDesignQuestionPa
 }
 
 const getDueResume = `-- name: GetDueResume :one
-SELECT id, kind, target, resets, state FROM due_resumes WHERE id = ?
+SELECT id, kind, target, resets, state, probe, since, attempt FROM due_resumes WHERE id = ?
 `
 
 func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error) {
@@ -1766,6 +1798,9 @@ func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error
 		&i.Target,
 		&i.Resets,
 		&i.State,
+		&i.Probe,
+		&i.Since,
+		&i.Attempt,
 	)
 	return i, err
 }
@@ -5000,14 +5035,15 @@ func (q *Queries) InsertEpicTaskVersion(ctx context.Context, arg InsertEpicTaskV
 }
 
 const insertEpicTell = `-- name: InsertEpicTell :exec
-INSERT INTO epic_tells (epic, seq, text, at, told) VALUES (?, ?, ?, ?, 0)
+INSERT INTO epic_tells (epic, seq, text, at, told, audience) VALUES (?, ?, ?, ?, 0, ?)
 `
 
 type InsertEpicTellParams struct {
-	Epic string
-	Seq  int64
-	Text string
-	At   int64
+	Epic     string
+	Seq      int64
+	Text     string
+	At       int64
+	Audience string
 }
 
 func (q *Queries) InsertEpicTell(ctx context.Context, arg InsertEpicTellParams) error {
@@ -5016,6 +5052,7 @@ func (q *Queries) InsertEpicTell(ctx context.Context, arg InsertEpicTellParams) 
 		arg.Seq,
 		arg.Text,
 		arg.At,
+		arg.Audience,
 	)
 	return err
 }
@@ -5592,6 +5629,34 @@ func (q *Queries) InsertPlannerUnresolvable(ctx context.Context, arg InsertPlann
 		arg.Gap,
 		arg.Reason,
 		arg.Recommended,
+	)
+	return err
+}
+
+const insertProbeDueResume = `-- name: InsertProbeDueResume :exec
+INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt)
+SELECT ?1, ?2, ?3, 0, 'due', 1, ?4, ?5
+WHERE NOT EXISTS (
+    SELECT 1 FROM due_resumes
+    WHERE due_resumes.kind = ?2 AND due_resumes.target = ?3 AND due_resumes.state = 'due'
+)
+`
+
+type InsertProbeDueResumeParams struct {
+	ID      string
+	Kind    string
+	Target  string
+	Since   int64
+	Attempt int64
+}
+
+func (q *Queries) InsertProbeDueResume(ctx context.Context, arg InsertProbeDueResumeParams) error {
+	_, err := q.db.ExecContext(ctx, insertProbeDueResume,
+		arg.ID,
+		arg.Kind,
+		arg.Target,
+		arg.Since,
+		arg.Attempt,
 	)
 	return err
 }
@@ -7256,7 +7321,7 @@ func (q *Queries) ListDesigns(ctx context.Context) ([]Design, error) {
 }
 
 const listDueResumes = `-- name: ListDueResumes :many
-SELECT id, kind, target, resets, state FROM due_resumes WHERE state = 'due' ORDER BY resets, id
+SELECT id, kind, target, resets, state, probe, since, attempt FROM due_resumes WHERE state = 'due' ORDER BY resets, id
 `
 
 func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
@@ -7274,6 +7339,9 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 			&i.Target,
 			&i.Resets,
 			&i.State,
+			&i.Probe,
+			&i.Since,
+			&i.Attempt,
 		); err != nil {
 			return nil, err
 		}
@@ -9849,7 +9917,7 @@ func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, e
 }
 
 const listEpicTells = `-- name: ListEpicTells :many
-SELECT epic, seq, text, at, told, question, steerer_delivered FROM epic_tells WHERE epic = ? ORDER BY seq
+SELECT epic, seq, text, at, told, question, steerer_delivered, audience FROM epic_tells WHERE epic = ? ORDER BY seq
 `
 
 func (q *Queries) ListEpicTells(ctx context.Context, epic string) ([]EpicTell, error) {
@@ -9869,6 +9937,7 @@ func (q *Queries) ListEpicTells(ctx context.Context, epic string) ([]EpicTell, e
 			&i.Told,
 			&i.Question,
 			&i.SteererDelivered,
+			&i.Audience,
 		); err != nil {
 			return nil, err
 		}
@@ -13538,7 +13607,8 @@ func (q *Queries) ListUnansweredBriefsOfGatherer(ctx context.Context, gatherer s
 }
 
 const listUndeliveredEpicTells = `-- name: ListUndeliveredEpicTells :many
-SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question
+SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question,
+    epic_tells.audience
 FROM epic_tells JOIN epics ON epics.id = epic_tells.epic
 WHERE epic_tells.steerer_delivered = 0
 ORDER BY epic_tells.epic, epic_tells.seq
@@ -13551,6 +13621,7 @@ type ListUndeliveredEpicTellsRow struct {
 	Text     string
 	At       int64
 	Question int64
+	Audience string
 }
 
 func (q *Queries) ListUndeliveredEpicTells(ctx context.Context) ([]ListUndeliveredEpicTellsRow, error) {
@@ -13569,6 +13640,7 @@ func (q *Queries) ListUndeliveredEpicTells(ctx context.Context) ([]ListUndeliver
 			&i.Text,
 			&i.At,
 			&i.Question,
+			&i.Audience,
 		); err != nil {
 			return nil, err
 		}

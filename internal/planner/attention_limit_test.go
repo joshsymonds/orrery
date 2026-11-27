@@ -9,7 +9,31 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-func TestRunnerRejectedLimitWithNoResetTimeSendsOneNotice(t *testing.T) {
+// closeRunnerDueRows closes every due row of the runner epic that is still due, as a row closes that nothing resumes,
+// and fails unless it had one.
+func closeRunnerDueRows(ctx context.Context, t *testing.T, s *store.Store) {
+	t.Helper()
+	rows, err := s.DueResumes(ctx)
+	if err != nil {
+		t.Fatalf("DueResumes: %v", err)
+	}
+	closed := 0
+	for _, row := range rows {
+		if row.Kind == "epic" && row.Target == runnerEpicID {
+			if err = s.CloseDueResume(ctx, row.ID); err != nil {
+				t.Fatalf("CloseDueResume: %v", err)
+			}
+			closed++
+		}
+	}
+	if closed == 0 {
+		t.Fatalf("due rows = %+v, want one of the runner epic to close", rows)
+	}
+}
+
+// TestRunnerRejectedLimitWithNoResetTimeSendsNoNoticeWhileItsProbeRowResumesIt: a planner turn's limit with no reset
+// stores a probe row, which the due pass resumes the epic by, so the owner gets no notice for the limit.
+func TestRunnerRejectedLimitWithNoResetTimeSendsNoNoticeWhileItsProbeRowResumesIt(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunnerStore(t)
@@ -33,15 +57,20 @@ func TestRunnerRejectedLimitWithNoResetTimeSendsOneNotice(t *testing.T) {
 	attention.pass(ctx)
 	attention.pass(ctx)
 
-	if len(router.notices) != 1 {
-		t.Fatalf("notices after two passes = %d, want exactly one", len(router.notices))
+	if len(router.notices) != 0 {
+		t.Fatalf("notices while a probe row resumes the epic = %d, want none", len(router.notices))
 	}
-	want := "usage limit, reset time unknown"
-	if got := shownOf(t, router.notices[0]).push.Summary; got != want {
-		t.Errorf("limit notice summary = %q, want %q", got, want)
+	rows, err := s.DueResumes(ctx)
+	if err != nil {
+		t.Fatalf("DueResumes: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Kind != "epic" || rows[0].Target != runnerEpicID || !rows[0].Probe {
+		t.Errorf("due rows = %+v, want the epic's probe row", rows)
 	}
 }
 
+// TestAttentionSendsOneNoticeForALimitWithNoResetTime: a limit with no reset whose probe row nothing will resume, since
+// the row closed, gets one notice, once, across passes and a restart.
 func TestAttentionSendsOneNoticeForALimitWithNoResetTime(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -53,6 +82,7 @@ func TestAttentionSendsOneNoticeForALimitWithNoResetTime(t *testing.T) {
 	}, claimedAt()); err != nil {
 		t.Fatalf("FreeTurn: %v", err)
 	}
+	closeRunnerDueRows(ctx, t, s)
 	router := &fakeAttentionRouter{}
 	attention := attentionOver(s, router)
 
@@ -61,7 +91,7 @@ func TestAttentionSendsOneNoticeForALimitWithNoResetTime(t *testing.T) {
 	if len(router.notices) != 1 {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
-	want := "usage limit, reset time unknown"
+	want := "usage limit, reset time unknown, and nothing resumes the epic: orrery epic resume resumes it"
 	if got := shownOf(t, router.notices[0]).push.Summary; got != want {
 		t.Errorf("limit notice summary = %q, want %q", got, want)
 	}
@@ -73,6 +103,8 @@ func TestAttentionSendsOneNoticeForALimitWithNoResetTime(t *testing.T) {
 	}
 }
 
+// TestAttentionSendsTheResetTimeOfALimitThatNamesOne: a limit that names its reset, whose due row closed with the epic
+// still paused, so that nothing resumes it, gets one notice naming the reset.
 func TestAttentionSendsTheResetTimeOfALimitThatNamesOne(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -84,6 +116,7 @@ func TestAttentionSendsTheResetTimeOfALimitThatNamesOne(t *testing.T) {
 	}, claimedAt()); err != nil {
 		t.Fatalf("FreeTurn: %v", err)
 	}
+	closeRunnerDueRows(ctx, t, s)
 	router := &fakeAttentionRouter{}
 
 	attentionOver(s, router).pass(ctx)
@@ -91,7 +124,7 @@ func TestAttentionSendsTheResetTimeOfALimitThatNamesOne(t *testing.T) {
 	if len(router.notices) != 1 {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
-	want := "usage limit, resets 2023-11-14T23:13:20Z"
+	want := "usage limit, resets 2023-11-14T23:13:20Z, and nothing resumes the epic: orrery epic resume resumes it"
 	if got := shownOf(t, router.notices[0]).push.Summary; got != want {
 		t.Errorf("limit notice summary = %q, want %q", got, want)
 	}

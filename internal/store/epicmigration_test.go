@@ -130,7 +130,7 @@ func epicTableColumns() map[string][]string {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
 			"passed", "reason", "at",
 		},
-		"epic_tells":  {"epic", "seq", "text", "at", "told", "question", "steerer_delivered"},
+		"epic_tells":  {"epic", "seq", "text", "at", "told", "question", "steerer_delivered", "audience"},
 		"epic_stalls": {"epic", "seq", "at", "tasks", "runs", "actions", "parked"},
 		"epic_questions": {
 			"epic", "seq", "turn", "text", "state", "label", "choices", "recommended", "why", "confidence", "replaces",
