@@ -242,6 +242,10 @@ func TestDecideImplement(t *testing.T) {
 		return &store.StepRow{ID: "impl-step", End: end, Status: status, Result: result, Reason: reason}
 	}
 	stepID := StepID(decideEpic, 3, StageImplement, 1, 1, 0, 0)
+	unreadable := View{
+		Epic: decideEpic, Step: implementStep("done", "", "not json", ""),
+		Task: store.EpicTask{Seq: 3, Build: unverdicted},
+	}
 	const doneCommit = `{"status":"done","summary":"built it","commit":"abc123"}`
 	const doneNoCommit = `{"status":"done","summary":"built it"}`
 	const parkingMove = "T3 implementer moved refs/heads/main (old to new)"
@@ -335,14 +339,11 @@ func TestDecideImplement(t *testing.T) {
 			}},
 		},
 		{
-			name: "done with no readable return gives no verdict once and reruns",
-			view: View{
-				Epic: decideEpic, Step: implementStep("done", "", "not json", ""),
-				Task: store.EpicTask{Seq: 3, Build: unverdicted},
-			},
+			name: "done with no readable return gives no verdict and reruns, keeping its key",
+			view: unreadable,
 			want: Action{Kind: ActMove, Next: store.TaskBuild{
-				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 2, NoVerdict: 1,
-				Step: "impl-step", RedRun: "red-run",
+				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 2, Step: "impl-step", RedRun: "red-run",
+				Silent: silentKey(unreadable),
 			}},
 		},
 		{

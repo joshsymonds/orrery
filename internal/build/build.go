@@ -58,8 +58,9 @@ const (
 	ReviewReviewed   = "reviewed"
 )
 
-// noVerdictLimit is the count of units in a row that gave no verdict at which the unit decides what that means. The
-// first no verdict reruns the unit; no unit parks on one.
+// noVerdictLimit is the count of judge, review, verifier and test run units in a row that gave no verdict at which the
+// unit decides what that means. The first no verdict reruns the unit; no unit parks on one. An implementer's no verdict
+// is not counted: it is compared with its previous one (silentSpend).
 const noVerdictLimit = 2
 
 // View is what Decide reads of one open task: the epic and whether it is paused or parked, its review gates, whether
@@ -181,7 +182,7 @@ func spend(_ View, failure string) Action {
 	return Action{Kind: ActFail, Reason: failure}
 }
 
-// silentRerun returns the action that reruns a unit whose judge, review, verifier or implementer gave no verdict, when
+// silentRerun returns the action that reruns a unit whose judge, review, verifier or test runner gave no verdict, when
 // that is its first no verdict in a row, and reports false when it is the second. The unit then decides what a second
 // no verdict does: no unit parks on one.
 func silentRerun(view View) (Action, bool) {

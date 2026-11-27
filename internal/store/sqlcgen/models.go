@@ -740,6 +740,7 @@ type EpicTask struct {
 	Kind        string
 	Revises     int64
 	SplitFrom   int64
+	Silent      string
 }
 
 type EpicTaskContribute struct {

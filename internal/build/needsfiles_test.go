@@ -207,11 +207,11 @@ func TestNeedsFilesMalformedListGivesNoVerdictLikeAnyUnreadableReturn(t *testing
 	view.Task.Build.NoVerdict = 0
 	runDecideCases(t, Decide, []decideCase{
 		{
-			name: "needs_context whose needs_files is not a list reruns the implementer once",
+			name: "needs_context whose needs_files is not a list gives no verdict and reruns the implementer",
 			view: view,
 			want: Action{Kind: ActMove, Next: store.TaskBuild{
-				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, NoVerdict: 1, Step: "impl-step",
-				RedRun: "red-run",
+				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 1, Step: "impl-step",
+				RedRun: "red-run", Silent: silentKey(view),
 			}},
 		},
 	})

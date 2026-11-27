@@ -8,6 +8,12 @@
 ALTER TABLE epic_tasks RENAME COLUMN rebriefs TO decided;
 UPDATE epic_tasks SET decided = '';
 
+-- silent holds the key of the implementer's last return that gave no verdict: the attempt and spec version it ran
+-- under, the step's end, reason and kept return, and the commit its worktree holds. A no verdict whose key differs
+-- reruns the implementer; one whose key equals it, with no new commit, spends the attempt. '' for none.
+ALTER TABLE epic_tasks ADD COLUMN silent TEXT NOT NULL DEFAULT '';
+
 -- +goose Down
+ALTER TABLE epic_tasks DROP COLUMN silent;
 ALTER TABLE epic_tasks RENAME COLUMN decided TO rebriefs;
 UPDATE epic_tasks SET rebriefs = '';

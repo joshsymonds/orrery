@@ -13,20 +13,22 @@ import (
 // build the write expected, and so wrote nothing.
 var ErrTaskMoved = errors.New("task moved")
 
-// TaskBuild is the build state of one task. Stage is the unit the build is on, empty before its first, and Base is
-// the revision the task builds from. Attempt is the attempt the build is on, Rerun counts the restarts of the current
-// unit, and NoVerdict counts the units in a row that gave no verdict. Held is why the build stopped, empty while it
-// runs. Step is the step of the current unit, RedRun and GreenRun name its red and green evidence runs, and Revision
-// is the revision the current unit runs at. Failure is the reason of the last failed unit. Review is whether the
-// review gates have run, and Refs is the refs snapshot the implementer's step is checked against. GatePos and
-// FindingPos are the review gate and the finding the build is on. Guard is the text of the guard's last refusal of the
-// task's build, empty when it refused nothing. Decisions counts the orchestrator decisions carried out on the task.
-// After is the seqs of the tasks the build waits for an integrate batch to take, joined with commas, while it is held
-// waiting, and the tasks it last waited for once that hold ends; it is empty for a build that never waited. Question
-// is the seq of the owner question the build waits on, 0 while it waits on none. Decided is the key of the last rerun,
-// grant or re-brief orreryd carried out on the task's request, which the next such decision is compared with: an
-// identical one on the same state is handed to the planner instead (build.decisionKey). It is empty when no such
-// decision stands, as after a park or an ask.
+// TaskBuild is the build state of one task. Stage is the unit the build is on, empty before its first, and Base is the
+// revision the task builds from. Attempt is the attempt the build is on, Rerun counts the restarts of the current unit,
+// and NoVerdict counts the judge, review, verifier and test run units in a row that gave no verdict; an implementer's
+// no verdict is compared with its previous one instead, as Silent says. Held is why the build stopped, empty while it
+// runs. Step is the step of the current unit, RedRun and GreenRun name its red and green evidence runs, and Revision is
+// the revision the current unit runs at. Failure is the reason of the last failed unit. Review is whether the review
+// gates have run, and Refs is the refs snapshot the implementer's step is checked against. GatePos and FindingPos are
+// the review gate and the finding the build is on. Guard is the text of the guard's last refusal of the task's build,
+// empty when it refused nothing. Decisions counts the orchestrator decisions carried out on the task. After is the seqs
+// of the tasks the build waits for an integrate batch to take, joined with commas, while it is held waiting, and the
+// tasks it last waited for once that hold ends; it is empty for a build that never waited. Question is the seq of the
+// owner question the build waits on, 0 while it waits on none. Decided is the key of the last rerun, grant or re-brief
+// orreryd carried out on the task's request, which the next such decision is compared with: an identical one on the
+// same state is handed to the planner instead (build.decisionKey). It is empty when no such decision stands, as after a
+// park or an ask. Silent is the key of the implementer's last return that gave no verdict, which the next one is
+// compared with: one identical to it, with no new commit, spends the attempt (build.silentKey).
 type TaskBuild struct {
 	Stage, Base                            string
 	Attempt, Rerun, NoVerdict              int64
@@ -38,6 +40,7 @@ type TaskBuild struct {
 	After                                  string
 	Question                               int64
 	Decided                                string
+	Silent                                 string
 }
 
 // GateChange is one gate-needed change a task's implementer declared: a file it changed beyond what the Deliverable
@@ -110,6 +113,7 @@ func buildOf(stored sqlcgen.EpicTask) TaskBuild {
 		GreenRun: stored.GreenRun, Revision: stored.Revision, Failure: stored.Failure, Review: stored.Review,
 		Refs: stored.Refs, GatePos: stored.GatePos, FindingPos: stored.FindingPos, Guard: stored.Guard,
 		Decisions: stored.Decisions, After: stored.AfterTasks, Question: stored.Question, Decided: stored.Decided,
+		Silent: stored.Silent,
 	}
 }
 
@@ -168,14 +172,15 @@ func setEpicTaskBuildParams(epic string, seq int64, from, to TaskBuild) sqlcgen.
 		ToNoVerdict: to.NoVerdict, ToHeld: to.Held, ToStep: to.Step, ToRedRun: to.RedRun,
 		ToGreenRun: to.GreenRun, ToRevision: to.Revision, ToFailure: to.Failure, ToReview: to.Review,
 		ToRefs: to.Refs, ToGatePos: to.GatePos, ToFindingPos: to.FindingPos, ToGuard: to.Guard,
-		ToDecisions: to.Decisions, ToAfterTasks: to.After, ToQuestion: to.Question, ToDecided: to.Decided,
+		ToDecisions: to.Decisions, ToAfterTasks: to.After, ToQuestion: to.Question,
+		ToDecided: to.Decided, ToSilent: to.Silent,
 		Epic: epic, Seq: seq,
 		FromStage: from.Stage, FromBase: from.Base, FromAttempt: from.Attempt, FromRerun: from.Rerun,
 		FromNoVerdict: from.NoVerdict, FromHeld: from.Held, FromStep: from.Step, FromRedRun: from.RedRun,
 		FromGreenRun: from.GreenRun, FromRevision: from.Revision, FromFailure: from.Failure,
 		FromReview: from.Review, FromRefs: from.Refs, FromGatePos: from.GatePos, FromFindingPos: from.FindingPos,
 		FromGuard: from.Guard, FromDecisions: from.Decisions, FromAfterTasks: from.After, FromQuestion: from.Question,
-		FromDecided: from.Decided,
+		FromDecided: from.Decided, FromSilent: from.Silent,
 	}
 }
 

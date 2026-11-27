@@ -284,24 +284,6 @@ func TestReviewsContinueReproductionExitZeroIsANote(t *testing.T) {
 	}
 }
 
-// TestReviewsContinueSilentImplementerSpendsItsAttempt: an implementer whose return gives no verdict twice spends the
-// attempt, with the reason, rather than parking the task.
-func TestReviewsContinueSilentImplementerSpendsItsAttempt(t *testing.T) {
-	t.Parallel()
-	view := View{
-		Epic: decideEpic,
-		Task: store.EpicTask{Seq: 3, Build: store.TaskBuild{
-			Stage: StageImplement, Base: "base", Attempt: 1, Rerun: 1, NoVerdict: 1, Step: "impl-step",
-		}},
-		Step: &store.StepRow{ID: "impl-step", End: endDone, Result: "not json", Reason: "bad return"},
-	}
-	got := decideImplement(view)
-	want := Action{Kind: ActFail, Reason: "T3 implement gave no verdict twice: done: bad return"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("decideImplement with a second silent return = %+v, want %+v", got, want)
-	}
-}
-
 // TestReviewsContinueFloorPromptCarriesNotesAndFacts: the floor reviewer's prompt carries the build's notes and the
 // facts it is given, and no other reviewer's prompt carries the notes.
 func TestReviewsContinueFloorPromptCarriesNotesAndFacts(t *testing.T) {

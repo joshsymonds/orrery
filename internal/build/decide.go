@@ -211,13 +211,44 @@ func settleVersion(view View, version store.TaskVersion, redRun string) Action {
 	return Action{Kind: ActSettleVersion, Next: build, Settle: &settle}
 }
 
-// silentSpend returns the action for an implementer step whose return gave no verdict for reason: its first no verdict
-// reruns the unit, and its second spends the attempt.
+// silentSpend returns the action for an implementer step whose return gave no verdict for reason. Its no verdict is not
+// counted: it is compared with the implementer's previous one, by its key (silentKey). A no verdict whose key differs,
+// by a new commit, another end, reason or kept return, or another attempt or spec version, reruns the unit with its key
+// stored as the build's, since something changed since the previous one. One whose key is the build's, the same return
+// at the same commit, spends the attempt, with that fact in its failure.
 func silentSpend(view View, reason string) Action {
-	if action, again := silentRerun(view); again {
-		return action
+	key := silentKey(view)
+	if key != view.Task.Build.Silent {
+		next := view.Task.Build
+		next.Rerun++
+		next.Silent = key
+		return Action{Kind: ActMove, Next: next}
 	}
-	return spend(view, fmt.Sprintf("%s implement gave no verdict twice: %s", taskLabel(view.Task.Seq), reason))
+	commit := "no new commit since, at " + view.Head
+	if view.Head == "" {
+		commit = "its worktree's HEAD unread"
+	}
+	return spend(view, fmt.Sprintf("%s implement gave no verdict, with the same return as its previous no verdict and "+
+		"%s: %s", taskLabel(view.Task.Seq), commit, reason))
+}
+
+// silentKey returns the key of the no verdict the implementer step of view gave: the sha256, in hex, of the attempt and
+// the task's spec version it ran under, the step's end, status, reason and kept return, and the commit its worktree
+// holds.
+func silentKey(view View) string {
+	step := view.Step
+	return keyOf(struct {
+		Attempt int64  `json:"attempt"`
+		Version int64  `json:"version"`
+		End     string `json:"end"`
+		Status  string `json:"status"`
+		Reason  string `json:"reason"`
+		Result  string `json:"result"`
+		Head    string `json:"head"`
+	}{
+		Attempt: view.Task.Build.Attempt, Version: view.Task.Version, End: step.End, Status: step.Status,
+		Reason: step.Reason, Result: step.Result, Head: view.Head,
+	})
 }
 
 // decideImplement returns the action for the implement unit. Without a step, the refs are snapshotted and then the

@@ -84,6 +84,8 @@ func epicTableColumns() map[string][]string {
 			"revises",
 			// The seq of the task this task was split from, from 00104_task_split_test_runs.sql.
 			"split_from",
+			// The key of the implementer's last return that gave no verdict, from 00137_task_build_repeats.sql.
+			"silent",
 		},
 		"epic_task_files":        {"epic", "task", "position", "path"},
 		"epic_task_requirements": {"epic", "task", "position", "requirement"},
