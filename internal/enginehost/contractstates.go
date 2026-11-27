@@ -183,6 +183,9 @@ func (s *contractService) AcceptContract(
 	change.Base = base
 	change.Maker = maker
 	err = s.contracts.Store.AcceptContract(ctx, id, change)
+	if StateOf(err) == store.ContractAccepted {
+		return nil, s.acceptedAlready(ctx, id)
+	}
 	if err != nil {
 		return nil, acceptRefusal(id, err)
 	}
@@ -206,6 +209,27 @@ func acceptCheckError(err error) error {
 		return err
 	}
 	return refuseEpic(connect.CodeFailedPrecondition, err.Error())
+}
+
+// acceptedAlready returns the refusal of an accept of the contract id, which is accepted already: it says so, and names
+// the epic that holds its id with that epic's phase, or that no epic holds it yet and epic_create makes one. A failed
+// read of the designs is internal.
+func (s *contractService) acceptedAlready(ctx context.Context, id string) error {
+	designs, err := s.contracts.Store.Designs(ctx)
+	if err != nil {
+		return epicStoreError(fmt.Errorf("list designs: %w", err))
+	}
+	for _, record := range designs {
+		for _, member := range record.Contracts {
+			if member.ID == id && member.Epic != "" {
+				return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+					"state: accepted already, and epic %s holds it, in phase %s; epic_get reads the epic",
+					member.Epic, member.EpicPhase))
+			}
+		}
+	}
+	return refuseEpic(connect.CodeFailedPrecondition,
+		"state: accepted already, and no epic holds it yet; epic_create makes its epic")
 }
 
 // acceptRefusal returns the refusal a store accept of the contract id gets.

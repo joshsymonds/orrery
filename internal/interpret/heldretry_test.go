@@ -143,3 +143,75 @@ func TestDesignHeldEpicRetryAfterTimerFires(t *testing.T) {
 		t.Errorf("timers armed = %d after the epic started, want still 1: a started epic arms no retry", len(funcs))
 	}
 }
+
+// startAnsweringStore is a store whose first AskHeldEpic answers the held question the ask was decided on start, from
+// the owner, before it asks: the answer lands between the held pass's read and its write.
+type startAnsweringStore struct {
+	*store.Store
+	answered atomic.Bool
+}
+
+// AskHeldEpic answers read start once, then asks as the store does.
+func (s *startAnsweringStore) AskHeldEpic(
+	ctx context.Context, epic string, read store.HeldQuestion, text string, at time.Time,
+) error {
+	if !s.answered.Swap(true) {
+		if _, err := s.AnswerQuestion(
+			ctx, epic, "owner-start", "", read.Seq, store.ChoiceStart, store.Maker{By: store.MakerOwner}, at,
+		); err != nil {
+			return err
+		}
+	}
+	return s.Store.AskHeldEpic(ctx, epic, read, text, at)
+}
+
+// TestDesignHeldEpicStartAnsweredBeforeTheAskStartsIt asserts that a held pass whose ask finds the held question it
+// read answered start since, so the ask is refused as moved, arms no retry and asks nothing, and that the next pass
+// starts the epic on that answer.
+func TestDesignHeldEpicStartAnsweredBeforeTheAskStartsIt(t *testing.T) {
+	t.Parallel()
+	s := openRunStore(t)
+	heldStartWorld(t, s, heldStartPredecessor)
+	heldPredecessorAt(t, s, store.PhaseStopped, runClock().Add(time.Minute))
+	first := startHeldRun(t, s, &heldOrigin{commit: heldStartCommit}, make(chan time.Time))
+	first.stop()
+	question := heldOpenQuestion(t, s)
+	heldPredecessorAt(t, s, store.PhaseClosedAbandoned, runClock().Add(2*time.Minute))
+
+	answering := &startAnsweringStore{Store: s}
+	timers := &heldRetryTimers{}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	run := &heldRun{ticks: make(chan time.Time), passed: make(chan struct{}), done: make(chan struct{}), cancel: cancel}
+	runner := New(Config{
+		Store: answering, Planner: &fakePlanner{}, Builder: &fakeBuilder{}, Now: runClock,
+		OriginHead: (&heldOrigin{commit: heldStartCommit}).OriginHead, Ticks: run.ticks,
+		Passed: func() {
+			select {
+			case run.passed <- struct{}{}:
+			case <-ctx.Done():
+			}
+		},
+	})
+	runner.afterFunc = timers.afterFunc
+	go func() {
+		runner.Run(ctx)
+		close(run.done)
+	}()
+	run.awaitPass()
+
+	if !answering.answered.Load() {
+		t.Fatalf("the start pass made no ask, want one decided on Q%d", question.Seq)
+	}
+	if _, funcs := timers.snapshot(); len(funcs) != 0 {
+		t.Fatalf("timers armed = %d, want none: a moved question is read again by the next pass", len(funcs))
+	}
+	if held := heldQuestions(t, s); len(held) != 1 || held[0].Choice != store.ChoiceStart {
+		t.Fatalf("held questions = %+v, want Q%d alone, answered start", held, question.Seq)
+	}
+	run.pass()
+	run.stop()
+	if got := heldStartEpicRow(t, s).Phase; got != runPhase {
+		t.Fatalf("epic phase after the next pass = %q, want %q: started on the start answer", got, runPhase)
+	}
+}

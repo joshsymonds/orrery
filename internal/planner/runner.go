@@ -56,9 +56,9 @@ type Steps interface {
 // Resolve answers whether the gates and judges of a planned task resolve for its epic. NewTimer arms a timer that sends
 // on its channel once, after a duration, and returns the timer's stop; a nil NewTimer wraps time.NewTimer. After returns
 // the channel a record of a turn's step that the store refused as busy waits on before it is tried again, and nil is
-// time.After. OriginHead returns the commit origin's default branch names in repository, and a nil OriginHead disables moving the
-// base of an epic with no task and no branch to it. FetchLimit bounds each call of OriginHead; a FetchLimit that is not
-// positive means one minute.
+// time.After. OriginHead returns the commit origin's default branch names in repository, and a nil OriginHead disables
+// moving the base of an epic with no task and no branch to it. FetchLimit bounds each call of OriginHead; a FetchLimit
+// that is not positive means one minute.
 type Config struct {
 	Store      Store
 	Steps      Steps
@@ -259,8 +259,8 @@ func (r *Runner) parkTurn(ctx context.Context, epic, reason, held string) {
 	r.release(ctx, epic, turn.Seq, store.TurnFree{Reason: reason, Park: reason, DecidedUnder: &held})
 }
 
-// runTurn claims a turn for epic, moves the base of an epic with no task and no branch to origin's default branch before the
-// turn starts its step, runs the step to an end and settles the turn. A turn whose context ends is left running for the
+// runTurn claims a turn for epic, moves the base of an epic with no task and no branch to origin's default branch
+// before the turn starts its step, runs the step to an end and settles the turn. A turn whose context ends is left running for the
 // next start.
 func (r *Runner) runTurn(ctx context.Context, epic, agent string) {
 	defer r.turns.Done()

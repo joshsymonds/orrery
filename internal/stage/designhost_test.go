@@ -283,6 +283,56 @@ func TestDesignHostBlockedNamesHostAndGitError(t *testing.T) {
 	}
 }
 
+// proposeRepoContract proposes the contract id, based in repository, into designHostID, after any the design holds.
+func (fx designHostFixture) proposeRepoContract(t *testing.T, id, repository string) {
+	t.Helper()
+	contract := &v1.EpicContract{
+		Id: id, Repository: repository, Title: "Contract " + id, Care: "serious", Intent: "intent",
+		Checks: "go test ./...",
+	}
+	body, err := protojson.Marshal(contract)
+	if err != nil {
+		t.Fatalf("encode contract: %v", err)
+	}
+	if err = fx.store.ProposeContractInDesign(t.Context(), designHostID, id, store.ContractVersion{
+		Version: 1, Repository: repository, Title: contract.GetTitle(), Care: contract.GetCare(), Body: string(body),
+		Words: "words", Writer: "conversation-one", At: stageResearchNow().Unix(),
+	}); err != nil {
+		t.Fatalf("ProposeContractInDesign %s: %v", id, err)
+	}
+}
+
+// TestDesignHostSteelmanRunsInARepositoryThatHasACheckout checks that a steelman pass on host b, over a design whose
+// first contract is based in a repository with no origin to check out on b, runs in the checkout of the second
+// contract's repository, and that its packet names the first repository with why it has no checkout.
+func TestDesignHostSteelmanRunsInARepositoryThatHasACheckout(t *testing.T) {
+	t.Parallel()
+	fx := newDesignHostFixture(t, "b")
+	fx.createDesign(t, "b")
+	lone := t.TempDir()
+	gitOn(t, lone, "init", "-q")
+	fx.proposeRepoContract(t, "contract-lone-repo", lone)
+	fx.proposeRepoContract(t, "contract-host", fx.repo)
+
+	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{Design: designHostID}))
+	if err != nil {
+		t.Fatalf("Steelman: %v", err)
+	}
+	fx.wantStepOn(t, reply.Msg.GetStep().GetStep(), "b")
+	if got := reply.Msg.GetStep().GetRepository(); got != fx.repo {
+		t.Errorf("pass repository = %s, want %s, the repository with a checkout", got, fx.repo)
+	}
+	prompt := fx.starter.starts[len(fx.starter.starts)-1].Prompt
+	for _, want := range []string{
+		"- " + lone + " (no checkout of it could be made on the pass's host: ",
+		"- " + fx.repo + " (your working directory is a checkout of it): contract-host",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt lacks %q:\n%s", want, prompt)
+		}
+	}
+}
+
 // TestDesignHostSteelmanNamesARepositoryWithNoCheckout checks that a steelman pass on host b, over a design whose
 // second contract is based in a repository with no origin to check out on b, still starts in the first contract's
 // checkout, and that its packet names the second repository with why it has no checkout.

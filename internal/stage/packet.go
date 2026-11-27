@@ -28,7 +28,7 @@ type packetRepository struct {
 }
 
 // packet is what a steelman pass reads of a design: the text of its contracts and drafts, the repositories they are
-// based in, the first of which the pass runs in, and the reads the text makes.
+// based in, in the order they first appear, and the reads the text makes.
 type packet struct {
 	text         string
 	repositories []packetRepository
@@ -39,7 +39,7 @@ type packet struct {
 // position order at its newest version, then each draft of the design in created order, each rendered by
 // contracttext.Render with only the decisions still open. It also returns every repository those contracts and drafts
 // are based in, in the order they first appear, so a design that spans repositories is read in each; the pass runs in
-// the first. And it returns the reads the packet makes: one for each contract and draft it holds, at the version it
+// the first that has a checkout (packetCheckouts). And it returns the reads the packet makes: one for each contract and draft it holds, at the version it
 // holds. A design holding neither has no packet, and is refused as a failed precondition.
 func (s *Service) designPacket(ctx context.Context, record store.DesignRecord) (packet, error) {
 	var blocks []string

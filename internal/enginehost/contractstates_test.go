@@ -624,7 +624,7 @@ func TestContractRecordAcceptRefusesAndStoresNothing(t *testing.T) {
 				return acceptContract(t.Context(), server.contracts, ownerCaller, epicServiceID)
 			},
 			code:    connect.CodeFailedPrecondition,
-			message: NotProposedRefusal(store.ContractAccepted),
+			message: "state: accepted already, and no epic holds it yet; epic_create makes its epic",
 		},
 		{
 			name: "no such contract",
@@ -727,4 +727,25 @@ func TestContractRecordReopenRefusesAndStoresNothing(t *testing.T) {
 			message: "contract " + contractTestMissing + " not found",
 		},
 	})
+}
+
+// TestContractRecordAcceptOfAnAcceptedContractNamesItsEpic checks that an accept of a contract that is accepted already
+// says so and names the epic that holds its id, with the epic's phase, once one does.
+func TestContractRecordAcceptOfAnAcceptedContractNamesItsEpic(t *testing.T) {
+	t.Parallel()
+	st := epicTestStore(t)
+	epics := newEpicsClient(t, startEpicServer(t, st))
+	server := startContractServer(t, st, contractTestContracts(st))
+	repo := stepGitTestRepo(t)
+	body := fullEpicRequest(repo, epicServiceID).Contract
+	acceptEpicContract(t, st, body)
+	if _, err := epics.CreateEpic(t.Context(), connect.NewRequest(&v1.CreateEpicRequest{
+		Id: epicServiceID, Base: epicTestBase(repo), Decisions: fullEpicRequest(repo, epicServiceID).Decisions,
+	})); err != nil {
+		t.Fatalf("CreateEpic: %v", err)
+	}
+
+	err := acceptContract(t.Context(), server.contracts, ownerCaller, epicServiceID)
+	wantContractRefusal(t, err, connect.CodeFailedPrecondition,
+		"state: accepted already, and epic "+epicServiceID+" holds it, in phase accepted; epic_get reads the epic")
 }

@@ -191,8 +191,8 @@ type Config struct {
 	// Hosts resolves each epic's Host to the host its repository work runs on, which the build functions the Runner calls
 	// are given. A nil Hosts is hostexec.LocalHosts.
 	Hosts hostexec.Hosts
-	// OriginHead returns the commit origin's default branch names in repository, fetched on host, the host the held epic lives on.
-	// A nil OriginHead is enginehost.FetchOriginHeadOn. A held epic starts from the commit it returns.
+	// OriginHead returns the commit origin's default branch names in repository, fetched on host, the host the held
+	// epic lives on. A nil OriginHead is enginehost.FetchOriginHeadOn. A held epic starts from the commit it returns.
 	OriginHead func(ctx context.Context, host hostexec.Host, repository string) (string, error)
 	// HeldRetry is how long after a fetch or start of a held epic fails the Runner wakes to try that epic again. Zero means
 	// one minute.

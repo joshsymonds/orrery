@@ -175,8 +175,9 @@ func removalKey(row string) (byte, int) {
 }
 
 // additionWriteError returns the error Keep or Strike answers with for err, which the store returned for contract. A
-// refused addition is an invalid argument that names it, a contract that is not proposed is a failed precondition named
-// enginehost.NotProposedRefusal, a contract no one holds is not found, and any other error is internal.
+// refused addition is an invalid argument that names it, a contract that is not proposed, or a draft, is a failed
+// precondition with enginehost.NotProposedRefusal's message for its state, a contract no one holds is not found, and
+// any other error is internal.
 func additionWriteError(err error, contract string) error {
 	var refusal *rowError
 	switch {

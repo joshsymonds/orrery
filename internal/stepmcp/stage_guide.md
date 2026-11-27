@@ -113,6 +113,8 @@ A contract renders its sections in this order, its checks last:
 
 ## The Quality Bar
 
-The checks carry the Quality Bar, which is fixed for every epic. The engine writes its line into every contract's checks, so do not type it: a checks text without the line gets it as its last line, and a copy that is not verbatim is replaced. Never elicit the bar, strengthen it, or make it a per-project preference. Every epic is held to it, and it reads:
+The checks carry the Quality Bar, which is fixed for every epic. You do not write it: the engine writes its line into every contract's checks, verbatim, as the bar itself asks. A checks text without the line gets it as its last line, and a copy that is not verbatim is replaced. Never elicit the bar, strengthen it, or make it a per-project preference.
+
+### The line the engine writes into every contract's checks
 
 Quality Bar: Failing, low-quality, or bad code is unacceptable, but failure to meet a mythic platonic ideal of code or cover literally every imaginable edge case is NOT itself a defect. This bar is FIXED for every epic; write it verbatim — never elicit it, strengthen it, or make it a per-project preference. A defect is exactly one of: a Requirement's named evidence not met; a Must Not Ship entry present; a change outside the task's owned files; a change the contract did not ask for; a violation of the implementer contract's mechanical floor (a suppressed check, a weakened or tautological test, dead code, an unhandled error); an assertion its declared gate finds does not hold; or a security or data-loss failure with a reachable precondition that the change itself introduces. Everything else the orchestrator or a reviewer notices is an observation — it may be recorded in the Decision Log and the report; it never becomes work during the run. The craftsmanship asked of the implementer is one line: simple, foundational, secure; match the surrounding code.

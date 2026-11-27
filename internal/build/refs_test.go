@@ -167,31 +167,6 @@ func TestCompareOriginsDefaultBranchMovedParks(t *testing.T) {
 	})
 }
 
-// TestSnapshotResolvesAnUnrecordedDefaultBranchFromOrigin checks that a repository whose origin remote exists but
-// whose refs/remotes/origin/HEAD is not set, as after git init and a push, has origin's default branch read from origin
-// and recorded by its snapshot, so a move of that branch, trunk here, parks while it is checked out elsewhere.
-func TestSnapshotResolvesAnUnrecordedDefaultBranchFromOrigin(t *testing.T) {
-	t.Parallel()
-	dir := buildRepo(t)
-	buildRun(t, dir, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
-	origin := t.TempDir()
-	buildRun(t, origin, "init", "-q", "--bare", "-b", "trunk")
-	buildRun(t, dir, "remote", "add", "origin", origin)
-	buildRun(t, dir, "push", "-q", "origin", "main:refs/heads/trunk")
-	buildRun(t, dir, "branch", "trunk")
-	base := buildHead(t, dir)
-	buildRun(t, dir, "checkout", "-q", "-b", "side")
-	tip := buildCommit(t, dir)
-
-	moves := buildMoves(t, dir, nil, func() {
-		buildRun(t, dir, "update-ref", "refs/heads/trunk", tip)
-	})
-	assertMoves(t, moves, []RefMove{{Ref: "refs/heads/trunk", From: base, To: tip, Parks: true}})
-	if got := buildRun(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD"); got != "refs/remotes/origin/trunk" {
-		t.Fatalf("refs/remotes/origin/HEAD = %s, want the snapshot to record refs/remotes/origin/trunk", got)
-	}
-}
-
 // TestCompareBeforeSnapshotWithNoDefaultBranchProtectsTheAfterOnes checks that a before snapshot that names no default
 // branch, as one stored before snapshots named it does, is compared with the default branch the after snapshot names,
 // so a move of main still parks.

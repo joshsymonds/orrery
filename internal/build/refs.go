@@ -53,11 +53,10 @@ type snapshot struct {
 
 // Snapshot returns the JSON of repo's refs on host and of its primary checkout's HEAD, which is the parent of repo's
 // common git directory, and the local branch of origin's default branch as the repository records it in
-// refs/remotes/origin/HEAD, which a clone sets and an accept, a held start or a base move's fetch of origin keeps
-// current. A repository that records none has it resolved from origin and recorded (hostrepo.EnsureDefaultBranch), so
-// the guard never drops to protecting no branch; a repository with no origin remote has none to protect. It leaves out
-// the refs listRefs leaves out: symbolic refs, refs under refs/orrery/, refs under refs/heads/orrery/ (the task
-// branches), and each ref named in exclude. It writes nothing to the repository but that record.
+// refs/remotes/origin/HEAD (hostrepo.DefaultBranch), which a clone sets, an accept, a held start or a base move's fetch
+// of origin keeps current, and an implementer's snapshot resolves from origin when it is unset (snapshotOf). It leaves
+// out the refs listRefs leaves out: symbolic refs, refs under refs/orrery/, refs under refs/heads/orrery/ (the task
+// branches), and each ref named in exclude. It reads no remote and writes nothing to the repository.
 func Snapshot(ctx context.Context, host hostexec.Host, repo string, exclude []string) (string, error) {
 	common, err := runGit(ctx, host, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -76,7 +75,7 @@ func Snapshot(ctx context.Context, host hostexec.Host, repo string, exclude []st
 	if err != nil {
 		return "", fmt.Errorf("read HEAD commit: %w", err)
 	}
-	defaultBranch, err := hostrepo.EnsureDefaultBranch(ctx, host, repo)
+	defaultBranch, err := hostrepo.DefaultBranch(ctx, host, repo)
 	if err != nil {
 		return "", fmt.Errorf("read default branch: %w", err)
 	}

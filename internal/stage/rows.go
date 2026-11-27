@@ -97,9 +97,8 @@ func (s *Service) rowMaker(
 
 // rowWriteError returns the error a row write answers with for err, which the store returned for a write to contract in
 // design. A refused row is an invalid argument naming the row, a contract that is not proposed is a failed precondition
-// named
-// enginehost.NotProposedRefusal, a design no record holds is not found, and an id an epic or a design holds is already
-// taken. Any other error is internal.
+// with enginehost.NotProposedRefusal's message for its state, a design no record holds is not found, and an id an epic
+// or a design holds is already taken. Any other error is internal.
 func rowWriteError(err error, contract, design string) error {
 	var refusal *rowError
 	switch {

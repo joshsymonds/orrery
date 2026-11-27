@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
@@ -13,6 +14,14 @@ import (
 const (
 	originRemote = "origin"
 	headName     = "HEAD"
+)
+
+// DefaultBranchReadLimit bounds the read of origin's HEAD that EnsureDefaultBranch makes, so an origin that does not
+// answer holds the pass that reads it no longer than this. remoteGrace is how long that read, once its context ended,
+// waits for the processes it left running, as an accept's fetch of origin waits.
+const (
+	DefaultBranchReadLimit = time.Minute
+	remoteGrace            = 2 * time.Second
 )
 
 // originHeadRef is the symbolic ref that names origin's default branch among a repository's remote-tracking refs, as
@@ -107,7 +116,8 @@ func DefaultBranch(ctx context.Context, host hostexec.Host, repository string) (
 // reads it, and resolves it when the repository records none: it reads origin's HEAD with git ls-remote --symref
 // origin HEAD (ParseRemoteHead), records it (RecordOriginHead), and returns it, so a repository made with git init and
 // pushed later, or one recorded before the engine recorded the branch, still has its default branch. A repository with
-// no origin remote has no default branch of origin, and returns "". A read of origin that fails is an error.
+// no origin remote has no default branch of origin, and returns "". The read of origin is a remote run, bounded by
+// DefaultBranchReadLimit; a read that fails or passes the bound is an error that says so.
 func EnsureDefaultBranch(ctx context.Context, host hostexec.Host, repository string) (string, error) {
 	recorded, err := DefaultBranch(ctx, host, repository)
 	if err != nil || recorded != "" {
@@ -123,7 +133,15 @@ func EnsureDefaultBranch(ctx context.Context, host hostexec.Host, repository str
 		}
 		return "", fmt.Errorf("read origin of %s: %w", repository, urlErr)
 	}
-	listing, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: LsRemoteHeadArgs(originRemote), Remote: true})
+	bound, cancel := context.WithTimeout(ctx, DefaultBranchReadLimit)
+	defer cancel()
+	listing, err := host.Git(bound, hostexec.GitCall{
+		Dir: repository, Args: LsRemoteHeadArgs(originRemote), Remote: true, WaitDelay: remoteGrace,
+	})
+	if bound.Err() != nil && ctx.Err() == nil {
+		return "", fmt.Errorf("read origin's default branch of %s: passed its time bound of %s",
+			repository, DefaultBranchReadLimit)
+	}
 	if err != nil {
 		return "", fmt.Errorf("read origin's default branch of %s: %w", repository, err)
 	}

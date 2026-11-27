@@ -158,7 +158,8 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 			"design_answer answers it",
 		}},
 		{name: "the Quality Bar", phrases: []string{
-			"The engine writes its line into every contract's checks, so do not type it",
+			"You do not write it: the engine writes its line into every contract's checks, verbatim",
+			"### The line the engine writes into every contract's checks",
 		}},
 		{name: "dispositions", phrases: []string{
 			"- adopted;",

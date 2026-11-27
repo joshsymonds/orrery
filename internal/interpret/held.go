@@ -11,13 +11,20 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+// stoppedShortOpening opens the sentence of a held question that names its stopped-short predecessors, and
+// predecessorsOpening the list of every predecessor that follows it (heldQuestionText).
+const (
+	stoppedShortOpening = "Stopped short: "
+	predecessorsOpening = " Its predecessors now: "
+)
+
 // defaultHeldRetry is the wait before a held epic whose fetch or start failed is tried again, when Config.HeldRetry is
 // zero.
 const defaultHeldRetry = time.Minute
 
 // passHeld starts each held epic that starts, from origin's default branch on the host the epic lives on, and returns
-// epics with each epic it started replaced by its row as the store holds it now. A held epic starts when its newest held question
-// was answered start, or when its predecessors have all shipped (store.ShippedPhase). A held epic that does not start
+// epics with each epic it started replaced by its row as the store holds it now. A held epic starts when its newest
+// held question was answered start, or when its predecessors have all shipped (store.ShippedPhase). A held epic that does not start
 // tells its steering conversation about its predecessors when what it would say has changed (tellHeld). It runs first
 // in every pass, so a held epic starts on the pass that sees its last predecessor ship. A held epic whose fetch, start,
 // ask or overtake fails is logged, stays held, and is tried again after the held retry: until that retry fires, no pass
@@ -73,13 +80,14 @@ func startsHeld(epic store.HeldEpic) bool {
 // short of shipping (store.PredecessorStoppedShort), the epic is asked a held question whose text names every
 // predecessor, its contract state, its epic phase or that it has none, and when each was entered (heldQuestionText).
 // Whether to ask is decided on the stopped-short predecessors alone (stoppedShortNow): the epic is asked when it has
-// no held question, when that question was overtaken, or when the question does not carry the stopped-short sentence it
-// would carry now. So a pass that reads the same state again asks nothing, a predecessor that is under way moving
-// between live phases asks nothing, and a predecessor that stops short anew, even in a phase it was in before, is
-// asked about. The ask names the question it was decided on, so an answer written since, such as a start, is never
-// replaced (store.ErrHeldQuestionMoved): the next pass reads it. The store overtakes an open held question as the new
-// one opens. While no predecessor has stopped short, an open held question is overtaken, since what it said no longer
-// holds, and nothing is asked. A failed write is logged and tried again after the held retry.
+// no held question, when that question was overtaken, or when the stopped-short sentence the question carries
+// (stoppedShortOf) is not exactly the one it would carry now. So a pass that reads the same state again asks nothing,
+// a predecessor under way moving between live phases asks nothing, and a predecessor that stops short anew, even in a
+// phase it was in before, is asked about. The ask names the question it was decided on, so an answer written since,
+// such as a start, is never replaced (store.ErrHeldQuestionMoved): no retry is armed, and the next pass reads it. The
+// store overtakes an open held question as the new one opens. While no predecessor has stopped short, an open held
+// question is overtaken, since what it said no longer holds, and nothing is asked. A failed write is logged and tried
+// again after the held retry.
 func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
 	if !slices.ContainsFunc(epic.Predecessors, store.PredecessorStoppedShort) {
 		if epic.Question.State != store.QuestionOpen {
@@ -93,7 +101,7 @@ func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
 		return
 	}
 	stopped := stoppedShortNow(epic.Predecessors)
-	if epic.Question.State != store.QuestionOvertaken && strings.Contains(epic.Question.Text, stopped) {
+	if epic.Question.State != store.QuestionOvertaken && stoppedShortOf(epic.Question.Text) == stopped {
 		return
 	}
 	read := store.HeldQuestion{Seq: epic.Question.Seq, State: epic.Question.State}
@@ -113,12 +121,27 @@ func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
 func heldQuestionText(epic store.HeldEpic, stopped string) string {
 	return fmt.Sprintf(
 		"Epic %s is held until every contract it starts after has shipped (released, done or closed shipped), and "+
-			"not every one is shipped or under way. %s Its predecessors now: %s. start starts the epic now from "+
+			"not every one is shipped or under way. %s"+predecessorsOpening+"%s. start starts the epic now from "+
 			"origin's default branch as it is then, whatever its predecessors are; close closes it abandoned. While "+
 			"this question is open the epic stays held: it starts on its own once every predecessor ships, and a new "+
 			"held question replaces this one when a predecessor stops short anew.",
 		epic.ID, stopped, predecessorsNow(epic.Predecessors),
 	)
+}
+
+// stoppedShortOf returns the stopped-short sentence a held question's text carries, from "Stopped short: " up to the
+// predecessors list heldQuestionText writes after it, or "" when the text carries none, as a question asked before held
+// questions carried it does not.
+func stoppedShortOf(text string) string {
+	start := strings.Index(text, stoppedShortOpening)
+	if start < 0 {
+		return ""
+	}
+	length := strings.Index(text[start:], predecessorsOpening)
+	if length < 0 {
+		return ""
+	}
+	return text[start : start+length]
 }
 
 // stoppedShortNow returns the sentence a held question names its stopped-short predecessors with: each one's contract,
@@ -131,7 +154,7 @@ func stoppedShortNow(predecessors []store.HeldPredecessor) string {
 			stopped = append(stopped, predecessor)
 		}
 	}
-	return "Stopped short: " + predecessorsNow(stopped) + "."
+	return stoppedShortOpening + predecessorsNow(stopped) + "."
 }
 
 // predecessorsNow returns what each predecessor is now, joined with "; ": its contract, its contract state and when it

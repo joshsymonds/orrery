@@ -130,7 +130,8 @@ func (s *Service) closureSkipped(ctx context.Context, design string) (bool, erro
 }
 
 // startDiscovery starts the discovery pass on the design's packet, under the steelman role's agent, in the repository
-// of the packet's first contract or draft, with every repository of the packet named (packetCheckouts).
+// of the packet's first contract or draft that has a checkout, with every repository of the packet named
+// (packetCheckouts).
 func (s *Service) startDiscovery(
 	ctx context.Context, req *connect.Request[v1.SteelmanRequest], record store.DesignRecord,
 ) (*connect.Response[v1.SteelmanResponse], error) {
@@ -139,7 +140,7 @@ func (s *Service) startDiscovery(
 		return nil, err
 	}
 	host := s.stepHostOf(record)
-	workspace, opening, err := s.packetCheckouts(ctx, host, read)
+	workspace, repository, opening, err := s.packetCheckouts(ctx, host, read)
 	if err != nil {
 		return nil, err
 	}
@@ -150,13 +151,13 @@ func (s *Service) startDiscovery(
 	start.Host = host
 	start.Caller = callerOf(req.Header())
 	return s.answerPass(ctx, start, store.DesignStep{
-		Design: record.ID, Kind: store.StepDiscovery, Subject: record.ID, Repository: read.repositories[0].path,
+		Design: record.ID, Kind: store.StepDiscovery, Subject: record.ID, Repository: repository,
 	}, read.reads)
 }
 
 // startClosure starts the closure pass on the design's packet, its frozen ledger and the delta, which is required,
-// under the steelman role's agent, in the repository of the packet's first contract or draft, with every repository of
-// the packet named (packetCheckouts).
+// under the steelman role's agent, in the repository of the packet's first contract or draft that has a checkout, with
+// every repository of the packet named (packetCheckouts).
 func (s *Service) startClosure(
 	ctx context.Context, req *connect.Request[v1.SteelmanRequest], record store.DesignRecord,
 ) (*connect.Response[v1.SteelmanResponse], error) {
@@ -173,7 +174,7 @@ func (s *Service) startClosure(
 		return nil, internalError(err)
 	}
 	host := s.stepHostOf(record)
-	workspace, opening, err := s.packetCheckouts(ctx, host, read)
+	workspace, repository, opening, err := s.packetCheckouts(ctx, host, read)
 	if err != nil {
 		return nil, err
 	}
@@ -188,31 +189,40 @@ func (s *Service) startClosure(
 	start.Host = host
 	start.Caller = callerOf(req.Header())
 	return s.answerPass(ctx, start, store.DesignStep{
-		Design: record.ID, Kind: store.StepClosure, Subject: record.ID, Repository: read.repositories[0].path,
+		Design: record.ID, Kind: store.StepClosure, Subject: record.ID, Repository: repository,
 		Delta: delta,
 	}, read.reads)
 }
 
-// packetCheckouts returns the workspace a steelman pass on read runs in on host, the checkout of read's first
-// repository, and the text that opens its packet, which names every repository read's contracts and drafts are based in
-// with its checkout on host, so a design that spans repositories is read in each (repositoriesText). A first repository
-// with no checkout refuses the pass, since it has nowhere to run. Any other repository whose checkout cannot be made is
-// named with why, so the pass runs on what it can read and says what it could not.
-func (s *Service) packetCheckouts(ctx context.Context, host string, read packet) (string, string, error) {
-	workspace, err := s.workspaceOn(ctx, host, read.repositories[0].path, "")
-	if err != nil {
-		return "", "", err
-	}
-	places := []string{"your working directory is a checkout of it"}
-	for _, repository := range read.repositories[1:] {
-		checkout, checkoutErr := s.workspaceOn(ctx, host, repository.path, "")
-		if checkoutErr != nil {
-			places = append(places, "no checkout of it could be made on the pass's host: "+checkoutErr.Error())
-			continue
+// packetCheckouts returns the workspace a steelman pass on read runs in on host, and the text that opens its packet,
+// which names every repository read's contracts and drafts are based in with its checkout on host, so a design that
+// spans repositories is read in each (repositoriesText). The pass runs in the checkout of the first repository, in
+// packet order, that has one, and the repository it runs in is returned with it. A repository whose checkout cannot be
+// made is named with why, so the pass runs on what it can read and says what it could not. Only a design none of whose
+// repositories has a checkout is refused, with the first failure, since the pass has nowhere to run.
+func (s *Service) packetCheckouts(ctx context.Context, host string, read packet) (string, string, string, error) {
+	places := make([]string, len(read.repositories))
+	var workspace, runsIn string
+	var first error
+	for i, repository := range read.repositories {
+		checkout, err := s.workspaceOn(ctx, host, repository.path, "")
+		switch {
+		case err != nil:
+			if first == nil {
+				first = err
+			}
+			places[i] = "no checkout of it could be made on the pass's host: " + err.Error()
+		case workspace == "":
+			workspace, runsIn = checkout, repository.path
+			places[i] = "your working directory is a checkout of it"
+		default:
+			places[i] = "checked out at " + checkout
 		}
-		places = append(places, "checked out at "+checkout)
 	}
-	return workspace, repositoriesText(read.repositories, places), nil
+	if workspace == "" {
+		return "", "", "", first
+	}
+	return workspace, runsIn, repositoriesText(read.repositories, places), nil
 }
 
 // skipClosure records the design's closure as skipped, with its reason and the maker it came from. It needs a counted
