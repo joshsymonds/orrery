@@ -677,14 +677,13 @@ func captureFailure(capture store.EvidenceRun) string {
 }
 
 // captureCauses returns a line for each capture that did not run or was not judged, and for each Requirement that was
-// green at the base run composed its batch on and whose capture was judged and does not pass now. A capture that did not
-// run or was not judged names why (captureFailure), so the planner reads it. A capture with no verdict is a cause only as
-// one that failed: it shows nothing about whether its Requirement still holds, so it is no regression. A capture that
-// failed as the run before it did, with nothing changed between them, says so after its line (chainEnd.stalled). A
-// capture its judge found undetermined was judged, and is no cause: it is carried when its Requirement was green at that
-// base, and otherwise its Requirement is not yet green. A regression also names the capture's exit, verdict and the
-// judge's reason when the capture has a reason. A carried capture is no cause (see carried), and neither is a
-// Requirement captured holds no capture of.
+// green at the base run composed its batch on and whose capture was judged and does not pass now. A capture that did
+// not run or was not judged names why (captureFailure), or why it was not run again when it stalled (chainEnd.stalled),
+// so the planner reads it. A capture with no verdict is a cause only as one that failed: it shows nothing about whether
+// its Requirement still holds, so it is no regression. A capture its judge found undetermined was judged, and is no
+// cause: it is carried when its Requirement was green at that base, and otherwise its Requirement is not yet green. A
+// regression also names the capture's exit, verdict and the judge's reason when the capture has a reason. A carried
+// capture is no cause (see carried), and neither is a Requirement captured holds no capture of.
 func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []string {
 	base := composedBase(run, rows)
 	green := GreenAt(rows, base)
@@ -695,11 +694,11 @@ func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.Evide
 			continue
 		}
 		if capture.NotCaptured != "" || capture.Verdict == "" {
-			cause := requirement.ID + " capture failed: " + captureFailure(capture)
+			why := captureFailure(capture)
 			if _, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID)); end.stalled != "" {
-				cause += ": " + end.stalled
+				why = end.stalled
 			}
-			causes = append(causes, cause)
+			causes = append(causes, requirement.ID+" capture failed: "+why)
 		}
 		if green[requirement.ID] && capture.Verdict != "" && !capture.Passed {
 			causes = append(causes, fmt.Sprintf(
