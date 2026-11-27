@@ -15,7 +15,8 @@ import (
 )
 
 // requireWorkingConversation refuses a write to design by a caller that resolves to session, when session is not the
-// design's working conversation. The refusal is permission denied, and its message names the working conversation. A
+// design's working conversation. The refusal is permission denied, and its message names the working conversation and
+// says that the owner's Continue moves it (enginehost.WorkingConversationRefusal). A
 // caller that resolves to no session, the owner through serve, passes, and so does a write to no design, since a new
 // draft with no design is not guarded. A design no record holds passes too: its write is then refused as not found.
 func (s *Service) requireWorkingConversation(ctx context.Context, session, design string) error {
@@ -32,9 +33,7 @@ func (s *Service) requireWorkingConversation(ctx context.Context, session, desig
 	if session == working {
 		return nil
 	}
-	return refuse(connect.CodePermissionDenied, fmt.Sprintf(
-		"caller: resolves to session %s, not the working conversation %s of design %s", session, working, design,
-	))
+	return refuse(connect.CodePermissionDenied, enginehost.WorkingConversationRefusal(session, working, design))
 }
 
 // requireContractConversation refuses a write to contract by a caller that resolves to session, unless session is the

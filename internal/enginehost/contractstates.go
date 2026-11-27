@@ -80,15 +80,31 @@ func (s *contractService) ReviseContract(
 	return connect.NewResponse(&v1.ReviseContractResponse{Contract: stored, Warnings: warnings}), nil
 }
 
+// NotProposedRefusal is the message a write to a contract's text is refused with while the contract is not proposed. It
+// names the calls that make the contract proposed again.
+const NotProposedRefusal = "state: not proposed: contract_reopen makes a set aside contract proposed again, and an " +
+	"accepted contract that no epic holds is set aside with contract_set_aside and then reopened"
+
+// WorkingConversationRefusal returns the message a write to design is refused with when the caller's session is not
+// working, the design's working conversation. It names working, and says that the owner's Continue moves the working
+// conversation to the session it starts.
+func WorkingConversationRefusal(session, working, design string) string {
+	return fmt.Sprintf("caller: resolves to session %s, not the working conversation %s of design %s; only the "+
+		"working conversation writes the design and its contracts, and the owner's Continue moves it to the session "+
+		"Continue starts", session, working, design)
+}
+
 // reviseRefusal returns the refusal a store revise of the contract id gets.
 func reviseRefusal(id string, err error) error {
+	var working *store.WorkingConversationError
 	switch {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
 	case errors.Is(err, store.ErrContractState):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: not proposed")
-	case errors.Is(err, store.ErrNotContractConversation):
-		return refuseEpic(connect.CodePermissionDenied, "caller: not the contract's conversation")
+		return refuseEpic(connect.CodeFailedPrecondition, NotProposedRefusal)
+	case errors.As(err, &working):
+		return refuseEpic(connect.CodePermissionDenied,
+			WorkingConversationRefusal(working.Session, working.Working, working.Design))
 	case errors.Is(err, store.ErrContractVersion):
 		return refuseEpic(connect.CodeAborted, "version: moved, read the contract again")
 	default:

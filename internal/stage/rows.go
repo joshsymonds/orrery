@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -96,7 +97,8 @@ func (s *Service) rowMaker(
 
 // rowWriteError returns the error a row write answers with for err, which the store returned for a write to contract in
 // design. A refused row is an invalid argument naming the row, a contract that is not proposed is a failed precondition
-// named state: not proposed, a design no record holds is not found, and an id an epic or a design holds is already
+// named
+// enginehost.NotProposedRefusal, a design no record holds is not found, and an id an epic or a design holds is already
 // taken. Any other error is internal.
 func rowWriteError(err error, contract, design string) error {
 	var refusal *rowError
@@ -104,7 +106,7 @@ func rowWriteError(err error, contract, design string) error {
 	case errors.As(err, &refusal):
 		return refuse(connect.CodeInvalidArgument, refusal.Error())
 	case errors.Is(err, store.ErrContractState):
-		return refuse(connect.CodeFailedPrecondition, "state: not proposed")
+		return refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal)
 	case errors.Is(err, store.ErrNoDesign):
 		return refuse(connect.CodeNotFound, fmt.Sprintf("design: %s not found", design))
 	case errors.Is(err, store.ErrContractExists):

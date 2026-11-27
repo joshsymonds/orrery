@@ -170,6 +170,48 @@ func TestRecordsRowsWorkingRowsInWorkingCopyProposedAsVersionTwo(t *testing.T) {
 	}
 }
 
+// TestRecordsRowsWorkingContinuedConversationRevisesAndProposes checks that once the owner continues a contract's
+// design in a new session, that session revises the contract and proposes its working copy, each written by it, while
+// the conversation it replaced is refused with a message that names the new working conversation.
+func TestRecordsRowsWorkingContinuedConversationRevisesAndProposes(t *testing.T) {
+	t.Parallel()
+	st := epicTestStore(t)
+	seedContractSessions(t, st)
+	server := startContractServer(t, st, contractTestContracts(st))
+	seedProposed(t, server)
+	if err := st.ContinueDesign(t.Context(), epicServiceID, contractTestPane, contractTestAt()); err != nil {
+		t.Fatalf("ContinueDesign: %v", err)
+	}
+
+	_, err := reviseContract(t.Context(), server.contracts, headlessCaller, reviseRequest(server.repo))
+	wantContractRefusal(t, err, connect.CodePermissionDenied,
+		WorkingConversationRefusal(contractTestHeadless, contractTestPane, epicServiceID))
+	revised, err := reviseContract(t.Context(), server.contracts, paneCaller, reviseRequest(server.repo))
+	if err != nil {
+		t.Fatalf("ReviseContract by the continued conversation: %v", err)
+	}
+	if newest := revised.GetVersions()[len(revised.GetVersions())-1]; newest.GetVersion() != 2 ||
+		newest.GetWriter() != contractTestPane {
+		t.Fatalf("newest version after the revise = %v, want version 2 written by %s", newest, contractTestPane)
+	}
+
+	retitled := contractTestBody(server.repo)
+	retitled.Title = "Synthetic continued title"
+	writeContractRow(t, st, "", epicServiceID, "F1", bodyEdit(t, retitled, contractTestDecisions()), 1)
+	_, err = proposeWorking(t.Context(), server.contracts, headlessCaller, epicServiceID, contractTestReviseWords)
+	wantContractRefusal(t, err, connect.CodePermissionDenied,
+		WorkingConversationRefusal(contractTestHeadless, contractTestPane, epicServiceID))
+	proposed, err := proposeWorking(t.Context(), server.contracts, paneCaller, epicServiceID, contractTestReviseWords)
+	if err != nil {
+		t.Fatalf("ProposeWorking by the continued conversation: %v", err)
+	}
+	if newest := proposed.GetVersions()[len(proposed.GetVersions())-1]; newest.GetVersion() != 3 ||
+		newest.GetWriter() != contractTestPane || newest.GetContract().GetTitle() != retitled.GetTitle() {
+		t.Fatalf("newest version after ProposeWorking = %v, want version 3 with the working title, written by %s",
+			newest, contractTestPane)
+	}
+}
+
 // TestRecordsRowsWorkingRefusedProposalKeptWithItsRefusals checks that a ProposeWorking whose working copy fails the
 // checks is refused with the checks' message, that the refusal is kept as a refusal of version 2 with its field and
 // text, and logged as 'refused' in the contract's design. The contract stays at version 1 and the working copy stays.
@@ -305,7 +347,8 @@ func TestRecordsRowsWorkingRefusedReviseKept(t *testing.T) {
 	_, err := reviseContract(t.Context(), server.contracts, headlessCaller, checked)
 	wantContractRefusal(t, err, connect.CodeInvalidArgument, contractWorkingRefusal)
 	_, err = reviseContract(t.Context(), server.contracts, paneCaller, reviseRequest(server.repo))
-	wantContractRefusal(t, err, connect.CodePermissionDenied, "caller: not the contract's conversation")
+	wantContractRefusal(t, err, connect.CodePermissionDenied,
+		WorkingConversationRefusal(contractTestPane, contractTestHeadless, epicServiceID))
 
 	got, err := server.contracts.GetContract(
 		t.Context(), connect.NewRequest(&v1.GetContractRequest{Id: epicServiceID}))

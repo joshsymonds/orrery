@@ -455,7 +455,7 @@ func TestContractRecordReviseRefusesAndStoresNothing(t *testing.T) {
 				return err
 			},
 			code:    connect.CodePermissionDenied,
-			message: "caller: not the contract's conversation",
+			message: WorkingConversationRefusal(contractTestPane, contractTestHeadless, epicServiceID),
 		},
 		{
 			name: "contract not proposed",
@@ -466,7 +466,7 @@ func TestContractRecordReviseRefusesAndStoresNothing(t *testing.T) {
 				return err
 			},
 			code:    connect.CodeFailedPrecondition,
-			message: "state: not proposed",
+			message: NotProposedRefusal,
 		},
 		{
 			name: "without words",
