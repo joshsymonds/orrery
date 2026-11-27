@@ -11,8 +11,8 @@ import (
 
 // Gap is one gap an epic ends with or a correction round reconciles. Key names what the gap is: `review` for a review
 // that ran no review, `reviewer:<name>` for a reviewer's gap verdict, `verify:<finding>` for an undetermined verifier,
-// `closure:<finding>:<round>` for an undetermined closure, `open:<finding>` for a finding still open after every round,
-// and `task:T<seq>` for a task that ended as a gap. Reason is the line that names the gap.
+// `closure:<finding>:<round>` for a finding whose latest closure is undetermined, `open:<finding>` for a finding still
+// open after every round, and `task:T<seq>` for a task that ended as a gap. Reason is the line that names the gap.
 type Gap struct{ Key, Reason string }
 
 // GapList returns the gaps of review, in the order Gaps reports them, and then the task gaps of tasks, in the order
@@ -22,9 +22,10 @@ func GapList(review store.Review, tasks []store.EpicTask) []Gap {
 }
 
 // reviewGaps returns the gaps of review in order: that no review ran, each reviewer's gap verdict in verdict order,
-// and then each ledger finding's gaps in ledger order. A finding gives its undetermined verifier, each undetermined
-// closure in round order, and, when it is confirmed and still open after every round, the number of rounds it stayed
-// open.
+// and then each ledger finding's gaps in ledger order. A finding gives its undetermined verifier, and, when it is
+// confirmed and no closure closed it, the gap of its latest closure: an undetermined one names its round, and an open
+// one, or none when no round ran, gives the number of rounds it stayed open. An undetermined closure that a later
+// round's closure settled is no gap, since the later closure is the finding's state.
 func reviewGaps(review store.Review) []Gap {
 	var gaps []Gap
 	if review.Frozen == "" {
@@ -46,23 +47,23 @@ func reviewGaps(review store.Review) []Gap {
 				Reason: fmt.Sprintf("%s: verifier undetermined: %s", finding.ID, finding.Reason),
 			})
 		}
-		for _, closure := range finding.Closures {
-			if closure.Result == reviewResultUndetermined {
-				gaps = append(gaps, Gap{
-					Key: fmt.Sprintf("closure:%s:%d", finding.ID, closure.Round),
-					Reason: fmt.Sprintf(
-						"%s: closure undetermined in round %d: %s", finding.ID, closure.Round, closure.Reason,
-					),
-				})
-			}
-		}
 		isOpen := func(candidate store.LedgerFinding) bool { return candidate.ID == finding.ID }
-		if slices.ContainsFunc(open, isOpen) {
-			gaps = append(gaps, Gap{
-				Key:    "open:" + finding.ID,
-				Reason: fmt.Sprintf("%s: open after %d rounds", finding.ID, len(review.Rounds)),
-			})
+		if !slices.ContainsFunc(open, isOpen) {
+			continue
 		}
+		if latest, ok := latestClosure(finding); ok && latest.Result == reviewResultUndetermined {
+			gaps = append(gaps, Gap{
+				Key: fmt.Sprintf("closure:%s:%d", finding.ID, latest.Round),
+				Reason: fmt.Sprintf(
+					"%s: closure undetermined in round %d: %s", finding.ID, latest.Round, latest.Reason,
+				),
+			})
+			continue
+		}
+		gaps = append(gaps, Gap{
+			Key:    "open:" + finding.ID,
+			Reason: fmt.Sprintf("%s: open after %d rounds", finding.ID, len(review.Rounds)),
+		})
 	}
 	return gaps
 }

@@ -114,7 +114,7 @@ func TestClosureStarts(t *testing.T) {
 			closureStarted(closureUnit("close security-2", second)),
 		},
 		{
-			"only open findings start a close",
+			"only open findings start a close, and an earlier undetermined closure is checked again",
 			node,
 			closureRows(store.Review{Ledger: []store.LedgerFinding{
 				closureFinding(1, "confirmed", store.Closure{Finding: "security-1", Round: 1, Result: "closed"}),
@@ -123,7 +123,11 @@ func TestClosureStarts(t *testing.T) {
 				closureFinding(4, "confirmed", store.Closure{Finding: "security-4", Round: 1, Result: "undetermined"}),
 				closureFinding(5, "confirmed"),
 			}}),
-			closureStarted(closureUnit("close security-5", closureFinding(5, "confirmed"))),
+			closureStarted(
+				closureUnit("close security-4", closureFinding(4, "confirmed",
+					store.Closure{Finding: "security-4", Round: 1, Result: "undetermined"})),
+				closureUnit("close security-5", closureFinding(5, "confirmed")),
+			),
 		},
 		{
 			"starts give none on a paused epic",
@@ -349,10 +353,12 @@ func TestClosureOpenFindings(t *testing.T) {
 			round: closureRound,
 		},
 		{
-			name: "a finding left undetermined in an earlier round is not open",
+			name: "a finding left undetermined in an earlier round is open again",
 			ledger: []store.LedgerFinding{closureFinding(1, "confirmed",
 				store.Closure{Finding: "security-1", Round: 1, Result: "undetermined"})},
 			round: closureRound,
+			want: []store.LedgerFinding{closureFinding(1, "confirmed",
+				store.Closure{Finding: "security-1", Round: 1, Result: "undetermined"})},
 		},
 		{
 			name: "a finding left open in an earlier round stays open",

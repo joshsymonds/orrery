@@ -147,8 +147,8 @@ func decidedLines(decided []string) []string {
 }
 
 // Gaps returns the reasons of the gaps of review that GapList lists before the task gaps, in GapList's order: that no
-// review ran, each reviewer's gap verdict, and then each ledger finding's undetermined verifier, undetermined closures
-// and, when it is still open after every round, the rounds it stayed open.
+// review ran, each reviewer's gap verdict, and then each ledger finding's undetermined verifier and, when no closure
+// closed it, its latest closure's round when that closure is undetermined, or else the rounds it stayed open.
 func Gaps(review store.Review) []string {
 	return gapReasons(reviewGaps(review))
 }

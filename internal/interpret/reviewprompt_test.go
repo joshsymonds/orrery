@@ -167,6 +167,33 @@ func TestClosurePromptNamesTheFrozenRangeTheFindingAndItsVerification(t *testing
 	}
 }
 
+func TestClosurePromptNamesEachEarlierUndeterminedRoundAndItsReason(t *testing.T) {
+	t.Parallel()
+	finding := rpFinding()
+	finding.Closures = []store.Closure{
+		{
+			Finding: finding.ID,
+			Round:   1,
+			Step:    "close-1",
+			Result:  "undetermined",
+			Reason:  "the brief test did not build",
+		},
+		{Finding: finding.ID, Round: 2, Step: "close-2", Result: "open", Reason: "brief.go:42 still drops R2"},
+		{Finding: finding.ID, Round: 3, Result: "undetermined", Reason: "close correctness-2 ended the same way"},
+	}
+	got := closureStart(rpEpic(), "frozen111", "rev222", finding, "step-9", "verifier").Prompt
+	want := strings.Join([]string{
+		"Confirmation: brief.go:42 drops R2",
+		"Earlier closure rounds left this finding undetermined:",
+		"- round 1 (step close-1): the brief test did not build",
+		"- round 3: close correctness-2 ended the same way",
+		"Return exactly one result, for correctness-2.",
+	}, "\n")
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("closure prompt\n got:\n%s\nwant it to end with:\n%s", got, want)
+	}
+}
+
 func TestClosureRoleNamesEveryResultTheClosureSchemaAccepts(t *testing.T) {
 	t.Parallel()
 	for _, result := range []string{"closed", "open", "undetermined"} {

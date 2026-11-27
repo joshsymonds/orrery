@@ -25,6 +25,10 @@ func closureRole() string {
 	return closureOwn + build.VerifierCommon
 }
 
+// closureResultUndetermined is the closure result a verifier gives when the evidence at its revision cannot decide the
+// finding.
+const closureResultUndetermined = "undetermined"
+
 // ClosureSchema is the schema a closure verifier step's return must match: its status and one result for the finding,
 // closed, open or undetermined.
 const ClosureSchema = `{
@@ -91,8 +95,9 @@ func closureStart(
 }
 
 // closurePrompt renders the prompt of the closure verifier for finding of epic: the role, the range the change spans
-// from frozen to revision, the owner decisions of epic, and the finding with its claim, citation, location, evidence,
-// verify-by step and the confirmation that stood at the freeze.
+// from frozen to revision, the owner decisions of epic, the finding with its claim, citation, location, evidence,
+// verify-by step and the confirmation that stood at the freeze, and each earlier round whose closure left the finding
+// undetermined (closureUndeterminedLines).
 func closurePrompt(epic store.EpicRow, frozen, revision string, finding store.LedgerFinding) string {
 	decisions := planner.DecisionLines(epic, 0)
 	if len(decisions) == 0 {
@@ -111,10 +116,32 @@ func closurePrompt(epic store.EpicRow, frozen, revision string, finding store.Le
 			"Evidence: " + finding.Evidence,
 			"Verify by: " + finding.VerifyBy,
 			"Confirmation: " + finding.Reason,
-			"Return exactly one result, for " + finding.ID + ".",
 		},
+		closureUndeterminedLines(finding),
+		[]string{"Return exactly one result, for " + finding.ID + "."},
 	)
 	return closureRole() + "\n" + strings.Join(body, "\n")
+}
+
+// closureUndeterminedLines returns the lines that name the earlier closures that left finding undetermined, in the
+// order the finding holds them: a heading line, then `- round <n> (step <id>): <reason>` for each, with no ` (step
+// <id>)` when the closure names no step. A finding no closure left undetermined gives none.
+func closureUndeterminedLines(finding store.LedgerFinding) []string {
+	var lines []string
+	for _, closure := range finding.Closures {
+		if closure.Result != closureResultUndetermined {
+			continue
+		}
+		step := ""
+		if closure.Step != "" {
+			step = " (step " + closure.Step + ")"
+		}
+		lines = append(lines, fmt.Sprintf("- round %d%s: %s", closure.Round, step, closure.Reason))
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return append([]string{"Earlier closure rounds left this finding undetermined:"}, lines...)
 }
 
 // closureCheck is the return check of a closure verifier step. It refuses a return that does not hold exactly one result,
