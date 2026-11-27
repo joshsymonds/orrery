@@ -991,7 +991,8 @@ func (s *Store) SetTurnStep(ctx context.Context, epic string, turn int64, step s
 	})
 }
 
-// TurnReasonMax is the most bytes a turn's reason and an epic's park reason keep.
+// TurnReasonMax is the most bytes a turn's reason and an epic's park reason keep. A longer text keeps its first line and
+// its end, as cutKeepingEnd cuts it, since a failure's text ends with how it failed.
 const TurnReasonMax = 1024
 
 // parkTriggerPrefix starts the id of each pending trigger a planner park adds.
@@ -1271,7 +1272,7 @@ func insertParkTrigger(ctx context.Context, queries *sqlcgen.Queries, epic, reas
 	return insertTriggerOnce(ctx, queries, epic, fmt.Sprintf("%s%d", parkTriggerPrefix, stored+1), reason, at)
 }
 
-// capTurnText cuts text to at most TurnReasonMax bytes at a UTF-8 rune start.
+// capTurnText cuts text to at most TurnReasonMax bytes, keeping its first line and its end (cutKeepingEnd).
 func capTurnText(text string) string {
-	return capText(text, TurnReasonMax)
+	return cutKeepingEnd(text, TurnReasonMax)
 }

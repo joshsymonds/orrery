@@ -347,6 +347,8 @@ Source: the output is the check's kept gate log when the check kept one and the 
 
 Errors: an unknown id is `not_found`. An unknown `check`, a `round` the check did not run in, and a `before` past the range are `invalid_argument`, and their text names the step's checks or the check's rounds (`enginehost.stepCommandError`, `enginehost.ErrBadCheckRead`, `enginehost.pickStepCheck`, `enginehost.sliceLines`). A call answered `Unavailable` is sent again for up to 60 seconds (`stepmcp.stepCheckHandler`; `rpcretry.Do`, `rpcretry.Window`).
 
+`orrery step check ID CHECK [--round N] [--lines N] [--before N] [--match TEXT]` runs this tool's handler with those arguments and prints its text, so a step session, which runs with no MCP tools, reads a check the same way from its shell (`stepmcp.CallStepTool`, `cmd/orrery.checkStep`; see [orrery](contract.md#orrery)).
+
 #### step_list
 
 Arguments (`stepmcp.stepListArgs`). Optional: `epic`, which narrows the listing to that epic's steps. Empty lists every step the session started. It is the only argument (`stepmcp.stepListArgs`, `stepmcp.decodeArguments`).

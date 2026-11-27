@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -371,16 +370,10 @@ func notParkedRefusal(epic, node string) RefusalError {
 	return RefusalError(fmt.Sprintf("node %s of epic %s is not parked", node, epic))
 }
 
-// capNodeOutput returns output cut to NodeOutputMax bytes at a UTF-8 rune start.
+// capNodeOutput returns output cut to NodeOutputMax bytes, keeping its first line and its end (cutKeepingEnd), since
+// the output of a run that failed ends with how it failed.
 func capNodeOutput(output string) string {
-	if len(output) <= NodeOutputMax {
-		return output
-	}
-	cut := NodeOutputMax
-	for cut > 0 && !utf8.RuneStart(output[cut]) {
-		cut--
-	}
-	return output[:cut]
+	return cutKeepingEnd(output, NodeOutputMax)
 }
 
 // RebuildTask turns the build run at path of epic, which ended at attempt, running at its next attempt with its outcome,

@@ -233,8 +233,9 @@ func TestOrchestratePassFailKeepsTheLongerFailureAndRecordsTheDecision(t *testin
 	before := ladderClimbBefore(f, 1)
 	f.pass()
 	task := f.task()
-	if task.Build.Failure != failure[:store.TaskDecisionMax] {
-		t.Fatalf("task failure of %d bytes, want the first %d bytes", len(task.Build.Failure), store.TaskDecisionMax)
+	if want := store.ClimbCause(failure, true); task.Build.Failure != want || len(want) != store.TaskDecisionMax {
+		t.Fatalf("task failure of %d bytes, want the %d bytes of the decided cut, its first line and its end",
+			len(task.Build.Failure), store.TaskDecisionMax)
 	}
 	ladderClimbCheck(f, store.RungOf(before), store.MovedByFailDecision)
 	if want := []string{"internal/other/a.go"}; !reflect.DeepEqual(task.NeedsFiles, want) {

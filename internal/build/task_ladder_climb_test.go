@@ -198,8 +198,9 @@ func TestTaskLadderExecuteClimbs(t *testing.T) {
 			Kind: ActFail, Reason: long, Decision: decision,
 			Move: store.RungMove{MovedBy: store.MovedByFailDecision},
 		})
-		if got := f.task().Build.Failure; got != long[:store.TaskDecisionMax] {
-			t.Errorf("failure of %d bytes, want the first %d bytes of the reason", len(got), store.TaskDecisionMax)
+		if got := f.task().Build.Failure; got != store.ClimbCause(long, true) || len(got) != store.TaskDecisionMax {
+			t.Errorf("failure of %d bytes, want the %d bytes of the decided cut of the reason", len(got),
+				store.TaskDecisionMax)
 		}
 		d := f.epic().Decisions
 		if len(d) == 0 || d[len(d)-1].ID != decision.ID || d[len(d)-1].Text != decision.Text {
