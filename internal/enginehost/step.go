@@ -180,6 +180,8 @@ type StepStore interface {
 // can wake that epic's flow. A nil EpicWake does nothing.
 // Hosts resolves the host names steps are stamped with to the Host their git and worktrees run on. A nil Hosts is
 // hostexec.LocalHosts, which every name resolves to the local host.
+// Checks runs the test runs each agent gate step's returns ask for, as node checks of the step (see
+// stepRun.gateReturned). A nil Checks runs none, and such a return ends by its verdict.
 type StepsConfig struct {
 	Sessions     stepSessions
 	Store        StepStore
@@ -197,6 +199,7 @@ type StepsConfig struct {
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	Stored       func()
 	EpicWake     func(epic string)
+	Checks       *NodeChecks
 	// Host is the Steps' own host name, which a start runs on when no epic, host, default or arrived host names another.
 	Host  string
 	Hosts hostexec.Hosts
@@ -236,6 +239,7 @@ type Steps struct {
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	stored       func()
 	epicWake     func(epic string)
+	checks       stepTestRuns
 	host         string
 	hosts        hostexec.Hosts
 	placement    HostPlacer
@@ -292,6 +296,9 @@ func NewSteps(cfg StepsConfig) *Steps {
 		adopted:      map[string]*stepRun{},
 		starting:     map[string]bool{},
 		subs:         map[*StepSubscription]bool{},
+	}
+	if cfg.Checks != nil {
+		steps.checks = cfg.Checks
 	}
 	steps.idle = sync.NewCond(&steps.mu)
 	return steps
@@ -360,6 +367,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		gate:      gate.argv,
 		gateLimit: gateLimit, gateName: gate.name, gateSource: gate.source, grant: gate.grant, pools: s.pools,
 		environ: s.environ, prompt: start.Prompt, now: s.now, modelLimit: modelLimit, agentGate: gate.agent,
+		checks: s.checks, epic: start.Epic,
 		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck,
 		publish: s.publish,
 		wake:    s.stored,

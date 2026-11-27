@@ -125,6 +125,7 @@ func migrationChecks() map[int64]migrationCheck {
 		123: questionCallsDownAndUp(),
 		142: evidenceRunsRebuildDownAndUp(),
 		143: reproRulingEndsDownAndUp(),
+		144: gateTestRunsDownAndUp(),
 	}
 }
 

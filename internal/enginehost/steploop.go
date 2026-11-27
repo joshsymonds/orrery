@@ -137,7 +137,8 @@ const apiErrorRateLimit = "rate_limit"
 // gate's limit; a nil newTimer arms none. A nil haiku makes no monitor or judge calls.
 // prompt is the step's first prompt, which the judge is given with each done return. agentGate is the agent gate a step
 // runs, nil for any other step: each schema-valid return is checked against its assertions, and never judged. A check at
-// or past the limit of wall time from the run's start ends an agent gate step overtime. returnCheck, when set, checks
+// or past the limit of wall time from the run's start ends an agent gate step overtime. checks runs the test runs an
+// agent gate's return asks for, as node checks of the step under epic, the step's epic; a nil checks runs none. returnCheck, when set, checks
 // every schema-valid return: its failure lines are stored as the return check and sent back, and a step with one is
 // never judged. publish is called with the step's id once the run's end or hold is stored, and a nil publish, which
 // newStepRun makes a no-op, reports nothing. wake is called after each prompt the run sends its session and after each
@@ -157,6 +158,8 @@ type stepRunConfig struct {
 	haiku       haikuCaller
 	newTimer    func(time.Duration) (<-chan time.Time, func() bool)
 	agentGate   *gates.Gate
+	checks      stepTestRuns
+	epic        string
 	returnCheck func(value json.RawMessage) []string
 	publish     func(ctx context.Context, id string)
 	wake        func()
@@ -205,8 +208,9 @@ type stepRun struct {
 	// started is the clock reading the run was built at. An agent gate step's limit counts its wall time from it, or
 	// from gateFrom once set.
 	started time.Time
-	// gateFrom is the clock reading an agent gate step was last resumed from a usage limit at, zero before any resume.
-	// Its limit counts its wall time from it, so the wait for a limit's reset never ends the step overtime.
+	// gateFrom is the clock reading an agent gate step was last resumed from a usage limit at, moved on by the time its
+	// test runs took, zero before either. Its limit counts its wall time from it, so neither the wait for a limit's reset
+	// nor the engine's test runs end the step overtime.
 	gateFrom time.Time
 	returns  chan session.TurnEnded
 	exits    chan string
@@ -785,8 +789,9 @@ func joinNudges(first, second string) string {
 
 // judge checks the return of round and stores it with its checks and the loop state, in one commit. A read-only step whose
 // checkout moved is stored with its failed checkout check and ends checks_failed at once, with nothing sent back and no
-// judge call. An agent gate step's schema-valid return is also checked against the gate's assertions, and it ends done or
-// gate_failed without a judge call. A schema-valid return of a step with a return check is checked by it. A done return
+// judge call. An agent gate step's schema-valid return is also checked against the gate's assertions, and once it
+// passes, the test runs it asks for run and their output is sent back, or it ends done or gate_failed, without a judge
+// call (gateReturned). A schema-valid return of a step with a return check is checked by it. A done return
 // whose checks all passed is judged, unless the step has a return check, which ends it done without a judge call. Any
 // other return ends the step, or its failed checks are sent back. It reports whether the run goes on.
 func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) bool {
@@ -842,8 +847,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		return r.retry(ctx, round, checks)
 	}
 	if r.agentGate != nil {
-		r.endVerdict(ctx, head.Status, verdict)
-		return false
+		return r.gateReturned(ctx, round, value, head.Status, verdict)
 	}
 	if head.Status == r.doneValue {
 		return r.endDoneReturn(ctx, round, value, commit, head.Status, checks)

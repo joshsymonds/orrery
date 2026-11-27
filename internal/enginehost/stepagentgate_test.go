@@ -323,6 +323,44 @@ func TestStepsStartAgentGateHandsItsRunTheResolvedGate(t *testing.T) {
 	}
 }
 
+// TestStepsStartAgentGateRunsItsTestRunsOnTheStepsNodeChecks: every agent gate step, a project's named gate as much as
+// a gate given as data, as the evidence judge's and a reviewer's are, runs the test runs its returns ask for on the
+// Steps' node checks, under the start's epic.
+func TestStepsStartAgentGateRunsItsTestRunsOnTheStepsNodeChecks(t *testing.T) {
+	t.Parallel()
+	gate := stepAgentGate("reviewer")
+	gatesFile := filepath.Join(t.TempDir(), "gates.toml")
+	stepGateWriteFile(t, gatesFile, stepAgentGateText("reviewer"))
+	cases := []struct {
+		name  string
+		start func(repo string) StepStart
+	}{
+		{name: "named project gate", start: func(repo string) StepStart { return stepAgentGateStart(repo, gatesFile) }},
+		{name: "gate given as data", start: func(repo string) StepStart {
+			return StepStart{Prompt: "judge it", Workspace: repo, ReadOnly: true, AgentGate: &gate}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newStepStartFixture(t)
+			runs := newFakeTestRuns(store.NodeCheckEnd{})
+			f.steps.checks = runs
+			start := tc.start(stepGitTestRepo(t))
+			start.Epic = "example-epic"
+
+			if _, err := f.steps.Start(t.Context(), start); err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+			_, run := stepAgentGateRun(t, f)
+			if run.checks != runs || run.epic != "example-epic" {
+				t.Errorf("step run checks %v epic %q, want the Steps' node checks and the start's epic", run.checks,
+					run.epic)
+			}
+		})
+	}
+}
+
 func TestStepsStartAgentGateFailedAssertionEndsGateFailed(t *testing.T) {
 	t.Parallel()
 	f := newStepStartFixture(t)

@@ -47,7 +47,7 @@
     },
     "test_runner_requests": {
       "type": "array",
-      "description": "Checks needing writable state, for an isolated test-runner.",
+      "description": "Commands for the engine to run, each with sh -c in a fresh worktree at its revision, empty for the revision under review. Their output is sent back for the gate to judge again; a request already run at the same revision is not run again.",
       "items": {
         "type": "object",
         "additionalProperties": false,

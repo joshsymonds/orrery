@@ -99,7 +99,7 @@ func TestVerifierSchemaParsesWithStatusResultsAndThreeResults(t *testing.T) {
 
 func TestVerifierPromptCarriesRoleTaskRequirementsRangeAndFinding(t *testing.T) {
 	t.Parallel()
-	got := VerifierPrompt(verifierEpic(), verifierTask(), "base111", "rev222", verifierFinding())
+	got := VerifierPrompt(verifierEpic(), verifierTask(), "base111", "rev222", verifierFinding(), nil)
 	want := strings.Join([]string{
 		VerifierRole(),
 		"Task T4 of epic repo/epic-x (Build the task): Render brief",
@@ -162,7 +162,7 @@ func TestVerifierStartEpicSubjectNamesEpicAndEveryRequirement(t *testing.T) {
 	epic.Tasks = []store.EpicTask{failed, verifierTask(), {Seq: 5, Status: "done"}}
 	start := VerifierStart(
 		Subject{Epic: epic, Base: "base111", Revision: "rev222"},
-		verifierFinding(), verifyStepID, verifyAgent,
+		verifierFinding(), nil, verifyStepID, verifyAgent,
 	)
 	checkVerifierStartFields(t, start, "/srv/orrery", "rev222")
 	if start.Epic != "repo/epic-x" || start.Task != "" {

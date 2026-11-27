@@ -2005,7 +2005,7 @@ func (q *Queries) GetEpicMetAtBase(ctx context.Context, arg GetEpicMetAtBasePara
 }
 
 const getEpicNodeCheck = `-- name: GetEpicNodeCheck :one
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines FROM epic_node_checks WHERE id = ?
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, step FROM epic_node_checks WHERE id = ?
 `
 
 func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeCheck, error) {
@@ -2030,6 +2030,7 @@ func (q *Queries) GetEpicNodeCheck(ctx context.Context, id string) (EpicNodeChec
 		&i.Created,
 		&i.Ended,
 		&i.KeyLines,
+		&i.Step,
 	)
 	return i, err
 }
@@ -4118,14 +4119,15 @@ func (q *Queries) InsertEpicMetAtBase(ctx context.Context, arg InsertEpicMetAtBa
 }
 
 const insertEpicNodeCheck = `-- name: InsertEpicNodeCheck :exec
-INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_node_checks (id, epic, step, path, revision, argv, limit_seconds, needs, state, not_run, created, ended)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING
 `
 
 type InsertEpicNodeCheckParams struct {
 	ID           string
 	Epic         string
+	Step         string
 	Path         string
 	Revision     string
 	Argv         string
@@ -4141,6 +4143,7 @@ func (q *Queries) InsertEpicNodeCheck(ctx context.Context, arg InsertEpicNodeChe
 	_, err := q.db.ExecContext(ctx, insertEpicNodeCheck,
 		arg.ID,
 		arg.Epic,
+		arg.Step,
 		arg.Path,
 		arg.Revision,
 		arg.Argv,
@@ -4921,38 +4924,6 @@ func (q *Queries) InsertEpicTaskTestChange(ctx context.Context, arg InsertEpicTa
 		arg.Task,
 		arg.Position,
 		arg.Path,
-	)
-	return err
-}
-
-const insertEpicTaskTestRun = `-- name: InsertEpicTaskTestRun :exec
-INSERT INTO epic_task_test_runs (epic, task, generation, attempt, review, position, command, revision)
-VALUES (
-    ?1, ?2,
-    (SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = ?1 AND tasks.seq = ?2),
-    ?3, ?4, ?5, ?6, ?7
-)
-`
-
-type InsertEpicTaskTestRunParams struct {
-	Epic     string
-	Task     int64
-	Attempt  int64
-	Review   int64
-	Position int64
-	Command  string
-	Revision string
-}
-
-func (q *Queries) InsertEpicTaskTestRun(ctx context.Context, arg InsertEpicTaskTestRunParams) error {
-	_, err := q.db.ExecContext(ctx, insertEpicTaskTestRun,
-		arg.Epic,
-		arg.Task,
-		arg.Attempt,
-		arg.Review,
-		arg.Position,
-		arg.Command,
-		arg.Revision,
 	)
 	return err
 }
@@ -8270,7 +8241,7 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 }
 
 const listEpicNodeChecks = `-- name: ListEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines FROM epic_node_checks WHERE epic = ? ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, step FROM epic_node_checks WHERE epic = ? ORDER BY created, id
 `
 
 func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNodeCheck, error) {
@@ -8301,6 +8272,7 @@ func (q *Queries) ListEpicNodeChecks(ctx context.Context, epic string) ([]EpicNo
 			&i.Created,
 			&i.Ended,
 			&i.KeyLines,
+			&i.Step,
 		); err != nil {
 			return nil, err
 		}
@@ -9706,48 +9678,6 @@ func (q *Queries) ListEpicTaskTestChanges(ctx context.Context, epic string) ([]E
 			&i.Task,
 			&i.Position,
 			&i.Path,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listEpicTaskTestRuns = `-- name: ListEpicTaskTestRuns :many
-SELECT epic, task, generation, attempt, review, position, command, revision, step, output FROM epic_task_test_runs AS runs
-WHERE runs.epic = ? AND runs.generation = (
-    SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = runs.epic AND tasks.seq = runs.task
-)
-ORDER BY runs.task, runs.attempt, runs.review, runs.position
-`
-
-func (q *Queries) ListEpicTaskTestRuns(ctx context.Context, epic string) ([]EpicTaskTestRun, error) {
-	rows, err := q.db.QueryContext(ctx, listEpicTaskTestRuns, epic)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []EpicTaskTestRun
-	for rows.Next() {
-		var i EpicTaskTestRun
-		if err := rows.Scan(
-			&i.Epic,
-			&i.Task,
-			&i.Generation,
-			&i.Attempt,
-			&i.Review,
-			&i.Position,
-			&i.Command,
-			&i.Revision,
-			&i.Step,
-			&i.Output,
 		); err != nil {
 			return nil, err
 		}
@@ -11517,7 +11447,7 @@ func (q *Queries) ListOpenEpicAmendments(ctx context.Context) ([]EpicAmendment, 
 }
 
 const listOpenEpicNodeChecks = `-- name: ListOpenEpicNodeChecks :many
-SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, step FROM epic_node_checks WHERE state = 'running' ORDER BY created, id
 `
 
 func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, error) {
@@ -11548,6 +11478,7 @@ func (q *Queries) ListOpenEpicNodeChecks(ctx context.Context) ([]EpicNodeCheck, 
 			&i.Created,
 			&i.Ended,
 			&i.KeyLines,
+			&i.Step,
 		); err != nil {
 			return nil, err
 		}
@@ -13505,6 +13436,53 @@ func (q *Queries) ListStepFacts(ctx context.Context, ids []string) ([]ListStepFa
 			&i.LinesFiles,
 			&i.LinesAdded,
 			&i.LinesRemoved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStepNodeChecks = `-- name: ListStepNodeChecks :many
+SELECT id, epic, path, revision, argv, limit_seconds, needs, state, grant_id, holder, exit, timed_out, not_run, stdout, stderr, created, ended, key_lines, step FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id
+`
+
+func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNodeCheck, error) {
+	rows, err := q.db.QueryContext(ctx, listStepNodeChecks, step)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicNodeCheck
+	for rows.Next() {
+		var i EpicNodeCheck
+		if err := rows.Scan(
+			&i.ID,
+			&i.Epic,
+			&i.Path,
+			&i.Revision,
+			&i.Argv,
+			&i.LimitSeconds,
+			&i.Needs,
+			&i.State,
+			&i.GrantID,
+			&i.Holder,
+			&i.Exit,
+			&i.TimedOut,
+			&i.NotRun,
+			&i.Stdout,
+			&i.Stderr,
+			&i.Created,
+			&i.Ended,
+			&i.KeyLines,
+			&i.Step,
 		); err != nil {
 			return nil, err
 		}
@@ -15666,44 +15644,6 @@ type SetEpicTaskStatusParams struct {
 func (q *Queries) SetEpicTaskStatus(ctx context.Context, arg SetEpicTaskStatusParams) error {
 	_, err := q.db.ExecContext(ctx, setEpicTaskStatus, arg.Status, arg.Epic, arg.Seq)
 	return err
-}
-
-const setEpicTaskTestRunResult = `-- name: SetEpicTaskTestRunResult :execrows
-UPDATE epic_task_test_runs
-SET step = ?1, output = ?2
-WHERE epic_task_test_runs.epic = ?3 AND epic_task_test_runs.task = ?4
-  AND epic_task_test_runs.attempt = ?5 AND epic_task_test_runs.review = ?6
-  AND epic_task_test_runs.position = ?7 AND epic_task_test_runs.step = ''
-  AND epic_task_test_runs.generation = (
-      SELECT tasks.generation FROM epic_tasks AS tasks
-      WHERE tasks.epic = epic_task_test_runs.epic AND tasks.seq = epic_task_test_runs.task
-  )
-`
-
-type SetEpicTaskTestRunResultParams struct {
-	Step     string
-	Output   string
-	Epic     string
-	Task     int64
-	Attempt  int64
-	Review   int64
-	Position int64
-}
-
-func (q *Queries) SetEpicTaskTestRunResult(ctx context.Context, arg SetEpicTaskTestRunResultParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setEpicTaskTestRunResult,
-		arg.Step,
-		arg.Output,
-		arg.Epic,
-		arg.Task,
-		arg.Attempt,
-		arg.Review,
-		arg.Position,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const setEpicTurnResets = `-- name: SetEpicTurnResets :exec

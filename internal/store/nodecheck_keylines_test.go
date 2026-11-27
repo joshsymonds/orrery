@@ -32,12 +32,16 @@ func nodeCheckKeyLinesDownAndUp() migrationCheck {
 		},
 		up: func(t *testing.T, s *Store) {
 			t.Helper()
-			check, err := s.NodeCheck(t.Context(), "c1")
-			if err != nil {
+			// The row is read by its columns at this version, which the store's own read, written for the newest
+			// schema, does not match.
+			var lines, stdout string
+			row := s.db.DB.QueryRow(`SELECT key_lines, stdout FROM epic_node_checks WHERE id = 'c1'`)
+			if err := row.Scan(&lines, &stdout); err != nil {
 				t.Fatalf("read node check after Up: %v", err)
 			}
-			if check.KeyLines != nil || check.Stdout != "FAIL" {
-				t.Errorf("node check after Down and Up = %+v, want it with no key lines", check)
+			if lines != "[]" || stdout != "FAIL" {
+				t.Errorf("node check after Down and Up = key lines %s stdout %q, want no key lines and stdout kept",
+					lines, stdout)
 			}
 		},
 	}

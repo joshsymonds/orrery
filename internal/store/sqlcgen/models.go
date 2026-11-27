@@ -503,6 +503,7 @@ type EpicNodeCheck struct {
 	Created      int64
 	Ended        int64
 	KeyLines     string
+	Step         string
 }
 
 type EpicNodeRun struct {
@@ -831,19 +832,6 @@ type EpicTaskTestChange struct {
 	Task     int64
 	Position int64
 	Path     string
-}
-
-type EpicTaskTestRun struct {
-	Epic       string
-	Task       int64
-	Generation int64
-	Attempt    int64
-	Review     int64
-	Position   int64
-	Command    string
-	Revision   string
-	Step       string
-	Output     string
 }
 
 type EpicTaskVersion struct {

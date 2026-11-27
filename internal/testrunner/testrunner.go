@@ -1,5 +1,7 @@
 // Package testrunner owns the test-runner role: a read-only step that runs one command in a scratch worktree at a
-// revision and reports its exit code and output. orrery-stage-tools reuses it.
+// revision and reports its exit code and output. The contract stage's design_reproduce runs it, so the step's end reaches
+// the conversation that asked as any step's does. An agent gate's test runs are node checks of its own step instead (see
+// enginehost.stepRun.gateReturned).
 package testrunner
 
 import (
@@ -55,18 +57,15 @@ func Agent(getenv func(string) string) (string, error) {
 	return agent, nil
 }
 
-// Start returns the start of the test runner step id that runs req in repository. The step is read-only and scratch,
-// at req.Revision, with Schema and the done value "done", and runs under the agent Agent resolves. It carries epic and
-// task as its labels. A role error is returned wrapped, as Agent wraps it.
-func Start(
-	getenv func(string) string, repository, id string, req Request, epic, task string,
-) (enginehost.StepStart, error) {
+// Start returns the start of a test runner step that runs req in repository, under a fresh id and with no labels. The
+// step is read-only and scratch, at req.Revision, with Schema and the done value "done", and runs under the agent Agent
+// resolves. A role error is returned wrapped, as Agent wraps it.
+func Start(getenv func(string) string, repository string, req Request) (enginehost.StepStart, error) {
 	agent, err := Agent(getenv)
 	if err != nil {
 		return enginehost.StepStart{}, err
 	}
 	return enginehost.StepStart{
-		ID:        id,
 		Agent:     agent,
 		Prompt:    Prompt(req),
 		Schema:    Schema,
@@ -75,8 +74,6 @@ func Start(
 		ReadOnly:  true,
 		Scratch:   true,
 		DoneValue: "done",
-		Epic:      epic,
-		Task:      task,
 	}, nil
 }
 

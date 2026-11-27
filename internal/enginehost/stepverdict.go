@@ -161,12 +161,16 @@ func (r *stepRun) verdictReasons(status string, ret verdictReturn) []string {
 }
 
 // endVerdict ends an agent gate step whose return passed its checks. It ends done when no reason keeps the return from
-// it, and gate_failed otherwise, with the reasons joined and the return kept. It makes no judge call either way.
-func (r *stepRun) endVerdict(ctx context.Context, status string, ret verdictReturn) {
+// it, and gate_failed otherwise, with the reasons joined, then note when it is not empty, and the return kept. It makes
+// no judge call either way.
+func (r *stepRun) endVerdict(ctx context.Context, status string, ret verdictReturn, note string) {
 	reasons := r.verdictReasons(status, ret)
 	if len(reasons) == 0 {
 		r.finish(ctx, stepLoopEndDone, status, "")
 		return
+	}
+	if note != "" {
+		reasons = append(reasons, note)
 	}
 	r.finish(ctx, stepLoopEndGateFailed, status, strings.Join(reasons, "; "))
 }

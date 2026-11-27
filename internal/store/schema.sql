@@ -353,7 +353,7 @@ CREATE TABLE epic_node_checks (
     stderr TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, key_lines TEXT NOT NULL DEFAULT '[]');
+, key_lines TEXT NOT NULL DEFAULT '[]', step TEXT NOT NULL DEFAULT '');
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
     alert TEXT PRIMARY KEY,
@@ -865,19 +865,6 @@ CREATE TABLE integrate_rounds (
     created INTEGER NOT NULL,
     PRIMARY KEY (epic, path, attempt, task, round)
 );
-CREATE TABLE epic_task_test_runs (
-    epic TEXT NOT NULL,
-    task INTEGER NOT NULL,
-    generation INTEGER NOT NULL,
-    attempt INTEGER NOT NULL,
-    review INTEGER NOT NULL,
-    position INTEGER NOT NULL,
-    command TEXT NOT NULL,
-    revision TEXT NOT NULL,
-    step TEXT NOT NULL DEFAULT '',
-    output TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (epic, task, generation, attempt, review, position)
-);
 CREATE TABLE designs (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -1239,6 +1226,7 @@ CREATE TABLE repro_rulings (
     step_end TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, repro_check, judge)
 );
+CREATE INDEX epic_node_checks_step ON epic_node_checks (step) WHERE step != '';
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1271,6 +1259,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,142,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,143,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,144,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

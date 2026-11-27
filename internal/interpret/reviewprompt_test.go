@@ -73,7 +73,15 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 				Reason: "brief.go:42 drops R2",
 			}
 			want := build.VerifierStart(
-				build.Subject{Epic: tt.epic, Base: "base111", Revision: "frozen222"}, finding, "step-7", "verifier",
+				build.Subject{
+					Epic:     tt.epic,
+					Base:     "base111",
+					Revision: "frozen222",
+				},
+				finding,
+				nil,
+				"step-7",
+				"verifier",
 			)
 			want.Purpose = "Verify finding correctness-2 of epic-x's review."
 			if got.ReturnCheck == nil {
@@ -241,7 +249,7 @@ func TestVerifierPromptsTightened(t *testing.T) {
 		finding := store.TaskFinding{
 			ID: "F7", Claim: "c", Citation: "R1", Location: "brief.go:42", Evidence: "e", VerifyBy: "v",
 		}
-		verifierPrompt := build.VerifierPrompt(rpEpic(), task, "base111", "rev222", finding)
+		verifierPrompt := build.VerifierPrompt(rpEpic(), task, "base111", "rev222", finding, nil)
 		if !strings.Contains(verifierPrompt, build.VerifierCommon) {
 			t.Error("the finding verifier prompt lacks build.VerifierCommon")
 		}

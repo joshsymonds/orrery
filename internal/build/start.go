@@ -10,7 +10,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/roles"
 	"github.com/joshsymonds/orrery/internal/store"
-	"github.com/joshsymonds/orrery/internal/testrunner"
 )
 
 // The roles in the role file the implementer and verifier steps run under. The attempt role is the agent of the
@@ -38,8 +37,7 @@ func (e RoleError) Unwrap() error { return e.Err }
 // startStep starts the step of action, under the id it carries, for the task of view in epic, and returns the id the
 // engine started it under. An implement step runs the implementer's agent in its own worktree; a review step runs the
 // task-stage reviewer its review gate names, read-only; a verify step runs the verifier's agent read-only on one
-// finding; a test run step runs its command read-only in a scratch worktree at its revision (testRunStart); a
-// reproduction judge step runs the evidence item's judge read-only at the task's revision (reproJudgeStart); a design
+// finding; a reproduction judge step runs the evidence item's judge read-only at the task's revision (reproJudgeStart); a design
 // step runs the design judge read-only at the task's revision; an orchestrate step runs the orchestrator's agent
 // read-only on the implementer's request. An error the engine returns on start is wrapped, so errors.Is still matches
 // it.
@@ -54,9 +52,7 @@ func (r *Runner) startStep(ctx context.Context, epic store.EpicRow, view View, a
 	case StageReview:
 		start, err = r.reviewStart(ctx, epic, view.Task, action.ID)
 	case StageVerify:
-		start, err = r.verifierStart(epic, view, action.ID)
-	case unitTestRun:
-		start, err = r.testRunStart(epic, view.Task, action.TestRun, action.ID)
+		start, err = r.verifierStart(ctx, epic, view, action.ID)
 	case unitReproJudge:
 		start, err = r.reproJudgeStart(ctx, epic, view, action.ID)
 	case StageDesign:
@@ -263,37 +259,29 @@ func (r *Runner) readBaseCost(ctx context.Context, epic string) map[string]float
 	return reviewers.Costs(outputs...)
 }
 
-// testRunStart returns the start of the test run step id that runs run's command at run's revision, for task of epic.
-// The step is the test runner role's step (testrunner.Start): read-only and scratch in the epic's repository, so its
-// writes never reach the task's branch or implement worktree. The role's agent is the only thing that can fail the
-// start, so any error it gives is a RoleError.
-func (r *Runner) testRunStart(
-	epic store.EpicRow, task store.EpicTask, run store.TaskTestRun, id string,
-) (enginehost.StepStart, error) {
-	req := testrunner.Request{Command: run.Command, Revision: run.Revision}
-	start, err := testrunner.Start(r.getenv, epic.Repository, id, req, epic.ID, taskLabel(task.Seq))
-	if err != nil {
-		return enginehost.StepStart{}, RoleError{Err: err}
-	}
-	return start, nil
-}
-
 // verifierStart returns the start of the verifier step id for the finding at the task's finding position in the
 // review of view. The step runs the roles file's verifier agent read-only at the revision the task's build reached,
-// with the verifier schema and its return check.
-func (r *Runner) verifierStart(epic store.EpicRow, view View, id string) (enginehost.StepStart, error) {
+// with the verifier schema and its return check, and its prompt carries the test runs the review's step ran. A read of
+// those runs that fails is an error, and the next pass starts the step again.
+func (r *Runner) verifierStart(
+	ctx context.Context, epic store.EpicRow, view View, id string,
+) (enginehost.StepStart, error) {
 	agent, err := roles.Agent(r.getenv, roleVerifier)
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
-	findings := reviewFindings(view)
+	review, found := currentReview(view)
 	pos := view.Task.Build.FindingPos
-	if pos < 0 || pos >= int64(len(findings)) {
+	if !found || pos < 0 || pos >= int64(len(review.Findings)) {
 		return enginehost.StepStart{}, fmt.Errorf("finding %d of the review of T%d is not defined", pos, view.Task.Seq)
+	}
+	runs, err := r.store.StepNodeChecks(ctx, review.Step)
+	if err != nil {
+		return enginehost.StepStart{}, fmt.Errorf("test runs of review step %s: %w", review.Step, err)
 	}
 	task := view.Task
 	subject := Subject{Epic: epic, Task: &task, Base: task.Build.Base, Revision: task.Build.Revision}
-	return VerifierStart(subject, findings[pos], id, agent), nil
+	return VerifierStart(subject, review.Findings[pos], runs, id, agent), nil
 }
 
 // designJudgeStart returns the start of the design judge step id for the design task of view in epic. The step runs the

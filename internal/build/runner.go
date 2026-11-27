@@ -250,8 +250,7 @@ func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTa
 
 // readUnit sets the parts of view that describe task's current unit: its evidence run or step by the derived id of the
 // unit, the reproduction check of a test item's green unit with the judge steps of a reproduction that exited 0 without
-// timing out, the step of the test run a verify unit waits on, and the runs of the unit at the rerun before its current
-// one (readBefore).
+// timing out, and the runs of the unit at the rerun before its current one (readBefore).
 func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
 	runID, stepID := unitIDs(unitScope(epic.ID, task), task.Seq, task.Build)
 	if runID != "" {
@@ -275,20 +274,6 @@ func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.Ep
 	err := r.readRepro(ctx, epic, task, view)
 	if err != nil {
 		return err
-	}
-	if run, pending := pendingTestRun(task); pending && task.Build.Stage == StageVerify {
-		id := testRunID(unitScope(epic.ID, task), task.Seq, task.Build, run.Position)
-		var (
-			row     store.StepRow
-			started bool
-		)
-		row, started, err = r.stepRow(ctx, id)
-		if err != nil {
-			return err
-		}
-		if started {
-			view.TestRunStep = &row
-		}
 	}
 	return r.readBefore(ctx, epic, task, view)
 }

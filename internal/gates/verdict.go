@@ -30,7 +30,7 @@ Give each declared assertion exactly one entry in results, in declaration order.
 
 Only a fails result becomes a finding. An empty findings array means no assertion failed. Anything else you notice, including preferences and opportunities beyond the assertions, goes in observations with its location and the reason it is not a finding.
 
-Commands needing writable scratch state go in test_runner_requests, each with its command and revision.
+To see what a command does, such as a test that needs writable scratch state, put it in test_runner_requests with its command and the revision to run it at, or an empty revision for the revision under review. The engine runs each request with sh -c at the root of a fresh worktree at that revision, for at most the gate's limit, and then sends you each one's exit and output. Judge again with them and return your whole verdict again. The time the runs take does not count toward your limit. A request you make again at the same revision is not run again, since its output would not change, and a return whose every request has already run is taken as your verdict.
 
 Return one JSON object matching the step's schema. Set status to done when the review finished with a result for every declared assertion, undetermined results included. Set it to blocked when required input was missing or the review needed a forbidden action, and name which in missing_evidence. Do not invent evidence.`
 

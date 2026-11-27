@@ -43,24 +43,28 @@ func EnvironmentRepeatedRun(run, previous EvidenceRun) bool {
 		previous.State == runEnded && run.Revision == previous.Revision && run.StderrHash == previous.StderrHash
 }
 
-// NodeCheck is one holder run of a gate or command node: a check that runs under a holder, under the grant of its
-// needs. ID is the id NodeWorkID derives for the check, Epic and Path the epic and node run it belongs to, and Revision
-// the revision it runs at. Argv and Limit are its command and its limit in seconds, and Needs the pools it draws slots
-// from. State is running until the check ends, and Grant and Holder are the grant and holder it runs under. Created is
-// the second it was added and Ended the second it ended, zero while it runs. Exit, TimedOut, NotRun, Stdout, Stderr and
-// KeyLines are how it ended, and NotRun is the reason it did not run. Stdout and Stderr are the newest NodeOutputMax
-// bytes of each stream, and KeyLines the key lines of the whole output, as keylines.Cap holds them.
+// NodeCheck is one holder run of a gate or command node, or of a test run an agent gate's return asks for: a check that
+// runs under a holder, under the grant of its needs. ID is the id NodeWorkID derives for the check, or the id its step
+// derives, Epic and Path the epic and node run it belongs to, and Revision the revision it runs at. Step is the step a
+// test run belongs to, empty for any other check: a step's check runs in the step's workspace on the step's host, its
+// Epic is the step's epic, empty for a step with none, and its Path names the round of the step that asked for it. Argv
+// and Limit are its command and its limit in seconds, and Needs the pools it draws slots from. State is running until
+// the check ends, and Grant and Holder are the grant and holder it runs under. Created is the second it was added and
+// Ended the second it ended, zero while it runs. Exit, TimedOut, NotRun, Stdout, Stderr and KeyLines are how it ended,
+// and NotRun is the reason it did not run. Stdout and Stderr are the newest NodeOutputMax bytes of each stream, and
+// KeyLines the key lines of the whole output, as keylines.Cap holds them.
 type NodeCheck struct {
-	ID, Epic, Path, Revision string
-	Argv                     []string
-	Limit                    int64
-	Needs                    []EpicGateNeed
-	State, Grant, Holder     string
-	Exit                     int
-	TimedOut                 bool
-	NotRun, Stdout, Stderr   string
-	KeyLines                 []string
-	Created, Ended           time.Time
+	ID, Epic, Step, Path   string
+	Revision               string
+	Argv                   []string
+	Limit                  int64
+	Needs                  []EpicGateNeed
+	State, Grant, Holder   string
+	Exit                   int
+	TimedOut               bool
+	NotRun, Stdout, Stderr string
+	KeyLines               []string
+	Created, Ended         time.Time
 }
 
 // NodeCheckEnd is how a running check ended: its exit, whether it timed out, the reason it did not run, its stdout and
@@ -94,7 +98,7 @@ func (s *Store) AddNodeCheck(ctx context.Context, check NodeCheck, at time.Time)
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if insertErr := queries.InsertEpicNodeCheck(ctx, sqlcgen.InsertEpicNodeCheckParams{
-			ID: check.ID, Epic: check.Epic, Path: check.Path, Revision: check.Revision, Argv: argv,
+			ID: check.ID, Epic: check.Epic, Step: check.Step, Path: check.Path, Revision: check.Revision, Argv: argv,
 			LimitSeconds: check.Limit, Needs: needs, State: state, NotRun: check.NotRun,
 			Created: at.Unix(), Ended: ended,
 		}); insertErr != nil {
@@ -154,6 +158,16 @@ func (s *Store) NodeChecks(ctx context.Context, epic string) ([]NodeCheck, error
 	return readNodeChecks(ctx, sqlcgen.New(s.read), epic)
 }
 
+// StepNodeChecks returns the checks of the step with id, the test runs its agent gate's returns asked for, ordered by
+// created, then id. An empty id has none.
+func (s *Store) StepNodeChecks(ctx context.Context, step string) ([]NodeCheck, error) {
+	stored, err := sqlcgen.New(s.read).ListStepNodeChecks(ctx, step)
+	if err != nil {
+		return nil, fmt.Errorf("list node checks of step %s: %w", step, err)
+	}
+	return convertInOrder(stored, nodeCheckOf)
+}
+
 // OpenNodeChecks returns the running checks of every epic ordered by created, then id.
 func (s *Store) OpenNodeChecks(ctx context.Context) ([]NodeCheck, error) {
 	stored, err := sqlcgen.New(s.read).ListOpenEpicNodeChecks(ctx)
@@ -188,7 +202,7 @@ func nodeCheckOf(stored sqlcgen.EpicNodeCheck) (NodeCheck, error) {
 		return NodeCheck{}, fmt.Errorf("key lines of node check %s: %w", stored.ID, err)
 	}
 	check := NodeCheck{
-		ID: stored.ID, Epic: stored.Epic, Path: stored.Path, Revision: stored.Revision, Argv: argv,
+		ID: stored.ID, Epic: stored.Epic, Step: stored.Step, Path: stored.Path, Revision: stored.Revision, Argv: argv,
 		Limit: stored.LimitSeconds, Needs: needs, State: stored.State, Grant: stored.GrantID, Holder: stored.Holder,
 		Exit: int(stored.Exit), TimedOut: stored.TimedOut != 0, NotRun: stored.NotRun, Stdout: stored.Stdout,
 		Stderr: stored.Stderr, KeyLines: lines, Created: time.Unix(stored.Created, 0),
