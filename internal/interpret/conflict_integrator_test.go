@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -319,26 +320,44 @@ func TestConflictIntegratorUnjudgedCaptureStartsTheNextRound(t *testing.T) {
 	}
 }
 
-// TestConflictIntegratorThirdFailedRoundLeavesTheTaskOut: three rounds whose commits fail their Done gate, each triaged
-// a change, start three steps and no more. The task is then left out, and the batch goes on at its candidate: the Done
-// gate walks there, and the task is sent back.
-func TestConflictIntegratorThirdFailedRoundLeavesTheTaskOut(t *testing.T) {
+// failRound merges round of w's task as text, ends its step done, and fails its commit's Done gate with exit and
+// stderr, which its triage finds a change. It returns the round's commit.
+func (w roundWorld) failRound(round int, text string, exit int, stderr string) string {
+	w.t.Helper()
+	head := w.mergeRound(w.roundStart(round), text)
+	endTaskStep(w.t, w.s, w.roundID(round), "done", "done", taskReturn(verdictMerged, head, ""))
+	w.pass()
+	w.endGateAt(head, exit, stderr)
+	w.pass()
+	w.answerTriage(head, "change", "", stderr)
+	return head
+}
+
+// TestConflictIntegratorRoundsGoOnUntilOneRepeatsAnEarlier: three rounds whose commits fail their Done gate, each with
+// another exit, start a fourth round, since no count ends the rounds. A fourth that fails as the second did, the same
+// gate with the same exit, ends them, though its gate's output, its commit and its verification step and lines all
+// differ from the second's: rounds compare what failed, not the text of the failure. The task is then left out, and
+// the batch goes on at its candidate: the Done gate walks there, and the task is sent back.
+func TestConflictIntegratorRoundsGoOnUntilOneRepeatsAnEarlier(t *testing.T) {
 	t.Parallel()
 	w := newRoundWorld(t)
 	candidate := w.candidate(integrateBatch)
 	for round := 1; round <= 3; round++ {
-		head := w.mergeRound(w.roundStart(round), fmt.Sprintf("round %d\n", round))
-		endTaskStep(t, w.s, w.roundID(round), "done", "done", taskReturn(verdictMerged, head, ""))
-		w.pass()
-		w.endGateAt(head, 1, "still red")
-		w.pass()
-		w.answerTriage(head, "change", "", "still red")
+		w.failRound(round, fmt.Sprintf("round %d\n", round), round, fmt.Sprintf("red after %d.%ds", round, round))
 	}
-	if n := len(w.roundStarts()); n != 3 {
-		t.Fatalf("task integrator steps = %d, want three", n)
+	if n := len(w.roundStarts()); n != 4 {
+		t.Fatalf("task integrator steps = %d, want four: rounds that each fail differently go on", n)
 	}
-	if got := w.roundRecord(3); got.Outcome != "failed" {
-		t.Errorf("round 3 = %+v, want failed", got)
+	if prompt := w.roundStart(4).Prompt; !strings.Contains(prompt, "red after 3.3s") {
+		t.Errorf("round 4 prompt lacks round 3's failure:\n%s", prompt)
+	}
+	w.failRound(4, "round 4\n", 2, "red after 9.9s")
+	if got, earlier := w.roundRecord(4), w.roundRecord(2); got.Signature != earlier.Signature ||
+		got.Failure == earlier.Failure {
+		t.Errorf("round 4 = %+v, want the signature of round 2 %+v with another failure text", got, earlier)
+	}
+	if n := len(w.roundStarts()); n != 4 {
+		t.Fatalf("task integrator steps = %d, want four: a round that repeats an earlier one ends the rounds", n)
 	}
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
@@ -379,25 +398,35 @@ func TestConflictIntegratorClashLeavesTheTaskOutAndSendsItBack(t *testing.T) {
 	}
 }
 
-// TestConflictIntegratorEndedStepEndsTheRounds: a step that ends without a done return records its round ended with how
-// it ended, and no further round starts.
-func TestConflictIntegratorEndedStepEndsTheRounds(t *testing.T) {
+// TestConflictIntegratorEndedStepStartsTheNextRound: a step that ends without a done return records its round ended
+// with how it ended, which is no verdict, so the next round starts with that account under Previous attempt. A second
+// step that ends the same way ends the rounds, and no third round starts.
+func TestConflictIntegratorEndedStepStartsTheNextRound(t *testing.T) {
 	t.Parallel()
 	w := newRoundWorld(t)
+	w.roundStart(1)
 	endTaskStep(t, w.s, w.roundID(1), "stopped", "", nil)
 	w.pass()
 	got := w.roundRecord(1)
-	if got.Verdict != "ended" || !strings.Contains(got.Explanation, "task integrator ended stopped") {
-		t.Errorf("round 1 = %+v, want ended with how the step ended", got)
+	if got.Verdict != "ended" || !strings.Contains(got.Explanation, "task integrator ended stopped") ||
+		got.Signature != "end stopped" {
+		t.Errorf("round 1 = %+v, want ended with how the step ended and the signature end stopped", got)
 	}
-	if n := len(w.roundStarts()); n != 1 {
-		t.Errorf("task integrator steps = %d, want one: an ended step ends the rounds", n)
+	if prompt := w.roundStart(2).Prompt; !strings.Contains(prompt,
+		"\n## Previous attempt\nround 1 gave no verdict: "+got.Explanation) {
+		t.Errorf("round 2 prompt lacks how round 1 ended:\n%s", prompt)
+	}
+	endTaskStep(t, w.s, w.roundID(2), "stopped", "", nil)
+	w.pass()
+	if n := len(w.roundStarts()); n != 2 {
+		t.Errorf("task integrator steps = %d, want two: a round that ends as the last did ends the rounds", n)
 	}
 }
 
-// TestConflictIntegratorRefusedCommitEndsTheRounds: a merged return whose commit has the task before the candidate is
-// refused when its round is recorded, so the round is recorded ended with the refusal and no further round starts.
-func TestConflictIntegratorRefusedCommitEndsTheRounds(t *testing.T) {
+// TestConflictIntegratorRefusedCommitStartsTheNextRound: a merged return whose commit has the task before the candidate
+// is refused when its round is recorded, so the round is recorded ended with the refusal, and the next round starts with
+// the refusal under Previous attempt.
+func TestConflictIntegratorRefusedCommitStartsTheNextRound(t *testing.T) {
 	t.Parallel()
 	w := newRoundWorld(t)
 	start := w.roundStart(1)
@@ -414,8 +443,8 @@ func TestConflictIntegratorRefusedCommitEndsTheRounds(t *testing.T) {
 		!strings.Contains(got.Explanation, "parents: commit "+reversed+" has parents") {
 		t.Errorf("round 1 = %+v, want ended with the parents refused", got)
 	}
-	if n := len(w.roundStarts()); n != 1 {
-		t.Errorf("task integrator steps = %d, want one", n)
+	if prompt := w.roundStart(2).Prompt; !strings.Contains(prompt, "round 1 gave no verdict: "+refused) {
+		t.Errorf("round 2 prompt lacks round 1's refusal:\n%s", prompt)
 	}
 }
 
@@ -447,4 +476,21 @@ func taskStatus(t *testing.T, s *store.Store, seq int64) string {
 		t.Fatalf("no task %d", seq)
 	}
 	return tasks[i].Status
+}
+
+// TestSendBacksSendsBackEveryLeftOutTask: a batch sends back each task it left out, with the reason it was left out,
+// whether its merge conflicted or it was built on a base the batch base does not build on, so no left-out task stays
+// claimed by the batch with its work never integrated.
+func TestSendBacksSendsBackEveryLeftOutTask(t *testing.T) {
+	t.Parallel()
+	result := `{"base":"b","candidate":"c","composed":[{"task":1,"commit":"c1"}],"leftOut":[` +
+		`{"task":2,"reason":"T2 conflicts with the candidate at b.go","conflicts":["b.go"]},` +
+		`{"task":3,"reason":"T3 was built on f, not on the batch base b"}]}`
+	want := []store.BatchSendBack{
+		{Seq: 2, Reason: "T2 conflicts with the candidate at b.go"},
+		{Seq: 3, Reason: "T3 was built on f, not on the batch base b"},
+	}
+	if got := sendBacks(result); !reflect.DeepEqual(got, want) {
+		t.Errorf("sendBacks = %+v, want %+v", got, want)
+	}
 }

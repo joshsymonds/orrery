@@ -431,11 +431,13 @@ type EpicFailure struct {
 }
 
 type EpicGapTurn struct {
-	Epic    string
-	Gap     string
-	Turn    int64
-	Reason  string
-	Created int64
+	Epic      string
+	Gap       string
+	Turn      int64
+	Reason    string
+	Created   int64
+	Base      string
+	Signature string
 }
 
 type EpicGate struct {
@@ -1056,6 +1058,7 @@ type IntegrateRound struct {
 	Outcome     string
 	Failure     string
 	Created     int64
+	Signature   string
 }
 
 type LlmAccount struct {

@@ -59,8 +59,8 @@ func claimBatchTasks(ctx context.Context, queries *sqlcgen.Queries, epic, path s
 // Candidate is the epic's candidate once the batch has ended, which the caller worked out with git: a commit that holds
 // Over, the stored base the caller read, and builds on it. For a passed batch Over is the run's revision, the stored
 // base it moves to, and an empty Candidate leaves the epic with none. For a failed batch Over is the stored base the
-// epic held, and an empty Candidate leaves the epic's candidate as it is. SendBacks are the tasks the batch left out
-// for a merge conflict, each with the reason, which EndBatch reopens as a send_back does.
+// epic held, and an empty Candidate leaves the epic's candidate as it is. SendBacks are the tasks the batch left out,
+// each with the reason, which EndBatch reopens as a send_back does.
 type BatchEnd struct {
 	Path      string
 	Attempt   int64
@@ -71,10 +71,16 @@ type BatchEnd struct {
 	SendBacks []BatchSendBack
 }
 
-// BatchSendBack is a task a batch left out for a merge conflict: the task at Seq is sent back for Reason.
+// BatchSendBack is a task a batch left out: the task at Seq is sent back for Reason, the reason it was left out.
+// OnStoredBase is set for a task left out for its base rather than for a conflict when the next batch composes on the
+// stored base: it is rebuilt there, so that batch does not leave it out for its base again. Trigger, when not nil, is
+// added pending once the task is reopened, to wake the planner, as a task whose task integrator rounds ended on no
+// progress does.
 type BatchSendBack struct {
-	Seq    int64
-	Reason string
+	Seq          int64
+	Reason       string
+	OnStoredBase bool
+	Trigger      *NodeTrigger
 }
 
 // EndBatch ends the running run end names, and settles the epic's bases by the run's revision and end's candidate, in
@@ -162,8 +168,11 @@ func settleBatchBase(
 // sendLeftOut reopens, in the caller's write, each of end's SendBacks that is done and claimed by the run end ends, as
 // a send_back does (reopenTask), and returns the seqs it reopened. The base is the epic's candidate as it stands once
 // the run has settled, or the stored base when there is none, so the reopened task builds on what the next batch
-// composes on. The candidate is kept, since the batch left the task out, and no trigger is added. A task that does not
-// exist, is not done, or is claimed by another batch or by none is skipped and changes nothing.
+// composes on. A send back marked OnStoredBase builds on the stored base, which the next batch composes on: its task
+// was left out for its base, and a candidate that does not merge with the stored base would leave it out for that
+// again. The candidate is kept, since the batch left the task out. A send back's Trigger is added pending with its
+// task's reopen, and no other trigger is added. A task that does not exist, is not done, or is claimed by another
+// batch or by none is skipped and changes nothing.
 func sendLeftOut(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, end BatchEnd, at time.Time,
 ) (map[int64]bool, error) {
@@ -190,8 +199,17 @@ func sendLeftOut(
 		if task.Status != taskDone || task.Batch != end.Path {
 			continue
 		}
-		if reopenErr := reopenTask(ctx, queries, epic, task, base, send.Reason, "", at); reopenErr != nil {
+		on := base
+		if send.OnStoredBase {
+			on = head.StoredBase
+		}
+		if reopenErr := reopenTask(ctx, queries, epic, task, on, send.Reason, "", at); reopenErr != nil {
 			return nil, reopenErr
+		}
+		if send.Trigger != nil {
+			if err := insertTriggerOnce(ctx, queries, epic, send.Trigger.ID, send.Trigger.Cause, at); err != nil {
+				return nil, err
+			}
 		}
 		reopened[send.Seq] = true
 	}

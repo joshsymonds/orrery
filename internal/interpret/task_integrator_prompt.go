@@ -59,8 +59,8 @@ func taskIntegratorPrompt(
 	return out.String(), nil
 }
 
-// previousLines returns the lines of previous, the failure the commit of the task integrator's round before met, or none
-// for the first round.
+// previousLines returns the lines of previous, what the task integrator's round before met, the failure of its commit's
+// checks or why it gave no verdict, or none for the first round.
 func previousLines(previous string) []string {
 	if previous == "" {
 		return nil

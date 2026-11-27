@@ -1389,23 +1389,25 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 }
 
 const failIntegrateRound = `-- name: FailIntegrateRound :execrows
-UPDATE integrate_rounds SET outcome = 'failed', failure = ?1
-WHERE epic = ?2 AND path = ?3 AND attempt = ?4
-  AND task = ?5 AND round = ?6 AND outcome = ''
+UPDATE integrate_rounds SET outcome = 'failed', failure = ?1, signature = ?2
+WHERE epic = ?3 AND path = ?4 AND attempt = ?5
+  AND task = ?6 AND round = ?7 AND outcome = ''
 `
 
 type FailIntegrateRoundParams struct {
-	Failure string
-	Epic    string
-	Path    string
-	Attempt int64
-	Task    int64
-	Round   int64
+	Failure   string
+	Signature string
+	Epic      string
+	Path      string
+	Attempt   int64
+	Task      int64
+	Round     int64
 }
 
 func (q *Queries) FailIntegrateRound(ctx context.Context, arg FailIntegrateRoundParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, failIntegrateRound,
 		arg.Failure,
+		arg.Signature,
 		arg.Epic,
 		arg.Path,
 		arg.Attempt,
@@ -3935,15 +3937,17 @@ func (q *Queries) InsertEpicFailure(ctx context.Context, arg InsertEpicFailurePa
 }
 
 const insertEpicGapTurn = `-- name: InsertEpicGapTurn :exec
-INSERT INTO epic_gap_turns (epic, gap, turn, reason, created) VALUES (?, ?, ?, ?, ?)
+INSERT INTO epic_gap_turns (epic, gap, turn, reason, base, signature, created) VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicGapTurnParams struct {
-	Epic    string
-	Gap     string
-	Turn    int64
-	Reason  string
-	Created int64
+	Epic      string
+	Gap       string
+	Turn      int64
+	Reason    string
+	Base      string
+	Signature string
+	Created   int64
 }
 
 func (q *Queries) InsertEpicGapTurn(ctx context.Context, arg InsertEpicGapTurnParams) error {
@@ -3952,6 +3956,8 @@ func (q *Queries) InsertEpicGapTurn(ctx context.Context, arg InsertEpicGapTurnPa
 		arg.Gap,
 		arg.Turn,
 		arg.Reason,
+		arg.Base,
+		arg.Signature,
 		arg.Created,
 	)
 	return err
@@ -5346,8 +5352,10 @@ func (q *Queries) InsertHold(ctx context.Context, arg InsertHoldParams) error {
 }
 
 const insertIntegrateRound = `-- name: InsertIntegrateRound :exec
-INSERT INTO integrate_rounds (epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, created)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO integrate_rounds (
+    epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, signature, created
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (epic, path, attempt, task, round) DO NOTHING
 `
 
@@ -5363,6 +5371,7 @@ type InsertIntegrateRoundParams struct {
 	Explanation string
 	Outcome     string
 	Failure     string
+	Signature   string
 	Created     int64
 }
 
@@ -5379,6 +5388,7 @@ func (q *Queries) InsertIntegrateRound(ctx context.Context, arg InsertIntegrateR
 		arg.Explanation,
 		arg.Outcome,
 		arg.Failure,
+		arg.Signature,
 		arg.Created,
 	)
 	return err
@@ -7819,7 +7829,7 @@ func (q *Queries) ListEpicFailures(ctx context.Context, epic string) ([]EpicFail
 }
 
 const listEpicGapTurns = `-- name: ListEpicGapTurns :many
-SELECT epic, gap, turn, reason, created FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn
+SELECT epic, gap, turn, reason, created, base, signature FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn
 `
 
 func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapTurn, error) {
@@ -7837,6 +7847,8 @@ func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapT
 			&i.Turn,
 			&i.Reason,
 			&i.Created,
+			&i.Base,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}
@@ -7852,7 +7864,7 @@ func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapT
 }
 
 const listEpicGapTurnsOf = `-- name: ListEpicGapTurnsOf :many
-SELECT epic, gap, turn, reason, created FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn
+SELECT epic, gap, turn, reason, created, base, signature FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn
 `
 
 type ListEpicGapTurnsOfParams struct {
@@ -7875,6 +7887,8 @@ func (q *Queries) ListEpicGapTurnsOf(ctx context.Context, arg ListEpicGapTurnsOf
 			&i.Turn,
 			&i.Reason,
 			&i.Created,
+			&i.Base,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}
@@ -7966,7 +7980,7 @@ func (q *Queries) ListEpicGates(ctx context.Context, epic string) ([]EpicGate, e
 }
 
 const listEpicIntegrateRounds = `-- name: ListEpicIntegrateRounds :many
-SELECT epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, created FROM integrate_rounds WHERE epic = ? ORDER BY path, attempt, task, round
+SELECT epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, created, signature FROM integrate_rounds WHERE epic = ? ORDER BY path, attempt, task, round
 `
 
 func (q *Queries) ListEpicIntegrateRounds(ctx context.Context, epic string) ([]IntegrateRound, error) {
@@ -7991,6 +8005,7 @@ func (q *Queries) ListEpicIntegrateRounds(ctx context.Context, epic string) ([]I
 			&i.Outcome,
 			&i.Failure,
 			&i.Created,
+			&i.Signature,
 		); err != nil {
 			return nil, err
 		}

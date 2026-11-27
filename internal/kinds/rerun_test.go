@@ -55,13 +55,13 @@ func TestRerunReviewEndsWithItsVerdictAndFindings(t *testing.T) {
 	})
 }
 
-func TestRerunReviewGivesGapAfterTwoCostlyEnds(t *testing.T) {
+func TestRerunReviewGivesGapWhenACostlyEndRepeats(t *testing.T) {
 	t.Parallel()
 	run := nodeWith(testRev, false).Run
 	rows := Rows{
 		Reviewers: []Reviewer{{Name: "floor", Verify: true}, {Name: "test_parsimony"}},
 		Steps: []store.StepRow{
-			{ID: reviewTryID(run, "reviewer 2", 1), End: "overtime", Reason: "ran long"},
+			{ID: reviewTryID(run, "reviewer 2", 1), End: "failed", Reason: "exit 2"},
 			{ID: reviewTryID(run, "reviewer 2", 2), End: "failed", Reason: "exit 2"},
 		},
 	}
@@ -69,7 +69,8 @@ func TestRerunReviewGivesGapAfterTwoCostlyEnds(t *testing.T) {
 		Kind: ActEnd, Outcome: outcomePassed, Output: "test_parsimony: gap",
 		Verdicts: []store.ReviewVerdict{{
 			Position: 2, Reviewer: "test_parsimony", Step: reviewTryID(run, "reviewer 2", 2), Verdict: "gap",
-			Reason: "reviewer 2 gave no verdict twice: failed: exit 2",
+			Reason: "reviewer 2 ended as an earlier try did, with no change: failed: exit 2 (step " +
+				reviewTryID(run, "reviewer 2", 1) + ", then step " + reviewTryID(run, "reviewer 2", 2) + ")",
 		}},
 	})
 }
