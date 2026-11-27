@@ -114,13 +114,13 @@ func (e *Evidence) readoptNext(ctx context.Context, run store.EvidenceRun, step 
 	if err != nil {
 		return judgeStep{}, err
 	}
-	return e.judgeNext(ctx, run, row, seen)
+	return judgeNext(row, seen), nil
 }
 
 // judgeEndsBefore returns the ends of the judges before judge number judge of run, as judgeNext compares them: the end
 // of each judge from number 1 to judge-1 that has one, read from the store under its derived id. A judge the store does
-// not hold, one that has not ended, and one a restart ended, which judgeNext does not compare, add none, so a first
-// judge has none. An error is returned when a step cannot be read.
+// not hold, one that has not ended, and one that was stopped or that a restart ended, which judgeNext does not compare
+// (judgeEndCompared), add none, so a first judge has none. An error is returned when a step cannot be read.
 func (e *Evidence) judgeEndsBefore(ctx context.Context, run store.EvidenceRun, judge int) ([]string, error) {
 	var ends []string
 	for n := 1; n < judge; n++ {
@@ -131,7 +131,7 @@ func (e *Evidence) judgeEndsBefore(ctx context.Context, run store.EvidenceRun, j
 		if err != nil {
 			return nil, fmt.Errorf("judge %d of evidence run %s: %w", n, run.ID, err)
 		}
-		if row.End != "" && row.End != stepRestartedEnd {
+		if row.End != "" && judgeEndCompared(row.End) {
 			ends = append(ends, row.End)
 		}
 	}

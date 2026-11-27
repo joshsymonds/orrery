@@ -557,11 +557,7 @@ func (e *Evidence) judgeOn(ctx context.Context, repo string, run store.EvidenceR
 			return
 		}
 		judges++
-		next, err := e.judgeNext(ctx, run, row, seen)
-		if err != nil {
-			e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", err)
-			return
-		}
+		next := judgeNext(row, seen)
 		if !next.again {
 			e.recordVerdict(ctx, run, next.verdict, next.reason)
 			return
@@ -581,32 +577,32 @@ type judgeStep struct {
 // judgeNext decides what follows row, the end of a judge of run, given seen, the ends of the judges before it as the
 // comparison keeps them. A judge that answers, holds, fails or undetermined (see judgeVerdict), gives the verdict. A
 // judge with no answer, which crashed, ran out its limit or was stopped, is followed by another on the same kept
-// output: one that ended while its epic is paused, and one that a restart ended, without comparing its end or keeping
-// it, since neither was the judge's doing. Any other is compared by its end with every end in seen: an end an earlier
-// judge ended with too, the one just before it or any before that, made no progress on the same input, so no judge
-// follows and the run records no verdict, with the reason that says so. An error is returned when the epic cannot be
-// read.
-func (e *Evidence) judgeNext(
-	ctx context.Context, run store.EvidenceRun, row store.StepRow, seen []string,
-) (judgeStep, error) {
+// output: one that was stopped, by its owner or by a pause of its epic, and one that a restart ended, without comparing
+// its end or keeping it, since neither was the judge's doing (judgeEndCompared). Any other is compared by its end with
+// every end in seen: an end an earlier judge ended with too, the one just before it or any before that, made no
+// progress on the same input, so no judge follows and the run records no verdict, with the reason that says so. The
+// rule reads only the stored end, so a judge read again after a restart is decided as it was while it ran.
+func judgeNext(row store.StepRow, seen []string) judgeStep {
 	verdict, reason := judgeVerdict(row)
 	if verdict != "" {
-		return judgeStep{verdict: verdict, reason: reason}, nil
+		return judgeStep{verdict: verdict, reason: reason}
 	}
-	paused, err := e.epicPaused(ctx, run.Epic)
-	if err != nil {
-		return judgeStep{}, err
-	}
-	if paused || row.End == stepRestartedEnd {
-		return judgeStep{again: true, seen: seen}, nil
+	if !judgeEndCompared(row.End) {
+		return judgeStep{again: true, seen: seen}
 	}
 	if slices.Contains(seen, row.End) {
 		return judgeStep{reason: fmt.Sprintf(
 			"%s; an earlier judge ended %s too, on the same kept output, so orrery judged it no further",
 			reason, row.End,
-		)}, nil
+		)}
 	}
-	return judgeStep{again: true, seen: append(slices.Clone(seen), row.End)}, nil
+	return judgeStep{again: true, seen: append(slices.Clone(seen), row.End)}
+}
+
+// judgeEndCompared reports whether a judge that ended with end is compared with the judges before it: every end but a
+// stop, which its owner or a pause of its epic made, and a restart's, neither of which was the judge's doing.
+func judgeEndCompared(end string) bool {
+	return end != stepStoppedEnd && end != stepRestartedEnd
 }
 
 // epicPaused reports whether epic is paused in the store.
