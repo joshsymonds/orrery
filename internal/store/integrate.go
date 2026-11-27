@@ -61,8 +61,8 @@ func claimBatchTasks(ctx context.Context, queries *sqlcgen.Queries, epic, path s
 // Candidate is the epic's candidate once the batch has ended, which the caller worked out with git: a commit that holds
 // Over, the stored base the caller read, and builds on it. For a passed batch Over is the run's revision, the stored
 // base it moves to, and an empty Candidate leaves the epic with none. For a failed batch Over is the stored base the
-// epic held, and an empty Candidate leaves the epic's candidate as it is. SendBacks are the tasks the batch left out
-// for a merge conflict, each with the reason, which EndBatch reopens as a send_back does.
+// epic held, and an empty Candidate leaves the epic's candidate as it is. SendBacks are the tasks the batch left out,
+// each with the reason, which EndBatch reopens as a send_back does.
 type BatchEnd struct {
 	Path      string
 	Attempt   int64
@@ -73,7 +73,7 @@ type BatchEnd struct {
 	SendBacks []BatchSendBack
 }
 
-// BatchSendBack is a task a batch left out for a merge conflict: the task at Seq is sent back for Reason.
+// BatchSendBack is a task a batch left out: the task at Seq is sent back for Reason, the reason it was left out.
 type BatchSendBack struct {
 	Seq    int64
 	Reason string

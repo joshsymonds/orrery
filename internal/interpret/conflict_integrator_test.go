@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -447,4 +448,21 @@ func taskStatus(t *testing.T, s *store.Store, seq int64) string {
 		t.Fatalf("no task %d", seq)
 	}
 	return tasks[i].Status
+}
+
+// TestSendBacksSendsBackEveryLeftOutTask: a batch sends back each task it left out, with the reason it was left out,
+// whether its merge conflicted or it was built on a base the batch base does not build on, so no left-out task stays
+// claimed by the batch with its work never integrated.
+func TestSendBacksSendsBackEveryLeftOutTask(t *testing.T) {
+	t.Parallel()
+	result := `{"base":"b","candidate":"c","composed":[{"task":1,"commit":"c1"}],"leftOut":[` +
+		`{"task":2,"reason":"T2 conflicts with the candidate at b.go","conflicts":["b.go"]},` +
+		`{"task":3,"reason":"T3 was built on f, not on the batch base b"}]}`
+	want := []store.BatchSendBack{
+		{Seq: 2, Reason: "T2 conflicts with the candidate at b.go"},
+		{Seq: 3, Reason: "T3 was built on f, not on the batch base b"},
+	}
+	if got := sendBacks(result); !reflect.DeepEqual(got, want) {
+		t.Errorf("sendBacks = %+v, want %+v", got, want)
+	}
 }

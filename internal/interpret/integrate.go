@@ -428,19 +428,17 @@ func composedAny(result string) bool {
 	return json.Unmarshal([]byte(result), &batch) == nil && len(batch.Composed) > 0
 }
 
-// sendBacks returns the tasks result, the result an integrate run claimed its batch with, left out for a merge
-// conflict, each with the reason it was left out, so the batch's end sends each back to its implementer. A task left
-// out for any other reason is not sent back, and a result that is not a batch result sends none.
+// sendBacks returns every task result, the result an integrate run claimed its batch with, left out, each with the
+// reason it was left out, so the batch's end sends each back to its implementer: a merge conflict, a migration
+// collision, or a base the batch base does not build on alike. A result that is not a batch result sends none.
 func sendBacks(result string) []store.BatchSendBack {
 	var batch batchResult
 	if json.Unmarshal([]byte(result), &batch) != nil {
 		return nil
 	}
-	var sends []store.BatchSendBack
+	sends := make([]store.BatchSendBack, 0, len(batch.LeftOut))
 	for _, left := range batch.LeftOut {
-		if len(left.Conflicts) > 0 {
-			sends = append(sends, store.BatchSendBack{Seq: left.Task, Reason: left.Reason})
-		}
+		sends = append(sends, store.BatchSendBack{Seq: left.Task, Reason: left.Reason})
 	}
 	return sends
 }
@@ -453,8 +451,8 @@ const (
 	sendBackDiffMax = 448
 )
 
-// batchSendBacks returns the tasks act's run left out for a merge conflict, as sendBacks gives them, each with the reason
-// it is sent back for. A task whose task integrator rounds ended without composing it (kinds.TaskEnding) has that reason
+// batchSendBacks returns the tasks act's run left out, as sendBacks gives them, each with the reason it is sent back
+// for. A task whose task integrator rounds ended without composing it (kinds.TaskEnding) has that reason
 // extended by sendBackReason, with the candidate's change to its conflicted paths since the merge base of the candidate
 // and the task's revision. A task whose rounds did not end that way, such as one whose round's step never started, keeps
 // the reason compose gave it.

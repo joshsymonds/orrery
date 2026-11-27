@@ -254,7 +254,8 @@ func TestIntegrateComposesOnTheMergeOfAForkedCandidateAndTheStoredBase(t *testin
 // not build on its stored base, and the stored base changed a path the candidate's work changed too, so the two do not
 // merge. The next batch composes on the stored base and composes the failed batch's tasks again: a task whose path the
 // stored base did not change composes, and the others are left out with their reasons, which the batch's output gives
-// the planner. Its candidate builds on the stored base and advances the branch.
+// the planner. Its candidate builds on the stored base and advances the branch, and T4, left out because it was built
+// on the forked candidate, is sent back with that reason, so its work is built again rather than stranded.
 func TestIntegrateComposesAForkedCandidatesTasksOnTheStoredBaseWhenTheMergeConflicts(t *testing.T) {
 	t.Parallel()
 	w := newIntegrateWorld(t)
@@ -289,6 +290,13 @@ func TestIntegrateComposesAForkedCandidatesTasksOnTheStoredBaseWhenTheMergeConfl
 	} {
 		if !strings.Contains(output, left) {
 			t.Errorf("batch output = %q, want it to name %q", output, left)
+		}
+	}
+	builtOn := "T4 was built on " + forked + ", not on the batch base " + newer
+	for _, task := range epicOf(t, w.s).Tasks {
+		if task.Seq == 4 && (task.Status != taskOpen || !strings.Contains(task.Build.Failure, builtOn)) {
+			t.Errorf("T4 = %s with failure %q, want it sent back open with the reason %q", task.Status,
+				task.Build.Failure, builtOn)
 		}
 	}
 }
