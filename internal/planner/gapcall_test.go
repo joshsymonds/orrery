@@ -83,8 +83,9 @@ func TestGapTurnThatChangesNothingIsRefused(t *testing.T) {
 	}
 }
 
-// TestGivenGapsReadsEachGapTriggerOnce: givenGaps names each gap a gap trigger gives, once and in trigger order, and
-// skips a trigger whose id is not a gap trigger's or whose cause does not start with a gap line.
+// TestGivenGapsReadsEachGapTriggerOnce: givenGaps names each gap a gap trigger gives, once and in trigger order, marks
+// one whose cause's second line says no progress as stalled, and skips a trigger whose id is not a gap trigger's or
+// whose cause does not start with a gap line.
 func TestGivenGapsReadsEachGapTriggerOnce(t *testing.T) {
 	t.Parallel()
 	triggers := []store.EpicTrigger{
@@ -93,9 +94,35 @@ func TestGivenGapsReadsEachGapTriggerOnce(t *testing.T) {
 		gapCallTrigger("gap:b", "reviewer:floor"),
 		{ID: "gap:c", Cause: "no gap line"},
 		gapCallTrigger("gap:d", "closure:F1:2"),
+		{
+			ID:    "gap:e",
+			Cause: "gap task:T4: T4 ended as a gap\nno progress: gap round G1 gave this gap a turn\nverdicts:",
+		},
 	}
-	want := []string{"closure:F1:2", "reviewer:floor"}
+	want := []givenGap{{key: "closure:F1:2"}, {key: "reviewer:floor"}, {key: "task:T4", stalled: true}}
 	if got := givenGaps(triggers); !reflect.DeepEqual(got, want) {
-		t.Errorf("givenGaps() = %q, want %q", got, want)
+		t.Errorf("givenGaps() = %+v, want %+v", got, want)
 	}
+}
+
+// TestStalledGapIsNotAnsweredByARerunAlone: a turn given a gap whose cause says the round before made no progress on
+// it is refused a return whose only action reruns the reviewer, with a line that names the gap and what the planner
+// may return. The same return passes for a gap that is not stalled, and a return that declares the stalled gap, or
+// that holds another action, passes.
+func TestStalledGapIsNotAnsweredByARerunAlone(t *testing.T) {
+	t.Parallel()
+	stalled := store.EpicTrigger{
+		ID: "gap:x", Cause: "gap reviewer:test_parsimony: the reason\nno progress: gap round G1 gave this gap a turn",
+	}
+	line := "unresolvable: gap reviewer:test_parsimony made no progress in the gap round before, where a rerun " +
+		"gave it again at the same stored base, so rerun_review alone leaves it as it is; plan the task that fixes " +
+		"its cause, send back or amend evidence where the contract allows, or declare it in unresolvable"
+	const retryEpicRaw = `{"status":"done","decisions":[],"tasks":[],"outline":"o","questions":[],` +
+		`"actions":[{"kind":"rerun_review","args":"{\"reviewer\":\"test_parsimony\"}","reason":"r"},` +
+		`{"kind":"retry_epic","args":"{}","reason":"the park is cleared"}],"outcome":"wait"}`
+	checkLines(t, gapCallRefusals(rerunOfTestParsimonyRaw, []store.EpicTrigger{stalled}), line)
+	checkLines(t, gapCallRefusals(rerunOfTestParsimonyRaw,
+		[]store.EpicTrigger{gapCallTrigger("gap:x", "reviewer:test_parsimony")}))
+	checkLines(t, gapCallRefusals(gapCallDeclaringRaw, []store.EpicTrigger{stalled}))
+	checkLines(t, gapCallRefusals(retryEpicRaw, []store.EpicTrigger{stalled}))
 }

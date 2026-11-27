@@ -17,11 +17,11 @@ func gapBoundRerunPath(turn int64) string {
 }
 
 // gapBoundRerunCostly returns the answers of the rerun at path of test_parsimony's review, whose two tries both end
-// failed the same way, so the rerun gives no verdict.
-func gapBoundRerunCostly(path string) []reviewLoopEnd {
+// failed for reason, so the rerun gives no verdict, and its gap names reason.
+func gapBoundRerunCostly(path, reason string) []reviewLoopEnd {
 	return []reviewLoopEnd{
-		{path: path, part: "reviewer 1", end: "failed", status: "failed", reason: gapTurnFailure},
-		{path: path, part: "reviewer 1 try 2", end: "failed", status: "failed", reason: gapTurnFailure},
+		{path: path, part: "reviewer 1", end: "failed", status: "failed", reason: reason},
+		{path: path, part: "reviewer 1 try 2", end: "failed", status: "failed", reason: reason},
 	}
 }
 
@@ -62,13 +62,13 @@ func gapBoundWantTurns(t *testing.T, s *store.Store, n int) []store.GapTurn {
 }
 
 // gapBoundRerunRound answers the pending gap round of the test epic with a turn that reruns test_parsimony's review,
-// drives the rerun to its end with both tries failing the same way, and returns the causes the turn claimed.
-func gapBoundRerunRound(t *testing.T, s *store.Store, runner *Runner) []string {
+// drives the rerun to its end with both tries failing for reason, and returns the causes the turn claimed.
+func gapBoundRerunRound(t *testing.T, s *store.Store, runner *Runner, reason string) []string {
 	t.Helper()
 	turn, causes := gapTurnClaim(t, s, gapTurnRerunPlan())
 	gapTurnCarryOut(t, s)
 	path := gapBoundRerunPath(turn)
-	reviewLoopDrive(t, s, runner, gapBoundRerunCostly(path), gapBoundNoTurn)
+	reviewLoopDrive(t, s, runner, gapBoundRerunCostly(path, reason), gapBoundNoTurn)
 	if run := runAt(t, s, path); run.State != store.NodeEnded {
 		t.Fatalf("rerun run after turn %d = %+v, want it ended", turn, run)
 	}
@@ -77,13 +77,14 @@ func gapBoundRerunRound(t *testing.T, s *store.Store, runner *Runner) []string {
 
 // gapBoundStill is the start of the line a gap's cause carries when the previous gap round gave it a turn and changed
 // nothing.
-const gapBoundStill = "no progress: gap round G"
+const gapBoundStill = kinds.NoProgressPrefix + "gap round G"
 
 // TestReviewerGapStaysLiveUntilDeclaredGapRounds: a test_parsimony reviewer that gives no verdict reaches the
 // conclusion, which starts G1 with its gap trigger. Turns 1 and 2 each rerun the review, which gives no verdict again,
-// and each rerun is followed by another gap round: G3 starts after the second, since a gap has no bound on its turns,
-// and no cause says the gap made no progress, since each round reran the reviewer. Turn 3 declares the gap, and the
-// epic then ends ended_with_gaps, with one gaps question that holds the planner's reason and every turn's reason.
+// each time for another reason, and each rerun is followed by another gap round: G3 starts after the second, since a
+// gap has no bound on its turns, and no cause says the gap made no progress, since each rerun changed the gap. Turn 3
+// declares the gap, and the epic then ends ended_with_gaps, with one gaps question that holds the planner's reason and
+// every turn's reason.
 func TestReviewerGapStaysLiveUntilDeclaredGapRounds(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -96,7 +97,9 @@ func TestReviewerGapStaysLiveUntilDeclaredGapRounds(t *testing.T) {
 		if plan := runAt(t, s, fmt.Sprintf("conclude/G%d/fix", round)); plan.State != store.NodeRunning {
 			t.Fatalf("gap round %d plan = %+v, want it running", round, plan)
 		}
-		claimed = append(claimed, gapBoundRerunRound(t, s, runner)...)
+		claimed = append(
+			claimed,
+			gapBoundRerunRound(t, s, runner, fmt.Sprintf("lint gate crashed on try %d", round))...)
 	}
 	if plan := runAt(t, s, "conclude/G3/fix"); plan.State != store.NodeRunning {
 		t.Fatalf("third gap round plan = %+v, want it running", plan)
@@ -129,7 +132,7 @@ func TestReviewerGapStaysLiveUntilDeclaredGapRounds(t *testing.T) {
 	}
 	for _, cause := range claimed {
 		if strings.Contains(cause, gapBoundStill) {
-			t.Errorf("claimed cause %q says no progress, but each round reran the reviewer", cause)
+			t.Errorf("claimed cause %q says no progress, but each rerun changed the gap", cause)
 		}
 	}
 	questions, err := s.OpenQuestions(ctx, runEpic)
@@ -151,9 +154,11 @@ func TestReviewerGapStaysLiveUntilDeclaredGapRounds(t *testing.T) {
 	}
 }
 
-// TestGapRoundThatChangesNothingSaysSoGapRounds: a gap round whose turn plans no task, reruns no reviewer and amends no
-// evidence ends, and the next gap round's trigger for the same gap says, on the line after the gap's own, that G1
-// changed nothing and what the planner may do. The round after a turn that reruns the reviewer says nothing of the kind.
+// TestGapRoundThatChangesNothingSaysSoGapRounds: a gap round whose turn reruns the reviewer, a return the planner's
+// check accepts, but whose rerun gives the same gap at the same stored base, the reason differing only in its steps'
+// ids, made no progress: the next gap round's trigger for the gap says so on the line after the gap's own, naming G1
+// and what the planner may do. A round whose rerun gives the gap for another reason made progress, and the round after
+// it says nothing of the kind.
 func TestGapRoundThatChangesNothingSaysSoGapRounds(t *testing.T) {
 	t.Parallel()
 	s, _ := openNodeStore(t)
@@ -162,8 +167,7 @@ func TestGapRoundThatChangesNothingSaysSoGapRounds(t *testing.T) {
 	reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
 	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
 
-	gapTurnClaim(t, s, store.EpicPlan{Decisions: []string{}, Outline: "nothing", Outcome: "complete"})
-	reviewLoopDrive(t, s, runner, nil, gapBoundNoTurn)
+	gapBoundRerunRound(t, s, runner, gapTurnFailure)
 	if plan := runAt(t, s, "conclude/G2/fix"); plan.State != store.NodeRunning {
 		t.Fatalf("second gap round plan = %+v, want it running", plan)
 	}
@@ -172,19 +176,19 @@ func TestGapRoundThatChangesNothingSaysSoGapRounds(t *testing.T) {
 		t.Fatalf("pending gap triggers = %+v, want one", pending)
 	}
 	lines := strings.Split(pending[0].Cause, "\n")
-	if len(lines) < 2 || !strings.HasPrefix(lines[0], "gap reviewer:"+reviewers.TestParsimony+": ") ||
+	if len(lines) < 3 || !strings.HasPrefix(lines[0], "gap reviewer:"+reviewers.TestParsimony+": ") ||
 		!strings.HasPrefix(lines[1], gapBoundStill+"1 gave this gap a turn") ||
-		!strings.Contains(lines[1], "declare it in unresolvable") {
-		t.Fatalf("second round's cause = %q, want its gap line, then the line that G1 changed nothing",
+		!strings.Contains(lines[1], "declare it in unresolvable") || lines[2] != "verdicts:" {
+		t.Fatalf("second round's cause = %q, want its gap line, the line that G1 made no progress, then its verdicts",
 			pending[0].Cause)
 	}
 
-	gapBoundRerunRound(t, s, runner)
+	gapBoundRerunRound(t, s, runner, "the linter ran out of memory")
 	if plan := runAt(t, s, "conclude/G3/fix"); plan.State != store.NodeRunning {
 		t.Fatalf("third gap round plan = %+v, want it running", plan)
 	}
 	pending = gapTurnPending(t, s)
 	if len(pending) != 1 || strings.Contains(pending[0].Cause, gapBoundStill) {
-		t.Fatalf("third round's triggers = %+v, want one that does not say no progress after a rerun", pending)
+		t.Fatalf("third round's triggers = %+v, want one that does not say no progress after a changed gap", pending)
 	}
 }

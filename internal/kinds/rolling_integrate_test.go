@@ -116,13 +116,13 @@ func TestRollingIntegrateBuildWakesOnLostDependency(t *testing.T) {
 			lostWake(2, 1, "it ended as a gap"),
 		},
 		{
-			"dependency left out of its ended batch wakes the planner",
+			"dependency left out of its ended batch waits, since the batch's end sends it back",
 			rollingNode(2),
 			rollingRows(
 				[]store.EpicTask{{Seq: 1, Status: taskDone, Batch: rollingBatch}, building},
 				[]store.NodeRun{rollingBatchRun(runEnded, rollingLeftOut)},
 			),
-			lostWake(2, 1, "its batch "+rollingBatch+" left it out: T1 overlaps T2 at a.go"),
+			Action{Kind: ActNone},
 		},
 		{
 			"dependency claimed by an ended run whose result does not decode wakes the planner",
@@ -156,7 +156,8 @@ func TestRollingIntegrateBuildWakesOnLostDependency(t *testing.T) {
 
 // TestRollingIntegrateLostDependencyWakesOnce checks that a lost dependency whose trigger the epic holds gives no
 // second wake and leaves the build waiting, that the next lost dependency still wakes the planner for itself, that an
-// epic in an ended phase gives no wake, and that a loss after the dependency was reopened has a trigger of its own.
+// epic in an ended phase gives no wake, that a loss after the dependency was reopened has a trigger of its own, and that
+// a task the planner climbed with fail_task before it started runs without waiting.
 func TestRollingIntegrateLostDependencyWakesOnce(t *testing.T) {
 	t.Parallel()
 	tasks := []store.EpicTask{
@@ -179,6 +180,14 @@ func TestRollingIntegrateLostDependencyWakesOnce(t *testing.T) {
 		{"ended epic waits", rollingNode(3), ended, Action{Kind: ActNone}},
 	}
 	checkDecisions(t, Build{}, cases)
+
+	climbed := tasks[2]
+	climbed.Build = store.ClimbedBuild(climbed.Build, 2, "the planner starts it without T1 and T2")
+	started := rollingRows([]store.EpicTask{tasks[0], tasks[1], climbed}, nil)
+	checkDecisions(t, Build{}, []decideCase{
+		{"a task a fail_task climbed before it started runs without its dependencies", rollingNode(3), started,
+			Action{Kind: ActRun}},
+	})
 
 	reopened := tasks[0]
 	reopened.Generation = 1

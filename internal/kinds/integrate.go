@@ -39,6 +39,20 @@ const (
 	RoundEnded  = "ended"
 )
 
+// The signatures of a round that gave no verdict, other than a step's end (StepSignature): RoundRestarted, the
+// signature of a round whose step the engine restarted, costs the rounds nothing; RoundNotStarted is a round whose step
+// did not start; RoundUndecodable a return that does not decode; RoundClashRefused a clash return the engine refused;
+// RoundBadVerdict a return whose verdict is neither merged nor clash; and RoundCommitRefused, followed by the names of
+// the refused checks, a merged return whose commit the engine refused.
+const (
+	RoundRestarted     = "end " + reviewEndEngineRestarted
+	RoundNotStarted    = "not started"
+	RoundUndecodable   = "return does not decode"
+	RoundClashRefused  = "clash refused"
+	RoundBadVerdict    = "verdict neither merged nor clash"
+	RoundCommitRefused = "commit refused:"
+)
+
 // Integrate is the integrate kind. Its run composes a batch of accepted tasks on the stored base into a candidate, has
 // a verification step choose which of the epic's Done gates run and which Requirements are captured there
 // (batchVerification), runs the gates it chose, captures at the candidate each Requirement a task of the batch claims
@@ -161,13 +175,14 @@ type roundsWalk struct {
 // walkRounds walks the recorded rounds of the task integrator of the conflicting task seq of run in order. A round that
 // clashed ends the rounds with its explanation, a merged round that composed the task ends them with no ending, and a
 // merged round whose checks have not settled is the round to decide. A round that gave no verdict and a merged round
-// that failed lead to the next round, which reads what it met, unless it ended as the last costly round before it did
-// (sameRound): then nothing changed between them, and the rounds end with the task left out and that repeat as the
-// ending. A repeated round whose step never started, as when the engine cannot make its worktree, ends them with no
-// ending, so the task's send_back keeps the reason compose gave it. A round whose step the engine restarted costs
-// nothing and is passed over in the comparison. No count ends the rounds.
+// that failed lead to the next round, which reads what it met, unless its signature is that of an earlier costly
+// round (sameRound): then nothing changed between them, and the rounds end with the task left out and that repeat as
+// the ending. Every earlier costly round is compared, so rounds that alternate end too. A repeated round whose step
+// never started, as when the engine cannot make its worktree, ends them with no ending, so the task's send_back keeps
+// the reason compose gave it. A round whose step the engine restarted costs nothing: it is passed over in the
+// comparison, and the round after it reads what the round before the restart met. No count ends the rounds.
 func walkRounds(run store.NodeRun, rows Rows, seq int64) roundsWalk {
-	var last store.IntegrateRound
+	var earlier []store.IntegrateRound
 	previous := ""
 	for round := int64(1); ; round++ {
 		record, recorded := roundRecord(rows.Rounds, run, seq, round)
@@ -183,21 +198,23 @@ func walkRounds(run store.NodeRun, rows Rows, seq int64) roundsWalk {
 			return roundsWalk{round: round, record: record, recorded: true, previous: previous}
 		case record.Verdict == RoundMerged && record.Outcome != outcomeFailed:
 			return roundsWalk{round: round, ended: true}
-		}
-		previous = roundMet(record)
-		if restartedRound(record, rows) {
+		case record.Signature == RoundRestarted:
 			continue
 		}
-		if last.Round != 0 && sameRound(last, record) {
+		previous = roundMet(record)
+		if i := slices.IndexFunc(earlier, func(before store.IntegrateRound) bool {
+			return sameRound(before, record)
+		}); i >= 0 {
 			walk := roundsWalk{round: round, ended: true}
 			if stepStarted(record, rows) {
 				walk.ending = fmt.Sprintf(
-					"task integrator round %d ended as round %d did, with no change: %s", round, last.Round, previous,
+					"task integrator round %d ended as round %d did, with no change: %s",
+					round, earlier[i].Round, previous,
 				)
 			}
 			return walk
 		}
-		last = record
+		earlier = append(earlier, record)
 	}
 }
 
@@ -215,36 +232,11 @@ func stepStarted(record store.IntegrateRound, rows Rows) bool {
 	return slices.ContainsFunc(rows.Steps, func(row store.StepRow) bool { return row.ID == record.Step })
 }
 
-// restartedRound reports whether record is a round that gave no verdict because the engine restarted its step, which
-// costs the rounds nothing.
-func restartedRound(record store.IntegrateRound, rows Rows) bool {
-	if record.Verdict != RoundEnded || record.Step == "" {
-		return false
-	}
-	return slices.ContainsFunc(rows.Steps, func(row store.StepRow) bool {
-		return row.ID == record.Step && row.End == reviewEndEngineRestarted
-	})
-}
-
-// sameRound reports whether two costly rounds ended the same way with no change between them: both gave no verdict
-// with the same explanation, or both merged and failed with the same failure, the failing gate and its cause, once each
-// round's own commit in it is read as the same.
+// sameRound reports whether two costly rounds ended the same way with no change between them: they have the same
+// signature, which names what failed or why the round gave no verdict and holds no free text. A round with no signature,
+// one recorded before rounds had them, is like no other.
 func sameRound(earlier, later store.IntegrateRound) bool {
-	if earlier.Verdict != later.Verdict {
-		return false
-	}
-	if earlier.Verdict == RoundEnded {
-		return earlier.Explanation == later.Explanation
-	}
-	return withoutCommit(earlier.Failure, earlier.Head) == withoutCommit(later.Failure, later.Head)
-}
-
-// withoutCommit returns failure with each mention of head, the commit the round checked, read as `<commit>`.
-func withoutCommit(failure, head string) string {
-	if head == "" {
-		return failure
-	}
-	return strings.ReplaceAll(failure, head, "<commit>")
+	return earlier.Signature != "" && earlier.Signature == later.Signature
 }
 
 // roundRecord returns the recorded round at round of the task seq of run, and whether one is recorded.
@@ -292,8 +284,9 @@ func roundStep(run store.NodeRun, rows Rows, seq, round int64, previous string) 
 // roundChecks decides the verification choice of a merged round's commit, its record's head (roundVerification), and
 // then the Done gates it runs and the captures of the round's floor (roundRequirements), of every Requirement that
 // names an evidence item when the choice fell back, and of the Requirements it adds, each under an id of the round's
-// own (roundRun). A failure ends the round as TaskFail, its detail and the choice's lines as the Output the next round
-// reads. Once they all pass, the round composes its task (TaskCompose).
+// own (roundRun). A failure ends the round as TaskFail, with the failure's signature as its third item, and its detail
+// and the choice's lines as the Output the next round reads. Once they all pass, the round composes its task
+// (TaskCompose).
 func roundChecks(run store.NodeRun, rows Rows, seq, round int64, record store.IntegrateRound) (Action, bool) {
 	verified, act, settled := roundVerification(run, rows, seq, round)
 	if !settled {
@@ -305,15 +298,16 @@ func roundChecks(run store.NodeRun, rows Rows, seq, round int64, record store.In
 	)
 	checked := roundRun(run, seq, round)
 	checked.Revision = record.Head
-	failure, previous, act, settled := mergedChecks(checked, rows, verified, requirements)
+	failed, act, settled := mergedChecks(checked, rows, verified, requirements)
 	switch {
 	case !settled:
 		act.Revision = record.Head
 		return act, false
-	case failure != "":
+	case failed.failure != "":
 		return Action{
-			Kind: ActTaskIntegrator, Items: []string{TaskFail, roundItem(round)}, Tasks: []int64{seq},
-			Output: outputOf([]string{previous}, VerificationLines(verified)),
+			Kind: ActTaskIntegrator, Items: []string{TaskFail, roundItem(round), failed.signature},
+			Tasks:  []int64{seq},
+			Output: outputOf([]string{failed.previous}, VerificationLines(verified)),
 		}, false
 	}
 	return Action{
@@ -331,33 +325,77 @@ func roundRun(run store.NodeRun, seq, round int64) store.NodeRun {
 
 // mergedChecks walks the epic's Done gates that chosen runs and then the captures of requirements at the revision of
 // checked, the commit a round of the task integrator made, under checked's id. Until they settle it returns the action
-// the first one that is not decided asks for. Once they settle, failure is "" when every gate that ran passed and no
-// capture failed. Otherwise it is the reason of the first gate that failed, or of the captures that failed, and
-// previous is what that failure was, with the gate's exit, its triage's line and output tails, or each capture's
-// verdict, as the next round of the task integrator reads it. A gate is triaged before it fails, under checked's id
+// the first one that is not decided asks for. Once they settle, the roundFailure is zero when every gate that ran
+// passed and no capture failed. Otherwise its failure is the reason of the first gate that failed, or of the captures
+// that failed, its previous is what that failure was, with the gate's exit, its triage's line and output tails, or each
+// capture's verdict, as the next round of the task integrator reads it, and its signature is gateSignature's or
+// captureSignature's. A gate is triaged before it fails, under checked's id
 // (gateCheck). A capture fails as an integrate run's does (captureCauses): it was not captured or not judged, or its
 // Requirement was green at the base the batch composed on and its capture does not pass at the commit.
 func mergedChecks(
 	checked store.NodeRun, rows Rows, chosen Verification, requirements []store.EpicRequirement,
-) (string, string, Action, bool) {
+) (roundFailure, Action, bool) {
 	gate, act, settled := doneGates(checked, rows, chosen)
 	if !settled {
-		return "", "", act, false
+		return roundFailure{}, act, false
 	}
 	if gate.name != "" {
-		failure := fmt.Sprintf("done gate %s did not pass at %s", gate.name, checked.Revision)
-		return failure, gateFailure(checked.Revision, gate, rows.Triages), Action{}, true
+		return roundFailure{
+			failure:   fmt.Sprintf("done gate %s did not pass at %s", gate.name, checked.Revision),
+			previous:  gateFailure(checked.Revision, gate, rows.Triages),
+			signature: gateSignature(gate),
+		}, Action{}, true
 	}
 	captured, act, settled := captures(checked, rows, requirements)
 	if !settled {
-		return "", "", act, false
+		return roundFailure{}, act, false
 	}
-	causes := captureCauses(checked, rows, captured)
-	if len(causes) == 0 {
-		return "", "", Action{}, true
+	failed := captureFailuresOf(checked, rows, captured)
+	if len(failed) == 0 {
+		return roundFailure{}, Action{}, true
 	}
-	failure := fmt.Sprintf("%s at %s", strings.Join(causes, "; "), checked.Revision)
-	return failure, captureFailures(checked, rows, captured), Action{}, true
+	return roundFailure{
+		failure: fmt.Sprintf(
+			"%s at %s",
+			strings.Join(captureCauses(checked, rows, captured), "; "),
+			checked.Revision,
+		),
+		previous:  captureFailures(checked, rows, captured),
+		signature: captureSignature(failed),
+	}, Action{}, true
+}
+
+// roundFailure is what failed at the commit of a round of the task integrator, as mergedChecks finds it: failure, its
+// one line, previous, what the next round reads, and signature, what failed with no free text in it, as later rounds
+// compare it (sameRound). A zero roundFailure is a commit whose checks passed.
+type roundFailure struct {
+	failure, previous, signature string
+}
+
+// gateSignature returns what gate's failure is, as rounds compare it: `gate <name> ` and how it ended, `not run`,
+// `timed out` or `exit <n>`. Its output, the triage's wording and the commit are not part of it.
+func gateSignature(gate failedGate) string {
+	switch {
+	case gate.check.NotRun != "":
+		return fmt.Sprintf("gate %s not run", gate.name)
+	case gate.check.TimedOut:
+		return fmt.Sprintf("gate %s timed out", gate.name)
+	}
+	return fmt.Sprintf("gate %s exit %d", gate.name, gate.check.Exit)
+}
+
+// captureSignature returns what failed captures are, as rounds compare them: `captures ` and, for each, its Requirement
+// id and `failed` or `regressed`, joined with `, `, in contract order.
+func captureSignature(failed []captureFailure) string {
+	parts := make([]string, 0, len(failed))
+	for _, capture := range failed {
+		kind := "failed"
+		if capture.regressed {
+			kind = "regressed"
+		}
+		parts = append(parts, capture.id+" "+kind)
+	}
+	return "captures " + strings.Join(parts, ", ")
 }
 
 // gateFailure returns what gate, the first Done gate that did not pass at revision, the commit of a round of the task
@@ -760,24 +798,47 @@ func reproCheck(checks []store.NodeCheck, run store.NodeRun, id string) (store.N
 // regression. A regression also names the capture's exit, verdict and the judge's reason when the capture has a reason.
 // A carried capture is no cause (see carried), and neither is a Requirement captured holds no capture of.
 func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []string {
+	causes := make([]string, 0, len(captured))
+	for _, failed := range captureFailuresOf(run, rows, captured) {
+		if failed.regressed {
+			causes = append(causes, fmt.Sprintf(
+				"%s regressed from green at %s%s", failed.id, baseText(rows, failed.base), judged(failed.capture),
+			))
+			continue
+		}
+		causes = append(causes, failed.id+" capture failed")
+	}
+	return causes
+}
+
+// captureFailure is one cause captureCauses gives: the Requirement id, whether its capture regressed from green at base
+// or did not run or was not judged, and the capture.
+type captureFailure struct {
+	id        string
+	regressed bool
+	base      string
+	capture   store.EvidenceRun
+}
+
+// captureFailuresOf returns the causes captureCauses words, in contract order, a Requirement whose capture both failed and
+// regressed giving both.
+func captureFailuresOf(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []captureFailure {
 	base := composedBase(run, rows)
 	green := GreenAt(rows, base)
-	var causes []string
+	var failed []captureFailure
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
 		capture, ok := captured[requirement.ID]
 		if !ok || carried(capture, green[requirement.ID]) {
 			continue
 		}
 		if capture.NotCaptured != "" || capture.Verdict == "" {
-			causes = append(causes, requirement.ID+" capture failed")
+			failed = append(failed, captureFailure{id: requirement.ID, base: base, capture: capture})
 		}
 		if green[requirement.ID] && capture.Verdict != "" && !capture.Passed {
-			causes = append(causes, fmt.Sprintf(
-				"%s regressed from green at %s%s", requirement.ID, baseText(rows, base), judged(capture),
-			))
+			failed = append(failed, captureFailure{id: requirement.ID, regressed: true, base: base, capture: capture})
 		}
 	}
-	return causes
+	return failed
 }
 
 // judged returns what the judge found of capture, for a line that names its Requirement: `: its capture exited <exit>

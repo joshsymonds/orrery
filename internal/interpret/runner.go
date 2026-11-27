@@ -59,7 +59,7 @@ type Store interface {
 		ctx context.Context, epic, path string, attempt, task, round int64, commit, result string, at time.Time,
 	) error
 	FailIntegrateRound(
-		ctx context.Context, epic, path string, attempt, task, round int64, failure string, at time.Time,
+		ctx context.Context, epic, path string, attempt, task, round int64, failure, signature string, at time.Time,
 	) error
 	SwapIntegrateRunResult(
 		ctx context.Context, epic, path string, attempt int64, was, result string, at time.Time,
@@ -549,7 +549,7 @@ func (r *Runner) decide(ctx context.Context, epic string, flow workflow.Workflow
 // it holds (kinds.Rows.Woken).
 func awaitsDependencies(tasks []store.EpicTask) bool {
 	return slices.ContainsFunc(tasks, func(task store.EpicTask) bool {
-		return task.Status == taskOpen && task.Build.Stage == "" && len(task.DependsOn) > 0
+		return task.Status == taskOpen && task.Build.Stage == "" && task.Build.Attempt == 0 && len(task.DependsOn) > 0
 	})
 }
 

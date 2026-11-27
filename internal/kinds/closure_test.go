@@ -245,7 +245,7 @@ func TestClosureRetries(t *testing.T) {
 			closureEnd(outcomePassed, []int64{2, 3}, store.Closure{
 				Finding: "security-1", Round: closureRound, Step: workID("close security-1 try 2"),
 				Result: "undetermined",
-				Reason: "close security-1 ended the same way twice in a row with no change: failed: exit 2 (step " +
+				Reason: "close security-1 ended as an earlier try did, with no change: failed: exit 2 (step " +
 					workID("close security-1") + ", then step " + workID("close security-1 try 2") + ")",
 			}),
 		},

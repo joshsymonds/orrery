@@ -320,39 +320,44 @@ func TestConflictIntegratorUnjudgedCaptureStartsTheNextRound(t *testing.T) {
 	}
 }
 
-// failRound merges round of w's task as text, ends its step done, and fails its commit's Done gate with stderr, which
-// its triage finds a change. It returns the round's commit.
-func (w roundWorld) failRound(round int, text, stderr string) string {
+// failRound merges round of w's task as text, ends its step done, and fails its commit's Done gate with exit and
+// stderr, which its triage finds a change. It returns the round's commit.
+func (w roundWorld) failRound(round int, text string, exit int, stderr string) string {
 	w.t.Helper()
 	head := w.mergeRound(w.roundStart(round), text)
 	endTaskStep(w.t, w.s, w.roundID(round), "done", "done", taskReturn(verdictMerged, head, ""))
 	w.pass()
-	w.endGateAt(head, 1, stderr)
+	w.endGateAt(head, exit, stderr)
 	w.pass()
 	w.answerTriage(head, "change", "", stderr)
 	return head
 }
 
-// TestConflictIntegratorRoundsGoOnUntilOneRepeatsTheLast: three rounds whose commits fail their Done gate, each with
-// another error, start a fourth round, since no count ends the rounds. A fourth that fails as the third did, the same
-// gate with the same error at its own commit, starts no fifth. The task is then left out, and the batch goes on at its
-// candidate: the Done gate walks there, and the task is sent back.
-func TestConflictIntegratorRoundsGoOnUntilOneRepeatsTheLast(t *testing.T) {
+// TestConflictIntegratorRoundsGoOnUntilOneRepeatsAnEarlier: three rounds whose commits fail their Done gate, each with
+// another exit, start a fourth round, since no count ends the rounds. A fourth that fails as the second did, the same
+// gate with the same exit, ends them, though its gate's output, its commit and its verification step and lines all
+// differ from the second's: rounds compare what failed, not the text of the failure. The task is then left out, and
+// the batch goes on at its candidate: the Done gate walks there, and the task is sent back.
+func TestConflictIntegratorRoundsGoOnUntilOneRepeatsAnEarlier(t *testing.T) {
 	t.Parallel()
 	w := newRoundWorld(t)
 	candidate := w.candidate(integrateBatch)
 	for round := 1; round <= 3; round++ {
-		w.failRound(round, fmt.Sprintf("round %d\n", round), fmt.Sprintf("red %d", round))
+		w.failRound(round, fmt.Sprintf("round %d\n", round), round, fmt.Sprintf("red after %d.%ds", round, round))
 	}
 	if n := len(w.roundStarts()); n != 4 {
 		t.Fatalf("task integrator steps = %d, want four: rounds that each fail differently go on", n)
 	}
-	if prompt := w.roundStart(4).Prompt; !strings.Contains(prompt, "red 3") {
+	if prompt := w.roundStart(4).Prompt; !strings.Contains(prompt, "red after 3.3s") {
 		t.Errorf("round 4 prompt lacks round 3's failure:\n%s", prompt)
 	}
-	w.failRound(4, "round 4\n", "red 3")
+	w.failRound(4, "round 4\n", 2, "red after 9.9s")
+	if got, earlier := w.roundRecord(4), w.roundRecord(2); got.Signature != earlier.Signature ||
+		got.Failure == earlier.Failure {
+		t.Errorf("round 4 = %+v, want the signature of round 2 %+v with another failure text", got, earlier)
+	}
 	if n := len(w.roundStarts()); n != 4 {
-		t.Fatalf("task integrator steps = %d, want four: a round that repeats the last ends the rounds", n)
+		t.Fatalf("task integrator steps = %d, want four: a round that repeats an earlier one ends the rounds", n)
 	}
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
@@ -474,7 +479,7 @@ func taskStatus(t *testing.T, s *store.Store, seq int64) string {
 
 // TestSendBacksSendsBackEveryLeftOutTask: a batch sends back each task it left out, with the reason it was left out,
 // whether its merge conflicted or it was built on a base the batch base does not build on, so no left-out task stays
-// claimed by the batch with its work never integrated.
+// claimed by the batch with its work never integrated. A task left out for its base is rebuilt on the stored base.
 func TestSendBacksSendsBackEveryLeftOutTask(t *testing.T) {
 	t.Parallel()
 	result := `{"base":"b","candidate":"c","composed":[{"task":1,"commit":"c1"}],"leftOut":[` +
@@ -482,7 +487,7 @@ func TestSendBacksSendsBackEveryLeftOutTask(t *testing.T) {
 		`{"task":3,"reason":"T3 was built on f, not on the batch base b"}]}`
 	want := []store.BatchSendBack{
 		{Seq: 2, Reason: "T2 conflicts with the candidate at b.go"},
-		{Seq: 3, Reason: "T3 was built on f, not on the batch base b"},
+		{Seq: 3, Reason: "T3 was built on f, not on the batch base b", OnStoredBase: true},
 	}
 	if got := sendBacks(result); !reflect.DeepEqual(got, want) {
 		t.Errorf("sendBacks = %+v, want %+v", got, want)

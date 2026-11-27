@@ -77,14 +77,14 @@ func TestIntegratorClashSendsTheTaskBackWithItsExplanationAndTheDiff(t *testing.
 }
 
 // TestIntegratorClashRepeatedFailedRoundSendsTheTaskBack: two rounds whose commits fail their Done gate the same way,
-// each triaged a change, leave the task out with no third round, and the batch goes on at its candidate. The task is
+// the same gate with the same exit though its output differs, each triaged a change, leave the task out with no third round, and the batch goes on at its candidate. The task is
 // sent back with the second round's failure as a repeat of the first, the candidate's change to b.go since the merge
 // base, and both rounds' records kept.
 func TestIntegratorClashRepeatedFailedRoundSendsTheTaskBack(t *testing.T) {
 	t.Parallel()
 	w := newRoundWorld(t)
-	w.failRound(1, "round 1\n", "still red")
-	second := w.failRound(2, "round 2\n", "still red")
+	w.failRound(1, "round 1\n", 1, "still red after 1.2s")
+	second := w.failRound(2, "round 2\n", 1, "still red after 2.4s")
 	w.endGate(integrateBatch, 0, "")
 	w.pass()
 	w.endCapture(integrateBatch)

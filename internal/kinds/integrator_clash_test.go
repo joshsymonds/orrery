@@ -46,18 +46,25 @@ func TestIntegratorClashEndingNamesHowTheRoundsEnded(t *testing.T) {
 		{
 			name: "a round with no verdict as the one before names the repeat",
 			rounds: []store.IntegrateRound{
-				endedRound(1, "task integrator ended stopped"), endedRound(2, "task integrator ended stopped"),
+				signedRound(endedRound(1, "task integrator ended stopped"), "end stopped"),
+				signedRound(endedRound(2, "task integrator ended stopped"), "end stopped"),
 			},
 			steps: []store.StepRow{ranStep(1), ranStep(2)},
 			want: "task integrator round 2 ended as round 1 did, with no change: round 2 gave no verdict: " +
 				"task integrator ended stopped",
 		},
 		{
-			name: "a failed round as the one before names the repeat and its failure",
+			name: "a failed round as an earlier one names the repeat and its failure",
 			rounds: []store.IntegrateRound{
-				recordedRound(1, RoundMerged, "m1", outcomeFailed, "one"),
-				recordedRound(2, RoundMerged, "m2", outcomeFailed, "lint failed at m2"),
-				recordedRound(3, RoundMerged, "m3", outcomeFailed, "lint failed at m3"),
+				signedRound(recordedRound(1, RoundMerged, "m1", outcomeFailed, "one"), "gate test exit 1"),
+				signedRound(
+					recordedRound(2, RoundMerged, "m2", outcomeFailed, "lint failed at m2"),
+					"gate lint exit 1",
+				),
+				signedRound(
+					recordedRound(3, RoundMerged, "m3", outcomeFailed, "lint failed at m3"),
+					"gate lint exit 1",
+				),
 			},
 			steps: []store.StepRow{ranStep(1), ranStep(2), ranStep(3)},
 			want:  "task integrator round 3 ended as round 2 did, with no change: lint failed at m3",
@@ -115,8 +122,8 @@ func TestIntegratorClashEndingLeavesOutRoundsThatGoOn(t *testing.T) {
 		{
 			name: "a repeated round whose step never started is no ending",
 			rounds: []store.IntegrateRound{
-				endedRound(1, "the task integrator did not start: no state directory"),
-				endedRound(2, "the task integrator did not start: no state directory"),
+				signedRound(endedRound(1, "the task integrator did not start: no state directory"), RoundNotStarted),
+				signedRound(endedRound(2, "the task integrator did not start: no state directory"), RoundNotStarted),
 			},
 		},
 		{

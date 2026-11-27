@@ -535,7 +535,7 @@ func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopCostlyScript())
 
-	reason := "reviewer 1 ended the same way twice in a row with no change: failed: " + reviewLoopGapFailure +
+	reason := "reviewer 1 ended as an earlier try did, with no change: failed: " + reviewLoopGapFailure +
 		" (step " + workID(t, got.s, reviewLoopReview, "reviewer 1") + ", then step " +
 		workID(t, got.s, reviewLoopReview, "reviewer 1 try 2") + ")"
 	gapCause := "ledger round 1: no open findings; gaps to reconcile\ngap reviewer:security: reviewer security: " + reason

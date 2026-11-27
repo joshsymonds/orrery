@@ -69,7 +69,7 @@ func TestRerunReviewGivesGapWhenACostlyEndRepeats(t *testing.T) {
 		Kind: ActEnd, Outcome: outcomePassed, Output: "test_parsimony: gap",
 		Verdicts: []store.ReviewVerdict{{
 			Position: 2, Reviewer: "test_parsimony", Step: reviewTryID(run, "reviewer 2", 2), Verdict: "gap",
-			Reason: "reviewer 2 ended the same way twice in a row with no change: failed: exit 2 (step " +
+			Reason: "reviewer 2 ended as an earlier try did, with no change: failed: exit 2 (step " +
 				reviewTryID(run, "reviewer 2", 1) + ", then step " + reviewTryID(run, "reviewer 2", 2) + ")",
 		}},
 	})

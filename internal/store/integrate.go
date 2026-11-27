@@ -74,9 +74,12 @@ type BatchEnd struct {
 }
 
 // BatchSendBack is a task a batch left out: the task at Seq is sent back for Reason, the reason it was left out.
+// OnStoredBase is set for a task left out for its base rather than for a conflict: it is rebuilt on the stored base,
+// which every batch base builds on, so the next batch does not leave it out for its base again.
 type BatchSendBack struct {
-	Seq    int64
-	Reason string
+	Seq          int64
+	Reason       string
+	OnStoredBase bool
 }
 
 // EndBatch ends the running run end names, and settles the epic's bases by the run's revision and end's candidate, in
@@ -164,7 +167,8 @@ func settleBatchBase(
 // sendLeftOut reopens, in the caller's write, each of end's SendBacks that is done and claimed by the run end ends, as
 // a send_back does (reopenTask), and returns the seqs it reopened. The base is the epic's candidate as it stands once
 // the run has settled, or the stored base when there is none, so the reopened task builds on what the next batch
-// composes on. The candidate is kept, since the batch left the task out, and no trigger is added. A task that does not
+// composes on. A send back marked OnStoredBase builds on the stored base: its task was left out for its base, and a
+// candidate that does not merge with the stored base would leave it out for that again. The candidate is kept, since the batch left the task out, and no trigger is added. A task that does not
 // exist, is not done, or is claimed by another batch or by none is skipped and changes nothing.
 func sendLeftOut(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, end BatchEnd, at time.Time,
@@ -192,7 +196,11 @@ func sendLeftOut(
 		if task.Status != taskDone || task.Batch != end.Path {
 			continue
 		}
-		if reopenErr := reopenTask(ctx, queries, epic, task, base, send.Reason, "", at); reopenErr != nil {
+		on := base
+		if send.OnStoredBase {
+			on = head.StoredBase
+		}
+		if reopenErr := reopenTask(ctx, queries, epic, task, on, send.Reason, "", at); reopenErr != nil {
 			return nil, reopenErr
 		}
 		reopened[send.Seq] = true

@@ -430,7 +430,9 @@ func composedAny(result string) bool {
 
 // sendBacks returns every task result, the result an integrate run claimed its batch with, left out, each with the
 // reason it was left out, so the batch's end sends each back to its implementer: a merge conflict, a migration
-// collision, or a base the batch base does not build on alike. A result that is not a batch result sends none.
+// collision, or a base the batch base does not build on alike. A task left out with no conflict was left out for its
+// base, so it is rebuilt on the stored base (store.BatchSendBack.OnStoredBase). A result that is not a batch result
+// sends none.
 func sendBacks(result string) []store.BatchSendBack {
 	var batch batchResult
 	if json.Unmarshal([]byte(result), &batch) != nil {
@@ -438,7 +440,9 @@ func sendBacks(result string) []store.BatchSendBack {
 	}
 	sends := make([]store.BatchSendBack, 0, len(batch.LeftOut))
 	for _, left := range batch.LeftOut {
-		sends = append(sends, store.BatchSendBack{Seq: left.Task, Reason: left.Reason})
+		sends = append(sends, store.BatchSendBack{
+			Seq: left.Task, Reason: left.Reason, OnStoredBase: len(left.Conflicts) == 0,
+		})
 	}
 	return sends
 }

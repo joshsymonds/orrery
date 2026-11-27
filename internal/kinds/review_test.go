@@ -224,7 +224,7 @@ func TestReviewRetries(t *testing.T) {
 		}
 	}
 	repeated := func(end, why, earlier, later string) string {
-		return "reviewer 1 ended the same way twice in a row with no change: " + end + ": " + why +
+		return "reviewer 1 ended as an earlier try did, with no change: " + end + ": " + why +
 			" (step " + workID(earlier) + ", then step " + workID(later) + ")"
 	}
 	checkDecisions(t, Review{}, []decideCase{
@@ -281,33 +281,60 @@ func TestReviewRetries(t *testing.T) {
 			retryAt("3"),
 		},
 		{
-			"a third costly end that differs from the one before it starts a fourth try",
+			"a third costly end of another kind starts a fourth try",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
 				{ID: workID("reviewer 1"), End: "overtime", Reason: "ran long"},
 				{ID: workID("reviewer 1 try 2"), End: "failed", Reason: "exit 2"},
-				{ID: workID("reviewer 1 try 3"), End: "failed", Reason: "exit 3"},
+				{ID: workID("reviewer 1 try 3"), End: "silent", Reason: "no output"},
 			}},
 			retryAt("4"),
 		},
 		{
-			"an end that repeats an earlier end but not the previous one starts another try",
+			"an end that repeats an earlier end but not the previous one gives a gap",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
 				{ID: workID("reviewer 1"), End: "failed", Reason: "exit 2"},
 				{ID: workID("reviewer 1 try 2"), End: "overtime", Reason: "ran long"},
-				{ID: workID("reviewer 1 try 3"), End: "failed", Reason: "exit 2"},
+				{ID: workID("reviewer 1 try 3"), End: "failed", Reason: "exit 3"},
 			}},
-			retryAt("4"),
+			gapAt("reviewer 1 try 3", repeated("failed", "exit 3", "reviewer 1", "reviewer 1 try 3")),
 		},
 		{
-			"the same end and reason at another revision starts another try",
+			"two ends of the same kind with other reason text give a gap",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
-				{ID: workID("reviewer 1"), End: "failed", Reason: "exit 2", Revision: "rev-a"},
-				{ID: workID("reviewer 1 try 2"), End: "failed", Reason: "exit 2", Revision: "rev-b"},
+				{ID: workID("reviewer 1"), End: "silent", Reason: "the model said it was reading files"},
+				{ID: workID("reviewer 1 try 2"), End: "silent", Reason: "the model said it was running tests"},
+			}},
+			gapAt("reviewer 1 try 2", repeated("silent", "the model said it was running tests", "reviewer 1",
+				"reviewer 1 try 2")),
+		},
+		{
+			"checks_failed ends on other checks start another try",
+			node,
+			Rows{Reviewers: security, Steps: []store.StepRow{
+				{ID: workID("reviewer 1"), End: "checks_failed", Reason: "return: a", Checks: []store.StepCheck{
+					{Round: 1, Name: "return", OK: false, Detail: "a"},
+				}},
+				{ID: workID("reviewer 1 try 2"), End: "checks_failed", Reason: "schema: b", Checks: []store.StepCheck{
+					{Round: 1, Name: "return", OK: true}, {Round: 2, Name: "schema", OK: false, Detail: "b"},
+				}},
 			}},
 			retryAt("3"),
+		},
+		{
+			"checks_failed ends on the same check with other detail give a gap",
+			node,
+			Rows{Reviewers: security, Steps: []store.StepRow{
+				{ID: workID("reviewer 1"), End: "checks_failed", Reason: "return: a", Checks: []store.StepCheck{
+					{Round: 1, Name: "return", OK: false, Detail: "a"},
+				}},
+				{ID: workID("reviewer 1 try 2"), End: "checks_failed", Reason: "return: b", Checks: []store.StepCheck{
+					{Round: 1, Name: "return", OK: false, Detail: "b"},
+				}},
+			}},
+			gapAt("reviewer 1 try 2", repeated("checks_failed", "return: b", "reviewer 1", "reviewer 1 try 2")),
 		},
 		{
 			"two identical costly ends in a row give a gap that names both steps",
@@ -544,7 +571,7 @@ func TestReviewVerdicts(t *testing.T) {
 					{Position: 2, Reviewer: "perf", Step: workID("reviewer 2"), Verdict: "fails"},
 					{
 						Position: 3, Reviewer: "lint", Step: workID("reviewer 3 try 2"), Verdict: "gap",
-						Reason: "reviewer 3 ended the same way twice in a row with no change: failed: exit 2 (step " +
+						Reason: "reviewer 3 ended as an earlier try did, with no change: failed: exit 2 (step " +
 							workID("reviewer 3") + ", then step " + workID("reviewer 3 try 2") + ")",
 					},
 				},
@@ -639,7 +666,7 @@ func TestReviewVerifiers(t *testing.T) {
 			}},
 			verdictEnd(func() store.LedgerFinding {
 				finding := verdictOf("undetermined",
-					"verify 1 1 ended the same way twice in a row with no change: failed: exit 2 (step "+
+					"verify 1 1 ended as an earlier try did, with no change: failed: exit 2 (step "+
 						workID("verify 1 1")+", then step "+workID("verify 1 1 try 2")+")")
 				finding.Step = workID("verify 1 1 try 2")
 				return finding

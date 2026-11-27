@@ -110,3 +110,17 @@ func TestTaskLadderRungsRead(t *testing.T) {
 		t.Errorf("task 1 rungs after second outcome:\n got %+v\nwant %+v", got.Tasks[0].Rungs, wantRungs)
 	}
 }
+
+// TestClimbedBuildKeepsAFreshTaskFresh checks that a climb of a task that never started, as fail_task makes of a task
+// waiting on a lost dependency, leaves it with no stage, on the rung it climbed to and with the failure, so its build
+// starts at red on a base of its own as a fresh task does, while a task in red stays in red and one past it moves to
+// implement.
+func TestClimbedBuildKeepsAFreshTaskFresh(t *testing.T) {
+	t.Parallel()
+	for from, want := range map[string]string{"": "", "red": "red", "implement": "implement", "green": "implement"} {
+		got := ClimbedBuild(TaskBuild{Stage: from, Step: "s"}, 2, "why")
+		if got.Stage != want || got.Attempt != 2 || got.Failure != "why" || got.Step != "" {
+			t.Errorf("ClimbedBuild from stage %q = %+v, want stage %q on rung 2 with the failure", from, got, want)
+		}
+	}
+}

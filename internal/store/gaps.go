@@ -23,9 +23,8 @@ type ReviewRerun struct {
 	Created        time.Time
 }
 
-// GapTurn is a turn a gap was given: the gap, the turn, the reason, and when it was recorded. Turn counts the conclude
-// gap rounds the gap was given, 1 for its first and one more for each after, as StartGapRound records it, and is not a
-// planner turn seq.
+// GapTurn is a turn a gap was given: the gap, the turn, the reason, and when it was recorded. Turn is the number n of
+// the conclude gap round G<n> that gave it, as StartGapRound records it, and is not a planner turn seq.
 type GapTurn struct {
 	Gap     string
 	Turn    int64

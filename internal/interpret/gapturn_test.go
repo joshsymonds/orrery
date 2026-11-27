@@ -15,7 +15,7 @@ import (
 )
 
 // gapTurnFailure is the reason each costly end of the test reviewer's tries gives, so its gap verdict reads
-// "reviewer 1 ended the same way twice in a row with no change: failed: lint gate crashed (step <id>, then step <id>)".
+// "reviewer 1 ended as an earlier try did, with no change: failed: lint gate crashed (step <id>, then step <id>)".
 const gapTurnFailure = "lint gate crashed"
 
 // gapTurnReviewers stands in for the reviewers service with the reviewers it is given, enabled in order. Its starts are

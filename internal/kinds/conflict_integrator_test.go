@@ -183,7 +183,7 @@ func TestConflictIntegratorRoundChecksAtItsCommit(t *testing.T) {
 				Triages: []store.GateTriage{changeTriaged(roundWork("done 1"))},
 			},
 			Action{
-				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1"}, Tasks: []int64{2},
+				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1", "gate just check exit 1"}, Tasks: []int64{2},
 				Output: "Done gate just check failed on commit m1: it exited 1.\n" + changeNote +
 					"\nstdout tail:\nboom\n" + roundFallbackLine,
 			}},
@@ -192,7 +192,7 @@ func TestConflictIntegratorRoundChecksAtItsCommit(t *testing.T) {
 		{"a capture that did not run fails the round with its reason", batchNode("cand-1", conflictLeftOut(), true),
 			Rows{Epic: conflictEpic(), Rounds: merged, Checks: roundChecksPassed(), Evidence: notCaptured},
 			Action{
-				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1"}, Tasks: []int64{2},
+				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1", "captures R1 failed"}, Tasks: []int64{2},
 				Output: "The capture of R1 did not run on commit m1: the capture did not start.\n" + roundFallbackLine,
 			}},
 		{"a round whose checks pass composes its task at its commit", batchNode("cand-1", conflictLeftOut(), true),
@@ -202,11 +202,17 @@ func TestConflictIntegratorRoundChecksAtItsCommit(t *testing.T) {
 	checkDecisions(t, Integrate{}, cases)
 }
 
-// TestConflictIntegratorRoundsEndOnClashOrNoProgress: a clash ends the task's rounds at once, and so does a round that
-// ended as the round before it did with no change: the same failure, with each round's own commit read as the same, or
-// no verdict with the same explanation. The task is then left out and the batch goes on at its candidate, where its
-// Done gate starts. A round that gave no verdict starts the next with why, a third failed round that differs from the
-// second starts a fourth, since no count ends the rounds, and a round whose step the engine restarted is passed over.
+// signedRound returns record with signature.
+func signedRound(record store.IntegrateRound, signature string) store.IntegrateRound {
+	record.Signature = signature
+	return record
+}
+
+// TestConflictIntegratorRoundsEndOnClashOrNoProgress: a clash ends the task's rounds at once, and so does a round whose
+// signature is that of any earlier costly round, whatever the text of its failure or explanation. The task is then left
+// out and the batch goes on at its candidate, where its Done gate starts. A round that gave no verdict starts the next
+// with why, rounds that each fail differently go on past the third, since no count ends them, and a round whose step
+// the engine restarted is passed over, the round after it reading what the round before the restart met.
 func TestConflictIntegratorRoundsEndOnClashOrNoProgress(t *testing.T) {
 	t.Parallel()
 	gateAtCandidate := Action{Kind: ActStart, IDs: []string{workID("done 1")}, Items: []string{"just check"}}
@@ -217,44 +223,48 @@ func TestConflictIntegratorRoundsEndOnClashOrNoProgress(t *testing.T) {
 		}
 	}
 	rows := func(rounds ...store.IntegrateRound) Rows { return Rows{Epic: conflictEpic(), Rounds: rounds} }
-	failed := func(round int64, head, failure string) store.IntegrateRound {
-		return recordedRound(round, RoundMerged, head, outcomeFailed, failure)
+	failed := func(round int64, failure, signature string) store.IntegrateRound {
+		return signedRound(recordedRound(round, RoundMerged, fmt.Sprintf("m%d", round), outcomeFailed, failure),
+			signature)
 	}
-	restarted := endedRound(2, "the task integrator ended engine_restarted")
-	withRestart := rows(failed(1, "m1", "gate lint failed at m1"), restarted, failed(3, "m3", "gate lint failed at m3"))
-	withRestart.Steps = []store.StepRow{{ID: stepWork(2, 2), End: reviewEndEngineRestarted}}
-	twoRestarts := rows(endedRound(1, "the task integrator ended engine_restarted"),
-		endedRound(2, "the task integrator ended engine_restarted"))
-	twoRestarts.Steps = []store.StepRow{
-		{ID: stepWork(2, 1), End: reviewEndEngineRestarted}, {ID: stepWork(2, 2), End: reviewEndEngineRestarted},
+	ended := func(round int64, explanation, signature string) store.IntegrateRound {
+		return signedRound(endedRound(round, explanation), signature)
 	}
+	restarted := ended(2, "the task integrator ended engine_restarted", RoundRestarted)
 	node := batchNode("cand-1", conflictLeftOut(), true)
 	cases := []decideCase{
 		{"a clash ends the rounds, and the batch goes on", node, rows(recordedRound(1, RoundClash, "", "", "")),
 			gateAtCandidate},
 		{"a round that gave no verdict starts the next with why", node,
-			rows(endedRound(1, "the task integrator ended failed: provider error")),
+			rows(ended(1, "the task integrator ended failed: provider error", "end failed")),
 			next(2, "round 1 gave no verdict: the task integrator ended failed: provider error")},
-		{"a third failed round that differs from the second starts a fourth", node,
-			rows(failed(1, "m1", "one"), failed(2, "m2", "two"), failed(3, "m3", "three")), next(4, "three")},
-		{"a failed round that differs from the one before starts the next", node,
-			rows(failed(1, "m1", "gate lint failed at m1"), failed(2, "m2", "gate test failed at m2")),
-			next(3, "gate test failed at m2")},
-		{"a failed round that repeats the one before at its own commit ends the rounds", node,
-			rows(failed(1, "m1", "gate lint failed at m1"), failed(2, "m2", "gate lint failed at m2")),
+		{"a third failed round that differs from the earlier ones starts a fourth", node,
+			rows(failed(1, "one", "gate lint exit 1"), failed(2, "two", "gate test exit 1"),
+				failed(3, "three", "captures R1 failed")),
+			next(4, "three")},
+		{"a failed round whose gate fails as the round before's did, with other output, ends the rounds", node,
+			rows(failed(1, "lint at m1 took 3.2s", "gate lint exit 1"),
+				failed(2, "lint at m2 took 4.0s", "gate lint exit 1")),
 			gateAtCandidate},
-		{
-			"a round that gave no verdict as the one before did ends the rounds",
-			node,
-			rows(
-				endedRound(1, "did not start: no state directory"),
-				endedRound(2, "did not start: no state directory"),
-			),
-			gateAtCandidate,
-		},
-		{"a restarted round between two repeated failures still ends the rounds", node, withRestart, gateAtCandidate},
-		{"two restarted rounds start a third", node, twoRestarts,
-			next(3, "round 2 gave no verdict: the task integrator ended engine_restarted")},
+		{"a round that repeats an earlier round, not the one before, ends the rounds", node,
+			rows(failed(1, "lint", "gate lint exit 1"), failed(2, "test", "gate test exit 1"),
+				failed(3, "lint again", "gate lint exit 1")),
+			gateAtCandidate},
+		{"a round that gave no verdict as an earlier one did ends the rounds", node,
+			rows(ended(1, "did not start: no worktree at /a/1", RoundNotStarted),
+				ended(2, "did not start: no worktree at /a/2", RoundNotStarted)),
+			gateAtCandidate},
+		{"a restarted round between two repeated failures still ends the rounds", node,
+			rows(failed(1, "lint", "gate lint exit 1"), restarted, failed(3, "lint", "gate lint exit 1")),
+			gateAtCandidate},
+		{"the round after a restart reads what the round before the restart met", node,
+			rows(failed(1, "lint failed at m1", "gate lint exit 1"), restarted),
+			next(3, "lint failed at m1")},
+		{"two restarted rounds start a third", node,
+			rows(ended(1, "the task integrator ended engine_restarted", RoundRestarted), restarted),
+			next(3, "")},
+		{"rounds with no signature never repeat", node,
+			rows(failed(1, "lint", ""), failed(2, "lint", "")), next(3, "lint")},
 	}
 	checkDecisions(t, Integrate{}, cases)
 }

@@ -236,8 +236,8 @@ func anyTaskOpen(tasks []store.EpicTask) bool {
 	return false
 }
 
-// Decide returns end with no outcome when the run's task is not open on the epic. An open task that has not started
-// waits for the tasks it depends on, and only those: a design task holds a task only when the task names it in
+// Decide returns end with no outcome when the run's task is not open on the epic. An open task that has not started,
+// and that no fail_task climbed before it started, waits for the tasks it depends on, and only those: a design task holds a task only when the task names it in
 // depends_on. A lost one wakes the planner once, and the build waits on (awaitDependencies). A dependency that its batch
 // composed is lost too when Rows.Stranded holds it: a failed batch composed it, and the base a fresh task starts on
 // does not hold its work. Otherwise it returns run when the epic has a base and its phase is not ended, and none when it
@@ -247,7 +247,7 @@ func (Build) Decide(node Node, rows Rows) Action {
 	if !open {
 		return Action{Kind: ActEnd}
 	}
-	if task.Build.Stage == "" {
+	if task.Build.Stage == "" && task.Build.Attempt == 0 {
 		if action, waiting := awaitDependencies(task, rows); waiting {
 			return action
 		}
@@ -321,10 +321,10 @@ func dependencyOf(seq int64, rows Rows) store.EpicTask {
 }
 
 // dependencyState reports how the task with seq stands for a build that waits on it. lost is the reason it is lost, and
-// empty when it is not: it failed, it ended as a gap, its batch's ended integrate run left it out, with the reason the
-// run's result gives, that run's result does not decode, or a failed batch composed it and the base a fresh task starts
-// on does not hold its work, as Rows.Stranded records. integrated reports whether an ended integrate run composed it and
-// no failed batch left it stranded. Neither means it is pending.
+// empty when it is not: it failed, it ended as a gap, its batch's ended integrate run's result does not decode, or a
+// failed batch composed it and the base a fresh task starts on does not hold its work, as Rows.Stranded records.
+// integrated reports whether an ended integrate run composed it and no failed batch left it stranded. Neither means it
+// is pending, as a task its batch left out is: the batch's end sends it back, and it builds again.
 func dependencyState(seq int64, rows Rows) (lost string, integrated bool) {
 	i := slices.IndexFunc(rows.Epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
 	if i < 0 {
@@ -348,26 +348,11 @@ func dependencyState(seq int64, rows Rows) (lost string, integrated bool) {
 	case err != nil:
 		return fmt.Sprintf("its batch %s has a result that does not decode", dep.Batch), false
 	case !slices.Contains(composed, seq):
-		return leftOutWhy(seq, dep.Batch, rows.Runs[j].Result), false
+		return "", false
 	case slices.Contains(rows.Stranded, seq):
 		return "a failed batch composed it, and the base a fresh task starts on does not hold its work", false
 	}
 	return "", true
-}
-
-// leftOutWhy returns why the batch at path, whose result is result, left the task with seq out: `its batch <path> left
-// it out: <reason>` with the reason the result's leftOut entry gives, and `its batch <path> left it out` when it gives
-// none.
-func leftOutWhy(seq int64, path, result string) string {
-	var decoded integrateResult
-	if err := json.Unmarshal([]byte(result), &decoded); err == nil {
-		for _, left := range decoded.LeftOut {
-			if left.Task == seq && left.Reason != "" {
-				return fmt.Sprintf("its batch %s left it out: %s", path, left.Reason)
-			}
-		}
-	}
-	return fmt.Sprintf("its batch %s left it out", path)
 }
 
 // composedSeqs returns the seqs of the tasks an integrate run's result composed, in the order it composed them. It

@@ -7,6 +7,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+// NoProgressPrefix opens the line a gap's cause carries after its first when the gap round before gave the gap a turn
+// and made no progress on it (interpret.pass.stalledGap). The planner's return check reads it (planner.checkGapCall).
+const NoProgressPrefix = "no progress: "
+
 // ActGapRound is the action a conclusion gives while a gap is live: a gap round, which gives each gap of Action.Gaps
 // a planner turn.
 const ActGapRound ActionKind = "gap_round"
@@ -49,17 +53,6 @@ func liveGaps(gaps []Gap, rows Rows) []Gap {
 		}
 	}
 	return live
-}
-
-// GapTurnCount returns how many planner turns the gap with key was given, among turns.
-func GapTurnCount(key string, turns []store.GapTurn) int {
-	count := 0
-	for _, turn := range turns {
-		if turn.Gap == key {
-			count++
-		}
-	}
-	return count
 }
 
 // declaredBy returns the declaration among declarations that names the gap with key, and whether there is one.

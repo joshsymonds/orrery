@@ -11,8 +11,9 @@ import (
 // IntegrateRound is a round of the integrator of an integrate run for a conflicting task: the round at Round of the
 // task at Task, which the run at Path ran at Attempt. Step is the step the round ran under, Verdict is merged, clash or
 // ended, Head the commit the round left the candidate on, and Explanation what the integrator said. Outcome is empty
-// until the round is composed or failed, and Failure says why a failed round failed. Created is the second the round
-// was recorded at.
+// until the round is composed or failed, and Failure says why a failed round failed. Signature is what the round was,
+// as later rounds compare it, with no free text: what failed for a failed round, and why it gave no verdict for an ended
+// one. Created is the second the round was recorded at.
 type IntegrateRound struct {
 	Path        string
 	Attempt     int64
@@ -24,6 +25,7 @@ type IntegrateRound struct {
 	Explanation string
 	Outcome     string
 	Failure     string
+	Signature   string
 	Created     time.Time
 }
 
@@ -35,7 +37,7 @@ func (s *Store) RecordIntegrateRound(ctx context.Context, epic string, round Int
 		if err := queries.InsertIntegrateRound(ctx, sqlcgen.InsertIntegrateRoundParams{
 			Epic: epic, Path: round.Path, Attempt: round.Attempt, Task: round.Task, Round: round.Round,
 			Step: round.Step, Verdict: round.Verdict, Head: round.Head, Explanation: round.Explanation,
-			Outcome: round.Outcome, Failure: round.Failure, Created: at.Unix(),
+			Outcome: round.Outcome, Failure: round.Failure, Signature: round.Signature, Created: at.Unix(),
 		}); err != nil {
 			return fmt.Errorf("record round %d of task %d of node run %s of epic %s: %w",
 				round.Round, round.Task, round.Path, epic, err)
@@ -97,15 +99,15 @@ func (s *Store) SwapIntegrateRunResult(
 	return swapped, err
 }
 
-// FailIntegrateRound fails the round at round of the task at task, which the run at path ran at attempt, with failure,
-// in one write. It changes nothing unless the round has no outcome yet, so a round that is already composed or failed
+// FailIntegrateRound fails the round at round of the task at task, which the run at path ran at attempt, with failure
+// and signature, what failed as the next rounds compare it, in one write. It changes nothing unless the round has no outcome yet, so a round that is already composed or failed
 // keeps its outcome, and the rounds before it are kept as they are. A change moves the epic's changed to at.
 func (s *Store) FailIntegrateRound(
-	ctx context.Context, epic, path string, attempt, task, round int64, failure string, at time.Time,
+	ctx context.Context, epic, path string, attempt, task, round int64, failure, signature string, at time.Time,
 ) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		failed, err := queries.FailIntegrateRound(ctx, sqlcgen.FailIntegrateRoundParams{
-			Failure: failure, Epic: epic, Path: path, Attempt: attempt, Task: task, Round: round,
+			Failure: failure, Signature: signature, Epic: epic, Path: path, Attempt: attempt, Task: task, Round: round,
 		})
 		if err != nil {
 			return fmt.Errorf("fail round %d of task %d of node run %s of epic %s: %w",
@@ -139,7 +141,7 @@ func readIntegrateRounds(ctx context.Context, queries *sqlcgen.Queries, epic str
 		return IntegrateRound{
 			Path: row.Path, Attempt: row.Attempt, Task: row.Task, Round: row.Round, Step: row.Step,
 			Verdict: row.Verdict, Head: row.Head, Explanation: row.Explanation, Outcome: row.Outcome,
-			Failure: row.Failure, Created: time.Unix(row.Created, 0),
+			Failure: row.Failure, Signature: row.Signature, Created: time.Unix(row.Created, 0),
 		}
 	}), nil
 }

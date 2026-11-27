@@ -18,6 +18,7 @@ type Review struct{}
 // stores.
 const (
 	reviewEndEngineRestarted  = "engine_restarted"
+	stepEndChecksFailed       = "checks_failed"
 	reviewEndStopped          = "stopped"
 	reviewEndGateFailed       = "gate_failed"
 	reviewStatusDone          = "done"
@@ -43,14 +44,12 @@ type tries struct {
 
 // walkTries walks the tries of part of run over rows.Steps; isVerdict reports whether an ended step gave a verdict.
 // A restart is free and a stop is free once the epic is held for it. Any other end without a verdict is costly, and
-// the next try starts after it, unless it repeats the previous costly end (sameEnd): a part whose try ended the same
-// way twice in a row with no change is a gap, with a reason that names both ends (repeatGap). A free end between two
-// costly ends neither breaks a repeat nor makes one.
+// the next try starts after it, unless it ends as an earlier costly try of the part did (StepSignature): then nothing
+// changed between them, and the part is a gap, with a reason that names both ends (repeatGap). Every earlier costly
+// try is compared, so ends that alternate settle too. A free end is passed over in the comparison.
 func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.StepRow) bool) tries {
-	var (
-		chain    tries
-		previous *store.StepRow
-	)
+	var chain tries
+	earlier := map[string]store.StepRow{}
 	for try := 1; ; try++ {
 		id := reviewTryID(run, part, try)
 		i := slices.IndexFunc(rows.Steps, func(step store.StepRow) bool { return step.ID == id })
@@ -75,26 +74,43 @@ func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.S
 		case step.End == reviewEndStopped:
 			continue
 		}
-		if previous != nil && sameEnd(*previous, step) {
-			chain.gap = repeatGap(part, *previous, step)
+		signature := StepSignature(step)
+		if first, repeated := earlier[signature]; repeated {
+			chain.gap = repeatGap(part, first, step)
 			return chain
 		}
-		previous = &step
+		earlier[signature] = step
 	}
 }
 
-// sameEnd reports whether two costly ends of a part are the same end with no change between them: the same end kind,
-// the same reason and the same revision.
-func sameEnd(a, b store.StepRow) bool {
-	return a.End == b.End && a.Reason == b.Reason && a.Revision == b.Revision
+// StepSignature returns what a costly end of a step is, as a repeat is read, by a review part's tries and by the rounds
+// of the task integrator: its end kind, and for a checks_failed end
+// the names of the checks its last round failed, in order. The reason's text is not part of it: it carries stderr
+// lines, timings, ids and the model's wording, which differ between tries that fail the same way.
+func StepSignature(step store.StepRow) string {
+	if step.End != stepEndChecksFailed {
+		return step.End
+	}
+	last := 0
+	for _, check := range step.Checks {
+		last = max(last, check.Round)
+	}
+	var failed []string
+	for _, check := range step.Checks {
+		if check.Round == last && !check.OK && !slices.Contains(failed, check.Name) {
+			failed = append(failed, check.Name)
+		}
+	}
+	slices.Sort(failed)
+	return step.End + ":" + strings.Join(failed, ",")
 }
 
-// repeatGap returns the reason a part is a gap when its try ended as the previous costly try did: `<part> ended the same
-// way twice in a row with no change: <end>: <reason> (step <earlier id>, then step <later id>)`. The end and the reason
-// are both steps', and the ids are the steps' own, so the planner can read each step.
+// repeatGap returns the reason a part is a gap when its try ended as an earlier costly try did: `<part> ended as an
+// earlier try did, with no change: <end>: <reason> (step <earlier id>, then step <later id>)`. The end and the reason
+// are the later step's, and the ids are the steps' own, so the planner can read each step.
 func repeatGap(part string, earlier, later store.StepRow) string {
 	return fmt.Sprintf(
-		"%s ended the same way twice in a row with no change: %s: %s (step %s, then step %s)",
+		"%s ended as an earlier try did, with no change: %s: %s (step %s, then step %s)",
 		part, later.End, later.Reason, earlier.ID, later.ID,
 	)
 }

@@ -1064,6 +1064,7 @@ type IntegrateRound struct {
 	Outcome     string
 	Failure     string
 	Created     int64
+	Signature   string
 }
 
 type LlmAccount struct {

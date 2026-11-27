@@ -2331,8 +2331,10 @@ WHERE NOT EXISTS (
 ORDER BY contracts.created, contracts.id;
 
 -- name: InsertIntegrateRound :exec
-INSERT INTO integrate_rounds (epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, created)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO integrate_rounds (
+    epic, path, attempt, task, round, step, verdict, head, explanation, outcome, failure, signature, created
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (epic, path, attempt, task, round) DO NOTHING;
 
 -- name: ComposeIntegrateRound :execrows
@@ -2356,7 +2358,7 @@ WHERE epic = sqlc.arg(epic) AND path = sqlc.arg(path) AND attempt = sqlc.arg(att
   AND result = sqlc.arg(was);
 
 -- name: FailIntegrateRound :execrows
-UPDATE integrate_rounds SET outcome = 'failed', failure = sqlc.arg(failure)
+UPDATE integrate_rounds SET outcome = 'failed', failure = sqlc.arg(failure), signature = sqlc.arg(signature)
 WHERE epic = sqlc.arg(epic) AND path = sqlc.arg(path) AND attempt = sqlc.arg(attempt)
   AND task = sqlc.arg(task) AND round = sqlc.arg(round) AND outcome = '';
 
