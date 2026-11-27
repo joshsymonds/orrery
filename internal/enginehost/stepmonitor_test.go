@@ -49,28 +49,34 @@ func TestStepMonitorSchemaIsFourVerdictObject(t *testing.T) {
 	}
 }
 
-func TestStepMonitorInputDefinesVerdictsAndCarriesWhyAndRecent(t *testing.T) {
+func TestStepMonitorInputDefinesVerdictsAndCarriesWhyNudgesAndRecent(t *testing.T) {
 	t.Parallel()
 	why := "The step has produced no event for ten minutes of model time."
-	got := stepMonitorInput(why, "10:02 bash: go test ./...")
+	nudges := "12m0s ago: a periodic trip judged looping."
+	got := stepMonitorInput(why, nudges, "10:02 bash: go test ./...")
 	for _, want := range []string{
-		watchVerdictProgressing + ": real progress",
+		watchVerdictProgressing + ": real progress since the last check. The step carries on.",
 		watchVerdictLongCommand + ": waiting on one long command still plausibly working",
+		"asked about again after 30 more minutes",
 		watchVerdictLooping + ": repeating actions without progress",
 		watchVerdictWedged + ": stuck, no sign of recovery",
+		"A looping or wedged verdict nudges the step",
+		"a looping or wedged verdict ends the step instead",
 		"one line under 100 characters",
 		"doing",
-		"The step has produced no event for ten minutes of model time.",
+		"<why>\nThe step has produced no event for ten minutes of model time.\n</why>",
+		"<earlier_nudges>\n12m0s ago: a periodic trip judged looping.\n</earlier_nudges>",
 		"<recent_events>\n10:02 bash: go test ./...\n</recent_events>",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("input is missing %q:\n%s", want, got)
 		}
 	}
-	whyAt := strings.Index(got, "The step has produced")
+	whyAt := strings.Index(got, "<why>")
+	nudgesAt := strings.Index(got, "<earlier_nudges>")
 	recentAt := strings.Index(got, "<recent_events>")
-	if whyAt < 0 || recentAt < 0 || whyAt > recentAt {
-		t.Fatalf("why must come before the recent events:\n%s", got)
+	if whyAt < 0 || nudgesAt < whyAt || recentAt < nudgesAt {
+		t.Fatalf("why must come first, then the earlier nudges, then the recent events:\n%s", got)
 	}
 }
 

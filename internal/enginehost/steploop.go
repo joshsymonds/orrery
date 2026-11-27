@@ -130,8 +130,9 @@ const apiErrorRateLimit = "rate_limit"
 // step runs in dir too, and each of its returns is compared with checkout, the state its checkout was in at its start; a
 // moved checkout fails the return, which is sent back to restore it. A read-only step's done return passes on its
 // schema check alone. A nil cleanup has nothing to run. The watch reads now as its clock, time.Now when now is nil, and
-// allows the step modelLimit of model time. The run's deadline timer is armed with newTimer, and when it fires the loop
-// checks the watch and the agent gate's limit; a nil newTimer arms none. A nil haiku makes no monitor or judge calls.
+// asks the monitor about overtime at each modelLimit of model time. The run's deadline timer is armed with newTimer,
+// and when it fires the loop checks the watch and the agent gate's limit; a nil newTimer arms none. A nil haiku makes
+// no monitor or judge calls: each watch trip waits and asks again.
 // prompt is the step's first prompt, which the judge is given with each done return. agentGate is the agent gate a step
 // runs, nil for any other step: each schema-valid return is checked against its assertions, and never judged. A check at
 // or past the limit of wall time from the run's start ends an agent gate step overtime. returnCheck, when set, checks
@@ -514,7 +515,7 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	r.held.Store(row.LoopHeld)
 	// A pending nudge is the interrupt of the running turn, so the turn's periodic check is off until its end.
 	nudging := !restore.Found && row.LoopNudge != ""
-	r.watch.restore(row.LoopNudged, !restore.Found, nudging, r.now())
+	r.watch.restore(row.LoopNudged, !restore.Found, nudging)
 	if row.GateHolder != "" {
 		r.resumeGate = store.StepGate{ID: r.id, Grant: row.GateGrant, Holder: row.GateHolder, Round: row.GateRound}
 	}
@@ -692,12 +693,12 @@ func (r *stepRun) wakeCaller() {
 }
 
 // loopState returns the loop state the run stores: its round and the repeat key of the round it last sent back, the
-// nudges pending for the next turn end, whether the watch has spent its nudge, whether the run is held, whether the
-// judge has sent the step back, its usage limit, and its stage with the time the stage started.
+// nudges pending for the next turn end, whether the watch has a nudge open, whether the run is held, whether the judge
+// has sent the step back, its usage limit, and its stage with the time the stage started.
 func (r *stepRun) loopState() store.StepLoop {
 	return store.StepLoop{
 		ID: r.id, Round: r.round, Failure: r.failure, Nudge: r.nudge, OwnerNudge: r.ownerNudge,
-		Nudged: r.watch.nudgeSpent(), Held: r.held.Load(), JudgeSent: r.judgeSent,
+		Nudged: r.watch.nudgeIsOpen(), Held: r.held.Load(), JudgeSent: r.judgeSent,
 		Limited: r.limited, LimitKind: r.limitKind, LimitResets: r.limitResets, GateFrom: r.gateFrom,
 		Stage: r.stage, StageFrom: r.stageFrom,
 	}

@@ -26,13 +26,19 @@ const stepMonitorSchema = `{
 // stepMonitorDoingBytes is the longest doing line kept.
 const stepMonitorDoingBytes = 200
 
-// stepMonitorInstruction closes the monitor's input, after its tagged parts. It defines each verdict and asks for the doing line.
-const stepMonitorInstruction = "A coding step has tripped a watch. Judge what it is doing from the recent events.\n" +
-	"Verdicts:\n" +
-	"- " + watchVerdictProgressing + ": real progress since the last check.\n" +
-	"- " + watchVerdictLongCommand + ": waiting on one long command still plausibly working, such as tests or a build.\n" +
+// stepMonitorInstruction closes the monitor's input, after its tagged parts. It defines each verdict, says what each one
+// makes the watch do, and asks for the doing line.
+const stepMonitorInstruction = "A coding step has tripped a watch. Judge what it is doing from the recent events and " +
+	"its earlier nudges.\n" +
+	"Verdicts, and what each makes the watch do:\n" +
+	"- " + watchVerdictProgressing + ": real progress since the last check. The step carries on.\n" +
+	"- " + watchVerdictLongCommand + ": waiting on one long command still plausibly working, such as tests or a build. " +
+	"The step carries on, and a tool call that tripped the watch is asked about again after 30 more minutes.\n" +
 	"- " + watchVerdictLooping + ": repeating actions without progress.\n" +
 	"- " + watchVerdictWedged + ": stuck, no sign of recovery.\n" +
+	"A looping or wedged verdict nudges the step: its turn is interrupted, and it is told your doing line and to " +
+	"continue or return. When a nudge has landed and no verdict since has said the step carries on, as earlier_nudges " +
+	"says, a looping or wedged verdict ends the step instead.\n" +
 	"Also give doing: one line under 100 characters saying what the step is doing now."
 
 // errStepMonitorVerdict reports a monitor reply whose verdict is not one of the four.
@@ -41,10 +47,12 @@ var errStepMonitorVerdict = errors.New("enginehost: monitor verdict is not one o
 // errStepMonitorDoing reports a monitor reply with no doing line after trimming.
 var errStepMonitorDoing = errors.New("enginehost: monitor doing line is empty")
 
-// stepMonitorInput builds the monitor's stdin from the trip's why sentence and the recent events.
-func stepMonitorInput(why, recent string) string {
+// stepMonitorInput builds the monitor's stdin from the trip's why sentence, the step's earlier nudges with what a looping
+// or wedged verdict does now, and the recent events.
+func stepMonitorInput(why, nudges, recent string) string {
 	return haikuprompt.Input(stepMonitorInstruction,
 		haikuprompt.Part{Tag: "why", Text: why},
+		haikuprompt.Part{Tag: "earlier_nudges", Text: nudges},
 		haikuprompt.Part{Tag: "recent_events", Text: recent},
 	)
 }

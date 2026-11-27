@@ -32,17 +32,24 @@ func (r *stepRun) watchGateLimit(ctx context.Context) bool {
 }
 
 // watchTick checks the watch at the run's clock when its deadline fires. When the watch has a trip due, it makes the
-// monitor call, stores the verdict and carries out the action. It reports whether the run goes on.
+// monitor call, stores the verdict and carries out the action. A call that gives no verdict is stored with its error and
+// the action retry, and the watch asks again once the wait it sets has passed (see stepWatch.failed). It reports whether
+// the run goes on.
 func (r *stepRun) watchTick(ctx context.Context) bool {
 	trip, due := r.watch.due(r.now())
 	if !due {
 		return true
 	}
 	verdict, doing, callErr := r.watchMonitor(ctx, trip)
-	action := r.watch.apply(r.now(), trip, verdict)
+	action := watchAction{Kind: watchActRetry}
+	if callErr != nil {
+		r.watch.failed(r.now())
+	} else {
+		action = r.watch.apply(r.now(), trip, verdict)
+	}
 	kind := action.Kind
 	if kind == watchActNudge {
-		kind = r.watchNudge(ctx, trip, doing)
+		kind = r.watchNudge(ctx, trip, verdict, doing)
 	}
 	stored := store.StepVerdict{
 		Kind: watchLoopKind, Trip: string(trip.Kind), Verdict: verdict, Detail: doing, Action: string(kind),
@@ -69,33 +76,30 @@ func (r *stepRun) watchMonitor(ctx context.Context, trip watchTrip) (verdict, do
 	if r.haiku == nil {
 		return "", "", errWatchLoopNoCaller
 	}
-	raw, err := r.haiku.Call(ctx, stepMonitorSchema, stepMonitorInput(trip.Why, r.watch.recent(r.now())))
+	now := r.now()
+	input := stepMonitorInput(trip.Why, r.watch.nudgeLog(now), r.watch.recent(now))
+	raw, err := r.haiku.Call(ctx, stepMonitorSchema, input)
 	if err != nil {
 		return "", "", fmt.Errorf("monitor call: %w", err)
 	}
 	return parseStepMonitor(raw)
 }
 
-// watchNudge interrupts the step for trip with its doing line. A landed interrupt sets the text the next error turn end
-// is continued with, stores the loop state, and returns the nudge action. A failed interrupt is logged and returns none,
-// dropping the nudge, so the watch keeps its one nudge and keeps watching the running turn.
-func (r *stepRun) watchNudge(ctx context.Context, trip watchTrip, doing string) watchActionKind {
+// watchNudge interrupts the step for trip with its verdict and doing line. A landed interrupt records the nudge on the
+// watch, sets the text the next error turn end is continued with, stores the loop state, and returns the nudge action. A
+// failed interrupt is logged and returns none, so the watch, which records a nudge only once it lands, keeps watching
+// the running turn and the trip is due again.
+func (r *stepRun) watchNudge(ctx context.Context, trip watchTrip, verdict, doing string) watchActionKind {
 	if err := r.sessions.Interrupt(ctx, r.id); err != nil {
 		r.logger.ErrorContext(ctx, "interrupt step for nudge", "step", r.id, "trip", string(trip.Kind), "err", err)
-		r.watch.dropNudge()
 		return watchActNone
 	}
+	r.watch.nudged(r.now(), trip, verdict, doing)
 	r.nudge = "The watchdog interrupted your turn. " + watchLoopSummary(trip, doing) +
-		"\nContinue the step where it stopped, or return now if it is finished."
+		"\nContinue the step where it stopped, or return now if it is finished. If the watch's next verdict still " +
+		"finds the step looping or wedged, it ends the step."
 	r.saveLoop(ctx)
 	return watchActNudge
-}
-
-// nudgeSpent reports whether the watch has spent the step's one nudge.
-func (w *stepWatch) nudgeSpent() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.nudged
 }
 
 // watchLoopSummary names trip and the doing line, the sentence a nudge or an end carries.

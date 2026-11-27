@@ -215,8 +215,8 @@ func (s *Steps) Held(id string) bool {
 
 // Nudge sends text to the step with id as the owner's message. A held step resumes with it. A running turn is
 // interrupted and its end is continued with text in place of a round, and it is refused with ErrStepNoTurn when no turn
-// is running. A step running its gate refuses with ErrStepGating at once. Nudge does not spend the watchdog's one nudge
-// or replace its pending text; a pending watchdog text is continued ahead of the owner's. Nudge returns ErrEmptyPrompt for
+// is running. A step running its gate refuses with ErrStepGating at once. Nudge is no watchdog nudge, so the monitor's
+// nudges are left as they are, and it does not replace the watchdog's pending text, which is continued ahead of the owner's. Nudge returns ErrEmptyPrompt for
 // empty text, an error matching store.ErrNoStep for an id with no row, and ErrStepNotRunning when the step has ended or
 // has no loop. An interrupt or continue error is returned.
 func (s *Steps) Nudge(ctx context.Context, id, text string) error {

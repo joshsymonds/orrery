@@ -119,16 +119,20 @@ func TestStepsStartGivesEachStepItsFolderStamp(t *testing.T) {
 			}
 			f.clock.set(2 * time.Minute)
 
-			stepStartAwait(t, engineOf(f.steps), "the overtime end", func() bool {
+			stepStartAwait(t, engineOf(f.steps), "the overtime verdict", func() bool {
 				row, err := f.store.Step(t.Context(), id)
-				return err == nil && row.End != ""
+				return err == nil && len(row.Verdicts) > 0
 			})
 			row, err := f.store.Step(t.Context(), id)
 			if err != nil {
 				t.Fatalf("read step: %v", err)
 			}
-			if row.End != "overtime" {
-				t.Fatalf("step ended %q with reason %q, want overtime", row.End, row.Reason)
+			if len(row.Verdicts) != 1 || row.Verdicts[0].Trip != string(watchTripOvertime) || row.End != "" {
+				t.Fatalf(
+					"verdicts %+v and end %q, want one overtime verdict and the step running",
+					row.Verdicts,
+					row.End,
+				)
 			}
 			if runs := haikuRuns(t, dir); runs != 1 {
 				t.Fatalf("haiku claude ran %d times, want one monitor call", runs)

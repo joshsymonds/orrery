@@ -127,7 +127,9 @@ type StepEnd struct {
 }
 
 // StepLoop sets a step's loop state: its round, the repeat key of the latest round its loop sent back for failed checks
-// (Failure, empty when none), the nudge texts the next turn end is continued with, whether it has been nudged, whether it is held, whether its judge has sent it back, and its usage-limit hold:
+// (Failure, empty when none), the nudge texts the next turn end is continued with, whether a watchdog nudge is open (it
+// landed, and no monitor verdict since has carried the step on), whether it is held, whether its judge has sent it
+// back, and its usage-limit hold:
 // whether it is limited, the kind of limit and the time it resets, zero when the reset is unknown, and the time an
 // agent gate step's limit counts from after a resume from a usage limit, zero when it counts from the step's start. It
 // also sets the stage the step's loop is in and the time that stage started, zero when the start is unknown. It sets

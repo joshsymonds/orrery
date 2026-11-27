@@ -46,7 +46,8 @@ const stepDefaultDone = "done"
 // stepDefaultGateLimit is the gate limit a step is stored with when it names no gate.
 const stepDefaultGateLimit = 30 * time.Minute
 
-// stepDefaultModelLimit is how long a step's model time may run when its StepStart names no limit.
+// stepDefaultModelLimit is the model time at which a step's watch first asks the monitor about overtime, and between each
+// later such question, when its StepStart names no limit. It never ends a step by itself.
 const stepDefaultModelLimit = 60 * time.Minute
 
 // StepStart describes a step to start. A writing step (ReadOnly false) runs in Workspace, a linked worktree, and its
@@ -54,7 +55,7 @@ const stepDefaultModelLimit = 60 * time.Minute
 // least one Owned path unless it is Unowned, or the start is refused with ErrBadOwned. A read-only step runs in
 // a detached worktree at Revision, which is removed when the step ends. Revision names the start commit and empty means
 // HEAD. DoneValue empty means "done", and ModelLimit zero means 60 minutes, the model-time limit the step is stored
-// with. Epic and Task are optional labels the step is stored with; a step with an empty Epic is never listed by List.
+// with, at each of which the watch asks the monitor whether the step is still progressing. Epic and Task are optional labels the step is stored with; a step with an empty Epic is never listed by List.
 // Caller is the session or pane that started the step, which the step is stored with (see store.StepAdd). A non-zero
 // Caller that names no sessions row is refused with ErrNoCaller, and a zero Caller is an in-process start.
 // Host is the orrery name of the host the start names, which the Steps service sets from the call's host field. Arrived
