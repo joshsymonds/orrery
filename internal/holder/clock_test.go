@@ -17,6 +17,8 @@ type fakeClock struct {
 	mu      sync.Mutex
 	now     time.Time
 	waiters []fakeWaiter
+	// arms counts every waiter ever registered, fired or not.
+	arms int
 	// armed is closed and replaced each time a waiter registers, so waitArmed can block without polling.
 	armed chan struct{}
 }
@@ -36,6 +38,7 @@ func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 
 	fire := make(chan time.Time, 1)
 	c.waiters = append(c.waiters, fakeWaiter{deadline: c.now.Add(d), fire: fire})
+	c.arms++
 	close(c.armed)
 	c.armed = make(chan struct{})
 	c.fireDueLocked()
@@ -79,6 +82,13 @@ func (c *fakeClock) waitArmed(tb testing.TB, n int) {
 		}
 		<-armed
 	}
+}
+
+// armCount returns how many waiters have ever been registered on the clock, fired or not.
+func (c *fakeClock) armCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.arms
 }
 
 func requireFired(tb testing.TB, ch <-chan time.Time) {

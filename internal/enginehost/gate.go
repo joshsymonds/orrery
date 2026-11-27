@@ -512,8 +512,8 @@ func gateExitRecord(host hostexec.Host, dir string) (hostexec.Exit, bool) {
 }
 
 // gateEndedOnItsOwn reports whether an exit record is the gate's own end: its child reached an exit status, or was
-// killed at its limit. A holder that a stop or the idle timeout ended is not an outcome, and neither is a child that
-// reached no exit status, as a child that never started does: the holder records it with code -1 and no signal.
+// killed at its limit. A holder that a stop ended is not an outcome, and neither is a child that reached no exit
+// status, as a child that never started does: the holder records it with code -1 and no signal.
 func gateEndedOnItsOwn(exit hostexec.Exit) bool {
 	reached := exit.Code >= 0 || exit.Signal != ""
 	return reached && (exit.Reason == hostexec.ReasonExited || exit.Reason == hostexec.ReasonLimit)
