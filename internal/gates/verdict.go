@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// VerdictSchema is the schema an agent gate's return must match: the gate-reviewer return of an earlier tool, copied
-// byte for byte into verdict.json.
+// VerdictSchema is the schema an agent gate's return must match, from verdict.json. Each result is read as the assertion
+// at its position, so its assertion text and kind are optional: the engine fills them in.
 //
 //go:embed verdict.json
 var VerdictSchema string
@@ -23,7 +23,7 @@ Read each assertion for what it is meant to prove, and judge whether the revisio
 
 The gate's limit, in seconds, bounds the review. When it runs out, end judging and mark each unjudged assertion undetermined, naming in its evidence what was not reached.
 
-Give each declared assertion exactly one entry in results, in declaration order. Copy the assertion's text exactly into assertion, and set kind to the assertion's kind, must or must not. Set result to one of:
+Give each declared assertion exactly one entry in results, in declaration order. Each entry is read as the assertion at its position, and the engine fills in its assertion text and kind, so you may leave them out. Set result to one of:
 - holds: the revision satisfies the assertion. Put the observed evidence in evidence.
 - fails: the revision violates the assertion. Also add one entry to findings for it, with citation set to the assertion's text, and id, claim, location as file:line, evidence as the observed behavior, and verify_by as a concrete check that would confirm or disprove the claim. For an introduced security or data-loss claim, fill precondition and consequence.
 - undetermined: the revision does not supply the evidence needed to judge the assertion, or the limit ran out first. Name what is missing in evidence, and list it in missing_evidence.

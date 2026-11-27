@@ -825,7 +825,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		}
 	}
 	if schemaErr == nil {
-		checks, verdict = r.valueChecks(round, value, checks)
+		checks, verdict, value = r.valueChecks(round, value, checks)
 	}
 	ret := store.StepReturn{ID: r.id, Result: string(value), Checks: checks, Lines: lines}
 	if err := r.commitReturn(ctx, round, ret); err != nil {
@@ -919,19 +919,20 @@ func stepLoopCheckoutFailure(checks []store.StepCheck) (store.StepCheck, bool) {
 }
 
 // valueChecks appends the checks a schema-valid return of round runs on its value to checks: an agent gate step's
-// assertions, whose verdict it returns, and a step's return check.
+// assertions, whose verdict it returns, and a step's return check. It returns the value the step keeps: an agent gate's
+// with each result's assertion and kind filled in from the gate (see assertionsCheck), and any other step's as given.
 func (r *stepRun) valueChecks(round int, value json.RawMessage,
-	checks []store.StepCheck) ([]store.StepCheck, verdictReturn) {
+	checks []store.StepCheck) ([]store.StepCheck, verdictReturn, json.RawMessage) {
 	var verdict verdictReturn
 	if r.agentGate != nil {
 		var check store.StepCheck
-		check, verdict = r.assertionsCheck(round, value)
+		check, verdict, value = r.assertionsCheck(round, value)
 		checks = append(checks, check)
 	}
 	if r.returnCheck != nil {
 		checks = append(checks, stepLoopReturnRecord(round, r.returnCheck(value)))
 	}
-	return checks, verdict
+	return checks, verdict, value
 }
 
 // endDoneReturn ends a done return whose checks all passed. A step with a return check ends done without a judge call,

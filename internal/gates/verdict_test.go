@@ -35,12 +35,17 @@ func inOrder(t *testing.T, s string, parts ...string) {
 	}
 }
 
-func TestVerdictSchemaResultsRequireAssertionKindResultAndEvidence(t *testing.T) {
+// TestVerdictSchemaResultsRequireResultAndEvidenceOnly: a result is read as the assertion at its position, so it needs
+// only its result and evidence. Its assertion text and kind are allowed but not required, and the kind is any string.
+func TestVerdictSchemaResultsRequireResultAndEvidenceOnly(t *testing.T) {
 	var schema struct {
 		Properties struct {
 			Results struct {
 				Items struct {
-					Required []string `json:"required"`
+					Required   []string `json:"required"`
+					Properties map[string]struct {
+						Enum []string `json:"enum"`
+					} `json:"properties"`
 				} `json:"items"`
 			} `json:"results"`
 		} `json:"properties"`
@@ -48,11 +53,33 @@ func TestVerdictSchemaResultsRequireAssertionKindResultAndEvidence(t *testing.T)
 	if err := json.Unmarshal([]byte(VerdictSchema), &schema); err != nil {
 		t.Fatalf("VerdictSchema is not JSON: %v", err)
 	}
-	required := schema.Properties.Results.Items.Required
-	for _, field := range []string{"assertion", "kind", "result", "evidence"} {
-		if !slices.Contains(required, field) {
-			t.Errorf("results items do not require %q; required = %v", field, required)
+	items := schema.Properties.Results.Items
+	required := slices.Clone(items.Required)
+	slices.Sort(required)
+	if want := []string{"evidence", "result"}; !slices.Equal(required, want) {
+		t.Errorf("results items require %v, want %v", items.Required, want)
+	}
+	for _, field := range []string{"assertion", "kind"} {
+		property, ok := items.Properties[field]
+		if !ok {
+			t.Errorf("results items do not admit %q", field)
 		}
+		if len(property.Enum) != 0 {
+			t.Errorf("results item %q is held to %v, want any string", field, property.Enum)
+		}
+	}
+}
+
+// TestVerdictInstructionLetsTheEngineFillAssertions: the instruction tells the agent that each result is read by its
+// position and that the engine fills in the assertion's text and kind, and no longer tells it to copy them.
+func TestVerdictInstructionLetsTheEngineFillAssertions(t *testing.T) {
+	for _, term := range []string{"read as the assertion at its position", "the engine fills in its assertion text and kind"} {
+		if !strings.Contains(verdictInstruction, term) {
+			t.Errorf("instruction does not say %q", term)
+		}
+	}
+	if strings.Contains(verdictInstruction, "Copy the assertion's text exactly") {
+		t.Errorf("instruction still tells the agent to copy the assertion's text:\n%s", verdictInstruction)
 	}
 }
 
