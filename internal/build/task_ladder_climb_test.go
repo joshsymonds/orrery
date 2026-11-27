@@ -262,8 +262,8 @@ func TestTaskLadderRedPassKeepsRung(t *testing.T) {
 	}
 }
 
-// TestTaskLadderWaitOnGapTaskClimbsNoRung: a build waiting on a task that ended as a gap climbs no rung: it waits on
-// that task no more, its failure names the loss, and the planner is woken with it.
+// TestTaskLadderWaitOnGapTaskClimbsNoRung: a build waiting on a task that ended as a gap climbs no rung: it keeps
+// waiting, its failure names the loss, and the planner is woken with it.
 func TestTaskLadderWaitOnGapTaskClimbsNoRung(t *testing.T) {
 	t.Parallel()
 	gapped := integrationOf(store.EpicTask{Seq: 4, Status: store.TaskGap}, nil)
@@ -272,11 +272,8 @@ func TestTaskLadderWaitOnGapTaskClimbsNoRung(t *testing.T) {
 		Epic: decideEpic, Peers: []Peer{gapped},
 		Task: store.EpicTask{Seq: 3, Status: taskOpen, Build: waiting},
 	}
-	const cause = "T3 lost dependency T4: ended as a gap"
-	want := Action{
-		Kind: ActMove, Next: lostMove(waiting, "", cause),
-		Triggers: []store.NodeTrigger{{ID: "T3-lost-T4", Cause: cause}},
-	}
+	want := lostWait(t, waiting, store.EpicTask{Seq: 4, Status: store.TaskGap}, "ended as a gap",
+		"T3 waits after T4 (after_tasks), which ended as a gap")
 	if got := Decide(view); !reflect.DeepEqual(got, want) {
 		t.Errorf("wait on a gap task = %+v, want %+v", got, want)
 	}

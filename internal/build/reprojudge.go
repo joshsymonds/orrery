@@ -47,7 +47,7 @@ func decideReproJudge(view View) (Action, bool) {
 		case endStopped:
 			return holdStopped(build), true
 		case endEngineRestarted:
-			return restartUnit(build), true
+			return restartUnit(view), true
 		}
 		verdict, reason := enginehost.ReproJudgeVerdict(step)
 		switch verdict {

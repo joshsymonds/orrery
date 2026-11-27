@@ -117,12 +117,20 @@ type watchLoopFixture struct {
 func newWatchLoopFixture(t *testing.T, caller haikuCaller, sessions *stepLoopSessions,
 	modelLimit time.Duration) *watchLoopFixture {
 	t.Helper()
+	return newWatchLoopFixtureOf(t, caller, sessions, modelLimit, "")
+}
+
+// newWatchLoopFixtureOf returns the fixture newWatchLoopFixture returns, with its step row stored under epic, none
+// when it is empty.
+func newWatchLoopFixtureOf(t *testing.T, caller haikuCaller, sessions *stepLoopSessions,
+	modelLimit time.Duration, epic string) *watchLoopFixture {
+	t.Helper()
 	s, _ := openStore(t)
 	if err := s.ApplyEngine(t.Context(), []store.EngineOp{
 		store.EngineAdd{ID: stepLoopID, Dir: "/work", State: "working", Kind: store.KindStep},
 		store.StepAdd{
 			ID: stepLoopID, Agent: "implementer", Prompt: "do it", Schema: stepLoopSchema, Workspace: "/ws",
-			Revision: "abc123", Worktree: "/wt", DoneValue: stepLoopDone,
+			Revision: "abc123", Worktree: "/wt", DoneValue: stepLoopDone, Epic: epic,
 		},
 	}, time.Unix(1, 0)); err != nil {
 		t.Fatalf("add step row: %v", err)
@@ -410,6 +418,37 @@ func TestWatchLoopLongCommandExtendsOnEachTrip(t *testing.T) {
 	if got := sessions.continuedTexts(); len(got) != 0 {
 		t.Fatalf("continues = %q, want none for an extension", got)
 	}
+	watchLoopWantContains(t, haiku.recordedInputs()[1],
+		"<earlier_verdicts>\n1 verdicts on this step: 1 long_command.\n")
+	watchLoopWantContains(t, haiku.recordedInputs()[1], "a tool_stuck trip judged long_command.")
+}
+
+// An overtime trip whose monitor call fails wakes the step's epic with the step, the model time it has used and the
+// monitor's error, so a model is back in the loop while the monitor is down. The retry of that trip, which fails too,
+// wakes nothing more.
+func TestWatchLoopOvertimeWithTheMonitorDownWakesTheEpic(t *testing.T) {
+	t.Parallel()
+	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopFailure(), watchLoopFailure()}}
+	sessions := &stepLoopSessions{}
+	f := newWatchLoopFixtureOf(t, haiku, sessions, 4*time.Minute, "acme-epic")
+	f.event(0, session.Started{})
+
+	f.tick(t, 4*time.Minute)
+	verdicts := f.waitVerdicts(t, 1)
+	watchLoopWantVerdict(t, verdicts[0], watchTripOvertime, "", "", true, "retry")
+	f.tick(t, 4*time.Minute+watchRetryFirst)
+	f.waitVerdicts(t, 2)
+	stepDeadlineWantOpen(t, f)
+
+	triggers, err := f.store.TurnTriggers(t.Context(), "acme-epic", 0)
+	if err != nil {
+		t.Fatalf("TurnTriggers: %v", err)
+	}
+	if len(triggers) != 1 || triggers[0].ID != "monitor-down:"+stepLoopID+":4" {
+		t.Fatalf("triggers = %+v, want one monitor-down trigger for the trip", triggers)
+	}
+	watchLoopWantContains(t, triggers[0].Cause, "step "+stepLoopID+" has used 4m0s of model time and its monitor "+
+		"could not judge it at its overtime check: ")
 }
 
 // Overtime asks the monitor at the model-time limit, and a progressing verdict keeps the step running: the next overtime

@@ -212,23 +212,23 @@ func silentSpend(view View, reason string) Action {
 	if again {
 		return action
 	}
-	commit := "no new commit since, at " + view.Head
-	if view.Head == "" {
-		commit = "its worktree's HEAD unread"
+	commit := "no change to its worktree's tree since, at tree " + view.Tree
+	if view.Tree == "" {
+		commit = "its worktree's tree unread"
 	}
 	return spend(view, fmt.Sprintf("%s implement gave no verdict, ending as %s did, with the same status and %s: %s",
 		taskLabel(view.Task.Seq), earlier, commit, reason))
 }
 
 // implementerNoVerdictKey returns the key of the no verdict the implementer step of view gave: its end, and its status
-// and the commit its worktree holds as what it judged (noVerdictKey). The step's reason and kept return are the model's
+// and the tree its worktree's HEAD holds as what it judged (noVerdictKey), so a commit that changes no file is no change. The step's reason and kept return are the model's
 // wording, which differs on every try, so they are left out.
 func implementerNoVerdictKey(view View) string {
 	step := view.Step
 	return stepNoVerdictKey(view, StageImplement, struct {
 		Status string `json:"status"`
-		Head   string `json:"head"`
-	}{Status: step.Status, Head: view.Head}, step)
+		Tree   string `json:"tree"`
+	}{Status: step.Status, Tree: view.Tree}, step)
 }
 
 // decideImplement returns the action for the implement unit. Without a step, the refs are snapshotted and then the
@@ -284,7 +284,7 @@ func decideImplement(view View) Action {
 	case endStopped:
 		return holdStopped(build)
 	case endEngineRestarted:
-		return restartUnit(build)
+		return restartUnit(view)
 	}
 	return spend(view, endText(step))
 }

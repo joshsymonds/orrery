@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -473,9 +473,9 @@ func TestStepLoopResumedCheckoutFailureIsSentBack(t *testing.T) {
 		!strings.HasSuffix(got[0], stepCheckoutRestore("abc123")) {
 		t.Fatalf("continued with %q, want the failed checkout sent back with the restore to abc123", got)
 	}
-	key, _ := f.run.repeatKey(t.Context(), checks)
-	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; f.row(t).End != "" ||
-		!slices.Equal(f.row(t).LoopFailures, want) {
+	key, lines, _ := f.run.repeatKey(t.Context(), checks)
+	if want := []store.StepLoopFailure{{Round: 1, Key: key, Lines: lines}}; f.row(t).End != "" ||
+		!reflect.DeepEqual(f.row(t).LoopFailures, want) {
 		t.Errorf("end = %q rounds sent back %+v, want the step open with %+v", f.row(t).End, f.row(t).LoopFailures,
 			want)
 	}
@@ -492,7 +492,7 @@ func TestStepLoopResumedCheckoutStillMovedEndsChecksFailed(t *testing.T) {
 			{Round: round, Name: "checkout", Detail: "changed paths: notes.txt"},
 		}
 	}
-	key, _ := repeatKeyRun(nil).repeatKey(t.Context(), moved(1))
+	key, _, _ := repeatKeyRun(nil).repeatKey(t.Context(), moved(1))
 	f := stepCheckoutResumed(t, append(moved(1), moved(2)...), 2, []store.StepLoopFailure{{Round: 1, Key: key}})
 	_, done := f.start(t)
 	waitRunEnd(t, done)

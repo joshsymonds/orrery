@@ -47,9 +47,10 @@ func repeatKeyGateRound(
 }
 
 // TestStepLoopRepeatKeyComparesGateFailuresWithoutTheirNoise keys gate rounds whose output tells the same failure with
-// other run times, another load, another member held, another exit status, timestamps and progress lines, and in
-// another order: they repeat each other. A round where another test fails does not, and neither does a return check
-// line that differs only by a number, since only a gate's output is read without its digits.
+// other run times, another load, another member held, timestamps and progress lines, and in another order: they repeat
+// each other. A round where another test fails does not, nor one whose gate exited otherwise, since the exit is a fact
+// and is kept. A return check line is compared by the part before its first ": ", what failed, so one that names
+// another task differs, and one that names the same field with another value the model chose does not.
 func TestStepLoopRepeatKeyComparesGateFailuresWithoutTheirNoise(t *testing.T) {
 	t.Parallel()
 	argv := []string{"just", "check"}
@@ -58,7 +59,7 @@ func TestStepLoopRepeatKeyComparesGateFailuresWithoutTheirNoise(t *testing.T) {
 		"ok  \texample.test/a\t0.12s\n--- FAIL: TestOne (0.01s)\n    one_test.go:12: got 3, want 4\n"+
 			"--- FAIL: TestTwo (1.50s)\nFAIL\texample.test/b\t2.345s\n",
 		"gate-remote: example-a load 3.20 cpus 64\n2026/11/27 10:00:01 building\n")
-	noisy := repeatKeyGateRound(t, argv, []grants.Member{{Pool: "box", Name: "example-b"}}, 2,
+	noisy := repeatKeyGateRound(t, argv, []grants.Member{{Pool: "box", Name: "example-b"}}, 1,
 		"--- FAIL: TestTwo (1.71s)\nok  \texample.test/a\t0.15s\n--- FAIL: TestOne (0.02s)\n"+
 			"    one_test.go:12: got 3, want 4\nFAIL\texample.test/b\t2.9s\n",
 		"gate-remote: example-b load 9.90 cpus 64\n2026/11/27 10:07:41 building\n")
@@ -67,23 +68,34 @@ func TestStepLoopRepeatKeyComparesGateFailuresWithoutTheirNoise(t *testing.T) {
 			"--- FAIL: TestThree (1.50s)\nFAIL\texample.test/b\t2.345s\n",
 		"gate-remote: example-a load 3.20 cpus 64\n2026/11/27 10:00:01 building\n")
 
-	key, _ := r.repeatKey(t.Context(), first)
+	key, _, _ := r.repeatKey(t.Context(), first)
 	if key == "" {
 		t.Fatal("repeat key of a failed gate round is empty")
 	}
-	if got, _ := r.repeatKey(t.Context(), noisy); got != key {
+	if got, _, _ := r.repeatKey(t.Context(), noisy); got != key {
 		t.Errorf("a round that fails the same tests with other noise has key %q, want %q", got, key)
 	}
-	if got, _ := r.repeatKey(t.Context(), other); got == key {
+	if got, _, _ := r.repeatKey(t.Context(), other); got == key {
 		t.Errorf("a round where another test fails has the key %q of the first round, want another", got)
+	}
+
+	killed := repeatKeyGateRound(t, argv, []grants.Member{{Pool: "box", Name: "example-a"}}, 137,
+		"ok  \texample.test/a\t0.12s\n--- FAIL: TestOne (0.01s)\n    one_test.go:12: got 3, want 4\n"+
+			"--- FAIL: TestTwo (1.50s)\nFAIL\texample.test/b\t2.345s\n",
+		"gate-remote: example-a load 3.20 cpus 64\n2026/11/27 10:00:01 building\n")
+	if got, _, _ := r.repeatKey(t.Context(), killed); got == key {
+		t.Errorf("a round whose gate exited 137 has the key %q of one that exited 1, want another", got)
 	}
 
 	refused := func(line string) []store.StepCheck {
 		return []store.StepCheck{{Round: 1, Name: stepLoopReturnName, Detail: line}}
 	}
-	zero, _ := r.repeatKey(t.Context(), refused("tasks[0] files: empty"))
-	if one, _ := r.repeatKey(t.Context(), refused("tasks[1] files: empty")); one == zero {
+	zero, _, _ := r.repeatKey(t.Context(), refused("tasks[0] files: empty"))
+	if one, _, _ := r.repeatKey(t.Context(), refused("tasks[1] files: empty")); one == zero {
 		t.Errorf("return check lines that name other tasks have one key %q, want two", one)
+	}
+	if other, _, _ := r.repeatKey(t.Context(), refused("tasks[0] files: [\"b.go\"] not owned")); other != zero {
+		t.Errorf("return check lines on one field with other values have keys %q and %q, want one", other, zero)
 	}
 }
 
@@ -118,13 +130,13 @@ func TestStepLoopGateFailingAlikeOnOneCommitEndsChecksFailed(t *testing.T) {
 		t.Fatalf("Continue called %d times, want 1", len(continued))
 	}
 	const ends = "A later return that fails the same checks with the same lines as this one or an earlier one sent " +
-		"back since your last return that passed its checks, with no new commit since that one, ends the step."
+		"back since your last return that passed its checks, with no change to a file since that one, ends the step."
 	if !strings.HasSuffix(continued[0], "\n"+ends) {
 		t.Errorf("Continue text %q does not end with %q", continued[0], ends)
 	}
 	row := f.row(t)
-	want := fmt.Sprintf("round 2 repeated round 1: the same checks failed with the same lines and HEAD is still %s, "+
-		"with no new commit; gate: ", commit)
+	want := fmt.Sprintf("round 2 repeated round 1: the same checks failed with the same lines and HEAD still holds "+
+		"tree %s, so no commit changed a file; gate: ", stepGitTestRun(t, dir, "rev-parse", commit+"^{tree}"))
 	if row.End != stepLoopEndChecksFailed || !strings.HasPrefix(row.Reason, want) {
 		t.Fatalf("end = %q reason %q, want checks_failed with a reason that opens %q", row.End, row.Reason, want)
 	}
@@ -163,8 +175,9 @@ func TestStepLoopGateFailingOtherwiseOnOneCommitIsSentBack(t *testing.T) {
 }
 
 // TestStepLoopNewCommitWithTheSameFailureIsSentBack returns a writing step's commit that changes a path it does not own,
-// then a new commit that still does, then that commit again. The owned check fails with the same line each round, but
-// the second round has a new commit, so it is sent back; the third has none, so it ends the step checks_failed.
+// then a new commit that still does, then that commit amended with only its message changed. The owned check fails with the same line
+// each round, but the second round changed a file, so it is sent back; the third's amend is a new commit with the same
+// tree, no change, so it ends the step checks_failed.
 func TestStepLoopNewCommitWithTheSameFailureIsSentBack(t *testing.T) {
 	t.Parallel()
 	dir, start := stepDoneRepo(t)
@@ -181,7 +194,12 @@ func TestStepLoopNewCommitWithTheSameFailureIsSentBack(t *testing.T) {
 	waitUntil(t, engineOf(f.run), "the second round is sent back", func() bool {
 		return len(f.sessions.continuedTexts()) == 2
 	})
-	f.run.Return(stepDoneReturn(second))
+	stepGitTestRun(t, dir, "commit", "-q", "--amend", "--allow-empty", "-m", "the same change, reworded")
+	amended := stepGitTestRun(t, dir, "rev-parse", "HEAD")
+	if amended == second {
+		t.Fatalf("amend kept commit %s, want a new commit", second)
+	}
+	f.run.Return(stepDoneReturn(amended))
 	waitRunEnd(t, done)
 
 	row := f.row(t)
@@ -191,8 +209,8 @@ func TestStepLoopNewCommitWithTheSameFailureIsSentBack(t *testing.T) {
 			t.Errorf("round %d owned check = %+v, want it failing on other/outside.txt", round, owned)
 		}
 	}
-	want := fmt.Sprintf("round 3 repeated round 2: the same checks failed with the same lines and HEAD is still %s, "+
-		"with no new commit; owned: ", second)
+	want := fmt.Sprintf("round 3 repeated round 2: the same checks failed with the same lines and HEAD still holds "+
+		"tree %s, so no commit changed a file; owned: ", stepGitTestRun(t, dir, "rev-parse", second+"^{tree}"))
 	if row.End != stepLoopEndChecksFailed || !strings.HasPrefix(row.Reason, want) {
 		t.Fatalf("end = %q reason %q, want checks_failed with a reason that opens %q", row.End, row.Reason, want)
 	}

@@ -108,7 +108,7 @@ func TestStepLoopReturnCheckChangingRefusalsAreSentBackUntilOnePasses(t *testing
 			Note string `json:"note"`
 		}
 		if err := json.Unmarshal(value, &ret); err != nil || strings.HasPrefix(ret.Note, "draft") {
-			return []string{"plan is a draft: " + ret.Note}
+			return []string{"plan " + ret.Note + ": is a draft"}
 		}
 		return nil
 	}
@@ -117,7 +117,7 @@ func TestStepLoopReturnCheckChangingRefusalsAreSentBackUntilOnePasses(t *testing
 
 	const refusals = 5
 	for i := range refusals {
-		f.run.Return(judgeLoopDone(fmt.Sprintf("draft %d", i+1)))
+		f.run.Return(judgeLoopDone(fmt.Sprintf("draft %c", 'a'+i)))
 	}
 	f.run.Return(judgeLoopDone("final"))
 	waitRunEnd(t, done)
@@ -126,7 +126,7 @@ func TestStepLoopReturnCheckChangingRefusalsAreSentBackUntilOnePasses(t *testing
 	if len(continued) != refusals {
 		t.Fatalf("Continue called %d times, want %d", len(continued), refusals)
 	}
-	if !strings.Contains(continued[refusals-1], "- return: plan is a draft: draft 5") {
+	if !strings.Contains(continued[refusals-1], "- return: plan draft e: is a draft") {
 		t.Errorf("last Continue text %q does not carry the fifth refusal", continued[refusals-1])
 	}
 	if row := f.row(t); row.End != stepLoopEndDone || row.Status != stepLoopDone {

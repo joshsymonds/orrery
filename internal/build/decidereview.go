@@ -156,7 +156,7 @@ func decideRepro(view View) (Action, bool) {
 		return Action{Kind: ActNone}, true
 	}
 	if repro.NotRun == store.LostAtRestart {
-		return restartUnit(build), true
+		return restartUnit(view), true
 	}
 	if repro.NotRun != "" {
 		return reproNoted(view, "did not run: "+repro.NotRun)
@@ -598,17 +598,11 @@ func commonEnd(view View, step *store.StepRow) (Action, bool) {
 	case step.End == endStopped:
 		return holdStopped(view.Task.Build), true
 	case step.End == endEngineRestarted:
-		return restartUnit(view.Task.Build), true
+		return restartUnit(view), true
 	case step.Fault != "":
 		return stepFault(view, step), true
 	}
 	return Action{}, false
-}
-
-// restartUnit returns the action for a step the engine ended on a restart: the unit reruns.
-func restartUnit(build store.TaskBuild) Action {
-	build.Rerun++
-	return Action{Kind: ActMove, Next: build}
 }
 
 // endText is the reason a step that ended with no verdict gives: its end, then the step's reason.

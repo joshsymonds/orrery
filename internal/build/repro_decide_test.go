@@ -79,7 +79,7 @@ func TestDecideGreenReproduction(t *testing.T) {
 			view: View{
 				Epic: decideEpic, Repro: ended(0, false, store.LostAtRestart), Task: reproTask,
 			},
-			want: Action{Kind: ActMove, Next: lostRerun},
+			want: restartedRerun(lostRerun),
 		},
 		{
 			name: "reproduction not run is a note on the first attempt",
@@ -263,7 +263,7 @@ func TestDecideGreenReproductionJudge(t *testing.T) {
 		{
 			name:   "a judge ended at a restart reruns the unit",
 			judges: []store.StepRow{{ID: first, End: endEngineRestarted}},
-			want:   Action{Kind: ActMove, Next: restarted},
+			want:   restartedRerun(restarted),
 		},
 	}
 	for _, tc := range tests {

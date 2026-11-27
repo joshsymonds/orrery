@@ -414,10 +414,10 @@ func TestDecideImplement(t *testing.T) {
 				Epic: decideEpic, Step: implementStep("engine_restarted", "", "", ""),
 				Task: store.EpicTask{Seq: 3, Build: implement},
 			},
-			want: Action{Kind: ActMove, Next: store.TaskBuild{
+			want: restartedRerun(store.TaskBuild{
 				Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 2, Step: "impl-step",
 				RedRun: "red-run", NoVerdicts: implement.NoVerdicts,
-			}},
+			}),
 		},
 		{
 			name: "checks failed on the first attempt moves to a second",

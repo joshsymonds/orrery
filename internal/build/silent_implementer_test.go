@@ -13,7 +13,7 @@ import (
 // that does not parse, at head, with the no verdicts earlier as its build's.
 func silentView(result, head, earlier string) View {
 	return View{
-		Epic: decideEpic, Head: head,
+		Epic: decideEpic, Head: head, Tree: "tree-" + head,
 		Task: store.EpicTask{Seq: 3, Version: 1, Build: store.TaskBuild{
 			Stage: StageImplement, Base: "base", Attempt: 1, Rerun: 1, Step: "impl-step", NoVerdicts: earlier,
 		}},
@@ -53,9 +53,14 @@ func TestSilentImplementerIsComparedNotCounted(t *testing.T) {
 	reworded.Step.Reason = "another bad return"
 	got := decideImplement(reworded)
 	want := Action{Kind: ActFail, Reason: "T3 implement gave no verdict, ending as impl-step-0 did, with the same " +
-		"status and no new commit since, at c1: done: another bad return"}
+		"status and no change to its worktree's tree since, at tree tree-c1: done: another bad return"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("an otherwise worded no verdict at the same commit = %+v, want %+v", got, want)
+	}
+	amended := silentView("not json", "c2", earlier)
+	amended.Tree = "tree-c1"
+	if got := decideImplement(amended); got.Kind != ActFail {
+		t.Errorf("a no verdict at a new commit with the same tree = %+v, want the attempt spent", got)
 	}
 	alternating := silentView("not json", "c1",
 		withSeen(earlier, "impl-step-1", implementerNoVerdictKey(silentView("not json", "c2", ""))))
@@ -88,13 +93,14 @@ func TestSilentImplementerPassReruns(t *testing.T) {
 			t.Fatalf("no verdict %d: last start %s, want the implementer at rerun %d", rerun+1, start.ID, rerun+1)
 		}
 	}
-	head := buildHead(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}))
+	tree := buildRun(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}), "rev-parse", "HEAD^{tree}")
 	f.setStep(passStep(StageImplement, 1, 3), endDone, "still not json")
 	before := ladderClimbBefore(f, 1)
 	f.pass()
 	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
-	if failure := f.task().Build.Failure; !strings.HasPrefix(failure, "T1 implement gave no verdict, ending as "+
-		passStep(StageImplement, 1, 2)+" did, with the same status and no new commit since, at "+head+": done: ") {
-		t.Errorf("task failure %q, want the repeat named with its commit", failure)
+	want := "T1 implement gave no verdict, ending as " + passStep(StageImplement, 1, 2) +
+		" did, with the same status and no change to its worktree's tree since, at tree " + tree + ": done: "
+	if failure := f.task().Build.Failure; !strings.HasPrefix(failure, want) {
+		t.Errorf("task failure %q, want the repeat named with its tree", failure)
 	}
 }

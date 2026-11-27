@@ -22,7 +22,7 @@ func TestSetTaskBuildFaultStoresTheBuildAndTheFault(t *testing.T) {
 	from := buildTaskOf(t, s, 1).Build
 	to := TaskBuild{Stage: "red", Base: buildBase, Rerun: 1}
 	fault := TaskFault{
-		Position: "g0 red a0 r1 p0 f0 d0", Texts: []string{"red did not start: refused"},
+		Position: "g0 red a0 r1 p0 f0 d0", Keys: []string{"red did not start: refused"},
 		At: time.Unix(1700000000, 0), Wait: time.Minute,
 	}
 	if err := s.SetTaskBuildFault(ctx, buildEpic, 1, from, to, fault); err != nil {
@@ -40,7 +40,7 @@ func TestSetTaskBuildFaultStoresTheBuildAndTheFault(t *testing.T) {
 	next.Rerun = 2
 	later := TaskFault{
 		Position: "g0 red a0 r2 p0 f0 d0",
-		Texts:    []string{"red did not start: refused", "red did not start: other"},
+		Keys:     []string{"red did not start: refused", "red did not start: other"},
 		At:       fault.At,
 		Wait:     2 * time.Minute,
 	}
@@ -65,7 +65,7 @@ func TestSetTaskBuildFaultFromAMovedBuildWritesNothing(t *testing.T) {
 		1,
 		TaskBuild{Stage: "implement"},
 		TaskBuild{Stage: "implement", Rerun: 1},
-		TaskFault{Position: "p", Texts: []string{"implement did not start: refused"}},
+		TaskFault{Position: "p", Keys: []string{"implement did not start: refused"}},
 	)
 	if !errors.Is(err, ErrTaskMoved) {
 		t.Fatalf("SetTaskBuildFault from a moved build: err = %v, want ErrTaskMoved", err)

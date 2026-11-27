@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -74,9 +74,9 @@ func TestStepLoopResumeReturnedFailureGoesBackOnce(t *testing.T) {
 		t.Fatalf("Continue texts = %q, want one that names the failed schema check", continued)
 	}
 	row = f.row(t)
-	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
-	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; row.LoopRound != 1 ||
-		!slices.Equal(row.LoopFailures, want) || row.End != "" {
+	key, lines, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
+	if want := []store.StepLoopFailure{{Round: 1, Key: key, Lines: lines}}; row.LoopRound != 1 ||
+		!reflect.DeepEqual(row.LoopFailures, want) || row.End != "" {
 		t.Fatalf("loop round %d rounds sent back %+v end %q, want round 1, %+v and no end",
 			row.LoopRound, row.LoopFailures, row.End, want)
 	}
@@ -93,8 +93,8 @@ func TestStepLoopResumeReturnedRepeatEndsChecksFailed(t *testing.T) {
 		return store.StepCheck{Round: round, Name: stepLoopSchemaName, OK: false, Detail: detail}
 	}
 	const first, second = "$.status: want string", "$.summary: missing"
-	keyOne, _ := f.run.repeatKey(t.Context(), []store.StepCheck{failed(1, first)})
-	keyTwo, _ := f.run.repeatKey(t.Context(), []store.StepCheck{failed(2, second)})
+	keyOne, _, _ := f.run.repeatKey(t.Context(), []store.StepCheck{failed(1, first)})
+	keyTwo, _, _ := f.run.repeatKey(t.Context(), []store.StepCheck{failed(2, second)})
 	row := f.commit(t,
 		store.StepReturn{ID: stepLoopID, Result: `{"status":1}`, Checks: []store.StepCheck{
 			failed(1, first), failed(2, second), failed(3, first),

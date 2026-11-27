@@ -238,6 +238,7 @@ func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTa
 		return view, nil
 	}
 	view.Head = r.head(ctx, epic, view.Step.Workspace)
+	view.Tree = r.tree(ctx, epic, view.Step.Workspace)
 	if task.Build.Refs != "" {
 		moves, err := r.refMoves(ctx, epic, task.Build.Refs, task.Build.Base, view.Head)
 		if err != nil {
@@ -362,6 +363,7 @@ func (r *Runner) readOrchestrate(ctx context.Context, epic store.EpicRow, build 
 	}
 	if view.Returned != nil {
 		view.Head = r.head(ctx, epic, view.Returned.Workspace)
+		view.Tree = r.tree(ctx, epic, view.Returned.Workspace)
 	}
 	if view.Step.End != endDone {
 		return nil
@@ -548,6 +550,20 @@ func (r *Runner) head(ctx context.Context, epic store.EpicRow, dir string) strin
 		return ""
 	}
 	return head
+}
+
+// tree returns the tree that HEAD of the worktree at dir holds, or "" when it cannot be read, which is logged.
+func (r *Runner) tree(ctx context.Context, epic store.EpicRow, dir string) string {
+	var tree string
+	host, err := r.hostOf(epic)
+	if err == nil {
+		tree, err = runGit(ctx, host, dir, "rev-parse", "HEAD^{tree}")
+	}
+	if err != nil {
+		r.logger.WarnContext(ctx, "read implementer tree", "dir", dir, "err", err)
+		return ""
+	}
+	return tree
 }
 
 // refMoves returns the ref moves between the snapshot before and a snapshot of epic's repository now that the implementer

@@ -130,23 +130,26 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	}
 }
 
+// The Return section gives the last round's failed checks whole and an earlier round's by name and distinct failure
+// lines, so twenty rounds of 4 KiB tails do not make twenty tails.
 func TestReturnLinesCarryTheWholeReturnAndEachSendBack(t *testing.T) {
 	t.Parallel()
+	noise := strings.Repeat("ok  \texample.test/pkg\t0.10s\n", 200)
 	step := &store.StepRow{
-		End: endReturned, Status: "blocked", Result: `{"status":"blocked","summary":"gave up"}`,
+		End: endChecksFailed, Status: "done", Result: `{"status":"done","summary":"tried"}`,
 		Checks: []store.StepCheck{
-			{Round: 1, Name: "gate", OK: false, Detail: "gate exited 1", Stdout: "FAIL thing_test.go:9\n"},
-			{Round: 2, Name: "gate", OK: true, Detail: "gate exited 0"},
-		},
-		Verdicts: []store.StepVerdict{
-			{Kind: judgeKind, Round: 2, Verdict: "unmet", Detail: "add a test", Action: judgeContinue},
-			{Kind: "monitor", Round: 2, Verdict: "stuck", Action: "continue"},
+			{Round: 1, Name: "gate", OK: false, Detail: "gate exited 1",
+				Stdout: noise + "--- FAIL: TestThing (0.01s)\n--- FAIL: TestThing (0.01s)\nFAIL\texample.test/pkg\n"},
+			{Round: 2, Name: "owned", OK: false, Detail: "changed paths outside owned: a.go; take a.go out"},
+			{Round: 3, Name: "gate", OK: false, Detail: "gate exited 2", Stdout: "FAIL thing_test.go:9\n"},
 		},
 	}
 	want := []string{
-		"Step end: returned", "Status: blocked", `Kept return: {"status":"blocked","summary":"gave up"}`,
-		"Send-backs:", "- round 1, check gate: gate exited 1", "  stdout:", "    FAIL thing_test.go:9",
-		"- round 2, judge unmet: add a test",
+		"Step end: checks_failed", "Status: done", `Kept return: {"status":"done","summary":"tried"}`,
+		"Send-backs:",
+		"- round 1, check gate:", "    --- FAIL: TestThing (0.01s)", "    FAIL\texample.test/pkg",
+		"- round 2, check owned:", "    changed paths outside owned: a.go", "    take a.go out",
+		"- round 3, check gate: gate exited 2", "  stdout:", "    FAIL thing_test.go:9",
 	}
 	if got := returnLines(step); !slices.Equal(got, want) {
 		t.Errorf("returnLines =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

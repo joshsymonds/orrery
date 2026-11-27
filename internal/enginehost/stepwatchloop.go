@@ -54,12 +54,17 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 	stored := store.StepVerdict{
 		Kind: watchLoopKind, Trip: string(trip.Kind), Verdict: verdict, Detail: doing, Action: string(kind),
 	}
+	watch := store.StepWatch{ID: r.id, Verdict: stored, Doing: doing}
 	if callErr != nil {
 		stored.Error = callErr.Error()
+		watch.Verdict = stored
+		if trip.Kind == watchTripOvertime {
+			watch.WakeID, watch.Wake = r.monitorDownWake(callErr)
+		}
 	}
 	r.logger.InfoContext(ctx, "step watch verdict", "step", r.id, "trip", string(trip.Kind), "verdict", verdict,
 		"doing", doing, "action", string(kind), "err", stored.Error)
-	if err := r.writer.Commit(ctx, r.id, store.StepWatch{ID: r.id, Verdict: stored, Doing: doing}); err != nil {
+	if err := r.writer.Commit(ctx, r.id, watch); err != nil {
 		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("record verdict of step %s: %v", r.id, err))
 		return false
 	}
@@ -70,6 +75,17 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 	return true
 }
 
+// monitorDownWake returns the trigger id and cause that wake the step's epic when its monitor could not judge an
+// overtime trip: the step, the model time it has used and the monitor's error, so a model is back in the loop while
+// the monitor is down. The id names the trip's model time in whole minutes, so the retries of one trip wake once.
+func (r *stepRun) monitorDownWake(callErr error) (id, cause string) {
+	model := r.watch.modelTime()
+	return fmt.Sprintf("monitor-down:%s:%d", r.id, int64(model/time.Minute)), fmt.Sprintf(
+		"step %s has used %s of model time and its monitor could not judge it at its overtime check: %v. The step "+
+			"runs on, and the monitor is asked again after its wait.",
+		r.id, model.Round(time.Second), callErr)
+}
+
 // watchMonitor makes the monitor call for trip and returns the verdict and doing line it gives. A run with no Haiku
 // caller, a failed call and an unparsable reply each return an error and an empty verdict.
 func (r *stepRun) watchMonitor(ctx context.Context, trip watchTrip) (verdict, doing string, err error) {
@@ -77,7 +93,8 @@ func (r *stepRun) watchMonitor(ctx context.Context, trip watchTrip) (verdict, do
 		return "", "", errWatchLoopNoCaller
 	}
 	now := r.now()
-	input := stepMonitorInput(trip.Why, r.watch.nudgeLog(now), r.watch.recent(now))
+	input := stepMonitorInput(trip.Why, r.watch.nudgeLog(now), r.watch.verdictLog(now),
+		stepMonitorRounds(r.failures), r.watch.recent(now))
 	raw, err := r.haiku.Call(ctx, stepMonitorSchema, input)
 	if err != nil {
 		return "", "", fmt.Errorf("monitor call: %w", err)

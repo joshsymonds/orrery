@@ -301,52 +301,68 @@ func TestStepLoopSchemaFailureThenGoodReturnIsDone(t *testing.T) {
 	}
 }
 
-// TestStepLoopChangingFailuresAreSentBackPastFourRounds returns five values that each fail the schema check in another
-// way, and then a passing one. Each failed round differs from the one before it, so each is sent back, the fifth too,
-// and the passing return ends the step done.
+// TestStepLoopChangingFailuresAreSentBackPastFourRounds runs a step whose return check refuses five returns, each on
+// another field, and then passes the sixth. Each failed round differs from every one before it, so each is sent back,
+// the fifth too, and the passing return ends the step done.
 func TestStepLoopChangingFailuresAreSentBackPastFourRounds(t *testing.T) {
 	t.Parallel()
-	f := newStepLoopFixture(t, nil)
+	check := func(value json.RawMessage) []string {
+		var ret struct {
+			Note string `json:"note"`
+		}
+		if err := json.Unmarshal(value, &ret); err != nil || ret.Note == "final" {
+			return nil
+		}
+		return []string{"tasks[" + ret.Note + "]: is empty"}
+	}
+	f := newStepDoneFixture(t, func(cfg *stepRunConfig) { cfg.returnCheck = check })
 	_, done := f.start(t)
 
-	failing := []string{`{"status":1}`, `{"status":true}`, `{"status":[]}`, `{"status":{}}`, `{"status":null}`}
-	for _, value := range failing {
-		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(value)})
+	failing := []string{"0", "1", "2", "3", "4"}
+	for _, note := range failing {
+		f.run.Return(judgeLoopDone(note))
 	}
-	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"DONE"}`)})
+	f.run.Return(judgeLoopDone("final"))
 	waitRunEnd(t, done)
 
 	continued := f.sessions.continuedTexts()
 	if len(continued) != len(failing) {
 		t.Fatalf("Continue called %d times, want %d, once for each changed failure", len(continued), len(failing))
 	}
-	if !strings.Contains(continued[4], "$.status: expected string, got null") {
+	if !strings.Contains(continued[4], "tasks[4]: is empty") {
 		t.Errorf("fifth Continue text %q does not name the fifth failure", continued[4])
 	}
 	row := f.row(t)
 	if row.End != stepLoopEndDone {
 		t.Fatalf("end = %q reason %q, want done", row.End, row.Reason)
 	}
-	if len(row.Checks) != len(failing)+1 {
-		t.Fatalf("checks = %+v, want one per round", row.Checks)
+	var returns []store.StepCheck
+	for _, check := range row.Checks {
+		if check.Name == stepLoopReturnName {
+			returns = append(returns, check)
+		}
 	}
-	for i, check := range row.Checks[:len(failing)] {
+	if len(returns) != len(failing)+1 {
+		t.Fatalf("return checks = %+v, want one per round", returns)
+	}
+	for i, check := range returns[:len(failing)] {
 		if check.Round != i+1 || check.OK {
-			t.Errorf("check %d = %+v, want round %d failing", i, check, i+1)
+			t.Errorf("return check %d = %+v, want round %d failing", i, check, i+1)
 		}
 	}
 }
 
-// TestStepLoopRoundThatRepeatsAnEarlierRoundEndsChecksFailed returns a failing value, another failing value, then the
-// first again. Every round sent back since the last round that passed its checks is compared, not only the round
-// before, so the third round, which fails otherwise than the second but as the first did, ends the step checks_failed
-// with a reason that says it repeated the first: rounds that alternate between two failures end too.
+// TestStepLoopRoundThatRepeatsAnEarlierRoundEndsChecksFailed returns a value whose status is a number, one that is not
+// an object, then one whose status is a boolean. Every round sent back since the last round that passed its checks is
+// compared, not only the round before, and a schema failure is compared by the field that failed, not the value the
+// model gave it, so the third round, which fails otherwise than the second but on the field the first failed, ends
+// the step checks_failed with a reason that says it repeated the first: rounds that alternate end too.
 func TestStepLoopRoundThatRepeatsAnEarlierRoundEndsChecksFailed(t *testing.T) {
 	t.Parallel()
 	f := newStepLoopFixture(t, nil)
 	_, done := f.start(t)
 
-	for _, value := range []string{`{"status":1}`, `{"status":true}`, `{"status":1}`} {
+	for _, value := range []string{`{"status":1}`, `[]`, `{"status":true}`} {
 		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(value)})
 	}
 	waitRunEnd(t, done)
@@ -362,7 +378,7 @@ func TestStepLoopRoundThatRepeatsAnEarlierRoundEndsChecksFailed(t *testing.T) {
 	}
 	row := f.row(t)
 	const reason = "round 3 repeated round 1: the same checks failed with the same lines; " +
-		"schema: $.status: expected string, got number"
+		"schema: $.status: expected string, got boolean"
 	if row.End != stepLoopEndChecksFailed || row.Reason != reason {
 		t.Fatalf("end = %q reason %q, want checks_failed with %q", row.End, row.Reason, reason)
 	}

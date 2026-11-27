@@ -399,7 +399,7 @@ func TestOrchestratePassCarriesOutAFourthDecision(t *testing.T) {
 func TestOrchestratePassHandsARepeatedDecisionOnTheSameStateToThePlanner(t *testing.T) {
 	t.Parallel()
 	f := newRequestFixture(t)
-	head := buildHead(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}))
+	tree := buildRun(t, ImplementWorktree(f.stateDir, passEpic, store.EpicTask{Seq: 1}), "rev-parse", "HEAD^{tree}")
 	rerun := orchReturn(t, map[string]any{"decision": "rerun"})
 	f.endOrchestrator(orchID(0, 0), rerun)
 	f.pass()
@@ -416,7 +416,7 @@ func TestOrchestratePassHandsARepeatedDecisionOnTheSameStateToThePlanner(t *test
 	epic := f.epic()
 	if epic.ParkClass != store.ParkClassTask || !strings.HasPrefix(epic.Parked, "T1 orchestrator "+orchID(1, 1)+
 		" returned rerun on the same state as T1-request-1, the rerun orreryd carried out since the task last parked, "+
-		"so it was not carried out: the implementer would run again under the same spec, at the same commit "+head+
+		"so it was not carried out: the implementer would run again under the same spec, at the same tree "+tree+
 		", after the same request.") {
 		t.Fatalf("epic parked %q as %q, want a task park stating the repeat", epic.Parked, epic.ParkClass)
 	}

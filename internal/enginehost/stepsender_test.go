@@ -152,7 +152,7 @@ func TestStepRetrySendsBackWithItsRound(t *testing.T) {
 	_, done := f.start(t)
 	// The two failing returns fail in other ways, so the second does not repeat the first and is sent back too.
 	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":1}`)})
-	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":true}`)})
+	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`[]`)})
 	f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"DONE"}`)})
 	waitRunEnd(t, done)
 

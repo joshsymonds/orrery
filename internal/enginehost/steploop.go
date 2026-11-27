@@ -1284,15 +1284,15 @@ func stepCheckTail(tail string) string {
 func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck) bool {
 	failures := stepLoopFailures(checks)
 	_, moved := stepLoopCheckoutFailure(checks)
-	key, head := r.repeatKey(ctx, checks)
+	key, lines, tree := r.repeatKey(ctx, checks)
 	if key != "" {
 		i := slices.IndexFunc(r.failures, func(sent store.StepLoopFailure) bool { return sent.Key == key })
 		if i >= 0 {
-			reason := stepLoopRepeatReason(round, r.failures[i].Round, moved, r.writing, head, failures)
+			reason := stepLoopRepeatReason(round, r.failures[i].Round, moved, r.writing, tree, failures)
 			r.finish(ctx, stepLoopEndChecksFailed, "", reason)
 			return false
 		}
-		r.failures = append(r.failures, store.StepLoopFailure{Round: round, Key: key})
+		r.failures = append(r.failures, store.StepLoopFailure{Round: round, Key: key, Lines: lines})
 	}
 	prompt := StepPrompt{Text: r.sendBackText(failures, moved), Sender: store.PromptSenderEngine, Round: round}
 	return r.continueStep(ctx, prompt) == nil

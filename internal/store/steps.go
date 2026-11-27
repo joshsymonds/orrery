@@ -36,11 +36,12 @@ type StepCheck struct {
 	Log string `json:"log,omitempty"`
 }
 
-// StepLoopFailure is one round a step's loop sent back for its failed checks: the round's number and its repeat key,
-// which each later failed round is compared with.
+// StepLoopFailure is one round a step's loop sent back for its failed checks: the round's number, its repeat key, which
+// each later failed round is compared with, and the lines the key was made of, which the step's monitor is shown.
 type StepLoopFailure struct {
-	Round int    `json:"round"`
-	Key   string `json:"key"`
+	Round int      `json:"round"`
+	Key   string   `json:"key"`
+	Lines []string `json:"lines,omitempty"`
 }
 
 // StepVerdict is one Haiku verdict on a step: a monitor call on a trip, or a judge call on a done return. Verdict is
@@ -105,6 +106,10 @@ type StepWatch struct {
 	ID      string
 	Verdict StepVerdict
 	Doing   string
+	// WakeID and Wake, when Wake is set, add the trigger WakeID with the cause Wake to the step's epic in the same write,
+	// once: a repeat of the write under the same WakeID adds nothing. A step with no epic adds none.
+	WakeID string
+	Wake   string
 }
 
 // StepLines is a step's line counts: whether a done return of an owned writing step was counted, and that count's
@@ -418,7 +423,10 @@ func (op StepWatch) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 	}); err != nil {
 		return fmt.Errorf("update watch of step %s: %w", op.ID, err)
 	}
-	return nil
+	if op.Wake == "" || row.Epic == "" {
+		return nil
+	}
+	return insertTriggerOnce(ctx, queries, row.Epic, op.WakeID, op.Wake, now)
 }
 
 func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {

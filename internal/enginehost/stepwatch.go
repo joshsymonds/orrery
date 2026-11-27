@@ -23,6 +23,7 @@ const (
 	watchRetryMost   = 10 * time.Minute // the longest wall time between two failed calls
 	watchRetryGrowth = 2                // each failure in a row waits this many times the last wait
 	watchRecentLen   = 40               // finished blocks and notices kept for the monitor
+	watchVerdictsLen = 40               // the newest earlier verdicts the monitor is shown one per line
 	watchCutBytes    = 300              // bytes each kept line keeps of its text
 )
 
@@ -101,6 +102,13 @@ type watchNudge struct {
 	doing   string
 }
 
+// watchVerdictEntry is one verdict the monitor gave on this step: when, on which trip, and the verdict.
+type watchVerdictEntry struct {
+	at      time.Time
+	trip    string
+	verdict string
+}
+
 // stepWatch decides when a step's backstops trip and what follows each monitor verdict. The clock is
 // passed in, so the watch never reads time itself. It is safe for concurrent use.
 type stepWatch struct {
@@ -115,12 +123,13 @@ type stepWatch struct {
 	silentAt  time.Duration // the silence the next silent trip is due at
 	check     time.Duration // turn time since the turn began or the last apply
 	calls     map[string]*watchCall
-	nudges    []watchNudge  // the nudges that landed, oldest first, which the monitor is shown
-	nudgeOpen bool          // a nudge has landed and no verdict since has carried the step on
-	nudging   bool          // a nudge has interrupted the running turn; no periodic check is due until the next turn begins
-	pending   bool          // a trip was returned and its apply has not come yet
-	retryAt   time.Time     // after a failed monitor call, no trip is due before it
-	retryWait time.Duration // the wait the latest failed call set; zero once a call gives a verdict
+	nudges    []watchNudge        // the nudges that landed, oldest first, which the monitor is shown
+	verdicts  []watchVerdictEntry // the verdicts the monitor gave, oldest first, which the monitor is shown
+	nudgeOpen bool                // a nudge has landed and no verdict since has carried the step on
+	nudging   bool                // a nudge has interrupted the running turn; no periodic check is due until the next turn begins
+	pending   bool                // a trip was returned and its apply has not come yet
+	retryAt   time.Time           // after a failed monitor call, no trip is due before it
+	retryWait time.Duration       // the wait the latest failed call set; zero once a call gives a verdict
 	lines     []watchLine
 }
 
@@ -344,6 +353,7 @@ func (w *stepWatch) apply(at time.Time, trip watchTrip, verdict string) watchAct
 	w.pending = false
 	w.check = 0
 	w.retryAt, w.retryWait = time.Time{}, 0
+	w.verdicts = append(w.verdicts, watchVerdictEntry{at: at, trip: string(trip.Kind), verdict: verdict})
 	if !w.running || trip.Turn != w.turn {
 		return watchAction{Kind: watchActNone}
 	}
@@ -429,6 +439,43 @@ func (w *stepWatch) nudgeLog(at time.Time) string {
 	return out.String()
 }
 
+// verdictLog renders the verdicts the monitor gave on this step, so a monitor asked again sees what it judged before:
+// how many it gave of each kind, then the newest watchVerdictsLen, oldest first, one per line with its age at a clock
+// reading and the trip it judged. A step with none has one line that says so.
+func (w *stepWatch) verdictLog(at time.Time) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.verdicts) == 0 {
+		return "The monitor has given no verdict on this step."
+	}
+	counts := map[string]int{}
+	for _, entry := range w.verdicts {
+		counts[entry.verdict]++
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "%d verdicts on this step:", len(w.verdicts))
+	for _, verdict := range []string{
+		watchVerdictProgressing, watchVerdictLongCommand, watchVerdictLooping, watchVerdictWedged,
+	} {
+		if counts[verdict] > 0 {
+			fmt.Fprintf(&out, " %d %s", counts[verdict], verdict)
+		}
+	}
+	out.WriteString(".\n")
+	for _, entry := range w.verdicts[max(len(w.verdicts)-watchVerdictsLen, 0):] {
+		fmt.Fprintf(&out, "%s ago: a %s trip judged %s.\n", max(at.Sub(entry.at), 0).Round(time.Second), entry.trip,
+			entry.verdict)
+	}
+	return strings.TrimSuffix(out.String(), "\n")
+}
+
+// modelTime returns the model time the step has used, as of the last reading.
+func (w *stepWatch) modelTime() time.Duration {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.model
+}
+
 // nudgeIsOpen reports whether a nudge has landed with no verdict since that carried the step on.
 func (w *stepWatch) nudgeIsOpen() bool {
 	w.mu.Lock()
@@ -463,6 +510,11 @@ func (w *stepWatch) seed(blocks []store.StepBlock, verdicts []store.StepVerdict)
 		w.remember(stored.At, label, body)
 	}
 	for _, verdict := range verdicts {
+		if verdict.Kind == watchLoopKind && verdict.Verdict != "" {
+			w.verdicts = append(w.verdicts, watchVerdictEntry{
+				at: time.Unix(verdict.At, 0), trip: verdict.Trip, verdict: verdict.Verdict,
+			})
+		}
 		if verdict.Kind != watchLoopKind || verdict.Action != string(watchActNudge) {
 			continue
 		}

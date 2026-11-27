@@ -6,8 +6,8 @@ ALTER TABLE steps ADD COLUMN unjudged INTEGER NOT NULL DEFAULT 0;
 -- step from its work, and '' for any other end, and for a step stored before this column was added.
 ALTER TABLE steps ADD COLUMN fault TEXT NOT NULL DEFAULT '';
 -- The infrastructure failures a task's build reran its unit for, free, since the build last moved off that unit, as a
--- JSON object of where the last rerun moved the build, the failures oldest first, when the last was recorded and the
--- rerun's wait, and '' for none.
+-- JSON object of where the last rerun moved the build, the failures' keys oldest first (stage, fault kind and the
+-- implement worktree's tree), when the last was recorded and the rerun's wait, and '' for none.
 ALTER TABLE epic_tasks ADD COLUMN fault TEXT NOT NULL DEFAULT '';
 
 -- +goose Down

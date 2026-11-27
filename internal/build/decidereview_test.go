@@ -318,7 +318,7 @@ func TestDecideReview(t *testing.T) {
 				Epic: decideEpic, ReviewGates: gates, Step: reviewStep("engine_restarted", "", ""),
 				Task: store.EpicTask{Seq: 3, Build: build},
 			},
-			want: Action{Kind: ActMove, Next: restarted},
+			want: restartedRerun(restarted),
 		},
 		{
 			name: "done holds and moves to the next gate",
@@ -664,7 +664,7 @@ func TestDecideVerify(t *testing.T) {
 			view: View{Epic: decideEpic, Step: verifyStep("engine_restarted", "", ""), Task: store.EpicTask{
 				Seq: 3, Build: build, Reviews: verifyReviews(1, "", ""),
 			}},
-			want: Action{Kind: ActMove, Next: restarted},
+			want: restartedRerun(restarted),
 		},
 		{
 			name: "done confirmed records the finding confirmed",

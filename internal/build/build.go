@@ -63,7 +63,8 @@ const (
 // the reviewer at its gate position has verify off, the task, its branch, the epic's candidate, the step and evidence
 // run of its current unit when they exist, the reproduction check of a test item's green unit when it exists, the HEAD
 // of the worktree an ended implementer step ran in (read for an implement unit whose step ended, and for an
-// orchestrate unit whose step ended done), the ref moves the implementer's step made, and EnvironmentBefore, how many
+// orchestrate unit whose step ended done) and Tree, the tree that HEAD holds, which the no-progress keys compare, since a
+// commit that changes no file (an amend, an empty commit, a revert to the same tree) is no progress, the ref moves the implementer's step made, and EnvironmentBefore, how many
 // runs of the current unit just before its current rerun exited store.EnvironmentExit in a row, up to
 // store.EnvironmentReruns.
 // Returned is the implementer step whose end an orchestrate unit decides. Peers are the epic's tasks as a request reads
@@ -87,6 +88,7 @@ type View struct {
 	Run               *store.EvidenceRun
 	Repro             *store.NodeCheck
 	Head              string
+	Tree              string
 	RefMoves          []RefMove
 	EnvironmentBefore int64
 	Returned          *store.StepRow

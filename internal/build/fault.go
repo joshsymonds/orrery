@@ -3,7 +3,6 @@ package build
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -17,9 +16,16 @@ const (
 	faultWaitMost   = 30 * time.Minute
 )
 
-// faultID is what a fault's text holds in place of the unit's own derived id: each rerun runs under an id of its own,
-// so the id is no part of what failed.
-const faultID = "<id>"
+// The kinds of infrastructure failure a free rerun follows, which a fault's key holds: a unit whose step or run the
+// engine did not start (a start error of the build's own call, or a step ended failed naming store.StepFaultStart),
+// one whose step's next prompt could not be sent (store.StepFaultContinue), one whose gate's pool grant ended
+// (store.StepFaultGrant), and one whose step or run the engine ended when orreryd restarted.
+const (
+	faultStart     = store.StepFaultStart
+	faultContinue  = store.StepFaultContinue
+	faultGrant     = store.StepFaultGrant
+	faultRestarted = "restarted"
+)
 
 // buildPosition returns where build stands on task as a fault records it: the task's generation and the build's stage,
 // attempt, rerun, gate and finding positions and decisions, which are what a unit's derived id is made of. A build that
@@ -29,58 +35,93 @@ func buildPosition(task store.EpicTask, build store.TaskBuild) string {
 		build.GatePos, build.FindingPos, build.Decisions)
 }
 
-// startFault returns the action for the unit of view's build whose start under id failed with err: the engine started
-// nothing, so the failure is not the unit's, and faultRerun decides it.
-func startFault(view View, id string, err error) Action {
-	return faultRerun(view, id, fmt.Sprintf("%s did not start: %v", view.Task.Build.Stage, err))
+// startFault returns the action for the unit of view's build whose start failed with err: the engine started nothing,
+// so the failure is not the unit's, and faultRerun decides it as a start fault, as it decides a step the engine ended
+// failed because its session did not start.
+func startFault(view View, err error) Action {
+	return faultRerun(view, faultStart, err.Error())
 }
 
 // stepFault returns the action for the unit of view's build whose step the engine ended failed naming a fault
 // (store.StepFaultStart, store.StepFaultContinue or store.StepFaultGrant): what kept the step from its work was the
-// engine's, not the work's, so faultRerun decides it on the step's end.
+// engine's, not the work's, so faultRerun decides it by that fault, with the step's reason as its detail.
 func stepFault(view View, step *store.StepRow) Action {
-	return faultRerun(view, step.ID, endText(step))
+	return faultRerun(view, step.Fault, step.Reason)
 }
 
-// faultRerun returns the action for the unit of view's build that an infrastructure failure kept from its work, under
-// id, its derived id: text says what happened. It spends no attempt. The failure is compared with id taken out, since
-// each rerun has an id of its own. When the build stands where the task's last free rerun moved it, so it has not moved
-// off the unit since, the failure is compared with every failure the unit's free reruns followed since the build last
-// moved off it (TaskFault.Texts), not only the last, so failures that alternate settle too. A failure the same as any
-// of them is a failure the reruns did not cure: the task parks held parked, a planner park of class task whose reason
-// names the failure and which free rerun it repeated, and the planner decides what to do. Any other failure reruns the
-// unit free under its next rerun, with the failure added to the task's fault: the rerun waits faultWait from now, or
-// twice the wait before it, up to faultWaitMost, when the failure follows a free rerun of the same unit
-// (faultWaiting).
-func faultRerun(view View, id, text string) Action {
+// restartUnit returns the action for the unit of view's build whose step or run the engine ended on a restart: it
+// reruns free, with no wait, and a restart that repeats with nothing changed goes to the planner (faultRerun).
+func restartUnit(view View) Action {
+	return faultRerun(view, faultRestarted, "orreryd restarted while it ran")
+}
+
+// faultText returns what a fault of kind on stage says, with detail, the engine's error or the step's reason: one text
+// for one kind, whichever path it came by, so the planner reads a recurring failure alike.
+func faultText(stage, kind, detail string) string {
+	what := map[string]string{
+		faultStart:     "did not start",
+		faultContinue:  "could not be sent its next prompt",
+		faultGrant:     "lost its gate's pool grant",
+		faultRestarted: "was ended by a restart",
+	}[kind]
+	if what == "" {
+		what = "failed for the engine's fault " + kind
+	}
+	return fmt.Sprintf("%s %s: %s", stage, what, detail)
+}
+
+// faultKey returns what a fault of kind on view's build is compared by: the unit's stage and the fault's kind, and for
+// an implement unit the tree its worktree holds when it was read, so work committed between two failures is a change.
+// The error's text is left out: it names grant ids, process ids, ports and times that differ on every try of one
+// failure.
+func faultKey(view View, kind string) string {
+	key := view.Task.Build.Stage + " " + kind
+	if view.Tree != "" {
+		key += " tree " + view.Tree
+	}
+	return key
+}
+
+// faultRerun returns the action for the unit of view's build that an infrastructure failure of kind kept from its
+// work, with detail, the engine's error or the step's reason. It spends no attempt. When the build stands where the
+// task's last free rerun moved it, so it has not moved off the unit since, the failure's key (faultKey) is compared
+// with the key of every failure the unit's free reruns followed since the build last moved off it (TaskFault.Keys),
+// not only the last, so failures that alternate settle too. A failure whose key is any of them is one the reruns did
+// not cure: the task parks held parked, a planner park of class task whose reason gives the failure in full and which
+// free rerun it repeated, and the planner decides what to do. Any other failure reruns the unit free under its next
+// rerun, with its key added to the task's fault: the rerun waits faultWait from now, or twice the wait before it, up to
+// faultWaitMost, when the failure follows a free rerun of the same unit (faultWaiting). A restart's rerun waits for
+// nothing, since the restart is over.
+func faultRerun(view View, kind, detail string) Action {
 	task := view.Task
 	build := task.Build
-	compared := text
-	if id != "" {
-		compared = strings.ReplaceAll(text, id, faultID)
-	}
+	text := faultText(build.Stage, kind, detail)
+	key := faultKey(view, kind)
 	var earlier []string
 	if task.Fault.Position == buildPosition(task, build) {
-		earlier = task.Fault.Texts
+		earlier = task.Fault.Keys
 	}
-	if i := slices.Index(earlier, compared); i >= 0 {
+	if i := slices.Index(earlier, key); i >= 0 {
 		next := build
 		next.Held = HeldParked
 		return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
 			"%s %s failed on its free rerun as it failed before free rerun %d of the %d since the build moved onto "+
-				"this unit, so the reruns did not cure it, and orreryd does not run it again until the park is "+
-				"retried: %s",
+				"this unit, with nothing changed between them, so the reruns did not cure it, and orreryd does not "+
+				"run it again until the park is retried: %s",
 			taskLabel(task.Seq), build.Stage, i+1, len(earlier), text,
 		)}
 	}
 	wait := faultWait
-	if len(earlier) > 0 {
+	switch {
+	case kind == faultRestarted:
+		wait = 0
+	case len(earlier) > 0:
 		wait = min(max(faultWaitGrowth*task.Fault.Wait, faultWait), faultWaitMost)
 	}
 	next := build
 	next.Rerun++
 	fault := store.TaskFault{
-		Position: buildPosition(task, next), Texts: append(slices.Clone(earlier), compared), At: view.Now, Wait: wait,
+		Position: buildPosition(task, next), Keys: append(slices.Clone(earlier), key), At: view.Now, Wait: wait,
 	}
 	return Action{Kind: ActFault, Next: next, Fault: &fault}
 }

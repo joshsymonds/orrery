@@ -11,13 +11,14 @@ import (
 
 // TaskFault is the infrastructure failure a task's build last reran its unit for, free: a start the engine could not
 // make, or a step the engine ended failed with a StepFault. Position is where the rerun moved the build, as the build
-// names it. Texts are the failures the unit's free reruns followed since the build last moved off it, oldest first, the
-// last being the one this rerun followed: a free rerun's start is the only move that keeps them. At is when the last was
+// names it. Keys are the keys of the failures the unit's free reruns followed since the build last moved off it, oldest
+// first, the last being the one this rerun followed, each the unit's stage, the fault's kind and, when read, its
+// worktree's tree: a free rerun's start is the only move that keeps them. At is when the last was
 // recorded and Wait how long after At the rerun starts. The zero TaskFault is none. The store keeps it beside the
 // build, not in it, so the build's compare-and-set writes do not read it.
 type TaskFault struct {
 	Position string
-	Texts    []string
+	Keys     []string
 	At       time.Time
 	Wait     time.Duration
 }
@@ -25,18 +26,18 @@ type TaskFault struct {
 // storedFault is a TaskFault as epic_tasks.fault holds it: At in unix seconds and Wait in whole seconds.
 type storedFault struct {
 	Position string   `json:"position"`
-	Texts    []string `json:"texts"`
+	Keys     []string `json:"keys"`
 	At       int64    `json:"at"`
 	Wait     int64    `json:"wait"`
 }
 
 // encodeTaskFault returns fault as epic_tasks.fault holds it: "" for none, and its JSON object otherwise.
 func encodeTaskFault(fault TaskFault) (string, error) {
-	if fault.Position == "" && len(fault.Texts) == 0 && fault.At.IsZero() && fault.Wait == 0 {
+	if fault.Position == "" && len(fault.Keys) == 0 && fault.At.IsZero() && fault.Wait == 0 {
 		return "", nil
 	}
 	raw, err := json.Marshal(storedFault{
-		Position: fault.Position, Texts: fault.Texts, At: fault.At.Unix(), Wait: int64(fault.Wait / time.Second),
+		Position: fault.Position, Keys: fault.Keys, At: fault.At.Unix(), Wait: int64(fault.Wait / time.Second),
 	})
 	if err != nil {
 		return "", fmt.Errorf("encode task fault: %w", err)
@@ -54,7 +55,7 @@ func decodeTaskFault(stored string) (TaskFault, error) {
 		return TaskFault{}, fmt.Errorf("decode task fault: %w", err)
 	}
 	return TaskFault{
-		Position: fault.Position, Texts: fault.Texts, At: time.Unix(fault.At, 0),
+		Position: fault.Position, Keys: fault.Keys, At: time.Unix(fault.At, 0),
 		Wait: time.Duration(fault.Wait) * time.Second,
 	}, nil
 }

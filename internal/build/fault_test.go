@@ -24,13 +24,21 @@ func faultView(build store.TaskBuild, fault store.TaskFault) View {
 	return View{Epic: decideEpic, Now: faultNow(), Task: store.EpicTask{Seq: 3, Build: build, Fault: fault}}
 }
 
-// faultRerunOf returns the free rerun of build after failures whose compared texts are texts, the last the one this
-// rerun follows, waiting wait from faultNow.
-func faultRerunOf(build store.TaskBuild, wait time.Duration, texts ...string) Action {
+// faultRerunOf returns the free rerun of build after failures whose keys are keys, the last the one this rerun follows,
+// waiting wait from faultNow.
+func faultRerunOf(build store.TaskBuild, wait time.Duration, keys ...string) Action {
 	next := build
 	next.Rerun++
 	return Action{Kind: ActFault, Next: next, Fault: &store.TaskFault{
-		Position: buildPosition(store.EpicTask{Seq: 3}, next), Texts: texts, At: faultNow(), Wait: wait,
+		Position: buildPosition(store.EpicTask{Seq: 3}, next), Keys: keys, At: faultNow(), Wait: wait,
+	}}
+}
+
+// restartedRerun returns the free rerun a restart's end gives a unit, moving the build to next with no wait, read at the
+// zero time a decide case's view has.
+func restartedRerun(next store.TaskBuild) Action {
+	return Action{Kind: ActFault, Next: next, Fault: &store.TaskFault{
+		Position: buildPosition(store.EpicTask{}, next), Keys: []string{next.Stage + " restarted"},
 	}}
 }
 
@@ -48,41 +56,92 @@ func TestStartFaultRerunsEveryUnitFree(t *testing.T) {
 		{Stage: StageVerify, Base: decideBranch, Attempt: 1, Revision: "rev", FindingPos: 2},
 		{Stage: StageDesign, Base: decideBranch, Attempt: 1, Revision: "rev"},
 	} {
-		got := startFault(faultView(build, store.TaskFault{}), "unit-id", boom)
-		want := faultRerunOf(build, faultWait, build.Stage+" did not start: boom")
+		got := startFault(faultView(build, store.TaskFault{}), boom)
+		want := faultRerunOf(build, faultWait, build.Stage+" start")
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s start fault = %+v, want %+v", build.Stage, got, want)
 		}
 	}
 }
 
-// The no-progress backstop: a failure the same as one a free rerun of the unit followed, while the build stands where
-// the last free rerun moved it, parks the task for the planner with the failure and which rerun it repeated. A failure
-// with the unit's own id in it is the same failure under the next rerun's id.
-func TestStartFaultRepeatedWithNothingChangedParksForThePlanner(t *testing.T) {
+// The no-progress backstop: a failure of the same kind on the same unit as one a free rerun of the unit followed, while
+// the build stands where the last free rerun moved it, parks the task for the planner with the failure in full and
+// which rerun it repeated. The comparison is by the unit's stage and the fault's kind, never the error's text, so a
+// failure whose grant id, process id, port and time differ on every try is the same failure.
+func TestStartFaultRepeatedWithNoisyTextsParksForThePlanner(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 2, Refs: refsSnapshot}
-	first := startFault(
-		faultView(build, store.TaskFault{}),
-		"first-id",
-		fmt.Errorf("start step %s: spawn refused", "first-id"),
-	)
+	first := startFault(faultView(build, store.TaskFault{}),
+		errors.New("grant Q3XK7PZL: start step first-id: spawn refused: pid 4411 on 127.0.0.1:40213 at 12:00:01"))
 	if first.Kind != ActFault {
 		t.Fatalf("first start fault = %+v, want a free rerun", first)
 	}
-	if want := []string{"implement did not start: start step <id>: spawn refused"}; !slices.Equal(first.Fault.Texts,
-		want) {
-		t.Fatalf("stored fault texts = %q, want the failure with the unit's id taken out, %q", first.Fault.Texts, want)
+	if want := []string{"implement start"}; !slices.Equal(first.Fault.Keys, want) {
+		t.Fatalf("stored fault keys = %q, want %q", first.Fault.Keys, want)
 	}
-	err := fmt.Errorf("start step %s: spawn refused", "second-id")
-	got := startFault(faultView(first.Next, *first.Fault), "second-id", err)
+	second := "grant M9TB2WQA: start step second-id: spawn refused: pid 5120 on 127.0.0.1:38877 at 12:01:02"
+	got := startFault(faultView(first.Next, *first.Fault), errors.New(second))
 	parked := first.Next
 	parked.Held = HeldParked
 	want := Action{Kind: ActPark, Next: parked, Reason: "T3 implement failed on its free rerun as it failed before " +
-		"free rerun 1 of the 1 since the build moved onto this unit, so the reruns did not cure it, and orreryd does " +
-		"not run it again until the park is retried: implement did not start: start step second-id: spawn refused"}
+		"free rerun 1 of the 1 since the build moved onto this unit, with nothing changed between them, so the " +
+		"reruns did not cure it, and orreryd does not run it again until the park is retried: implement did not " +
+		"start: " + second}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("repeated start fault = %+v, want %+v", got, want)
+	}
+}
+
+// One failure is one key by either path: a build's start error and a step the engine ended failed because its session
+// did not start are both start faults, so a step fault after a start error of the same unit is a repeat.
+func TestStartFaultAndStepStartFaultAreOneFailure(t *testing.T) {
+	t.Parallel()
+	build := store.TaskBuild{Stage: StageReview, Base: decideBranch, Attempt: 1, Revision: "rev"}
+	first := startFault(faultView(build, store.TaskFault{}), errors.New("pool closed"))
+	got := stepFault(faultView(first.Next, *first.Fault),
+		&store.StepRow{ID: "s", End: "failed", Fault: store.StepFaultStart, Reason: "spawn: exit 1"})
+	if got.Kind != ActPark || !strings.HasSuffix(got.Reason, "review did not start: spawn: exit 1") {
+		t.Errorf("step start fault after a start error = %+v, want a park naming the step's failure", got)
+	}
+}
+
+// Work between two failures is a change: an implement unit whose worktree's tree differs from the tree at the failure
+// before reruns free again, and one at the same tree parks.
+func TestFaultOfImplementComparesItsTree(t *testing.T) {
+	t.Parallel()
+	build := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1, Step: "impl-step"}
+	step := &store.StepRow{ID: "impl-step", End: "failed", Fault: store.StepFaultGrant, Reason: "grant ended"}
+	view := faultView(build, store.TaskFault{})
+	view.Tree = "tree-a"
+	first := stepFault(view, step)
+	if first.Kind != ActFault {
+		t.Fatalf("first fault = %+v, want a free rerun", first)
+	}
+	moved := faultView(first.Next, *first.Fault)
+	moved.Tree = "tree-b"
+	if got := stepFault(moved, step); got.Kind != ActFault {
+		t.Errorf("fault at a new tree = %+v, want a free rerun", got)
+	}
+	same := faultView(first.Next, *first.Fault)
+	same.Tree = "tree-a"
+	if got := stepFault(same, step); got.Kind != ActPark {
+		t.Errorf("fault at the same tree = %+v, want a park", got)
+	}
+}
+
+// A unit the engine's restart ended reruns free at once, and a second restart of the same unit with nothing changed,
+// as an orreryd that runs out of memory on every run of it gives, parks the task for the planner.
+func TestRestartedUnitRerunsAtOnceThenParksWhenItRepeats(t *testing.T) {
+	t.Parallel()
+	build := store.TaskBuild{Stage: StageReview, Base: decideBranch, Attempt: 1, Revision: "rev"}
+	first := restartUnit(faultView(build, store.TaskFault{}))
+	if want := faultRerunOf(build, 0, "review restarted"); !reflect.DeepEqual(first, want) {
+		t.Fatalf("first restart = %+v, want %+v", first, want)
+	}
+	got := restartUnit(faultView(first.Next, *first.Fault))
+	const ended = "review was ended by a restart: orreryd restarted while it ran"
+	if got.Kind != ActPark || !strings.HasSuffix(got.Reason, ended) {
+		t.Errorf("second restart = %+v, want a park for the planner", got)
 	}
 }
 
@@ -92,19 +151,19 @@ func TestStartFaultRepeatedWithNothingChangedParksForThePlanner(t *testing.T) {
 func TestStartFaultAlternatingWithAnEarlierRerunsFailureParks(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{Stage: StageReview, Base: decideBranch, Attempt: 1, Revision: "rev"}
-	alpha, beta := errors.New("pool closed"), errors.New("spawn refused")
-	first := startFault(faultView(build, store.TaskFault{}), "unit-id", alpha)
-	second := startFault(faultView(first.Next, *first.Fault), "unit-id", beta)
-	if second.Kind != ActFault || !slices.Equal(second.Fault.Texts,
-		[]string{"review did not start: pool closed", "review did not start: spawn refused"}) {
-		t.Fatalf("second start fault = %+v, want a free rerun keeping both failures", second)
+	grant := &store.StepRow{ID: "s", End: "failed", Fault: store.StepFaultGrant, Reason: "grant ended"}
+	first := startFault(faultView(build, store.TaskFault{}), errors.New("pool closed"))
+	second := stepFault(faultView(first.Next, *first.Fault), grant)
+	if second.Kind != ActFault || !slices.Equal(second.Fault.Keys, []string{"review start", "review grant"}) {
+		t.Fatalf("second fault = %+v, want a free rerun keeping both failures", second)
 	}
-	third := startFault(faultView(second.Next, *second.Fault), "unit-id", alpha)
+	third := startFault(faultView(second.Next, *second.Fault), errors.New("pool closed again"))
 	parked := second.Next
 	parked.Held = HeldParked
 	want := Action{Kind: ActPark, Next: parked, Reason: "T3 review failed on its free rerun as it failed before free " +
-		"rerun 1 of the 2 since the build moved onto this unit, so the reruns did not cure it, and orreryd does not " +
-		"run it again until the park is retried: review did not start: pool closed"}
+		"rerun 1 of the 2 since the build moved onto this unit, with nothing changed between them, so the reruns did " +
+		"not cure it, and orreryd does not run it again until the park is retried: review did not start: pool " +
+		"closed again"}
 	if !reflect.DeepEqual(third, want) {
 		t.Errorf("third start fault = %+v, want %+v", third, want)
 	}
@@ -124,28 +183,28 @@ func TestStartFaultNewFailureDoublesTheWaitAndAStaleFaultIsNoRepeat(t *testing.T
 	}{
 		{
 			name:  "a new failure on the rerun's unit doubles the wait",
-			fault: store.TaskFault{Position: at, Texts: []string{"review did not start: other"}, Wait: 2 * time.Minute},
-			want:  faultRerunOf(build, 4*time.Minute, "review did not start: other", "review did not start: boom"),
+			fault: store.TaskFault{Position: at, Keys: []string{"review grant"}, Wait: 2 * time.Minute},
+			want:  faultRerunOf(build, 4*time.Minute, "review grant", "review start"),
 		},
 		{
 			name: "the doubled wait stops at faultWaitMost",
 			fault: store.TaskFault{
 				Position: at,
-				Texts:    []string{"review did not start: other"},
+				Keys:     []string{"review grant"},
 				Wait:     20 * time.Minute,
 			},
-			want: faultRerunOf(build, faultWaitMost, "review did not start: other", "review did not start: boom"),
+			want: faultRerunOf(build, faultWaitMost, "review grant", "review start"),
 		},
 		{
 			name: "the same failure recorded at another position is no repeat",
 			fault: store.TaskFault{
-				Position: "g0 implement a1 r1 p0 f0 d0", Texts: []string{"review did not start: boom"},
+				Position: "g0 implement a1 r1 p0 f0 d0", Keys: []string{"review start"},
 			},
-			want: faultRerunOf(build, faultWait, "review did not start: boom"),
+			want: faultRerunOf(build, faultWait, "review start"),
 		},
 	}
 	for _, tc := range cases {
-		if got := startFault(faultView(build, tc.fault), "unit-id", boom); !reflect.DeepEqual(got, tc.want) {
+		if got := startFault(faultView(build, tc.fault), boom); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: start fault = %+v, want %+v", tc.name, got, tc.want)
 		}
 	}
@@ -176,7 +235,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 				Epic: decideEpic, Now: faultNow(), Step: faulted("impl-step"),
 				Task: store.EpicTask{Seq: 3, Build: implement},
 			},
-			want: faultRerunOf(implement, faultWait, "failed: run gate of step <id>: grant ended"),
+			want: faultRerunOf(implement, faultWait, "implement grant"),
 		},
 		{
 			name: "an implementer that failed with no fault climbs",
@@ -191,7 +250,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 				Task: store.EpicTask{Seq: 3, Build: review},
 				Step: &store.StepRow{ID: "review-step", End: "failed", Fault: store.StepFaultContinue, Reason: "gone"},
 			},
-			want: faultRerunOf(review, faultWait, "failed: gone"),
+			want: faultRerunOf(review, faultWait, "review continue"),
 		},
 		{
 			name: "an orchestrator that never started reruns free and settles nothing",
@@ -200,7 +259,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 				Task: store.EpicTask{Seq: 3, Build: orchestrate},
 				Step: &store.StepRow{ID: "orch-step", End: "failed", Fault: store.StepFaultStart, Reason: "spawn"},
 			},
-			want: faultRerunOf(orchestrate, faultWait, "failed: spawn"),
+			want: faultRerunOf(orchestrate, faultWait, "orchestrate start"),
 		},
 		{
 			name: "a verifier whose gate's grant ended reruns free",
@@ -208,7 +267,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 				Epic: decideEpic, Now: faultNow(), Step: faulted("verify-step"),
 				Task: store.EpicTask{Seq: 3, Build: verify, Reviews: verifyReviews(1, "", "")},
 			},
-			want: faultRerunOf(verify, faultWait, "failed: run gate of step <id>: grant ended"),
+			want: faultRerunOf(verify, faultWait, "verify grant"),
 		},
 		{
 			name: "a test run whose gate's grant ended reruns its unit free",
@@ -216,7 +275,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 				Epic: decideEpic, Now: faultNow(), TestRunStep: faulted("test-run-step"),
 				Task: store.EpicTask{Seq: 3, Build: verify, Reviews: testRuns},
 			},
-			want: faultRerunOf(verify, faultWait, "failed: run gate of step <id>: grant ended"),
+			want: faultRerunOf(verify, faultWait, "verify grant"),
 		},
 		{
 			name: "a design judge whose Continue could not be sent reruns free",
@@ -226,7 +285,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 				Task: store.EpicTask{Seq: 3, Kind: store.TaskKindDesign, Build: design},
 				Step: &store.StepRow{ID: "design-step", End: "failed", Fault: store.StepFaultContinue, Reason: "gone"},
 			},
-			want: faultRerunOf(design, faultWait, "failed: gone"),
+			want: faultRerunOf(design, faultWait, "design continue"),
 		},
 		{
 			name: "a reproduction judge that never started reruns its unit free",
@@ -239,7 +298,7 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 				},
 				Task: store.EpicTask{Seq: 3, Build: green, Evidence: evidence.Item{Kind: evidence.KindTest}},
 			},
-			want: faultRerunOf(green, faultWait, "failed: spawn"),
+			want: faultRerunOf(green, faultWait, "green start"),
 		},
 	})
 }
@@ -249,7 +308,7 @@ func TestDecideFaultWaitsOutItsRerunsWait(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{Stage: StageReview, Base: decideBranch, Attempt: 1, Rerun: 1, Revision: "rev"}
 	fault := store.TaskFault{
-		Position: buildPosition(store.EpicTask{Seq: 3}, build), Texts: []string{"review did not start: boom"},
+		Position: buildPosition(store.EpicTask{Seq: 3}, build), Keys: []string{"review start"},
 		At: faultNow(), Wait: time.Minute,
 	}
 	at := func(after time.Duration) View {
@@ -331,8 +390,8 @@ func TestPassStartErrorRerunsFreeAfterItsWait(t *testing.T) {
 		t.Errorf("build stage %q rerun %d failure %q, want red at rerun 1 with no failure",
 			task.Build.Stage, task.Build.Rerun, task.Build.Failure)
 	}
-	if want := []string{"red did not start: refused: evidence run is refused"}; !slices.Equal(task.Fault.Texts, want) {
-		t.Errorf("task fault texts %q, want %q", task.Fault.Texts, want)
+	if want := []string{"red start"}; !slices.Equal(task.Fault.Keys, want) {
+		t.Errorf("task fault keys %q, want %q", task.Fault.Keys, want)
 	}
 	if !slices.Equal(timers.waits, []time.Duration{faultWait}) {
 		t.Fatalf("armed waits %v, want one of %v", timers.waits, faultWait)
@@ -421,10 +480,11 @@ func TestPassImplementerGrantFaultRerunsFreeAfterItsWait(t *testing.T) {
 	expectNoClimb(f, 1)
 }
 
-// TestPassLostDependencyWakesThePlannerAndClimbsNoRung: a build waiting on a task that is not a task of the epic climbs
-// no rung. The pass wakes the planner with `T1 lost dependency T2: <why>`, stops waiting on that task, resumes the build
-// on the new base, and starts the implementer with the loss in its brief.
-func TestPassLostDependencyWakesThePlannerAndClimbsNoRung(t *testing.T) {
+// TestPassLostDependencyWakesThePlannerOnceAndKeepsWaiting: a build waiting, after its orchestrator's after_tasks, on a
+// task that is not a task of the epic climbs no rung and starts nothing. The pass wakes the planner with
+// `T1 waits after T2 (after_tasks), which <why>` under a lost: trigger, keeps the build waiting with the loss in its
+// failure, and a second pass wakes the planner no more.
+func TestPassLostDependencyWakesThePlannerOnceAndKeepsWaiting(t *testing.T) {
 	t.Parallel()
 	f, _ := ladderCarryFixture(t, StageImplement, 1)
 	f.setBuild(store.TaskBuild{
@@ -432,24 +492,29 @@ func TestPassLostDependencyWakesThePlannerAndClimbsNoRung(t *testing.T) {
 		Failure: "the orchestrator's note",
 	})
 	f.pass()
-	const cause = "T1 lost dependency T2: is not a task of the epic"
+	f.pass()
+	const cause = "T1 waits after T2 (after_tasks), which is not a task of the epic"
 	triggers, err := f.store.TurnTriggers(f.ctx, passEpic, 0)
 	if err != nil {
 		t.Fatalf("TurnTriggers: %v", err)
 	}
-	if !slices.ContainsFunc(triggers, func(tr store.EpicTrigger) bool {
-		return tr.ID == "T1-lost-T2" && tr.Cause == cause && tr.State == "pending"
-	}) {
-		t.Errorf("triggers %+v, want T1-lost-T2 pending with the cause %q", triggers, cause)
+	var lost []store.EpicTrigger
+	for _, trigger := range triggers {
+		if strings.HasPrefix(trigger.ID, "lost:") {
+			lost = append(lost, trigger)
+		}
+	}
+	if len(lost) != 1 || lost[0].Cause != cause || lost[0].State != "pending" {
+		t.Errorf("lost triggers %+v, want one pending with the cause %q", lost, cause)
 	}
 	expectNoClimb(f, 1)
 	task := f.task()
-	if task.Build.Held != "" || task.Build.Failure != "the orchestrator's note; "+cause {
-		t.Errorf("build held %q failure %q, want it resumed with the loss after the note", task.Build.Held,
+	if task.Build.Held != HeldWaiting || task.Build.Failure != "the orchestrator's note; "+cause {
+		t.Errorf("build held %q failure %q, want it still waiting with the loss after the note", task.Build.Held,
 			task.Build.Failure)
 	}
-	if start := f.lastStart(); start.ID != passStep(StageImplement, 1, 0) || !strings.Contains(start.Prompt, cause) {
-		t.Errorf("implementer start %s, want %s whose brief names the loss", start.ID, passStep(StageImplement, 1, 0))
+	if got := len(f.steps.starts); got != 0 {
+		t.Errorf("Start calls %d, want none while the build waits", got)
 	}
 }
 

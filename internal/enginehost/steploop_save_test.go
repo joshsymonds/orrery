@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -39,9 +39,9 @@ func TestStepLoopSaveRetryStoresRoundAndRepeatKey(t *testing.T) {
 		t.Fatalf("Continue called %d times, want 1 for the failing return", got)
 	}
 	row := f.row(t)
-	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
-	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; row.LoopRound != 1 || key == "" ||
-		!slices.Equal(row.LoopFailures, want) {
+	key, lines, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
+	if want := []store.StepLoopFailure{{Round: 1, Key: key, Lines: lines}}; row.LoopRound != 1 || key == "" ||
+		!reflect.DeepEqual(row.LoopFailures, want) {
 		t.Fatalf("loop round %d rounds sent back %+v, want round 1 and %+v after it is sent back",
 			row.LoopRound, row.LoopFailures, want)
 	}
@@ -80,9 +80,9 @@ func TestStepLoopSaveRepeatStoresRoundAndKeyOfRoundBeforeAtChecksFailed(t *testi
 	if row.End != stepLoopEndChecksFailed {
 		t.Fatalf("end = %q, want checks_failed", row.End)
 	}
-	key, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
-	if want := []store.StepLoopFailure{{Round: 1, Key: key}}; row.LoopRound != 2 ||
-		!slices.Equal(row.LoopFailures, want) {
+	key, lines, _ := f.run.repeatKey(t.Context(), stepLoopRoundChecks(row.Checks, 1))
+	if want := []store.StepLoopFailure{{Round: 1, Key: key, Lines: lines}}; row.LoopRound != 2 ||
+		!reflect.DeepEqual(row.LoopFailures, want) {
 		t.Fatalf("loop round %d rounds sent back %+v, want round 2 and %+v, the round 2 repeated",
 			row.LoopRound, row.LoopFailures, want)
 	}

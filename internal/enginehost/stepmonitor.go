@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/haikuprompt"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // stepMonitorSchema is the JSON schema the monitor's reply must match: one of the watch's four verdicts and a one-line
@@ -28,8 +29,9 @@ const stepMonitorDoingBytes = 200
 
 // stepMonitorInstruction closes the monitor's input, after its tagged parts. It defines each verdict, says what each one
 // makes the watch do, and asks for the doing line.
-const stepMonitorInstruction = "A coding step has tripped a watch. Judge what it is doing from the recent events and " +
-	"its earlier nudges.\n" +
+const stepMonitorInstruction = "A coding step has tripped a watch. Judge what it is doing from the recent events, " +
+	"its earlier nudges, your earlier verdicts on it and the rounds it was sent back for failing its checks since it " +
+	"last passed them: rounds that fail alike, however many commits they made, are no progress.\n" +
 	"Verdicts, and what each makes the watch do:\n" +
 	"- " + watchVerdictProgressing + ": real progress since the last check. The step carries on.\n" +
 	"- " + watchVerdictLongCommand + ": waiting on one long command still plausibly working, such as tests or a build. " +
@@ -48,13 +50,32 @@ var errStepMonitorVerdict = errors.New("enginehost: monitor verdict is not one o
 var errStepMonitorDoing = errors.New("enginehost: monitor doing line is empty")
 
 // stepMonitorInput builds the monitor's stdin from the trip's why sentence, the step's earlier nudges with what a looping
-// or wedged verdict does now, and the recent events.
-func stepMonitorInput(why, nudges, recent string) string {
+// or wedged verdict does now, the monitor's earlier verdicts on the step, the rounds sent back since the step last
+// passed its checks, and the recent events.
+func stepMonitorInput(why, nudges, verdicts, rounds, recent string) string {
 	return haikuprompt.Input(stepMonitorInstruction,
 		haikuprompt.Part{Tag: "why", Text: why},
 		haikuprompt.Part{Tag: "earlier_nudges", Text: nudges},
+		haikuprompt.Part{Tag: "earlier_verdicts", Text: verdicts},
+		haikuprompt.Part{Tag: "rounds", Text: rounds},
 		haikuprompt.Part{Tag: "recent_events", Text: recent},
 	)
+}
+
+// stepMonitorRounds renders the rounds a step was sent back for since it last passed its checks, oldest first: each
+// round's number and the lines its failed checks were compared by. A step with none has one line that says so.
+func stepMonitorRounds(failures []store.StepLoopFailure) string {
+	if len(failures) == 0 {
+		return "No round has been sent back since the step last passed its checks."
+	}
+	var out strings.Builder
+	for i, failure := range failures {
+		if i > 0 {
+			out.WriteByte('\n')
+		}
+		fmt.Fprintf(&out, "round %d failed: %s", failure.Round, strings.Join(failure.Lines, "; "))
+	}
+	return out.String()
 }
 
 // parseStepMonitor reads the monitor's reply. It returns the verdict and the doing line, trimmed, reduced to its first

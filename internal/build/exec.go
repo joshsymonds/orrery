@@ -131,7 +131,7 @@ func (r *Runner) startRun(ctx context.Context, epic store.EpicRow, view View, ac
 	seq := view.Task.Seq
 	_, err := r.evidence.RunTask(ctx, action.ID, epic.ID, seq, action.Revision, action.Phase)
 	if errors.Is(err, enginehost.ErrEvidenceRefused) {
-		return r.execute(ctx, epic, view, startFault(view, action.ID, err))
+		return r.execute(ctx, epic, view, startFault(view, err))
 	}
 	return r.written(ctx, epic.ID, seq, "start evidence run", err)
 }
@@ -169,7 +169,7 @@ func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, a
 	case action.Unit == unitReproJudge:
 		return r.execute(ctx, epic, view, reproJudgeRefused(view, err))
 	default:
-		return r.execute(ctx, epic, view, startFault(view, action.ID, err))
+		return r.execute(ctx, epic, view, startFault(view, err))
 	}
 }
 
@@ -293,10 +293,16 @@ func (r *Runner) ask(ctx context.Context, epic store.EpicRow, view View, action 
 		ctx, epic.ID, seq, view.Task.Build, action.Next, *action.Question, action.Reason, *action.Decision, r.now(),
 	)
 	if errors.Is(err, store.ErrBadQuestion) && view.Step != nil {
-		return r.execute(ctx, epic, view, orchestratorRerun(view, view.Step.End, []string{err.Error()}))
+		return r.execute(ctx, epic, view, orchestratorRerun(
+			view, view.Step.End, []string{err.Error()}, []string{askRefusedClass},
+		))
 	}
 	return r.written(ctx, epic.ID, seq, "ask owner", err)
 }
+
+// askRefusedClass is what a no-decision key holds of a question the store refused, in place of the refusal's text, which
+// may quote the orchestrator's question.
+const askRefusedClass = "ask: the store refused the question"
 
 // resume moves a waiting build's implement worktree onto action's revision, keeping its work, as a new task branch
 // that holds the work merged into the revision (MoveTaskWorktree, WipRef), then stores action's build. A merge git

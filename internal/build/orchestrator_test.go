@@ -604,7 +604,7 @@ func TestDecideOrchestrate(t *testing.T) {
 		{
 			name: "a step the engine ended on a restart reruns the unit",
 			view: orchView(1, &store.StepRow{ID: "orch-step", End: endEngineRestarted}),
-			want: Action{Kind: ActMove, Next: restarted},
+			want: restartedRerun(restarted),
 		},
 		{
 			name: "a stopped step holds the build stopped",
@@ -641,9 +641,9 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 	// decided returns the view of a build that carried out ret at head c1 as T3-request-1, now deciding ret again at head.
 	decided := func(ret, head string) View {
 		view := orchView(1, orchDone(ret))
-		view.Head = "c1"
+		view.Head, view.Tree = "c1", "tree-c1"
 		view.Task.Build.Decided = withSeen("", "T3-request-1", orchKey(t, view, ret))
-		view.Head = head
+		view.Head, view.Tree = head, "tree-"+head
 		return view
 	}
 	parked := orchBuild(1)
@@ -652,7 +652,7 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 	parked.Decided = repeat.Task.Build.Decided
 	want := Action{Kind: ActPark, Next: parked, Reason: "T3 orchestrator orch-step returned rerun on the same state " +
 		"as T3-request-1, the rerun orreryd carried out since the task last parked, so it was not carried out: the " +
-		"implementer would run again under the same spec, at the same commit c1, after the same request. retry_epic " +
+		"implementer would run again under the same spec, at the same tree tree-c1, after the same request. retry_epic " +
 		"runs the orchestrator again with this turn's decisions in its prompt and carries out its decision even when " +
 		"it repeats, and fail_task climbs the task. The request: returned needs_context: the spec is short"}
 	if got := Decide(repeat); !reflect.DeepEqual(got, want) {
@@ -662,10 +662,16 @@ func TestDecideOrchestrateHandsARepeatedDecisionToThePlanner(t *testing.T) {
 	alternating := decided(rerunRet, "c2")
 	alternating.Task.Build.Decided = withSeen(alternating.Task.Build.Decided, "T3-request-2",
 		orchKey(t, alternating, rerunRet))
-	alternating.Head = "c1"
+	alternating.Head, alternating.Tree = "c1", "tree-c1"
 	if got := Decide(alternating); got.Kind != ActPark || !strings.Contains(got.Reason, "as T3-request-1, the rerun") {
 		t.Errorf("a rerun at c1 after reruns at c1 and c2 = %v %q, want a park naming T3-request-1", got.Kind,
 			got.Reason)
+	}
+	// An amend or an empty commit moves HEAD and leaves the tree: no change, so the rerun parks too.
+	amended := decided(rerunRet, "c2")
+	amended.Tree = "tree-c1"
+	if got := Decide(amended); got.Kind != ActPark {
+		t.Errorf("the same rerun at a new commit with the same tree = %v, want a park", got.Kind)
 	}
 	if got := Decide(decided(grantRet, "c1")); got.Kind != ActPark || got.Next.Decisions != 1 {
 		t.Errorf("the same grant at the same commit = %v with %d decisions, want a park counting none", got.Kind,
@@ -748,11 +754,11 @@ func TestDecideOrchestrateWithoutTheImplementerStepFails(t *testing.T) {
 func TestStartFaultOfOrchestrateRerunsTheOrchestrator(t *testing.T) {
 	t.Parallel()
 	view := orchView(0, nil)
-	got := startFault(view, orchID(0, 0), errGitRefused)
+	got := startFault(view, errGitRefused)
 	next := view.Task.Build
 	next.Rerun++
 	want := Action{Kind: ActFault, Next: next, Fault: &store.TaskFault{
-		Position: buildPosition(view.Task, next), Texts: []string{"orchestrate did not start: git refused the write"},
+		Position: buildPosition(view.Task, next), Keys: []string{"orchestrate start"},
 		Wait: faultWait,
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -795,38 +801,34 @@ func TestDecideWaitAndAsked(t *testing.T) {
 			want: Action{Kind: ActResume, Next: resumed, Revision: "new-base"},
 		},
 		{
-			name: "a waited task that failed is waited for no more, and the planner is told",
+			name: "a waited task that failed keeps the build waiting, and wakes the planner with the loss",
 			view: wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"}, integrated(5)),
-			want: Action{
-				Kind: ActMove,
-				Next: lostMove(waiting, "5", "T3 lost dependency T4: failed"),
-				Triggers: []store.NodeTrigger{
-					{ID: "T3-lost-T4", Cause: "T3 lost dependency T4: failed"},
-				},
-			},
+			want: lostWait(t, waiting, store.EpicTask{Seq: 4, Status: "failed"}, "failed",
+				"T3 waits after T4 (after_tasks), which failed"),
 		},
 		{
-			name: "a waited task left out of its batch is waited for no more while another is still pending",
+			name: "a waited task left out of its batch keeps the build waiting while another is still pending",
 			view: wait(openPeer(4), Peer{
 				Task: store.EpicTask{Seq: 5, Status: taskDone}, State: Lost, Why: "was left out of its batch: overlap",
 			}),
-			want: Action{
-				Kind: ActMove,
-				Next: lostMove(waiting, "4", "T3 lost dependency T5: was left out of its batch: overlap"),
-				Triggers: []store.NodeTrigger{
-					{ID: "T3-lost-T5", Cause: "T3 lost dependency T5: was left out of its batch: overlap"},
-				},
-			},
+			want: lostWait(t, waiting, store.EpicTask{Seq: 5, Status: taskDone}, "was left out of its batch: overlap",
+				"T3 waits after T5 (after_tasks), which was left out of its batch: overlap"),
 		},
 		{
-			name: "a waited task that is not stored is waited for no more, and the planner is told",
+			name: "a waited task that is not stored keeps the build waiting, and wakes the planner",
 			view: wait(integrated(4)),
-			want: Action{
-				Kind: ActMove, Next: lostMove(waiting, "4", "T3 lost dependency T5: is not a task of the epic"),
-				Triggers: []store.NodeTrigger{
-					{ID: "T3-lost-T5", Cause: "T3 lost dependency T5: is not a task of the epic"},
-				},
-			},
+			want: lostWait(t, waiting, store.EpicTask{Seq: 5}, "is not a task of the epic",
+				"T3 waits after T5 (after_tasks), which is not a task of the epic"),
+		},
+		{
+			name: "a loss the build's failure already records has woken the planner: the build waits, moving nothing",
+			view: func() View {
+				v := wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"},
+					integrated(5))
+				v.Task.Build.Failure = "T3 waits after T4 (after_tasks), which failed"
+				return v
+			}(),
+			want: Action{Kind: ActNone},
 		},
 		{
 			name: "a build whose waited tasks were all lost resumes on the new base",
@@ -861,10 +863,18 @@ func TestDecideWaitAndAsked(t *testing.T) {
 
 // lostMove returns waiting as a lost dependency moves it: still held waiting, now on after, with cause added to its
 // failure.
-func lostMove(waiting store.TaskBuild, after, cause string) store.TaskBuild {
-	waiting.After = after
-	waiting.Failure = joinFailure(waiting.Failure, cause)
-	return waiting
+// lostWait returns the move of a build waiting as waiting, for task 3 of decideEpic, on dep, which is lost for why: the
+// build keeps waiting, with its failure gaining cause, and one trigger with that cause, under the lost-dependency id
+// scheme, wakes the planner.
+func lostWait(t *testing.T, waiting store.TaskBuild, dep store.EpicTask, why, cause string) Action {
+	t.Helper()
+	trigger := afterLost(View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: waiting}}, dep, why)
+	if trigger.Cause != cause || !strings.HasPrefix(trigger.ID, "lost:") {
+		t.Fatalf("afterLost = %+v, want the cause %q under a lost: id", trigger, cause)
+	}
+	next := waiting
+	next.Failure = joinFailure(waiting.Failure, cause)
+	return Action{Kind: ActMove, Next: next, Triggers: []store.NodeTrigger{trigger}}
 }
 
 func TestIntegrationOfReadsTheBatchThatClaimedTheTask(t *testing.T) {
