@@ -6,8 +6,8 @@ const (
 	PhaseGreen = "green"
 )
 
-// Verdicts a judge returns on whether a run's conclusion holds. Undetermined is the judge's answer that the evidence does
-// not show either way; it passes neither phase.
+// Verdicts a judge returns on whether a run's conclusion holds. Undetermined is the judge's answer that the evidence
+// does not show either way; it passes neither phase.
 const (
 	VerdictHolds        = "holds"
 	VerdictFails        = "fails"

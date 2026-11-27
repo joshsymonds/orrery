@@ -147,10 +147,10 @@ func TestIntegrateJudgeRulingIsRecordedAndShownAsTheDisagreement(t *testing.T) {
 	}
 }
 
-// TestIntegrateJudgeWithNoVerdictStopsWhenItsEndRepeats: a judge whose step ends with no verdict is recorded as no verdict,
-// with its step's end, and the next judge starts under its own id in the same pass; the reproduction does not run again.
-// A second judge that ends another way starts a third, with no count of judges. A judge that ends as the one before it
-// did made no progress: it settles the reproduction as no verdict, and the batch advances.
+// TestIntegrateJudgeWithNoVerdictStopsWhenItsEndRepeats: a judge whose step ends with no verdict is recorded as no
+// verdict, with its step's end, and the next judge starts under its own id in the same pass; the reproduction does not
+// run again. A second judge that ends another way starts a third, with no count of judges. A judge that ends as the one
+// before it did made no progress: it settles the reproduction as no verdict, and the batch advances.
 func TestIntegrateJudgeWithNoVerdictStopsWhenItsEndRepeats(t *testing.T) {
 	t.Parallel()
 	w, first := toBuiltJudge(t)

@@ -78,9 +78,9 @@ type TaskFinding struct {
 	Unverified                                        bool
 }
 
-// TaskReview is one review of a task: its attempt, its position among the review gates, the gate it ran, its step,
-// its verdict, the reason it gave no holds or fails verdict when its verdict is undetermined, and the findings it raised
-// in position order.
+// TaskReview is one review of a task: its attempt, its position among the review gates, the gate it ran, its step, its
+// verdict, the reason it gave no holds or fails verdict when its verdict is undetermined, and the findings it raised in
+// position order.
 type TaskReview struct {
 	Attempt, Position   int64
 	Gate, Step, Verdict string
@@ -121,8 +121,8 @@ type findingsKey struct {
 	task, attempt, review int64
 }
 
-// taskReviewsOf returns the reviews of every task keyed by task seq, each task's in attempt then position order, and each
-// review's findings in position order. The rows come in the order the review and finding queries give.
+// taskReviewsOf returns the reviews of every task keyed by task seq, each task's in attempt then position order, and
+// each review's findings in position order. The rows come in the order the review and finding queries give.
 func taskReviewsOf(reviews []sqlcgen.EpicTaskReview, findings []sqlcgen.EpicTaskFinding) map[int64][]TaskReview {
 	findingsOf := make(map[findingsKey][]TaskFinding)
 	for _, f := range findings {

@@ -27,8 +27,8 @@ func addNodeCheckStep(t *testing.T, st *store.Store, repo string) {
 	}
 }
 
-// TestNodeChecksStepCheckRunsInItsStepsWorkspace: a check that names a step and no epic runs in a worktree of the step's
-// workspace at its revision, on the step's host, and Await returns it once it has ended.
+// TestNodeChecksStepCheckRunsInItsStepsWorkspace: a check that names a step and no epic runs in a worktree of the
+// step's workspace at its revision, on the step's host, and Await returns it once it has ended.
 func TestNodeChecksStepCheckRunsInItsStepsWorkspace(t *testing.T) {
 	t.Parallel()
 	f := nodeCheckSetup(t)
@@ -75,8 +75,8 @@ func TestNodeChecksAwaitOfACheckWithNoDriveReturnsItAtOnce(t *testing.T) {
 	}
 }
 
-// TestNodeChecksAwaitAfterCloseIsRefused: once Close has ended the drives, which leave their checks for a restart, Await
-// says so rather than read a check that is left running.
+// TestNodeChecksAwaitAfterCloseIsRefused: once Close has ended the drives, which leave their checks for a restart,
+// Await says so rather than read a check that is left running.
 func TestNodeChecksAwaitAfterCloseIsRefused(t *testing.T) {
 	t.Parallel()
 	f := nodeCheckSetup(t)

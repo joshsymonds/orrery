@@ -224,8 +224,8 @@ func TestMetAtBaseRedContinuesRedJudgedHoldsEndsPassedWithATell(t *testing.T) {
 }
 
 // TestMetAtBaseQuestionRetryStartsANewRedRunJudgedByANewStep checks that answering retry reruns the red run at its next
-// attempt, so each Requirement gets a new red run under a new id, marked retried so no earlier verdict is reused for it,
-// and judged by a judge step of its own.
+// attempt, so each Requirement gets a new red run under a new id, marked retried so no earlier verdict is reused for
+// it, and judged by a judge step of its own.
 func TestMetAtBaseQuestionRetryStartsANewRedRunJudgedByANewStep(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

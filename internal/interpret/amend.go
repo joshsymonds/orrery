@@ -78,8 +78,9 @@ func (r *Runner) driveAmendment(ctx context.Context, epic store.EpicRow, amended
 // settleAmendment settles amended by its work (store.Store.SettleAmendment). While the store waits for the ruling of
 // the judges of its reproduction (store.ErrAmendmentJudging), the judge is carried on (amendmentJudge), and the
 // amendment is settled again whenever a ruling is recorded, so a ruling that settles the reproduction applies the
-// amendment in the same pass. Each ruling recorded is one of a judge whose step had ended, and the loop ends once a judge
-// is started or still runs, so a pass records each ended judge once. A settle the store defers waits for a later pass.
+// amendment in the same pass. Each ruling recorded is one of a judge whose step had ended, and the loop ends once a
+// judge is started or still runs, so a pass records each ended judge once. A settle the store defers waits for a later
+// pass.
 func (r *Runner) settleAmendment(ctx context.Context, epic store.EpicRow, amended store.EvidenceAmendment) error {
 	for {
 		err := r.store.SettleAmendment(ctx, epic.ID, amended.Seq, r.now())

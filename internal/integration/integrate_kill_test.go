@@ -312,9 +312,9 @@ func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 }
 
 // TestIntegrateKillLostDoneGateRerunsEachTime proves that a Done gate whose holder is cleared while orreryd is down
-// ends lost at the restart and runs again as its rerun, and that a rerun lost at a second restart runs again too: a loss
-// at a restart is never the change's doing, so no count parks it. The integrate run stays running throughout, and once
-// the third run of the gate is released the batch passes.
+// ends lost at the restart and runs again as its rerun, and that a rerun lost at a second restart runs again too: a
+// loss at a restart is never the change's doing, so no count parks it. The integrate run stays running throughout, and
+// once the third run of the gate is released the batch passes.
 func TestIntegrateKillLostDoneGateRerunsEachTime(t *testing.T) {
 	t.Parallel()
 	r := newNodesRig(t)

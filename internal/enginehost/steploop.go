@@ -125,24 +125,23 @@ const apiErrorRateLimit = "rate_limit"
 
 // stepRunConfig is what a stepRun is built from. A writing step may change its worktree: its done return is checked
 // with commitChecks against start and owned in dir on host, without its owned check when unowned, and with gate when
-// every commit check passes and gate is set. gate
-// runs holding the members of grant that pools grants, and its check records gateName and gateSource; a nil pools fails
-// the gate. countLines counts the lines a done return's commit changes from start in dir, and newStepRun makes it
-// stepGitLines on host when nil. stateDir and scope are the state directory and the systemd-run scope the gate's
-// holder runs under. A read-only
-// step runs in dir too, and each of its returns is compared with checkout, the state its checkout was in at its start; a
-// moved checkout ends it checks_failed. A read-only step's done return passes on its schema check alone. A nil cleanup
-// has nothing to run. The watch reads now as its clock, time.Now when now is nil, and allows the step modelLimit of model
-// time. The run's deadline timer is armed with newTimer, and when it fires the loop checks the watch and the agent
-// gate's limit; a nil newTimer arms none. A nil haiku makes no monitor or judge calls.
-// prompt is the step's first prompt, which the judge is given with each done return. agentGate is the agent gate a step
-// runs, nil for any other step: each schema-valid return is checked against its assertions, and never judged. A check at
-// or past the limit of wall time from the run's start ends an agent gate step overtime. checks runs the test runs an
-// agent gate's return asks for, as node checks of the step under epic, the step's epic; a nil checks runs none. returnCheck, when set, checks
-// every schema-valid return: its failure lines are stored as the return check and sent back, and a step with one is
-// never judged. publish is called with the step's id once the run's end or hold is stored, and a nil publish, which
-// newStepRun makes a no-op, reports nothing. wake is called after each prompt the run sends its session and after each
-// resume of a limited run, so a caller event that waited on the step is offered again, and a nil wake does nothing.
+// every commit check passes and gate is set. gate runs holding the members of grant that pools grants, and its check
+// records gateName and gateSource; a nil pools fails the gate. countLines counts the lines a done return's commit
+// changes from start in dir, and newStepRun makes it stepGitLines on host when nil. stateDir and scope are the state
+// directory and the systemd-run scope the gate's holder runs under. A read-only step runs in dir too, and each of its
+// returns is compared with checkout, the state its checkout was in at its start; a moved checkout ends it
+// checks_failed. A read-only step's done return passes on its schema check alone. A nil cleanup has nothing to run. The
+// watch reads now as its clock, time.Now when now is nil, and allows the step modelLimit of model time. The run's
+// deadline timer is armed with newTimer, and when it fires the loop checks the watch and the agent gate's limit; a nil
+// newTimer arms none. A nil haiku makes no monitor or judge calls. prompt is the step's first prompt, which the judge
+// is given with each done return. agentGate is the agent gate a step runs, nil for any other step: each schema-valid
+// return is checked against its assertions, and never judged. A check at or past the limit of wall time from the run's
+// start ends an agent gate step overtime. checks runs the test runs an agent gate's return asks for, as node checks of
+// the step under epic, the step's epic; a nil checks runs none. returnCheck, when set, checks every schema-valid
+// return: its failure lines are stored as the return check and sent back, and a step with one is never judged. publish
+// is called with the step's id once the run's end or hold is stored, and a nil publish, which newStepRun makes a no-op,
+// reports nothing. wake is called after each prompt the run sends its session and after each resume of a limited run,
+// so a caller event that waited on the step is offered again, and a nil wake does nothing.
 type stepRunConfig struct {
 	id          string
 	schema      string
@@ -209,8 +208,8 @@ type stepRun struct {
 	// from gateFrom once set.
 	started time.Time
 	// gateFrom is the clock reading an agent gate step was last resumed from a usage limit at, moved on by the time its
-	// test runs took, zero before either. Its limit counts its wall time from it, so neither the wait for a limit's reset
-	// nor the engine's test runs end the step overtime.
+	// test runs took, zero before either. Its limit counts its wall time from it, so neither the wait for a limit's
+	// reset nor the engine's test runs end the step overtime.
 	gateFrom time.Time
 	returns  chan session.TurnEnded
 	exits    chan string

@@ -51,8 +51,8 @@ type NodeChecksConfig struct {
 
 // NodeChecks runs gate and command checks, and the test runs agent gates ask for. Each check is stored once under its
 // id, then driven in the background by a drive that Run starts. cancels holds the cancel of each drive still under way,
-// by check id, and Close cancels them all. ends holds a channel of each such drive, by check id, which is closed once the
-// drive has returned, for Await.
+// by check id, and Close cancels them all. ends holds a channel of each such drive, by check id, which is closed once
+// the drive has returned, for Await.
 type NodeChecks struct {
 	store        NodeCheckStore
 	pools        PoolCommands
@@ -146,8 +146,8 @@ func (n *NodeChecks) Run(ctx context.Context, check store.NodeCheck) (store.Node
 
 // Await returns the stored check with id once its drive has returned, and at once when no drive of it is under way. A
 // check a drive left for a restart, as one whose host cannot be read, is returned still running. It returns ctx's error
-// when ctx ends first, and errNodeChecksClosed once Close has been called, since the drives Close ends leave their checks
-// running for a restart to take up.
+// when ctx ends first, and errNodeChecksClosed once Close has been called, since the drives Close ends leave their
+// checks running for a restart to take up.
 func (n *NodeChecks) Await(ctx context.Context, id string) (store.NodeCheck, error) {
 	n.mu.Lock()
 	end, driven := n.ends[id]
@@ -380,9 +380,10 @@ func (n *NodeChecks) gate(
 	}
 }
 
-// end removes worktree on host and clears holder on every path, and returns how the check ended: the outcome of result when
-// its gate ran to one, with its tails and key lines, else reason as the reason it did not run. A failure to clean up is
-// logged and changes nothing the check found: what the gate left is already in hand, so a check that passed still passes.
+// end removes worktree on host and clears holder on every path, and returns how the check ended: the outcome of result
+// when its gate ran to one, with its tails and key lines, else reason as the reason it did not run. A failure to clean
+// up is logged and changes nothing the check found: what the gate left is already in hand, so a check that passed still
+// passes.
 func (n *NodeChecks) end(
 	ctx context.Context, host hostexec.Host, repo, worktree string, result *gateResult, reason string,
 ) store.NodeCheckEnd {

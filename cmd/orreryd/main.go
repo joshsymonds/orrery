@@ -1143,30 +1143,29 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 // startSessions listens on sessions.sock beside the daemon socket and serves the Engine, Steps, Pools and Evidence
 // services on it until stop. With an open store it also starts the writer, a manager that notifies through router, the
 // grants broker for hostName, which restores the grants a previous run stored and then runs no loop until stop, and the
-// step engine whose worktrees go under step-worktrees
-// beside the store file. The steps re-adopt the open step rows a previous run left, the manager reconciles the session
-// rows and the steps reconcile the rest before the service serves. The evidence runner is then built over the store,
-// the steps and the pools, and takes up the open evidence runs, so no judge starts beside a step already re-adopted.
-// The node checks are built over the store and the pools before the steps, which run agent gates' test runs on them,
-// and take up the open checks before the flow starts. The flow then runs over the store until stop, with the planner and the build runner as its planner and
-// builder, and its attention loop routes its epic notices through router when router is not nil. The limit notices tell
-// router which steps a usage limit holds, at start and on each stored hold or resume until stop; the due pass resumes
-// each due row whose reset has passed, at its start, on each wake and at each row's moment, until stop (startDue); with
-// opts.gateway set, the limit prober probes each idle account through that gateway, at start and as its timer fires,
-// until stop (startProbes); the session titles write each headless session's missing title through haiku, at start and
-// on each first prompt the store stores, until stop; the session headlines refresh each headless session's headline
-// once its turns have ended, through haiku, at start and on each turn end the store stores, until stop; the manager
-// stops idle sessions, until stop; and the caller-event delivery tells each step's caller when the step ends, and each
-// epic's steerer of its events, on its start, on each wake, and once more after a failed round, until stop
-// (startCallerEvents);
-// and the cron scheduler fires each cron job of a headless session when it is due, through the manager's DeliverCron,
-// from one timer for the next due fire until stop (startCron). A readopt, reconcile, restore or resume failure is
-// logged and serving goes on; a failed restore serves no Pools, which refuse as unavailable, and the gates fail for
-// want of pools. The Notices service on it answers from notices, and refuses as unavailable when notices is nil. With
-// st open, each call of the Epics service on it that names an epic records its session in st. The Changes service on it
-// relays the sessions each store write appends events to, from the change feed st publishes to. With opts.relayListen
-// set and a hosts file that lists a host, the relay of those agents serves the same calls on that address until stop
-// (startRelay); a relay that fails to open fails startup.
+// step engine whose worktrees go under step-worktrees beside the store file. The steps re-adopt the open step rows a
+// previous run left, the manager reconciles the session rows and the steps reconcile the rest before the service
+// serves. The evidence runner is then built over the store, the steps and the pools, and takes up the open evidence
+// runs, so no judge starts beside a step already re-adopted. The node checks are built over the store and the pools
+// before the steps, which run agent gates' test runs on them, and take up the open checks before the flow starts. The
+// flow then runs over the store until stop, with the planner and the build runner as its planner and builder, and its
+// attention loop routes its epic notices through router when router is not nil. The limit notices tell router which
+// steps a usage limit holds, at start and on each stored hold or resume until stop; the due pass resumes each due row
+// whose reset has passed, at its start, on each wake and at each row's moment, until stop (startDue); with opts.gateway
+// set, the limit prober probes each idle account through that gateway, at start and as its timer fires, until stop
+// (startProbes); the session titles write each headless session's missing title through haiku, at start and on each
+// first prompt the store stores, until stop; the session headlines refresh each headless session's headline once its
+// turns have ended, through haiku, at start and on each turn end the store stores, until stop; the manager stops idle
+// sessions, until stop; and the caller-event delivery tells each step's caller when the step ends, and each epic's
+// steerer of its events, on its start, on each wake, and once more after a failed round, until stop
+// (startCallerEvents); and the cron scheduler fires each cron job of a headless session when it is due, through the
+// manager's DeliverCron, from one timer for the next due fire until stop (startCron). A readopt, reconcile, restore or
+// resume failure is logged and serving goes on; a failed restore serves no Pools, which refuse as unavailable, and the
+// gates fail for want of pools. The Notices service on it answers from notices, and refuses as unavailable when notices
+// is nil. With st open, each call of the Epics service on it that names an epic records its session in st. The Changes
+// service on it relays the sessions each store write appends events to, from the change feed st publishes to. With
+// opts.relayListen set and a hosts file that lists a host, the relay of those agents serves the same calls on that
+// address until stop (startRelay); a relay that fails to open fails startup.
 func startSessions(
 	ctx context.Context,
 	opts options,

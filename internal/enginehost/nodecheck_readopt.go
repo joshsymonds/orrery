@@ -30,10 +30,10 @@ func (n *NodeChecks) Resume(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// readoptStart drives check in the background at its repository (see checkRepository), as Run starts a new check,
-// under a context that Close cancels. The check is read again under mu, so one that a drive ended after Resume listed it
-// is left alone, and the drive starts from the stored row. It returns an error when the check's epic or step or the
-// check cannot be read or the runner is closed.
+// readoptStart drives check in the background at its repository (see checkRepository), as Run starts a new check, under
+// a context that Close cancels. The check is read again under mu, so one that a drive ended after Resume listed it is
+// left alone, and the drive starts from the stored row. It returns an error when the check's epic or step or the check
+// cannot be read or the runner is closed.
 func (n *NodeChecks) readoptStart(ctx context.Context, check store.NodeCheck) error {
 	repo, err := n.checkRepository(ctx, check)
 	if err != nil {
@@ -144,8 +144,8 @@ func (n *NodeChecks) readoptRequest(
 }
 
 // readoptLost ends check, whose gate cannot be readopted because of cause, as lost at a restart. Nothing reads its
-// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to clear it is logged, as
-// end logs a failed clean-up.
+// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to clear it is logged,
+// as end logs a failed clean-up.
 func (n *NodeChecks) readoptLost(
 	ctx context.Context, host hostexec.Host, repo, worktree string, check store.NodeCheck, cause error,
 ) store.NodeCheckEnd {

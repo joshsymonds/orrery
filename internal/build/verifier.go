@@ -23,8 +23,8 @@ type Subject struct {
 // VerifierStart returns the start of the verifier step id that checks finding of subject, under agent: a read-only step
 // at the subject's revision in the epic's repository, with the verifier schema and its return check. runs are the test
 // runs the reviewer that raised the finding asked for, the node checks of its step, which the prompt carries. The step
-// carries the epic's label, and its task's label when the subject is a task. Its purpose names the finding and the review
-// it belongs to: the task's review when the subject is a task, the epic's review otherwise.
+// carries the epic's label, and its task's label when the subject is a task. Its purpose names the finding and the
+// review it belongs to: the task's review when the subject is a task, the epic's review otherwise.
 func VerifierStart(
 	subject Subject,
 	finding store.TaskFinding,
@@ -147,7 +147,8 @@ func epicVerifierPrompt(
 	return VerifierRole() + "\n" + strings.Join(body, "\n")
 }
 
-// testRunsHeading opens the test runs a finding's verifier prompt carries when the reviewer that raised it asked for any.
+// testRunsHeading opens the test runs a finding's verifier prompt carries when the reviewer that raised it asked for
+// any.
 const testRunsHeading = "Test runs the reviewer asked for, which it judged with:"
 
 // findingLines renders the range the change spans from base to revision, the finding with its citation, location,

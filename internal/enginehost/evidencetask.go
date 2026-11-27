@@ -30,13 +30,13 @@ func (e *Evidence) RunTask(
 	)
 }
 
-// RunItem runs the evidence item of Requirement item R<n> of epic at revision, in phase red or green, and stores the run under
-// the caller's id. It is Run under the caller's id: the run's Item is R<n> and its Spec is the item the Requirement names.
-// retried is whether a retry of the caller's node starts the run, which the run keeps, so its judge rules afresh rather than
-// an earlier run's verdict being reused (see unjudgedVerdict). A stored run with id is returned as it is, and nothing
-// starts; the id is checked first, and a stored run is returned whatever the other arguments are. An id that is not 32
-// lowercase hex digits, an item that is not an R<n> or names a Requirement with no item, and a bad phase are refused with an
-// error matching ErrEvidenceRefused, and store no run.
+// RunItem runs the evidence item of Requirement item R<n> of epic at revision, in phase red or green, and stores the
+// run under the caller's id. It is Run under the caller's id: the run's Item is R<n> and its Spec is the item the
+// Requirement names. retried is whether a retry of the caller's node starts the run, which the run keeps, so its judge
+// rules afresh rather than an earlier run's verdict being reused (see unjudgedVerdict). A stored run with id is
+// returned as it is, and nothing starts; the id is checked first, and a stored run is returned whatever the other
+// arguments are. An id that is not 32 lowercase hex digits, an item that is not an R<n> or names a Requirement with no
+// item, and a bad phase are refused with an error matching ErrEvidenceRefused, and store no run.
 func (e *Evidence) RunItem(
 	ctx context.Context, id, epic, item, revision, phase string, retried bool,
 ) (store.EvidenceRun, error) {
@@ -67,12 +67,12 @@ func (e *Evidence) RunAmendment(
 	})
 }
 
-// runUnder runs the item specOf gives for the epic of asked, named asked.Item, at asked.Revision in asked.Phase, under the
-// caller's id asked.ID, as RunTask, RunItem and RunAmendment give, and keeps asked.Retried. A stored run with that id is
-// returned as it is and nothing starts. An id that is not 32 lowercase hex digits, a refusal of specOf, a bad phase and a
-// revision that does not resolve are refused with an error matching ErrEvidenceRefused, and store no run. Otherwise the
-// run is filed with the commit the revision resolves to (see file): a captured item as a brief waiting for its epic's
-// gatherer, and a supplied item as a run driven in the background.
+// runUnder runs the item specOf gives for the epic of asked, named asked.Item, at asked.Revision in asked.Phase, under
+// the caller's id asked.ID, as RunTask, RunItem and RunAmendment give, and keeps asked.Retried. A stored run with that
+// id is returned as it is and nothing starts. An id that is not 32 lowercase hex digits, a refusal of specOf, a bad
+// phase and a revision that does not resolve are refused with an error matching ErrEvidenceRefused, and store no run.
+// Otherwise the run is filed with the commit the revision resolves to (see file): a captured item as a brief waiting
+// for its epic's gatherer, and a supplied item as a run driven in the background.
 func (e *Evidence) runUnder(
 	ctx context.Context, asked store.EvidenceRun, specOf func(store.EpicRow) (evidence.Item, error),
 ) (store.EvidenceRun, error) {

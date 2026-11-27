@@ -189,8 +189,8 @@ func TestAssertionsMismatchNamesAnUnknownResult(t *testing.T) {
 }
 
 // TestVerdictResultsAreReadByPosition: each result is the assertion at its position, whatever text and kind the agent
-// wrote there or whether it wrote any. The return is accepted, the kept return carries the gate's own text and kind, and
-// the verdict's reasons name the gate's text.
+// wrote there or whether it wrote any. The return is accepted, the kept return carries the gate's own text and kind,
+// and the verdict's reasons name the gate's text.
 func TestVerdictResultsAreReadByPosition(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

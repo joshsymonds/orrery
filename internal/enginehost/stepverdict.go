@@ -42,10 +42,10 @@ type verdictFinding struct {
 }
 
 // assertionsCheck checks a schema-valid return of an agent gate step against the gate's assertions, by position: the
-// results must be one per assertion, each with a result the verdict knows. A return that passes has the text and kind of
-// each result filled in from the assertion at its position, whatever the agent wrote there. It returns the assertions
-// check, the return it read, and value with the assertions filled in, which is the value the step keeps. A return that
-// does not read, or does not pass, is returned as the agent gave it.
+// results must be one per assertion, each with a result the verdict knows. A return that passes has the text and kind
+// of each result filled in from the assertion at its position, whatever the agent wrote there. It returns the
+// assertions check, the return it read, and value with the assertions filled in, which is the value the step keeps. A
+// return that does not read, or does not pass, is returned as the agent gave it.
 func (r *stepRun) assertionsCheck(
 	round int, value json.RawMessage,
 ) (store.StepCheck, verdictReturn, json.RawMessage) {

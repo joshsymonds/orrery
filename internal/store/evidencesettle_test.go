@@ -62,15 +62,15 @@ func settleAddCaptureOf(t *testing.T, s *Store, id, step string, argv []string, 
 	}
 }
 
-// settleEndGatherer ends step, the running gatherer of runEpic, as a gatherer that crashed ends, so every brief it holds
-// that no running capture answers goes back to waiting, and returns those briefs.
+// settleEndGatherer ends step, the running gatherer of runEpic, as a gatherer that crashed ends, so every brief it
+// holds that no running capture answers goes back to waiting, and returns those briefs.
 func settleEndGatherer(t *testing.T, s *Store, step string) []EvidenceRun {
 	t.Helper()
 	return settleEndGathererLeft(t, s, step, GathererLeft{})
 }
 
-// settleEndGathererLeft ends step, the running gatherer of runEpic, as left says, and returns the briefs its end sent back
-// to waiting.
+// settleEndGathererLeft ends step, the running gatherer of runEpic, as left says, and returns the briefs its end sent
+// back to waiting.
 func settleEndGathererLeft(t *testing.T, s *Store, step string, left GathererLeft) []EvidenceRun {
 	t.Helper()
 	released, err := s.EndEvidenceGatherer(context.Background(), runEpic, step, left, settleAt())
@@ -230,10 +230,10 @@ func TestSettleCaptureBriefsLeavesAFailedCaptureToAnotherRunningCapture(t *testi
 	settleWant(t, s, "brief-1", RunGathering, settleGatherer, "")
 }
 
-// TestSettleCaptureBriefsEndsABriefWhoseCommandCapturedNothingAgain has each of two gatherers start the same command for a
-// brief at its commit and end while it runs, and each capture times out. The first goes back to waiting for the next
-// gatherer. The second repeats a capture that captured nothing, which made no progress: the brief takes it and ends not
-// captured, with its reason and the earlier capture's, so no third gatherer is offered it.
+// TestSettleCaptureBriefsEndsABriefWhoseCommandCapturedNothingAgain has each of two gatherers start the same command
+// for a brief at its commit and end while it runs, and each capture times out. The first goes back to waiting for the
+// next gatherer. The second repeats a capture that captured nothing, which made no progress: the brief takes it and
+// ends not captured, with its reason and the earlier capture's, so no third gatherer is offered it.
 func TestSettleCaptureBriefsEndsABriefWhoseCommandCapturedNothingAgain(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
@@ -257,8 +257,8 @@ func TestSettleCaptureBriefsEndsABriefWhoseCommandCapturedNothingAgain(t *testin
 }
 
 // TestSettleCaptureBriefsReoffersABriefWhoseNewCommandCapturedNothing has the second gatherer of a brief start another
-// command than the first's, which captured nothing, and that capture captures nothing too. The new command was progress,
-// so the brief goes back to waiting for the next gatherer.
+// command than the first's, which captured nothing, and that capture captures nothing too. The new command was
+// progress, so the brief goes back to waiting for the next gatherer.
 func TestSettleCaptureBriefsReoffersABriefWhoseNewCommandCapturedNothing(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
@@ -275,9 +275,10 @@ func TestSettleCaptureBriefsReoffersABriefWhoseNewCommandCapturedNothing(t *test
 	settleWant(t, s, "brief-1", RunWaiting, "", "")
 }
 
-// TestEndEvidenceGathererEndsTheBriefsItWasGivenWithItsReason ends a gatherer with a reason, as one that left its briefs on
-// purpose ends. A brief it was given and holds with no capture ends not captured with that reason and no judge; a brief
-// it holds that it was never given goes back to waiting, and one a running capture answers stays gathering.
+// TestEndEvidenceGathererEndsTheBriefsItWasGivenWithItsReason ends a gatherer with a reason, as one that left its
+// briefs on purpose ends. A brief it was given and holds with no capture ends not captured with that reason and no
+// judge; a brief it holds that it was never given goes back to waiting, and one a running capture answers stays
+// gathering.
 func TestEndEvidenceGathererEndsTheBriefsItWasGivenWithItsReason(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)

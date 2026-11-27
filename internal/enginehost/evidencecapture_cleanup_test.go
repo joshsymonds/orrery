@@ -8,8 +8,8 @@ import (
 )
 
 // TestEvidenceCaptureCleanupFailureKeepsTheCapture runs the capture on a host whose holder clean-up fails. The capture
-// keeps its exit and its log, with no not-captured reason, so its run is judged on what it kept, and the failed clean-up
-// is logged.
+// keeps its exit and its log, with no not-captured reason, so its run is judged on what it kept, and the failed
+// clean-up is logged.
 func TestEvidenceCaptureCleanupFailureKeepsTheCapture(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceCaptureRepo(t)

@@ -65,8 +65,8 @@ func gathererTestAddJudged(t *testing.T, st *store.Store, repo string, run gathe
 }
 
 // gathererTestHistory stores, at commit in repo, five judged runs of R1 in turn, one of R2, and a run of R1 that ended
-// with no verdict. The third of R1 has a judge reason of two lines, the fourth names no capture, and the fifth was judged
-// undetermined, with what its judge found missing.
+// with no verdict. The third of R1 has a judge reason of two lines, the fourth names no capture, and the fifth was
+// judged undetermined, with what its judge found missing.
 func gathererTestHistory(t *testing.T, st *store.Store, repo, commit string) {
 	t.Helper()
 	noTests := []string{"go", "test", "-run", "TestMissing", "./..."}
@@ -112,9 +112,10 @@ func gathererTestHistoryLines(commit string) string {
 
 // TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem starts a gatherer for a brief of R1 over an epic that
 // holds judged runs of R1 and R2 and a run of R1 with no verdict. The brief's block lists every judged run of R1, the
-// oldest and the undetermined one among them, oldest first, each with its revision, phase, the argv its capture ran, its
-// exit, verdict and judge reason, and leaves out the run of R2 and the run with no verdict. The prompt states the rule for an earlier run whose
-// command ran no test, and that a brief whose tests are not at its commit yet is captured as given.
+// oldest and the undetermined one among them, oldest first, each with its revision, phase, the argv its capture ran,
+// its exit, verdict and judge reason, and leaves out the run of R2 and the run with no verdict. The prompt states the
+// rule for an earlier run whose command ran no test, and that a brief whose tests are not at its commit yet is captured
+// as given.
 func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 	t.Parallel()
 	repo, base := captureTestRepo(t)

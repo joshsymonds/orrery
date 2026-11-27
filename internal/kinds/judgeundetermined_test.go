@@ -22,7 +22,8 @@ func undeterminedRun(id string) store.EvidenceRun {
 
 // TestJudgeUndeterminedCapture: a capture its judge found undetermined was judged, so it is never a failed capture. For
 // a Requirement green at the stored base its earlier verdict carries, with a note that names what the judge found; for
-// one that is not, the Requirement is not yet green, and its line names what the judge found missing. Neither is a cause.
+// one that is not, the Requirement is not yet green, and its line names what the judge found missing. Neither is a
+// cause.
 func TestJudgeUndeterminedCapture(t *testing.T) {
 	t.Parallel()
 	node := batchNode(testRev, composedOne(), true)
@@ -43,9 +44,9 @@ func TestJudgeUndeterminedCapture(t *testing.T) {
 	})
 }
 
-// TestJudgeUndeterminedGreenAtNeedsTheBase: GreenAt counts a passed run's judgeless capture as green, since only the carry
-// lets a passed run hold one, but an undetermined capture only when its Requirement was green at the run's base: a passed
-// run may hold an undetermined capture of a Requirement it never made green.
+// TestJudgeUndeterminedGreenAtNeedsTheBase: GreenAt counts a passed run's judgeless capture as green, since only the
+// carry lets a passed run hold one, but an undetermined capture only when its Requirement was green at the run's base:
+// a passed run may hold an undetermined capture of a Requirement it never made green.
 func TestJudgeUndeterminedGreenAtNeedsTheBase(t *testing.T) {
 	t.Parallel()
 	batch, green := greenBatch()

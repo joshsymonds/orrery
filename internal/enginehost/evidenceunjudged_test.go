@@ -145,9 +145,9 @@ func TestUnjudgedReadoptRecordsAGreenNonZeroExitWithoutAJudge(t *testing.T) {
 	}
 }
 
-// TestUnjudgedJudgesARetriedRunAfresh attaches the same command at the same revision to a second brief of the item, after the
-// first was judged, as the reuse test does, but a retry of its node started the second. The retry is there to have it ruled
-// on again, so no verdict is reused: its own judge rules, and its reason is that judge's.
+// TestUnjudgedJudgesARetriedRunAfresh attaches the same command at the same revision to a second brief of the item,
+// after the first was judged, as the reuse test does, but a retry of its node started the second. The retry is there to
+// have it ruled on again, so no verdict is reused: its own judge rules, and its reason is that judge's.
 func TestUnjudgedJudgesARetriedRunAfresh(t *testing.T) {
 	t.Parallel()
 	repo, base := captureTestRepo(t)

@@ -118,8 +118,8 @@ func epicTableColumns() map[string][]string {
 			"epic", "path", "id", "node", "kind", "task", "round", "state", "outcome", "loop_round", "granted",
 			"mark", "started", "ended", "attempt", "revision", "refs", "refs_checked", "result", "output",
 		},
-		// The step a gate's test run belongs to, from 00144_gate_test_runs.sql, which also drops the epic_task_test_runs
-		// table 00104_task_split_test_runs.sql made.
+		// The step a gate's test run belongs to, from 00144_gate_test_runs.sql, which also drops the
+		// epic_task_test_runs table 00104_task_split_test_runs.sql made.
 		"epic_node_checks": {
 			"id", "epic", "path", "revision", "argv", "limit_seconds", "needs", "state", "grant_id", "holder", "exit",
 			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "step",

@@ -430,9 +430,10 @@ func (e *Evidence) finish(id string) {
 }
 
 // drive runs the supplied run to its verdict. Its reading of its files, read again while the machinery fails it (see
-// capture), is recorded (see recordCapture), even when ctx has ended, and a run whose reading captured nothing ends there. A drive whose ctx has ended then stops before judging, and a
-// Resume gives the judge. Otherwise its judge gives the verdict. A read cut short records nothing, so the next restart reads
-// the files again, and so does one whose epic's host cannot be read.
+// capture), is recorded (see recordCapture), even when ctx has ended, and a run whose reading captured nothing ends
+// there. A drive whose ctx has ended then stops before judging, and a Resume gives the judge. Otherwise its judge gives
+// the verdict. A read cut short records nothing, so the next restart reads the files again, and so does one whose
+// epic's host cannot be read.
 func (e *Evidence) drive(ctx context.Context, repo string, run store.EvidenceRun) {
 	host, err := hostOfEpic(ctx, e.store, e.hosts, run.Epic)
 	if err != nil {
@@ -633,10 +634,10 @@ func (e *Evidence) awaitResume(ctx context.Context, epic string) error {
 	}
 }
 
-// judgeOnce starts judge number judge on run's kept output and waits for it to end. A judge does not start while run's epic is
-// paused, so it waits for the epic to be resumed first (see awaitResume). It returns whether the judge started and was recorded
-// as run's judge, and the row it ended with, or the reason it did not start. An error is returned only when the step cannot be
-// recorded or waited for.
+// judgeOnce starts judge number judge on run's kept output and waits for it to end. A judge does not start while run's
+// epic is paused, so it waits for the epic to be resumed first (see awaitResume). It returns whether the judge started
+// and was recorded as run's judge, and the row it ended with, or the reason it did not start. An error is returned only
+// when the step cannot be recorded or waited for.
 func (e *Evidence) judgeOnce(
 	ctx context.Context, repo string, run store.EvidenceRun, judge int,
 ) (bool, store.StepRow, string, error) {

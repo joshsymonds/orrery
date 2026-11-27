@@ -1,7 +1,7 @@
 // Package testrunner owns the test-runner role: a read-only step that runs one command in a scratch worktree at a
-// revision and reports its exit code and output. The contract stage's design_reproduce runs it, so the step's end reaches
-// the conversation that asked as any step's does. An agent gate's test runs are node checks of its own step instead (see
-// enginehost.stepRun.gateReturned).
+// revision and reports its exit code and output. The contract stage's design_reproduce runs it, so the step's end
+// reaches the conversation that asked as any step's does. An agent gate's test runs are node checks of its own step
+// instead (see enginehost.stepRun.gateReturned).
 package testrunner
 
 import (

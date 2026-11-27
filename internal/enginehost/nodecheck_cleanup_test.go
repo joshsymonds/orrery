@@ -17,8 +17,8 @@ import (
 // errClearRefused is the error clearFailingHost's Clear returns.
 var errClearRefused = errors.New("clear refused")
 
-// clearFailingHost is the local host, except that Clear refuses every holder directory, so a gate's clean-up fails after
-// the gate ran.
+// clearFailingHost is the local host, except that Clear refuses every holder directory, so a gate's clean-up fails
+// after the gate ran.
 type clearFailingHost struct {
 	hostexec.Host
 }
@@ -36,8 +36,8 @@ func (clearFailingHosts) Host(string) (hostexec.Host, error) {
 	return clearFailingHost{Host: hostexec.NewLocal()}, nil
 }
 
-// TestNodeChecksCleanupFailureLeavesAPassingCheckPassed runs a command that exits 0 on a host whose holder clean-up fails.
-// The check is stored with exit 0 and no not-run reason, so it still passes, and the failed clean-up is logged.
+// TestNodeChecksCleanupFailureLeavesAPassingCheckPassed runs a command that exits 0 on a host whose holder clean-up
+// fails. The check is stored with exit 0 and no not-run reason, so it still passes, and the failed clean-up is logged.
 func TestNodeChecksCleanupFailureLeavesAPassingCheckPassed(t *testing.T) {
 	t.Parallel()
 	repo := stepGitTestRepo(t)

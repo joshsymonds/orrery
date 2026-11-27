@@ -207,14 +207,14 @@ func judgePurpose(run store.EvidenceRun) string {
 	return fmt.Sprintf("Judge %s's %s evidence at %s", run.Item, run.Phase, place)
 }
 
-// judgeVerdict reads the verdict of a judge step from its row, and the reason it keeps: the judge's reasoning, read from
-// the row's result, which is the return the step kept. A done end holds, with the first result's evidence, trimmed, as its
-// reason; the reason is empty when the return does not read or has no results. A gate_failed end whose kept return reads
-// is the judge's answer when its first result fails, which fails with the reason judgeFailsReason gives, or when its
-// first result is undetermined or its status is not done, which is undetermined, with the reason judgeUndeterminedReason
-// gives: the judge looked and found the evidence shows neither. Any other end gives no verdict, since the judge gave no
-// answer, and its reason is the end with the row's reason. The reasoning is kept as the judge wrote it, and is never
-// checked.
+// judgeVerdict reads the verdict of a judge step from its row, and the reason it keeps: the judge's reasoning, read
+// from the row's result, which is the return the step kept. A done end holds, with the first result's evidence,
+// trimmed, as its reason; the reason is empty when the return does not read or has no results. A gate_failed end whose
+// kept return reads is the judge's answer when its first result fails, which fails with the reason judgeFailsReason
+// gives, or when its first result is undetermined or its status is not done, which is undetermined, with the reason
+// judgeUndeterminedReason gives: the judge looked and found the evidence shows neither. Any other end gives no verdict,
+// since the judge gave no answer, and its reason is the end with the row's reason. The reasoning is kept as the judge
+// wrote it, and is never checked.
 func judgeVerdict(row store.StepRow) (verdict, reason string) {
 	if row.End == stepLoopEndDone {
 		return evidence.VerdictHolds, judgeHoldsReason(row.Result)
@@ -239,8 +239,8 @@ func judgeVerdict(row store.StepRow) (verdict, reason string) {
 // from the rest of the return.
 const judgeMissingKey = "missing_evidence"
 
-// judgeMissing returns the items result, the return a judge step kept, names under judgeMissingKey, each trimmed, with the
-// empty ones left out. It is nil when the return does not read or names none.
+// judgeMissing returns the items result, the return a judge step kept, names under judgeMissingKey, each trimmed, with
+// the empty ones left out. It is nil when the return does not read or names none.
 func judgeMissing(result string) []string {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal([]byte(result), &fields) != nil {
@@ -263,8 +263,8 @@ func judgeMissing(result string) []string {
 	return missing
 }
 
-// judgeUndeterminedReason returns the reason an undetermined verdict keeps for ret, the return a judge step kept as result
-// holds it: the first result's evidence, then `missing evidence: ` and each item the return names as missing
+// judgeUndeterminedReason returns the reason an undetermined verdict keeps for ret, the return a judge step kept as
+// result holds it: the first result's evidence, then `missing evidence: ` and each item the return names as missing
 // (judgeMissing), joined by "; ", then `status <status>` when the status is not done, each trimmed and left out when
 // empty, all joined by "; ". It is judgeNoReason when the return names none of them.
 func judgeUndeterminedReason(ret verdictReturn, result string) string {

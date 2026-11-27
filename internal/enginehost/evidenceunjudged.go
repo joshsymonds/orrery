@@ -10,11 +10,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// unjudgedVerdict returns the verdict and reason run is recorded with without a judge, and whether it has one. A green run
-// whose capture exited non-zero has the verdict greenExitReason gives, since evidence.Passed passes no such run whatever a
-// judge finds. A run an earlier judged run of its item matches exactly has that run's verdict (see reusedVerdict), unless a
-// retry of its node started it: the retry is there to have the run judged again, so its judge rules afresh. Any other run
-// has none and goes to its judge, and so does a run whose match could not be read, which is logged.
+// unjudgedVerdict returns the verdict and reason run is recorded with without a judge, and whether it has one. A green
+// run whose capture exited non-zero has the verdict greenExitReason gives, since evidence.Passed passes no such run
+// whatever a judge finds. A run an earlier judged run of its item matches exactly has that run's verdict (see
+// reusedVerdict), unless a retry of its node started it: the retry is there to have the run judged again, so its judge
+// rules afresh. Any other run has none and goes to its judge, and so does a run whose match could not be read, which is
+// logged.
 func (e *Evidence) unjudgedVerdict(ctx context.Context, repo string, run store.EvidenceRun) (string, string, bool) {
 	if run.Phase == evidence.PhaseGreen && run.Exit != 0 {
 		return evidence.VerdictFails, greenExitReason(run.Exit), true

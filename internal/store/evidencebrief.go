@@ -343,14 +343,15 @@ func (s *Store) AttachCapture(ctx context.Context, capture string, runs []string
 }
 
 // SettleCaptureBriefs settles, in one write, the briefs the ended capture was started for that are still waiting or
-// gathering, and returns the runs it moved, as stored, in the order they were filed. A capture that captured is attached to
-// each of them, as AttachCapture attaches it, so its asker need not outlive it. One that captured nothing (see
-// attachNotCaptured) leaves a waiting brief to the next gatherer, and a gathering brief to the running gatherer that holds
-// it or to another running capture that answers it. Any other gathering brief, whose gatherer ended while the capture ran,
-// goes back to waiting for the next gatherer, unless an earlier capture of it ran the same argv under the same runner at
-// the same commit and captured nothing too: the same command failed again, which made no progress, so the brief takes
-// the capture instead and ends not captured with the capture's reason and that fact (see repeatedNotCaptured). A capture
-// that is not ended is ErrEvidenceState, and one that does not exist ErrNoCapture. A capture settled again moves nothing.
+// gathering, and returns the runs it moved, as stored, in the order they were filed. A capture that captured is
+// attached to each of them, as AttachCapture attaches it, so its asker need not outlive it. One that captured nothing
+// (see attachNotCaptured) leaves a waiting brief to the next gatherer, and a gathering brief to the running gatherer
+// that holds it or to another running capture that answers it. Any other gathering brief, whose gatherer ended while
+// the capture ran, goes back to waiting for the next gatherer, unless an earlier capture of it ran the same argv under
+// the same runner at the same commit and captured nothing too: the same command failed again, which made no progress,
+// so the brief takes the capture instead and ends not captured with the capture's reason and that fact (see
+// repeatedNotCaptured). A capture that is not ended is ErrEvidenceState, and one that does not exist ErrNoCapture. A
+// capture settled again moves nothing.
 func (s *Store) SettleCaptureBriefs(ctx context.Context, capture string, at time.Time) ([]EvidenceRun, error) {
 	var moved []EvidenceRun
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -420,10 +421,10 @@ func settleBrief(
 	return run, err == nil, err
 }
 
-// repeatedNotCaptured returns the reason the brief id ends not captured with when capture, which captured nothing, repeats
-// an earlier ended capture of the brief that captured nothing too and ran the same argv under the same runner at the same
-// commit: the capture's reason, then the earlier capture and its reason. It is "" when no earlier capture of the brief is
-// such a one, so the brief goes to the next gatherer.
+// repeatedNotCaptured returns the reason the brief id ends not captured with when capture, which captured nothing,
+// repeats an earlier ended capture of the brief that captured nothing too and ran the same argv under the same runner
+// at the same commit: the capture's reason, then the earlier capture and its reason. It is "" when no earlier capture
+// of the brief is such a one, so the brief goes to the next gatherer.
 func repeatedNotCaptured(ctx context.Context, queries *sqlcgen.Queries, capture Capture, id string) (string, error) {
 	stored, err := queries.ListEndedCapturesOfBrief(ctx, id)
 	if err != nil {
@@ -478,9 +479,9 @@ func endedCapture(ctx context.Context, queries *sqlcgen.Queries, id string) (Cap
 	return captureOf(ctx, queries, stored)
 }
 
-// attachRun attaches the ended capture to the run with id, as AttachCapture describes, with notCaptured as the reason the
-// run captured nothing, empty for a capture that captured, and returns the run as stored. A run that is not waiting or
-// gathering is ErrEvidenceState, and an unknown run is ErrNoEvidenceRun.
+// attachRun attaches the ended capture to the run with id, as AttachCapture describes, with notCaptured as the reason
+// the run captured nothing, empty for a capture that captured, and returns the run as stored. A run that is not waiting
+// or gathering is ErrEvidenceState, and an unknown run is ErrNoEvidenceRun.
 func attachRun(
 	ctx context.Context, queries *sqlcgen.Queries, capture Capture, id, notCaptured string, at time.Time,
 ) (EvidenceRun, error) {

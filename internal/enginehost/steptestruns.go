@@ -69,8 +69,8 @@ func testRunRequestsOf(value json.RawMessage) []testRunRequest {
 // the return asks for. A return that asks for none ends by its verdict (endVerdict). Each run is a node check of the
 // step, under an id derived from the step, the command and the commit it runs at, so a run asked for again at the same
 // commit is the check an earlier round ran, and runs nothing. A return whose every run is such a check has nothing new
-// to show the gate, whose output it has already been sent: it ends by its verdict, and a gate_failed end states that its
-// runs were not run again. Any other return's runs run, and once each has ended the session is sent their output to
+// to show the gate, whose output it has already been sent: it ends by its verdict, and a gate_failed end states that
+// its runs were not run again. Any other return's runs run, and once each has ended the session is sent their output to
 // judge again (testRunsPrompt). A step with no node checks runs none and ends by its verdict, which says so. It reports
 // whether the run goes on.
 func (r *stepRun) gateReturned(
@@ -104,8 +104,8 @@ func (r *stepRun) gateReturned(
 
 // runTestRuns runs the test runs of round, each requests' entry as a node check of the step, and returns them in order
 // once each that this round started has ended. A check an earlier round ran is taken as it is stored. While the runs
-// run, the loop is in its gate stage and takes no owner action, as a writing step's gate does, and the time they take is
-// added to the start the agent gate's limit counts from, so the gate's limit counts only its own turns. A run that
+// run, the loop is in its gate stage and takes no owner action, as a writing step's gate does, and the time they take
+// is added to the start the agent gate's limit counts from, so the gate's limit counts only its own turns. A run that
 // cannot be stored is an error. It returns an error matching errTestRunsLeft when ctx ends or the node checks close
 // while it waits.
 func (r *stepRun) runTestRuns(ctx context.Context, round int, requests []testRunRequest) ([]testRun, error) {

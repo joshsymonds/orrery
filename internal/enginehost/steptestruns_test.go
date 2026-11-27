@@ -27,8 +27,8 @@ const (
 // fakeTestRuns is a stepTestRuns over a map of checks by id. Run stores a check that is not stored and records it as
 // started, and returns the stored check of an id it holds, as NodeChecks does. Await ends a running check with end, and
 // returns any other check as stored. advance, when set, is called by each Await of a running check, so a test moves its
-// clock by the time the run took. awaiting, when set, is signaled at each Await of a running check, which then waits for
-// release or for ctx to end.
+// clock by the time the run took. awaiting, when set, is signaled at each Await of a running check, which then waits
+// for release or for ctx to end.
 type fakeTestRuns struct {
 	mu       sync.Mutex
 	checks   map[string]store.NodeCheck
@@ -274,8 +274,8 @@ func TestGateTestRunsWithANewRequestRunOnlyTheNewOne(t *testing.T) {
 	}
 }
 
-// TestGateTestRunsAtARevision: a request's revision is resolved in the step's worktree, so the check runs at its commit;
-// a revision that does not resolve is a check that did not run, with why, which the gate is told.
+// TestGateTestRunsAtARevision: a request's revision is resolved in the step's worktree, so the check runs at its
+// commit; a revision that does not resolve is a check that did not run, with why, which the gate is told.
 func TestGateTestRunsAtARevision(t *testing.T) {
 	t.Parallel()
 	dir, start := stepDoneRepo(t)

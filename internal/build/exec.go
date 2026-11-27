@@ -120,11 +120,10 @@ func (r *Runner) startRun(ctx context.Context, epic store.EpicRow, view View, ac
 }
 
 // startUnit starts the step action names and records its id as the build's step. An orchestrate unit records nothing,
-// since its build's step is the implementer step it decides, and its own step is found by its derived id. A reproduction
-// judge step records nothing either, for the same reason: each judge is found by its derived id. A role error parks the
-// task held parked. A reproduction judge that does not start is a note,
-// and the green run starts once it is kept (reproJudgeRefused). Any other start error is handled as DecideStartError
-// decides.
+// since its build's step is the implementer step it decides, and its own step is found by its derived id. A
+// reproduction judge step records nothing either, for the same reason: each judge is found by its derived id. A role
+// error parks the task held parked. A reproduction judge that does not start is a note, and the green run starts once
+// it is kept (reproJudgeRefused). Any other start error is handled as DecideStartError decides.
 func (r *Runner) startUnit(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	id, err := r.startStep(ctx, epic, view, action)

@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// VerdictSchema is the schema an agent gate's return must match, from verdict.json. Each result is read as the assertion
-// at its position, so its assertion text and kind are optional: the engine fills them in.
+// VerdictSchema is the schema an agent gate's return must match, from verdict.json. Each result is read as the
+// assertion at its position, so its assertion text and kind are optional: the engine fills them in.
 //
 //go:embed verdict.json
 var VerdictSchema string

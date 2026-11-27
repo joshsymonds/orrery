@@ -4,9 +4,9 @@ import (
 	"testing"
 )
 
-// evidenceRunsRebuildDownAndUp is the walk's check of 00142_evidence_runs_rebuild.sql: a run stored judged undetermined at
-// the migration keeps its judge reason through the Down, with no verdict, since the version before holds none, and keeps
-// both through the Up, which reads it as not retried.
+// evidenceRunsRebuildDownAndUp is the walk's check of 00142_evidence_runs_rebuild.sql: a run stored judged undetermined
+// at the migration keeps its judge reason through the Down, with no verdict, since the version before holds none, and
+// keeps both through the Up, which reads it as not retried.
 func evidenceRunsRebuildDownAndUp() migrationCheck {
 	const id = "run-undetermined"
 	read := func(t *testing.T, s *Store, when string) (string, string) {
@@ -84,9 +84,9 @@ func reproRulingEndsDownAndUp() migrationCheck {
 	}
 }
 
-// TestAmendmentOutcomesNameAnUndeterminedJudge: an amendment's red its judge found undetermined refuses the amendment, since
-// it does not show that the new item fails at the base, and names the judge's reason; a green its judge found undetermined
-// did not pass, and its outcome names the judge's reason, which says what was missing.
+// TestAmendmentOutcomesNameAnUndeterminedJudge: an amendment's red its judge found undetermined refuses the amendment,
+// since it does not show that the new item fails at the base, and names the judge's reason; a green its judge found
+// undetermined did not pass, and its outcome names the judge's reason, which says what was missing.
 func TestAmendmentOutcomesNameAnUndeterminedJudge(t *testing.T) {
 	t.Parallel()
 	amendment := EvidenceAmendment{Base: "base-1", StoredBase: "stored-2"}
