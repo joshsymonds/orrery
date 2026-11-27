@@ -441,7 +441,7 @@ func (r *Runner) nodeCheck(ctx context.Context, id string) (store.NodeCheck, boo
 }
 
 // readEarlier sets the parts of view a run that exited store.EnvironmentExit is compared with, when the current run or
-// reproduction of the red or green unit task's build is on exited so: Earlier, the evidence runs of the unit at each
+// reproduction of the red or green unit task's build is on exited so, or, for a reproduction, was lost at a restart: Earlier, the evidence runs of the unit at each
 // rerun before its current one at the same attempt, read under their derived ids and kept only while their spec is
 // current, as the current run is; and ReproEarlier, a test item's reproductions there. Every earlier rerun is read, so
 // a failure that comes back after another one is caught too. A unit at its first run, a unit whose current run did not
@@ -451,7 +451,8 @@ func (r *Runner) readEarlier(ctx context.Context, epic store.EpicRow, task store
 	if (build.Stage != StageRed && build.Stage != StageGreen) || build.Rerun == 0 {
 		return nil
 	}
-	if view.Repro != nil && store.EnvironmentExited(view.Repro.Exit, view.Repro.TimedOut) {
+	if view.Repro != nil &&
+		(store.EnvironmentExited(view.Repro.Exit, view.Repro.TimedOut) || view.Repro.NotRun == store.LostAtRestart) {
 		repros, err := r.earlierRepros(ctx, epic, task)
 		if err != nil {
 			return err

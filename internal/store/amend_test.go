@@ -598,23 +598,36 @@ func environmentRun(t *testing.T, s *Store, spec evidence.Item, id, phase, revis
 	}
 }
 
-// TestSettleAmendmentRerunsARedLostAtARestart: a red run that a restart lost is run again under the next attempt every
-// time, past the two reruns it used to be held to, since a loss at a restart is never the item's doing.
+// TestSettleAmendmentRerunsARedLostAtARestart: a red run that a restart lost is run again under the next attempt, with
+// no count, while a run between losses got further, here one that exited 75; a red lost at a restart just as the red
+// of the attempt before it was is not run again, since it may be what takes orreryd down, so the amendment is refused
+// with that fact, which its amender reads.
 func TestSettleAmendmentRerunsARedLostAtARestart(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	createAmendEpic(t, s)
 	amendOwner(t, s, newAmendItem())
+	red := func(attempt int64) string { return AmendmentWorkID(amendEpic, 1, AmendmentRed, attempt) }
 
-	for attempt := range int64(4) {
-		uncapturedRun(t, s, AmendmentWorkID(amendEpic, 1, AmendmentRed, attempt), LostAtRestart)
-		settle(t, s)
-		stored := storedAmendment(t, s, 1)
-		next := AmendmentWorkID(amendEpic, 1, AmendmentRed, attempt+1)
-		if stored.State != AmendmentChecking || stored.RedAttempt != attempt+1 || stored.RedRun != next {
-			t.Fatalf("amendment after red attempt %d was lost = %s attempt %d run %s, want checking at %d under %s",
-				attempt, stored.State, stored.RedAttempt, stored.RedRun, attempt+1, next)
-		}
+	uncapturedRun(t, s, red(0), LostAtRestart)
+	settle(t, s)
+	environmentRun(t, s, newAmendItem(), red(1), evidence.PhaseRed, amendBase, noSlotStderr)
+	settle(t, s)
+	uncapturedRun(t, s, red(2), LostAtRestart)
+	settle(t, s)
+	if stored := storedAmendment(t, s, 1); stored.State != AmendmentChecking || stored.RedAttempt != 3 {
+		t.Fatalf("amendment after a loss, an exit 75 and a loss = %s at attempt %d, want checking at 3", stored.State,
+			stored.RedAttempt)
+	}
+
+	uncapturedRun(t, s, red(3), LostAtRestart)
+	settle(t, s)
+	stored := storedAmendment(t, s, 1)
+	want := "; it was lost at a restart as the run " + red(2) + " of the attempt before it was, at the same commit, " +
+		"so it may be what takes orreryd down and it was not run again"
+	if stored.State != AmendmentRefused || stored.RedAttempt != 3 || !strings.HasSuffix(stored.Refusal, want) {
+		t.Fatalf("amendment after two losses in a row = %s at %d %q, want refused at 3 ending %q", stored.State,
+			stored.RedAttempt, stored.Refusal, want)
 	}
 }
 
@@ -983,6 +996,54 @@ func TestSettleAmendmentRerunsAGreenLostAtARestart(t *testing.T) {
 	if stored.State != AmendmentCapturing || stored.GreenAttempt != 1 || stored.GreenRun != next {
 		t.Errorf("amendment after its green was lost = %s attempt %d run %s, want capturing at 1 under %s",
 			stored.State, stored.GreenAttempt, stored.GreenRun, next)
+	}
+}
+
+// TestSettleAmendmentAppliesAGreenLostTwiceInARow: a green run lost at a restart just as the green of the attempt
+// before it was is not run again, since it may be what takes orreryd down: the amendment is applied, and its trigger,
+// which wakes the planner, says so.
+func TestSettleAmendmentAppliesAGreenLostTwiceInARow(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createAmendEpic(t, s)
+	moveStoredBase(t, s)
+	capture := newAmendItem()
+	capture.Kind, capture.Tests = evidence.KindCapture, nil
+	amended, err := s.AmendEvidence(ctx, amendEpic, Amendment{
+		Requirement: "R1", Item: capture, Reason: "a capture shows it",
+	}, Maker{By: MakerOwner}, amendAt())
+	if err != nil {
+		t.Fatalf("AmendEvidence: %v", err)
+	}
+	judgedSpecRun(t, s, capture, amended.RedRun, evidence.PhaseRed, amendBase, 1, evidence.VerdictFails)
+	settle(t, s)
+	for attempt := range int64(2) {
+		green := AmendmentWorkID(amendEpic, 1, AmendmentGreen, attempt)
+		if err = s.AddEvidenceRun(ctx, EvidenceRun{
+			ID: green, Epic: amendEpic, Item: "R1", Revision: "stored-2", Phase: evidence.PhaseGreen,
+			Source: evidence.SourceCaptured, Spec: capture, Created: amendAt(),
+		}); err != nil {
+			t.Fatalf("AddEvidenceRun: %v", err)
+		}
+		if err = s.RecordEvidenceCapture(
+			ctx,
+			green,
+			EvidenceCapture{NotCaptured: LostAtRestart, At: amendAt()},
+		); err != nil {
+			t.Fatalf("RecordEvidenceCapture: %v", err)
+		}
+		settle(t, s)
+	}
+
+	if stored := storedAmendment(t, s, 1); stored.State != AmendmentApplied || stored.GreenAttempt != 1 {
+		t.Fatalf("amendment after two lost greens = %s at %d, want applied at 1", stored.State, stored.GreenAttempt)
+	}
+	_, cause := triggerRow(t, s, amendEpic, "amend-1")
+	want := "; it was lost at a restart as the run " + AmendmentWorkID(amendEpic, 1, AmendmentGreen, 0) +
+		" of the attempt before it was, at the same commit, so it may be what takes orreryd down and it was not run again"
+	if !strings.HasSuffix(cause, want) {
+		t.Errorf("trigger amend-1 cause = %q, want it to end %q", cause, want)
 	}
 }
 

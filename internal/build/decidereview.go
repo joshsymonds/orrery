@@ -139,7 +139,9 @@ func greenStart(view View) Action {
 
 // decideRepro returns the action for the reproduction of a test item's green unit, once the unit has no run. A
 // reproduction not yet started is started at the commit, and one that has not ended waits. One lost at a restart
-// reruns the unit. One that did not run is a note on the build (reproNoted): the reproduction is not a gate, so the
+// reruns the unit, unless the reproduction of the rerun just before it was lost at a restart too (reproLostAgain): then
+// it may be what takes orreryd down, so it is a note, as one that did not run is, and the green run starts. One that did
+// not run is a note on the build (reproNoted): the reproduction is not a gate, so the
 // green run starts once its note is kept. One that exited store.EnvironmentExit without timing out reruns the unit, or
 // hands it to the planner when it repeated an earlier reproduction of the unit, as environmentRerun decides, with the
 // newest lines of its own stderr (reproStderr). One that exited 0 without timing out goes to its judge
@@ -157,6 +159,10 @@ func decideRepro(view View) (Action, bool) {
 		return Action{Kind: ActNone}, true
 	}
 	if repro.NotRun == store.LostAtRestart {
+		if view.reproLostAgain() {
+			return reproNoted(view, "did not run: it was lost at a restart as the reproduction of the rerun before "+
+				"it was, at the same commit, so it may be what takes orreryd down and it was not run again")
+		}
 		return restartUnit(build), true
 	}
 	if repro.NotRun != "" {

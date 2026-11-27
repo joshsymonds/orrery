@@ -137,6 +137,19 @@ func (view View) reproRepeated() string {
 	return ""
 }
 
+// reproLostAgain reports whether the reproduction of view's unit was lost at a restart just as the reproduction of the
+// rerun before it was: the newest of ReproEarlier is that rerun's, and it was lost too.
+func (view View) reproLostAgain() bool {
+	n := len(view.ReproEarlier)
+	if n == 0 || view.Task.Build.Rerun == 0 {
+		return false
+	}
+	build := view.Task.Build
+	previous := RunID(unitScope(view.Epic, view.Task), view.Task.Seq, unitRepro, build.Attempt, build.Rerun-1)
+	last := view.ReproEarlier[n-1]
+	return last.ID == previous && last.NotRun == store.LostAtRestart
+}
+
 // releaseHold returns the action that releases a held build: it runs its unit again, with no held state.
 func releaseHold(build store.TaskBuild) Action {
 	build.Held = ""

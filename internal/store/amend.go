@@ -539,17 +539,20 @@ func settleRed(ctx context.Context, queries *sqlcgen.Queries, amendment Evidence
 }
 
 // redRepeated returns why run, the ended red run of a checking amendment, is not run again although it exited for its
-// environment: it failed the same way as the red run of an earlier attempt (EnvironmentRepeatedRun), read in the
-// caller's write. It returns "" when run is not such a run, so it is rerun when it is rerunnable at all.
+// environment or a restart lost it: it failed the same way as the red run of an earlier attempt
+// (EnvironmentRepeatedRun), or it was lost at a restart just as the red run of the attempt before it was
+// (lostAgainRun), read in the caller's write. It returns "" when run is not such a run, so it is rerun when it is
+// rerunnable at all.
 func redRepeated(
 	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, run EvidenceRun,
 ) (string, error) {
-	if run.NotCaptured == LostAtRestart {
-		return "", nil
-	}
-	earlier, found, err := repeatedRun(ctx, queries, run, amendment.RedAttempt, func(attempt int64) string {
+	redID := func(attempt int64) string {
 		return AmendmentWorkID(amendment.Epic, amendment.Seq, AmendmentRed, attempt)
-	})
+	}
+	if run.NotCaptured == LostAtRestart {
+		return lostAgainRun(ctx, queries, amendment.RedAttempt, redID)
+	}
+	earlier, found, err := repeatedRun(ctx, queries, run, amendment.RedAttempt, redID)
 	if err != nil || !found {
 		return "", err
 	}
@@ -588,6 +591,56 @@ func repeatedCheck(
 		}
 	}
 	return "", false, nil
+}
+
+// greenLostAgain returns why the green run and reproduction of a capturing amendment, one of which a restart lost, are
+// not run again: a part that was lost was lost just as the same part of the attempt before it was (lostAgainRun,
+// lostAgainCheck), read in the caller's write. It returns "" when no lost part was, so they are run again.
+func greenLostAgain(
+	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, green EvidenceRun, repro NodeCheck,
+) (string, error) {
+	if green.NotCaptured == LostAtRestart {
+		reason, err := lostAgainRun(ctx, queries, amendment.GreenAttempt, func(attempt int64) string {
+			greenID, _ := amendmentGreenIDs(amendment, attempt)
+			return greenID
+		})
+		if err != nil || reason != "" {
+			return reason, err
+		}
+	}
+	if amendment.ReproCheck == "" || repro.NotRun != LostAtRestart || amendment.GreenAttempt == 0 {
+		return "", nil
+	}
+	_, reproID := amendmentGreenIDs(amendment, amendment.GreenAttempt-1)
+	before, found, err := endedCheck(ctx, queries, reproID)
+	if err != nil || !found || before.NotRun != LostAtRestart {
+		return "", err
+	}
+	return amendmentLostAgain(before.ID), nil
+}
+
+// lostAgainRun returns why a run lost at a restart at attempt is not run again: the run idOf names for the attempt
+// before it, read in the caller's write, was lost at a restart too, at the same commit with no attempt between them
+// getting further, so the work may be what takes orreryd down. It returns "" at a first attempt and when the run
+// before it was not lost.
+func lostAgainRun(
+	ctx context.Context, queries *sqlcgen.Queries, attempt int64, idOf func(int64) string,
+) (string, error) {
+	if attempt == 0 {
+		return "", nil
+	}
+	before, found, err := endedRun(ctx, queries, idOf(attempt-1))
+	if err != nil || !found || before.NotCaptured != LostAtRestart {
+		return "", err
+	}
+	return amendmentLostAgain(before.ID), nil
+}
+
+// amendmentLostAgain returns the words an amendment's refusal or outcome gains when a run of its work was lost at a
+// restart just as earlier, the run of the attempt before it, was.
+func amendmentLostAgain(earlier string) string {
+	return fmt.Sprintf("; it was lost at a restart as the run %s of the attempt before it was, at the same commit, so "+
+		"it may be what takes orreryd down and it was not run again", earlier)
 }
 
 // amendmentRepeated returns the words an amendment's refusal or outcome gains when a run of its work exited
@@ -868,15 +921,16 @@ func settleGreen(ctx context.Context, queries *sqlcgen.Queries, amendment Eviden
 }
 
 // greenRepeated returns why the green run and reproduction of a capturing amendment, of which one at least gave no
-// result of its own, are not run again: neither was lost at a restart, and each that exited for its environment failed
-// the same way as the same part at an earlier attempt (EnvironmentRepeatedRun, EnvironmentRepeated), read in the
-// caller's write. It returns "" when they are to be run again.
+// result of its own, are not run again: each that exited for its environment failed the same way as the same part at
+// an earlier attempt (EnvironmentRepeatedRun, EnvironmentRepeated), or, when one was lost at a restart, it was lost
+// just as the same part of the attempt before it was (greenLostAgain), read in the caller's write. It returns "" when
+// they are to be run again.
 func greenRepeated(
 	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, green EvidenceRun, repro NodeCheck,
 ) (string, error) {
 	hasRepro := amendment.ReproCheck != ""
 	if green.NotCaptured == LostAtRestart || (hasRepro && repro.NotRun == LostAtRestart) {
-		return "", nil
+		return greenLostAgain(ctx, queries, amendment, green, repro)
 	}
 	var earlier []string
 	if rerunnableRun(green) {

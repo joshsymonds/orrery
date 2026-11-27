@@ -17,7 +17,8 @@ const (
 )
 
 // TestDecideGreenReproduction table-drives Decide for the green unit of a task whose item is a test item: the build
-// asks for the reproduction at the commit, waits for it, reruns one lost at a restart, notes one that did not run,
+// asks for the reproduction at the commit, waits for it, reruns one lost at a restart unless the rerun before it was
+// lost too, notes one that did not run,
 // starts the judge of one that exited 0, and starts the green run when its exit is what red predicts. A task of
 // another kind starts the green run with no reproduction.
 func TestDecideGreenReproduction(t *testing.T) {
@@ -38,6 +39,8 @@ func TestDecideGreenReproduction(t *testing.T) {
 		}
 	}
 	reproTask := store.EpicTask{Seq: 3, Build: build, Evidence: reproTestItem}
+	const lostTwice = "T3 attempt 1 reproduction: did not run: it was lost at a restart as the reproduction of the " +
+		"rerun before it was, at the same commit, so it may be what takes orreryd down and it was not run again"
 	startGreen := Action{
 		Kind: ActStartRun, Phase: StageGreen, ID: RunID(decideEpic, 3, StageGreen, 1, 2), Revision: reproRevision,
 	}
@@ -80,6 +83,30 @@ func TestDecideGreenReproduction(t *testing.T) {
 				Epic: decideEpic, Repro: ended(0, false, store.LostAtRestart), Task: reproTask,
 			},
 			want: Action{Kind: ActMove, Next: lostRerun},
+		},
+		{
+			name: "reproduction lost again after a rerun whose reproduction ran reruns the unit",
+			view: View{
+				Epic: decideEpic, Repro: ended(0, false, store.LostAtRestart), Task: reproTask,
+				ReproEarlier: []store.NodeCheck{{
+					ID: RunID(decideEpic, 3, unitRepro, 1, 1), State: store.NodeEnded, Exit: store.EnvironmentExit,
+				}},
+			},
+			want: Action{Kind: ActMove, Next: lostRerun},
+		},
+		{
+			name: "reproduction lost at a restart just as the rerun before it was is a note",
+			view: View{
+				Epic: decideEpic, Repro: ended(0, false, store.LostAtRestart), Task: reproTask,
+				ReproEarlier: []store.NodeCheck{{
+					ID: RunID(decideEpic, 3, unitRepro, 1, 1), State: store.NodeEnded, NotRun: store.LostAtRestart,
+				}},
+			},
+			want: Action{
+				Kind: ActMove, Next: build,
+				Notes: []string{lostTwice},
+				Tells: []string{lostTwice},
+			},
 		},
 		{
 			name: "reproduction not run is a note on the first attempt",
