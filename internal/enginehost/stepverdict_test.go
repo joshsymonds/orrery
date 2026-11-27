@@ -189,8 +189,8 @@ func TestAssertionsMismatchNamesAnUnknownResult(t *testing.T) {
 }
 
 // TestVerdictResultsAreReadByPosition: each result is the assertion at its position, whatever text and kind the agent
-// wrote there or whether it wrote any. The return is accepted, the kept return carries the gate's own text and kind,
-// and the verdict's reasons name the gate's text.
+// wrote there or whether it wrote any, as long as no result names another position's assertion. The return is
+// accepted, the kept return carries the gate's own text and kind, and the verdict's reasons name the gate's text.
 func TestVerdictResultsAreReadByPosition(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -202,13 +202,6 @@ func TestVerdictResultsAreReadByPosition(t *testing.T) {
 			results: []verdictTestEntry{
 				verdictTestResult("keeps the public API", gates.KindMustNot, "holds"),
 				verdictTestResult(verdictTestMustNot, gates.KindMustNot, "fails"),
-			},
-		},
-		{
-			name: "texts swapped",
-			results: []verdictTestEntry{
-				verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
-				verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
 			},
 		},
 		{
@@ -225,7 +218,8 @@ func TestVerdictResultsAreReadByPosition(t *testing.T) {
 			f := newVerdictFixture(t, nil)
 			_, done := f.start(t)
 
-			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", tc.results, nil)})
+			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", tc.results,
+				[]verdictTestFinding{verdictTestCiting("2")})})
 			waitRunEnd(t, done)
 
 			if got := len(f.sessions.continuedTexts()); got != 0 {
@@ -353,9 +347,10 @@ func TestVerdictNotAllHeldEndsGateFailed(t *testing.T) {
 	}
 }
 
-// TestVerdictFailsWithoutCitingFindingEndsByItsVerdict: a fails result is read by its position, so a return whose
-// finding does not cite the assertion's text, or that raises no finding, is not sent back: it ends by its verdict.
-func TestVerdictFailsWithoutCitingFindingEndsByItsVerdict(t *testing.T) {
+// TestVerdictFailsWithoutCitingFindingIsSentBack: a fails result needs a finding that cites it, so a return that
+// raises none, or whose findings cite something else, is sent back with what to add, and the corrected return ends by
+// its verdict.
+func TestVerdictFailsWithoutCitingFindingIsSentBack(t *testing.T) {
 	t.Parallel()
 	failsMust := []verdictTestEntry{
 		verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
@@ -366,7 +361,8 @@ func TestVerdictFailsWithoutCitingFindingEndsByItsVerdict(t *testing.T) {
 		findings []verdictTestFinding
 	}{
 		{name: "no finding"},
-		{name: "finding cites other words", findings: []verdictTestFinding{verdictTestCiting("assertion 1")}},
+		{name: "finding cites the other assertion", findings: []verdictTestFinding{verdictTestCiting("2")}},
+		{name: "finding cites other words", findings: []verdictTestFinding{verdictTestCiting("the API")}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -375,10 +371,13 @@ func TestVerdictFailsWithoutCitingFindingEndsByItsVerdict(t *testing.T) {
 			_, done := f.start(t)
 
 			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", failsMust, tc.findings)})
+			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", failsMust,
+				[]verdictTestFinding{verdictTestCiting(verdictTestMust)})})
 			waitRunEnd(t, done)
 
-			if got := len(f.sessions.continuedTexts()); got != 0 {
-				t.Fatalf("Continue called %d times, want 0", got)
+			texts := f.sessions.continuedTexts()
+			if len(texts) != 1 || !strings.Contains(texts[0], "no finding cites it") {
+				t.Fatalf("Continue texts = %q, want one sending back the uncited failure", texts)
 			}
 			row := f.row(t)
 			if row.End != stepLoopEndGateFailed || row.Reason != "fails: "+verdictTestMust {
@@ -386,6 +385,51 @@ func TestVerdictFailsWithoutCitingFindingEndsByItsVerdict(t *testing.T) {
 					"fails: "+verdictTestMust)
 			}
 		})
+	}
+}
+
+// TestCitesResult: a finding cites a result by its assertion's text, by the text the result itself carries, or by
+// its number, and by nothing else.
+func TestCitesResult(t *testing.T) {
+	t.Parallel()
+	cites := []string{verdictTestMust, " " + verdictTestMust + " ", "1", "#1", "assertion 1", "result 1", "keeps the API"}
+	for _, citation := range cites {
+		if !citesResult([]verdictFinding{{Citation: citation}}, 0, verdictTestMust, "keeps the API") {
+			t.Errorf("citesResult(%q) = false, want true", citation)
+		}
+	}
+	for _, citation := range []string{"", "2", "assertion 2", verdictTestMustNot, "the API"} {
+		if citesResult([]verdictFinding{{Citation: citation}}, 0, verdictTestMust, "keeps the API") {
+			t.Errorf("citesResult(%q) = true, want false", citation)
+		}
+	}
+	if citesResult([]verdictFinding{{Citation: ""}}, 0, verdictTestMust, "") {
+		t.Errorf("citesResult of an empty citation for a result with no text = true, want false")
+	}
+}
+
+// TestVerdictReorderedResultsAreSentBack: a result that names the assertion of another position was moved, so a
+// return whose results are out of order is sent back rather than read by position against the wrong assertions.
+func TestVerdictReorderedResultsAreSentBack(t *testing.T) {
+	t.Parallel()
+	f := newVerdictFixture(t, nil)
+	_, done := f.start(t)
+	swapped := []verdictTestEntry{
+		verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
+		verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
+	}
+
+	f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", swapped,
+		[]verdictTestFinding{verdictTestCiting(verdictTestMust)})})
+	f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", verdictTestHolds(), nil)})
+	waitRunEnd(t, done)
+
+	texts := f.sessions.continuedTexts()
+	if len(texts) != 1 || !strings.Contains(texts[0], "result 1 names assertion 2") {
+		t.Fatalf("Continue texts = %q, want one sending back the reordered results", texts)
+	}
+	if row := f.row(t); row.End != stepLoopEndDone {
+		t.Fatalf("end = %q, want done once the results come in order", row.End)
 	}
 }
 

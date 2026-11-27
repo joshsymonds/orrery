@@ -25,7 +25,7 @@ The gate's limit, in seconds, bounds the review. When it runs out, end judging a
 
 Give each declared assertion exactly one entry in results, in declaration order. Each entry is read as the assertion at its position, and the engine fills in its assertion text and kind, so you may leave them out. Set result to one of:
 - holds: the revision satisfies the assertion. Put the observed evidence in evidence.
-- fails: the revision violates the assertion. Also add one entry to findings for it, with citation set to the assertion's text, and id, claim, location as file:line, evidence as the observed behavior, and verify_by as a concrete check that would confirm or disprove the claim. For an introduced security or data-loss claim, fill precondition and consequence.
+- fails: the revision violates the assertion. Also add one entry to findings for it, with citation set to the assertion's text or its number, and id, claim, location as file:line, evidence as the observed behavior, and verify_by as a concrete check that would confirm or disprove the claim. For an introduced security or data-loss claim, fill precondition and consequence.
 - undetermined: the revision does not supply the evidence needed to judge the assertion, or the limit ran out first. Name what is missing in evidence, and list it in missing_evidence.
 
 Only a fails result becomes a finding. An empty findings array means no assertion failed. Anything else you notice, including preferences and opportunities beyond the assertions, goes in observations with its location and the reason it is not a finding.

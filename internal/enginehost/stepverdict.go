@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/gates"
@@ -75,7 +77,9 @@ func (r *stepRun) assertionsCheck(
 
 // assertionsMismatch returns the first way ret's results differ from assertions, or "" when they agree. The results
 // must be one per assertion, read by position, and each result must be holds, fails or undetermined. The text and kind
-// a result carries are not read: the assertion at its position supplies them.
+// a result carries are not required: the assertion at its position supplies them. A result whose text is that of the
+// assertion at another position was moved, so the results are out of order and the return is sent back. A fails
+// result needs a finding that cites it (citesResult), since a failure with nothing to show is no finding to act on.
 func assertionsMismatch(assertions []gates.Assertion, ret verdictReturn) string {
 	if len(ret.Results) != len(assertions) {
 		return fmt.Sprintf("results has %d entries for %d assertions", len(ret.Results), len(assertions))
@@ -87,8 +91,32 @@ func assertionsMismatch(assertions []gates.Assertion, ret verdictReturn) string 
 			return fmt.Sprintf("result %d of assertion %q is %q, want holds, fails or undetermined",
 				i+1, assertions[i].Text, res.Result)
 		}
+		if j := slices.IndexFunc(assertions, func(a gates.Assertion) bool { return a.Text == res.Assertion }); j >= 0 &&
+			j != i {
+			return fmt.Sprintf("result %d names assertion %d, %q: give the results in declaration order, one per "+
+				"assertion", i+1, j+1, res.Assertion)
+		}
+		if res.Result == verdictFails && !citesResult(ret.Findings, i, assertions[i].Text, res.Assertion) {
+			return fmt.Sprintf("result %d fails assertion %q and no finding cites it: add a finding whose citation "+
+				"is the assertion's text or its number, %d", i+1, assertions[i].Text, i+1)
+		}
 	}
 	return ""
+}
+
+// citesResult reports whether a finding among findings cites the result at index i, whose assertion's text is text and
+// which the gate wrote as written: by the assertion's text, by the text the result itself carries, or by its number
+// counted from 1, alone or as `assertion <n>`, `result <n>` or `#<n>`.
+func citesResult(findings []verdictFinding, i int, text, written string) bool {
+	n := strconv.Itoa(i + 1)
+	return slices.ContainsFunc(findings, func(f verdictFinding) bool {
+		citation := strings.TrimSpace(f.Citation)
+		switch citation {
+		case text, n, "#" + n, "assertion " + n, "result " + n:
+			return true
+		}
+		return written != "" && citation == strings.TrimSpace(written)
+	})
 }
 
 // fillAssertions returns value with the assertion and kind of each result set to those of the assertion at its
