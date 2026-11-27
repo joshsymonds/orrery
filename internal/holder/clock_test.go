@@ -17,8 +17,6 @@ type fakeClock struct {
 	mu      sync.Mutex
 	now     time.Time
 	waiters []fakeWaiter
-	// arms counts every waiter ever registered, fired or not.
-	arms int
 	// armed is closed and replaced each time a waiter registers, so waitArmed can block without polling.
 	armed chan struct{}
 }
@@ -38,7 +36,6 @@ func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 
 	fire := make(chan time.Time, 1)
 	c.waiters = append(c.waiters, fakeWaiter{deadline: c.now.Add(d), fire: fire})
-	c.arms++
 	close(c.armed)
 	c.armed = make(chan struct{})
 	c.fireDueLocked()
@@ -71,24 +68,26 @@ func (c *fakeClock) fireDueLocked() {
 // waitArmed blocks until at least n unfired waiters are armed. It has no deadline of its own.
 func (c *fakeClock) waitArmed(tb testing.TB, n int) {
 	tb.Helper()
+	c.waitArmedOr(n, nil)
+}
 
+// waitArmedOr blocks until at least n unfired waiters are armed, and reports true, or until done closes first, and
+// reports false. A nil done never closes. It has no deadline of its own.
+func (c *fakeClock) waitArmedOr(n int, done <-chan struct{}) bool {
 	for {
 		c.mu.Lock()
 		count := len(c.waiters)
 		armed := c.armed
 		c.mu.Unlock()
 		if count >= n {
-			return
+			return true
 		}
-		<-armed
+		select {
+		case <-armed:
+		case <-done:
+			return false
+		}
 	}
-}
-
-// armCount returns how many waiters have ever been registered on the clock, fired or not.
-func (c *fakeClock) armCount() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.arms
 }
 
 func requireFired(tb testing.TB, ch <-chan time.Time) {
