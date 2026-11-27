@@ -128,10 +128,10 @@ const apiErrorRateLimit = "rate_limit"
 // stepGitLines on host when nil. stateDir and scope are the state directory and the systemd-run scope the gate's
 // holder runs under. A read-only
 // step runs in dir too, and each of its returns is compared with checkout, the state its checkout was in at its start; a
-// moved checkout ends it checks_failed. A read-only step's done return passes on its schema check alone. A nil cleanup
-// has nothing to run. The watch reads now as its clock, time.Now when now is nil, and allows the step modelLimit of model
-// time. The run's deadline timer is armed with newTimer, and when it fires the loop checks the watch and the agent
-// gate's limit; a nil newTimer arms none. A nil haiku makes no monitor or judge calls.
+// moved checkout fails the return, which is sent back to restore it. A read-only step's done return passes on its
+// schema check alone. A nil cleanup has nothing to run. The watch reads now as its clock, time.Now when now is nil, and
+// allows the step modelLimit of model time. The run's deadline timer is armed with newTimer, and when it fires the loop
+// checks the watch and the agent gate's limit; a nil newTimer arms none. A nil haiku makes no monitor or judge calls.
 // prompt is the step's first prompt, which the judge is given with each done return. agentGate is the agent gate a step
 // runs, nil for any other step: each schema-valid return is checked against its assertions, and never judged. A check at
 // or past the limit of wall time from the run's start ends an agent gate step overtime. returnCheck, when set, checks
@@ -550,19 +550,15 @@ func (r *stepRun) awaitingChildren(ctx context.Context, value json.RawMessage) b
 }
 
 // resumeReturn takes up a step whose latest return is stored and covered by its turn end, so nothing has been sent
-// since that return. A return that is not done stays open while a step it started runs (see awaitingChildren). A stored
-// failed checkout check ends it checks_failed, as judge would have, and its other failed checks go to retry, as judge
-// sends them, and are compared with the round sent back before them, whose key the row stores. A done return is judged
-// as judge judges it, and any other return ends the step returned. It reports whether the run goes on.
+// since that return. A return that is not done stays open while a step it started runs (see awaitingChildren). Its
+// failed checks, a failed checkout check among them, go to retry, as judge sends them, and are compared with the round
+// sent back before them, whose key the row stores. A done return is judged as judge judges it, and any other return
+// ends the step returned. It reports whether the run goes on.
 func (r *stepRun) resumeReturn(ctx context.Context, row store.StepRow) bool {
 	if r.awaitingChildren(ctx, json.RawMessage(row.Result)) {
 		return true
 	}
 	checks := stepLoopRoundChecks(row.Checks, row.LoopRound)
-	if check, moved := stepLoopCheckoutFailure(checks); moved {
-		r.finish(ctx, stepLoopEndChecksFailed, "", check.Name+": "+check.Detail)
-		return false
-	}
 	if len(stepLoopFailures(checks)) > 0 {
 		return r.retry(ctx, row.LoopRound, checks)
 	}
@@ -787,11 +783,12 @@ func joinNudges(first, second string) string {
 }
 
 // judge checks the return of round and stores it with its checks and the loop state, in one commit. A read-only step whose
-// checkout moved is stored with its failed checkout check and ends checks_failed at once, with nothing sent back and no
-// judge call. An agent gate step's schema-valid return is also checked against the gate's assertions, and it ends done or
-// gate_failed without a judge call. A schema-valid return of a step with a return check is checked by it. A done return
-// whose checks all passed is judged, unless the step has a return check, which ends it done without a judge call. Any
-// other return ends the step, or its failed checks are sent back (see retry). It reports whether the run goes on.
+// checkout moved has its failed checkout check among the round's checks, so the round is sent back to restore it and
+// is never judged. An agent gate step's schema-valid return is also checked against the gate's assertions, and it ends
+// done or gate_failed without a judge call. A schema-valid return of a step with a return check is checked by it. A
+// done return whose checks all passed is judged, unless the step has a return check, which ends it done without a
+// judge call. Any other return ends the step, or its failed checks are sent back (see retry). It reports whether the
+// run goes on.
 func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) bool {
 	if !r.enterChecks(ctx) {
 		return false
@@ -803,8 +800,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 	}
 	checks := []store.StepCheck{schema}
 	if check, moved := r.checkoutMove(ctx, round); moved {
-		r.endCheckoutMoved(ctx, round, value, append(checks, check), check)
-		return false
+		checks = append(checks, check)
 	}
 	var head struct {
 		Status string          `json:"status"`
@@ -896,19 +892,6 @@ func (r *stepRun) checkoutMove(ctx context.Context, round int) (store.StepCheck,
 		return store.StepCheck{}, false
 	}
 	return stepLoopRecord(round, check), true
-}
-
-// endCheckoutMoved stores value's return with checks, which end with its failed checkout check, and ends the step
-// checks_failed at once. Nothing is sent back and no judge call runs.
-func (r *stepRun) endCheckoutMoved(
-	ctx context.Context, round int, value json.RawMessage, checks []store.StepCheck, check store.StepCheck,
-) {
-	ret := store.StepReturn{ID: r.id, Result: string(value), Checks: checks}
-	if err := r.commitReturn(ctx, round, ret); err != nil {
-		r.finish(ctx, stepLoopEndFailed, "", fmt.Sprintf("record return of step %s: %v", r.id, err))
-		return
-	}
-	r.finish(ctx, stepLoopEndChecksFailed, "", check.Name+": "+check.Detail)
 }
 
 // stepLoopCheckoutFailure returns the failed checkout check among checks, and whether there is one.
@@ -1245,13 +1228,14 @@ func stepCheckTail(tail string) string {
 // it. The turn stage is stored before the Continue sends the prompt. It reports whether the run goes on.
 func (r *stepRun) retry(ctx context.Context, round int, checks []store.StepCheck) bool {
 	failures := stepLoopFailures(checks)
+	_, moved := stepLoopCheckoutFailure(checks)
 	key, head := r.repeatKey(ctx, checks)
 	if key != "" && key == r.failure {
-		r.finish(ctx, stepLoopEndChecksFailed, "", stepLoopRepeatReason(round, r.writing, head, failures))
+		r.finish(ctx, stepLoopEndChecksFailed, "", stepLoopRepeatReason(round, moved, r.writing, head, failures))
 		return false
 	}
 	r.failure = key
-	prompt := StepPrompt{Text: r.sendBackText(failures), Sender: store.PromptSenderEngine, Round: round}
+	prompt := StepPrompt{Text: r.sendBackText(failures, moved), Sender: store.PromptSenderEngine, Round: round}
 	return r.continueStep(ctx, prompt) == nil
 }
 

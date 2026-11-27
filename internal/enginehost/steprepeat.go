@@ -50,9 +50,15 @@ func (r *stepRun) repeatKey(ctx context.Context, checks []store.StepCheck) (key,
 	return hex.EncodeToString(sum[:]), head
 }
 
-// repeatLines returns the lines a failed round with checks is compared with the round before it by: each failed check
-// gives its line as stepLoopFailures gives it, except a gate check, which gives the lines gateLines gives.
+// repeatLines returns the lines a failed round with checks is compared with the round before it by. A round whose
+// checkout check failed is compared by that check's line alone: a read-only step must restore its checkout before
+// anything else it returns counts, so a checkout moved as it was in the round before repeats that round, whatever else
+// the round's return changed. Otherwise each failed check gives its line as stepLoopFailures gives it, except a gate
+// check, which gives the lines gateLines gives.
 func (r *stepRun) repeatLines(checks []store.StepCheck) []string {
+	if check, moved := stepLoopCheckoutFailure(checks); moved {
+		return stepLoopFailures([]store.StepCheck{check})
+	}
 	var lines []string
 	for _, check := range checks {
 		switch {
@@ -98,27 +104,37 @@ func stepLoopMasked(line string) string {
 	return stepLoopDigitWord.ReplaceAllString(strings.TrimSpace(line), "#")
 }
 
-// sendBackText returns the prompt a failed round is sent back with: its failure lines, each on a line of its own, and
-// then what the next return must change for the step to go on.
-func (r *stepRun) sendBackText(failures []string) string {
+// sendBackText returns the prompt a failed round is sent back with: its failure lines, each on a line of its own, then,
+// when its checkout check failed, what restoring the checkout means, and last what the next return must change for the
+// step to go on.
+func (r *stepRun) sendBackText(failures []string, moved bool) string {
 	var text strings.Builder
 	text.WriteString("Your return failed these checks. Return again with a result that passes them:\n- ")
 	text.WriteString(strings.Join(failures, "\n- "))
-	if r.writing {
+	switch {
+	case moved:
+		fmt.Fprintf(&text, "\nThis step is read-only, so its checkout must stay as the step started it. "+
+			"Restore the checkout to commit %s, with no changed, staged or untracked file that git does not ignore, "+
+			"and base your next return on the code as it is at that commit. "+
+			"A next return whose checkout check fails as this one did ends the step.", r.checkout.head)
+	case r.writing:
 		text.WriteString("\nA next return that fails the same checks with the same lines, with no new commit, " +
 			"ends the step.")
-	} else {
+	default:
 		text.WriteString("\nA next return that fails the same checks with the same lines ends the step.")
 	}
 	return text.String()
 }
 
 // stepLoopRepeatReason returns the reason a step ends checks_failed when round repeats the round before it: that the
-// same checks failed with the same lines and, for a writing step, that HEAD is still head, then the round's failure
-// lines joined with "; ".
-func stepLoopRepeatReason(round int, writing bool, head string, failures []string) string {
+// checkout check failed with the same line, when it failed, or that the same checks failed with the same lines and, for
+// a writing step, that HEAD is still head, then the round's failure lines joined with "; ".
+func stepLoopRepeatReason(round int, moved, writing bool, head string, failures []string) string {
 	what := "the same checks failed with the same lines"
-	if writing {
+	switch {
+	case moved:
+		what = "the checkout check failed with the same line, so the checkout was not restored"
+	case writing:
 		what += fmt.Sprintf(" and HEAD is still %s, with no new commit", head)
 	}
 	return fmt.Sprintf("round %d repeated round %d: %s; %s", round, round-1, what, strings.Join(failures, "; "))
