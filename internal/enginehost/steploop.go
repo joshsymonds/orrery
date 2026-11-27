@@ -137,8 +137,10 @@ const apiErrorRateLimit = "rate_limit"
 // runs, nil for any other step: each schema-valid return is checked against its assertions, and never judged. A check at
 // or past the limit of wall time from the run's start ends an agent gate step overtime. returnCheck, when set, checks
 // every schema-valid return: its failure lines are stored as the return check and sent back, and a step with one is
-// never judged. publish is called with the step's id once the run's end or hold is stored, and a nil publish, which
-// newStepRun makes a no-op, reports nothing. wake is called after each prompt the run sends its session and after each
+// never judged. An unjudged step is never judged either: its done return that passes its checks ends done, since its
+// caller's own gates judge its work. publish is called with the step's id once the run's end or hold is stored, and a
+// nil publish, which newStepRun makes a no-op, reports nothing. wake is called after each prompt the run sends its
+// session and after each
 // resume of a limited run, so a caller event that waited on the step is offered again, and a nil wake does nothing.
 type stepRunConfig struct {
 	id          string
@@ -156,6 +158,7 @@ type stepRunConfig struct {
 	newTimer    func(time.Duration) (<-chan time.Time, func() bool)
 	agentGate   *gates.Gate
 	returnCheck func(value json.RawMessage) []string
+	unjudged    bool
 	publish     func(ctx context.Context, id string)
 	wake        func()
 
@@ -955,11 +958,11 @@ func (r *stepRun) valueChecks(round int, value json.RawMessage,
 	return checks, verdict
 }
 
-// endDoneReturn ends a done return whose checks all passed. A step with a return check ends done without a judge call,
-// and any other step's return is judged by judgeReturn. It reports whether the run goes on.
+// endDoneReturn ends a done return whose checks all passed. A step with a return check, and an unjudged step, ends done
+// without a judge call, and any other step's return is judged by judgeReturn. It reports whether the run goes on.
 func (r *stepRun) endDoneReturn(ctx context.Context, round int, value json.RawMessage, commit, status string,
 	checks []store.StepCheck) bool {
-	if r.returnCheck != nil {
+	if r.returnCheck != nil || r.unjudged {
 		r.finish(ctx, stepLoopEndDone, status, "")
 		return false
 	}

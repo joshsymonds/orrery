@@ -10,10 +10,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// endGoalUnmet is the end of an implementer step whose judge found the goal unmet on its second verdict. Its return is
-// kept, and the implementer's commit is read from it.
-const endGoalUnmet = "goal_unmet"
-
 // statusNeedsContext is the status of an implementer return that asks for the files it needs beyond its owned list.
 const statusNeedsContext = "needs_context"
 
@@ -282,7 +278,7 @@ func decideImplement(view View) Action {
 		return Action{Kind: ActRefs, Next: build, Reason: reason, Tells: tells}
 	}
 	switch step.End {
-	case endDone, endGoalUnmet:
+	case endDone:
 		ret, ok := parseImplementerReturn(step.Result)
 		if !ok {
 			return silentSpend(view, endText(step))

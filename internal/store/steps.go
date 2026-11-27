@@ -61,7 +61,7 @@ type StepNeed struct {
 // Agents is the JSON object of the inline agent definitions the step is started with, empty when it has none. Caller is
 // the session or pane that started the step. It resolves to its sessions row in the same write as the step's row, and
 // the row stores that row's id, or "" when no row resolves. Purpose is what the step is for, stored as given; empty
-// until SetStepPurpose stores one.
+// until SetStepPurpose stores one. Unjudged is whether the step's done return ends done with no judge call.
 type StepAdd struct {
 	ID           string
 	Agent        string
@@ -77,6 +77,7 @@ type StepAdd struct {
 	ReadOnly     bool
 	Owned        []string
 	Unowned      bool
+	Unjudged     bool
 	Gate         []string
 	GateName     string
 	GateSource   string
@@ -184,7 +185,7 @@ type StepBlock struct {
 // StepRow is a step row. Ended is zero while End is empty, LoopLimitResets is zero when the limit's reset is unknown,
 // LoopGateFrom is zero unless an agent gate step was resumed from a usage limit, and LoopStageFrom is zero when the
 // stage was stored with no start. Caller is the id of the sessions row that started the step, "" when none resolved.
-// Lines is the step's line counts, zero when no count was taken.
+// Lines is the step's line counts, zero when no count was taken. Unjudged is whether the step was started unjudged.
 type StepRow struct {
 	ID              string
 	Agent           string
@@ -200,6 +201,7 @@ type StepRow struct {
 	ReadOnly        bool
 	Owned           []string
 	Unowned         bool
+	Unjudged        bool
 	Gate            []string
 	GateName        string
 	GateSource      string
@@ -277,7 +279,7 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 		GateSource: op.GateSource, GateNeeds: string(gateNeeds), GateLimit: int64(op.GateLimit),
 		ModelLimit: int64(op.ModelLimit), Started: now.Unix(), Epic: op.Epic, Task: op.Task,
 		LoopStage: StepStageTurn, LoopStageFrom: now.Unix(), Agents: op.Agents, Caller: caller, Host: host,
-		Purpose: op.Purpose,
+		Purpose: op.Purpose, Unjudged: boolInt(op.Unjudged),
 	}); err != nil {
 		return fmt.Errorf("insert step %s: %w", op.ID, err)
 	}
@@ -596,6 +598,7 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		ReadOnly:        row.ReadOnly,
 		Owned:           owned,
 		Unowned:         row.Unowned != 0,
+		Unjudged:        row.Unjudged != 0,
 		Gate:            gate,
 		GateName:        row.GateName,
 		GateSource:      row.GateSource,

@@ -49,15 +49,16 @@ func requestsFixture(t *testing.T, verify bool, ret string) *passFixture {
 	return f
 }
 
-// expectTestRunStart fails the test unless start is the step of test run position: the test runner's agent, read-only
-// and scratch in the epic's repository at revision, running command under its derived id.
+// expectTestRunStart fails the test unless start is the step of test run position: the test runner's agent, read-only,
+// scratch and unjudged in the epic's repository at revision, running command under its derived id. It is unjudged since
+// the verifiers judge what its output shows.
 func (f *passFixture) expectTestRunStart(start enginehost.StepStart, position int64, command, revision string) {
 	f.t.Helper()
 	want := testrunner.Prompt(testrunner.Request{Command: command, Revision: revision})
 	if start.ID != passTestRun(position) || start.Agent != "claude-tests" || !start.ReadOnly || !start.Scratch ||
-		start.Workspace != f.repo || start.Revision != revision || start.Prompt != want ||
+		!start.Unjudged || start.Workspace != f.repo || start.Revision != revision || start.Prompt != want ||
 		start.Epic != passEpic || start.Task != taskLabel(1) {
-		f.t.Errorf("test run start %+v, want run %d of %q at %s read-only and scratch in %s under %s",
+		f.t.Errorf("test run start %+v, want run %d of %q at %s read-only, scratch and unjudged in %s under %s",
 			start, position, command, revision, f.repo, passTestRun(position))
 	}
 }

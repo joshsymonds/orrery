@@ -104,6 +104,10 @@ const stepDefaultModelLimit = 60 * time.Minute
 // check named return and sent back to the session, and a step with a ReturnCheck is never judged by Haiku. It is
 // Go-only: the Steps proto does not carry it, so only an in-process caller sets it.
 //
+// Unjudged, set, ends a done return that passes its checks done with no Haiku judge call, for a caller whose own gates
+// judge the step's work. The row stores it, so a re-adopted step is not judged either. It is Go-only, as ReturnCheck
+// is, so a step started through the Steps service is judged as before.
+//
 // Purpose is the step's purpose, stored with it. Empty asks Haiku for one from the step's prompt, when a Haiku caller is
 // configured; the answer is stored once it arrives, and the start does not wait for it (see askStepPurpose).
 //
@@ -135,6 +139,7 @@ type StepStart struct {
 	AgentGate   *gates.Gate
 	CommandGate *gates.Gate
 	ReturnCheck func(value json.RawMessage) []string
+	Unjudged    bool
 	Carry       []string
 }
 
@@ -352,7 +357,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		Workspace: start.Workspace, Revision: commit, DoneValue: doneValue, ReadOnly: start.ReadOnly,
 		Owned: start.Owned, Unowned: start.Unowned, Gate: gate.argv, GateName: gate.name, GateSource: gate.source,
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
-		Purpose: start.Purpose, Caller: start.Caller, Host: hostName,
+		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
 	}
 	cfg := stepRunConfig{
 		id: id, schema: start.Schema, doneValue: doneValue, sessions: s.sessions, store: s.store, writer: s.writer,
@@ -361,7 +366,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		gate:      gate.argv,
 		gateLimit: gateLimit, gateName: gate.name, gateSource: gate.source, grant: gate.grant, pools: s.pools,
 		environ: s.environ, prompt: start.Prompt, now: s.now, modelLimit: modelLimit, agentGate: gate.agent,
-		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck,
+		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
 		publish: s.publish,
 		wake:    s.stored,
 	}

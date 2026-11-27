@@ -159,6 +159,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		start:      row.Revision,
 		owned:      row.Owned,
 		unowned:    row.Unowned,
+		unjudged:   row.Unjudged,
 		gate:       row.Gate,
 		gateLimit:  row.GateLimit,
 		gateName:   row.GateName,

@@ -1332,6 +1332,7 @@ type Step struct {
 	Host            string
 	Purpose         string
 	LoopFailure     string
+	Unjudged        int64
 }
 
 type StepListing struct {

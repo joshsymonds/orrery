@@ -329,9 +329,9 @@ func TestDecideImplement(t *testing.T) {
 			}},
 		},
 		{
-			name: "goal unmet without a commit guards the head before green at the head",
+			name: "done without a commit guards the head before green at the head",
 			view: View{
-				Epic: decideEpic, Head: "head-sha", Step: implementStep("goal_unmet", "", doneNoCommit, ""),
+				Epic: decideEpic, Head: "head-sha", Step: implementStep("done", "", doneNoCommit, ""),
 				Task: store.EpicTask{Seq: 3, Build: implement},
 			},
 			want: Action{Kind: ActGuard, Next: store.TaskBuild{
