@@ -176,6 +176,20 @@ The proto files carry no `go_package` option. Managed mode in `proto/buf.gen.yam
 
 After changing `proto/`, run `just generate`, then `just proto-lint`, `just proto-breaking` and `just check`.
 
+### Commands that rewrite tracked files
+
+A read-only step, such as a verifier or a judge, must not run these, because each one writes files that git tracks:
+
+- `just generate`, and every recipe that runs it: `just gen-diff`, `just check` (through `gen-diff`) and `just check-changed` when `proto/` changed (it runs `gen-diff` then). `generate` writes the generated code the table above lists and `internal/store/schema.sql`.
+- `just tokens`, which writes `web/visual/system/tokens.css`, `web/src/tokens.css`, `web/src/tokens/rules.ts` and `OrreryTokens.kt` from `web/visual/system/tokens.json`.
+- `just test-budget-update` and `just remote-test-budget-update`, which rewrite `testdata/test-budget.json`.
+- `just bump-nix`, which rewrites `devenv.yaml`, `flake.nix`, `devenv.lock` and `flake.lock`.
+- `just android-font`, which rewrites the fonts under `android/app/src/main/res/font/`.
+- `just round6-names`, which rewrites `web/src/catalog/round6.json`, and `just tui-shots`, which rewrites `docs/img/tree.png`.
+- `golangci-lint fmt`, which rewrites Go files with the configured formatters, and `golangci-lint run --fix`, which applies the linters' fixes. `just lint` runs neither.
+
+`just web-check`, `scripts/gen-stories.sh` and the catalog recipes write only ignored files: `web/build/` and `web/src/catalog/*.gen.ts`.
+
 ## The remote gate box
 
 `scripts/gate-remote.sh` runs a gate command on an `orrery-gate` EC2 box, so heavy checks leave your machine's cores alone. `just remote` is its entry point. It runs the command with `scripts/in-devenv` on the box, through a systemd user scope, and streams the output back.
