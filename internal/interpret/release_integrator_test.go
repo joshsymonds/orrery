@@ -917,6 +917,24 @@ func TestReleaseCleanMergeReadoptCheck(t *testing.T) {
 	}
 }
 
+// TestReleaseIntegratorReadoptRefusesARowUnderAnotherID: a running integrator row whose id is not the id its round has
+// now, as a step an orreryd before the work part's rename started under "integrator 1", is refused, so it is not
+// re-adopted and ends engine_restarted, and the round the release starts under its own id has the worktree to itself.
+func TestReleaseIntegratorReadoptRefusesARowUnderAnotherID(t *testing.T) {
+	t.Parallel()
+	w := newCleanWorld(t)
+	w.pass()
+	row, err := w.runner.storedStep(t.Context(), runEpic, w.integratorID())
+	if err != nil {
+		t.Fatalf("stored integrator step: %v", err)
+	}
+	row.ID = w.generationID("integrator 1")
+	check, err := ReadoptCheck(w.s, hostexec.LocalHosts(), w.runner.getenv)(t.Context(), row)
+	if check != nil || err == nil || !strings.Contains(err.Error(), "is not the release integrator round") {
+		t.Errorf("ReadoptCheck of a row under the old work part = %v, %v, want it refused", check != nil, err)
+	}
+}
+
 // TestStopEpicStopsTheOpenIntegrator: StopEpic on a releasing epic whose release integrator runs names that step as
 // the one to stop.
 func TestStopEpicStopsTheOpenIntegrator(t *testing.T) {
