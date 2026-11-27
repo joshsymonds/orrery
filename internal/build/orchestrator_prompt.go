@@ -98,8 +98,7 @@ func (r *Runner) requestTaskLines(
 		gate,
 		"Evidence item: "+string(item),
 		"Base: "+task.Build.Base,
-		fmt.Sprintf("Attempt %d, rerun %d, decisions %d of %d", task.Build.Attempt, task.Build.Rerun,
-			task.Build.Decisions, decisionLimit),
+		fmt.Sprintf("Attempt %d, rerun %d, decisions %d", task.Build.Attempt, task.Build.Rerun, task.Build.Decisions),
 	)
 	for _, turn := range epic.Turns {
 		if turn.Seq == task.Turn {
@@ -387,8 +386,7 @@ func (r *Runner) historyLines(ctx context.Context, epic string, task store.EpicT
 
 // historyOf returns the History section of task from rows, its steps in the order they started: each earlier
 // orchestrator step that ended, with its decision, the fields its version changes or its question, and its reason, and
-// how the implementer's next run ended, or that it reached no decision; then how many decisions are left before orreryd
-// settles the request without one.
+// how the implementer's next run ended; a blocked one with what it lacked; or that it reached no decision.
 func historyOf(rows []store.StepRow, task store.EpicTask) []string {
 	var lines []string
 	for i, row := range rows {
@@ -396,21 +394,24 @@ func historyOf(rows []store.StepRow, task store.EpicTask) []string {
 			continue
 		}
 		ret, ok := parseOrchestratorReturn(row.Result)
-		if !ok || ret.Status != statusDone {
+		switch {
+		case ok && ret.Status == statusBlocked:
+			lines = append(lines, fmt.Sprintf("- %s: blocked, lacking: %s", row.ID, ret.Evidence))
+			continue
+		case !ok || ret.Status != statusDone:
 			lines = append(lines, fmt.Sprintf("- %s: no decision (%s)", row.ID, row.End))
 			continue
 		}
 		lines = append(lines, "- "+decisionText(task.Seq, ret))
 		switch ret.Decision {
-		case decisionRerun, decisionGrant:
+		case decisionRerun, decisionGrant, decisionReBrief:
 			lines = append(lines, "  version: "+changesText(ret.Version.Changed))
 		case decisionAsk:
 			lines = append(lines, "  question: "+ret.Question.Text)
 		}
 		lines = append(lines, "  then: "+nextRun(rows[i+1:]))
 	}
-	return append(lines, fmt.Sprintf("Decisions left before orreryd settles the request without one: %d",
-		max(decisionLimit-task.Build.Decisions, 0)))
+	return lines
 }
 
 // changesText returns the fields a version changes, comma-separated, or `changes nothing` when it changes none.

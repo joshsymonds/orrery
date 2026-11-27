@@ -797,7 +797,7 @@ CREATE TABLE epic_tasks (
     after_tasks TEXT NOT NULL DEFAULT '',
     question INTEGER NOT NULL DEFAULT 0,
     gate_changes TEXT NOT NULL DEFAULT '[]',
-    rebriefs TEXT NOT NULL DEFAULT '',
+    decided TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '[]',
     generation INTEGER NOT NULL DEFAULT 0,
     depends_on TEXT NOT NULL DEFAULT '',
@@ -1269,6 +1269,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (123,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,123,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,135,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,137,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

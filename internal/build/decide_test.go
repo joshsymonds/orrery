@@ -229,11 +229,14 @@ func TestDecideImplement(t *testing.T) {
 	secondAttempt.Attempt = 2
 	unverdicted := implement
 	unverdicted.NoVerdict = 0
-	exhaustedImplement := implement
-	exhaustedImplement.Decisions = decisionLimit
+	decidedThrice := implement
+	decidedThrice.Decisions = 3
 	orchestrating := implement
 	orchestrating.Stage = StageOrchestrate
 	orchestrating.NoVerdict = 0
+	orchestratingAgain := decidedThrice
+	orchestratingAgain.Stage = StageOrchestrate
+	orchestratingAgain.NoVerdict = 0
 	// implementStep is the implementer's step as ended: its end, status, kept return and reason.
 	implementStep := func(end, status, result, reason string) *store.StepRow {
 		return &store.StepRow{ID: "impl-step", End: end, Status: status, Result: result, Reason: reason}
@@ -343,18 +346,18 @@ func TestDecideImplement(t *testing.T) {
 			}},
 		},
 		{
-			name: "returned with no orchestrator decisions left fails with the return's status and summary",
+			name: "returned after three orchestrator decisions moves to orchestrate for a fourth",
 			view: View{
 				Epic: decideEpic,
 				Step: implementStep(
 					"returned", "needs_context", `{"status":"needs_context","summary":"the spec is short"}`, "",
 				),
-				Task: store.EpicTask{Seq: 3, Build: exhaustedImplement},
+				Task: store.EpicTask{Seq: 3, Build: decidedThrice},
 			},
-			want: Action{Kind: ActFail, Reason: "returned needs_context: the spec is short"},
+			want: Action{Kind: ActMove, Next: orchestratingAgain},
 		},
 		{
-			name: "returned with decisions left moves to orchestrate keeping the implementer's step",
+			name: "returned moves to orchestrate keeping the implementer's step",
 			view: View{
 				Epic: decideEpic,
 				Step: implementStep(

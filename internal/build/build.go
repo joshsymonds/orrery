@@ -64,9 +64,11 @@ const noVerdictLimit = 2
 
 // View is what Decide reads of one open task: the epic and whether it is paused or parked, its review gates, whether
 // the reviewer at its gate position has verify off, the task, its branch, the epic's candidate, the step and evidence
-// run of its current unit when they exist, the reproduction check of a test item's green unit when it exists, the
-// primary checkout's HEAD, the ref moves the implementer's step made, and EnvironmentBefore, how many runs of the
-// current unit just before its current rerun exited store.EnvironmentExit in a row, up to store.EnvironmentReruns.
+// run of its current unit when they exist, the reproduction check of a test item's green unit when it exists, the HEAD
+// of the worktree an ended implementer step ran in (read for an implement unit whose step ended, and for an
+// orchestrate unit whose step ended done), the ref moves the implementer's step made, and EnvironmentBefore, how many
+// runs of the current unit just before its current rerun exited store.EnvironmentExit in a row, up to
+// store.EnvironmentReruns.
 // Returned is the implementer step whose end an orchestrate unit decides. Peers are the epic's tasks as a request reads
 // them, read for an orchestrate unit whose step ended and for a waiting build. NewBase is the commit the next integrate
 // batch composes on, which a waiting build moves onto, and Answered is whether the question a build asked is no longer

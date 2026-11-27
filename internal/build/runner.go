@@ -297,7 +297,8 @@ func (r *Runner) readUnit(ctx context.Context, epic store.EpicRow, task store.Ep
 // waiting build reads the epic's tasks as peers and the base the next integrate batch composes on: the epic's candidate
 // when it has one, and its stored base otherwise. An implement unit whose step ended needs_context reads the peers a
 // rule grant of its files is checked against. An orchestrate unit reads the implementer step it decides, by the build's
-// step, and once its own step has ended done, the peers its decision is checked against.
+// step, and once its own step has ended done, the peers its decision is checked against and the HEAD of the worktree
+// that implementer step ran in, which its decision's key holds (decisionKey).
 func (r *Runner) readRequest(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
 	build := task.Build
 	switch {
@@ -333,6 +334,9 @@ func (r *Runner) readRequest(ctx context.Context, epic store.EpicRow, task store
 	}
 	if view.Step == nil || view.Step.End != endDone {
 		return nil
+	}
+	if view.Returned != nil {
+		view.Head = r.head(ctx, epic, view.Returned.Workspace)
 	}
 	peers, err := r.peers(ctx, epic)
 	view.Peers = peers

@@ -10,14 +10,13 @@ import (
 )
 
 // The invented values the ladder tests use: the deliverable and reason of a change of approach, the file a recarve or a
-// re-brief adds, the file a recarve removes, and the first line of each failure a re-brief answers.
+// re-brief adds, the file a recarve removes, and the failure a re-brief answers.
 const (
 	ladderRungDeliverable = "The thing holds through b.go."
 	ladderRungReason      = "the approach needs the second file"
 	ladderRungFile        = "b.go"
 	ladderRungRemoved     = "thing.go"
 	ladderRungFirst       = "the spec does not say which field"
-	ladderRungSecond      = "the spec names a field twice"
 )
 
 // ladderRungTasks returns a second task of the epic that owns file, as a planner's turn plans it.
@@ -191,41 +190,24 @@ func TestLadderRungReBriefReruns(t *testing.T) {
 	}
 }
 
-// TestLadderRungReBriefRefusedForASignatureAlreadyAnswered: a re-brief on a failure whose first line an earlier re-brief
-// answered is refused, and the request climbs the task off that failure as an ordinary failure. A re-brief on another
-// first line is allowed.
-func TestLadderRungReBriefRefusedForASignatureAlreadyAnswered(t *testing.T) {
+// TestLadderRungReBriefOnAFailureAnEarlierReBriefAnsweredIsCarriedOut: a second re-brief on a request whose failure an
+// earlier re-brief answered is carried out as the first was, with no attempt spent and its file added.
+func TestLadderRungReBriefOnAFailureAnEarlierReBriefAnsweredIsCarriedOut(t *testing.T) {
 	t.Parallel()
-	t.Run("the same first line is refused", func(t *testing.T) {
-		t.Parallel()
-		f := newRequestFixture(t)
-		f.endOrchestrator(orchID(0, 0), ladderRungReBrief(t, "c.go"))
-		f.pass()
-		f.returnRequest(1, "blocked", ladderRungFirst)
-		f.pass()
-		f.endOrchestrator(orchID(1, 1), ladderRungReBrief(t, "d.go"))
-		f.pass()
-		build := f.task().Build
-		if build.Attempt != 2 || build.Stage != StageImplement {
-			t.Fatalf("build = %+v, want the task climbed to rung 2 after the refused re-brief", build)
-		}
-		if !strings.Contains(build.Failure, "already re-briefed") {
-			t.Errorf("failure %q, want the refused re-brief recorded", build.Failure)
-		}
-	})
-	t.Run("another first line is allowed", func(t *testing.T) {
-		t.Parallel()
-		f := newRequestFixture(t)
-		f.endOrchestrator(orchID(0, 0), ladderRungReBrief(t, "c.go"))
-		f.pass()
-		f.returnRequest(1, "blocked", ladderRungSecond)
-		f.pass()
-		f.endOrchestrator(orchID(1, 1), ladderRungReBrief(t, "d.go"))
-		f.pass()
-		if build := f.task().Build; build.Attempt != 1 || build.Rerun != 2 {
-			t.Fatalf("build = %+v, want the second re-brief allowed at attempt 1, rerun 2", build)
-		}
-	})
+	f := newRequestFixture(t)
+	f.endOrchestrator(orchID(0, 0), ladderRungReBrief(t, "c.go"))
+	f.pass()
+	f.returnRequest(1, "blocked", ladderRungFirst)
+	f.pass()
+	f.endOrchestrator(orchID(1, 1), ladderRungReBrief(t, "d.go"))
+	f.pass()
+	build := f.task().Build
+	if build.Attempt != 1 || build.Rerun != 2 || build.Stage != StageImplement || build.Decisions != 2 {
+		t.Fatalf("build = %+v, want the second re-brief carried out at attempt 1, rerun 2", build)
+	}
+	if files := f.task().Files; !slices.Equal(files, []string{"thing.go", "c.go", "d.go"}) {
+		t.Errorf("task files = %q, want both re-briefs' files added", files)
+	}
 }
 
 // TestLadderRungCannotMeetGoesToRecarve: an orchestrator's cannot_meet on rung 1 climbs the task straight to rung 4, the

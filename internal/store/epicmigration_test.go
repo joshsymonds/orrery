@@ -70,8 +70,9 @@ func epicTableColumns() map[string][]string {
 			"gate_pos", "finding_pos", "batch", "guard", "needs_files", "decisions", "after_tasks", "question",
 			// The declared gate-needed changes, from 00065_task_gate_changes.sql.
 			"gate_changes",
-			// The first line of each failure a re-brief answered, from 00077_gambit_ladder.sql.
-			"rebriefs",
+			// The key of the last orchestrator decision carried out, from 00137_task_build_repeats.sql, which renames
+			// the rebriefs column of 00077_gambit_ladder.sql.
+			"decided",
 			// The notes a task's build holds, a JSON list, from 00078_task_review_undetermined.sql.
 			"notes",
 			// The task's reopen generation, from 00087_task_generation.sql.

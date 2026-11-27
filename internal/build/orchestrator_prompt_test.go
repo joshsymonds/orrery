@@ -79,6 +79,9 @@ func TestPeerLinesListOpenPendingIntegratedSinceTheBaseAndFailedTasks(t *testing
 	}
 }
 
+// TestHistoryOfListsEachDecisionAndWhatCameBack: History names each earlier decision with its version or question and
+// how the implementer's next run ended, a blocked return with what it lacked, and a step with no decision, and says
+// nothing of a count of decisions left.
 func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	t.Parallel()
 	task := store.EpicTask{Seq: 1, Build: store.TaskBuild{Decisions: 2}}
@@ -95,6 +98,11 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 		})},
 		{ID: "o2", Schema: OrchestratorSchema, End: "failed"},
 		{ID: "o3", Schema: OrchestratorSchema},
+		{ID: "o6", Schema: OrchestratorSchema, End: endReturned, Status: statusBlocked, Result: orchReturn(t,
+			map[string]any{"status": "blocked", "evidence": "which field R1 means"})},
+		{ID: "o7", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{
+			"decision": "re_brief", "version": filesVersion("c.go"),
+		})},
 		{ID: "o4", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{
 			"decision": "grant", "version": filesVersion("b.go"),
 		})},
@@ -108,11 +116,13 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 		"- T1 ask (contract-cannot-hold): the code says so", "  question: R1's capture exits 2 as written",
 		"  then: no implementer run since",
 		"- o2: no decision (failed)",
+		"- o6: blocked, lacking: which field R1 means",
+		"- T1 re_brief: the code says so", "  version: changes files",
+		"  then: no implementer run since",
 		"- T1 grant b.go: the code says so", "  version: changes files",
 		"  then: no implementer run since",
 		"- T1 rerun: the code says so", "  version: changes nothing",
 		"  then: no implementer run since",
-		"Decisions left before orreryd settles the request without one: 1",
 	}
 	if got := historyOf(rows, task); !slices.Equal(got, want) {
 		t.Errorf("historyOf =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

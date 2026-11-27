@@ -2,6 +2,7 @@ package build
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -76,13 +77,6 @@ func needsFilesView(status, result string) View {
 	}
 }
 
-// exhausted returns view with its build past the orchestrator's decision limit, so a request is settled as it was
-// before the orchestrator.
-func exhausted(view View) View {
-	view.Task.Build.Decisions = decisionLimit
-	return view
-}
-
 // atRerun returns view with its build at rerun.
 func atRerun(view View, rerun int64) View {
 	view.Task.Build.Rerun = rerun
@@ -95,40 +89,49 @@ func owning(view View, files ...string) View {
 	return view
 }
 
-func TestNeedsFilesDecideCarriesThePathsOfANeedsContextReturn(t *testing.T) {
+func TestNeedsFilesDecideGrantsOrRequests(t *testing.T) {
 	t.Parallel()
+	// orchestrating returns the build of view moved to orchestrate on its implementer's step.
+	orchestrating := func(view View) Action {
+		next := view.Task.Build
+		next.Stage, next.NoVerdict = StageOrchestrate, 0
+		return Action{Kind: ActMove, Next: next}
+	}
+	fourth := atRerun(needsFilesView(
+		"needs_context", `{"status":"needs_context","summary":"the spec is short","needs_files":["a.go","b/c.go"]}`,
+	), 3)
+	git := needsFilesView(
+		"needs_context",
+		`{"status":"needs_context","summary":"the spec is short","needs_files":["a.go",".git/config"]}`,
+	)
+	owned := owning(needsFilesView(
+		"needs_context", `{"status":"needs_context","summary":"the spec is short","needs_files":["a.go"]}`,
+	), "a.go")
+	bare := needsFilesView("needs_context", `{"status":"needs_context","summary":"the spec is short"}`)
+	blocked := needsFilesView(
+		"blocked", `{"status":"blocked","summary":"the gate is broken","needs_files":["a.go"]}`,
+	)
 	runDecideCases(t, Decide, []decideCase{
 		{
-			name: "needs_context past the grant and decision limits fails carrying the paths it names",
-			view: exhausted(atRerun(needsFilesView(
-				"needs_context",
-				`{"status":"needs_context","summary":"the spec is short","needs_files":["a.go","b/c.go"]}`,
-			), grantLimit)),
+			name: "needs_context at rerun 3, after three grants, is granted a fourth time",
+			view: fourth,
 			want: Action{
-				Kind: ActFail, Reason: "returned needs_context: the spec is short",
+				Kind: ActGrant, Reason: "returned needs_context: the spec is short",
 				NeedsFiles: []string{"a.go", "b/c.go"},
+				Next: store.TaskBuild{
+					Stage: StageImplement, Base: decideBranch, Attempt: 1, Rerun: 4, RedRun: "red-run",
+					Failure: "you returned needs_context for files outside your list, and these are now yours: " +
+						"a.go, b/c.go. Your earlier work is in this worktree; continue from it.",
+				},
 			},
 		},
 		{
-			name: "needs_context naming a path inside .git with no decisions left fails carrying the paths it names",
-			view: exhausted(needsFilesView(
-				"needs_context",
-				`{"status":"needs_context","summary":"the spec is short","needs_files":["a.go",".git/config"]}`,
-			)),
-			want: Action{
-				Kind: ActFail, Reason: "returned needs_context: the spec is short",
-				NeedsFiles: []string{"a.go", ".git/config"},
-			},
+			name: "needs_context naming a path inside .git is a request for the orchestrator",
+			view: git, want: orchestrating(git),
 		},
 		{
-			name: "needs_context naming only files the task owns with no decisions left fails carrying them",
-			view: exhausted(owning(needsFilesView(
-				"needs_context",
-				`{"status":"needs_context","summary":"the spec is short","needs_files":["a.go"]}`,
-			), "a.go")),
-			want: Action{
-				Kind: ActFail, Reason: "returned needs_context: the spec is short", NeedsFiles: []string{"a.go"},
-			},
+			name: "needs_context naming only files the task owns is a request for the orchestrator",
+			view: owned, want: orchestrating(owned),
 		},
 		{
 			name: "needs_context naming files the task does not own grants the new ones and reruns the implementer",
@@ -146,18 +149,52 @@ func TestNeedsFilesDecideCarriesThePathsOfANeedsContextReturn(t *testing.T) {
 			},
 		},
 		{
-			name: "needs_context without needs_files and no decisions left fails as it did before the field",
-			view: exhausted(
-				needsFilesView("needs_context", `{"status":"needs_context","summary":"the spec is short"}`),
+			name: "needs_context without needs_files is a request for the orchestrator",
+			view: bare, want: orchestrating(bare),
+		},
+		{
+			name: "blocked is a request for the orchestrator even when its return names files",
+			view: blocked, want: orchestrating(blocked),
+		},
+	})
+}
+
+// TestNeedsFilesRequestFallbackCarriesThePathsOfANeedsContextReturn: the request's fallback, taken when its
+// orchestrator's step ends with no return to act on, climbs with the paths a needs_context return names, and with none
+// for a blocked return, even when it names some.
+func TestNeedsFilesRequestFallbackCarriesThePathsOfANeedsContextReturn(t *testing.T) {
+	t.Parallel()
+	// failedOrchestrator returns the view of task 3 at orchestrate on the implementer step that ended returned with
+	// status and result, whose orchestrator's step failed.
+	failedOrchestrator := func(status, result string) View {
+		view := needsFilesView(status, result)
+		view.Returned = view.Step
+		view.Task.Build.Stage = StageOrchestrate
+		view.Step = &store.StepRow{ID: "orch-step", End: "failed", Reason: "claude exited"}
+		return view
+	}
+	runDecideCases(t, Decide, []decideCase{
+		{
+			name: "needs_context climbs carrying the paths it names",
+			view: failedOrchestrator(
+				"needs_context",
+				`{"status":"needs_context","summary":"the spec is short","needs_files":["a.go",".git/config"]}`,
 			),
+			want: Action{
+				Kind: ActFail, Reason: "returned needs_context: the spec is short",
+				NeedsFiles: []string{"a.go", ".git/config"},
+			},
+		},
+		{
+			name: "needs_context without needs_files climbs carrying none",
+			view: failedOrchestrator("needs_context", `{"status":"needs_context","summary":"the spec is short"}`),
 			want: Action{Kind: ActFail, Reason: "returned needs_context: the spec is short"},
 		},
 		{
-			name: "blocked with no decisions left carries no paths even when its return names some",
-			view: exhausted(needsFilesView(
-				"blocked",
-				`{"status":"blocked","summary":"the gate is broken","needs_files":["a.go"]}`,
-			)),
+			name: "blocked climbs carrying no paths even when its return names some",
+			view: failedOrchestrator(
+				"blocked", `{"status":"blocked","summary":"the gate is broken","needs_files":["a.go"]}`,
+			),
 			want: Action{Kind: ActFail, Reason: "returned blocked: the gate is broken"},
 		},
 	})
@@ -198,23 +235,31 @@ func newOwnerFixture(t *testing.T, file string) *passFixture {
 	return newPlanFixture(t, plan)
 }
 
+// failOrchestrator ends task 1's orchestrator step id failed, with no return to act on.
+func (f *passFixture) failOrchestrator(id string) {
+	f.steps.rows[id] = store.StepRow{ID: id, End: "failed", Reason: "claude exited", Schema: OrchestratorSchema}
+}
+
 // TestNeedsFilesPassStoresThePathsWithTheClimb covers R3: an implementer that returns needs_context with needs_files
-// that cannot be granted, since the planner refuses one, on a task with no orchestrator decisions left, climbs the task
-// with the paths stored under it.
+// that cannot be granted, since the planner refuses one, is a request; when its orchestrator's step fails, the request's
+// fallback climbs the task with the paths stored under it.
 func TestNeedsFilesPassStoresThePathsWithTheClimb(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
+	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
 	first := []int64{1}
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	f.addRun(RunID(passEpic, 1, StageRed, 0, 0), evidence.PhaseRed, f.base, 1, evidence.VerdictFails)
 	f.runner.PassTasks(f.ctx, passEpic, first)
-	spent := f.task().Build
-	spent.Decisions = decisionLimit
-	f.setBuild(spent)
 	f.steps.rows[passStep(StageImplement, 1, 0)] = store.StepRow{
 		ID: passStep(StageImplement, 1, 0), End: "returned", Status: "needs_context",
 		Result: `{"status":"needs_context","summary":"stuck","needs_files":[".git/config"]}`,
 	}
+	f.runner.PassTasks(f.ctx, passEpic, first)
+	if stage := f.task().Build.Stage; stage != StageOrchestrate {
+		t.Fatalf("build at %q, want orchestrate for the request", stage)
+	}
+	f.failOrchestrator(orchID(0, 0))
 	before := ladderClimbBefore(f, 1)
 	f.runner.PassTasks(f.ctx, passEpic, first)
 	task := f.task()
@@ -228,19 +273,19 @@ func TestNeedsFilesPassStoresThePathsWithTheClimb(t *testing.T) {
 	}
 }
 
-// TestNeedsFilesPassStoresNoPathsForABlockedReturn covers R3: a blocked return on a task with no orchestrator
-// decisions left climbs the task with no paths, even when it names some.
+// TestNeedsFilesPassStoresNoPathsForABlockedReturn covers R3: a blocked return whose orchestrator's step fails climbs
+// the task through the request's fallback with no paths, even when it names some.
 func TestNeedsFilesPassStoresNoPathsForABlockedReturn(t *testing.T) {
 	t.Parallel()
 	f := newPassFixture(t)
+	f.writeRoles("orchestrator = \"" + orchAgent + "\"\n")
 	guardStartImplementer(f)
-	spent := f.task().Build
-	spent.Decisions = decisionLimit
-	f.setBuild(spent)
 	f.steps.rows[passStep(StageImplement, 1, 0)] = store.StepRow{
 		ID: passStep(StageImplement, 1, 0), End: "returned", Status: "blocked",
 		Result: `{"status":"blocked","summary":"the gate is broken","needs_files":["internal/other/a.go"]}`,
 	}
+	f.pass()
+	f.failOrchestrator(orchID(0, 0))
 	before := ladderClimbBefore(f, 1)
 	f.pass()
 	ladderClimbCheck(f, store.RungOf(before), store.MovedByUnit)
@@ -283,5 +328,37 @@ func TestNeedsFilesPassGrantsFreeFilesAndRerunsTheImplementerInTheSameWorktree(t
 	}
 	if data, err := os.ReadFile(filepath.Join(worktree, "thing.go")); err != nil || string(data) != "package thing\n" {
 		t.Errorf("earlier work = %q, %v, want it kept in the worktree", data, err)
+	}
+}
+
+// TestNeedsFilesPassGrantsEveryRequestThatNamesANewFile: an implementer that asks for one more file on each of four
+// reruns is granted each one, the fourth among them, and runs again at its next rerun owning every file granted so
+// far.
+func TestNeedsFilesPassGrantsEveryRequestThatNamesANewFile(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	guardStartImplementer(f)
+	const grants = 4
+	files := make([]string, 0, grants+1)
+	files = append(files, "thing.go")
+	for rerun := range int64(grants) {
+		file := fmt.Sprintf("internal/other/f%d.go", rerun)
+		id := passStep(StageImplement, 1, rerun)
+		f.steps.rows[id] = store.StepRow{
+			ID: id, End: "returned", Status: "needs_context",
+			Result: `{"status":"needs_context","summary":"stuck","needs_files":["` + file + `"]}`,
+		}
+		f.pass()
+		files = append(files, file)
+		task := f.task()
+		if !reflect.DeepEqual(task.Files, files) || task.Build.Stage != StageImplement || task.Build.Attempt != 1 {
+			t.Fatalf("grant %d: files %v at %q attempt %d, want %v at implement on attempt 1", rerun+1, task.Files,
+				task.Build.Stage, task.Build.Attempt, files)
+		}
+		start := f.lastStart()
+		if start.ID != passStep(StageImplement, 1, rerun+1) || !slices.Contains(start.Owned, file) {
+			t.Fatalf("grant %d: start %s owning %v, want the implementer at rerun %d owning %s", rerun+1, start.ID,
+				start.Owned, rerun+1, file)
+		}
 	}
 }

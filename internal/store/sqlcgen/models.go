@@ -733,7 +733,7 @@ type EpicTask struct {
 	AfterTasks  string
 	Question    int64
 	GateChanges string
-	Rebriefs    string
+	Decided     string
 	Notes       string
 	Generation  int64
 	DependsOn   string

@@ -223,9 +223,8 @@ func silentSpend(view View, reason string) Action {
 // decideImplement returns the action for the implement unit. Without a step, the refs are snapshotted and then the
 // implementer starts. An ended step first checks the ref moves it made, and then its end: a finished return guards its
 // commit before the build moves to green there, or to review for a closure-kind task, which runs no green. Any other
-// end spends the attempt, pauses or reruns the unit. A
-// returned end that grantOrFail cannot grant, and a checks_failed end whose only failed check is owned, are requests:
-// the orchestrator decides them (request), with what the build did before it as the fallback.
+// end spends the attempt, pauses or reruns the unit. A returned end that ruleGrant cannot grant, and a checks_failed end
+// whose only failed check is owned, are requests: the orchestrator decides them (request).
 func decideImplement(view View) Action {
 	build := view.Task.Build
 	step := view.Step
@@ -265,7 +264,7 @@ func decideImplement(view View) Action {
 		return decideReturned(view, step)
 	case endChecksFailed:
 		if onlyOwnedFailed(step) {
-			return request(view, spend(view, endText(step)))
+			return request(view)
 		}
 	case endStopped:
 		return holdStopped(build)
@@ -325,20 +324,18 @@ func mergeGateChanges(before, declared []store.GateChange) []store.GateChange {
 }
 
 // decideReturned returns the action for an implementer step that ended returned. A return that does not parse gives no
-// verdict. A needs_context return that grantOrFail grants is granted. Any other return is a request (request), with the
-// failure returnedFail gives as its fallback.
+// verdict. A needs_context return that ruleGrant grants is granted. Any other return is a request (request).
 func decideReturned(view View, step *store.StepRow) Action {
 	ret, ok := parseImplementerReturn(step.Result)
 	if !ok {
 		return silentSpend(view, endText(step))
 	}
-	fail := returnedFail(step, ret)
 	if step.Status == statusNeedsContext {
-		if grant := grantOrFail(view, fail); grant.Kind == ActGrant {
+		if grant, granted := ruleGrant(view, returnedFail(step, ret)); granted {
 			return grant
 		}
 	}
-	return request(view, fail)
+	return request(view)
 }
 
 // implementerMoves returns what the implementer's ref moves do. Reason is the text of the first move that parks, empty
@@ -384,29 +381,26 @@ func parseImplementerReturn(result string) (implementerReturn, bool) {
 	return ret, true
 }
 
-// grantLimit is how many reruns a build may have reached and still be granted files: a grant is a rerun, so a task is
-// granted files at most this many times, fewer when other reruns came first.
-const grantLimit = 3
-
-// grantOrFail returns the action for an implementer that returned needs_context naming the files fail carries. When
-// it names a file the task does not own, the build has reruns left under grantLimit, and every such file passes
-// grantRefusal and is not one of the task's refused files, the task is granted those files and its implementer runs
-// again in the same worktree, with a note naming them. A file another task holds, open or accepted and not yet
-// integrated, is granted like a free file. When a file fails either test, no file is granted by rule and the request
-// goes to the orchestrator, which decides it. Otherwise fail is returned, and the task climbs with its failure.
-func grantOrFail(view View, fail Action) Action {
+// ruleGrant returns the grant for an implementer that returned needs_context naming the files fail carries, and true,
+// when it names a file the task does not own and every such file passes grantRefusal and is not one of the task's
+// refused files: the task is granted those files and its implementer runs again in the same worktree, with a note naming
+// them. The grant is carried out each time a request names a file the task does not own, however many grants and
+// reruns came before, since each one adds a file. A file another task holds, open or accepted and not yet integrated, is
+// granted like a free file. When a file fails either test, or the request names no file the task does not own, it
+// reports false, no file is granted by rule, and the request goes to the orchestrator, which decides it.
+func ruleGrant(view View, fail Action) (Action, bool) {
 	var grant []string
 	for _, file := range fail.NeedsFiles {
 		if slices.Contains(view.Task.Files, file) || slices.Contains(grant, file) {
 			continue
 		}
 		if grantRefusal(file, view.Task, nil) != "" || slices.Contains(view.Task.Refused, file) {
-			return fail
+			return Action{}, false
 		}
 		grant = append(grant, file)
 	}
-	if len(grant) == 0 || view.Task.Build.Rerun >= grantLimit {
-		return fail
+	if len(grant) == 0 {
+		return Action{}, false
 	}
 	next := view.Task.Build
 	next.Rerun++
@@ -414,5 +408,5 @@ func grantOrFail(view View, fail Action) Action {
 	next.Step = ""
 	next.Failure = "you returned needs_context for files outside your list, and these are now yours: " +
 		strings.Join(grant, ", ") + ". Your earlier work is in this worktree; continue from it."
-	return Action{Kind: ActGrant, Next: next, NeedsFiles: grant, Reason: fail.Reason}
+	return Action{Kind: ActGrant, Next: next, NeedsFiles: grant, Reason: fail.Reason}, true
 }

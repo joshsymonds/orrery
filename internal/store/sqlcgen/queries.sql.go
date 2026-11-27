@@ -2199,7 +2199,7 @@ func (q *Queries) GetEpicSteererSession(ctx context.Context, id string) (GetEpic
 }
 
 const getEpicTask = `-- name: GetEpicTask :one
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, no_verdict, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, rebriefs, notes, generation, depends_on, kind, revises, split_from FROM epic_tasks WHERE epic = ? AND seq = ?
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, no_verdict, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from FROM epic_tasks WHERE epic = ? AND seq = ?
 `
 
 type GetEpicTaskParams struct {
@@ -2241,7 +2241,7 @@ func (q *Queries) GetEpicTask(ctx context.Context, arg GetEpicTaskParams) (EpicT
 		&i.AfterTasks,
 		&i.Question,
 		&i.GateChanges,
-		&i.Rebriefs,
+		&i.Decided,
 		&i.Notes,
 		&i.Generation,
 		&i.DependsOn,
@@ -9749,7 +9749,7 @@ func (q *Queries) ListEpicTaskVersions(ctx context.Context, epic string) ([]Epic
 }
 
 const listEpicTasks = `-- name: ListEpicTasks :many
-SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, no_verdict, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, rebriefs, notes, generation, depends_on, kind, revises, split_from FROM epic_tasks WHERE epic = ? ORDER BY seq
+SELECT epic, seq, turn, title, deliverable, status, gate, evidence, stage, base, attempt, rerun, no_verdict, held, step, red_run, green_run, revision, failure, review, refs, gate_pos, finding_pos, batch, guard, needs_files, decisions, after_tasks, question, gate_changes, decided, notes, generation, depends_on, kind, revises, split_from FROM epic_tasks WHERE epic = ? ORDER BY seq
 `
 
 func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, error) {
@@ -9792,7 +9792,7 @@ func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, e
 			&i.AfterTasks,
 			&i.Question,
 			&i.GateChanges,
-			&i.Rebriefs,
+			&i.Decided,
 			&i.Notes,
 			&i.Generation,
 			&i.DependsOn,
@@ -15354,7 +15354,7 @@ SET stage = ?1, base = ?2, attempt = ?3,
     revision = ?10, failure = ?11, review = ?12,
     refs = ?13, gate_pos = ?14, finding_pos = ?15,
     guard = ?16, decisions = ?17, after_tasks = ?18,
-    question = ?19, rebriefs = ?20
+    question = ?19, decided = ?20
 WHERE epic = ?21 AND seq = ?22 AND status = 'open'
   AND stage = ?23 AND base = ?24 AND attempt = ?25
   AND rerun = ?26 AND no_verdict = ?27 AND held = ?28
@@ -15363,7 +15363,7 @@ WHERE epic = ?21 AND seq = ?22 AND status = 'open'
   AND refs = ?35 AND gate_pos = ?36 AND finding_pos = ?37
   AND guard = ?38 AND decisions = ?39
   AND after_tasks = ?40 AND question = ?41
-  AND rebriefs = ?42
+  AND decided = ?42
 `
 
 type SetEpicTaskBuildParams struct {
@@ -15386,7 +15386,7 @@ type SetEpicTaskBuildParams struct {
 	ToDecisions    int64
 	ToAfterTasks   string
 	ToQuestion     int64
-	ToRebriefs     string
+	ToDecided      string
 	Epic           string
 	Seq            int64
 	FromStage      string
@@ -15408,7 +15408,7 @@ type SetEpicTaskBuildParams struct {
 	FromDecisions  int64
 	FromAfterTasks string
 	FromQuestion   int64
-	FromRebriefs   string
+	FromDecided    string
 }
 
 func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildParams) (int64, error) {
@@ -15432,7 +15432,7 @@ func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildPara
 		arg.ToDecisions,
 		arg.ToAfterTasks,
 		arg.ToQuestion,
-		arg.ToRebriefs,
+		arg.ToDecided,
 		arg.Epic,
 		arg.Seq,
 		arg.FromStage,
@@ -15454,7 +15454,7 @@ func (q *Queries) SetEpicTaskBuild(ctx context.Context, arg SetEpicTaskBuildPara
 		arg.FromDecisions,
 		arg.FromAfterTasks,
 		arg.FromQuestion,
-		arg.FromRebriefs,
+		arg.FromDecided,
 	)
 	if err != nil {
 		return 0, err
