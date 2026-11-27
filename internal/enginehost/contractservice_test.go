@@ -354,7 +354,7 @@ func TestContractRecordProposeRefusesAndStoresNothing(t *testing.T) {
 			name:    "caller headers absent",
 			headers: func(http.Header) {},
 			code:    connect.CodePermissionDenied,
-			message: "caller: resolves to no session",
+			message: ContractWriterRefusal,
 		},
 		{
 			name: "caller resolves to no session",
@@ -362,7 +362,7 @@ func TestContractRecordProposeRefusesAndStoresNothing(t *testing.T) {
 				h.Set(protocol.HeaderSession, "engine-missing")
 			},
 			code:    connect.CodePermissionDenied,
-			message: "caller: resolves to no session",
+			message: ContractWriterRefusal,
 		},
 		{
 			name:    "body is refused",

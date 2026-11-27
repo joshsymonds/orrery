@@ -86,8 +86,8 @@ func TestStageGuideInstructionsNameTheStageAndItsTools(t *testing.T) {
 // TestStageGuideDesignGuideStatesTheRules checks that design_guide's text states the research, the questions with
 // their recommendations, the steelman's budget and what is possible once it is spent, the approach, choice, delegation
 // and row tools, the working conversation and Continue, the accept refusals with the tools that settle them, the
-// dispositions and the contract's sections in their order, and that it says the engine writes the Quality Bar, whose
-// text it no longer carries.
+// dispositions and the contract's sections in their order, and that it says the engine writes the Quality Bar and
+// shows the bar's text verbatim.
 func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 	t.Parallel()
 	server, err := NewServer(nil, nil, nil, nil)
@@ -177,8 +177,8 @@ func TestStageGuideDesignGuideStatesTheRules(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(guide, contracttext.QualityBar) {
-		t.Errorf("design_guide carries the Quality Bar's text, which the engine writes and no writer types")
+	if !strings.Contains(guide, "Quality Bar: "+contracttext.QualityBar) {
+		t.Errorf("design_guide does not show the Quality Bar every epic is held to, verbatim")
 	}
 
 	// stageGuideSections are the contract's sections in the order contracttext.Render lays them out, each named by its

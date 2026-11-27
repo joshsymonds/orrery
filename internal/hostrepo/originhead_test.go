@@ -67,3 +67,28 @@ func TestDefaultBranchReadsWhatRecordOriginHeadRecorded(t *testing.T) {
 		t.Fatalf("DefaultBranch after the record = %q, %v, want refs/heads/trunk", got, err)
 	}
 }
+
+// TestDefaultBranchOutsideOriginReadsAsUnrecorded checks that a refs/remotes/origin/HEAD set by hand to a ref outside
+// refs/remotes/origin/ reads as no recorded default branch, so a snapshot resolves it from origin rather than failing.
+func TestDefaultBranchOutsideOriginReadsAsUnrecorded(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	host := hostexec.NewLocal()
+	repo := originHeadRepo(t)
+	if out, err := exec.Command("git", "-C", repo, "symbolic-ref", originHeadRef, "refs/heads/main").
+		CombinedOutput(); err != nil {
+		t.Fatalf("git symbolic-ref: %v: %s", err, out)
+	}
+	if got, err := DefaultBranch(ctx, host, repo); err != nil || got != "" {
+		t.Fatalf("DefaultBranch = %q, %v, want none", got, err)
+	}
+}
+
+// TestEnsureDefaultBranchWithNoOriginIsNone checks that a repository with no origin remote has no default branch of
+// origin, and that EnsureDefaultBranch reads nothing from any remote for it.
+func TestEnsureDefaultBranchWithNoOriginIsNone(t *testing.T) {
+	t.Parallel()
+	if got, err := EnsureDefaultBranch(t.Context(), hostexec.NewLocal(), originHeadRepo(t)); err != nil || got != "" {
+		t.Fatalf("EnsureDefaultBranch = %q, %v, want none", got, err)
+	}
+}

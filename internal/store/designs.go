@@ -193,10 +193,14 @@ func (r *Reader) Designs(ctx context.Context) ([]DesignRecord, error) {
 
 // ProposeContractInDesign proposes the contract id as ProposeContract does, and adds it to the design at the end of
 // the design's order, at the position after the design's highest. It returns an error that matches ErrNoDesign when no
-// design has the design id, and the error ProposeContract returns when it returns one. It stores nothing on an error.
+// design has the design id, a *WorkingConversationError when the proposal's writer is not the design's working
+// conversation, and the error ProposeContract returns when it returns one. It stores nothing on an error.
 func (s *Store) ProposeContractInDesign(ctx context.Context, designID, id string, proposal ContractVersion) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := requireDesign(ctx, queries, designID); err != nil {
+			return err
+		}
+		if err := requireDesignWriter(ctx, queries, designID, id, proposal.Writer); err != nil {
 			return err
 		}
 		if err := proposeContract(ctx, queries, id, proposal); err != nil {

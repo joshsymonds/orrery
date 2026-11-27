@@ -53,9 +53,11 @@ type snapshot struct {
 
 // Snapshot returns the JSON of repo's refs on host and of its primary checkout's HEAD, which is the parent of repo's
 // common git directory, and the local branch of origin's default branch as the repository records it in
-// refs/remotes/origin/HEAD (hostrepo.DefaultBranch), which an accept or a held start's fetch of origin keeps current. It
-// leaves out the refs listRefs leaves out: symbolic refs, refs under refs/orrery/, refs under refs/heads/orrery/ (the
-// task branches), and each ref named in exclude. It reads no remote and writes nothing to the repository.
+// refs/remotes/origin/HEAD, which a clone sets and an accept, a held start or a base move's fetch of origin keeps
+// current. A repository that records none has it resolved from origin and recorded (hostrepo.EnsureDefaultBranch), so
+// the guard never drops to protecting no branch; a repository with no origin remote has none to protect. It leaves out
+// the refs listRefs leaves out: symbolic refs, refs under refs/orrery/, refs under refs/heads/orrery/ (the task
+// branches), and each ref named in exclude. It writes nothing to the repository but that record.
 func Snapshot(ctx context.Context, host hostexec.Host, repo string, exclude []string) (string, error) {
 	common, err := runGit(ctx, host, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
@@ -74,7 +76,7 @@ func Snapshot(ctx context.Context, host hostexec.Host, repo string, exclude []st
 	if err != nil {
 		return "", fmt.Errorf("read HEAD commit: %w", err)
 	}
-	defaultBranch, err := hostrepo.DefaultBranch(ctx, host, repo)
+	defaultBranch, err := hostrepo.EnsureDefaultBranch(ctx, host, repo)
 	if err != nil {
 		return "", fmt.Errorf("read default branch: %w", err)
 	}
@@ -126,8 +128,9 @@ func listRefs(ctx context.Context, host hostexec.Host, repo string, exclude []st
 
 // Compare returns the moves from the before snapshot to the after snapshot: one for each ref added, removed or
 // changed, in ref name order, then one HEAD move when the primary checkout's branch or commit changed. A move of the
-// local branch of origin's default branch the before snapshot names, of the branch the primary checkout had checked out
-// before, or of HEAD is marked Parks; whether it parks is ScopeMoves' to decide, by who made it.
+// local branch of origin's default branch the before snapshot names, or the after snapshot when the before one names
+// none, of the branch the primary checkout had checked out before, or of HEAD is marked Parks; whether it parks is
+// ScopeMoves' to decide, by who made it.
 func Compare(before, after string) ([]RefMove, error) {
 	prev, err := decodeSnapshot(before)
 	if err != nil {
@@ -137,6 +140,11 @@ func Compare(before, after string) ([]RefMove, error) {
 	if err != nil {
 		return nil, fmt.Errorf("after: %w", err)
 	}
+	// A before snapshot stored before snapshots named the default branch names none, and the after snapshot does.
+	protected := prev.Default
+	if protected == "" {
+		protected = next.Default
+	}
 	union := maps.Clone(prev.Refs)
 	maps.Copy(union, next.Refs)
 	var moves []RefMove
@@ -145,7 +153,7 @@ func Compare(before, after string) ([]RefMove, error) {
 		if from == to {
 			continue
 		}
-		parks := (prev.Default != "" && name == prev.Default) || (prev.Head.Branch != "" && name == prev.Head.Branch)
+		parks := (protected != "" && name == protected) || (prev.Head.Branch != "" && name == prev.Head.Branch)
 		moves = append(moves, RefMove{Ref: name, From: from, To: to, Parks: parks})
 	}
 	if prev.Head != next.Head {

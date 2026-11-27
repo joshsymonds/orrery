@@ -333,7 +333,7 @@ func TestStartHeldEpicOvertakesAnOpenHeldQuestion(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 
@@ -371,7 +371,7 @@ func TestStartHeldEpicKeepsAHeldQuestionAnsweredStart(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 	if _, err := s.AnswerQuestion(

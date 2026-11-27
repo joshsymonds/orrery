@@ -214,6 +214,43 @@ func TestRecordsRowsWorkingContinuedConversationRevisesAndProposes(t *testing.T)
 	}
 }
 
+// TestRecordsRowsWorkingContinuedDesignRefusesTheReplacedSession checks that once the owner continues a design in a new
+// session, the session it replaced can no longer propose a contract into the design, draft one into it, or propose a
+// draft of it, each refused with a message that names the new working conversation, and that the new session proposes
+// the draft as the writer of its version 1.
+func TestRecordsRowsWorkingContinuedDesignRefusesTheReplacedSession(t *testing.T) {
+	t.Parallel()
+	st := epicTestStore(t)
+	seedContractSessions(t, st)
+	server := startDesignServer(t, st)
+	createDesign(t, server.designs, draftTestDesign, "Design one")
+	if err := st.ContinueDesign(t.Context(), draftTestDesign, contractTestPane, contractTestAt()); err != nil {
+		t.Fatalf("ContinueDesign: %v", err)
+	}
+	refusal := WorkingConversationRefusal(contractTestHeadless, contractTestPane, draftTestDesign)
+
+	body := contractTestBody(stepGitTestRepo(t))
+	wantContractRefusal(t, proposeIntoDesign(t, server.contracts, draftTestDesign, body),
+		connect.CodePermissionDenied, refusal)
+	drafted := connect.NewRequest(&v1.DraftContractRequest{
+		Id: body.GetId(), Contract: body, Words: contractTestWords, Design: draftTestDesign,
+	})
+	headlessCaller(drafted.Header())
+	_, err := server.contracts.DraftContract(t.Context(), drafted)
+	wantContractRefusal(t, err, connect.CodePermissionDenied, refusal)
+
+	writeContractRow(t, st, draftTestDesign, body.GetId(), "F1", bodyEdit(t, body, nil), 1)
+	_, err = proposeWorking(t.Context(), server.contracts, headlessCaller, body.GetId(), contractTestWords)
+	wantContractRefusal(t, err, connect.CodePermissionDenied, refusal)
+	proposed, err := proposeWorking(t.Context(), server.contracts, paneCaller, body.GetId(), contractTestWords)
+	if err != nil {
+		t.Fatalf("ProposeWorking of the draft by the continued conversation: %v", err)
+	}
+	if writer := proposed.GetVersions()[0].GetWriter(); writer != contractTestPane {
+		t.Fatalf("version 1 written by %s, want the continued conversation %s", writer, contractTestPane)
+	}
+}
+
 // TestRecordsRowsWorkingRefusedProposalKeptWithItsRefusals checks that a ProposeWorking whose working copy fails the
 // checks is refused with the checks' message, that the refusal is kept as a refusal of version 2 with its field and
 // text, and logged as 'refused' in the contract's design. The contract stays at version 1 and the working copy stays.

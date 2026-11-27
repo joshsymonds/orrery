@@ -87,18 +87,14 @@ func withRepository(repositories []packetRepository, path, contract string) []pa
 }
 
 // repositoriesText returns the lines that open a steelman pass's packet: each repository the design's contracts and
-// drafts are based in, the checkout of it the pass reads, which is checkouts at the same index, and the contracts and
-// drafts based in it. The first is the pass's working directory.
-func repositoriesText(repositories []packetRepository, checkouts []string) string {
+// drafts are based in, where the pass reads it, which is places at the same index, and the contracts and drafts based
+// in it. The first is the pass's working directory.
+func repositoriesText(repositories []packetRepository, places []string) string {
 	var builder strings.Builder
 	builder.WriteString("Repositories: the design's contracts and drafts are based in these repositories. Read each " +
 		"contract's code in its own repository.\n")
 	for i, repository := range repositories {
-		where := "checked out at " + checkouts[i]
-		if i == 0 {
-			where = "your working directory is a checkout of it"
-		}
-		fmt.Fprintf(&builder, "- %s (%s): %s\n", repository.path, where, strings.Join(repository.contracts, ", "))
+		fmt.Fprintf(&builder, "- %s (%s): %s\n", repository.path, places[i], strings.Join(repository.contracts, ", "))
 	}
 	builder.WriteString("\n")
 	return builder.String()

@@ -41,7 +41,7 @@ A contract can be written one row at a time instead of as a whole file.
 - contract_strike strikes an addition from the working copy, with each row whose newest write depends on it. It returns the rows it removed.
 - contract_propose_working proposes what the rows built: a draft becomes version 1 of a new contract in the draft's design, and a proposed contract's working copy becomes its next version, after which the working copy is gone. Both run the checks of contract_propose and contract_revise, and return the length warnings.
 
-Rows, keeps and strikes write a proposed contract or a draft only. The refusal of a write to any other contract names the calls that make it proposed again.
+Rows write a proposed contract or a draft only, and keeps and strikes a proposed contract only: a draft is proposed first, with contract_propose_working. A refusal names the state it found and the call that makes the contract proposed. After the owner's Continue, a proposal or draft into the design by the session Continue replaced is refused too.
 
 ## The working conversation and Continue
 
@@ -113,4 +113,6 @@ A contract renders its sections in this order, its checks last:
 
 ## The Quality Bar
 
-The checks carry the Quality Bar, which is fixed for every epic. The engine writes its line into every contract's checks, so do not type it: a checks text without the line gets it as its last line, and a copy that is not verbatim is replaced. Never elicit the bar, strengthen it, or make it a per-project preference.
+The checks carry the Quality Bar, which is fixed for every epic. The engine writes its line into every contract's checks, so do not type it: a checks text without the line gets it as its last line, and a copy that is not verbatim is replaced. Never elicit the bar, strengthen it, or make it a per-project preference. Every epic is held to it, and it reads:
+
+Quality Bar: Failing, low-quality, or bad code is unacceptable, but failure to meet a mythic platonic ideal of code or cover literally every imaginable edge case is NOT itself a defect. This bar is FIXED for every epic; write it verbatim — never elicit it, strengthen it, or make it a per-project preference. A defect is exactly one of: a Requirement's named evidence not met; a Must Not Ship entry present; a change outside the task's owned files; a change the contract did not ask for; a violation of the implementer contract's mechanical floor (a suppressed check, a weakened or tautological test, dead code, an unhandled error); an assertion its declared gate finds does not hold; or a security or data-loss failure with a reachable precondition that the change itself introduces. Everything else the orchestrator or a reviewer notices is an observation — it may be recorded in the Decision Log and the report; it never becomes work during the run. The craftsmanship asked of the implementer is one line: simple, foundational, secure; match the surrounding code.

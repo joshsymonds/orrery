@@ -305,9 +305,9 @@ func TestRecordsRowsWorkingRefusesRowsOnAcceptedContract(t *testing.T) {
 		Row: "title", Value: `"Changed"`, Maker: conversationMaker(),
 	})
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition ||
-		!strings.Contains(err.Error(), enginehost.NotProposedRefusal) {
+		!strings.Contains(err.Error(), enginehost.NotProposedRefusal(store.ContractAccepted)) {
 		t.Fatalf("WriteRow on an accepted contract = %v, want failed precondition %s", err,
-			enginehost.NotProposedRefusal)
+			enginehost.NotProposedRefusal(store.ContractAccepted))
 	}
 	writes, err := fx.store.ContractRowWrites(t.Context(), rowsContract)
 	if err != nil || len(writes) != 0 {

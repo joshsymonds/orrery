@@ -217,8 +217,12 @@ func TestDesignHeldEpicsReadsWhenEachPredecessorStateBegan(t *testing.T) {
 	if err := s.CreateContractEpic(ctx, contractEpicRow(heldContract, contractProposedAt+100), 1); err != nil {
 		t.Fatalf("CreateContractEpic: %v", err)
 	}
-	for _, text := range []string{"First held question.", "Second held question."} {
-		if err := s.AskHeldEpic(ctx, heldContract, text, time.Unix(contractProposedAt+120, 0)); err != nil {
+	for i, text := range []string{"First held question.", "Second held question."} {
+		read := store.HeldQuestion{}
+		if i > 0 {
+			read = store.HeldQuestion{Seq: int64(i), State: store.QuestionOpen}
+		}
+		if err := s.AskHeldEpic(ctx, heldContract, read, text, time.Unix(contractProposedAt+120, 0)); err != nil {
 			t.Fatalf("AskHeldEpic %q: %v", text, err)
 		}
 	}

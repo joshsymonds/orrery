@@ -43,7 +43,7 @@ func TestDesignHeldEpicAsks(t *testing.T) {
 	addPendingEngines(t, s, "engine-1")
 	createHeldEpic(t, s)
 
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 	if want := []EpicQuestion{heldQuestionOpen()}; !reflect.DeepEqual(storedEpicRow(t, s).Questions, want) {
@@ -67,13 +67,13 @@ func TestDesignHeldEpicAskReplacesOpenQuestion(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 
 	const newer = "Held after a predecessor whose epic stopped."
 	at := overtakenAt()
-	if err := s.AskHeldEpic(ctx, claimEpic, newer, at); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{Seq: 1, State: QuestionOpen}, newer, at); err != nil {
 		t.Fatalf("second AskHeldEpic: %v", err)
 	}
 
@@ -107,7 +107,7 @@ func TestDesignHeldEpicAskAfterAnswer(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 	if _, err := s.AnswerQuestion(
@@ -116,7 +116,9 @@ func TestDesignHeldEpicAskAfterAnswer(t *testing.T) {
 		t.Fatalf("AnswerQuestion other: %v", err)
 	}
 
-	if err := s.AskHeldEpic(ctx, claimEpic, "Asked again.", overtakenAt()); err != nil {
+	if err := s.AskHeldEpic(
+		ctx, claimEpic, HeldQuestion{Seq: 1, State: QuestionAnswered}, "Asked again.", overtakenAt(),
+	); err != nil {
 		t.Fatalf("second AskHeldEpic: %v", err)
 	}
 	questions := questionsOf(t, s)
@@ -138,7 +140,7 @@ func TestDesignHeldEpicOvertakeHeldQuestion(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 
@@ -172,13 +174,31 @@ func TestDesignHeldQuestionWritesRefuseAnEpicNotHeld(t *testing.T) {
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
 
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); !errors.Is(err, ErrNotHeld) {
+	if err := s.AskHeldEpic(
+		ctx,
+		claimEpic,
+		HeldQuestion{},
+		heldQuestionText,
+		claimedAt(),
+	); !errors.Is(
+		err,
+		ErrNotHeld,
+	) {
 		t.Errorf("AskHeldEpic of an accepted epic = %v, want ErrNotHeld", err)
 	}
 	if err := s.OvertakeHeldQuestion(ctx, claimEpic, "why", claimedAt()); !errors.Is(err, ErrNotHeld) {
 		t.Errorf("OvertakeHeldQuestion of an accepted epic = %v, want ErrNotHeld", err)
 	}
-	if err := s.AskHeldEpic(ctx, "orrery-0000000/no-epic", heldQuestionText, claimedAt()); !errors.Is(err, ErrNoEpic) {
+	if err := s.AskHeldEpic(
+		ctx,
+		"orrery-0000000/no-epic",
+		HeldQuestion{},
+		heldQuestionText,
+		claimedAt(),
+	); !errors.Is(
+		err,
+		ErrNoEpic,
+	) {
 		t.Errorf("AskHeldEpic of an unknown epic = %v, want ErrNoEpic", err)
 	}
 	if err := s.OvertakeHeldQuestion(ctx, "orrery-0000000/no-epic", "why", claimedAt()); !errors.Is(err, ErrNoEpic) {
@@ -198,7 +218,7 @@ func TestDesignHeldEpicAnswerClose(t *testing.T) {
 	held := fullEpic(claimEpic)
 	held.Phase = PhaseHeld
 	createEpic(t, s, held)
-	if err := s.AskHeldEpic(ctx, claimEpic, heldQuestionText, claimedAt()); err != nil {
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
 		t.Fatalf("AskHeldEpic: %v", err)
 	}
 
@@ -220,5 +240,39 @@ func TestDesignHeldEpicAnswerClose(t *testing.T) {
 		return d.ID == "owner-close" && d.Question == 1
 	}) {
 		t.Errorf("decisions after close = %+v, want owner-close answering question 1", row.Decisions)
+	}
+}
+
+// TestDesignHeldEpicAskKeepsAStartAnsweredSinceTheRead checks that an ask decided on an open held question stores
+// nothing once that question has been answered start since the read, so the start answer is not replaced: the ask is
+// refused as ErrHeldQuestionMoved, and the epic keeps one held question, answered start.
+func TestDesignHeldEpicAskKeepsAStartAnsweredSinceTheRead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	held := fullEpic(claimEpic)
+	held.Phase = PhaseHeld
+	createEpic(t, s, held)
+	if err := s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, heldQuestionText, claimedAt()); err != nil {
+		t.Fatalf("AskHeldEpic: %v", err)
+	}
+	read := HeldQuestion{Seq: 1, State: QuestionOpen}
+	if _, err := s.AnswerQuestion(
+		ctx, claimEpic, "owner-start", "", 1, ChoiceStart, Maker{By: MakerOwner}, completedAt(),
+	); err != nil {
+		t.Fatalf("AnswerQuestion start: %v", err)
+	}
+
+	err := s.AskHeldEpic(ctx, claimEpic, read, "Asked on a stale read.", overtakenAt())
+	if !errors.Is(err, ErrHeldQuestionMoved) {
+		t.Fatalf("AskHeldEpic on a stale read = %v, want ErrHeldQuestionMoved", err)
+	}
+	questions := questionsOf(t, s)
+	if len(questions) != 1 || questions[0].State != QuestionAnswered || questions[0].Choice != ChoiceStart {
+		t.Fatalf("questions = %+v, want Q1 alone, answered start", questions)
+	}
+	if err = s.AskHeldEpic(ctx, claimEpic, HeldQuestion{}, "Asked as if none.", overtakenAt()); !errors.Is(
+		err, ErrHeldQuestionMoved) {
+		t.Fatalf("AskHeldEpic read as no question = %v, want ErrHeldQuestionMoved", err)
 	}
 }

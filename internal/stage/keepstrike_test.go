@@ -383,7 +383,7 @@ func TestRecordsKeepStrikeRefusesContractNotProposed(t *testing.T) {
 		"Keep on an accepted contract",
 		err,
 		connect.CodeFailedPrecondition,
-		"state: not proposed",
+		"state: accepted, not proposed",
 		"contract_set_aside",
 		"contract_reopen",
 	)
@@ -395,7 +395,7 @@ func TestRecordsKeepStrikeRefusesContractNotProposed(t *testing.T) {
 		"Strike on an accepted contract",
 		err,
 		connect.CodeFailedPrecondition,
-		"state: not proposed",
+		"state: accepted, not proposed",
 		"contract_set_aside",
 		"contract_reopen",
 	)
@@ -413,7 +413,8 @@ func TestRecordsKeepStrikeRefusesDraftAndUnknownContract(t *testing.T) {
 	_, err := keepFrom(t, fx, &v1.KeepRequest{
 		Contract: rowsContract, Addition: "A1", Words: "Keep the first", Maker: conversationMaker(),
 	})
-	requireRefusal(t, "Keep on a draft", err, connect.CodeFailedPrecondition, "state: not proposed")
+	requireRefusal(t, "Keep on a draft", err, connect.CodeFailedPrecondition, "state: a draft",
+		"contract_propose_working")
 	_, err = keepFrom(t, fx, &v1.KeepRequest{
 		Contract: "contract-missing", Addition: "A1", Words: "Keep the first", Maker: conversationMaker(),
 	})

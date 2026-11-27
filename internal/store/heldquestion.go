@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -15,15 +16,26 @@ const (
 	heldCloseDoes = "Close the epic abandoned"
 )
 
+// ErrHeldQuestionMoved reports that the newest held question of an epic is no longer the one a held ask was decided on,
+// or its state changed since, as an answer changes it: the ask stores nothing, and the next pass decides again from
+// what it reads then.
+var ErrHeldQuestionMoved = errors.New("the epic's held question moved")
+
 // AskHeldEpic opens a question with text as its text, as the next question at turn 0 of the held epic named epic. The
-// question is labeled HeldLabel, offers ChoiceStart and ChoiceClose, and recommends neither. A held question of the
-// epic still open is overtaken in the same write, before the new question opens, with the why
+// question is labeled HeldLabel, offers ChoiceStart and ChoiceClose, and recommends neither. read is the newest held
+// question the caller decided on, its seq and state, and the zero HeldQuestion for none: the ask stores nothing, and
+// returns an error that matches ErrHeldQuestionMoved, unless the epic's newest held question still has read's seq and
+// state, so an answer written between the caller's read and this write, such as a start, is never replaced. A held
+// question of the epic still open is overtaken in the same write, before the new question opens, with the why
 // `held question Q<n> replaces it`, where n is the new question's seq: an epic has at most one open held question,
-// and it says what the predecessors are now. The caller decides when the epic is asked; each call opens a question.
-// It returns an error that matches ErrNoEpic when no epic has the id, and ErrNotHeld when the epic is not held.
-func (s *Store) AskHeldEpic(ctx context.Context, epic, text string, at time.Time) error {
+// and it says what the predecessors are now. It returns an error that matches ErrNoEpic when no epic has the id, and
+// ErrNotHeld when the epic is not held.
+func (s *Store) AskHeldEpic(ctx context.Context, epic string, read HeldQuestion, text string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := requireHeld(ctx, queries, epic); err != nil {
+			return err
+		}
+		if err := requireNewestHeld(ctx, queries, epic, read); err != nil {
 			return err
 		}
 		highest, err := queries.MaxEpicQuestionSeq(ctx, epic)
@@ -36,6 +48,26 @@ func (s *Store) AskHeldEpic(ctx context.Context, epic, text string, at time.Time
 		}
 		return insertHeldQuestion(ctx, queries, epic, highest+1, text)
 	})
+}
+
+// requireNewestHeld returns an error that matches ErrHeldQuestionMoved unless the newest held question of epic has the
+// seq and state of read, where a zero read stands for no held question. Read with queries.
+func requireNewestHeld(ctx context.Context, queries *sqlcgen.Queries, epic string, read HeldQuestion) error {
+	questions, err := queries.ListEpicQuestions(ctx, epic)
+	if err != nil {
+		return fmt.Errorf("read questions of epic %s: %w", epic, err)
+	}
+	var newest sqlcgen.EpicQuestion
+	for _, question := range questions {
+		if isHeldQuestionLabel(question) {
+			newest = question
+		}
+	}
+	if newest.Seq != read.Seq || newest.State != read.State {
+		return fmt.Errorf("epic %s: newest held question is Q%d %s, not Q%d %s as read: %w",
+			epic, newest.Seq, newest.State, read.Seq, read.State, ErrHeldQuestionMoved)
+	}
+	return nil
 }
 
 // OvertakeHeldQuestion closes the open held question of the held epic named epic as overtaken, with why as its why, in

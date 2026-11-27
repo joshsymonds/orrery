@@ -113,7 +113,7 @@ type Store interface {
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
 	HeldEpics(ctx context.Context) ([]store.HeldEpic, error)
 	StartHeldEpic(ctx context.Context, epic, base, why string, at time.Time) error
-	AskHeldEpic(ctx context.Context, epic, text string, at time.Time) error
+	AskHeldEpic(ctx context.Context, epic string, read store.HeldQuestion, text string, at time.Time) error
 	OvertakeHeldQuestion(ctx context.Context, epic, why string, at time.Time) error
 	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	LatestStall(ctx context.Context, epic string) (store.EpicStall, bool, error)

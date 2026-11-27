@@ -240,6 +240,36 @@ func TestDesignHeldEpicAskedAgainWhenAPredecessorChanges(t *testing.T) {
 	}
 }
 
+// TestDesignHeldEpicNotAskedAgainWhenAPredecessorUnderWayMoves asserts that a held epic with one stopped-short
+// predecessor and one under way is not asked again when the one under way moves between live phases: its held question
+// stays open, nothing is overtaken, and the question it was asked still names both predecessors.
+func TestDesignHeldEpicNotAskedAgainWhenAPredecessorUnderWayMoves(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openRunStore(t)
+	heldStartWorld(t, s, heldStartPredecessor, heldStartOther)
+	heldPredecessorAt(t, s, store.PhaseStopped, runClock().Add(time.Minute))
+	run := startHeldRun(t, s, &heldOrigin{commit: heldStartCommit}, make(chan time.Time))
+	first := heldOpenQuestion(t, s)
+	if !strings.Contains(first.Text, heldStartOther) || !strings.Contains(first.Text, heldStartPredecessor) {
+		t.Fatalf("held question text = %q, want it to name both predecessors", first.Text)
+	}
+
+	for i, phase := range []string{"clean", runPhase} {
+		if err := s.EndEpic(ctx, heldStartOther, phase, "Moved to "+phase+".", nil,
+			runClock().Add(time.Duration(2+i)*time.Minute)); err != nil {
+			t.Fatalf("EndEpic %s %s: %v", heldStartOther, phase, err)
+		}
+		run.pass()
+	}
+	run.stop()
+
+	held := heldQuestions(t, s)
+	if len(held) != 1 || held[0].Seq != first.Seq || held[0].State != store.QuestionOpen {
+		t.Fatalf("held questions = %+v, want Q%d alone and still open", held, first.Seq)
+	}
+}
+
 // TestDesignHeldEpicAskedAgainAfterAnAnswer asserts that a held question answered other is not asked again while the
 // predecessor stays as it was, nor while it is under way again, and that the predecessor's stopping anew, in the phase
 // it stopped in before, gets the epic a new held question.

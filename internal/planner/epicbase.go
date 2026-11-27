@@ -8,19 +8,19 @@ import (
 	"time"
 )
 
-// defaultFetchLimit is how long a fetch of origin's default branch may take before its turn keeps its epic's base, when Config
-// names no positive FetchLimit.
+// defaultFetchLimit is how long a fetch of origin's default branch may take before its turn keeps its epic's base, when
+// Config names no positive FetchLimit.
 const defaultFetchLimit = time.Minute
 
 // notAncestorStatus is the exit status of `git merge-base --is-ancestor` when the first commit is not an ancestor of
 // the second.
 const notAncestorStatus = 1
 
-// moveEpicBase moves the base of epic to origin's default branch before the turn claimed for it starts its step. An epic that has
-// a task of any status, or a branch, keeps its base. Otherwise origin's default branch is fetched under the fetch limit: a fetch
-// that fails or passes the limit keeps the base and tells the epic why, a main at the base leaves it as it is, and a
-// main that does not contain the base keeps the base and tells the epic so. Otherwise the base and stored base move to
-// origin's default branch in one write. A nil OriginHead disables the move. An error here is logged, and the turn goes on.
+// moveEpicBase moves the base of epic to origin's default branch before the turn claimed for it starts its step. An epic
+// that has a task of any status, or a branch, keeps its base. Otherwise origin's default branch is fetched under the
+// fetch limit: a fetch that fails or passes the limit keeps the base and tells the epic why, a default branch at the
+// base leaves it as it is, and a default branch that does not contain the base keeps the base and tells the epic so.
+// Otherwise the base and stored base move to origin's default branch in one write. A nil OriginHead disables the move. An error here is logged, and the turn goes on.
 func (r *Runner) moveEpicBase(ctx context.Context, epic string) {
 	if r.originHead == nil {
 		return
@@ -65,8 +65,8 @@ func (r *Runner) moveEpicBase(ctx context.Context, epic string) {
 	}
 }
 
-// boundedOriginHead returns the commit origin's default branch names in repository, as OriginHead returns it under a context that
-// the fetch limit bounds. A fetch that passes the bound returns an error saying so, whether or not OriginHead returned
+// boundedOriginHead returns the commit origin's default branch names in repository, as OriginHead returns it under a
+// context that the fetch limit bounds. A fetch that passes the bound returns an error saying so, whether or not OriginHead returned
 // one; any other failure returns an error that names it.
 func (r *Runner) boundedOriginHead(ctx context.Context, repository string) (string, error) {
 	bound, cancel := context.WithTimeout(ctx, r.fetchLimit)

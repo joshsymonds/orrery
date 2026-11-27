@@ -2,6 +2,7 @@ package interpret
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -67,15 +68,18 @@ func startsHeld(epic store.HeldEpic) bool {
 	return true
 }
 
-// tellHeld tells the steering conversation of a held epic that does not start what its predecessors are now, when that
-// has changed since its newest held question. While some predecessor has stopped short of shipping
-// (store.PredecessorStoppedShort), the epic is asked a held question whose text names every predecessor, its contract
-// state, its epic phase or that it has none, and when each was entered (heldQuestionText). It is asked when it has no
-// held question, when that question was overtaken, or when its text differs from the text it would be asked now, so a
-// pass that reads the same state again asks nothing, and a predecessor that enters a state anew, even one it was in
-// before, is asked about. The store overtakes an open held question as the new one opens. While no predecessor has
-// stopped short, an open held question is overtaken, since what it said no longer holds, and nothing is asked. A failed
-// write is logged and tried again after the held retry.
+// tellHeld tells the steering conversation of a held epic that does not start what its predecessors are now, when what
+// its stopped-short predecessors are has changed since its newest held question. While some predecessor has stopped
+// short of shipping (store.PredecessorStoppedShort), the epic is asked a held question whose text names every
+// predecessor, its contract state, its epic phase or that it has none, and when each was entered (heldQuestionText).
+// Whether to ask is decided on the stopped-short predecessors alone (stoppedShortNow): the epic is asked when it has
+// no held question, when that question was overtaken, or when the question does not carry the stopped-short sentence it
+// would carry now. So a pass that reads the same state again asks nothing, a predecessor that is under way moving
+// between live phases asks nothing, and a predecessor that stops short anew, even in a phase it was in before, is
+// asked about. The ask names the question it was decided on, so an answer written since, such as a start, is never
+// replaced (store.ErrHeldQuestionMoved): the next pass reads it. The store overtakes an open held question as the new
+// one opens. While no predecessor has stopped short, an open held question is overtaken, since what it said no longer
+// holds, and nothing is asked. A failed write is logged and tried again after the held retry.
 func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
 	if !slices.ContainsFunc(epic.Predecessors, store.PredecessorStoppedShort) {
 		if epic.Question.State != store.QuestionOpen {
@@ -88,27 +92,46 @@ func (r *Runner) tellHeld(ctx context.Context, epic store.HeldEpic) {
 		}
 		return
 	}
-	text := heldQuestionText(epic)
-	if epic.Question.State != store.QuestionOvertaken && epic.Question.Text == text {
+	stopped := stoppedShortNow(epic.Predecessors)
+	if epic.Question.State != store.QuestionOvertaken && strings.Contains(epic.Question.Text, stopped) {
 		return
 	}
-	if err := r.store.AskHeldEpic(ctx, epic.ID, text, r.now()); err != nil {
+	read := store.HeldQuestion{Seq: epic.Question.Seq, State: epic.Question.State}
+	err := r.store.AskHeldEpic(ctx, epic.ID, read, heldQuestionText(epic, stopped), r.now())
+	switch {
+	case errors.Is(err, store.ErrHeldQuestionMoved):
+		r.logger.InfoContext(ctx, "held question moved before the ask; the next pass reads it", "epic", epic.ID)
+	case err != nil:
 		r.logger.ErrorContext(ctx, "ask held epic", "epic", epic.ID, "err", err)
 		r.retryHeld(epic.ID)
 	}
 }
 
-// heldQuestionText returns the text of the held question of epic: that it is held, what each of its predecessors is
-// now, what start and close do, and what happens while the question stays open.
-func heldQuestionText(epic store.HeldEpic) string {
+// heldQuestionText returns the text of the held question of epic: that it is held, stopped, the sentence that names its
+// stopped-short predecessors (stoppedShortNow), what each of its predecessors is now, what start and close do, and what
+// happens while the question stays open.
+func heldQuestionText(epic store.HeldEpic, stopped string) string {
 	return fmt.Sprintf(
 		"Epic %s is held until every contract it starts after has shipped (released, done or closed shipped), and "+
-			"not every one is shipped or under way. Its predecessors now: %s. start starts the epic now from origin's "+
-			"default branch as it is then, whatever its predecessors are; close closes it abandoned. While this "+
-			"question is open the epic stays held: it starts on its own once every predecessor ships, and a new held "+
-			"question replaces this one when a predecessor changes again.",
-		epic.ID, predecessorsNow(epic.Predecessors),
+			"not every one is shipped or under way. %s Its predecessors now: %s. start starts the epic now from "+
+			"origin's default branch as it is then, whatever its predecessors are; close closes it abandoned. While "+
+			"this question is open the epic stays held: it starts on its own once every predecessor ships, and a new "+
+			"held question replaces this one when a predecessor stops short anew.",
+		epic.ID, stopped, predecessorsNow(epic.Predecessors),
 	)
+}
+
+// stoppedShortNow returns the sentence a held question names its stopped-short predecessors with: each one's contract,
+// its contract state and its epic phase with when each was entered, joined with "; ", in "Stopped short: ...". It is
+// the key a held epic is asked again on, so it holds nothing of the predecessors under way.
+func stoppedShortNow(predecessors []store.HeldPredecessor) string {
+	var stopped []store.HeldPredecessor
+	for _, predecessor := range predecessors {
+		if store.PredecessorStoppedShort(predecessor) {
+			stopped = append(stopped, predecessor)
+		}
+	}
+	return "Stopped short: " + predecessorsNow(stopped) + "."
 }
 
 // predecessorsNow returns what each predecessor is now, joined with "; ": its contract, its contract state and when it

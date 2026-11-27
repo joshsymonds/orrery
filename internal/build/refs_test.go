@@ -167,9 +167,54 @@ func TestCompareOriginsDefaultBranchMovedParks(t *testing.T) {
 	})
 }
 
-// TestCompareNoRecordedDefaultBranchProtectsNoBranchByName checks that a repository that records no default branch of
-// origin protects no branch by its name: a move of main while another branch is checked out does not park.
-func TestCompareNoRecordedDefaultBranchProtectsNoBranchByName(t *testing.T) {
+// TestSnapshotResolvesAnUnrecordedDefaultBranchFromOrigin checks that a repository whose origin remote exists but
+// whose refs/remotes/origin/HEAD is not set, as after git init and a push, has origin's default branch read from origin
+// and recorded by its snapshot, so a move of that branch, trunk here, parks while it is checked out elsewhere.
+func TestSnapshotResolvesAnUnrecordedDefaultBranchFromOrigin(t *testing.T) {
+	t.Parallel()
+	dir := buildRepo(t)
+	buildRun(t, dir, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+	origin := t.TempDir()
+	buildRun(t, origin, "init", "-q", "--bare", "-b", "trunk")
+	buildRun(t, dir, "remote", "add", "origin", origin)
+	buildRun(t, dir, "push", "-q", "origin", "main:refs/heads/trunk")
+	buildRun(t, dir, "branch", "trunk")
+	base := buildHead(t, dir)
+	buildRun(t, dir, "checkout", "-q", "-b", "side")
+	tip := buildCommit(t, dir)
+
+	moves := buildMoves(t, dir, nil, func() {
+		buildRun(t, dir, "update-ref", "refs/heads/trunk", tip)
+	})
+	assertMoves(t, moves, []RefMove{{Ref: "refs/heads/trunk", From: base, To: tip, Parks: true}})
+	if got := buildRun(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD"); got != "refs/remotes/origin/trunk" {
+		t.Fatalf("refs/remotes/origin/HEAD = %s, want the snapshot to record refs/remotes/origin/trunk", got)
+	}
+}
+
+// TestCompareBeforeSnapshotWithNoDefaultBranchProtectsTheAfterOnes checks that a before snapshot that names no default
+// branch, as one stored before snapshots named it does, is compared with the default branch the after snapshot names,
+// so a move of main still parks.
+func TestCompareBeforeSnapshotWithNoDefaultBranchProtectsTheAfterOnes(t *testing.T) {
+	t.Parallel()
+	dir := buildRepo(t)
+	base := buildHead(t, dir)
+	buildRun(t, dir, "checkout", "-q", "-b", "side")
+	tip := buildCommit(t, dir)
+	before := strings.Replace(buildSnapshot(t, dir, nil), `"default":"refs/heads/main",`, "", 1)
+	if strings.Contains(before, "default") {
+		t.Fatalf("before snapshot %s still names a default branch", before)
+	}
+	buildRun(t, dir, "update-ref", "refs/heads/main", tip)
+
+	assertMoves(t, buildCompare(t, before, buildSnapshot(t, dir, nil)),
+		[]RefMove{{Ref: "refs/heads/main", From: base, To: tip, Parks: true}})
+}
+
+// TestCompareRepositoryWithNoOriginProtectsNoBranchByName checks that a repository with no origin remote, which has no
+// default branch of origin, protects no branch by its name: a move of main while another branch is checked out does not
+// park.
+func TestCompareRepositoryWithNoOriginProtectsNoBranchByName(t *testing.T) {
 	t.Parallel()
 	dir := buildRepo(t)
 	base := buildHead(t, dir)

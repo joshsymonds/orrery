@@ -183,7 +183,7 @@ func additionWriteError(err error, contract string) error {
 	case errors.As(err, &refusal):
 		return refuse(connect.CodeInvalidArgument, refusal.Error())
 	case errors.Is(err, store.ErrContractState):
-		return refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal)
+		return refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal(enginehost.StateOf(err)))
 	case errors.Is(err, store.ErrNoContract):
 		return errors.Join(connect.NewError(connect.CodeNotFound, err))
 	default:

@@ -106,7 +106,7 @@ func rowWriteError(err error, contract, design string) error {
 	case errors.As(err, &refusal):
 		return refuse(connect.CodeInvalidArgument, refusal.Error())
 	case errors.Is(err, store.ErrContractState):
-		return refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal)
+		return refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal(enginehost.StateOf(err)))
 	case errors.Is(err, store.ErrNoDesign):
 		return refuse(connect.CodeNotFound, fmt.Sprintf("design: %s not found", design))
 	case errors.Is(err, store.ErrContractExists):

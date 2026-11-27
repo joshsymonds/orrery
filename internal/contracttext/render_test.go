@@ -119,7 +119,7 @@ func TestContractTextLinesAboveChecks(t *testing.T) {
 	}
 }
 
-func TestContractTextQualityBarLine(t *testing.T) {
+func TestContractTextHasQualityBarLine(t *testing.T) {
 	verbatim := "Quality Bar: " + QualityBar
 	oneChanged := strings.Replace(verbatim, "Failing,", "failing,", 1)
 	tests := []struct {
@@ -133,8 +133,8 @@ func TestContractTextQualityBarLine(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := QualityBarLine(tt.checks); got != tt.want {
-				t.Errorf("QualityBarLine(%q) = %v, want %v", tt.checks, got, tt.want)
+			if got := hasQualityBarLine(tt.checks); got != tt.want {
+				t.Errorf("hasQualityBarLine(%q) = %v, want %v", tt.checks, got, tt.want)
 			}
 		})
 	}

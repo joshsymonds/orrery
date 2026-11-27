@@ -282,3 +282,40 @@ func TestDesignHostBlockedNamesHostAndGitError(t *testing.T) {
 		t.Errorf("the refused start stored %d design step rows, want none", len(rows))
 	}
 }
+
+// TestDesignHostSteelmanNamesARepositoryWithNoCheckout checks that a steelman pass on host b, over a design whose
+// second contract is based in a repository with no origin to check out on b, still starts in the first contract's
+// checkout, and that its packet names the second repository with why it has no checkout.
+func TestDesignHostSteelmanNamesARepositoryWithNoCheckout(t *testing.T) {
+	t.Parallel()
+	fx := newDesignHostFixture(t, "b")
+	fx.createDesign(t, "b")
+	fx.proposeDesignHostContract(t)
+	lone := t.TempDir()
+	gitOn(t, lone, "init", "-q")
+	contract := &v1.EpicContract{
+		Id: "contract-lone-repo", Repository: lone, Title: "Lone contract", Care: "serious", Intent: "intent",
+		Checks: "go test ./...",
+	}
+	body, err := protojson.Marshal(contract)
+	if err != nil {
+		t.Fatalf("encode contract: %v", err)
+	}
+	if err = fx.store.ProposeContractInDesign(t.Context(), designHostID, contract.GetId(), store.ContractVersion{
+		Version: 1, Repository: lone, Title: contract.GetTitle(), Care: contract.GetCare(), Body: string(body),
+		Words: "words", Writer: "conversation-one", At: stageResearchNow().Unix(),
+	}); err != nil {
+		t.Fatalf("ProposeContractInDesign: %v", err)
+	}
+
+	reply, err := fx.service.Steelman(t.Context(), connect.NewRequest(&v1.SteelmanRequest{Design: designHostID}))
+	if err != nil {
+		t.Fatalf("Steelman: %v", err)
+	}
+	fx.wantStepOn(t, reply.Msg.GetStep().GetStep(), "b")
+	prompt := fx.starter.starts[len(fx.starter.starts)-1].Prompt
+	want := "- " + lone + " (no checkout of it could be made on the pass's host: "
+	if !strings.Contains(prompt, want) || !strings.Contains(prompt, "contract-lone-repo") {
+		t.Fatalf("prompt does not name %s as having no checkout:\n%s", lone, prompt)
+	}
+}

@@ -9,17 +9,27 @@ import (
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
+// originRemote is the remote whose default branch the engine reads, and headName the name its HEAD has in a listing.
+const (
+	originRemote = "origin"
+	headName     = "HEAD"
+)
+
 // originHeadRef is the symbolic ref that names origin's default branch among a repository's remote-tracking refs, as
 // git clone and git remote set-head leave it.
 const originHeadRef = "refs/remotes/origin/HEAD"
 
-// symbolicRefNone is the exit status of `git symbolic-ref -q` when the ref is no symbolic ref.
-const symbolicRefNone = 1
+// symbolicRefNone is the exit status of `git symbolic-ref -q` when the ref is no symbolic ref, and remoteMissing that
+// of `git remote get-url` when the repository has no such remote.
+const (
+	symbolicRefNone = 1
+	remoteMissing   = 2
+)
 
 // LsRemoteHeadArgs returns the git arguments that list remote's HEAD with the branch it names: ls-remote --symref
 // remote HEAD. ParseRemoteHead reads their output.
 func LsRemoteHeadArgs(remote string) []string {
-	return []string{"ls-remote", "--symref", remote, "HEAD"}
+	return []string{"ls-remote", "--symref", remote, headName}
 }
 
 // ParseRemoteHead returns the default branch of remote, the full ref its HEAD names, such as refs/heads/main, and the
@@ -35,7 +45,7 @@ func ParseRemoteHead(remote, listing string) (string, string, error) {
 			continue
 		}
 		sha, name, found := strings.Cut(line, "\t")
-		if found && name == "HEAD" && sha != "" && commit == "" {
+		if found && name == headName && sha != "" && commit == "" {
 			commit = sha
 		}
 	}
@@ -56,10 +66,18 @@ func TrackingRef(branch string) string {
 
 // RecordOriginHead points refs/remotes/origin/HEAD of the repository at repository on host at the tracking ref of
 // branch, origin's default branch, so a later read of the default branch that does not reach origin (DefaultBranch)
-// finds it. It reads and writes nothing on origin.
+// finds it. A repository that records branch already is not written, so the accepts, held starts and base moves that
+// record it at once rarely race for the ref's lock; a write that fails is read again, and passes when another writer
+// recorded branch meanwhile. It reads and writes nothing on origin.
 func RecordOriginHead(ctx context.Context, host hostexec.Host, repository, branch string) error {
+	if recorded, err := DefaultBranch(ctx, host, repository); err == nil && recorded == branch {
+		return nil
+	}
 	args := []string{"symbolic-ref", originHeadRef, TrackingRef(branch)}
 	if _, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: args}); err != nil {
+		if recorded, readErr := DefaultBranch(ctx, host, repository); readErr == nil && recorded == branch {
+			return nil
+		}
 		return fmt.Errorf("record origin's default branch %s in %s: %w", branch, repository, err)
 	}
 	return nil
@@ -67,7 +85,8 @@ func RecordOriginHead(ctx context.Context, host hostexec.Host, repository, branc
 
 // DefaultBranch returns origin's default branch as the repository at repository on host last recorded it, the full
 // local ref under refs/heads/ that refs/remotes/origin/HEAD names, such as refs/heads/main. It reads only the
-// repository, never origin, and returns "" when refs/remotes/origin/HEAD is not set.
+// repository, never origin, and returns "" when refs/remotes/origin/HEAD is not set or names no ref of origin, as a
+// symbolic ref set by hand may.
 func DefaultBranch(ctx context.Context, host hostexec.Host, repository string) (string, error) {
 	out, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: []string{"symbolic-ref", "-q", originHeadRef}})
 	if err != nil {
@@ -77,10 +96,43 @@ func DefaultBranch(ctx context.Context, host hostexec.Host, repository string) (
 		}
 		return "", fmt.Errorf("read origin's default branch in %s: %w", repository, err)
 	}
-	target := strings.TrimSpace(string(out))
-	name, ok := strings.CutPrefix(target, "refs/remotes/origin/")
-	if !ok {
-		return "", fmt.Errorf("%s in %s names %s, which is no ref of origin", originHeadRef, repository, target)
+	name, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "refs/remotes/origin/")
+	if !ok || name == "" || name == headName {
+		return "", nil
 	}
 	return "refs/heads/" + name, nil
+}
+
+// EnsureDefaultBranch returns origin's default branch for the repository at repository on host, as DefaultBranch
+// reads it, and resolves it when the repository records none: it reads origin's HEAD with git ls-remote --symref
+// origin HEAD (ParseRemoteHead), records it (RecordOriginHead), and returns it, so a repository made with git init and
+// pushed later, or one recorded before the engine recorded the branch, still has its default branch. A repository with
+// no origin remote has no default branch of origin, and returns "". A read of origin that fails is an error.
+func EnsureDefaultBranch(ctx context.Context, host hostexec.Host, repository string) (string, error) {
+	recorded, err := DefaultBranch(ctx, host, repository)
+	if err != nil || recorded != "" {
+		return recorded, err
+	}
+	if _, urlErr := host.Git(
+		ctx,
+		hostexec.GitCall{Dir: repository, Args: []string{"remote", "get-url", originRemote}},
+	); urlErr != nil {
+		var gitErr *hostexec.GitError
+		if errors.As(urlErr, &gitErr) && gitErr.ExitCode == remoteMissing {
+			return "", nil
+		}
+		return "", fmt.Errorf("read origin of %s: %w", repository, urlErr)
+	}
+	listing, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: LsRemoteHeadArgs(originRemote), Remote: true})
+	if err != nil {
+		return "", fmt.Errorf("read origin's default branch of %s: %w", repository, err)
+	}
+	branch, _, err := ParseRemoteHead(originRemote, string(listing))
+	if err != nil {
+		return "", err
+	}
+	if recordErr := RecordOriginHead(ctx, host, repository, branch); recordErr != nil {
+		return "", recordErr
+	}
+	return branch, nil
 }

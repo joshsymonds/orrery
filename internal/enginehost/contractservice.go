@@ -134,8 +134,9 @@ func (s *contractService) ProposeContract(
 }
 
 // storeProposal stores version as the new contract id, in design when design is not "", and answers a refusal of the
-// store as a propose of the contract is answered: a held id is already held, a design no one holds is not found, and any
-// other error is internal.
+// store as a propose of the contract is answered: a writer that is not the design's working conversation is refused as
+// a revise by one is (workingRefusal), a held id is already held, a design no one holds is not found, and any other
+// error is internal.
 func (s *contractService) storeProposal(ctx context.Context, id, design string, version store.ContractVersion) error {
 	var err error
 	if design == "" {
@@ -143,9 +144,12 @@ func (s *contractService) storeProposal(ctx context.Context, id, design string, 
 	} else {
 		err = s.contracts.Store.ProposeContractInDesign(ctx, design, id, version)
 	}
+	var working *store.WorkingConversationError
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, &working):
+		return workingRefusal(working)
 	case errors.Is(err, store.ErrContractExists):
 		return refuseEpic(connect.CodeAlreadyExists, fmt.Sprintf("id: %s is already held by a contract or an epic", id))
 	case errors.Is(err, store.ErrNoDesign):
@@ -358,6 +362,13 @@ func (s *contractService) callerSession(ctx context.Context, header http.Header)
 	return session, ok, nil
 }
 
+// ContractWriterRefusal is the message a write of a contract version is refused with when its caller resolves to no
+// session. It says who writes versions, and what the owner through serve does instead.
+const ContractWriterRefusal = "caller: resolves to no session: a contract's versions and drafts are written by a " +
+	"session, the design's working conversation, so contract_propose, contract_revise, contract_draft and " +
+	"contract_propose_working are called from it; the owner through serve accepts, sets aside, reopens and continues " +
+	"the design"
+
 // contractWriter returns the sessions row a contract version is written by. A caller that resolves to no session is
 // refused, since only a session writes a version.
 func (s *contractService) contractWriter(ctx context.Context, header http.Header) (string, error) {
@@ -366,7 +377,7 @@ func (s *contractService) contractWriter(ctx context.Context, header http.Header
 		return "", err
 	}
 	if !ok {
-		return "", refuseEpic(connect.CodePermissionDenied, "caller: resolves to no session")
+		return "", refuseEpic(connect.CodePermissionDenied, ContractWriterRefusal)
 	}
 	return session, nil
 }

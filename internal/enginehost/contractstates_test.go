@@ -441,6 +441,32 @@ func checkContractStateRefusals(t *testing.T, cases []contractStateRefusal) {
 	}
 }
 
+// reopenRefusalOf returns the message a reopen of a contract in state is refused with.
+func reopenRefusalOf(state string) string {
+	return "state: " + state + ", not set aside: only a set aside contract is reopened; a proposed contract is " +
+		"revised as it is, with contract_revise, and an accepted one that no epic holds is set aside first, with " +
+		"contract_set_aside"
+}
+
+// TestNotProposedRefusalNamesTheStateAndTheNextCall checks that the refusal of a call that needs a proposed contract
+// names the state the contract is in and the call that makes it proposed: contract_propose_working for a draft,
+// contract_reopen for a set aside contract, and contract_set_aside then contract_reopen for an accepted one.
+func TestNotProposedRefusalNamesTheStateAndTheNextCall(t *testing.T) {
+	t.Parallel()
+	for state, words := range map[string][]string{
+		store.ContractDraftState: {"state: a draft", "contract_propose_working"},
+		store.ContractSetAside:   {"state: set_aside, not proposed", "contract_reopen"},
+		store.ContractAccepted:   {"state: accepted, not proposed", "contract_set_aside", "contract_reopen", "epic_close"},
+	} {
+		got := NotProposedRefusal(state)
+		for _, word := range words {
+			if !strings.Contains(got, word) {
+				t.Errorf("NotProposedRefusal(%s) = %q, want it to name %q", state, got, word)
+			}
+		}
+	}
+}
+
 // TestContractRecordReviseRefusesAndStoresNothing checks that each revise the Contracts service refuses gets the refusal
 // its reason names, and that the store holds the same contracts after it as before.
 func TestContractRecordReviseRefusesAndStoresNothing(t *testing.T) {
@@ -466,7 +492,7 @@ func TestContractRecordReviseRefusesAndStoresNothing(t *testing.T) {
 				return err
 			},
 			code:    connect.CodeFailedPrecondition,
-			message: NotProposedRefusal,
+			message: NotProposedRefusal(store.ContractAccepted),
 		},
 		{
 			name: "without words",
@@ -503,7 +529,7 @@ func TestContractRecordReviseRefusesAndStoresNothing(t *testing.T) {
 				return err
 			},
 			code:    connect.CodePermissionDenied,
-			message: "caller: resolves to no session",
+			message: ContractWriterRefusal,
 		},
 		{
 			name: "id differs from the body's",
@@ -598,7 +624,7 @@ func TestContractRecordAcceptRefusesAndStoresNothing(t *testing.T) {
 				return acceptContract(t.Context(), server.contracts, ownerCaller, epicServiceID)
 			},
 			code:    connect.CodeFailedPrecondition,
-			message: "state: not proposed",
+			message: NotProposedRefusal(store.ContractAccepted),
 		},
 		{
 			name: "no such contract",
@@ -649,8 +675,9 @@ func TestContractRecordSetAsideRefusesAndStoresNothing(t *testing.T) {
 					t.Context(), server.contracts, headlessCaller, epicServiceID, contractTestSetAsideWords,
 				)
 			},
-			code:    connect.CodeFailedPrecondition,
-			message: "state: not proposed, or accepted with no epic",
+			code: connect.CodeFailedPrecondition,
+			message: "state: set_aside: only a proposed contract, or an accepted one that no epic holds, is set aside; " +
+				"a set aside contract is set aside already, and contract_reopen makes it proposed again",
 		},
 		{
 			name: "no such contract",
@@ -678,7 +705,7 @@ func TestContractRecordReopenRefusesAndStoresNothing(t *testing.T) {
 				return reopenContract(t.Context(), server.contracts, headlessCaller, epicServiceID)
 			},
 			code:    connect.CodeFailedPrecondition,
-			message: "state: not set aside",
+			message: reopenRefusalOf(store.ContractProposed),
 		},
 		{
 			name: "from accepted",
@@ -688,7 +715,7 @@ func TestContractRecordReopenRefusesAndStoresNothing(t *testing.T) {
 				return reopenContract(t.Context(), server.contracts, headlessCaller, epicServiceID)
 			},
 			code:    connect.CodeFailedPrecondition,
-			message: "state: not set aside",
+			message: reopenRefusalOf(store.ContractAccepted),
 		},
 		{
 			name: "no such contract",

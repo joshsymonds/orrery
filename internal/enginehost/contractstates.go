@@ -81,10 +81,33 @@ func (s *contractService) ReviseContract(
 	return connect.NewResponse(&v1.ReviseContractResponse{Contract: stored, Warnings: warnings}), nil
 }
 
-// NotProposedRefusal is the message a write to a contract's text is refused with while the contract is not proposed. It
-// names the calls that make the contract proposed again.
-const NotProposedRefusal = "state: not proposed: contract_reopen makes a set aside contract proposed again, and an " +
-	"accepted contract that no epic holds is set aside with contract_set_aside and then reopened"
+// NotProposedRefusal returns the message a call that needs a proposed contract is refused with while the contract, or
+// the draft that holds its id, is in state, a contract state or store.ContractDraftState. It names the state and the
+// calls that make the contract proposed.
+func NotProposedRefusal(state string) string {
+	switch state {
+	case store.ContractDraftState:
+		return "state: a draft, not a proposed contract: contract_propose_working proposes the draft as version 1, " +
+			"and until then its rows are written with contract_row"
+	case store.ContractSetAside:
+		return "state: set_aside, not proposed: contract_reopen makes it proposed again"
+	case store.ContractAccepted:
+		return "state: accepted, not proposed: while no epic holds its id, contract_set_aside and then contract_reopen " +
+			"make it proposed again; once an epic holds it, the contract is that epic's record, and epic_close closes " +
+			"the epic"
+	}
+	return fmt.Sprintf("state: %s, not proposed", state)
+}
+
+// StateOf returns the state a store refusal err names, as a *store.ContractStateError carries it, or "" when err is
+// none.
+func StateOf(err error) string {
+	var state *store.ContractStateError
+	if errors.As(err, &state) {
+		return state.State
+	}
+	return ""
+}
 
 // WorkingConversationRefusal returns the message a write to design is refused with when the caller's session is not
 // working, the design's working conversation. It names working, and says that the owner's Continue moves the working
@@ -95,6 +118,13 @@ func WorkingConversationRefusal(session, working, design string) string {
 		"Continue starts", session, working, design)
 }
 
+// workingRefusal returns the refusal of a write to a contract by a session that is not the working conversation of its
+// design, as working reports it: permission denied, with WorkingConversationRefusal's message.
+func workingRefusal(working *store.WorkingConversationError) error {
+	return refuseEpic(connect.CodePermissionDenied,
+		WorkingConversationRefusal(working.Session, working.Working, working.Design))
+}
+
 // reviseRefusal returns the refusal a store revise of the contract id gets.
 func reviseRefusal(id string, err error) error {
 	var working *store.WorkingConversationError
@@ -102,10 +132,9 @@ func reviseRefusal(id string, err error) error {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
 	case errors.Is(err, store.ErrContractState):
-		return refuseEpic(connect.CodeFailedPrecondition, NotProposedRefusal)
+		return refuseEpic(connect.CodeFailedPrecondition, NotProposedRefusal(StateOf(err)))
 	case errors.As(err, &working):
-		return refuseEpic(connect.CodePermissionDenied,
-			WorkingConversationRefusal(working.Session, working.Working, working.Design))
+		return workingRefusal(working)
 	case errors.Is(err, store.ErrContractVersion):
 		return refuseEpic(connect.CodeAborted, "version: moved, read the contract again")
 	default:
@@ -185,7 +214,7 @@ func acceptRefusal(id string, err error) error {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
 	case errors.Is(err, store.ErrContractState):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: not proposed")
+		return refuseEpic(connect.CodeFailedPrecondition, NotProposedRefusal(StateOf(err)))
 	case errors.Is(err, store.ErrOpenDecisions):
 		return refuseEpic(connect.CodeFailedPrecondition, "decisions: "+err.Error())
 	default:
@@ -283,7 +312,9 @@ func setAsideRefusal(id string, err error) error {
 			"state: accepted, and an epic holds its id: the contract is the record of epic %s and is not set aside; "+
 				"epic_close closes that epic to stop its work", id))
 	case errors.Is(err, store.ErrContractState):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: not proposed, or accepted with no epic")
+		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+			"state: %s: only a proposed contract, or an accepted one that no epic holds, is set aside; a set aside "+
+				"contract is set aside already, and contract_reopen makes it proposed again", StateOf(err)))
 	default:
 		return epicStoreError(err)
 	}
@@ -324,7 +355,10 @@ func reopenRefusal(id string, err error) error {
 	case errors.Is(err, store.ErrNoContract):
 		return contractNotFound(id)
 	case errors.Is(err, store.ErrContractState):
-		return refuseEpic(connect.CodeFailedPrecondition, "state: not set aside")
+		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+			"state: %s, not set aside: only a set aside contract is reopened; a proposed contract is revised as it "+
+				"is, with contract_revise, and an accepted one that no epic holds is set aside first, with "+
+				"contract_set_aside", StateOf(err)))
 	default:
 		return epicStoreError(err)
 	}

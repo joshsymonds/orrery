@@ -38,8 +38,8 @@ func flat(text string) string {
 	return strings.NewReplacer("\r\n", " ", "\n", " ", "|", `\|`).Replace(text)
 }
 
-// QualityBarLine reports whether one line of checks is exactly the Quality Bar line.
-func QualityBarLine(checks string) bool {
+// hasQualityBarLine reports whether one line of checks is exactly the Quality Bar line.
+func hasQualityBarLine(checks string) bool {
 	return slices.Contains(strings.Split(checks, "\n"), qualityBarLine)
 }
 
@@ -47,7 +47,7 @@ func QualityBarLine(checks string) bool {
 // Checks that hold the line already are returned as they are. Otherwise every line that begins "Quality Bar:" is
 // dropped, since it is a copy that is not verbatim, and the verbatim line is appended as the last line.
 func WithQualityBar(checks string) string {
-	if QualityBarLine(checks) {
+	if hasQualityBarLine(checks) {
 		return checks
 	}
 	var kept []string
