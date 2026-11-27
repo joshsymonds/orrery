@@ -11,10 +11,6 @@ import (
 	"strings"
 )
 
-// pinAttempts bounds how many times a pin-flake step makes its pin when origin refuses each push because its branch
-// moved while the pin was made.
-const pinAttempts = 3
-
 // The files of a flake a pin reads and commits.
 const (
 	flakeNix  = "flake.nix"
@@ -114,27 +110,31 @@ func (p *pinFlake) pinnedTag(url string, containing []versionTag) (versionTag, b
 }
 
 // act makes the pin on the flake origin's branch without touching the flake repository's checkout. When origin refuses
-// the push because its branch moved, the step starts again from the fetch, which may find the pin already holds, at
-// most pinAttempts times in all.
+// the push because its branch moved while the pin was made, the step starts again from the fetch, which may find the
+// pin already holds, for as long as origin keeps moving. Each new start follows a refusal after which the branch names
+// a commit other than the one the pin was made on, which is another writer's progress; a refusal with the branch
+// unmoved ends the step with origin's reason (pin). The step's limit bounds the starts: its holder stops the step when
+// the limit passes, and a ctx that is done ends them too.
 func (p *pinFlake) act(ctx context.Context) error {
-	for attempt := range pinAttempts {
-		if attempt > 0 {
-			again, err := p.check(ctx)
-			if err != nil {
-				return err
-			}
-			if again.held {
-				p.s.say(fmt.Sprintf("%s %s of %s already holds a pin that contains the candidate", Remote, p.branch,
-					p.flake))
-				return nil
-			}
-		}
+	for {
 		moved, err := p.pin(ctx)
 		if err != nil || !moved {
 			return err
 		}
+		if err = ctx.Err(); err != nil {
+			return fmt.Errorf("%s %s of %s moved during each pin until the step was stopped: %w", Remote, p.branch,
+				p.flake, err)
+		}
+		again, err := p.check(ctx)
+		if err != nil {
+			return err
+		}
+		if again.held {
+			p.s.say(fmt.Sprintf("%s %s of %s already holds a pin that contains the candidate", Remote, p.branch,
+				p.flake))
+			return nil
+		}
 	}
-	return fmt.Errorf("%s %s of %s moved during each of %d pins", Remote, p.branch, p.flake, pinAttempts)
 }
 
 // pin makes the pin once, in a temporary worktree of the flake repository detached at the branch's commit from the

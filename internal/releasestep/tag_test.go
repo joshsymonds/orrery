@@ -1,6 +1,7 @@
 package releasestep
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -131,5 +132,72 @@ func TestTagNameTakenOnOriginMeanwhileTakesNextName(t *testing.T) {
 	wantSignedTag(t, w, "v0.1.2", candidate, "v0.1.2: the change")
 	if got := gitIn(t, w.origin, "rev-parse", "refs/tags/v0.1.1"); got != w.base {
 		t.Errorf("origin's v0.1.1 = %s, want the other release's %s left alone", got, w.base)
+	}
+}
+
+// TestTagOriginTakingSixNamesStillTags: origin is given each of the first six names the step pushes, by someone else,
+// while the step pushes it. Each refusal leaves origin holding the name just tried, so the step takes the next free
+// name each time, past any fixed count, and pushes the seventh.
+func TestTagOriginTakingSixNamesStillTags(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.originTag("v0.1.0", w.base)
+	candidate := w.commit("change.txt")
+	w.pushMain()
+	runs := countingHook(t, w.repo, fmt.Sprintf(
+		"read -r _ _ remote_ref _\nif [ \"$n\" -le 6 ]; then\n  git --git-dir=%q update-ref \"$remote_ref\" %s\nfi\n",
+		w.origin, w.base))
+
+	res := w.runStep(KindTag, tagParams(), candidate)
+	wantCode(t, res, exitHeld)
+	wantOut(t, "stdout", res.stdout, "origin took v0.1.1 while this step ran", "origin took v0.1.6 while this step ran")
+	wantSignedTag(t, w, "v0.1.7", candidate, "v0.1.7: the change")
+	if got := hookRuns(t, runs); got != "7" {
+		t.Errorf("pushes = %s, want 7", got)
+	}
+}
+
+// TestTagRefusedWithNameFreeEndsWithoutRetry: origin refuses the push and does not hold the name afterwards, so nothing
+// on origin moved, and the step fails with origin's refusal after that one push.
+func TestTagRefusedWithNameFreeEndsWithoutRetry(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.originTag("v0.1.0", w.base)
+	candidate := w.commit("change.txt")
+	w.pushMain()
+	tags := w.originTags()
+	runs := countingHook(t, w.repo, "exit 1\n")
+
+	res := w.runStep(KindTag, tagParams(), candidate)
+	wantCode(t, res, exitFailed)
+	wantOut(t, "stderr", res.stderr, "origin refused the push of tag v0.1.1")
+	if got := hookRuns(t, runs); got != "1" {
+		t.Errorf("pushes = %s, want 1", got)
+	}
+	if got := w.originTags(); got != tags {
+		t.Errorf("origin's tags = %s, want them left as %s", got, tags)
+	}
+}
+
+// TestTagDoneContextEndsTheNames: origin takes every name the step pushes, and the step's context is done once it has
+// read origin after the first refusal, so the step stops trying names and says why.
+func TestTagDoneContextEndsTheNames(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.originTag("v0.1.0", w.base)
+	candidate := w.commit("change.txt")
+	w.pushMain()
+	countingHook(t, w.repo, fmt.Sprintf("read -r _ _ remote_ref _\ngit --git-dir=%q update-ref \"$remote_ref\" %s\n",
+		w.origin, w.base))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	git := &cancelAfterRefusal{next: "ls-remote", cancel: cancel}
+
+	res := w.runStepWith(ctx, git, KindTag, tagParams(), candidate)
+	wantCode(t, res, exitFailed)
+	wantOut(t, "stderr", res.stderr, "origin took each name this step tried until the step was stopped: "+
+		context.Canceled.Error())
+	if git.pushes != 1 {
+		t.Errorf("pushes = %d, want 1", git.pushes)
 	}
 }

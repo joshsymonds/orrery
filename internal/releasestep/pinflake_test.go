@@ -1,6 +1,7 @@
 package releasestep
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -229,5 +230,99 @@ func TestPinFlakeWithNoTagFailsTagFirst(t *testing.T) {
 	wantOut(t, "stderr", res.stderr, "contains candidate "+candidate+": the tag step comes first")
 	if got := w.flakeMain(); got != before {
 		t.Errorf("flake origin main = %s, want it left at %s", got, before)
+	}
+}
+
+// TestPinFlakeOriginMovingSixTimesStillPins: the flake origin's main moves while each of the first six pins is made, so
+// origin refuses each push with its branch moved, and the step starts again each time, past any fixed count, and pushes
+// the seventh pin on the last move.
+func TestPinFlakeOriginMovingSixTimesStillPins(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.originTag("v0.1.0", w.base)
+	candidate := w.commit("change.txt")
+	w.pushMain()
+	w.originTag("v0.1.1", candidate)
+	w.withFlake("v0.1.0", w.base)
+	var moved string
+	w.fakeNixUpdate(func(n int) {
+		if n <= 6 {
+			moved = cloneCommit(t, w.flakeOrigin, fmt.Sprintf("host-%d.nix", n))
+		}
+	})
+
+	res := w.runStep(KindPinFlake, w.pinParams(), candidate)
+	wantCode(t, res, exitHeld)
+	pin := w.flakeMain()
+	if got := gitIn(t, w.flakeOrigin, "rev-parse", pin+"^"); got != moved {
+		t.Fatalf("the pin's parent = %s, want the last moved main %s", got, moved)
+	}
+	if got := strings.Count(res.stdout, "so the step starts again"); got != 6 {
+		t.Errorf("the step started again %d times, want 6:\n%s", got, res.stdout)
+	}
+	if runs := w.machine.runs(); len(runs) != 7 {
+		t.Errorf("nix ran %d times, want 7: %v", len(runs), runs)
+	}
+	if got := gitIn(t, w.flake, "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 1 {
+		t.Errorf("the flake has worktrees left:\n%s", got)
+	}
+}
+
+// TestPinFlakeRefusedWithBranchUnmovedEndsWithoutRetry: origin refuses the pin's push and its main names the commit the
+// pin was made on, so nothing on origin moved, and the step fails with origin's refusal after that one pin.
+func TestPinFlakeRefusedWithBranchUnmovedEndsWithoutRetry(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.originTag("v0.1.0", w.base)
+	candidate := w.commit("change.txt")
+	w.pushMain()
+	w.originTag("v0.1.1", candidate)
+	w.withFlake("v0.1.0", w.base)
+	w.fakeNixUpdate(nil)
+	before := w.flakeMain()
+	runs := countingHook(t, w.flake, "exit 1\n")
+
+	res := w.runStep(KindPinFlake, w.pinParams(), candidate)
+	wantCode(t, res, exitFailed)
+	wantOut(t, "stderr", res.stderr, "origin refused the push of the pin to main")
+	if got := hookRuns(t, runs); got != "1" {
+		t.Errorf("pushes = %s, want 1", got)
+	}
+	if runs := w.machine.runs(); len(runs) != 1 {
+		t.Errorf("nix ran %d times, want 1: %v", len(runs), runs)
+	}
+	if got := w.flakeMain(); got != before {
+		t.Errorf("flake origin main = %s, want it left at %s", got, before)
+	}
+}
+
+// TestPinFlakeDoneContextEndsThePins: the flake origin's main moves while every pin is made, and the step's context is
+// done once it has read the moved branch after the first refusal, so the step makes no further pin, says why, and
+// leaves no worktree.
+func TestPinFlakeDoneContextEndsThePins(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.originTag("v0.1.0", w.base)
+	candidate := w.commit("change.txt")
+	w.pushMain()
+	w.originTag("v0.1.1", candidate)
+	w.withFlake("v0.1.0", w.base)
+	w.fakeNixUpdate(func(n int) { cloneCommit(t, w.flakeOrigin, fmt.Sprintf("host-%d.nix", n)) })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	git := &cancelAfterRefusal{next: "rev-parse", cancel: cancel}
+
+	res := w.runStepWith(ctx, git, KindPinFlake, w.pinParams(), candidate)
+	wantCode(t, res, exitFailed)
+	wantOut(t, "stderr", res.stderr, "origin main of "+w.flake+" moved during each pin until the step was stopped: "+
+		context.Canceled.Error())
+	if git.pushes != 1 {
+		t.Errorf("pushes = %d, want 1", git.pushes)
+	}
+	if runs := w.machine.runs(); len(runs) != 1 {
+		t.Errorf("nix ran %d times, want 1: %v", len(runs), runs)
+	}
+	if got := gitIn(t, w.flake, "worktree", "list", "--porcelain"); strings.Count(got, "worktree ") != 1 {
+		t.Errorf("the flake has worktrees left:\n%s", got)
 	}
 }

@@ -6,9 +6,6 @@ import (
 	"strings"
 )
 
-// tagAttempts bounds how many names a tag step tries when origin refuses each because another release took it first.
-const tagAttempts = 5
-
 // tagStep is a tag step: it pushes a signed annotated version tag at the candidate.
 type tagStep struct {
 	s         *step
@@ -46,10 +43,13 @@ func tagFacts(tag versionTag, candidate string) []string {
 
 // act creates a signed annotated tag at the candidate and pushes it. Its name is the next patch above the newest version
 // among origin's tags and the repository's own, so a name either already has is skipped. When origin refuses the push
-// because the name was taken there meanwhile, the next free name is tried, at most tagAttempts names in all. No tag is
-// ever moved or deleted.
+// because the name was taken there meanwhile, the next free name is tried, for as long as origin keeps taking them.
+// Each new name follows a refusal after which origin holds the name just tried, which it did not hold when that name was
+// chosen above every tag it listed, so another release has tagged; a refusal that leaves the name free on origin ends
+// the step with origin's reason. The step's limit bounds the names tried: its holder stops the step when the limit
+// passes, and a ctx that is done ends them too. No tag is ever moved or deleted.
 func (t *tagStep) act(ctx context.Context) error {
-	for range tagAttempts {
+	for {
 		newest, err := t.newestVersion(ctx)
 		if err != nil {
 			return err
@@ -71,8 +71,10 @@ func (t *tagStep) act(ctx context.Context) error {
 			return fmt.Errorf("%s refused the push of tag %s: %w", Remote, name, pushErr)
 		}
 		t.s.say(fmt.Sprintf("%s took %s while this step ran, so the step takes the next free name", Remote, name))
+		if err = ctx.Err(); err != nil {
+			return fmt.Errorf("%s took each name this step tried until the step was stopped: %w", Remote, err)
+		}
 	}
-	return fmt.Errorf("%s took each of the %d names this step tried", Remote, tagAttempts)
 }
 
 // message is the message of the tag named name: the name, then the change's title when it has one.
