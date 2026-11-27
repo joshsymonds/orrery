@@ -75,9 +75,9 @@ func requireReleasePark(t *testing.T, s *Store, reason string) {
 	}
 }
 
-// TestReleaseStopsInARowStayThePlanners checks that release_step parks on one release all stay the planner's: five stops
-// in a row, each answered by a taken retry_epic, open no question, and the fifth's history holds the four stops before it
-// on the release's chain, the four retries, and those four stops as parks with no progress since.
+// TestReleaseStopsInARowStayThePlanners checks that release_step parks on one release all stay the planner's: five
+// stops in a row, each answered by a taken retry_epic, open no question, and the fifth's history holds the four stops
+// before it on the release's chain, the four retries, and those four stops as parks with no progress since.
 func TestReleaseStopsInARowStayThePlanners(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
@@ -133,8 +133,8 @@ func TestReleaseStopParksCountInTheStreak(t *testing.T) {
 }
 
 // TestReleaseStopRefusalsWakeThePlanner checks that refused actions on a release_step park leave it the planner's: two
-// refused send_back actions, each naming a task the epic does not hold, open no question, the refusal of the last is the
-// one pending trigger, and the park's history lists both refusals.
+// refused send_back actions, each naming a task the epic does not hold, open no question, the refusal of the last is
+// the one pending trigger, and the park's history lists both refusals.
 func TestReleaseStopRefusalsWakeThePlanner(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)

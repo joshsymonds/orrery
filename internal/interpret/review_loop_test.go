@@ -66,7 +66,8 @@ const (
 	// reviewLoopCleanStallCause is the cause of the stall park of the clean epic: its workflow has no release node, so
 	// once it ends clean nothing runs, and the stall park wakes the planner.
 	reviewLoopCleanStallCause = "no progress since the last pass; phase clean; running node runs: none; " +
-		"no plan run was running\nopen tasks: none"
+		"no plan run was running\nno plan run is running, and none starts: every node run has ended without " +
+		"failing, so the walk is at the workflow's end\nopen tasks: none"
 	reviewLoopGapCause = "ledger round 1: no open findings; gaps to reconcile\n" +
 		"gap reviewer:security: reviewer security: reviewer 1 gave no verdict twice: failed: " + reviewLoopGapFailure
 	// The causes of the gap rounds the conclusion gives the gaps the epic still has: each gap's cause, with the

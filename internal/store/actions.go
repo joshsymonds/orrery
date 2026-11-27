@@ -131,8 +131,8 @@ func plannerActionOf(row sqlcgen.PlannerAction) (PlannerAction, error) {
 // stores the task's change-of-approach version from the action's deliverable and evidence item, as changeApproach does,
 // send_back reopens the task at implement on rung 1 with the reason as its failure, as sendBack does, rerun_review
 // records a rerun of the epic's review for the action's reviewer, as rerunReview does, reopen_design adds the design
-// task that revises the action's task, as reopenDesign does, which also replans a stopped release, and split divides the
-// action's task into its descendants, as splitTask does.
+// task that revises the action's task, as reopenDesign does, which also replans a stopped release, and split divides
+// the action's task into its descendants, as splitTask does.
 //
 // A close returns the step of the turn it ended and each step of the epic with no end. A fail_task and a send_back
 // return the open steps of the task they move. Every other action returns none.

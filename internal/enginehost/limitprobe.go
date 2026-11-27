@@ -151,9 +151,10 @@ func (p *LimitProber) Wake() {
 // Haiku probe is due when no reading of the account is under LimitProbeHaikuEvery old and no Haiku attempt is either,
 // and a Fable probe when no 7d_oi reading is under LimitProbeFableEvery old and no Fable attempt is either; Haiku goes
 // first, so an account gets at most one probe a pass. An attempt is recorded before its probe runs, whether or not the
-// probe succeeds. A pass that ran a probe calls cfg.Probed once its probes have ended. An account's moment is worked out before its own probe is claimed, so a pass that probes an account
-// returns a moment no later than that pass, and the next pass finds the probe's window still open. A failed read is
-// logged, probes nothing, and returns one minute after now.
+// probe succeeds. A pass that ran a probe calls cfg.Probed once its probes have ended. An account's moment is worked
+// out before its own probe is claimed, so a pass that probes an account returns a moment no later than that pass, and
+// the next pass finds the probe's window still open. A failed read is logged, probes nothing, and returns one minute
+// after now.
 func (p *LimitProber) Pass(ctx context.Context) time.Time {
 	now := p.cfg.Now()
 	accounts, err := p.cfg.Accounts.Accounts(ctx)

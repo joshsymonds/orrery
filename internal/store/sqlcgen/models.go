@@ -283,6 +283,10 @@ type DueResume struct {
 	Probe   int64
 	Since   int64
 	Attempt int64
+	Blind   int64
+	Stuck   int64
+	Told    int64
+	Account string
 }
 
 type EnginePromptFailed struct {
@@ -1363,9 +1367,4 @@ type StepListing struct {
 	Caller          string
 	Summary         string
 	Host            string
-}
-
-type ToldLimitStep struct {
-	LimitKey string
-	Step     string
 }

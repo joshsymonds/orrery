@@ -601,7 +601,7 @@ A usage limit holds a step until the step is resumed or stopped. [Step lifecycle
 - `step_status` reports the hold in the step object's `limited`, `limitKind` and `limitResets` fields (see [The step object](#the-step-object)). `step_resume` resumes the step (see [step_resume](#step_resume)). `epic_resume` resumes the epic's limited task steps too, and lists them (see [epic_resume](#epic_resume)).
 - A planner turn's limited step is stopped when its runner's step subscription reports the hold. A failed stop is tried again after a tick, and again after each tick that its retry fails, until the step ends or a stop succeeds (`planner.Runner.await`, `planner.Runner.stopStep`, `planner.Runner.armRetry`; see [Planner turns](contract.md#planner-turns)).
 - An agent gate step that is limited at a restart stays limited when the restart rebuilds its gate, as it rebuilds an evidence judge's (see [Evidence](contract.md#evidence)); any other agent gate step ends `engine_restarted` (`enginehost.Steps.readoptRun`, `enginehost.stepRowRunsAgentGate`, `enginehost.Steps.readoptAgentGate`, `enginehost.Steps.Reconcile`).
-- The owner gets one limit notice for each limit key, `<kind>@<reset>`. It is updated when the steps it names change, and cleared when no step holds that key (`enginehost.LimitNotices`). Its push carries the `limit` key, and so does its clear (`push.clearPayload`, `push.boundedPayload`).
+- The owner is told of a usage limit only when its resumes do not clear it: a limit with no known reset that came back after a resume with no reading showing its account usable is told once, as an epic notice (see [Step lifecycle](contract.md#step-lifecycle), Usage limit).
 
 ### Caller facts
 

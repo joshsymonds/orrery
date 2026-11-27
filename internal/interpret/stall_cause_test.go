@@ -77,12 +77,31 @@ func TestStallCauseSaysWhyEachOpenTaskIsIdle(t *testing.T) {
 			`last failure: green not met: exit 1`,
 		`- T3 "Approach": stage implement on rung 4; no hold; last end: none; ` +
 			`awaits its change of approach: change_approach or split answers T3-approach`,
-		`- T4 "Running step": stage implement on rung 1; held parked: its build parked and waits for the owner; ` +
+		`- T4 "Running step": stage implement on rung 1; held parked: its build parked and waits for the park's answer; ` +
 			`last end: step step-open has not ended`,
 		`- T6 "Ran": stage red on rung 1; no hold; last end: node run plan/T6/build ended failed at ` +
 			`2026-11-27T09:30:00Z`,
 	}, "\n")
 	if cause != want {
 		t.Errorf("stall cause =\n%s\nwant\n%s", cause, want)
+	}
+}
+
+// TestHoldTextOfAParkedBuildNamesWhoAnswersThePark: a build held parked under a planner-class park of its epic waits
+// on the planner, which answers that park, and under any other park on the park's answer.
+func TestHoldTextOfAParkedBuildNamesWhoAnswersThePark(t *testing.T) {
+	t.Parallel()
+	task := store.EpicTask{Seq: 1, Build: store.TaskBuild{Held: build.HeldParked}}
+	planner := store.EpicRow{Parked: "the role does not resolve", ParkClass: store.ParkClassTask}
+	if got, want := holdText(planner, task), "held parked: its build parked the epic, whose task park the planner "+
+		"answers"; got != want {
+		t.Errorf("hold under a planner park = %q, want %q", got, want)
+	}
+	question := store.EpicRow{Parked: "the branch moved", ParkClass: store.ParkClassBranch}
+	if got, want := holdText(
+		question,
+		task,
+	), "held parked: its build parked and waits for the park's answer"; got != want {
+		t.Errorf("hold under a question park = %q, want %q", got, want)
 	}
 }

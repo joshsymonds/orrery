@@ -57,9 +57,9 @@ func (s *Store) WakeStall(ctx context.Context, epic, cause string, mark StallMar
 	})
 }
 
-// ParkStall records a parked stall row and parks the epic with ParkClassStall and reason, in one write. A stall park is a
-// planner park: it is stored as a row of epic_parks with no subject, so the stall parks of an epic form one chain whose
-// history the planner's turn reads, and its pending park trigger wakes the planner with reason as its cause.
+// ParkStall records a parked stall row and parks the epic with ParkClassStall and reason, in one write. A stall park is
+// a planner park: it is stored as a row of epic_parks with no subject, so the stall parks of an epic form one chain
+// whose history the planner's turn reads, and its pending park trigger wakes the planner with reason as its cause.
 func (s *Store) ParkStall(ctx context.Context, epic, reason string, mark StallMark, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if _, err := insertStall(ctx, queries, epic, mark, true, at); err != nil {

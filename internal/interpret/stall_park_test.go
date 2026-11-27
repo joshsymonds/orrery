@@ -107,8 +107,9 @@ func parkStallOf(t *testing.T, s *store.Store, seq int64) store.EpicStall {
 }
 
 // TestEpicStallParksAfterAnUnchangedStall checks that an idle pass after a stall, with no task, node run or action
-// added since it, parks the epic with a stall park, a planner park. The park reason says the last stall changed nothing,
-// no second stall trigger is written, no question opens, and a pending park trigger carries the reason to the planner.
+// added since it, parks the epic with a stall park, a planner park. The park reason says the last stall changed
+// nothing, no second stall trigger is written, no question opens, and a pending park trigger carries the reason to the
+// planner.
 func TestEpicStallParksAfterAnUnchangedStall(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -144,8 +145,8 @@ func TestEpicStallParksAfterAnUnchangedStall(t *testing.T) {
 	}
 }
 
-// TestEpicStallParkWakesThePlanner checks that the park an unchanged stall makes wakes the planner: the next pass claims
-// a turn for the parked epic whose triggers hold the park trigger with the park reason as its cause.
+// TestEpicStallParkWakesThePlanner checks that the park an unchanged stall makes wakes the planner: the next pass
+// claims a turn for the parked epic whose triggers hold the park trigger with the park reason as its cause.
 func TestEpicStallParkWakesThePlanner(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -291,12 +292,15 @@ func TestEpicStallParksIdleWithNoPlanRunParksAtOnce(t *testing.T) {
 			runner := New(Config{Store: s, Planner: &fakePlanner{}, Builder: &fakeBuilder{}, Now: runClock})
 			runner.Pass(ctx)
 
-			running := "none"
+			running, state := "none", "ended failed"
 			if tc.running != "" {
-				running = tc.running
+				running, state = tc.running, "running"
 			}
 			want := "no progress since the last pass; phase " + tc.phase + "; running node runs: " + running +
-				"; no plan run was running\nopen tasks: none"
+				"; no plan run was running\nno plan run is running, and one starts only when the walk reaches a plan " +
+				"node; the walk waits at: " + tc.node + " (" + tc.kind + ", " + state + "). retry_node of a failed " +
+				"or parked run there reruns it so the walk goes on, and retry_epic grants a parked loop one more " +
+				"round; an action that starts no run leaves the walk where it is\nopen tasks: none"
 			row := epicOf(t, s)
 			if row.Parked != want {
 				t.Errorf("park reason = %q, want %q", row.Parked, want)
@@ -307,5 +311,48 @@ func TestEpicStallParksIdleWithNoPlanRunParksAtOnce(t *testing.T) {
 			}
 			parkStallOf(t, s, 1)
 		})
+	}
+}
+
+// TestEpicStallWakesAPlannerParkNothingWakes checks the path where an epic would go quiet: it holds a planner park
+// whose trigger the planner claimed, and the turn took no action that ended it. The stall check reads it, wakes the
+// planner with a cause that names the park nothing wakes, parks it with the fact when the next stall finds nothing
+// changed, and then, with the planner holding that park and still nothing changed, wakes it no more.
+func TestEpicStallWakesAPlannerParkNothingWakes(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rig := newParkRig(t)
+	const park = "workflow node plan/S1/check failed: exit 1"
+	if err := rig.store.ParkEpic(ctx, runEpic, store.ParkClassNode, park, runClock()); err != nil {
+		t.Fatalf("ParkEpic: %v", err)
+	}
+	parkTurnWaits(t, rig)
+
+	rig.runner.Pass(ctx)
+	causes := stallCausesOf(t, rig.store)
+	want := "the epic holds its node park, which no pending trigger wakes: the turn that answered it took an " +
+		"action that did not end it; the park: " + park
+	if len(causes) != 1 || !strings.Contains(causes[0], want) {
+		t.Fatalf("stall causes = %q, want one that says %q", causes, want)
+	}
+
+	parkTurnWaits(t, rig)
+	rig.runner.Pass(ctx)
+	latest := parkStallOf(t, rig.store, 2)
+	if row := epicOf(t, rig.store); !latest.Parked || row.ParkClass != store.ParkClassStall ||
+		!strings.Contains(row.Parked, "changed nothing") {
+		t.Fatalf("park after an unchanged stall = %q (%s), want a stall park saying nothing changed", row.Parked,
+			row.ParkClass)
+	}
+
+	parkTurnWaits(t, rig)
+	rig.runner.Pass(ctx)
+	parkStallOf(t, rig.store, 2)
+	if turns, err := rig.store.RunningTurns(ctx); err != nil || len(turns) != 0 {
+		t.Errorf(
+			"running turns = %v, %v; want none: nothing changed since the stall park the planner holds",
+			turns,
+			err,
+		)
 	}
 }

@@ -8,11 +8,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// ParkHistory is the history of the planner park an epic holds, which the turn that answers the park reads. Seq and Park
-// are the seq and reason of the held park. Earlier holds the reason of each earlier park of its chain, in park order.
-// Actions holds one line for each planner action taken or refused on the chain, as actionLines gives it. Changes holds
-// what moved in the epic since the chain's previous park, as changeLines gives it, and is nil when the park is the first
-// of its chain. Streak is how many planner parks came in a row before the held one with no progress since
+// ParkHistory is the history of the planner park an epic holds, which the turn that answers the park reads. Seq and
+// Park are the seq and reason of the held park. Earlier holds the reason of each earlier park of its chain, in park
+// order. Actions holds one line for each planner action taken or refused on the chain, as actionLines gives it. Changes
+// holds what moved in the epic since the chain's previous park, as changeLines gives it, and is nil when the park is
+// the first of its chain. Streak is how many planner parks came in a row before the held one with no progress since
 // (noProgressStreak). The history decides nothing: the planner reads it. The zero ParkHistory is no planner park held.
 type ParkHistory struct {
 	Seq     int64
@@ -114,8 +114,8 @@ func actionLines(actions []sqlcgen.PlannerAction) ([]string, error) {
 
 // changeLines returns what moved in epic between park previous and park held, as the store records it: the stored base
 // and the candidate each park recorded, then the node runs that ended passed after previous was stored, by path, then
-// the release steps that passed after it, by position and attempt. A head that did not move is named as unchanged, and an
-// empty one as none.
+// the release steps that passed after it, by position and attempt. A head that did not move is named as unchanged, and
+// an empty one as none.
 func changeLines(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, previous, held sqlcgen.EpicPark,
 ) ([]string, error) {

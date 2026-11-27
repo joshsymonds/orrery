@@ -183,3 +183,72 @@ func TestDuePassResumesAStepLimitedWithNoResetThroughItsProbeRow(t *testing.T) {
 		return stepRowOf(t, rig.steps, id).End != ""
 	})
 }
+
+// TestDuePassWaitsForTheResetAStaleRefusingReadingNames: a reading observed before the limit that still refuses the
+// account and names a reset to come holds the probe row until that reset plus the grace, rather than resuming it after
+// its backoff to meet the same limit again.
+func TestDuePassWaitsForTheResetAStaleRefusingReadingNames(t *testing.T) {
+	t.Parallel()
+	st, _ := openStore(t)
+	since := time.Unix(duePassStamp, 0)
+	addProbeStep(t, st, duePassStep, since)
+	steps := &scriptedDueSteps{}
+	reset := since.Add(2 * time.Hour)
+	readings := &fixedReadings{readings: []ledger.Reading{
+		reading("seven_day", "rejected", since.Add(-time.Hour), reset),
+	}}
+	at := since.Add(time.Hour)
+	pass := probePass(st, steps, &at, readings)
+
+	pass.Pass(t.Context())
+	if len(steps.calls) != 0 {
+		t.Fatalf("resumes past the backoff before the stale reading's reset = %+v, want none", steps.calls)
+	}
+	at = reset.Add(dueGrace)
+	pass.Pass(t.Context())
+	if len(steps.calls) != 1 || !steps.calls[0].probe {
+		t.Fatalf("resumes at the stale reading's reset plus grace = %+v, want one probe resume", steps.calls)
+	}
+	if rows := allDueRows(t, st); len(rows) != 1 || rows[0].Account != "" {
+		t.Errorf("due rows after a resume at a named reset = %+v, want the row not marked blind", rows)
+	}
+}
+
+// TestDuePassMarksABackoffResumeBlind: a probe row resumed after its backoff, with no reading showing its account
+// usable, is marked blind with the account the pass read before the resume, so the limit the resume meets again is
+// stuck. A row resumed on a usable reading is not.
+func TestDuePassMarksABackoffResumeBlind(t *testing.T) {
+	t.Parallel()
+	st, _ := openStore(t)
+	since := time.Unix(duePassStamp, 0)
+	addProbeStep(t, st, duePassStep, since)
+	steps := &scriptedDueSteps{}
+	at := since.Add(callRetryWait(1))
+
+	probePass(st, steps, &at, &fixedReadings{readings: []ledger.Reading{}}).Pass(t.Context())
+
+	if len(steps.calls) != 1 {
+		t.Fatalf("resumes at the backoff = %+v, want one", steps.calls)
+	}
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
+		store.StepDueResumesClosed{ID: duePassStep}, store.StepLoop{ID: duePassStep},
+	}, since.Add(time.Minute)); err != nil {
+		t.Fatalf("resume step: %v", err)
+	}
+	addProbeStep(t, st, duePassStep+"-again", since)
+	if err := st.ApplyEngine(t.Context(), []store.EngineOp{
+		store.StepLoop{ID: duePassStep, Limited: true},
+	}, since.Add(2*time.Minute)); err != nil {
+		t.Fatalf("limit step again: %v", err)
+	}
+	var again store.DueResume
+	for _, row := range allDueRows(t, st) {
+		if row.Target == duePassStep {
+			again = row
+		}
+	}
+	if !again.Stuck || again.Account != probeAccount || again.Attempt != 2 {
+		t.Errorf("the limit after a blind resume = %+v, want a stuck probe row at attempt 2 naming %s", again,
+			probeAccount)
+	}
+}

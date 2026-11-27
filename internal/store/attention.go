@@ -18,14 +18,16 @@ var ErrNoTell = errors.New("no tell")
 const stateStopped = "stopped"
 
 // EpicAttention is what an epic needs from its owner or its steerer: its phase, the reason of its park when the park
-// opens a park question (a planner park reads empty, since the planner answers it), whether it is paused, the
-// lowest release step its release runs failed (0 when none did), its open questions in seq order, its untold tells in
-// seq order, the time of its newest tell the owner is told (see TellAudience.OwnerTold), its latest ended turn with the number
-// of questions that turn asked, and whether its steerer hears it. Heard is true when the epic has a steerer whose
-// sessions row exists and is not stopped. It is false when the epic has no steerer, when the steerer's row is gone,
-// and when the row is stopped. While it is true, an open question that is not escalated is the steerer's to answer
-// (SteererHolds), and the owner is not asked it. Resumes is true when a due row of the epic is still due, so a usage limit
-// that paused it is resumed without the owner.
+// opens a park question (a planner park reads empty, since the planner answers it), whether it is paused, the lowest
+// release step its release runs failed (0 when none did), its open questions in seq order, its untold tells in seq
+// order, the time of its newest tell the owner is told (see TellAudience.OwnerTold), its latest ended turn with the
+// number of questions that turn asked, and whether its steerer hears it. Heard is true when the epic has a steerer
+// whose sessions row exists and is not stopped. It is false when the epic has no steerer, when the steerer's row is
+// gone, and when the row is stopped. While it is true, an open question that is not escalated is the steerer's to
+// answer (SteererHolds), and the owner is not asked it. Resumes is true when a due row of the epic is still due, so a
+// usage limit that paused it is resumed without the owner. Stuck holds the stuck due rows of the epic and of its steps
+// that are still due: limits their resumes met again with nothing showing the account usable, which the owner is told
+// of once.
 type EpicAttention struct {
 	Epic        string
 	Title       string
@@ -40,6 +42,7 @@ type EpicAttention struct {
 	LatestAsked int
 	Heard       bool
 	Resumes     bool
+	Stuck       []DueResume
 }
 
 // Attention returns one entry per epic with at least one turn or at least one untold tell, ordered by epic id. An epic
@@ -117,10 +120,15 @@ func attentionOf(
 	if err != nil {
 		return EpicAttention{}, err
 	}
+	stuck, err := queries.ListStuckDueResumesOfEpic(ctx, id)
+	if err != nil {
+		return EpicAttention{}, fmt.Errorf("list stuck due resumes: %w", err)
+	}
 	entry := EpicAttention{
 		Epic: head.ID, Title: head.Title, Phase: head.Phase,
 		Parked: questionPark(head.Parked, head.ParkClass), Paused: head.Paused != 0,
 		FailedStep: failedReleaseStep(releases), Open: questions, Tells: untold, Heard: heard, Resumes: resumes,
+		Stuck: mapInOrder(stuck, dueResumeOf),
 	}
 	entry.LatestTell = latestOwnerTell(tells, heard)
 	if noEnded {

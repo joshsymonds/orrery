@@ -300,3 +300,49 @@ func TestEpicPauseSourceRejectsAnUnknownSource(t *testing.T) {
 		t.Fatalf("SetEpicPauseSource with source weekly: nil error, want the CHECK to reject it")
 	}
 }
+
+// limitS1Again resumes step s1 of s, closing its due rows, limits it again with no known reset, and returns its one
+// probe row that is due.
+func limitS1Again(t *testing.T, s *Store) DueResume {
+	t.Helper()
+	applyDue(t, s, StepDueResumesClosed{ID: "s1"}, StepLoop{ID: "s1"})
+	applyDue(t, s, StepLoop{ID: "s1", Limited: true})
+	rows, err := s.DueResumes(context.Background())
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("due rows = %+v, %v; want one probe row", rows, err)
+	}
+	return rows[0]
+}
+
+// TestProbeRowAfterABlindResumeIsStuck is the no-progress check of a limit with no reset: a probe row whose previous
+// probe row was resumed blind is stuck, with that row's account, and a stuck row's told mark carries to the next stuck
+// row of the same limit. A limit after a resume that was not blind starts a fresh chain, neither stuck nor told.
+func TestProbeRowAfterABlindResumeIsStuck(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openDueStore(t)
+	applyDue(t, s, StepLoop{ID: "s1", Limited: true})
+	first, err := s.DueResumes(ctx)
+	if err != nil || len(first) != 1 || first[0].Stuck {
+		t.Fatalf("first probe row = %+v, %v; want one row, not stuck", first, err)
+	}
+	if err = s.MarkProbeBlind(ctx, first[0].ID, "acct-a"); err != nil {
+		t.Fatalf("MarkProbeBlind: %v", err)
+	}
+	second := limitS1Again(t, s)
+	if !second.Stuck || second.Told || second.Account != "acct-a" {
+		t.Fatalf("row after a blind resume = %+v, want stuck, untold, naming acct-a", second)
+	}
+	if err = s.MarkDueResumeTold(ctx, second.ID); err != nil {
+		t.Fatalf("MarkDueResumeTold: %v", err)
+	}
+	if err = s.MarkProbeBlind(ctx, second.ID, "acct-a"); err != nil {
+		t.Fatalf("MarkProbeBlind: %v", err)
+	}
+	if third := limitS1Again(t, s); !third.Stuck || !third.Told {
+		t.Fatalf("row after a second blind resume = %+v, want stuck and already told", third)
+	}
+	if fourth := limitS1Again(t, s); fourth.Stuck || fourth.Told {
+		t.Errorf("row after a resume that was not blind = %+v, want a fresh chain", fourth)
+	}
+}

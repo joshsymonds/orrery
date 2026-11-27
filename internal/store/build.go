@@ -132,10 +132,10 @@ type Tell struct {
 // TellAudience is who a tell is for, which its writer records so that no route is read from the tell's text.
 type TellAudience string
 
-// The audiences of a tell. TellOwner is a tell the owner is told as a notice and the steerer as a tell event. TellSteerer
-// is a tell the steerer hears, which the owner is told only while no steering session hears the epic, such as a failed
-// planner turn. TellNone is a tell routed to no surface, the tell of a ref move that carries no park question, which is
-// kept in the epic's tells.
+// The audiences of a tell. TellOwner is a tell the owner is told as a notice and the steerer as a tell event.
+// TellSteerer is a tell the steerer hears, which the owner is told only while no steering session hears the epic, such
+// as a failed planner turn. TellNone is a tell routed to no surface, the tell of a ref move that carries no park
+// question, which is kept in the epic's tells.
 const (
 	TellOwner   TellAudience = "owner"
 	TellSteerer TellAudience = "steerer"
@@ -143,8 +143,8 @@ const (
 )
 
 // OwnerTold reports whether a tell for a is routed to the owner of an epic that a steering session hears when heard is
-// set: a tell for the owner always is, one for the steerer only while no steering session hears the epic, and one for no
-// one never is.
+// set: a tell for the owner always is, one for the steerer only while no steering session hears the epic, and one for
+// no one never is.
 func (a TellAudience) OwnerTold(heard bool) bool {
 	switch a {
 	case TellOwner:

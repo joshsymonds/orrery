@@ -58,8 +58,8 @@ type crashResult struct {
 }
 
 // crashWindow is a span of the uninterrupted run between two named actions: it closes at the first action to that an
-// action from comes before, and opens at the last action from before it. A kill after any action in the span, from the action from through
-// the action to, must restart to the uninterrupted rows.
+// action from comes before, and opens at the last action from before it. A kill after any action in the span, from the
+// action from through the action to, must restart to the uninterrupted rows.
 type crashWindow struct {
 	name, from, to string
 }

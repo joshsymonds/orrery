@@ -31,8 +31,8 @@ const (
 // holds a planner park, the spent lines and the failed turns that ran before turn. epic is read after the turn is
 // claimed, so its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts
 // per label, spent are the spent lines of failed tasks (spentLines), and history is the history of the planner park the
-// epic holds, the zero ParkHistory when it holds none. It returns an error when a gate, a Requirement's evidence item, a
-// task's evidence item or an amendment's item cannot be encoded.
+// epic holds, the zero ParkHistory when it holds none. It returns an error when a gate, a Requirement's evidence item,
+// a task's evidence item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,

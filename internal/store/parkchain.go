@@ -21,9 +21,9 @@ func plannerParked(reason, class string) bool {
 	return reason != "" && !ParkClass(class).OpensQuestion()
 }
 
-// parkChainOf returns the chain a planner park of class with subject joins: the chain of the epic's latest park row with
-// that class and subject. A task park with no such row joins the chain of the task it replaces, followed back through the
-// replacements of that task. It returns 0 when the park starts a chain.
+// parkChainOf returns the chain a planner park of class with subject joins: the chain of the epic's latest park row
+// with that class and subject. A task park with no such row joins the chain of the task it replaces, followed back
+// through the replacements of that task. It returns 0 when the park starts a chain.
 func parkChainOf(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, class ParkClass, subject string,
 ) (int64, error) {
@@ -126,9 +126,10 @@ func parkPlanner(
 	return setPark(ctx, queries, epic, park, class)
 }
 
-// actionPark returns the seq of the planner park action answers, or 0 when it answers none. An action answers the planner
-// park its epic holds when its control runs. Every action of a turn counts, though an earlier action of the turn may have
-// ended the park, so an action with no planner park held answers the park an earlier action of its turn answered.
+// actionPark returns the seq of the planner park action answers, or 0 when it answers none. An action answers the
+// planner park its epic holds when its control runs. Every action of a turn counts, though an earlier action of the
+// turn may have ended the park, so an action with no planner park held answers the park an earlier action of its turn
+// answered.
 func actionPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic) (int64, error) {
 	if plannerParked(head.Parked, head.ParkClass) {
 		held, found, err := latestEpicPark(ctx, queries, action.Epic)

@@ -302,14 +302,15 @@ func EndedPhase(phase string) bool {
 	return IsClosedPhase(phase)
 }
 
-// KickEpic records text on epic as a decision and adds a pending trigger whose cause carries text, in one write. For
-// an owner maker the decision's id is `owner-kick:<seq>` and the trigger's cause is `owner kick: <text>`; for any other
+// KickEpic records text on epic as a decision and adds a pending trigger whose cause carries text, in one write. For an
+// owner maker the decision's id is `owner-kick:<seq>` and the trigger's cause is `owner kick: <text>`; for any other
 // maker they are `kick:<seq>` and `kick by <maker.Phrase()>: <text>`. The seq is the decision's, which the store
 // assigns, and the trigger has the decision's id, so the planner claims it at the epic's next plan run and its turn
 // prompt shows text. An unknown epic is ErrNoEpic. An epic in an ended phase, a paused epic and an epic whose park is
-// held for the owner (a question class or release_owner_stop) are refused and write nothing; the refusal for such a park
-// names what ends it: answering its question, or orrery epic retry. A planner-class park takes the kick, since the
-// planner answers that park and claims the kick's trigger with the park's own. The decision records maker as who made it.
+// held for the owner (a question class or release_owner_stop) are refused and write nothing; the refusal for such a
+// park names what ends it: answering its question, or orrery epic retry. A planner-class park takes the kick, since the
+// planner answers that park and claims the kick's trigger with the park's own. The decision records maker as who made
+// it.
 func (s *Store) KickEpic(ctx context.Context, epic, text string, maker Maker, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		head, err := epicHead(ctx, queries, epic)

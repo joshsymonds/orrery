@@ -13,10 +13,10 @@ import (
 
 // This file checks migration 00130_drop_park_bound.sql, which drops epic_parks.state and hands each epic parked
 // retry_bound back to the planner. A store at version 124 holds three epics seeded the old way. The first was sent to
-// the owner as retry_bound after the planner's park_recurs on its second node park: its rows are two parks of one chain,
-// the second stored owner, a taken retry_node and a taken park_recurs on the chain, a pending park_new, an open park
-// question with its tell, a decision and two consumed triggers. The second holds a node park the planner answers, and the
-// third is parked retry_bound with no park row. Open migrates the store to the newest version.
+// the owner as retry_bound after the planner's park_recurs on its second node park: its rows are two parks of one
+// chain, the second stored owner, a taken retry_node and a taken park_recurs on the chain, a pending park_new, an open
+// park question with its tell, a decision and two consumed triggers. The second holds a node park the planner answers,
+// and the third is parked retry_bound with no park row. Open migrates the store to the newest version.
 
 // The epics TestMigration00130HandsRetryBoundParksToThePlanner seeds, and the reasons of the two parks of the first.
 const (
@@ -31,8 +31,8 @@ const (
 const overtakenByMigration = "no count of the planner's actions or parks sends a park to the owner any more, so the " +
 	"planner answers the park again"
 
-// seedRetryBoundStore writes the three epics of TestMigration00130HandsRetryBoundParksToThePlanner into fixture, a store
-// at version 124, as the bound left them.
+// seedRetryBoundStore writes the three epics of TestMigration00130HandsRetryBoundParksToThePlanner into fixture, a
+// store at version 124, as the bound left them.
 func seedRetryBoundStore(t *testing.T, fixture *sql.DB) {
 	t.Helper()
 	ctx := context.Background()
@@ -255,9 +255,9 @@ func requireOthersKept(ctx context.Context, t *testing.T, s *Store) {
 	}
 }
 
-// dropParkBoundDownAndUp is the walk's check of 00130_drop_park_bound.sql: a park row stored after it keeps its row when
-// the Down adds epic_parks.state back, as a park the planner answers, and its Up drops the state again. The Down adds
-// the column after candidate, where 00118_park_chain_calls.sql placed it before stored_base.
+// dropParkBoundDownAndUp is the walk's check of 00130_drop_park_bound.sql: a park row stored after it keeps its row
+// when the Down adds epic_parks.state back, as a park the planner answers, and its Up drops the state again. The Down
+// adds the column after candidate, where 00118_park_chain_calls.sql placed it before stored_base.
 func dropParkBoundDownAndUp() migrationCheck {
 	return migrationCheck{
 		seed: func(t *testing.T, s *Store) {

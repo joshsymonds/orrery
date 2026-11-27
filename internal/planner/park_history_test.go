@@ -75,8 +75,8 @@ func TestParkHistoryPromptShowsTheChain(t *testing.T) {
 	}
 }
 
-// promptWithHistory returns the prompt of turn 2 of the synthetic epic with its triggers and history, failing the test on
-// error.
+// promptWithHistory returns the prompt of turn 2 of the synthetic epic with its triggers and history, failing the test
+// on error.
 func promptWithHistory(t *testing.T, history store.ParkHistory) string {
 	t.Helper()
 	prompt, err := Prompt(syntheticEpic(), 2, syntheticTriggers(), nil, nil, history)

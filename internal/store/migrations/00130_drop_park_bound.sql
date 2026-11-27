@@ -6,7 +6,8 @@
 -- An epic parked retry_bound holds a planner park that a count sent to the owner, so it goes back to the planner. Each
 -- open park question of it is closed as overtaken, since the epic moves on without its answer, with the note and the
 -- tell an overtaken question gets (store.overtakeQuestion). A pending park trigger whose cause is the park reason wakes
--- the planner, with its id numbered one past the epic's triggers, as store.insertParkTrigger numbers it. The park takes
+-- the planner, with its id numbered one past the epic's triggers, as store.insertParkTrigger numbers it, unless the
+-- epic is in a final phase, which takes no trigger (store.FinalPhase, store.insertTrigger). The park takes
 -- the class of the epic's latest park row, the planner park the count sent to the owner, and the epic's changed time
 -- moves, as a decision's does. An epic parked retry_bound with no park row, which no write made, keeps its question open
 -- and takes the empty class, a park its question answers.
@@ -47,7 +48,8 @@ SELECT held.id,
        'park:' || ((SELECT COUNT(*) FROM epic_triggers AS stored WHERE stored.epic = held.id) + 1),
        held.parked, 'pending', 0, CAST(strftime('%s', 'now') AS INTEGER)
 FROM epics AS held
-WHERE held.park_class = 'retry_bound' AND EXISTS (SELECT 1 FROM epic_parks AS park WHERE park.epic = held.id);
+WHERE held.park_class = 'retry_bound' AND EXISTS (SELECT 1 FROM epic_parks AS park WHERE park.epic = held.id)
+  AND held.phase NOT IN ('met_at_base', 'released', 'done', 'closed_superseded', 'closed_shipped', 'closed_abandoned');
 
 UPDATE epics SET
     park_class = (SELECT park.class FROM epic_parks AS park WHERE park.epic = epics.id ORDER BY park.seq DESC LIMIT 1),

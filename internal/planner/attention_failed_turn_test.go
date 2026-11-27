@@ -7,9 +7,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// TestAttentionFailedTurnTellGoesToTheSteererWhenOneHearsTheEpic: a failed planner turn's tell is for the steerer. While
-// a steering session hears the epic, the owner gets no notice for it and the tell is marked told; with no steerer, the
-// owner gets the notice, whose body is the failure.
+// TestAttentionFailedTurnTellGoesToTheSteererWhenOneHearsTheEpic: a failed planner turn's tell is for the steerer.
+// While a steering session hears the epic, the owner gets no notice for it and the tell is marked told; with no
+// steerer, the owner gets the notice, whose body is the failure.
 func TestAttentionFailedTurnTellGoesToTheSteererWhenOneHearsTheEpic(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

@@ -150,9 +150,9 @@ func (r *stepRun) autoResumeLimited(ctx context.Context, resets time.Time) error
 	})
 }
 
-// probeResumeLimited sends the automatic resume to a run held by a limit with no known reset, stored at since. It runs in
-// the loop goroutine. A run that no limit holds, or whose limit names a reset, refuses with ErrStepNotLimited and sends
-// nothing. The prompt carries the PromptID derived from the step and since, so each limit's resume is sent once.
+// probeResumeLimited sends the automatic resume to a run held by a limit with no known reset, stored at since. It runs
+// in the loop goroutine. A run that no limit holds, or whose limit names a reset, refuses with ErrStepNotLimited and
+// sends nothing. The prompt carries the PromptID derived from the step and since, so each limit's resume is sent once.
 func (r *stepRun) probeResumeLimited(ctx context.Context, since time.Time) error {
 	if !r.limited || !r.limitResets.IsZero() {
 		return ErrStepNotLimited

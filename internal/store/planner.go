@@ -1032,10 +1032,10 @@ func storedResetsOf(free TurnFree) (int64, bool) {
 }
 
 // pauseFreed pauses epic for the turn free ends at at and records the source of the pause. A turn that is not a Limit
-// records pauseOwner. A Limit records pauseLimit and stores the epic's due row in the same write: for a known reset, the
-// row of that reset, and for none, a probe row stored at at. A Limit over a pause its owner made, recorded as pauseOwner
-// or with no source, leaves that pause and its source as they are and stores no row, since the owner's pause wins over
-// a reset.
+// records pauseOwner. A Limit records pauseLimit and stores the epic's due row in the same write: for a known reset,
+// the row of that reset, and for none, a probe row stored at at. A Limit over a pause its owner made, recorded as
+// pauseOwner or with no source, leaves that pause and its source as they are and stores no row, since the owner's pause
+// wins over a reset.
 func pauseFreed(ctx context.Context, queries *sqlcgen.Queries, epic string, free TurnFree, at time.Time) error {
 	if !free.Limit {
 		return pauseEpicAs(ctx, queries, epic, pauseOwner)
@@ -1075,11 +1075,11 @@ func pauseEpicAs(ctx context.Context, queries *sqlcgen.Queries, epic, source str
 	return nil
 }
 
-// FailTurn ends the running turn seq of epic as failed with reason, cut to TurnReasonMax bytes, and returns the triggers
-// it claimed to pending with turn 0, in one write. The same write adds the failure as a tell for the steerer
-// (TellSteerer), `planner turn <seq> failed: <reason>`, which the owner is told only while no steering session hears the
-// epic. A failed turn parks nothing, so the epic's next turn is claimed as any turn is. A turn that is not
-// running, or does not exist, is ErrTurnNotRunning and writes nothing.
+// FailTurn ends the running turn seq of epic as failed with reason, cut to TurnReasonMax bytes, and returns the
+// triggers it claimed to pending with turn 0, in one write. The same write adds the failure as a tell for the steerer
+// (TellSteerer), `planner turn <seq> failed: <reason>`, which the owner is told only while no steering session hears
+// the epic. A failed turn parks nothing, so the epic's next turn is claimed as any turn is. A turn that is not running,
+// or does not exist, is ErrTurnNotRunning and writes nothing.
 func (s *Store) FailTurn(ctx context.Context, epic string, turn int64, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		stored := capTurnText(reason)
@@ -1224,12 +1224,12 @@ func setPark(ctx context.Context, queries *sqlcgen.Queries, epic, park string, c
 	return nil
 }
 
-// parkEpicAs parks epic with reason as class of subject, in the caller's write. A question class opens the park question
-// and adds reason as a tell that carries it, and the epic's steerer is told of the question. A release_owner_stop park
-// opens no question and adds reason as a tell with no question, and no trigger. A release_step park adds reason as a
-// tell with no question, and a trigger that wakes the planner with the whole of reason as its cause. A planner class
-// opens no question and adds no tell: it adds the pending trigger that wakes the planner, which carries reason as its
-// cause.
+// parkEpicAs parks epic with reason as class of subject, in the caller's write. A question class opens the park
+// question and adds reason as a tell that carries it, and the epic's steerer is told of the question. A
+// release_owner_stop park opens no question and adds reason as a tell with no question, and no trigger. A planner class
+// opens no question: it adds the pending trigger that wakes the planner, which carries the whole of reason as its
+// cause. A release_step park also adds reason as a tell for the steerer (TellSteerer), since the planner answers it;
+// any other planner park adds no tell.
 func parkEpicAs(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1245,9 +1245,9 @@ func parkEpicAs(
 
 // parkEpicQuestion parks epic as parkEpicAs does, in the caller's write, and returns the seq of the park question it
 // opens, a question class's question. It returns 0 when the park opens none: a planner park, which wakes the planner
-// instead, or release_owner_stop, which the owner holds with its tell and no trigger. A release_step park's tell is cut
-// to TurnReasonMax bytes like its park, but its trigger carries the whole of reason, since the planner's prompt shows
-// a trigger's cause in full.
+// instead, or release_owner_stop, which the owner holds with its tell and no trigger. The park reason the epic and its
+// park row store, and every tell, is cut to TurnReasonMax bytes, but a planner park's trigger carries the whole of
+// reason, since the planner's prompt shows a trigger's cause in full.
 func parkEpicQuestion(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -1266,15 +1266,14 @@ func parkEpicQuestion(
 	case class == ParkClassReleaseOwnerStop:
 		return 0, insertTell(ctx, queries, epic, park, at)
 	case class == ParkClassReleaseStep:
-		err = insertTell(ctx, queries, epic, park, at)
+		err = insertTellTo(ctx, queries, epic, park, TellSteerer, at)
 		if err != nil {
 			return 0, err
 		}
-		return 0, insertParkTrigger(ctx, queries, epic, reason, at)
 	case class.OpensQuestion():
 		return question, insertQuestionTell(ctx, queries, epic, park, question, at)
 	}
-	return 0, insertParkTrigger(ctx, queries, epic, park, at)
+	return 0, insertParkTrigger(ctx, queries, epic, reason, at)
 }
 
 // insertParkTrigger adds to epic the pending trigger of a planner park with reason as its cause, in the caller's write.

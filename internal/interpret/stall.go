@@ -83,16 +83,28 @@ func (r *Runner) stallCheck(ctx context.Context, candidate stallable, amending b
 	if !stallIdle(flow, amending) {
 		return nil
 	}
+	return r.stallOf(ctx, flow)
+}
+
+// stallOf judges the idle epic whose rows are flow, as stallCheck gives.
+func (r *Runner) stallOf(ctx context.Context, flow store.EpicFlow) error {
+	epic := flow.Epic.ID
 	mark, err := r.store.StallMark(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read stall mark of epic %s: %w", epic, err)
 	}
-	if !hasRunningPlan(flow.Runs) {
+	if !hasRunningPlan(flow.Runs) && flow.Epic.Parked == "" {
 		return r.parkStall(ctx, epic, flow, mark, "no plan run was running")
 	}
 	latest, stalled, err := r.store.LatestStall(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read latest stall of epic %s: %w", epic, err)
+	}
+	if stalled && latest.Mark == mark && latest.Parked && flow.Epic.Parked != "" {
+		// The epic holds the planner park the last stall left, and nothing came since it: no task, node run or planner
+		// action. The planner was told nothing changed and took no action on it, so waking it again would change
+		// nothing either.
+		return nil
 	}
 	if stalled && latest.Mark == mark {
 		return r.parkStall(ctx, epic, flow, mark, fmt.Sprintf(
@@ -146,13 +158,18 @@ func stallIdle(flow store.EpicFlow, amending bool) bool {
 		slices.ContainsFunc(flow.Evidence, evidenceRunning) {
 		return false
 	}
+	if epic.Parked != "" {
+		return flow.Pending == 0
+	}
 	return flow.Pending == 0 || !hasRunningPlan(flow.Runs)
 }
 
-// mayStall reports whether epic can be idle at all: its phase is live, and it is neither paused nor parked. A pass
-// reads an epic for a stall only when mayStall holds, so no epic in a phase that ends or stops is read for one.
+// mayStall reports whether epic can be idle at all: its phase is live, it is not paused, and it is not parked or holds
+// a planner park. A planner park whose trigger the planner has claimed, and whose turn took an action that did not end
+// it, wakes nothing more, so such an epic is read for a stall too. A pass reads an epic for a stall only when mayStall
+// holds, so no epic in a phase that ends or stops, and none whose park waits on a question, is read for one.
 func mayStall(epic store.EpicRow) bool {
-	return livePhase(epic.Phase) && !epic.Paused && epic.Parked == ""
+	return livePhase(epic.Phase) && !epic.Paused && (epic.Parked == "" || !epic.ParkClass.OpensQuestion())
 }
 
 // livePhase reports whether an epic in phase is live: it is neither closed, held, nor one of the phases it ends in or
@@ -211,6 +228,13 @@ func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string
 	if why != "" {
 		cause.WriteString("; " + why)
 	}
+	if flow.Epic.Parked != "" {
+		fmt.Fprintf(&cause, "\nthe epic holds its %s park, which no pending trigger wakes: the turn that answered it "+
+			"took an action that did not end it; the park: %s", flow.Epic.ParkClass, firstLine(flow.Epic.Parked))
+	}
+	if !hasRunningPlan(flow.Runs) {
+		cause.WriteString("\n" + planStartText(flow))
+	}
 	var tasks []string
 	for _, task := range flow.Epic.Tasks {
 		if task.Status != taskOpen {
@@ -231,6 +255,33 @@ func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string
 		cause.WriteString("\n- " + line)
 	}
 	return cause.String(), nil
+}
+
+// planStartText says, for the epic whose rows are flow and which has no running plan run, what starts one: a plan run
+// starts only when the walk of the workflow reaches a plan node, so the line names where the walk waits, each node run
+// of no task that is running, parked or ended failed, and the actions that move it on. An action that starts no run,
+// such as a send_back of a task no plan run builds, leaves the epic where it is, and it stalls again. With no such run,
+// every node run has ended without failing, and the walk is at the workflow's end.
+func planStartText(flow store.EpicFlow) string {
+	var waits []string
+	for _, run := range flow.Runs {
+		failed := run.State == store.NodeEnded && run.Outcome == outcomeFailed
+		if run.Task != 0 || (run.State == store.NodeEnded && !failed) {
+			continue
+		}
+		state := run.State
+		if failed {
+			state = "ended failed"
+		}
+		waits = append(waits, fmt.Sprintf("%s (%s, %s)", run.Path, run.Kind, state))
+	}
+	if len(waits) == 0 {
+		return "no plan run is running, and none starts: every node run has ended without failing, so the walk is at " +
+			"the workflow's end"
+	}
+	return "no plan run is running, and one starts only when the walk reaches a plan node; the walk waits at: " +
+		strings.Join(waits, ", ") + ". retry_node of a failed or parked run there reruns it so the walk goes on, and " +
+		"retry_epic grants a parked loop one more round; an action that starts no run leaves the walk where it is"
 }
 
 // idleTask returns the line of a stall cause for task, an open task of the epic whose rows are flow: T<seq> with its
@@ -278,7 +329,12 @@ func holdText(epic store.EpicRow, task store.EpicTask) string {
 		}
 		return fmt.Sprintf("held asked: waits on the answer to Q%d, which is %s", held.Question, state)
 	case build.HeldParked:
-		return "held parked: its build parked and waits for the owner"
+		if epic.Parked != "" && !epic.ParkClass.OpensQuestion() {
+			return "held parked: its build parked the epic, whose " + string(
+				epic.ParkClass,
+			) + " park the planner answers"
+		}
+		return "held parked: its build parked and waits for the park's answer"
 	case build.HeldStopped:
 		return "held stopped: the owner stopped its build"
 	}
@@ -361,8 +417,8 @@ func firstLine(text string) string {
 	return line[:cut] + "…"
 }
 
-// failureLineMax is the most bytes of a reason or failure line a stall cause holds for one task, so the cause of an
-// epic with several idle tasks names each of them within the park reason's bound.
+// failureLineMax is the most bytes of a reason or failure line a stall cause holds for one task, so each task's line
+// stays one readable line. The cause reaches the planner whole, as the park trigger's cause.
 const failureLineMax = 120
 
 // listOrNone joins items with commas, or returns none when there are no items.

@@ -592,16 +592,6 @@ SELECT * FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC;
 SELECT DISTINCT host, pane, session, epic, limit_key, alert FROM notice_history
 WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert;
 
--- name: InsertToldLimitStep :exec
-INSERT INTO told_limit_steps (limit_key, step) VALUES (?, ?)
-ON CONFLICT (limit_key, step) DO NOTHING;
-
--- name: DeleteToldLimit :exec
-DELETE FROM told_limit_steps WHERE limit_key = ?;
-
--- name: ListToldLimitSteps :many
-SELECT * FROM told_limit_steps ORDER BY limit_key, step;
-
 -- name: InsertEpic :exec
 INSERT INTO epics (id, repository, base, stored_base, title, approved, intent, care, approach, release_then, checks,
     phase, created, changed, workflow, workflow_text, workflow_sha256, phase_at, steerer, host)
@@ -1583,12 +1573,30 @@ WHERE NOT EXISTS (
 SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1;
 
 -- name: InsertProbeDueResume :exec
-INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt)
-SELECT sqlc.arg(id), sqlc.arg(kind), sqlc.arg(target), 0, 'due', 1, sqlc.arg(since), sqlc.arg(attempt)
+INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account)
+SELECT sqlc.arg(id), sqlc.arg(kind), sqlc.arg(target), 0, 'due', 1, sqlc.arg(since), sqlc.arg(attempt),
+    sqlc.arg(stuck), sqlc.arg(told), sqlc.arg(account)
 WHERE NOT EXISTS (
     SELECT 1 FROM due_resumes
     WHERE due_resumes.kind = sqlc.arg(kind) AND due_resumes.target = sqlc.arg(target) AND due_resumes.state = 'due'
 );
+
+-- name: GetLatestProbeDueResumeOf :one
+SELECT * FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1 ORDER BY attempt DESC LIMIT 1;
+
+-- name: MarkProbeDueResumeBlind :exec
+UPDATE due_resumes SET blind = 1, account = ? WHERE id = ? AND probe = 1;
+
+-- name: MarkDueResumeTold :exec
+UPDATE due_resumes SET told = 1 WHERE id = ?;
+
+-- name: ListStuckDueResumesOfEpic :many
+SELECT due_resumes.* FROM due_resumes
+WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND (
+    (due_resumes.kind = 'epic' AND due_resumes.target = sqlc.arg(epic))
+    OR (due_resumes.kind = 'step' AND due_resumes.target IN (SELECT steps.id FROM steps WHERE steps.epic = sqlc.arg(epic)))
+)
+ORDER BY due_resumes.kind, due_resumes.target;
 
 -- name: CountOpenDueResumesOf :one
 SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND state = 'due';

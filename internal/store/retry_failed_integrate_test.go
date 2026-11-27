@@ -120,8 +120,8 @@ func TestRetryFailedIntegrateRerunsLatestFailedRunKeepingRevisionAndResult(t *te
 }
 
 // TestRetryOfANodeWithNothingToRerunNamesTheFailedIntegrateRun checks that a retry of a node with nothing to rerun is
-// refused with the runs a retry does rerun: here the latest integrate run, which ended failed, and not the earlier one it
-// superseded. The refusal changes nothing.
+// refused with the runs a retry does rerun: here the latest integrate run, which ended failed, and not the earlier one
+// it superseded. The refusal changes nothing.
 func TestRetryOfANodeWithNothingToRerunNamesTheFailedIntegrateRun(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

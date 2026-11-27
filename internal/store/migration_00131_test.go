@@ -123,3 +123,47 @@ func TestMigration00131HandsStallParksToThePlanner(t *testing.T) {
 		t.Errorf("pending triggers of %s after Open = %+v, want none", nodeParkedEpic, pending)
 	}
 }
+
+// stallPlannerParkDownAndUp is the walk's check of 00131_stall_planner_park.sql: an epic parked stall with the park row
+// and pending trigger its Up gave it gets no second row or trigger when the Down, which changes nothing, is followed by
+// the Up again.
+func stallPlannerParkDownAndUp() migrationCheck {
+	const epic, reason = "repo/stalled", "no progress since the last pass"
+	count := func(t *testing.T, s *Store, query string) int {
+		t.Helper()
+		var n int
+		if err := s.db.DB.QueryRow(query, epic).Scan(&n); err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		return n
+	}
+	requireOne := func(t *testing.T, s *Store) {
+		t.Helper()
+		if n := count(t, s, `SELECT COUNT(*) FROM epic_parks WHERE epic = ? AND class = 'stall'`); n != 1 {
+			t.Errorf("stall park rows = %d, want 1", n)
+		}
+		if n := count(t, s, `SELECT COUNT(*) FROM epic_triggers WHERE epic = ? AND state = 'pending'`); n != 1 {
+			t.Errorf("pending triggers = %d, want 1", n)
+		}
+	}
+	return migrationCheck{
+		seed: func(t *testing.T, s *Store) {
+			t.Helper()
+			for _, stmt := range []string{
+				`INSERT INTO epics (id, repository, title, approved, intent, care, approach, release_then, checks, phase,
+					created, changed, parked, park_class) VALUES ('` + epic + `', '/work', 'Epic', 'a', 'i', 'serious',
+					'a', 't', 'c', 'accepted', 1700000000, 1700000000, '` + reason + `', 'stall')`,
+				`INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, stored_base, candidate)
+					VALUES ('` + epic + `', 1, 'stall', '', 1, '` + reason + `', 1700000000, '', '')`,
+				`INSERT INTO epic_triggers (epic, id, cause, state, turn, created)
+					VALUES ('` + epic + `', 'park:1', '` + reason + `', 'pending', 0, 1700000000)`,
+			} {
+				if _, err := s.db.DB.Exec(stmt); err != nil {
+					t.Fatalf("seed: %v", err)
+				}
+			}
+		},
+		down: requireOne,
+		up:   requireOne,
+	}
+}

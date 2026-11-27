@@ -24,6 +24,11 @@ const dueKindStep = "step"
 // a limit with no known reset: Probe is set, Resets is the zero time, Since is when the limit was stored, and Attempt
 // counts the probe rows its target has had, this one included. The due pass resumes a probe row once a limit reading
 // shows its account usable, and otherwise after the backoff of its attempt (enginehost.DuePass).
+//
+// Account is the account the due pass read for a probe row it resumed blind, with no reading showing the account
+// usable, or the account a stuck row inherits. Stuck is set on a probe row whose target's previous probe row was
+// resumed blind: the resume met the limit again with nothing showing the account usable, so the owner is told of it,
+// once, and Told is set once that notice is routed.
 type DueResume struct {
 	ID      string
 	Kind    string
@@ -32,6 +37,9 @@ type DueResume struct {
 	Probe   bool
 	Since   time.Time
 	Attempt int64
+	Account string
+	Stuck   bool
+	Told    bool
 }
 
 // StepDueResumesClosed marks every due row of step ID done. It appends no event.
@@ -53,16 +61,42 @@ func (s *Store) DueResumes(ctx context.Context) ([]DueResume, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list due resumes: %w", err)
 	}
-	out := make([]DueResume, 0, len(rows))
-	for _, row := range rows {
-		due := DueResume{ID: row.ID, Kind: row.Kind, Target: row.Target, Resets: time.Unix(row.Resets, 0)}
-		if row.Probe != 0 {
-			due.Probe, due.Resets = true, time.Time{}
-			due.Since, due.Attempt = time.Unix(row.Since, 0), row.Attempt
-		}
-		out = append(out, due)
+	return mapInOrder(rows, dueResumeOf), nil
+}
+
+// dueResumeOf returns the DueResume a stored row reads as.
+func dueResumeOf(row sqlcgen.DueResume) DueResume {
+	due := DueResume{ID: row.ID, Kind: row.Kind, Target: row.Target, Resets: time.Unix(row.Resets, 0)}
+	if row.Probe != 0 {
+		due.Probe, due.Resets = true, time.Time{}
+		due.Since, due.Attempt = time.Unix(row.Since, 0), row.Attempt
+		due.Account, due.Stuck, due.Told = row.Account, row.Stuck != 0, row.Told != 0
 	}
-	return out, nil
+	return due
+}
+
+// MarkProbeBlind records, in one write, that the due pass resumes the probe row id with no reading showing account
+// usable, so a limit its resume meets again is stuck (insertProbeDueResume). A row that is no probe row changes
+// nothing.
+func (s *Store) MarkProbeBlind(ctx context.Context, id, account string) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if err := queries.MarkProbeDueResumeBlind(ctx, sqlcgen.MarkProbeDueResumeBlindParams{
+			Account: account, ID: id,
+		}); err != nil {
+			return fmt.Errorf("mark probe due resume %s blind: %w", id, err)
+		}
+		return nil
+	})
+}
+
+// MarkDueResumeTold records, in one write, that the owner was told of the stuck due row id.
+func (s *Store) MarkDueResumeTold(ctx context.Context, id string) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if err := queries.MarkDueResumeTold(ctx, id); err != nil {
+			return fmt.Errorf("mark due resume %s told: %w", id, err)
+		}
+		return nil
+	})
 }
 
 // insertDueResume stores the due row of kind and target for the reset at the unix second resets. It stores nothing
@@ -79,8 +113,11 @@ func insertDueResume(ctx context.Context, queries *sqlcgen.Queries, kind, target
 
 // insertProbeDueResume stores the probe row of kind and target for a limit with no known reset, stored at since: a due
 // row with no reset, which the due pass resumes on a limit reading that shows the account usable, or after its backoff.
-// Its attempt counts the probe rows of kind and target, this one included. It stores nothing while kind and target have a
-// row that is still due, so one limit has one row.
+// Its attempt counts the probe rows of kind and target, this one included. It stores nothing while kind and target have
+// a row that is still due, so one limit has one row. It is the no-progress check of a limit its resumes cannot clear:
+// when the target's previous probe row was resumed blind, with no reading showing its account usable, the limit is back
+// with nothing changed, so the row is stuck, with that row's account, and it keeps the told mark of a stuck row before
+// it, so the owner is told of the limit once.
 func insertProbeDueResume(ctx context.Context, queries *sqlcgen.Queries, kind, target string, since time.Time) error {
 	earlier, err := queries.CountProbeDueResumesOf(
 		ctx,
@@ -89,9 +126,24 @@ func insertProbeDueResume(ctx context.Context, queries *sqlcgen.Queries, kind, t
 	if err != nil {
 		return fmt.Errorf("count probe due resumes of %s %s: %w", kind, target, err)
 	}
-	if err = queries.InsertProbeDueResume(ctx, sqlcgen.InsertProbeDueResumeParams{
+	params := sqlcgen.InsertProbeDueResumeParams{
 		ID: probeDueID(kind, target, earlier+1), Kind: kind, Target: target, Since: since.Unix(), Attempt: earlier + 1,
-	}); err != nil {
+	}
+	if earlier > 0 {
+		previous, latestErr := queries.GetLatestProbeDueResumeOf(ctx, sqlcgen.GetLatestProbeDueResumeOfParams{
+			Kind: kind, Target: target,
+		})
+		if latestErr != nil {
+			return fmt.Errorf("read the latest probe due resume of %s %s: %w", kind, target, latestErr)
+		}
+		if previous.Blind != 0 {
+			params.Stuck, params.Account = 1, previous.Account
+			if previous.Stuck != 0 {
+				params.Told = previous.Told
+			}
+		}
+	}
+	if err = queries.InsertProbeDueResume(ctx, params); err != nil {
 		return fmt.Errorf("insert probe due resume of %s %s: %w", kind, target, err)
 	}
 	return nil

@@ -57,8 +57,8 @@ func (s *Store) RecordNodeResult(ctx context.Context, epic, path string, attempt
 }
 
 // CheckNodeRefs records, in one write, that the refs of the running run at path of epic at attempt were checked, and
-// adds each of tells as a tell for its audience. A run whose refs were checked already, a run at another attempt and a run that is not
-// running change nothing, so a repeat adds no tell.
+// adds each of tells as a tell for its audience. A run whose refs were checked already, a run at another attempt and a
+// run that is not running change nothing, so a repeat adds no tell.
 func (s *Store) CheckNodeRefs(
 	ctx context.Context, epic, path string, attempt int64, tells []Tell, at time.Time,
 ) error {
@@ -366,8 +366,8 @@ func unparkRetried(ctx context.Context, queries *sqlcgen.Queries, epic string) e
 }
 
 // notParkedRefusal returns the refusal of a retry of node in epic that has no run to rerun, read in the caller's write.
-// The refusal names what a retry can do instead (retryableRuns): the runs a retry by path reruns, and the parked loops a
-// retry of the epic with no node grants one more round, or says there is nothing, so the caller picks one of those. A
+// The refusal names what a retry can do instead (retryableRuns): the runs a retry by path reruns, and the parked loops
+// a retry of the epic with no node grants one more round, or says there is nothing, so the caller picks one of those. A
 // read that fails is returned as that error.
 func notParkedRefusal(ctx context.Context, queries *sqlcgen.Queries, epic, node string) error {
 	runs, err := readNodeRuns(ctx, queries, epic)
@@ -394,9 +394,9 @@ func notParkedRefusal(ctx context.Context, queries *sqlcgen.Queries, epic, node 
 }
 
 // retryableRuns returns what a retry of epic can rerun, from runs in the order they list them. rerun holds each run a
-// retry by its path reruns: a parked run that is neither the release's, which only ReleaseEpic resumes, nor a loop's, as
-// `<path> (parked)`, and the latest integrate run of each integrate node when it ended failed (latestIntegrateRun), as
-// `<path> (failed integrate)`. loops holds the path of each parked loop run, which a retry of the epic with no node
+// retry by its path reruns: a parked run that is neither the release's, which only ReleaseEpic resumes, nor a loop's,
+// as `<path> (parked)`, and the latest integrate run of each integrate node when it ended failed (latestIntegrateRun),
+// as `<path> (failed integrate)`. loops holds the path of each parked loop run, which a retry of the epic with no node
 // grants a round (grantParkedLoops).
 func retryableRuns(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, runs []NodeRun,

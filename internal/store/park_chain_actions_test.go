@@ -84,9 +84,9 @@ func carryOutPending(t *testing.T, s *Store) {
 	}
 }
 
-// failedTaskTrigger adds the pending trigger T<seq>-failed of claimEpic with the cause a failed task had, at the closeAt
-// time the action was carried out. A fail_task climbs the task and adds no trigger, so this stands in for the one
-// ReplacedEpicTask reads, which the turn that plans the replacing task consumes.
+// failedTaskTrigger adds the pending trigger T<seq>-failed of claimEpic with the cause a failed task had, at the
+// closeAt time the action was carried out. A fail_task climbs the task and adds no trigger, so this stands in for the
+// one ReplacedEpicTask reads, which the turn that plans the replacing task consumes.
 func failedTaskTrigger(t *testing.T, s *Store, seq int64, reason string) {
 	t.Helper()
 	if err := s.fixtureQueries().InsertEpicTrigger(context.Background(), sqlcgen.InsertEpicTriggerParams{
@@ -208,9 +208,9 @@ func TestParkChainActionOnAParkAfterTwoActionsIsCarriedOut(t *testing.T) {
 	}
 }
 
-// TestParkChainReplacedTaskParkJoinsItsPredecessorsChain checks that a task park on a task that replaces one the planner
-// failed joins that task's chain. Task 2 replaces task 1, and task 3 replaces task 2, so the park of task 3 holds the
-// parks of tasks 1 and 2 and both fails in its history, and it wakes the planner with no question.
+// TestParkChainReplacedTaskParkJoinsItsPredecessorsChain checks that a task park on a task that replaces one the
+// planner failed joins that task's chain. Task 2 replaces task 1, and task 3 replaces task 2, so the park of task 3
+// holds the parks of tasks 1 and 2 and both fails in its history, and it wakes the planner with no question.
 func TestParkChainReplacedTaskParkJoinsItsPredecessorsChain(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
@@ -252,9 +252,9 @@ func TestParkChainReplacedTaskParkJoinsItsPredecessorsChain(t *testing.T) {
 	}
 }
 
-// TestParkChainParkOfAnotherClassStartsItsOwnChain checks that a park of another class on the node whose chain holds two
-// actions starts a chain of its own: it wakes the planner, opens no question, and its history holds no earlier park, no
-// action and no changes.
+// TestParkChainParkOfAnotherClassStartsItsOwnChain checks that a park of another class on the node whose chain holds
+// two actions starts a chain of its own: it wakes the planner, opens no question, and its history holds no earlier
+// park, no action and no changes.
 func TestParkChainParkOfAnotherClassStartsItsOwnChain(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)

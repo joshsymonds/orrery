@@ -98,7 +98,8 @@ func (r *Runner) snapshotRefs(ctx context.Context, epic store.EpicRow, view View
 
 // checkRefs stores the implementer's ref moves as the build no longer checks them, in one write with the tells of the
 // moves that do not park. Each such tell is for no one (store.TellNone): it is kept in the epic's tells and routed to
-// no surface. A move that parks stores the build and parks the epic with the reason, and the other tells ride that park.
+// no surface. A move that parks stores the build and parks the epic with the reason, and the other tells ride that
+// park.
 func (r *Runner) checkRefs(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq, from := view.Task.Seq, view.Task.Build
 	moves := make([]store.Tell, 0, len(action.Tells))

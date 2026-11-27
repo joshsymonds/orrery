@@ -9,9 +9,10 @@ import (
 )
 
 // TestMigration00134MovesIntegratorRoundsToOnePositionAGeneration checks migration 00134_integrator_positions.sql on a
-// store at version 133 that holds the rows of an integrator that ran up to three rounds a generation: the first round of
-// generations 0, 1 and 2 at positions 1, 4 and 7, and the second and third rounds of generation 0 at 2 and 3. The first
-// rounds move to positions 1, 2 and 3, the later rounds are gone, and a release run of another part keeps its position.
+// store at version 133 that holds the rows of an integrator that ran up to three rounds a generation: the first round
+// of generations 0, 1 and 2 at positions 1, 4 and 7, and the second and third rounds of generation 0 at 2 and 3. The
+// first rounds move to positions 1, 2 and 3, the later rounds are gone, and a release run of another part keeps its
+// position.
 func TestMigration00134MovesIntegratorRoundsToOnePositionAGeneration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

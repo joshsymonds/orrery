@@ -195,9 +195,9 @@ func TestParkHistoryNoProgressParksStayThePlanners(t *testing.T) {
 	}
 }
 
-// TestParkHistoryProgressEndsTheStreak checks that the epic's progress after its fourth park ends the no-progress streak:
-// a node run that ended passed, a release step that passed, or a stored base that moved. The fifth park's history then
-// counts no park before it, and names what changed since the chain's previous park.
+// TestParkHistoryProgressEndsTheStreak checks that the epic's progress after its fourth park ends the no-progress
+// streak: a node run that ended passed, a release step that passed, or a stored base that moved. The fifth park's
+// history then counts no park before it, and names what changed since the chain's previous park.
 func TestParkHistoryProgressEndsTheStreak(t *testing.T) {
 	t.Parallel()
 	passedAt := parkChainAt(4).Add(30 * time.Second)

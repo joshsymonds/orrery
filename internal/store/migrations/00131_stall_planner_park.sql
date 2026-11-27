@@ -6,7 +6,9 @@
 -- The park is stored as the epic's next row of epic_parks, as store.parkPlanner stores a planner park: class stall, no
 -- subject, a chain of its own numbered by its seq, the park reason, and the epic's stored base and candidate. A pending
 -- park trigger whose cause is the park reason wakes the planner, with its id numbered one past the epic's triggers, as
--- store.insertParkTrigger numbers it. The epic's changed time moves, as a decision's does.
+-- store.insertParkTrigger numbers it, unless the epic is in a final phase, which takes no trigger (store.FinalPhase).
+-- The epic's changed time moves, as a decision's does. The Up is idempotent: a stall park that already has its row, or
+-- its pending trigger, gets no second one, so an Up after the Down, which changes nothing, adds nothing.
 INSERT INTO epic_decisions (epic, seq, client_id, text, time, question, maker, maker_session, recipient)
 SELECT question.epic,
        (SELECT COALESCE(MAX(decision.seq), 0) FROM epic_decisions AS decision WHERE decision.epic = question.epic)
@@ -41,14 +43,22 @@ SELECT held.id,
        (SELECT COALESCE(MAX(park.seq), 0) FROM epic_parks AS park WHERE park.epic = held.id) + 1,
        held.parked, CAST(strftime('%s', 'now') AS INTEGER), held.stored_base, held.candidate
 FROM epics AS held
-WHERE held.park_class = 'stall';
+WHERE held.park_class = 'stall'
+  AND NOT EXISTS (
+      SELECT 1 FROM epic_parks AS park WHERE park.epic = held.id AND park.class = 'stall' AND park.reason = held.parked
+  );
 
 INSERT INTO epic_triggers (epic, id, cause, state, turn, created)
 SELECT held.id,
        'park:' || ((SELECT COUNT(*) FROM epic_triggers AS stored WHERE stored.epic = held.id) + 1),
        held.parked, 'pending', 0, CAST(strftime('%s', 'now') AS INTEGER)
 FROM epics AS held
-WHERE held.park_class = 'stall';
+WHERE held.park_class = 'stall'
+  AND held.phase NOT IN ('met_at_base', 'released', 'done', 'closed_superseded', 'closed_shipped', 'closed_abandoned')
+  AND NOT EXISTS (
+      SELECT 1 FROM epic_triggers AS stored
+      WHERE stored.epic = held.id AND stored.state = 'pending' AND stored.cause = held.parked AND stored.id LIKE 'park:%'
+  );
 
 UPDATE epics SET changed = CAST(strftime('%s', 'now') AS INTEGER) WHERE park_class = 'stall';
 
