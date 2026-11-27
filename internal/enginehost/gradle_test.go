@@ -64,7 +64,7 @@ func gradleEnviron(t *testing.T, stateDir string, daemonless bool) []string {
 	if !daemonless {
 		return environ
 	}
-	environ, err := GradleEnviron(t.Context(), hostexec.NewLocal(), environ, stateDir, "")
+	environ, err := GradleEnviron(t.Context(), hostexec.NewLocal(), environ, stateDir, "", "")
 	if err != nil {
 		t.Fatalf("GradleEnviron: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestGradleEnvironMakesADaemonlessHomeSharingTheUsersCaches(t *testing.T) {
 	}
 	environ, err := GradleEnviron(
 		t.Context(), hostexec.NewLocal(), []string{"HOME=/synthetic/home", "GRADLE_USER_HOME=" + user, "KEEP=1"},
-		stateDir, user,
+		stateDir, user, t.TempDir(),
 	)
 	if err != nil {
 		t.Fatalf("GradleEnviron: %v", err)
@@ -175,7 +175,7 @@ func TestGradleEnvironMakesADaemonlessHomeSharingTheUsersCaches(t *testing.T) {
 		t.Fatalf("read gradle.properties: %v", err)
 	}
 	if string(props) != "org.gradle.daemon=false\n" {
-		t.Fatalf("gradle.properties = %q, want only org.gradle.daemon=false", props)
+		t.Fatalf("gradle.properties = %q, want only org.gradle.daemon=false for a machine with no settings", props)
 	}
 	entries, err := os.ReadDir(home)
 	if err != nil {
@@ -196,36 +196,82 @@ func TestGradleEnvironMakesADaemonlessHomeSharingTheUsersCaches(t *testing.T) {
 	}
 	// A second start keeps the links and rewrites the properties.
 	if _, err = GradleEnviron(
-		t.Context(), hostexec.NewLocal(), []string{"GRADLE_USER_HOME=" + user}, stateDir, user,
+		t.Context(), hostexec.NewLocal(), []string{"GRADLE_USER_HOME=" + user}, stateDir, user, "",
 	); err != nil {
 		t.Fatalf("GradleEnviron again: %v", err)
 	}
 }
 
-// TestGradleEnvironRemovesTheStaleBuildLockScript starts on a Gradle home an earlier orreryd left with its build lock
-// script in init.d, where Gradle would run it before every build of every project. GradleEnviron removes that script and
-// leaves any other init script the home holds.
-func TestGradleEnvironRemovesTheStaleBuildLockScript(t *testing.T) {
+// TestGradleEnvironTakesTheMachinesGradleSettings gives GradleEnviron a machine Gradle directory holding properties and
+// an init script, over a home an earlier orreryd left with its own build lock script in init.d. The home's properties
+// are the machine's with the daemon turned off last, even against a machine line that turns it on, and its init.d
+// holds exactly the machine's scripts, so the stale lock script is gone. A second call with a machine that no longer
+// holds the script removes it from the home.
+func TestGradleEnvironTakesTheMachinesGradleSettings(t *testing.T) {
 	t.Parallel()
-	stateDir := t.TempDir()
+	stateDir, machine := t.TempDir(), t.TempDir()
 	initDir := filepath.Join(stateDir, "gradle", "init.d")
 	if err := os.MkdirAll(initDir, 0o700); err != nil {
 		t.Fatalf("make the stale init.d: %v", err)
 	}
 	stale := filepath.Join(initDir, "orrery-build-lock.gradle")
-	other := filepath.Join(initDir, "other.gradle")
-	for _, file := range []string{stale, other} {
-		if err := os.WriteFile(file, []byte("// init script\n"), 0o600); err != nil {
-			t.Fatalf("write %s: %v", file, err)
-		}
+	if err := os.WriteFile(stale, []byte("// stale lock\n"), 0o600); err != nil {
+		t.Fatalf("write %s: %v", stale, err)
 	}
-	if _, err := GradleEnviron(t.Context(), hostexec.NewLocal(), nil, stateDir, ""); err != nil {
+	machineProps := "org.gradle.workers.max=8\norg.gradle.daemon=true"
+	if err := os.WriteFile(filepath.Join(machine, "gradle.properties"), []byte(machineProps), 0o600); err != nil {
+		t.Fatalf("write the machine's properties: %v", err)
+	}
+	if err := os.Mkdir(filepath.Join(machine, "init.d"), 0o700); err != nil {
+		t.Fatalf("make the machine's init.d: %v", err)
+	}
+	const script = "// the machine's lock\n"
+	if err := os.WriteFile(filepath.Join(machine, "init.d", "lock.gradle"), []byte(script), 0o600); err != nil {
+		t.Fatalf("write the machine's init script: %v", err)
+	}
+
+	if _, err := GradleEnviron(t.Context(), hostexec.NewLocal(), nil, stateDir, "", machine); err != nil {
 		t.Fatalf("GradleEnviron: %v", err)
 	}
-	if _, err := os.Lstat(stale); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("stat the stale build lock script after GradleEnviron = %v, want it removed", err)
+	props, err := os.ReadFile(filepath.Join(stateDir, "gradle", "gradle.properties"))
+	if err != nil {
+		t.Fatalf("read gradle.properties: %v", err)
 	}
-	if _, err := os.Lstat(other); err != nil {
-		t.Fatalf("stat the other init script after GradleEnviron = %v, want it kept", err)
+	if want := machineProps + "\norg.gradle.daemon=false\n"; string(props) != want {
+		t.Fatalf("gradle.properties = %q, want %q: the machine's, then the daemon off", props, want)
+	}
+	if _, err = os.Lstat(stale); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stat the stale build lock script = %v, want it removed", err)
+	}
+	got, err := os.ReadFile(filepath.Join(initDir, "lock.gradle"))
+	if err != nil || string(got) != script {
+		t.Fatalf("the home's lock.gradle = %q (%v), want the machine's script", got, err)
+	}
+
+	if err = os.Remove(filepath.Join(machine, "init.d", "lock.gradle")); err != nil {
+		t.Fatalf("remove the machine's init script: %v", err)
+	}
+	if _, err = GradleEnviron(t.Context(), hostexec.NewLocal(), nil, stateDir, "", machine); err != nil {
+		t.Fatalf("GradleEnviron again: %v", err)
+	}
+	if _, err = os.Lstat(filepath.Join(initDir, "lock.gradle")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("stat the home's lock.gradle once the machine dropped it = %v, want it removed", err)
+	}
+}
+
+func TestMachineGradleDirIsInTheOrreryConfigDirectory(t *testing.T) {
+	t.Parallel()
+	env := func(vars map[string]string) func(string) string { return func(k string) string { return vars[k] } }
+	for _, tc := range []struct {
+		vars map[string]string
+		want string
+	}{
+		{map[string]string{"XDG_CONFIG_HOME": "/cfg", "HOME": "/home/u"}, "/cfg/orrery/gradle"},
+		{map[string]string{"HOME": "/home/u"}, "/home/u/.config/orrery/gradle"},
+		{map[string]string{}, ""},
+	} {
+		if got := MachineGradleDir(env(tc.vars)); got != tc.want {
+			t.Errorf("MachineGradleDir(%v) = %q, want %q", tc.vars, got, tc.want)
+		}
 	}
 }

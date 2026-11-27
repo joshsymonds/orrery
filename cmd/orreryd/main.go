@@ -1649,14 +1649,16 @@ func (h *sessionHost) stop() error {
 
 // sessionState returns the state directory getenv names and the environment of every child a holder runs: sessions,
 // steps and gates alike build with Gradle daemonless (enginehost.GradleEnviron), since a holder's scope is stopped when
-// the holder ends, which would end a daemon another step's build runs in.
+// the holder ends, which would end a daemon another step's build runs in, and with the machine's own Gradle settings
+// from the orrery config directory (enginehost.MachineGradleDir).
 func sessionState(ctx context.Context, getenv func(string) string) (string, []string, error) {
 	stateDir, err := stateDirOf(getenv)
 	if err != nil {
 		return "", nil, fmt.Errorf("step worktrees: %w", err)
 	}
 	environ, err := enginehost.GradleEnviron(
-		ctx, hostexec.NewLocal(), os.Environ(), stateDir, enginehost.UserGradleHome(os.Getenv))
+		ctx, hostexec.NewLocal(), os.Environ(), stateDir, enginehost.UserGradleHome(os.Getenv),
+		enginehost.MachineGradleDir(getenv))
 	if err != nil {
 		return "", nil, fmt.Errorf("session environment: %w", err)
 	}
