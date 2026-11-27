@@ -22,8 +22,8 @@ const refusedTriage = "triage: change: the triage did not start: neither XDG_CON
 // triageAgent is the agent a role file's triage role names in the tests that set one.
 const triageAgent = "triage-agent"
 
-// loadedStderr is the stderr of a gate that ran out its test budget on a loaded host, as scripts/gate-remote.sh and
-// the recipe it runs print it.
+// loadedStderr is the stderr of a gate that ran out its test budget on a loaded host, as a wrapper that says where it
+// runs the gate, orrery's own scripts/gate-remote.sh, and the recipe it runs print it.
 const loadedStderr = "gate-remote: running just check here (no box; load 139.20 121.48 131.33, nproc 32)\n" +
 	"tests exceeded 360s budget\nerror: recipe `cover` failed with exit code 124\n" +
 	"gate-remote: just check exited 124 after 647s here\n"
@@ -206,8 +206,7 @@ func TestTriageChangeFailsTheDoneGateWithItsCitation(t *testing.T) {
 	w.pass()
 	prompt := w.triageAt(candidate).Prompt
 	for _, want := range []string{
-		"Failing tests:\n- --- FAIL: TestX (0.10s)\n",
-		"Failing packages:\n- FAIL\tgithub.com/x/b\t0.2s\n",
+		"Failure lines:\n- --- FAIL: TestX (0.10s)\n- b_test.go:12: boom\n- FAIL\tgithub.com/x/b\t0.2s\n",
 		"- b_test.go:12 (the change does not touch it)\n",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -349,7 +348,9 @@ func TestTriagePromptStatesTheEarlierRunsAndTheBase(t *testing.T) {
 			`- run 1 exited 4 without running past its limit, and its triage found environment, quoting "load 300": ` +
 			"loaded.\n",
 		"The epic lives on host vermissian, as the store names it.\n",
-		"Neither the output tails nor the key lines hold a gate-remote line",
+		"The gate's output kept no key lines. The first lines of its stderr and stdout tails, which may start part " +
+			"way through the output; a runner that wraps the gate may say in them where it ran the gate and the load " +
+			"there:\n- internal/a/x_test.go:9: hang\n",
 		"- internal/a/x_test.go:9 (the change touches this file)\n",
 		"The latest run of the same command at the base base-1 exited 0 without running past its limit.\n",
 		"The last lines of its stdout:\n```\nok\nall passed\n```\n",
@@ -385,28 +386,70 @@ func TestBaseRunIsTheLatestSameCommandAtTheBase(t *testing.T) {
 	}
 }
 
-// TestGateLoadStatesWhereAndHowLoaded: the gate-remote line that starts the command gives where the gate ran and the
-// load there against the CPU count, whether it ran here with a reason or on a box. Other lines give nothing.
-func TestGateLoadStatesWhereAndHowLoaded(t *testing.T) {
-	t.Parallel()
-	cases := []struct{ name, line, want string }{
-		{
-			"here, with a reason that holds a semicolon",
-			loadLine,
-			"It ran on the epic's host itself, not on a gate box. As it started, the load average there was 139.20, " +
-				"121.48 and 131.33 over 1, 5 and 15 minutes, on 32 CPUs: 4.35 times the CPU count over the last minute.",
-		},
-		{
-			"on a box",
-			"gate-remote: running just check on orrery@orrery-gate-khw (load 3.10 2.00 1.50, nproc 64)",
-			"It ran on the gate box orrery@orrery-gate-khw. As it started, the load average there was 3.10, 2.00 and " +
-				"1.50 over 1, 5 and 15 minutes, on 64 CPUs: 0.05 times the CPU count over the last minute.",
-		},
-		{"another gate-remote line", "gate-remote: just check exited 124 after 647s here", ""},
+// whereSection returns the Where it ran section of prompt, its heading left out.
+func whereSection(t *testing.T, prompt string) string {
+	t.Helper()
+	_, section, found := strings.Cut(prompt, "## Where it ran\n")
+	if !found {
+		t.Fatalf("prompt has no Where it ran section:\n%s", prompt)
 	}
-	for _, tc := range cases {
-		if got := gateLoad([]string{tc.line}); got != tc.want {
-			t.Errorf("%s: gateLoad() = %q, want %q", tc.name, got, tc.want)
+	section, _, _ = strings.Cut(section, "\n## ")
+	return section
+}
+
+// TestTriageWhereItRanListsTheGatesFirstLines: the Where it ran section lists the first lines the gate printed, the key
+// lines that name no failure, whatever runner printed them, so a wrapper's lines about where it ran the gate and the
+// load there reach the triage as they stand, and the failure lines are left to What the failure names. A gate that
+// printed nothing gets a sentence that says so and names no runner.
+func TestTriageWhereItRanListsTheGatesFirstLines(t *testing.T) {
+	t.Parallel()
+	const onBox = "gate-remote: running just check on orrery@orrery-gate-khw (load 3.10 2.00 1.50, nproc 64)"
+	facts := triageFacts{nodeKind: kindGate, gate: "check", path: "lint", host: "vermissian", base: "base-1",
+		check: store.NodeCheck{ID: "c1", Revision: "rev-1", Exit: 1, KeyLines: []string{
+			"gate-remote: took full slot 1 of 2 on orrery-gate-khw after 0s", onBox, "--- FAIL: TestX (0.10s)",
+			"FAIL\tgithub.com/x/b\t0.2s",
+		}}}
+	where := whereSection(t, triagePrompt(facts))
+	want := "The epic lives on host vermissian, as the store names it.\n" +
+		"The first lines the gate printed on each stream, from the start of its output. A runner that wraps the gate " +
+		"may say in them where it ran the gate and the load there:\n" +
+		"- gate-remote: took full slot 1 of 2 on orrery-gate-khw after 0s\n- " + onBox + "\n"
+	if where != want {
+		t.Errorf("Where it ran = %q, want %q", where, want)
+	}
+
+	facts.check = store.NodeCheck{ID: "c2", Revision: "rev-1", Exit: 1}
+	prompt := triagePrompt(facts)
+	if where := whereSection(t, prompt); where != "The epic lives on host vermissian, as the store names it.\n"+
+		"The gate printed nothing, so its output does not say where it ran.\n" {
+		t.Errorf("Where it ran of a gate with no output = %q", where)
+	}
+	if strings.Contains(prompt, "gate-remote") {
+		t.Errorf("prompt of a gate with no output names gate-remote:\n%s", prompt)
+	}
+}
+
+// TestTriageNamesTheFailureLinesOfAnyLanguage: What the failure names lists the lines keylines.Failure picks, so a
+// Gradle and JUnit failure, a node:test failure and a Scala file and line are named as a Go test is, each file with
+// whether the change touches it.
+func TestTriageNamesTheFailureLinesOfAnyLanguage(t *testing.T) {
+	t.Parallel()
+	facts := triageFacts{nodeKind: kindGate, gate: "check", path: "lint", base: "base-1",
+		changed: []string{"src/test/scala/FooSpec.scala"},
+		check: store.NodeCheck{ID: "c1", Revision: "rev-1", Exit: 1,
+			Stdout: "> Task :app:testDebugUnitTest FAILED\n" +
+				"Execution failed for task ':app:testDebugUnitTest'.\n" +
+				"✖ loads the epics (3.2ms)\n" +
+				"FooSpec.scala:12: the assertion timed out after 5s\n"}}
+	prompt := triagePrompt(facts)
+	for _, want := range []string{
+		"Failure lines:\n- > Task :app:testDebugUnitTest FAILED\n" +
+			"- Execution failed for task ':app:testDebugUnitTest'.\n- ✖ loads the epics (3.2ms)\n",
+		"- FooSpec.scala:12 (the change touches this file)\n",
+		"Other error, timeout and kill lines:\n- FooSpec.scala:12: the assertion timed out after 5s\n",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, prompt)
 		}
 	}
 }

@@ -210,8 +210,8 @@ func TestEndNodeCheckKeepsNewestOutputBytesAtRuneStart(t *testing.T) {
 }
 
 // TestEndNodeCheckKeepsItsKeyLinesCapped checks that EndNodeCheck stores the key lines of a check's whole output as
-// keylines.Cap holds them, beside its tails, and that NodeCheck reads them back in their order: the gate-remote line
-// first, then the newest failure lines that fit, a line past keylines.LineMax cut.
+// keylines.Cap holds them, beside its tails, and that NodeCheck reads them back in their order: the first
+// keylines.HeadLines lines, then the newest of the rest that fit, a line past keylines.LineMax cut.
 func TestEndNodeCheckKeepsItsKeyLinesCapped(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -221,7 +221,7 @@ func TestEndNodeCheckKeepsItsKeyLinesCapped(t *testing.T) {
 		t.Fatalf("AddNodeCheck: %v", err)
 	}
 	lines := make([]string, 0, 102)
-	lines = append(lines, "gate-remote: running just check here (no box; load 9.00 8.00 7.00, nproc 4)")
+	lines = append(lines, "runner: running just check here (no box; load 9.00 8.00 7.00, nproc 4)")
 	for i := range 100 {
 		lines = append(lines, fmt.Sprintf("FAIL: check %03d", i))
 	}
