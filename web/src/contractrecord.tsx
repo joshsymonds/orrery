@@ -126,8 +126,8 @@ function decisionsOfAdditions(
 // reads again once it answers, with a refusal drawn in that addition's row. The irreversible section is marked read once
 // it is on screen.
 //
-// An accepted contract whose Get carries work opens on the work by requirement, and the document follows it on the same
-// page.
+// An accepted contract whose Get carries work draws the work by requirement under the document's decision line, its title
+// and facts, as round 8 draws an accepted contract, and the document's sections follow it.
 export function ContractRecord(props: ContractRecordProps): JSX.Element {
   const {
     id,
@@ -368,7 +368,6 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
 
   return (
     <div class="contract-record">
-      {showWork && <ContractWork work={get.work} epic={workEpic} />}
       {!isNewest && (
         <p class="inote banner">
           <span>{`v${drawn.version} of ${newest.version} · not the newest`}</span>{" "}
@@ -391,6 +390,7 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
         aboutId={aboutId}
         onAbout={talking}
         irreversibleRef={irreversibleRef}
+        work={showWork ? <ContractWork work={get.work} epic={workEpic} /> : undefined}
       />
       <div class="cmdbar">
         <p class="inote">

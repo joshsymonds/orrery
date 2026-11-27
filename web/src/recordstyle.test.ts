@@ -285,8 +285,16 @@ test("EpicCommands: an epic the server could not read says so in the bad role, a
   assert.equal(declaredValue(rules, ".side-note.unread", "color"), "var(--o-role-bad)");
 });
 
-test("ReleaseTable: the release table takes four desk columns: the position, the step, its undo and its state", () => {
-  assert.equal(declaredValue(rules, ".tbl.release", "--cols"), "auto minmax(0, 1fr) auto auto");
+test("ReleaseTable: the release table takes four desk columns: the position, the step and its undo sharing the room two to one, and its state", () => {
+  // An auto undo column takes its whole text's width before the step's column gets any, which squeezed the step to nothing
+  // beside a long undo; both are shares of the room, so neither starves the other.
+  assert.equal(declaredValue(rules, ".tbl.release", "--cols"), "auto minmax(0, 2fr) minmax(0, 1fr) auto");
+});
+
+test("ContractDoc: the document's gap and wrap are article.contract's, so an inbox row or a door that is also .contract does not take them", () => {
+  assert.equal(declaredValue(rules, "article.contract", "gap"), "var(--o-space-32)");
+  assert.equal(declaredValue(rules, ".contract", "gap"), undefined, "no rule gives every .contract the document's gap");
+  assert.equal(declaredValue(rules, ".contract", "overflow-wrap"), undefined, "no rule gives every .contract the document's wrap");
 });
 
 test("ReleaseTable: at phone width the release table takes round 6's touch columns", () => {

@@ -101,7 +101,10 @@ export const Page: Stories = {
     <PageStory
       address={warmup}
       fixture={createFixtureTransport(fullSlices)}
-      after={(root) => clickWhen(root, 'section[aria-label="reader"] button.fold-head')}
+      after={async (root) => {
+        await clickWhen(root, 'section[aria-label="reader"] .icon.more');
+        await clickWhen(root, 'section[aria-label="reader"] .head-menu [role="menuitem"]', "Hide the header");
+      }}
     />
   ),
 };

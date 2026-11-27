@@ -22,6 +22,8 @@ export interface ConvoRowProps {
   held?: HeldThing | null;
   // move is the motion of the change that holds it, which the held tab and the held rows carry as data-move.
   move?: HeldMove;
+  // cardHost is the host the conversation's project card names, which its epics and steps draw only when theirs differs.
+  cardHost?: string;
 }
 
 // designMark is a design's mark: round 8's design icon, drawn on the 16 grid as glyphs draws its icons. The held card's head
@@ -29,10 +31,17 @@ export interface ConvoRowProps {
 export const designMark =
   "M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 4h1.5c2 0 2 4 4.5 4M5 12h1.5c2 0 2-4 4.5-4";
 
-// DesignBlock draws a design as a block of its own: its tab, which holds the mark and the bold name, then, directly under the
-// tab with no gap, the well, which is the design's page. The page's first line is the design's state, and then come the
-// things it owns, as the caller drew them. The count of its contracts is beside the tab, on the block's ground. A press on
-// the tab calls onSelect with the design's key. held is whether the design is the thing held open, which the tab marks.
+// designName is a design's short name, its id past its last slash: "orrery-0668c87/hosts-cutover" is "hosts-cutover".
+export function designName(id: string): string {
+  return id.slice(id.lastIndexOf("/") + 1);
+}
+
+// DesignBlock draws a design as a block of its own. Its head is two parts that open the design: the tab, which holds the mark,
+// the design's short name in the link colour and the chevron that says it opens; and, directly under the tab with no gap, the
+// first line of the well, the design's page, which says what the design is building, its title, on up to two lines. Then
+// come the things it owns, as the caller drew them; a design that owns nothing draws its state after its summary, since
+// nothing else says where it stands. A press on either part of the head calls onSelect with the design's key, and the pointer
+// over either lifts both. held is whether the design is the thing held open, which the head marks.
 function DesignBlock({
   node,
   things,
@@ -46,12 +55,14 @@ function DesignBlock({
   move: HeldMove;
   onSelect: (key: string) => void;
 }): JSX.Element {
-  const count = node.design.contracts.length;
+  const open = `Open the design ${node.design.title}`;
   return (
-    <div class="design-block">
+    <div class={held ? "design-block held" : "design-block"}>
       <div
         class="design-tab"
         role="link"
+        tabIndex={0}
+        title={open}
         data-key={node.key}
         data-held={held ? "open" : undefined}
         data-move={held && move !== "" ? move : undefined}
@@ -60,13 +71,16 @@ function DesignBlock({
         <svg class="icon design-mark" viewBox="0 0 16 16" aria-hidden="true">
           <path d={designMark} />
         </svg>
-        <span class="design-name">{node.design.title}</span>
+        <span class="design-name">{designName(node.design.id)}</span>
+        <Icon name="chevronRight" />
       </div>
       <div class="design-well">
-        <p class="design-state">{node.design.state}</p>
+        <p class="design-summary" title={open} onClick={() => onSelect(node.key)}>
+          <span>{node.design.title}</span>
+        </p>
+        {things.length === 0 && <p class="design-state">{node.design.state}</p>}
         {things}
       </div>
-      <span class="design-count">{`${count} contract${count === 1 ? "" : "s"}`}</span>
     </div>
   );
 }
@@ -90,6 +104,7 @@ export function ConvoRow({
   onSelect,
   held,
   move = "",
+  cardHost,
 }: ConvoRowProps): JSX.Element {
   // open is the key of the thing this conversation holds open, or null when it holds none. mark is the motion the held
   // tab and rows carry, or undefined when they move by none.
@@ -102,6 +117,7 @@ export function ConvoRow({
       now={now}
       current={hung.key === cursorKey}
       currentStep={cursorKey}
+      cardHost={cardHost}
       held={hung.key === open}
       move={move}
       onSelect={onSelect}

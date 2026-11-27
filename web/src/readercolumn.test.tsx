@@ -43,7 +43,6 @@ const epicCalls: EpicCalls = {
 const bareHead: ColumnHead = {
   host: null,
   showStrip: false,
-  lines: [],
   askingWords: "",
   badges: [],
   note: "",
@@ -127,7 +126,6 @@ function columnProps(init: Pick<ReaderColumnProps, "column"> & Partial<ReaderCol
     hidden: false,
     onHide: () => {},
     onShow: () => {},
-    onOpenEpic: () => {},
     onBack: () => {},
     finding: null,
     matches: [],

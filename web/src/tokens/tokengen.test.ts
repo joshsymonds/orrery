@@ -354,10 +354,15 @@ test("TypeScale: layout meterCell is 160 and meterCellLine 136, in web/src/token
   assert.ok(layout.includes("val meterCellLine: Dp = 136.dp"));
 });
 
-test("TypeScale: the read measure is 70ch, and .reader .reply, .epic-page .summary-text, .dline, .contract .intent and .contract .approach take it as max-width", () => {
+test("TypeScale: the read measure is 70ch, and .epic-page .summary-text, .dline, .contract .intent and .contract .approach take it as max-width; a chat reply runs the column's width, as a tool line does", () => {
   assert.equal(cssVars("web/src/tokens.css").get("--o-layout-read-measure-ch"), "70ch");
   const rules = styleRules();
-  for (const selector of [".reader .reply", ".epic-page .summary-text", ".dline", ".contract .intent", ".contract .approach"]) {
+  assert.equal(
+    rules.some((rule) => rule.selectors.includes(".reader .reply") && rule.declarations.has("max-width")),
+    false,
+    ".reader .reply sets no max-width",
+  );
+  for (const selector of [".epic-page .summary-text", ".dline", ".contract .intent", ".contract .approach"]) {
     const widths = rules
       .filter((rule) => rule.selectors.includes(selector) && rule.declarations.has("max-width"))
       .map((rule) => rule.declarations.get("max-width"));

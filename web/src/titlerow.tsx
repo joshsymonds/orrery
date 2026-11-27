@@ -10,12 +10,14 @@ export interface Crumb {
   place?: boolean;
   // host, on a place crumb, is the host the directory is on; the phone layout names it after the directory.
   host?: string;
+  // work marks the crumb that holds a conversation's work links, which the phone's head draws on the project's line.
+  work?: boolean;
 }
 
-// crumbClass is the class of a crumb: "crumb", plus "here" for the page, and "place" and the inbox's "project-name" for
-// the project, so its name reads as the inbox's project head draws it.
-function crumbClass(here: string, place: boolean | undefined): string {
-  return ["crumb", here, place ? "place project-name" : ""].filter(Boolean).join(" ");
+// crumbClass is the class of a crumb: "crumb", plus "here" for the page, "place" and the inbox's "project-name" for the
+// project, so its name reads as the inbox's project head draws it, and "work" for the crumb of work links.
+function crumbClass(here: string, place: boolean | undefined, work?: boolean): string {
+  return ["crumb", here, place ? "place project-name" : "", work ? "work" : ""].filter(Boolean).join(" ");
 }
 
 // pillClass is the class of a title row's pill: "state" or "blocker", plus "t-<tone>" when the pill has a tone.
@@ -84,7 +86,7 @@ export function TitleRow({
                     {crumb.label}
                   </span>
                 ) : crumb.onGo === undefined ? (
-                  <span class={crumbClass("", crumb.place)} data-host={crumb.host}>
+                  <span class={crumbClass("", crumb.place, crumb.work)} data-host={crumb.host}>
                     {crumb.label}
                   </span>
                 ) : (

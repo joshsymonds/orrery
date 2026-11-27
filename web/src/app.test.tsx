@@ -1043,23 +1043,23 @@ test("the cursor's pane row opens its conversation, and the reader shows the str
     await until(t.signal, () => readerText(container).includes("the streamed reply"), "the streamed reply");
   }));
 
-test("the cursor's reader opens on the title row: a back button and the crumb of the label, and its state on the dock", (t) =>
+test("the cursor's reader opens on the title row: no back button at the desk, the crumb of the label, and its state on the dock", (t) =>
   withApp(t.signal, { rows: [paneRow] }, (container) => {
     assert.equal(
       container.querySelector('section[aria-label="reader"]')?.firstElementChild?.getAttribute("class"),
       "convo-head",
     );
     assert.equal(readerHead(container)?.getAttribute("class"), "title-row");
-    assert.equal(readerHead(container)?.querySelector(".back")?.getAttribute("aria-label"), "back");
+    assert.equal(readerHead(container)?.querySelector(".back"), null, "the inbox is beside it, so there is no back");
     assert.deepEqual(crumbTexts(readerHead(container)), ["app", "build green"]);
     assert.equal(dockWord(container), "waiting on you");
     assert.equal(dockBox(container)?.querySelector(".statebar .clock") === null, true);
   }));
 
-test("a session's conversation draws the title row: a back button and the crumb of the session's label, and its state on the dock with no tool", (t) =>
+test("a session's conversation draws the title row: no back button at the desk, the crumb of the session's label, and its state on the dock with no tool", (t) =>
   withApp(t.signal, { rows: [sessionRow] }, (container) => {
     assert.equal(readerHead(container)?.getAttribute("class"), "title-row");
-    assert.equal(readerHead(container)?.querySelector(".back")?.getAttribute("aria-label"), "back");
+    assert.equal(readerHead(container)?.querySelector(".back"), null, "the inbox is beside it, so there is no back");
     assert.deepEqual(crumbTexts(readerHead(container)), ["notes"]);
     assert.equal(dockWord(container), "working");
     assert.equal(dockBox(container)?.querySelector(".statebar .name") === null, true);
@@ -2315,14 +2315,15 @@ test("the pinned title row names the pinned row while the cursor rests on anothe
     assert.equal(container.querySelector(".pin-head") === null, true);
   }));
 
-test("‹ on the cursor's title row moves focus to the list's current row, and i moves it back to the reply box", (t) =>
+test("at the desk the cursor's title row draws no ‹; Shift+Tab moves focus to the list's current row, and i moves it back to the reply box", (t) =>
   withApp(t.signal, {}, async (container) => {
     const current = () => container.querySelector(".row.cur");
     assert.ok(current() !== null, "the list has a current row");
+    assert.equal(container.querySelector('section[aria-label="reader"] .title-row .back'), null, "no ‹ at the desk");
     await press("i");
     assert.equal(document.activeElement === composer(container), true, "the reply box has focus");
-    await clickButton(container, 'section[aria-label="reader"] .title-row', "‹");
-    assertSame(document.activeElement, current(), "‹ moves focus to the current row");
+    await pressIn(composer(container) as HTMLElement, "Tab", { shiftKey: true });
+    assertSame(document.activeElement, current(), "Shift+Tab moves focus to the current row");
     await press("i");
     assert.equal(document.activeElement === composer(container), true, "the reply box has focus again");
   }));
@@ -3534,13 +3535,15 @@ test("an epic the poll loaded draws its page from the poll, and Epics.Get is not
     assert.equal(fake.callsTo(getEpicPath).length, 0, "no Epics.Get is asked for an epic the poll loaded");
   }));
 
-test("an epic whose detail names no state reads its count alone, and epic unavailable without detail", (t) => {
+test("an epic whose detail names no state reads its count alone on its second line, and an epic without detail no count", (t) => {
   const known = makeEpic(widgetsRepo, "first");
   const unknown = makeEpic(gadgetsRepo, "second");
   const epics = epicsView([known, unknown], new Map([[known.id, detailOf(known, ["done", "integrated", "pending"])]]));
   return withApp(t.signal, { epics }, (container) => {
-    assert.equal(rowElement(container, epicKey(known)).querySelector(".age")?.textContent, "2 of 3 tasks done");
-    assert.equal(rowElement(container, epicKey(unknown)).querySelector(".age")?.textContent, "epic unavailable");
+    assert.equal(rowElement(container, epicKey(known)).querySelector(".l2")?.textContent, "2 of 3 tasks done");
+    assert.equal(rowElement(container, epicKey(known)).querySelector(".age"), null, "the first line is the name alone");
+    assert.equal(rowElement(container, epicKey(unknown)).querySelector(".l2")?.textContent, "");
+    assert.equal(rowElement(container, epicKey(unknown)).textContent?.includes("unavailable"), false);
   });
 });
 

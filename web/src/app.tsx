@@ -14,7 +14,7 @@ import { epicCallsOf } from "./card";
 import { type DockHandle, UnreachableDock } from "./dock";
 import { ContractBody, type ContractDesign } from "./contract";
 import { ContractRecord } from "./contractrecord";
-import { bandText, contractSlug, leftOf, type RowAbout, readKey, statePill } from "./contracts";
+import { contractSlug, type RowAbout, statePill } from "./contracts";
 import { endedLead, EndedBar, unsteeredLead } from "./endedbar";
 import { type Conversation, shownConversation } from "./conversation";
 import { ConvoRow } from "./convorow";
@@ -82,7 +82,6 @@ import {
 } from "./readercolumn";
 import { Sheet } from "./sheet";
 import { Starter } from "./starter";
-import type { ContractBandLine } from "./subjectband";
 import { ListPanel, listHead, SidePanel } from "./sidepanel";
 import { conversationEnded, steerCallsOf, steererRowOf, steersLive } from "./steer";
 import { SteerMenu, useSteer } from "./steermenu";
@@ -90,7 +89,7 @@ import { PaneStrip, type StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
-import { buildTree, type Convo, type Hung, type Project } from "./tree";
+import { buildTree, type Convo, type EpicNode, type Hung, type Project } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree, waitOrder } from "./treefilter";
 import { UsageBand } from "./usageband";
 import { noUsage, type UsageData } from "./usagedata";
@@ -732,7 +731,13 @@ export function App({
       ? steered.session
       : listedSteering;
   const steererRow = epicEntry === null || contractShown || designShown ? null : steererRowOf(rows, steering);
-  const middleRow = designShown ? designLiveRow : contractShown ? contractLiveRow : (cursorRow ?? steererRow);
+  // writerRow is the conversation that wrote the contract the cursor rests on, before it is opened: the middle draws that
+  // conversation, as it draws an epic's steerer, so the page is never blank under a contract's row.
+  const writerRow =
+    cursorItem?.kind === "contract" && !contractShown && !designShown
+      ? steererRowOf(rows, cursorItem.contract.conversation)
+      : null;
+  const middleRow = designShown ? designLiveRow : contractShown ? contractLiveRow : (cursorRow ?? steererRow ?? writerRow);
   // The row the seen watch rests on: the cursor's row, or while a contract is open, the conversation the middle draws.
   // The accounts page covers the conversation, so the seen watch rests on no row while it is open.
   const watchedRow =
@@ -2216,28 +2221,13 @@ export function App({
       />
     ) : undefined;
 
+  // projectKeyOf is the key of the project whose card in the inbox holds a row, or "" when no card holds it.
+  const projectKeyOf = (row: Row): string =>
+    tree.find((project) => [...project.convos, ...project.ended].some((convo) => convo.key === row.key))?.key ?? "";
   // headOf is what a row's head draws: the strip's host, the asks its conversation draws, the note the More menu's archive
   // left for it, and the More menu's items for it. The asks are the epics steered by the row's id, and the row's own
   // question asks while the row waits and its pane or session is not put off. Only the middle column's head draws the
-  // work links, since they act on the middle conversation.
-  // bandContractsOf gives the band's contract lines for the contracts a session proposed that wait on the owner: each
-  // with the words of what is left to settle, and whether its irreversible section is read.
-  const bandContractsOf = (session: string): ContractBandLine[] =>
-    session === ""
-      ? []
-      : contracts
-          .filter((candidate) => candidate.state === "proposed" && candidate.conversation === session)
-          .map((candidate) => ({
-            id: candidate.id,
-            slug: contractSlug(candidate.id),
-            text: bandText(
-              leftOf(
-                Number(candidate.openDecisions),
-                candidate.care,
-                contractRead.has(readKey(candidate.id, candidate.version)),
-              ),
-            ),
-          }));
+  // work links, since they act on the middle conversation. The project's name in the title row opens the project's page.
   const headOf = (row: Row, conversation: Conversation | null, middle = false): ColumnHead => {
     const steering = steeredEpics(row.archiveId, marked.listed.values());
     const lines = askLines(steering, epics.details);
@@ -2245,13 +2235,9 @@ export function App({
     return {
       host: stripHost(row, host),
       showStrip: stripsShown,
-      lines,
       askingWords: askingWords(ownName, lines),
       badges: headBadges(steering, lines, conversation?.state?.background ?? []),
-      here: middle && panelOpen && epicEntry !== null ? epicEntry.id : undefined,
-      contracts: middle ? bandContractsOf(workConversation(row, conversation).session) : undefined,
-      onOpenContract: navigated(openContractPanel),
-      hereContract: middle && contract !== undefined ? contract.id : undefined,
+      onProject: projectKeyOf(row) === "" ? undefined : () => openProject(projectKeyOf(row)),
       usage: middle ? usageReadout : undefined,
       // While a card is held the card is the work, so the head names no work link. Under 760px the sheet under the head
       // holds the work, and its link is the one lit.
@@ -2829,6 +2815,19 @@ export function App({
   // designPage draws the design the card holds: its record's stage strip, steelman, questions, research and log, and its
   // contracts in position order. A press on a contract holds that contract instead, when the contracts the list holds
   // include it.
+  // treeEpicOf is the inbox tree's node of an epic, by its id: hung under a conversation, or behind its fold of ended epics.
+  const treeEpicOf = (id: string): EpicNode | undefined => {
+    for (const project of tree) {
+      for (const convo of [...project.convos, ...project.ended]) {
+        for (const hung of [...convo.hung, ...convo.folded]) {
+          if (hung.kind === "epic" && hung.listed.id === id) {
+            return hung;
+          }
+        }
+      }
+    }
+    return undefined;
+  };
   const designPage =
     design === undefined ? null : (
       <DesignPage
@@ -2841,6 +2840,7 @@ export function App({
           }
         }}
         onAnswer={(question, answer) => answerDesign(design.id, question, answer)}
+        card={{ contracts, epicOf: treeEpicOf, onOpenEpic: navigated(openEpic), now }}
       />
     );
   const contractPage =
@@ -3068,11 +3068,12 @@ export function App({
   // renderConvo draws a conversation of the tree: its row, and what hangs under it, with its fold of ended epics, which its key
   // holds open or shut. The thing held now marks its conversation and carries the move; the thing being let go still marks its
   // conversation, as leave, until its tab and necks have faded (D16).
-  const renderConvo = (convo: Convo) => {
+  const renderConvo = (convo: Convo, project: Project) => {
     const fading = drawn.tree !== null && drawn.tree.convo === convo.key;
     return (
       <ConvoRow
         convo={convo}
+        cardHost={project.host}
         now={now}
         cursorKey={cursorKey}
         endedOpen={convoEndedOpen.has(convo.key)}
@@ -3167,6 +3168,16 @@ export function App({
   const columnHolds = readerRow !== null || readerStep !== null;
   const heldTitle =
     design !== undefined ? design.title : contract !== undefined ? contractSlug(contract.id) : (epicEntry?.slug ?? "");
+  // heldParent is the design the held contract or epic belongs to, whose name the card's head draws as a link to it.
+  const heldOwnId = design !== undefined ? "" : contract !== undefined ? contract.id : (epicEntry?.id ?? "");
+  const heldOwner =
+    heldOwnId === ""
+      ? undefined
+      : designs.find((candidate) =>
+          candidate.contracts.some((listed) => listed.id === heldOwnId || listed.epic === heldOwnId),
+        );
+  const heldParent =
+    heldOwner === undefined ? undefined : { title: heldOwner.title, onGo: navigated(() => openDesign(heldOwner.id)) };
   // heldBodyOf draws the page the card or the sheet holds: the design's card, the contract's page or the epic's section. live is
   // passed on to the epic's section, as epicPageSection takes it.
   const heldBodyOf = (live: boolean): JSX.Element | null =>
@@ -3288,7 +3299,14 @@ export function App({
   // held card keeps its place among the children of the column.
   const heldCard =
     heldThing === null ? null : (
-      <HeldCard thing={heldThing} title={heldTitle} move={drawn.move} mark={heldMark} onFoldBack={closeHeld}>
+      <HeldCard
+        thing={heldThing}
+        title={heldTitle}
+        parent={heldParent}
+        move={drawn.move}
+        mark={heldMark}
+        onFoldBack={closeHeld}
+      >
         {heldBodyOf(true)}
       </HeldCard>
     );
@@ -3327,8 +3345,7 @@ export function App({
       hidden={headHidden}
       onHide={hideHeader}
       onShow={showHeader}
-      onOpenEpic={navigated(openEpic)}
-      onBack={navigated(wide ? focusCursorRow : backToInbox)}
+      onBack={wide ? undefined : navigated(backToInbox)}
       finding={cursorFinding}
       matches={cursorMatches}
       current={cursorCurrent}
@@ -3563,7 +3580,6 @@ export function App({
             hidden={headHidden}
             onHide={hideHeader}
             onShow={showHeader}
-            onOpenEpic={navigated(openEpic)}
             onBack={closePin}
             finding={pinnedFinding}
             matches={pinnedMatches}

@@ -1,14 +1,13 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 
-import type { AskLine, Badge } from "./asks";
+import type { Badge } from "./asks";
 import { CompactHead } from "./compacthead";
 import type { Conversation } from "./conversation";
 import type { Fold } from "./headfold";
 import { HostLabel } from "./hostlabel";
 import type { Row } from "./rows";
 import { ContextMeter, contextFigure, PaneStrip, type StripHost } from "./strip";
-import { type ContractBandLine, SubjectBand } from "./subjectband";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import type { WorkLinkItem } from "./work";
@@ -22,25 +21,20 @@ export interface HeadProps {
   title: string;
   host: StripHost | null;
   showStrip: boolean;
-  onBack: () => void;
+  // onBack, when given, draws the title row's back button: the phone's way back to the inbox, or a pinned column's close.
+  // At the desk the inbox is beside the conversation, so the cursor's column draws none.
+  onBack?: () => void;
+  // onProject opens the project's page from the project's name, the title row's first crumb. Absent, the name is a label.
+  onProject?: () => void;
   note: string;
-  lines: readonly AskLine[];
   askingWords: string;
   badges: readonly Badge[];
   fold: Fold;
   narrow: boolean;
-  onOpenEpic: (epic: string) => void;
   onFind: () => void;
   onHide: () => void;
   onShow: () => void;
   menu: HeadMenu;
-  // here is the epic open in the panel beside the conversation, whose band line says so.
-  here?: string;
-  // contracts are the contracts that wait on the conversation's owner, drawn as the band's contract lines;
-  // onOpenContract opens one, and hereContract is the contract open in the panel beside the conversation.
-  contracts?: readonly ContractBandLine[];
-  onOpenContract?: (id: string) => void;
-  hereContract?: string;
   // workLinks is what the middle conversation works on, drawn in the title row after its title as links: the things, and
   // what a link opens. Absent, the head draws no links.
   workLinks?: HeadWorkLinks;
@@ -75,10 +69,10 @@ interface MenuItem {
 }
 
 // Head is a conversation's header: its title row, with the work links after the title when given, the context, the usage
-// readout when given, the find control and the More menu, then either the machine band and the band of what it is for and
-// what waits on it, or, when folded, the one folded line. The machine band is drawn with the open header only. The hide
-// control on the band and the Hide the header item are drawn only in the narrow layout. With a sheetKey, the work link of
-// that thing is lit, and a band of its ground runs under the head.
+// readout when given, the find control and the More menu, then the machine band when open, or the one folded line when
+// folded. Nothing under the title row names what waits on the owner: that reaches him in the chat and on the inbox's row
+// (round 8, D9). The Hide the header item is drawn only in the narrow layout. With a sheetKey, the work link of that thing
+// is lit, and a band of its ground runs under the head.
 export function Head({
   row,
   conversation,
@@ -86,23 +80,18 @@ export function Head({
   host,
   showStrip,
   onBack,
+  onProject,
   note,
-  lines,
   askingWords,
   badges,
   fold,
   narrow,
-  onOpenEpic,
   onFind,
   onHide,
   onShow,
   menu,
   workLinks,
   sheetKey,
-  here,
-  contracts,
-  onOpenContract,
-  hereContract,
   usage,
 }: HeadProps): JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -135,18 +124,26 @@ export function Head({
   // layout draws it bare.
   const context = conversation?.state?.context;
   const figure = showStrip && context !== undefined ? contextFigure(context) : null;
+  // The work links follow the title at the desk. On the phone they stand on the crumbs' first line, after the project's
+  // name, so the title keeps its own line and the commands keep their room (round 8, the phone's subject-epic).
+  const links =
+    workLinks === undefined ? null : (
+      <WorkLink items={workLinks.items} narrow={narrow} lit={sheetKey} onOpen={workLinks.onOpen} />
+    );
   return (
     <div class="convo-head" data-fold={fold}>
       <TitleRow
-        crumbs={[...(dirName === "" ? [] : [{ label: dirName, place: true, host: host?.host }]), { label: title }]}
+        crumbs={[
+          ...(dirName === "" ? [] : [{ label: dirName, place: true, host: host?.host, onGo: onProject }]),
+          ...(narrow && links !== null ? [{ label: links, work: true }] : []),
+          { label: title },
+        ]}
         onBack={onBack}
         note={note}
         state={unreachable ? "unreachable" : undefined}
         glyph={unreachable ? "unreachable" : undefined}
       >
-        {workLinks !== undefined && (
-          <WorkLink items={workLinks.items} narrow={narrow} lit={sheetKey} onOpen={workLinks.onOpen} />
-        )}
+        {!narrow && links}
         {context !== undefined && figure !== null && <ContextMeter context={context} figure={figure} />}
         {usage}
         <button type="button" class="icon find" aria-label="Find in this conversation" title="Find  /" onClick={() => onFind()}>
@@ -174,22 +171,7 @@ export function Head({
         )}
       </TitleRow>
       {band}
-      {fold === "open" ? (
-        <>
-          <SubjectBand
-            goal={conversation?.state?.goal ?? ""}
-            lines={lines}
-            onOpen={onOpenEpic}
-            onHide={narrow ? onHide : undefined}
-            here={here}
-            contracts={contracts}
-            onOpenContract={onOpenContract}
-            hereContract={hereContract}
-          />
-        </>
-      ) : (
-        <CompactHead asking={askingWords} badges={badges} onOpen={onShow} />
-      )}
+      {fold !== "open" && <CompactHead asking={askingWords} badges={badges} onOpen={onShow} />}
       {sheetKey !== undefined && <div class="head-band" aria-hidden="true" />}
     </div>
   );
