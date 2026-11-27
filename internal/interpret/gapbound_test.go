@@ -17,7 +17,7 @@ func gapBoundRerunPath(turn int64) string {
 }
 
 // gapBoundRerunCostly returns the answers of the rerun at path of test_parsimony's review, whose two tries both end
-// failed, so the rerun gives no verdict.
+// failed the same way, so the rerun gives no verdict.
 func gapBoundRerunCostly(path string) []reviewLoopEnd {
 	return []reviewLoopEnd{
 		{path: path, part: "reviewer 1", end: "failed", status: "failed", reason: gapTurnFailure},

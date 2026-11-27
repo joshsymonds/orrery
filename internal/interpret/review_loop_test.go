@@ -63,14 +63,7 @@ const (
 	reviewLoopFindingLine   = "security-1 (security): claim: the claim; citation: a.go:1; location: a.go; evidence: the evidence; reason: a reason"
 	reviewLoopRoundOneCause = "ledger round 1: open findings to correct\n" + reviewLoopFindingLine
 	reviewLoopRoundTwoCause = "ledger round 2: open findings to correct\n" + reviewLoopFindingLine
-	reviewLoopGapCause      = "ledger round 1: no open findings; gaps to reconcile\n" +
-		"gap reviewer:security: reviewer security: reviewer 1 gave no verdict twice: failed: " + reviewLoopGapFailure
-	// The causes of the gap rounds the conclusion gives the gaps the epic still has: each gap's cause, with the
-	// review's verdicts and ledger, in each of its two rounds.
-	reviewLoopGapRoundCause = "gap reviewer:security: reviewer security: reviewer 1 gave no verdict twice: failed: " +
-		reviewLoopGapFailure + "\nverdicts:\n- security: gap: reviewer 1 gave no verdict twice: failed: " +
-		reviewLoopGapFailure + "\n- tests: holds\nledger: empty"
-	reviewLoopOpenGapCause = "gap open:security-1: security-1: open after 2 rounds\nverdicts:\n- security: fails\n" +
+	reviewLoopOpenGapCause  = "gap open:security-1: security-1: open after 2 rounds\nverdicts:\n- security: fails\n" +
 		"- tests: holds\nledger:\n- security-1 (security): confirmed: claim: the claim; reason: a reason\n" +
 		"  closure round 1: open: checked\n  closure round 2: open: checked"
 )
@@ -181,8 +174,8 @@ func reviewLoopCloseEnd(round int, result string) reviewLoopEnd {
 	}
 }
 
-// reviewLoopCostlyScript returns the answers of a loop whose security reviewer's two tries both end failed, so it gives no
-// verdict, and whose tests reviewer holds.
+// reviewLoopCostlyScript returns the answers of a loop whose security reviewer's two tries both end failed the same way,
+// so it gives no verdict, and whose tests reviewer holds.
 func reviewLoopCostlyScript() []reviewLoopEnd {
 	return []reviewLoopEnd{
 		{path: reviewLoopReview, part: "reviewer 1", end: "failed", status: "failed", reason: reviewLoopGapFailure},
@@ -510,14 +503,20 @@ func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
 		kinds.EndingBody("ended_with_gaps", []string{"security-1: open after 2 rounds"}, nil))
 }
 
-// TestReviewLoopCostlyReviewerEndsWithGap: a reviewer whose two tries both end costly gives a gap, which the review keeps
-// as its verdict. The reviewer is started once more than the others, its second try is the last, and the gap gets two
-// gap rounds, after which the epic ends ended_with_gaps naming the reviewer.
+// TestReviewLoopCostlyReviewerEndsWithGap: a reviewer whose two tries end the same way in a row gives a gap, which the
+// review keeps as its verdict, with a reason that names both steps. The reviewer is started once more than the others,
+// its second try is the last, and the gap gets two gap rounds, after which the epic ends ended_with_gaps naming the
+// reviewer. The ledger trigger and each gap round's cause carry the gap's reason.
 func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopCostlyScript())
 
-	reason := "reviewer 1 gave no verdict twice: failed: " + reviewLoopGapFailure
+	reason := "reviewer 1 ended the same way twice in a row with no change: failed: " + reviewLoopGapFailure +
+		" (step " + workID(t, got.s, reviewLoopReview, "reviewer 1") + ", then step " +
+		workID(t, got.s, reviewLoopReview, "reviewer 1 try 2") + ")"
+	gapCause := "ledger round 1: no open findings; gaps to reconcile\ngap reviewer:security: reviewer security: " + reason
+	gapRoundCause := "gap reviewer:security: reviewer security: " + reason + "\nverdicts:\n- security: gap: " + reason +
+		"\n- tests: holds\nledger: empty"
 	want := []store.ReviewVerdict{
 		{
 			Position: 1, Reviewer: "security", Step: workID(t, got.s, reviewLoopReview, "reviewer 1 try 2"),
@@ -530,7 +529,7 @@ func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
 	}
 	reviewLoopWantStarts(t, got, []string{"security", "security", "tests"})
 	reviewLoopWantCauses(t, got, []string{
-		reviewLoopCreatedCause, reviewLoopGapCause, reviewLoopGapRoundCause, reviewLoopGapRoundCause,
+		reviewLoopCreatedCause, gapCause, gapRoundCause, gapRoundCause,
 	})
 	reviewLoopWantEnd(t, got, "ended_with_gaps",
 		kinds.EndingBody("ended_with_gaps", []string{"reviewer security: " + reason}, nil))

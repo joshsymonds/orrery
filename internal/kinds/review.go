@@ -31,9 +31,6 @@ const (
 	reviewResultFails         = "fails"
 )
 
-// reviewGapEnds is the number of costly step ends at which a part of a review run is a gap.
-const reviewGapEnds = 2
-
 // tries is where one part's try chain stands. Exactly one of start, wait, hold, verdict and gap is set.
 type tries struct {
 	start   string         // the id of the try to start
@@ -45,11 +42,15 @@ type tries struct {
 }
 
 // walkTries walks the tries of part of run over rows.Steps; isVerdict reports whether an ended step gave a verdict.
-// A restart is free and a stop is free once the epic is held for it. Any other end costs one try, and the second
-// costly end is a gap.
+// A restart is free and a stop is free once the epic is held for it. Any other end without a verdict is costly, and
+// the next try starts after it, unless it repeats the previous costly end (sameEnd): a part whose try ended the same
+// way twice in a row with no change is a gap, with a reason that names both ends (repeatGap). A free end between two
+// costly ends neither breaks a repeat nor makes one.
 func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.StepRow) bool) tries {
-	var chain tries
-	costly := 0
+	var (
+		chain    tries
+		previous *store.StepRow
+	)
 	for try := 1; ; try++ {
 		id := reviewTryID(run, part, try)
 		i := slices.IndexFunc(rows.Steps, func(step store.StepRow) bool { return step.ID == id })
@@ -74,12 +75,28 @@ func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.S
 		case step.End == reviewEndStopped:
 			continue
 		}
-		costly++
-		if costly == reviewGapEnds {
-			chain.gap = fmt.Sprintf("%s gave no verdict twice: %s: %s", part, step.End, step.Reason)
+		if previous != nil && sameEnd(*previous, step) {
+			chain.gap = repeatGap(part, *previous, step)
 			return chain
 		}
+		previous = &step
 	}
+}
+
+// sameEnd reports whether two costly ends of a part are the same end with no change between them: the same end kind,
+// the same reason and the same revision.
+func sameEnd(a, b store.StepRow) bool {
+	return a.End == b.End && a.Reason == b.Reason && a.Revision == b.Revision
+}
+
+// repeatGap returns the reason a part is a gap when its try ended as the previous costly try did: `<part> ended the same
+// way twice in a row with no change: <end>: <reason> (step <earlier id>, then step <later id>)`. The end and the reason
+// are both steps', and the ids are the steps' own, so the planner can read each step.
+func repeatGap(part string, earlier, later store.StepRow) string {
+	return fmt.Sprintf(
+		"%s ended the same way twice in a row with no change: %s: %s (step %s, then step %s)",
+		part, later.End, later.Reason, earlier.ID, later.ID,
+	)
 }
 
 // reviewTryID returns the id of try number try of part of run: the id of part for the first try, and the id of

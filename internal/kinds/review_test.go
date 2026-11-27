@@ -207,10 +207,25 @@ func TestReviewRetries(t *testing.T) {
 	t.Parallel()
 	node := nodeWith(testRev, false)
 	security := []Reviewer{{Name: "security", Verify: true}}
-	retry := Action{
-		Kind:  ActStart,
-		IDs:   []string{workID("reviewer 1 try 3")},
-		Units: []Unit{{ID: workID("reviewer 1 try 3"), Part: "reviewer 1", Reviewer: "security"}},
+	retryAt := func(try string) Action {
+		id := workID("reviewer 1 try " + try)
+		return Action{
+			Kind:  ActStart,
+			IDs:   []string{id},
+			Units: []Unit{{ID: id, Part: "reviewer 1", Reviewer: "security"}},
+		}
+	}
+	gapAt := func(step, reason string) Action {
+		return Action{
+			Kind: ActEnd, Outcome: outcomePassed, Output: "security: gap",
+			Verdicts: []store.ReviewVerdict{{
+				Position: 1, Reviewer: "security", Step: workID(step), Verdict: "gap", Reason: reason,
+			}},
+		}
+	}
+	repeated := func(end, why, earlier, later string) string {
+		return "reviewer 1 ended the same way twice in a row with no change: " + end + ": " + why +
+			" (step " + workID(earlier) + ", then step " + workID(later) + ")"
 	}
 	checkDecisions(t, Review{}, []decideCase{
 		{
@@ -230,7 +245,7 @@ func TestReviewRetries(t *testing.T) {
 				{ID: workID("reviewer 1"), End: "engine_restarted"},
 				{ID: workID("reviewer 1 try 2"), End: "overtime", Reason: "ran long"},
 			}},
-			retry,
+			retryAt("3"),
 		},
 		{
 			"one costly end gives the next try",
@@ -257,65 +272,109 @@ func TestReviewRetries(t *testing.T) {
 			},
 		},
 		{
-			"two costly ends give a gap with the second end's reason",
+			"a second costly end that differs from the first starts another try",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
 				{ID: workID("reviewer 1"), End: "overtime", Reason: "ran long"},
 				{ID: workID("reviewer 1 try 2"), End: "failed", Reason: "exit 2"},
 			}},
-			Action{
-				Kind: ActEnd, Outcome: outcomePassed, Output: "security: gap",
-				Verdicts: []store.ReviewVerdict{{
-					Position: 1, Reviewer: "security", Step: workID("reviewer 1 try 2"), Verdict: "gap",
-					Reason: "reviewer 1 gave no verdict twice: failed: exit 2",
-				}},
-			},
+			retryAt("3"),
 		},
 		{
-			"a restart between costly ends still counts toward the gap",
+			"a third costly end that differs from the one before it starts a fourth try",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
 				{ID: workID("reviewer 1"), End: "overtime", Reason: "ran long"},
+				{ID: workID("reviewer 1 try 2"), End: "failed", Reason: "exit 2"},
+				{ID: workID("reviewer 1 try 3"), End: "failed", Reason: "exit 3"},
+			}},
+			retryAt("4"),
+		},
+		{
+			"an end that repeats an earlier end but not the previous one starts another try",
+			node,
+			Rows{Reviewers: security, Steps: []store.StepRow{
+				{ID: workID("reviewer 1"), End: "failed", Reason: "exit 2"},
+				{ID: workID("reviewer 1 try 2"), End: "overtime", Reason: "ran long"},
+				{ID: workID("reviewer 1 try 3"), End: "failed", Reason: "exit 2"},
+			}},
+			retryAt("4"),
+		},
+		{
+			"the same end and reason at another revision starts another try",
+			node,
+			Rows{Reviewers: security, Steps: []store.StepRow{
+				{ID: workID("reviewer 1"), End: "failed", Reason: "exit 2", Revision: "rev-a"},
+				{ID: workID("reviewer 1 try 2"), End: "failed", Reason: "exit 2", Revision: "rev-b"},
+			}},
+			retryAt("3"),
+		},
+		{
+			"two identical costly ends in a row give a gap that names both steps",
+			node,
+			Rows{Reviewers: security, Steps: []store.StepRow{
+				{ID: workID("reviewer 1"), End: "overtime", Reason: "ran long"},
+				{ID: workID("reviewer 1 try 2"), End: "failed", Reason: "exit 2"},
+				{ID: workID("reviewer 1 try 3"), End: "failed", Reason: "exit 2"},
+			}},
+			gapAt("reviewer 1 try 3", repeated("failed", "exit 2", "reviewer 1 try 2", "reviewer 1 try 3")),
+		},
+		{
+			"a restart between two identical costly ends does not break the repeat",
+			node,
+			Rows{Reviewers: security, Steps: []store.StepRow{
+				{ID: workID("reviewer 1"), End: "failed", Reason: "exit 2"},
 				{ID: workID("reviewer 1 try 2"), End: "engine_restarted"},
 				{ID: workID("reviewer 1 try 3"), End: "failed", Reason: "exit 2"},
 			}},
-			Action{
-				Kind: ActEnd, Outcome: outcomePassed, Output: "security: gap",
-				Verdicts: []store.ReviewVerdict{{
-					Position: 1, Reviewer: "security", Step: workID("reviewer 1 try 3"), Verdict: "gap",
-					Reason: "reviewer 1 gave no verdict twice: failed: exit 2",
-				}},
+			gapAt("reviewer 1 try 3", repeated("failed", "exit 2", "reviewer 1", "reviewer 1 try 3")),
+		},
+		{
+			"a held stop between two identical costly ends does not break the repeat",
+			node,
+			Rows{
+				Reviewers: security,
+				Review:    store.Review{Holds: []string{workID("reviewer 1 try 2")}},
+				Steps: []store.StepRow{
+					{ID: workID("reviewer 1"), End: "failed", Reason: "exit 2"},
+					{ID: workID("reviewer 1 try 2"), End: "stopped", Reason: "owner stopped it"},
+					{ID: workID("reviewer 1 try 3"), End: "failed", Reason: "exit 2"},
+				},
 			},
+			gapAt("reviewer 1 try 3", repeated("failed", "exit 2", "reviewer 1", "reviewer 1 try 3")),
+		},
+		{
+			"restarts after a costly end make no repeat",
+			node,
+			Rows{Reviewers: security, Steps: []store.StepRow{
+				{ID: workID("reviewer 1"), End: "failed", Reason: "exit 2"},
+				{ID: workID("reviewer 1 try 2"), End: "engine_restarted"},
+				{ID: workID("reviewer 1 try 3"), End: "engine_restarted"},
+			}},
+			retryAt("4"),
 		},
 		{
 			"gate_failed without findings is a costly end",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
 				{ID: workID("reviewer 1"), End: "gate_failed", Result: reviewNoFindingReturn, Reason: "no finding"},
-				{ID: workID("reviewer 1 try 2"), End: "gate_failed", Result: reviewNoFindingReturn, Reason: "again"},
+				{
+					ID:     workID("reviewer 1 try 2"),
+					End:    "gate_failed",
+					Result: reviewNoFindingReturn,
+					Reason: "no finding",
+				},
 			}},
-			Action{
-				Kind: ActEnd, Outcome: outcomePassed, Output: "security: gap",
-				Verdicts: []store.ReviewVerdict{{
-					Position: 1, Reviewer: "security", Step: workID("reviewer 1 try 2"), Verdict: "gap",
-					Reason: "reviewer 1 gave no verdict twice: gate_failed: again",
-				}},
-			},
+			gapAt("reviewer 1 try 2", repeated("gate_failed", "no finding", "reviewer 1", "reviewer 1 try 2")),
 		},
 		{
 			"gate_failed with a blocked status is a costly end",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
 				{ID: workID("reviewer 1"), End: "gate_failed", Result: reviewBlockedReturn, Reason: "blocked"},
-				{ID: workID("reviewer 1 try 2"), End: "gate_failed", Result: reviewBlockedReturn, Reason: "again"},
+				{ID: workID("reviewer 1 try 2"), End: "gate_failed", Result: reviewBlockedReturn, Reason: "blocked"},
 			}},
-			Action{
-				Kind: ActEnd, Outcome: outcomePassed, Output: "security: gap",
-				Verdicts: []store.ReviewVerdict{{
-					Position: 1, Reviewer: "security", Step: workID("reviewer 1 try 2"), Verdict: "gap",
-					Reason: "reviewer 1 gave no verdict twice: gate_failed: again",
-				}},
-			},
+			gapAt("reviewer 1 try 2", repeated("gate_failed", "blocked", "reviewer 1", "reviewer 1 try 2")),
 		},
 	})
 }
@@ -474,7 +533,7 @@ func TestReviewVerdicts(t *testing.T) {
 				Steps: []store.StepRow{
 					{ID: workID("reviewer 1"), End: "done"},
 					{ID: workID("reviewer 2"), End: "gate_failed", Result: reviewOneFindingReturn},
-					{ID: workID("reviewer 3"), End: "overtime", Reason: "ran long"},
+					{ID: workID("reviewer 3"), End: "failed", Reason: "exit 2"},
 					{ID: workID("reviewer 3 try 2"), End: "failed", Reason: "exit 2"},
 				},
 			},
@@ -485,7 +544,8 @@ func TestReviewVerdicts(t *testing.T) {
 					{Position: 2, Reviewer: "perf", Step: workID("reviewer 2"), Verdict: "fails"},
 					{
 						Position: 3, Reviewer: "lint", Step: workID("reviewer 3 try 2"), Verdict: "gap",
-						Reason: "reviewer 3 gave no verdict twice: failed: exit 2",
+						Reason: "reviewer 3 ended the same way twice in a row with no change: failed: exit 2 (step " +
+							workID("reviewer 3") + ", then step " + workID("reviewer 3 try 2") + ")",
 					},
 				},
 				Ledger: []store.LedgerFinding{reviewUnverifiedAt("perf", 1, 1)},
@@ -574,11 +634,13 @@ func TestReviewVerifiers(t *testing.T) {
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
 				failed,
-				{ID: workID("verify 1 1"), End: "overtime", Reason: "ran long"},
+				{ID: workID("verify 1 1"), End: "failed", Reason: "exit 2"},
 				{ID: workID("verify 1 1 try 2"), End: "failed", Reason: "exit 2"},
 			}},
 			verdictEnd(func() store.LedgerFinding {
-				finding := verdictOf("undetermined", "verify 1 1 gave no verdict twice: failed: exit 2")
+				finding := verdictOf("undetermined",
+					"verify 1 1 ended the same way twice in a row with no change: failed: exit 2 (step "+
+						workID("verify 1 1")+", then step "+workID("verify 1 1 try 2")+")")
 				finding.Step = workID("verify 1 1 try 2")
 				return finding
 			}()),

@@ -227,15 +227,26 @@ func TestClosureRetries(t *testing.T) {
 			}),
 		},
 		{
-			"two costly ends give an undetermined closure with the gap's reason",
+			"two different costly ends give another try",
 			node,
 			closureRows(one,
 				store.StepRow{ID: workID("close security-1"), End: "overtime", Reason: "ran long"},
 				store.StepRow{ID: workID("close security-1 try 2"), End: "failed", Reason: "exit 2"},
 			),
+			closureStarted(Unit{ID: workID("close security-1 try 3"), Part: "close security-1", Finding: first}),
+		},
+		{
+			"two identical costly ends in a row give an undetermined closure with the gap's reason",
+			node,
+			closureRows(one,
+				store.StepRow{ID: workID("close security-1"), End: "failed", Reason: "exit 2"},
+				store.StepRow{ID: workID("close security-1 try 2"), End: "failed", Reason: "exit 2"},
+			),
 			closureEnd(outcomePassed, []int64{2, 3}, store.Closure{
 				Finding: "security-1", Round: closureRound, Step: workID("close security-1 try 2"),
-				Result: "undetermined", Reason: "close security-1 gave no verdict twice: failed: exit 2",
+				Result: "undetermined",
+				Reason: "close security-1 ended the same way twice in a row with no change: failed: exit 2 (step " +
+					workID("close security-1") + ", then step " + workID("close security-1 try 2") + ")",
 			}),
 		},
 	})
