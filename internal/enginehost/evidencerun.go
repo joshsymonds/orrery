@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -37,7 +38,7 @@ const evidenceSubscribeRetry = 5 * time.Second
 const evidencePauseRecheck = 5 * time.Second
 
 // suppliedReadRetry is how long a supplied read that could not start or keep a file waits before it reads again, and
-// suppliedReadRetryMax the longest wait. Each failure that differs from the one before it multiplies the wait by
+// suppliedReadRetryMax the longest wait. Each failure that differs from every one before it multiplies the wait by
 // suppliedReadRetryGrowth, up to the longest.
 const (
 	suppliedReadRetry       = 5 * time.Second
@@ -479,14 +480,17 @@ func (e *Evidence) recordJudge(ctx context.Context, id, step string) error {
 // capture reads the supplied files of run at repo's revision on host. A read that ctx cut short has not ended, so it returns
 // an error and a restart reads the files again rather than recording the cut.
 //
-// A read that could not start or could not keep a file failed in orrery's machinery, not in what the run shows, so it is
-// read again for free after a wait on after, which starts at suppliedReadRetry and doubles up to suppliedReadRetryMax. A
-// read that fails with the same reason as the read before it made no progress: it is returned not captured, with that
-// reason and the fact that a read again failed the same way, so the run ends and whoever reads it decides what follows.
+// A read that could not start or could not keep a file failed in orrery's machinery, not in what the run shows, so it
+// is read again for free after a wait on after, which starts at suppliedReadRetry and doubles up to
+// suppliedReadRetryMax. A read that fails with the same reason as an earlier read, the one just before it or any before
+// that, once each is read with its numbers, ids and scratch paths taken out (failtext.Normalize), made no progress: it
+// is returned not captured, with that reason and the fact that a read again failed the same way, so the run ends and
+// whoever reads it decides what follows.
 func (e *Evidence) capture(
 	ctx context.Context, host hostexec.Host, repo string, run store.EvidenceRun,
 ) (store.EvidenceCapture, error) {
-	previous, wait := "", suppliedReadRetry
+	var seen []string
+	wait := suppliedReadRetry
 	for {
 		capture := readSupplied(ctx, host, repo, run.Revision, run.Spec.Supplied, e.blobs)
 		if capture.NotCaptured != "" && ctx.Err() != nil {
@@ -495,8 +499,10 @@ func (e *Evidence) capture(
 		if capture.NotCaptured == "" {
 			return capture, nil
 		}
-		if capture.NotCaptured == previous {
-			capture.NotCaptured += "; read again after a wait, it failed the same way, so orrery reads it no more"
+		failure := failtext.Normalize(capture.NotCaptured)
+		if slices.Contains(seen, failure) {
+			capture.NotCaptured += "; read again after a wait, it failed as an earlier read did, so orrery reads it " +
+				"no more"
 			return capture, nil
 		}
 		e.logger.WarnContext(ctx, "supplied evidence read failed; read again after a wait",
@@ -506,7 +512,7 @@ func (e *Evidence) capture(
 			return store.EvidenceCapture{}, fmt.Errorf("read evidence run %s: %w", run.ID, ctx.Err())
 		case <-e.after(wait):
 		}
-		previous, wait = capture.NotCaptured, min(suppliedReadRetryGrowth*wait, suppliedReadRetryMax)
+		seen, wait = append(seen, failure), min(suppliedReadRetryGrowth*wait, suppliedReadRetryMax)
 	}
 }
 
