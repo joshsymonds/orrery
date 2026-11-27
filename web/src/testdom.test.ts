@@ -82,3 +82,55 @@ test("a failing node:assert call handed a DOM node prints a short message, not t
     assert.doesNotThrow(() => assert.equal(found, row), "a passing call with a node passes");
     assert.equal(failureOf(() => assert.equal(1, 2)).includes("got"), false, "a call with no node is node:assert's own");
   }));
+
+test("a deep comparison of arrays and objects holding DOM nodes fails short and compares nodes by isEqualNode", () =>
+  withDom((document) => {
+    const div = document.createElement("div");
+    div.textContent = "x".repeat(1000);
+    const span = document.createElement("span");
+    document.body.append(div, span);
+    const message = failureOf(() => assert.deepStrictEqual([div], [span]));
+    assert.ok(message.includes("<div>") && message.includes("<span>"), `the message names both: ${message.slice(0, 300)}`);
+    assert.ok(message.length < 1000, `the message is short, ${message.length} characters`);
+    const nested = failureOf(() => assert.deepStrictEqual({ rows: [{ cell: div }] }, { rows: [{ cell: span }] }));
+    assert.ok(nested.length < 1000, `a nested node's message is short, ${nested.length} characters`);
+    const a = document.createElement("p");
+    a.className = "same";
+    const b = document.createElement("p");
+    b.className = "same";
+    assert.doesNotThrow(() => assert.deepStrictEqual([a], [b]), "equal-looking nodes are deep-equal, by isEqualNode");
+    b.className = "other";
+    assert.ok(failureOf(() => assert.deepStrictEqual([a], [b])).length < 1000, "nodes that differ fail, short");
+    assert.doesNotThrow(
+      () => assert.deepStrictEqual({ nodeType: 1, nodeName: "P" }, { nodeType: 1, nodeName: "P" }),
+      "an object literal that only names a nodeType is compared as node:assert compares it",
+    );
+  }));
+
+// callSite fails run, an equal-family call this function makes, and returns the first frame of the failure's stack.
+function callSite(run: () => void): string {
+  try {
+    run();
+  } catch (error) {
+    assert.ok(error instanceof Error, "the failure is an Error");
+    return (error.stack ?? "").split("\n").find((line) => line.trimStart().startsWith("at ")) ?? "";
+  }
+  assert.fail("expected an assertion failure");
+}
+
+test("a guarded assert's failure starts its stack at the call, not in the guard", () =>
+  withDom((document) => {
+    const div = document.createElement("div");
+    // Each call is made in a function of its own name, so the stack's first frame names that function.
+    function failsOnANode(): void {
+      assert.equal(div, null);
+    }
+    function failsWithNoNode(): void {
+      assert.equal(1, 2);
+    }
+    assert.ok(callSite(failsOnANode).includes("failsOnANode"), `the first frame is the call: ${callSite(failsOnANode)}`);
+    assert.ok(
+      callSite(failsWithNoNode).includes("failsWithNoNode"),
+      `the first frame of node:assert's own failure is the call: ${callSite(failsWithNoNode)}`,
+    );
+  }));

@@ -1,5 +1,6 @@
 import plainAssert from "node:assert";
 import assert from "node:assert/strict";
+import { inspect, isDeepStrictEqual } from "node:util";
 import { Window } from "happy-dom";
 
 const globalNames = [
@@ -88,56 +89,147 @@ export function describeNode(value: unknown): string {
   return String(value);
 }
 
-// isDomNode reports whether value is a DOM node: an object with a numeric nodeType and a string nodeName, as every
-// happy-dom node has, whatever window made it.
-function isDomNode(value: unknown): boolean {
+// isDomNode reports whether value is a DOM node: an object with a numeric nodeType, a string nodeName and an
+// isEqualNode method, as every happy-dom node has, whatever window made it. A plain object that only names a nodeType
+// is no node.
+function isDomNode(value: unknown): value is Node {
   if (typeof value !== "object" || value === null) {
     return false;
   }
-  const node = value as { nodeType?: unknown; nodeName?: unknown };
-  return typeof node.nodeType === "number" && typeof node.nodeName === "string";
+  const node = value as { nodeType?: unknown; nodeName?: unknown; isEqualNode?: unknown };
+  return typeof node.nodeType === "number" && typeof node.nodeName === "string" && typeof node.isEqualNode === "function";
 }
 
-// A comparison of node:assert's equal family: whether actual and expected pass it, and the operator its failure names.
+// isPlainObject reports whether value is an object literal or one made with no prototype: the only objects, beside
+// arrays, whose fields the guard walks.
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value) as unknown;
+  return proto === Object.prototype || proto === null;
+}
+
+// holdsDomNode reports whether value is a DOM node, or an array or plain object that holds one at any depth. It walks
+// only arrays and plain objects, never into a node or any other object, so it reads none of a DOM's graph, and it
+// reads each container once, so a cycle ends it.
+function holdsDomNode(value: unknown, seen = new Set<object>()): boolean {
+  if (isDomNode(value)) {
+    return true;
+  }
+  if (!Array.isArray(value) && !isPlainObject(value)) {
+    return false;
+  }
+  if (seen.has(value)) {
+    return false;
+  }
+  seen.add(value);
+  const items: unknown[] = Array.isArray(value) ? value : Object.values(value);
+  return items.some((item) => holdsDomNode(item, seen));
+}
+
+// shown returns value with each DOM node in it, at any depth of arrays and plain objects, replaced by describeNode's
+// name for it, so util.inspect can format it without reading any node. A cycle is shown as [Circular].
+function shown(value: unknown, seen = new Set<object>()): unknown {
+  if (isDomNode(value)) {
+    return describeNode(value);
+  }
+  if (!Array.isArray(value) && !isPlainObject(value)) {
+    return value;
+  }
+  if (seen.has(value)) {
+    return "[Circular]";
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => shown(item, seen));
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shown(item, seen)]));
+}
+
+// deepSame reports whether actual and expected are deep-equal, as node:assert's deepStrictEqual, or deepEqual when
+// loose, reads them, without formatting either: arrays by their length and items, plain objects by their own keys and
+// values, and their prototypes when strict, two DOM nodes by isEqualNode, which compares their kind, names, attributes
+// and children as a deep comparison of the same tree would, and any other value by Object.is when strict and == when
+// loose, or, for another object, by util.isDeepStrictEqual. pairs holds the pairs already being compared, so a cycle
+// reads as equal where it closes.
+function deepSame(actual: unknown, expected: unknown, loose: boolean, pairs = new Map<object, object>()): boolean {
+  if (isDomNode(actual) || isDomNode(expected)) {
+    return isDomNode(actual) && isDomNode(expected) && actual.isEqualNode(expected);
+  }
+  const containers = (Array.isArray(actual) || isPlainObject(actual)) && (Array.isArray(expected) || isPlainObject(expected));
+  if (!containers) {
+    if (typeof actual === "object" && actual !== null && typeof expected === "object" && expected !== null) {
+      return isDeepStrictEqual(actual, expected);
+    }
+    // node:assert's own deepEqual, outside node:assert/strict, compares primitives with ==.
+    return loose ? actual == expected : Object.is(actual, expected);
+  }
+  const a = actual as object;
+  const b = expected as object;
+  if (pairs.get(a) === b) {
+    return true;
+  }
+  pairs.set(a, b);
+  if (Array.isArray(a) !== Array.isArray(b) || (!loose && Object.getPrototypeOf(a) !== Object.getPrototypeOf(b))) {
+    return false;
+  }
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length || !aKeys.every((key) => Object.hasOwn(b, key))) {
+    return false;
+  }
+  const av = a as Record<string, unknown>;
+  const bv = b as Record<string, unknown>;
+  return aKeys.every((key) => deepSame(av[key], bv[key], loose, pairs));
+}
+
+// A comparison of node:assert's equal family, made with no formatting: whether actual and expected pass it, and the
+// operator its failure names.
 interface NodeComparison {
   passes: (actual: unknown, expected: unknown) => boolean;
   operator: string;
 }
 
-// sameNode is how a deep comparison reads a DOM node: a node is deep-equal only to itself, since its fields hold its
-// whole window.
-const sameNode = (actual: unknown, expected: unknown): boolean => Object.is(actual, expected);
-
 // nodeComparisons returns the comparisons a node:assert module's equal family makes, by name, for loose when the module
-// is node:assert and not node:assert/strict, whose equal is strictEqual.
+// is node:assert and not node:assert/strict, whose equal is strictEqual and whose deepEqual is deepStrictEqual.
 function nodeComparisons(loose: boolean): Record<string, NodeComparison> {
-  const strictEqual = { passes: sameNode, operator: "strictEqual" };
+  const strictEqual = { passes: (a: unknown, b: unknown) => Object.is(a, b), operator: "strictEqual" };
   const notStrictEqual = { passes: (a: unknown, b: unknown) => !Object.is(a, b), operator: "notStrictEqual" };
   // node:assert's own equal and notEqual, outside node:assert/strict, compare with == and !=.
   const looseEqual = { passes: (a: unknown, b: unknown) => a == b, operator: "==" };
   const looseNotEqual = { passes: (a: unknown, b: unknown) => a != b, operator: "!=" };
+  const deepStrict = { passes: (a: unknown, b: unknown) => deepSame(a, b, false), operator: "deepStrictEqual" };
+  const notDeepStrict = { passes: (a: unknown, b: unknown) => !deepSame(a, b, false), operator: "notDeepStrictEqual" };
+  const deepLoose = { passes: (a: unknown, b: unknown) => deepSame(a, b, true), operator: "deepEqual" };
+  const notDeepLoose = { passes: (a: unknown, b: unknown) => !deepSame(a, b, true), operator: "notDeepEqual" };
   return {
     equal: loose ? looseEqual : strictEqual,
     notEqual: loose ? looseNotEqual : notStrictEqual,
     strictEqual,
     notStrictEqual,
-    deepEqual: { passes: sameNode, operator: "deepEqual" },
-    deepStrictEqual: { passes: sameNode, operator: "deepStrictEqual" },
-    notDeepEqual: { passes: (a: unknown, b: unknown) => !sameNode(a, b), operator: "notDeepEqual" },
-    notDeepStrictEqual: { passes: (a: unknown, b: unknown) => !sameNode(a, b), operator: "notDeepStrictEqual" },
+    deepEqual: loose ? deepLoose : deepStrict,
+    deepStrictEqual: deepStrict,
+    notDeepEqual: loose ? notDeepLoose : notDeepStrict,
+    notDeepStrictEqual: notDeepStrict,
   };
 }
 
 // guarded marks a node:assert module whose equal family guardNodeAsserts has wrapped.
 const guarded = Symbol("orrery.guardNodeAsserts");
 
-// guardNodeAsserts wraps the equal family of node:assert and node:assert/strict, once, so a call with a DOM node as its
-// actual or expected value is decided here and fails with a short message naming each value as describeNode does.
-// node:assert builds a failure's message with util.inspect at depth 1000, with getters on and custom inspection off, and
-// a happy-dom node formatted that way walks its whole window and document until memory runs out: one failing
-// assert.equal(div, null) took 2 GB in under two seconds. A call with no DOM node is node:assert's own. A deep
-// comparison of a node is identity. The failure's actual and expected are those descriptions, so a reporter that
-// prints them formats no node either.
+// An assert function of the equal family, as node:assert declares it.
+type EqualFamily = (actual: unknown, expected: unknown, message?: string | Error) => void;
+
+// guardNodeAsserts wraps the equal family of node:assert and node:assert/strict, once, so a call whose actual or
+// expected value is a DOM node, or an array or plain object holding one, is decided here (nodeComparisons) and fails
+// with a short message in which each node is named as describeNode names it. node:assert builds a failure's message
+// with util.inspect at depth 1000, with getters on and custom inspection off, and a happy-dom node formatted that way
+// walks its whole window and document until memory runs out: one failing assert.equal(div, null) took 2 GB in under two
+// seconds, and a deepStrictEqual of [div] and [span] made a message of 2 million characters. A call with no DOM node is
+// node:assert's own. Either way a failure's stack starts at the call, not in the wrapper, so whoever reads it is pointed
+// at the test. The failure's actual and expected are the values with their nodes named, so a reporter that prints them
+// formats no node either.
 export function guardNodeAsserts(): void {
   for (const [module, loose] of [
     [plainAssert, true],
@@ -149,10 +241,17 @@ export function guardNodeAsserts(): void {
     }
     target[guarded] = true;
     for (const [name, comparison] of Object.entries(nodeComparisons(loose))) {
-      const original = target[name] as (actual: unknown, expected: unknown, message?: string | Error) => void;
-      target[name] = (actual: unknown, expected: unknown, message?: string | Error): void => {
-        if (!isDomNode(actual) && !isDomNode(expected)) {
-          original(actual, expected, message);
+      const original = target[name] as EqualFamily;
+      const wrapper: EqualFamily = (actual, expected, message) => {
+        if (!holdsDomNode(actual) && !holdsDomNode(expected)) {
+          try {
+            original(actual, expected, message);
+          } catch (error) {
+            if (error instanceof Error) {
+              Error.captureStackTrace(error, wrapper);
+            }
+            throw error;
+          }
           return;
         }
         if (comparison.passes(actual, expected)) {
@@ -161,15 +260,17 @@ export function guardNodeAsserts(): void {
         if (message instanceof Error) {
           throw message;
         }
-        const got = describeNode(actual);
-        const want = describeNode(expected);
+        const got = shown(actual);
+        const want = shown(expected);
         throw new assert.AssertionError({
-          message: `${message ?? `assert.${name} failed`}: got ${got}, want ${want}`,
+          message: `${message ?? `assert.${name} failed`}: got ${inspect(got)}, want ${inspect(want)}`,
           actual: got,
           expected: want,
           operator: comparison.operator,
+          stackStartFn: wrapper,
         });
       };
+      target[name] = wrapper;
     }
   }
 }
