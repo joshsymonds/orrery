@@ -22,7 +22,7 @@ func environmentCheck(part, stderr string) store.NodeCheck {
 func environmentCapture(part, stderr string) store.EvidenceRun {
 	return store.EvidenceRun{
 		ID: workID(part), Phase: evidence.PhaseGreen, State: runEnded, Revision: testRev, Exit: store.EnvironmentExit,
-		NotCaptured: store.EnvironmentNotCaptured(stderr),
+		NotCaptured: store.EnvironmentNotCaptured("", stderr),
 	}
 }
 
@@ -59,15 +59,15 @@ func gateNode(kind string, refsChecked bool) Node {
 const (
 	noSlot      = "gate-remote: cannot hold a slot on box-1; the run ends without a slot (exit 75)"
 	lostBox     = "gate-remote: box-1 went away after the command started (exit 75)"
-	noSlotAt    = "gate-remote: load 3.12 2.80 2.11 nproc 64; no slot on i-0abc1234 after 12s"
-	noSlotAgain = "gate-remote: load 41.07 39.90 30.00 nproc 64; no slot on i-0fed9876 after 1m2.5s"
+	noSlotAt    = "gate-remote: load 3.12 2.80 2.11 nproc 64; no slot on i-0abc1234 after 12s (exit 75)"
+	noSlotAgain = "gate-remote: load 41.07 39.90 30.00 nproc 64; no slot on i-0fed9876 after 1m2.5s (exit 75)"
 )
 
 // distinctStderrs are the stderr of environment exits that each failed otherwise than every other.
 func distinctStderrs() []string {
 	return []string{
-		noSlot, lostBox, "gate-remote: ssh to the box was refused", "gate-remote: the run was killed on the box",
-		"gate-remote: the box ran out of disk", "gate-remote: the box lost its network",
+		noSlot, lostBox, "gate-remote: ssh to the box was refused (exit 75)", "gate-remote: the run was killed on the box (exit 75)",
+		"gate-remote: the box ran out of disk (exit 75)", "gate-remote: the box lost its network (exit 75)",
 	}
 }
 
@@ -90,9 +90,15 @@ func stall(part string) string {
 // triageStallOf is why a check whose triage answered verdict was not run again when its triage repeated the triage of
 // the earlier check whose work is part.
 func triageStallOf(verdict, part string) string {
-	return "its triage answered " + verdict + " quoting the same evidence as the triage of the earlier run " +
-		workID(part) + ", which exited the same way at the same commit, so rerunning changed nothing and the gate " +
-		"was not run again"
+	return "its triage answered " + verdict + " as the triage of the earlier run " + workID(part) + " did, which " +
+		"exited the same way at the same commit with the same failure in its output, so rerunning changed nothing and " +
+		"the gate was not run again"
+}
+
+// lostStallOf returns why a run lost at a restart just after the run of part was is not run again.
+func lostStallOf(part string) string {
+	return "it was lost at a restart as the run " + workID(part) + " before it was, at the same commit with no run " +
+		"between them getting further, so it may be what takes orreryd down and it was not run again"
 }
 
 // TestExitSeventyFiveIsTriagedAtADoneGate: a Done gate that exits 75 is triaged like any other failure, an environment
@@ -315,7 +321,7 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 		five = append(five, environmentCapture(runWork("capture R1", k), distinctStderrs()[k]))
 	}
 	repeated := func(earlier string) string {
-		return "R1 capture failed: not captured: " + store.EnvironmentNotCaptured(noSlotAgain) + "; " + stall(earlier)
+		return "R1 capture failed: not captured: " + store.EnvironmentNotCaptured("", noSlotAgain) + "; " + stall(earlier)
 	}
 	cases := []decideCase{
 		{
@@ -391,7 +397,7 @@ func TestEvidenceEnvironmentExit(t *testing.T) {
 	t.Parallel()
 	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
 	epic := store.EpicRow{Requirements: []store.EpicRequirement{r1}}
-	repeated := "R1 green: failed: not captured: " + store.EnvironmentNotCaptured(noSlotAgain) + "; " + stall("R1")
+	repeated := "R1 green: failed: not captured: " + store.EnvironmentNotCaptured("", noSlotAgain) + "; " + stall("R1")
 	cases := []decideCase{
 		{
 			"capture that exits 75 reruns",
@@ -403,8 +409,8 @@ func TestEvidenceEnvironmentExit(t *testing.T) {
 			"a third exit of 75 that differs from both before it reruns",
 			nodeWith(testRev, false),
 			Rows{Epic: epic, Evidence: []store.EvidenceRun{
-				environmentRunOf("R1", "slot"), environmentRunOf("R1 rerun", "box"),
-				environmentRunOf("R1 rerun rerun", "disk"),
+				environmentRunOf("R1", noSlot), environmentRunOf("R1 rerun", lostBox),
+				environmentRunOf("R1 rerun rerun", distinctStderrs()[2]),
 			}},
 			Action{Kind: ActStart, IDs: []string{workID("R1 rerun rerun rerun")}, Items: []string{"R1"}},
 		},
@@ -435,12 +441,21 @@ func TestEvidenceEnvironmentExit(t *testing.T) {
 			Action{Kind: ActEnd, Outcome: outcomePassed, Output: "R1 green: passed"},
 		},
 		{
-			"capture lost at a restart a third time reruns",
+			"capture lost at a restart again after a run that got further reruns",
 			nodeWith(testRev, false),
 			Rows{Epic: epic, Evidence: []store.EvidenceRun{
-				lostCapture("R1"), lostCapture("R1 rerun"), lostCapture("R1 rerun rerun"),
+				lostCapture("R1"), environmentRunOf("R1 rerun", noSlot), lostCapture("R1 rerun rerun"),
 			}},
 			Action{Kind: ActStart, IDs: []string{workID("R1 rerun rerun rerun")}, Items: []string{"R1"}},
+		},
+		{
+			"capture lost at a restart twice in a row ends the node failed with why",
+			nodeWith(testRev, true),
+			Rows{Epic: epic, Evidence: []store.EvidenceRun{lostCapture("R1"), lostCapture("R1 rerun")}},
+			Action{
+				Kind: ActEnd, Outcome: outcomeFailed,
+				Output: "R1 green: failed: not captured: lost at a restart; " + lostStallOf("R1"),
+			},
 		},
 		{
 			"capture that exits 1 fails at once",
@@ -489,7 +504,7 @@ func TestChainWalkHasNoCount(t *testing.T) {
 			checks = append(checks, lostCheck(runWork("check", k)))
 			continue
 		}
-		checks = append(checks, environmentCheck(runWork("check", k), strings.Repeat("x", k)))
+		checks = append(checks, environmentCheck(runWork("check", k), "gate-remote: cause "+strings.Repeat("x", k)+" (exit 75)"))
 	}
 	checks = append(checks, passedCheck(runWork("check", 12)))
 	check, end := checkChain(run, Rows{Checks: checks}, "check", false)
@@ -511,12 +526,21 @@ func TestGateCheckLostAtARestartReruns(t *testing.T) {
 			Action{Kind: ActStart, IDs: []string{workID("check rerun")}},
 		},
 		{
-			"check lost at a restart a third time reruns again",
+			"check lost at a restart again after a run that got further reruns",
 			gateNode("gate", true),
 			Rows{
-				Checks: []store.NodeCheck{lostCheck("check"), lostCheck("check rerun"), lostCheck("check rerun rerun")},
+				Checks: []store.NodeCheck{
+					lostCheck("check"), environmentCheck("check rerun", noSlot), lostCheck("check rerun rerun"),
+				},
+				Triages: []store.GateTriage{triaged(workID("check rerun"), TriageEnvironment, noSlot)},
 			},
 			Action{Kind: ActStart, IDs: []string{workID("check rerun rerun rerun")}},
+		},
+		{
+			"check lost at a restart twice in a row fails with why",
+			gateNode("gate", true),
+			Rows{Checks: []store.NodeCheck{lostCheck("check"), lostCheck("check rerun")}},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "lost at a restart; " + lostStallOf("check")},
 		},
 		{
 			"rerun that passes stands for the lost check",

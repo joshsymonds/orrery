@@ -651,13 +651,14 @@ func reproductions(run store.NodeRun, rows Rows) (Action, bool) {
 
 // reproCheck returns the reproduction of Requirement id that the integrate run decides on, and its work id: the check,
 // or, when the check was lost at a restart, its rerun, walked on through each rerun a restart lost in turn. A loss at a
-// restart is never the change's doing, so no count ends the walk. ok is false when the run has not started the
-// reproduction it ends at.
+// restart is never the change's doing, so no count ends the walk, but a rerun lost at a restart just as the run before
+// it was is where the walk ends, as chainWalk ends a part on it: the reproduction may be what takes orreryd down, so it
+// stands as one that did not run. ok is false when the run has not started the reproduction it ends at.
 func reproCheck(checks []store.NodeCheck, run store.NodeRun, id string) (store.NodeCheck, string, bool) {
 	for k := 0; ; k++ {
 		work := store.NodeWorkID(run.ID, run.Attempt, runWork(reproWork(id), k))
 		check, ok := checkByID(checks, work)
-		if !ok || check.NotRun != store.LostAtRestart {
+		if !ok || check.NotRun != store.LostAtRestart || k > 0 {
 			return check, work, ok
 		}
 	}

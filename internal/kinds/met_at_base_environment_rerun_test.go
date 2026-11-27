@@ -20,7 +20,7 @@ func envRedExited(part string) store.EvidenceRun {
 // withStderr returns run with a reason that quotes stderr, as a capture that exited store.EnvironmentExit with that
 // stderr records it.
 func withStderr(run store.EvidenceRun, stderr string) store.EvidenceRun {
-	run.NotCaptured = store.EnvironmentNotCaptured(stderr)
+	run.NotCaptured = store.EnvironmentNotCaptured("", stderr)
 	return run
 }
 
@@ -105,7 +105,7 @@ func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 	rows := Rows{
 		Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}},
 		Evidence: []store.EvidenceRun{
-			envRedExited("R1"), withStderr(envRedExited("R1 rerun"), "box gone"), envRedJudgedHolds("R1 rerun rerun"),
+			envRedExited("R1"), withStderr(envRedExited("R1 rerun"), "gate-remote: the box went away (exit 75)"), envRedJudgedHolds("R1 rerun rerun"),
 		},
 	}
 	if got, want := MetAtBase(node, rows), []string{"R1"}; !reflect.DeepEqual(got, want) {

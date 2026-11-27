@@ -238,7 +238,7 @@ func (c evidenceCapture) end(
 		case result.TimedOut:
 			capture.NotCaptured = evidenceCaptureKilled
 		case result.Exit == store.EnvironmentExit:
-			capture.NotCaptured = store.EnvironmentNotCaptured(result.Stderr)
+			capture.NotCaptured = store.EnvironmentNotCaptured(result.Stdout, result.Stderr)
 		}
 		var logErr, stderrErr, artifactErr error
 		capture.LogHash, capture.LogBytes, logErr = c.keepLog(result.Stdout)

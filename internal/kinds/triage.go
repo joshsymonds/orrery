@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/keylines"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -149,29 +148,30 @@ func triagedOutcome(rows Rows, id string, before []string) (chainOutcome, string
 	return chainTriagedFlake, ""
 }
 
-// triageSign is what a triaged check's failure is compared by, to tell whether a rerun changed anything: the verdict
-// its triage gave, the evidence the triage quotes as TriageText reads it with its numbers, ids and scratch paths taken
-// out (failtext.Normalize), and the check's revision, exit and timeout.
+// triageSign is what a triaged check's failure is compared by, to tell whether a rerun changed anything. It is read from
+// the check itself, never from what its triage chose to quote: the verdict its triage gave, the check's revision, exit
+// and timeout, and what in its own output says how it failed (store.CheckSign).
 type triageSign struct {
-	verdict, evidence, revision string
-	exit                        int
-	timedOut                    bool
+	verdict, revision, failure string
+	exit                       int
+	timedOut                   bool
 }
 
 // triageSignOf returns the sign of check, a triaged check, and triage, its triage.
 func triageSignOf(check store.NodeCheck, triage store.GateTriage) triageSign {
 	return triageSign{
-		verdict: triage.Verdict, evidence: failtext.Normalize(TriageText(triage.Evidence)), revision: check.Revision,
+		verdict: triage.Verdict, revision: check.Revision, failure: store.CheckSign(check),
 		exit: check.Exit, timedOut: check.TimedOut,
 	}
 }
 
 // triageStall returns why a check whose triage repeated the triage of earlier, an earlier check of its part, was not
-// rerun: the verdict, the evidence, the exit and the commit were the same, so the reruns changed nothing.
+// rerun: the verdict, the exit, the commit and the failure the output shows were the same, so the reruns changed
+// nothing.
 func triageStall(triage store.GateTriage, earlier string) string {
 	return fmt.Sprintf(
-		"its triage answered %s quoting the same evidence as the triage of the earlier run %s, which exited the same "+
-			"way at the same commit, so rerunning changed nothing and the gate was not run again",
+		"its triage answered %s as the triage of the earlier run %s did, which exited the same way at the same commit "+
+			"with the same failure in its output, so rerunning changed nothing and the gate was not run again",
 		triage.Verdict, earlier,
 	)
 }

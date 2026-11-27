@@ -133,20 +133,37 @@ type chainEnd struct {
 // repeated one of them with nothing changed. Every earlier run is given, not only the one just before it, so a failure
 // that comes back after another one is caught too. A run that ends where rerunsAfter says the next run of the part
 // follows is passed over, so the walk stops at the first run that decides. No count stops it: only a run that decides,
-// or one that repeats an earlier run.
+// or one that repeats an earlier run. A run lost at a restart just after the run before it was lost too repeats it: a
+// loss is never the change's doing, but a check that takes orreryd down with it would loop through restarts, so the
+// second loss in a row at the same commit, with no run between them that got further, decides the part as chainEnded
+// with the reason lostStall gives, for the planner.
 func chainWalk(
 	run store.NodeRun, part string, outcome func(id string, before []string) (chainOutcome, string),
 ) chainEnd {
 	var end chainEnd
+	previous := chainNone
 	for k := 0; ; k++ {
 		end.work = runWork(part, k)
 		end.id = store.NodeWorkID(run.ID, run.Attempt, end.work)
 		end.outcome, end.stalled = outcome(end.id, end.before)
+		if end.outcome == chainLost && previous == chainLost {
+			end.outcome, end.stalled = chainEnded, lostStall(end.before[len(end.before)-1])
+		}
 		if !rerunsAfter(end.outcome) {
 			return end
 		}
 		end.before = append(end.before, end.id)
+		previous = end.outcome
 	}
+}
+
+// lostStall returns why a run lost at a restart was not run again: earlier, the run of its part just before it, was
+// lost at a restart too, at the same commit, so it may be what takes orreryd down.
+func lostStall(earlier string) string {
+	return fmt.Sprintf(
+		"it was lost at a restart as the run %s before it was, at the same commit with no run between them getting "+
+			"further, so it may be what takes orreryd down and it was not run again", earlier,
+	)
 }
 
 // rerunsAfter reports whether a run that ended with outcome is followed by a rerun of its part: one lost at a restart,
@@ -268,12 +285,17 @@ func chainNote(triages []store.GateTriage, end chainEnd) string {
 	return strings.Join(parts, "; ")
 }
 
-// checkEnd ends a check's run failed when the check did not run, with why. Otherwise it ends passed when the check
+// checkEnd ends a check's run failed when the check did not run, with why, then note after "; " when note is set.
+// Otherwise it ends passed when the check
 // exited 0 without timing out, and failed when not, and its output is its stdout and stderr. A failure's output starts
 // with note, on a line of its own, when note is set.
 func checkEnd(check store.NodeCheck, note string) Action {
 	if check.NotRun != "" {
-		return Action{Kind: ActEnd, Outcome: outcomeFailed, Output: check.NotRun}
+		output := check.NotRun
+		if note != "" {
+			output += "; " + note
+		}
+		return Action{Kind: ActEnd, Outcome: outcomeFailed, Output: output}
 	}
 	output := streams(check.Stdout, check.Stderr)
 	if checkPassed(check) {

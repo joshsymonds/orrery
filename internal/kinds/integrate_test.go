@@ -230,12 +230,12 @@ func TestIntegrateBatch(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 		{
-			"Done gate lost at a restart a third time reruns again",
-			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: []store.NodeCheck{
-				lostCheck("done 1"), lostCheck("done 1 rerun"), lostCheck("done 1 rerun rerun"),
-			}},
-			Action{Kind: ActStart, IDs: []string{workID("done 1 rerun rerun rerun")}, Items: []string{"just check"}},
+			"Done gate lost at a restart twice in a row fails the batch with why",
+			batchNode(testRev, composedOne(), true),
+			Rows{Epic: epic, Checks: []store.NodeCheck{lostCheck("done 1"), lostCheck("done 1 rerun")}},
+			Action{
+				Kind: ActEnd, Outcome: outcomeFailed, Output: "Done gate just check failed; " + lostStallOf("done 1"),
+			},
 		},
 		{
 			"rerun that passed stands for its lost Done gate",
@@ -318,13 +318,15 @@ func TestIntegrateBatch(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 		{
-			"capture lost at a restart a third time reruns again",
+			"capture lost at a restart twice in a row fails the batch with why",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				lostCapture("capture R1"), lostCapture("capture R1 rerun"), lostCapture("capture R1 rerun rerun"),
-				greenCapture("capture R2", true),
+				lostCapture("capture R1"), lostCapture("capture R1 rerun"), greenCapture("capture R2", true),
 			}},
-			Action{Kind: ActCapture, IDs: []string{workID("capture R1 rerun rerun rerun")}, Items: []string{"R1"}},
+			Action{
+				Kind: ActEnd, Outcome: outcomeFailed,
+				Output: "R1 capture failed: not captured: lost at a restart; " + lostStallOf("capture R1"),
+			},
 		},
 		{
 			"rerun that passed stands for its lost capture and the epic advances",

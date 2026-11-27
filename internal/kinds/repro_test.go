@@ -133,13 +133,12 @@ func TestIntegrateRepro(t *testing.T) {
 			Action{Kind: ActNone},
 		},
 		{
-			"reproduction lost at a restart a third time reruns again",
+			"reproduction lost at a restart twice in a row is not run again",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: checks(
-				lostCheck("repro R1"), lostCheck("repro R1 rerun"), lostCheck("repro R1 rerun rerun"),
-				passedCheck("repro R3"),
-			), Evidence: captured},
-			Action{Kind: ActRepro, IDs: []string{workID("repro R1 rerun rerun rerun")}, Items: []string{"R1"}},
+				lostCheck("repro R1"), lostCheck("repro R1 rerun"), passedCheck("repro R3"),
+			), Evidence: captured, Rulings: []store.ReproRuling{ruled("repro R3", evidence.VerdictHolds)}},
+			Action{Kind: ActAdvance, Output: "R1 green\nR2 green\nR3 green"},
 		},
 		{
 			"rerun that passed stands for its lost reproduction",

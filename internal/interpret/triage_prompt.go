@@ -173,9 +173,7 @@ func triagePrompt(facts triageFacts) string {
 		"checked back to be fixed. A wrong change costs a round of work, and a wrong environment or flake costs a " +
 		"rerun. The earlier runs of this gate at this commit, and what their triages found, are listed below: judge " +
 		"from them whether another rerun can pass, or would fail the same way again. When a rerun is futile, answer " +
-		"change and say why in your reason, since only the planner can change what the gate runs on. A verdict that " +
-		"repeats an earlier triage's, quoting the same evidence but for its numbers and ids on a run that exited the " +
-		"same way, goes to the planner without a rerun, since rerunning changed nothing.\n\n")
+		"change and say why in your reason, since only the planner can change what the gate runs on.\n\n")
 	facts.writeGate(&prompt)
 	facts.writeWhere(&prompt)
 	facts.writeChange(&prompt)

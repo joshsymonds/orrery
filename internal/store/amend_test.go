@@ -592,7 +592,7 @@ func environmentRun(t *testing.T, s *Store, spec evidence.Item, id, phase, revis
 		t.Fatalf("AddEvidenceRun %s: %v", id, err)
 	}
 	if err := s.RecordEvidenceCapture(ctx, id, EvidenceCapture{
-		Exit: EnvironmentExit, NotCaptured: EnvironmentNotCaptured(stderr), At: amendAt(),
+		Exit: EnvironmentExit, NotCaptured: EnvironmentNotCaptured("", stderr), At: amendAt(),
 	}); err != nil {
 		t.Fatalf("RecordEvidenceCapture %s: %v", id, err)
 	}
@@ -626,8 +626,8 @@ func TestSettleAmendmentRerunsAnEnvironmentRedThatChanged(t *testing.T) {
 	createAmendEpic(t, s)
 	amendOwner(t, s, newAmendItem())
 
-	stderrs := []string{noSlotStderr, boxGoneStderr, "gate-remote: ssh to i-0abc1234 refused (exit 255)\n",
-		"gate-remote: the run was killed on the box after 30s\n"}
+	stderrs := []string{noSlotStderr, boxGoneStderr, "gate-remote: ssh to i-0abc1234 refused, so nothing ran (exit 75)\n",
+		"gate-remote: the run was killed on the box after 30s (exit 75)\n"}
 	for attempt, stderr := range stderrs {
 		at := int64(attempt)
 		environmentRun(t, s, newAmendItem(), AmendmentWorkID(amendEpic, 1, AmendmentRed, at), evidence.PhaseRed,
@@ -672,7 +672,7 @@ func TestSettleAmendmentRefusesARedThatRepeatsItsEnvironmentExit(t *testing.T) {
 				"75, its gate's word that its environment failed it, as the earlier run %s did at the same commit "+
 				"with the same stderr, so nothing changed between the runs and it was not run again",
 				AmendmentWorkID(amendEpic, 1, AmendmentRed, last), amendBase,
-				EnvironmentNotCaptured(tc.stderrs[last]), AmendmentWorkID(amendEpic, 1, AmendmentRed, tc.earlier))
+				EnvironmentNotCaptured("", tc.stderrs[last]), AmendmentWorkID(amendEpic, 1, AmendmentRed, tc.earlier))
 			stored := storedAmendment(t, s, 1)
 			if stored.State != AmendmentRefused || stored.Refusal != want || stored.RedAttempt != last {
 				t.Errorf("amendment after a repeated exit 75 = %s at %d %q, want refused at %d %q", stored.State,
@@ -1019,7 +1019,7 @@ func TestSettleAmendmentAppliesAGreenThatRepeatsItsEnvironmentExit(t *testing.T)
 	}
 	_, cause := triggerRow(t, s, amendEpic, "amend-1")
 	want := "evidence of R1 amended by the owner (A1): the green run " + runs[2] + " at the stored base stored-2 " +
-		"captured nothing: " + EnvironmentNotCaptured(noSlotAgain) + "; it exited 75, its gate's word that its " +
+		"captured nothing: " + EnvironmentNotCaptured("", noSlotAgain) + "; it exited 75, its gate's word that its " +
 		"environment failed it, as the earlier run " + runs[0] + " did at the same commit with the same stderr, so " +
 		"nothing changed between the runs and it was not run again"
 	if cause != want {

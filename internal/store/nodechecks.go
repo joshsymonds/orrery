@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -30,24 +31,40 @@ func EnvironmentExited(exit int, timedOut bool) bool {
 
 // EnvironmentRepeated reports whether check, a check that exited EnvironmentExit without timing out, failed the same
 // way as earlier, an ended run of the same part before it: earlier exited EnvironmentExit without timing out too, at
-// the same revision, and the newest lines of their stderr read the same once their numbers, ids and scratch paths are
-// taken out (failtext.Tail, failtext.Normalize). Nothing changed between the two runs, so a rerun would show the same
-// again. A caller compares check with each earlier run of its part, not only the one just before it, so a failure that
-// comes back after another one is caught too.
+// the same revision, and what said how each failed reads the same (checkSign). Nothing changed between the two runs, so
+// a rerun would show the same again. A caller compares check with each earlier run of its part, not only the one just
+// before it, so a failure that comes back after another one is caught too.
 func EnvironmentRepeated(check, earlier NodeCheck) bool {
 	return EnvironmentExited(check.Exit, check.TimedOut) && check.NotRun == "" &&
 		EnvironmentExited(earlier.Exit, earlier.TimedOut) && earlier.NotRun == "" &&
-		earlier.State == NodeEnded && check.Revision == earlier.Revision &&
-		failtext.Normalize(failtext.Tail(check.Stderr)) == failtext.Normalize(failtext.Tail(earlier.Stderr))
+		earlier.State == NodeEnded && check.Revision == earlier.Revision && CheckSign(check) == CheckSign(earlier)
+}
+
+// CheckSign returns the signature of how check failed (failtext.Signature), read from its key lines, which hold the
+// failure lines of its whole output, and the tails of its two streams. A tail that holds NodeOutputMax bytes was cut,
+// so its first line, which the cut may have split, is not read.
+func CheckSign(check NodeCheck) string {
+	text := strings.Join(check.KeyLines, "\n") + "\n" + uncutTail(check.Stdout) + "\n" + uncutTail(check.Stderr)
+	return failtext.Signature(text, check.Exit)
+}
+
+// uncutTail returns tail, the newest NodeOutputMax bytes of a stream, without its first line when it holds that many,
+// since the cut may have split that line.
+func uncutTail(tail string) string {
+	if len(tail) < NodeOutputMax {
+		return tail
+	}
+	_, rest, _ := strings.Cut(tail, "\n")
+	return rest
 }
 
 // EnvironmentRepeatedRun is EnvironmentRepeated for two ended evidence runs of one item: run exited EnvironmentExit
-// without timing out, and so did earlier, at the same revision, with the same reason it captured nothing once
-// normalized (failtext.Normalize). That reason holds the newest lines of the capture's stderr (EnvironmentNotCaptured).
+// without timing out, and so did earlier, at the same revision, and the signatures their reasons carry are the same
+// (EnvironmentNotCaptured).
 func EnvironmentRepeatedRun(run, earlier EvidenceRun) bool {
 	return EnvironmentExited(run.Exit, run.TimedOut) && EnvironmentExited(earlier.Exit, earlier.TimedOut) &&
 		earlier.State == runEnded && run.Revision == earlier.Revision &&
-		failtext.Normalize(run.NotCaptured) == failtext.Normalize(earlier.NotCaptured)
+		environmentSign(run.NotCaptured) == environmentSign(earlier.NotCaptured)
 }
 
 // NodeCheck is one holder run of a gate or command node, or of a test run an agent gate's return asks for: a check that

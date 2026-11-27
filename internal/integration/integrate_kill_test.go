@@ -311,11 +311,12 @@ func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 	wantExit(t, restarted.stop(t), 0)
 }
 
-// TestIntegrateKillLostDoneGateRerunsEachTime proves that a Done gate whose holder is cleared while orreryd is down
-// ends lost at the restart and runs again as its rerun, and that a rerun lost at a second restart runs again too: a
-// loss at a restart is never the change's doing, so no count parks it. The integrate run stays running throughout, and
-// once the third run of the gate is released the batch passes.
-func TestIntegrateKillLostDoneGateRerunsEachTime(t *testing.T) {
+// TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner proves that a Done gate whose holder is cleared while
+// orreryd is down ends lost at the restart and runs again as its rerun, since a loss at a restart is never the change's
+// doing, and that a rerun lost at a second restart in a row, at the same commit with no run between them getting
+// further, is not run again: the gate may be what takes orreryd down, so the batch fails with that fact, which the
+// planner reads, and no third run of the gate starts.
+func TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner(t *testing.T) {
 	t.Parallel()
 	r := newNodesRig(t)
 	lines := filepath.Join(r.f.root, "gate.lines")
@@ -349,25 +350,17 @@ func TestIntegrateKillLostDoneGateRerunsEachTime(t *testing.T) {
 		t.Fatalf("Done gate rerun not run = %q after the second restart, want %q", lost, store.LostAtRestart)
 	}
 	signalPass(t, again, againAck)
-	if !slices.ContainsFunc(r.checkRows(t), func(check sqlcgen.EpicNodeCheck) bool { return check.ID == thirdID }) {
-		t.Fatalf("no third Done gate run stored by the pass after the rerun was lost")
+	if slices.ContainsFunc(r.checkRows(t), func(check sqlcgen.EpicNodeCheck) bool { return check.ID == thirdID }) {
+		t.Fatalf("a third Done gate run was stored after two losses in a row, want none")
 	}
-	waitUntil(t, func() bool { return gateRunCount(t, lines) == 3 })
-	if run := r.integrateRun(t); run.State != store.NodeRunning {
-		t.Fatalf("integrate run after the second loss is %q, want running", run.State)
+	ended := r.integrateRun(t)
+	if ended.State != store.NodeEnded || ended.Outcome != "failed" ||
+		!strings.Contains(ended.Output, "it may be what takes orreryd down") {
+		t.Fatalf("integrate run %q with outcome %q and output %q, want ended failed saying the gate may take orreryd "+
+			"down", ended.State, ended.Outcome, ended.Output)
 	}
-	if epic := r.storedEpic(t); epic.Parked != "" {
-		t.Fatalf("epic parked for %q after the second loss, want it running", epic.Parked)
-	}
-
-	stepReadoptTouch(t, release)
-	waitUntil(t, func() bool { return r.checkEnded(t, thirdID) })
-	signalPass(t, again, againAck)
-	if run := r.integrateRun(t); run.State != store.NodeEnded || run.Outcome != "passed" {
-		t.Fatalf("integrate run %q with outcome %q, want ended passed; output %q", run.State, run.Outcome, run.Output)
-	}
-	if n := gateRunCount(t, lines); n != 3 {
-		t.Fatalf("gate lines after the third run = %d, want 3", n)
+	if n := gateRunCount(t, lines); n != 2 {
+		t.Fatalf("gate lines after the second loss = %d, want 2", n)
 	}
 	wantExit(t, again.stop(t), 0)
 }

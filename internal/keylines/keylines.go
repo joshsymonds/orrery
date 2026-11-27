@@ -71,7 +71,7 @@ func Plain(text string) string {
 // Key reports whether line is a key line: a gate-remote line or a failure line. The line is read as Plain reads it,
 // and each part of it a carriage return ends is read as a line of its own, as a terminal shows it.
 func Key(line string) bool {
-	return remoteLine(line) || failureLine(line)
+	return remoteLine(line) || Failure(line)
 }
 
 // remoteLine reports whether line, read as Key reads it, is a gate-remote line.
@@ -79,8 +79,8 @@ func remoteLine(line string) bool {
 	return matches(remote, line)
 }
 
-// failureLine reports whether line, read as Key reads it, is a failure line.
-func failureLine(line string) bool {
+// Failure reports whether line, read as Key reads it, is a failure line: one that says a gate failed, or why.
+func Failure(line string) bool {
 	return matches(failure, line)
 }
 

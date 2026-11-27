@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -23,16 +24,38 @@ var ErrEvidenceState = errors.New("evidence run is in another state")
 // it again unless it failed the same way as an earlier run of its part (EnvironmentRepeatedRun).
 const NotCapturedEnvironment = "exited 75 for its environment"
 
-// EnvironmentNotCaptured returns the NotCaptured of a capture that exited EnvironmentExit with stderr as its stderr:
-// NotCapturedEnvironment, then the newest lines of stderr (failtext.Tail) after "; its stderr ends:" and a newline when
-// it has any. The reason carries the lines, so whoever reads the run, the planner among them, reads what failed, and
-// EnvironmentRepeatedRun compares them.
-func EnvironmentNotCaptured(stderr string) string {
-	tail := failtext.Tail(stderr)
-	if tail == "" {
-		return NotCapturedEnvironment
+// EnvironmentNotCaptured returns the NotCaptured of a capture that exited EnvironmentExit with stdout and stderr as its
+// output: NotCapturedEnvironment; then, after environmentSignMark and a newline, what said how it failed, its numbers
+// and ids masked (failtext.Signature of both streams), when anything did; then the newest lines of stderr
+// (failtext.Tail) after environmentTailMark and a newline, when it has any. The reason carries both, so whoever reads
+// the run, the planner among them, reads what failed, and EnvironmentRepeatedRun compares the signature.
+func EnvironmentNotCaptured(stdout, stderr string) string {
+	reason := NotCapturedEnvironment
+	if sign := failtext.Signature(stdout+"\n"+stderr, EnvironmentExit); sign != "" {
+		reason += environmentSignMark + "\n" + sign
 	}
-	return NotCapturedEnvironment + "; its stderr ends:\n" + tail
+	if tail := failtext.Tail(stderr); tail != "" {
+		reason += environmentTailMark + "\n" + tail
+	}
+	return reason
+}
+
+// The marks EnvironmentNotCaptured opens the parts of its reason with: the signature of what said how the capture
+// failed, and the newest lines of its stderr.
+const (
+	environmentSignMark = "; what said how it failed, its numbers and ids masked:"
+	environmentTailMark = "; its stderr ends:"
+)
+
+// environmentSign returns the signature an EnvironmentNotCaptured reason carries, "" when it carries none: the text
+// between environmentSignMark's line and environmentTailMark, or the end of the reason.
+func environmentSign(reason string) string {
+	_, sign, found := strings.Cut(reason, environmentSignMark+"\n")
+	if !found {
+		return ""
+	}
+	sign, _, _ = strings.Cut(sign, environmentTailMark+"\n")
+	return sign
 }
 
 // The states an evidence run moves through in order: waiting, then judging, then ended. A captured run waits as a brief and

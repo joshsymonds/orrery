@@ -169,13 +169,18 @@ func TestCostIsNeverTriaged(t *testing.T) {
 	}
 }
 
-// failedChecks returns the checks of part of the test run, the first and then count reruns, each failed, with the
-// triages that give verdicts in turn, each quoting the line of evidence its place in evidence gives.
+// failedChecks returns the checks of part of the test run, the first and then count reruns, each failed, each printing
+// on its stdout the line its place in evidence gives, or nothing past its end, with the triages that give verdicts in
+// turn, each quoting that line.
 func failedChecks(part string, count int, verdicts, evidence []string) ([]store.NodeCheck, []store.GateTriage) {
 	checks := make([]store.NodeCheck, 0, count+1)
 	triages := make([]store.GateTriage, 0, len(verdicts))
 	for k := range count + 1 {
-		checks = append(checks, failedCheck(runWork(part, k)))
+		check := failedCheck(runWork(part, k))
+		if k < len(evidence) {
+			check.Stdout = evidence[k] + "\n"
+		}
+		checks = append(checks, check)
 		if k < len(verdicts) {
 			triages = append(triages, triaged(workID(runWork(part, k)), verdicts[k], evidence[k]))
 		}
@@ -184,16 +189,16 @@ func failedChecks(part string, count int, verdicts, evidence []string) ([]store.
 }
 
 // TestTriageVerdictsHaveNoBudget: an environment or flake verdict reruns its part whatever reruns came before it, past
-// the two environment, one flake and three reruns the triage used to be held to, while each verdict quotes evidence no
-// earlier triage of its part did; a verdict that repeats an earlier triage, quoting the same evidence but for its
-// timings and ids, ends the part failed with that fact.
+// the two environment, one flake and three reruns the triage used to be held to, while each check failed otherwise
+// than every earlier check of its part; a verdict that repeats an earlier triage's on a check whose output shows the
+// same failure but for its timings and ids ends the part failed with that fact.
 func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 	t.Parallel()
 	node := gateNode("gate", true)
 	verdicts := []string{TriageEnvironment, TriageEnvironment, TriageFlake, TriageEnvironment, TriageFlake}
 	quotes := []string{
-		"gate-remote: load 300 on the box", "gate-remote: the box went away", "--- FAIL: TestRace (0.03s)",
-		"gate-remote: no slot after 12s", "--- FAIL: TestOther (0.20s)",
+		"--- FAIL: TestLoad (0.03s)", "FAIL\texample.test/box\t0.1s", "--- FAIL: TestRace (0.03s)",
+		`level=error msg="no slot after 12s"`, "--- FAIL: TestOther (0.20s)",
 	}
 	five, fiveTriages := failedChecks("check", 4, verdicts, quotes)
 	repeated, repeatedTriages := failedChecks("check", 1,
@@ -213,7 +218,7 @@ func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 				Triages: []store.GateTriage{
 					fiveTriages[0],
 					fiveTriages[1],
-					triaged(five[2].ID, TriageEnvironment, "gate-remote: ssh to the box was refused"),
+					triaged(five[2].ID, TriageEnvironment, "--- FAIL: TestRace (0.03s)"),
 				},
 			},
 			Action{Kind: ActStart, IDs: []string{workID(runWork("check", 3))}},
@@ -227,19 +232,20 @@ func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 			}, ""),
 		},
 		{
-			"a flake verdict quoting the same evidence as the flake before it fails the part with why",
+			"a flake verdict on the failure of the flake before it fails the part with why",
 			node,
 			Rows{Checks: repeated, Triages: repeatedTriages},
 			Action{
 				Kind: ActEnd, Outcome: outcomeFailed,
 				Output: `triage: flake, quoting "--- FAIL:   TestRace (12.40s)"; the gate was rerun on its earlier ` +
-					"triages' verdicts (flake) and failed again; " + triageStallOf(TriageFlake, "check"),
+					"triages' verdicts (flake) and failed again; " + triageStallOf(TriageFlake, "check") + "\n" +
+					repeated[1].Stdout,
 			},
 		},
 		{
-			"a flake verdict quoting the evidence of a triage before the one before it fails the part with why",
+			"a flake verdict on the failure of a check before the one before it fails the part with why",
 			node,
-			Rows{Checks: five[:4], Triages: []store.GateTriage{
+			Rows{Checks: withStdout(five[:4], 3, "--- FAIL: TestRace (1.10s)\n"), Triages: []store.GateTriage{
 				fiveTriages[0], fiveTriages[1], fiveTriages[2],
 				triaged(five[3].ID, TriageFlake, "--- FAIL: TestRace (1.10s)"),
 			}},
@@ -247,7 +253,7 @@ func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 				Kind: ActEnd, Outcome: outcomeFailed,
 				Output: `triage: flake, quoting "--- FAIL: TestRace (1.10s)"; the gate was rerun on its earlier ` +
 					"triages' verdicts (environment, environment, flake) and failed again; " +
-					triageStallOf(TriageFlake, runWork("check", 2)),
+					triageStallOf(TriageFlake, runWork("check", 2)) + "\n--- FAIL: TestRace (1.10s)\n",
 			},
 		},
 		{
@@ -255,6 +261,51 @@ func TestTriageVerdictsHaveNoBudget(t *testing.T) {
 			node,
 			Rows{Checks: repeated, Triages: []store.GateTriage{
 				repeatedTriages[0], triaged(repeated[1].ID, TriageEnvironment, "--- FAIL: TestRace"),
+			}},
+			Action{Kind: ActStart, IDs: []string{workID(runWork("check", 2))}},
+		},
+	}
+	checkDecisions(t, Gate{}, cases)
+}
+
+// withStdout returns a copy of checks whose check at i printed stdout.
+func withStdout(checks []store.NodeCheck, i int, stdout string) []store.NodeCheck {
+	checks = slices.Clone(checks)
+	checks[i].Stdout = stdout
+	return checks
+}
+
+// TestTriageRepeatReadsTheCheckNotTheQuote: whether a triage repeats an earlier one is read from the checks' own
+// output, never from the lines the triages chose to quote: a triage that quotes another line of the same failure still
+// repeats, and one that quotes the same line as before on a check whose output failed otherwise reruns its part.
+func TestTriageRepeatReadsTheCheckNotTheQuote(t *testing.T) {
+	t.Parallel()
+	node := gateNode("gate", true)
+	output := "=== RUN   TestRace\n--- FAIL: TestRace (0.03s)\n    race_test.go:12: got 3, want 4\nFAIL\n"
+	again := "=== RUN   TestRace\n    race_test.go:12: got 9, want 4\n--- FAIL: TestRace (2.71s)\nFAIL\nFAIL\n"
+	checks := []store.NodeCheck{failedCheck("check"), failedCheck(runWork("check", 1))}
+	checks[0].Stdout, checks[1].Stdout = output, again
+	other := withStdout(checks, 1, "--- FAIL: TestOther (0.03s)\nFAIL\n")
+	cases := []decideCase{
+		{
+			"another quote of the same failure repeats",
+			node,
+			Rows{Checks: checks, Triages: []store.GateTriage{
+				triaged(checks[0].ID, TriageFlake, "--- FAIL: TestRace (0.03s)"),
+				triaged(checks[1].ID, TriageFlake, "race_test.go:12: got 9, want 4"),
+			}},
+			Action{
+				Kind: ActEnd, Outcome: outcomeFailed,
+				Output: `triage: flake, quoting "race_test.go:12: got 9, want 4"; the gate was rerun on its earlier ` +
+					"triages' verdicts (flake) and failed again; " + triageStallOf(TriageFlake, "check") + "\n" + again,
+			},
+		},
+		{
+			"the same quote on another failure reruns",
+			node,
+			Rows{Checks: other, Triages: []store.GateTriage{
+				triaged(other[0].ID, TriageFlake, "--- FAIL: TestRace (0.03s)"),
+				triaged(other[1].ID, TriageFlake, "--- FAIL: TestRace (0.03s)"),
 			}},
 			Action{Kind: ActStart, IDs: []string{workID(runWork("check", 2))}},
 		},
