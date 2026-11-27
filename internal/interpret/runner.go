@@ -114,6 +114,7 @@ type Store interface {
 	HeldEpics(ctx context.Context) ([]store.HeldEpic, error)
 	StartHeldEpic(ctx context.Context, epic, base string, at time.Time) error
 	AskHeldEpic(ctx context.Context, epic, text string, at time.Time) error
+	OvertakeHeldQuestion(ctx context.Context, epic, why string, at time.Time) error
 	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	LatestStall(ctx context.Context, epic string) (store.EpicStall, bool, error)
 	WakeStall(ctx context.Context, epic, cause string, mark store.StallMark, at time.Time) error

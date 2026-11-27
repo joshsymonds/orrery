@@ -10669,23 +10669,25 @@ func (q *Queries) ListHeadlineDueSessions(ctx context.Context) ([]ListHeadlineDu
 
 const listHeldEpics = `-- name: ListHeldEpics :many
 SELECT epics.id, epics.repository, epics.host,
-       CAST(COALESCE((
-           SELECT held.seq FROM epic_questions AS held
-           WHERE held.epic = epics.id AND held.label = 'held' ORDER BY held.seq DESC LIMIT 1
-       ), 0) AS INTEGER) AS question,
-       CAST(COALESCE((
-           SELECT held.choice FROM epic_questions AS held
-           WHERE held.epic = epics.id AND held.label = 'held' ORDER BY held.seq DESC LIMIT 1
-       ), '') AS TEXT) AS answer
-FROM epics WHERE epics.phase = 'held' ORDER BY epics.created, epics.id
+       CAST(COALESCE(held.seq, 0) AS INTEGER) AS question,
+       CAST(COALESCE(held.text, '') AS TEXT) AS question_text,
+       CAST(COALESCE(held.state, '') AS TEXT) AS question_state,
+       CAST(COALESCE(held.choice, '') AS TEXT) AS answer
+FROM epics
+LEFT JOIN epic_questions AS held ON held.epic = epics.id AND held.seq = (
+    SELECT MAX(newest.seq) FROM epic_questions AS newest WHERE newest.epic = epics.id AND newest.label = 'held'
+)
+WHERE epics.phase = 'held' ORDER BY epics.created, epics.id
 `
 
 type ListHeldEpicsRow struct {
-	ID         string
-	Repository string
-	Host       string
-	Question   int64
-	Answer     string
+	ID            string
+	Repository    string
+	Host          string
+	Question      int64
+	QuestionText  string
+	QuestionState string
+	Answer        string
 }
 
 func (q *Queries) ListHeldEpics(ctx context.Context) ([]ListHeldEpicsRow, error) {
@@ -10702,6 +10704,8 @@ func (q *Queries) ListHeldEpics(ctx context.Context) ([]ListHeldEpicsRow, error)
 			&i.Repository,
 			&i.Host,
 			&i.Question,
+			&i.QuestionText,
+			&i.QuestionState,
 			&i.Answer,
 		); err != nil {
 			return nil, err
@@ -12214,7 +12218,12 @@ SELECT edges.after AS contract,
            SELECT newest.state FROM contract_states AS newest
            WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
        ), '') AS TEXT) AS state,
-       CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase
+       CAST(COALESCE((
+           SELECT newest.at FROM contract_states AS newest
+           WHERE newest.contract = edges.after ORDER BY newest.seq DESC LIMIT 1
+       ), 0) AS INTEGER) AS state_at,
+       CAST(COALESCE(after_epics.phase, '') AS TEXT) AS epic_phase,
+       CAST(COALESCE(after_epics.phase_at, 0) AS INTEGER) AS phase_at
 FROM design_edges AS edges
 LEFT JOIN epics AS after_epics ON after_epics.id = edges.after
 WHERE edges.contract = ?
@@ -12224,7 +12233,9 @@ ORDER BY edges.after
 type ListPredecessorStatesRow struct {
 	Contract  string
 	State     string
+	StateAt   int64
 	EpicPhase string
+	PhaseAt   int64
 }
 
 func (q *Queries) ListPredecessorStates(ctx context.Context, contract string) ([]ListPredecessorStatesRow, error) {
@@ -12236,7 +12247,13 @@ func (q *Queries) ListPredecessorStates(ctx context.Context, contract string) ([
 	var items []ListPredecessorStatesRow
 	for rows.Next() {
 		var i ListPredecessorStatesRow
-		if err := rows.Scan(&i.Contract, &i.State, &i.EpicPhase); err != nil {
+		if err := rows.Scan(
+			&i.Contract,
+			&i.State,
+			&i.StateAt,
+			&i.EpicPhase,
+			&i.PhaseAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
