@@ -805,10 +805,10 @@ func onlyOwnedFailed(step *store.StepRow) bool {
 	return len(failed) == 1 && failed[0] == checkOwned
 }
 
-// requestFallback returns what the build does with the implementer step an orchestrate unit decides when no
-// orchestrator decides it: the failure that step's request carries, which a decision's record names as what it
-// answers, and which an ask falls back to when its question is refused. A returned end climbs the task as returnedFail
-// gives, and a checks_failed end spends the attempt. A step that is not read climbs the task.
+// requestFallback returns the failure the implementer step an orchestrate unit decides carries: a returned end climbs
+// the task as returnedFail gives, and a checks_failed end spends the attempt. A decision's record, its refused files and
+// an orchestrator park name the request by it (requestText, requestRefusals). It is carried out only for a step that is
+// not read, which climbs the task, since no orchestrator can decide a request it cannot read.
 func requestFallback(view View) Action {
 	step := view.Returned
 	if step == nil {
@@ -875,10 +875,10 @@ const orchestratorRefused = "refused"
 
 // orchestratorRerun returns the action for the orchestrator step of view, which decided nothing orreryd can carry out:
 // it ended end with no decision to act on, or its decision was refused when it was carried out, with refusals: the
-// state changed while it ran, or the store refused its question. The request stays undecided and no rung is spent: the orchestrator runs again under
-// the unit's next rerun, with the state as it is then in its prompt (noVerdictRerun). One that ends as an orchestrator
-// of the same request did before it, on the same state, by its key (orchestratorNoDecisionKey), is no progress: the
-// task parks for the planner with that fact (noDecisionPark).
+// state changed while it ran, or the store refused its question. The request stays undecided and no rung is spent: the
+// orchestrator runs again under the unit's next rerun, with the state as it is then in its prompt (noVerdictRerun). One
+// that ends as an orchestrator of the same request did before it, on the same state, by its key
+// (orchestratorNoDecisionKey), is no progress: the task parks for the planner with that fact (noDecisionPark).
 func orchestratorRerun(view View, end string, refusals []string) Action {
 	action, earlier, again := noVerdictRerun(view, view.Step.ID, orchestratorNoDecisionKey(view, end, refusals))
 	if again {
