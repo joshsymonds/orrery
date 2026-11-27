@@ -3193,14 +3193,16 @@ export type EvidenceRun = Message<"orrery.v1.EvidenceRun"> & {
   notCaptured: string;
 
   /**
-   * The judge's verdict: holds, fails, or empty when the judge gave none.
+   * The judge's verdict: holds, fails, undetermined when the judge found the evidence shows neither, or empty when the
+   * judge gave none.
    *
    * @generated from field: string verdict = 8;
    */
   verdict: string;
 
   /**
-   * Why the judge gave no verdict. Empty otherwise.
+   * The judge's reasoning: what it found for holds or fails, what it found missing for undetermined, and how its step
+   * ended when it gave no verdict.
    *
    * @generated from field: string judge_reason = 9;
    */
