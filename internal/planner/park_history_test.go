@@ -178,7 +178,8 @@ func TestParkHistoryRunnerTurnOnAThirdPark(t *testing.T) {
 		"Earlier parks on this chain:\n- "+historyParkReason(1)+"\n- "+historyParkReason(2)+"\n",
 		"Planner actions on this chain:\n"+
 			"- retry node other: a node that is not parked (refused: node other of epic "+runnerEpicID+
-			" is not parked)\n"+
+			" is not parked, and no run of the epic is parked or its node's latest failed integrate run, so no retry "+
+			"reruns anything)\n"+
 			"- retry epic: the check runs again (taken)\n"+
 			"- retry epic: the check runs again (taken)\n",
 		"Changed since the chain's previous park:\n- stored base: ",

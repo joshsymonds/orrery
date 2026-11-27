@@ -40,8 +40,9 @@ func retryOther(reason string) EpicActionInput {
 	return EpicActionInput{Kind: ActionRetryNode, Node: "other", Reason: reason}
 }
 
-// otherNotParked is the refusal of retryOther on claimEpic.
-const otherNotParked = "node other of epic " + claimEpic + " is not parked"
+// otherNotParked is the refusal of retryOther on claimEpic, which names the parked check run a retry does rerun.
+const otherNotParked = "node other of epic " + claimEpic + " is not parked; a retry of one of these paths reruns it: " +
+	"check (parked)"
 
 // chainTask is a task that claims the Requirement R1, planned under title.
 func chainTask(title string) EpicTaskInput {

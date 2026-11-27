@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -97,7 +99,7 @@ func TestEpicKickRefusesPausedEpicAndWritesNothing(t *testing.T) {
 	requireNoKickWrite(t, s, before)
 }
 
-func TestEpicKickRefusesParkedEpicNamingRetryAndWritesNothing(t *testing.T) {
+func TestEpicKickRefusesQuestionParkNamingAnswerAndRetryAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openEpicStore(t)
@@ -106,6 +108,46 @@ func TestEpicKickRefusesParkedEpicNamingRetryAndWritesNothing(t *testing.T) {
 	before := kickRows(t, s)
 
 	requireRefusal(t, s.KickEpic(ctx, claimEpic, "Try again", Maker{}, claimedAt()),
-		"epic "+claimEpic+" is parked; orrery epic retry "+claimEpic+" ends the park before a kick")
+		"epic "+claimEpic+" is parked on a question the planner does not answer, so no turn claims a kick until the "+
+			"park ends; answer the park question with epic_answer, or end the park with orrery epic retry "+claimEpic+
+			", then kick it")
 	requireNoKickWrite(t, s, before)
+}
+
+func TestEpicKickOnPlannerParkAddsItsTriggerAndKeepsThePark(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createEpic(t, s, fullEpic(claimEpic))
+	const reason = "workflow node build failed: exit 1"
+	if err := s.ParkEpic(ctx, claimEpic, ParkClassNode, reason, claimedAt()); err != nil {
+		t.Fatalf("ParkEpic: %v", err)
+	}
+
+	if err := s.KickEpic(ctx, claimEpic, "Try the sqlite plan", Maker{By: MakerOwner}, claimedAt()); err != nil {
+		t.Fatalf("KickEpic on a planner park: %v", err)
+	}
+	epic, err := s.Epic(ctx, claimEpic)
+	if err != nil {
+		t.Fatalf("Epic: %v", err)
+	}
+	if epic.Parked != reason || epic.ParkClass != ParkClassNode {
+		t.Errorf("park after KickEpic = %q (%s), want %q (node) kept", epic.Parked, epic.ParkClass, reason)
+	}
+	turn, err := s.ClaimTurn(ctx, claimEpic, claimedAt())
+	if err != nil {
+		t.Fatalf("ClaimTurn after a kick on a planner park: %v", err)
+	}
+	triggers, err := s.TurnTriggers(ctx, claimEpic, turn.Seq)
+	if err != nil {
+		t.Fatalf("TurnTriggers: %v", err)
+	}
+	claimed := make([]string, 0, len(triggers))
+	for _, trigger := range triggers {
+		claimed = append(claimed, trigger.ID+": "+trigger.Cause)
+	}
+	if !slices.Contains(claimed, "owner-kick:3: owner kick: Try the sqlite plan") ||
+		!slices.ContainsFunc(claimed, func(line string) bool { return strings.HasSuffix(line, ": "+reason) }) {
+		t.Errorf("turn claimed %v, want the kick's trigger with the park's", claimed)
+	}
 }

@@ -211,7 +211,9 @@ func takeAction(ctx context.Context, queries *sqlcgen.Queries, action PlannerAct
 	retries := action.Kind == ActionRetryNode || (action.Kind == ActionRetryEpic && head.Phase != PhaseStopped)
 	if retries && head.Parked != "" && ParkClass(head.ParkClass).OpensQuestion() {
 		return nil, RefusalError(fmt.Sprintf(
-			"epic %s holds a %s park, which its park question answers; the planner does not retry it",
+			"epic %s holds a %s park, which its park question answers; the planner does not retry it: the answer "+
+				"retry to that question, the steerer's or the owner's, reruns it, and an action that does not retry "+
+				"the park, such as send_back, fail_task or amend_evidence, is carried out",
 			action.Epic,
 			head.ParkClass,
 		))
@@ -478,7 +480,8 @@ func changeApproach(ctx context.Context, queries *sqlcgen.Queries, action Planne
 		return RefusalError(fmt.Sprintf("task %d of epic %s is not open", action.Task, action.Epic))
 	}
 	if rung := buildOf(task).Attempt; rung != ApproachRung {
-		return RefusalError(fmt.Sprintf("task %d of epic %s is on rung %d, not rung %d",
+		return RefusalError(fmt.Sprintf("task %d of epic %s is on rung %d, not rung %d; send_back reopens it at "+
+			"implement with your reason as its failure, and fail_task climbs it one rung",
 			action.Task, action.Epic, rung, ApproachRung))
 	}
 	rows, err := queries.ListEpicTaskVersions(ctx, action.Epic)
@@ -490,7 +493,8 @@ func changeApproach(ctx context.Context, queries *sqlcgen.Queries, action Planne
 		return fmt.Errorf("list versions of epic %s: %w", action.Epic, err)
 	}
 	if ApproachStands(versions[action.Task]) {
-		return RefusalError(fmt.Sprintf("task %d of epic %s already has a change of approach",
+		return RefusalError(fmt.Sprintf("task %d of epic %s already has a change of approach; send_back reopens it "+
+			"at implement with your reason as its failure, and fail_task climbs it one rung",
 			action.Task, action.Epic))
 	}
 	err = refuseApproachFiles(ctx, queries, action)

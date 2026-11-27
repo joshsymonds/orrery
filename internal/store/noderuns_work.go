@@ -233,7 +233,7 @@ func retryNode(ctx context.Context, queries *sqlcgen.Queries, epic, node string)
 		return err
 	}
 	if !parked {
-		return notParkedRefusal(epic, node)
+		return notParkedRefusal(ctx, queries, epic, node)
 	}
 	return nil
 }
@@ -275,7 +275,7 @@ func retryFailedIntegrate(
 		named = path
 	}
 	if !ok || run.State != NodeEnded || run.Outcome != nodeFailedOutcome {
-		return notParkedRefusal(epic, named)
+		return notParkedRefusal(ctx, queries, epic, named)
 	}
 	rerun, err := queries.RetryFailedEpicIntegrateRun(ctx, sqlcgen.RetryFailedEpicIntegrateRunParams{
 		Epic: epic, Path: run.Path,
@@ -284,7 +284,7 @@ func retryFailedIntegrate(
 		return fmt.Errorf("retry integrate run %s of epic %s: %w", run.Path, epic, err)
 	}
 	if rerun == 0 {
-		return notParkedRefusal(epic, named)
+		return notParkedRefusal(ctx, queries, epic, named)
 	}
 	return unparkRetried(ctx, queries, epic)
 }
@@ -365,9 +365,73 @@ func unparkRetried(ctx context.Context, queries *sqlcgen.Queries, epic string) e
 	return nil
 }
 
-// notParkedRefusal is the refusal of a retry of node in epic that has no run to rerun.
-func notParkedRefusal(epic, node string) RefusalError {
-	return RefusalError(fmt.Sprintf("node %s of epic %s is not parked", node, epic))
+// notParkedRefusal returns the refusal of a retry of node in epic that has no run to rerun, read in the caller's write.
+// The refusal names what a retry can do instead (retryableRuns): the runs a retry by path reruns, and the parked loops a
+// retry of the epic with no node grants one more round, or says there is nothing, so the caller picks one of those. A
+// read that fails is returned as that error.
+func notParkedRefusal(ctx context.Context, queries *sqlcgen.Queries, epic, node string) error {
+	runs, err := readNodeRuns(ctx, queries, epic)
+	if err != nil {
+		return err
+	}
+	rerun, loops, err := retryableRuns(ctx, queries, epic, runs)
+	if err != nil {
+		return err
+	}
+	var instead []string
+	if len(rerun) != 0 {
+		instead = append(instead, "a retry of one of these paths reruns it: "+strings.Join(rerun, ", "))
+	}
+	if len(loops) != 0 {
+		instead = append(instead, "a retry of the epic with no node grants one more round to the parked loop "+
+			strings.Join(loops, ", "))
+	}
+	if len(instead) == 0 {
+		return RefusalError(fmt.Sprintf("node %s of epic %s is not parked, and no run of the epic is parked or its "+
+			"node's latest failed integrate run, so no retry reruns anything", node, epic))
+	}
+	return RefusalError(fmt.Sprintf("node %s of epic %s is not parked; %s", node, epic, strings.Join(instead, "; ")))
+}
+
+// retryableRuns returns what a retry of epic can rerun, from runs in the order they list them. rerun holds each run a
+// retry by its path reruns: a parked run that is neither the release's, which only ReleaseEpic resumes, nor a loop's, as
+// `<path> (parked)`, and the latest integrate run of each integrate node when it ended failed (latestIntegrateRun), as
+// `<path> (failed integrate)`. loops holds the path of each parked loop run, which a retry of the epic with no node
+// grants a round (grantParkedLoops).
+func retryableRuns(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, runs []NodeRun,
+) (rerun, loops []string, err error) {
+	latest := make(map[string]string)
+	for _, run := range runs {
+		if run.Kind != integrateKind {
+			continue
+		}
+		if _, read := latest[run.Node]; read {
+			continue
+		}
+		stored, listErr := queries.ListEpicIntegrateRunPaths(
+			ctx, sqlcgen.ListEpicIntegrateRunPathsParams{Epic: epic, Node: run.Node},
+		)
+		if listErr != nil {
+			return nil, nil, fmt.Errorf("list integrate runs of node %s of epic %s: %w", run.Node, epic, listErr)
+		}
+		latest[run.Node] = ""
+		if last, ok := latestIntegrateRun(runs, stored); ok && last.State == NodeEnded &&
+			last.Outcome == nodeFailedOutcome {
+			latest[run.Node] = last.Path
+		}
+	}
+	for _, run := range runs {
+		switch {
+		case run.State == NodeParked && run.Kind == loopKind:
+			loops = append(loops, run.Path)
+		case run.State == NodeParked && run.Kind != releaseKind:
+			rerun = append(rerun, run.Path+" (parked)")
+		case run.Kind == integrateKind && latest[run.Node] == run.Path:
+			rerun = append(rerun, run.Path+" (failed integrate)")
+		}
+	}
+	return rerun, loops, nil
 }
 
 // capNodeOutput returns output cut to NodeOutputMax bytes at a UTF-8 rune start.

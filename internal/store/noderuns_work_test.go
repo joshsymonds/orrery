@@ -33,6 +33,9 @@ func openWorkStore(t *testing.T) (*store.Store, *sql.DB) {
 }
 
 // requireRefusalError fails unless err is a RefusalError whose text is want.
+// workNothing ends the refusal of a retry of a node on an epic with no run a retry reruns and no parked loop.
+const workNothing = ", and no run of the epic is parked or its node's latest failed integrate run, so no retry reruns anything"
+
 func requireRefusalError(t *testing.T, err error, want string) {
 	t.Helper()
 	var refusal store.RefusalError
@@ -491,7 +494,7 @@ func TestRetryNodeTurnsParkedRunRunningAtNextAttempt(t *testing.T) {
 	requireRefusalError(
 		t,
 		s.RetryNode(ctx, workEpic, "check", store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0)),
-		"node check of epic "+workEpic+" is not parked",
+		"node check of epic "+workEpic+" is not parked"+workNothing,
 	)
 	requireNodeRuns(t, s, workEpic, want)
 }
@@ -510,7 +513,7 @@ func TestRetryNodeWithoutParkedRunIsRefused(t *testing.T) {
 
 	for _, node := range []string{"check", "missing"} {
 		err := s.RetryNode(ctx, workEpic, node, store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0))
-		requireRefusalError(t, err, "node "+node+" of epic "+workEpic+" is not parked")
+		requireRefusalError(t, err, "node "+node+" of epic "+workEpic+" is not parked"+workNothing)
 	}
 	requireNodeRuns(t, s, workEpic, []store.NodeRun{
 		{Path: "check", ID: "id-check", Node: "check", Kind: "gate", Attempt: 1,
@@ -522,7 +525,7 @@ func TestRetryNodeWithoutParkedRunIsRefused(t *testing.T) {
 }
 
 // TestRetryNodeNamingAParkedLoopIsRefused checks that a parked loop is not retried as a node: the loop and the epic's
-// park stay as ParkLoop left them, since a loop takes its extra round from RetryEpic.
+// park stay as ParkLoop left them, since a loop takes its extra round from RetryEpic, which the refusal names.
 func TestRetryNodeNamingAParkedLoopIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -538,7 +541,8 @@ func TestRetryNodeNamingAParkedLoopIsRefused(t *testing.T) {
 	}
 
 	err := s.RetryNode(ctx, workEpic, "r", store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0))
-	requireRefusalError(t, err, "node r of epic "+workEpic+" is not parked")
+	requireRefusalError(t, err, "node r of epic "+workEpic+" is not parked; a retry of the epic with no node "+
+		"grants one more round to the parked loop r")
 	requireNodeRuns(t, s, workEpic, []store.NodeRun{
 		{Path: "r", ID: "id-r", Node: "r", Kind: "loop", LoopRound: 1, State: store.NodeParked,
 			Started: nodeStartedAt()},
