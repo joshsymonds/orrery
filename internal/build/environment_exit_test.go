@@ -99,9 +99,20 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 		},
 		{
 			name: "a sixth exit 75 that differs from every earlier one reruns the unit",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
-				Run:     envExited(StageRed, 0, 5, envLine("no slot")),
-				Earlier: envEarlier(StageRed, 0, envLine("box gone"), envLine("ssh refused"), envLine("disk full"), envLine("network lost"), envLine("run killed"))},
+			view: View{
+				Epic: decideEpic,
+				Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
+				Run:  envExited(StageRed, 0, 5, envLine("no slot")),
+				Earlier: envEarlier(
+					StageRed,
+					0,
+					envLine("box gone"),
+					envLine("ssh refused"),
+					envLine("disk full"),
+					envLine("network lost"),
+					envLine("run killed"),
+				),
+			},
 			want: Action{Kind: ActMove, Next: withRerun(6)},
 		},
 		{
@@ -112,17 +123,39 @@ func TestDecideRedEnvironmentExit(t *testing.T) {
 		},
 		{
 			name: "exit 75 as the run before it did parks for the planner with the stderr tail",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
-				Run:     envExited(StageRed, 0, 5, noSlotAgain),
-				Earlier: envEarlier(StageRed, 0, envLine("box gone"), envLine("ssh refused"), envLine("disk full"), envLine("run killed"), noSlotStderr)},
+			view: View{
+				Epic: decideEpic,
+				Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
+				Run:  envExited(StageRed, 0, 5, noSlotAgain),
+				Earlier: envEarlier(
+					StageRed,
+					0,
+					envLine("box gone"),
+					envLine("ssh refused"),
+					envLine("disk full"),
+					envLine("run killed"),
+					noSlotStderr,
+				),
+			},
 			want: Action{Kind: ActPark, Next: parked, Reason: envParked("red capture", RunID(decideEpic, 3, StageRed, 0,
 				4), failed)},
 		},
 		{
 			name: "exit 75 as a run before the one before it did parks for the planner",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
-				Run:     envExited(StageRed, 0, 5, noSlotAgain),
-				Earlier: envEarlier(StageRed, 0, envLine("box gone"), noSlotStderr, envLine("ssh refused"), envLine("disk full"), envLine("run killed"))},
+			view: View{
+				Epic: decideEpic,
+				Task: store.EpicTask{Seq: 3, Build: withRerun(5), Evidence: capture},
+				Run:  envExited(StageRed, 0, 5, noSlotAgain),
+				Earlier: envEarlier(
+					StageRed,
+					0,
+					envLine("box gone"),
+					noSlotStderr,
+					envLine("ssh refused"),
+					envLine("disk full"),
+					envLine("run killed"),
+				),
+			},
 			want: Action{Kind: ActPark, Next: parked, Reason: envParked("red capture", RunID(decideEpic, 3, StageRed, 0,
 				1), failed)},
 		},
@@ -198,8 +231,17 @@ func TestDecideGreenEnvironmentExit(t *testing.T) {
 		},
 		{
 			name: "a fourth exit 75 that differs from every earlier one reruns the unit",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(3), Evidence: capture},
-				Run: envExited(StageGreen, 1, 3, envLine("box")), Earlier: envEarlier(StageGreen, 1, envLine("slot"), envLine("ssh"), envLine("disk"))},
+			view: View{
+				Epic: decideEpic,
+				Task: store.EpicTask{Seq: 3, Build: withRerun(3), Evidence: capture},
+				Run: envExited(
+					StageGreen,
+					1,
+					3,
+					envLine("box"),
+				),
+				Earlier: envEarlier(StageGreen, 1, envLine("slot"), envLine("ssh"), envLine("disk")),
+			},
 			want: Action{Kind: ActMove, Next: withRerun(4)},
 		},
 		{
@@ -272,9 +314,17 @@ func TestDecideReproductionEnvironmentExit(t *testing.T) {
 		},
 		{
 			name: "a fifth exit 75 that differs from every earlier one reruns the unit",
-			view: View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: withRerun(4), Evidence: item},
-				Repro:        repro(4, store.EnvironmentExit, false, noSlotStderr),
-				ReproEarlier: exited(envLine("box gone"), envLine("ssh refused"), envLine("disk full"), envLine("run killed"))},
+			view: View{
+				Epic:  decideEpic,
+				Task:  store.EpicTask{Seq: 3, Build: withRerun(4), Evidence: item},
+				Repro: repro(4, store.EnvironmentExit, false, noSlotStderr),
+				ReproEarlier: exited(
+					envLine("box gone"),
+					envLine("ssh refused"),
+					envLine("disk full"),
+					envLine("run killed"),
+				),
+			},
 			want: Action{Kind: ActMove, Next: withRerun(5)},
 		},
 		{
@@ -354,7 +404,9 @@ func TestPassRedEnvironmentExitRerunsUnderNewID(t *testing.T) {
 	if build.Stage != StageRed || build.Rerun != 1 {
 		t.Fatalf("build = %+v, want red at rerun 1", build)
 	}
-	want := passRun{id: envRunID(StageRed, 0, 1), epic: passEpic, seq: 1, revision: f.base, phase: evidence.PhaseRed}
+	want := passRun{
+		id: envRunID(StageRed, 0, 1), epic: passEpic, seq: 1, revision: f.base, phase: evidence.PhaseRed, retried: true,
+	}
 	if got := f.lastRun(); got != want {
 		t.Errorf("last evidence run = %+v, want %+v", got, want)
 	}
@@ -393,7 +445,9 @@ func TestPassRedEnvironmentExitRerunsPastThree(t *testing.T) {
 	if build := f.task().Build; build.Held != "" || build.Rerun != 3 {
 		t.Errorf("build = %+v, want red at rerun 3, not held", build)
 	}
-	want := passRun{id: envRunID(StageRed, 0, 3), epic: passEpic, seq: 1, revision: f.base, phase: evidence.PhaseRed}
+	want := passRun{
+		id: envRunID(StageRed, 0, 3), epic: passEpic, seq: 1, revision: f.base, phase: evidence.PhaseRed, retried: true,
+	}
 	if got := f.lastRun(); got != want {
 		t.Errorf("last evidence run = %+v, want the fourth red run %+v", got, want)
 	}
@@ -445,6 +499,7 @@ func TestPassGreenEnvironmentExitRerunsAndPassGoesOn(t *testing.T) {
 	f.pass()
 	want := passRun{
 		id: envRunID(StageGreen, 1, 1), epic: passEpic, seq: 1, revision: f.base, phase: evidence.PhaseGreen,
+		retried: true,
 	}
 	if got := f.lastRun(); got != want {
 		t.Fatalf("last evidence run = %+v, want the green rerun %+v", got, want)
@@ -488,6 +543,7 @@ func TestGreenReproductionEnvironmentExitRerunsUnderNewID(t *testing.T) {
 	f.pass()
 	want := passRun{
 		id: RunID(passEpic, 1, StageGreen, 1, 1), epic: passEpic, seq: 1, revision: commit, phase: StageGreen,
+		retried: true,
 	}
 	if got := f.lastRun(); got != want {
 		t.Errorf("last evidence run = %+v, want the green run on the rerun %+v", got, want)

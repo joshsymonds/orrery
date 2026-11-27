@@ -280,7 +280,9 @@ type Steps interface {
 
 // Evidence starts a task's evidence runs and reads their artifacts and stderr logs.
 type Evidence interface {
-	RunTask(ctx context.Context, id, epic string, task int64, revision, phase string) (store.EvidenceRun, error)
+	RunTask(
+		ctx context.Context, id, epic string, task int64, revision, phase string, retried bool,
+	) (store.EvidenceRun, error)
 	Artifact(ctx context.Context, run, name string) ([]byte, string, error)
 	StderrLog(ctx context.Context, run string) ([]byte, string, error)
 }

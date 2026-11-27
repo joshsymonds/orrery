@@ -58,10 +58,12 @@ type Reviewer struct {
 	Verify bool
 }
 
-// Unit is one step a review or closure run starts: its work id, its part, and the reviewer or finding it is for.
+// Unit is one step a review or closure run starts: its work id, its part, and the reviewer or finding it is for. A
+// verifier's unit also names RaisedBy, the step of the reviewer that raised its finding, whose test runs the verifier
+// reads.
 type Unit struct {
-	ID, Part, Reviewer string
-	Finding            store.LedgerFinding
+	ID, Part, Reviewer, RaisedBy string
+	Finding                      store.LedgerFinding
 }
 
 // ActionKind names what a kind does with its node run.

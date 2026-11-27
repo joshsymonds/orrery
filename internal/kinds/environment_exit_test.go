@@ -66,8 +66,12 @@ const (
 // distinctStderrs are the stderr of environment exits that each failed otherwise than every other.
 func distinctStderrs() []string {
 	return []string{
-		noSlot, lostBox, "gate-remote: ssh to the box was refused (exit 75)", "gate-remote: the run was killed on the box (exit 75)",
-		"gate-remote: the box ran out of disk (exit 75)", "gate-remote: the box lost its network (exit 75)",
+		noSlot,
+		lostBox,
+		"gate-remote: ssh to the box was refused (exit 75)",
+		"gate-remote: the run was killed on the box (exit 75)",
+		"gate-remote: the box ran out of disk (exit 75)",
+		"gate-remote: the box lost its network (exit 75)",
 	}
 }
 
@@ -321,7 +325,12 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 		five = append(five, environmentCapture(runWork("capture R1", k), distinctStderrs()[k]))
 	}
 	repeated := func(earlier string) string {
-		return "R1 capture failed: not captured: " + store.EnvironmentNotCaptured("", noSlotAgain) + "; " + stall(earlier)
+		return "R1 capture failed: not captured: " + store.EnvironmentNotCaptured(
+			"",
+			noSlotAgain,
+		) + "; " + stall(
+			earlier,
+		)
 	}
 	cases := []decideCase{
 		{
@@ -504,7 +513,10 @@ func TestChainWalkHasNoCount(t *testing.T) {
 			checks = append(checks, lostCheck(runWork("check", k)))
 			continue
 		}
-		checks = append(checks, environmentCheck(runWork("check", k), "gate-remote: cause "+strings.Repeat("x", k)+" (exit 75)"))
+		checks = append(
+			checks,
+			environmentCheck(runWork("check", k), "gate-remote: cause "+strings.Repeat("x", k)+" (exit 75)"),
+		)
 	}
 	checks = append(checks, passedCheck(runWork("check", 12)))
 	check, end := checkChain(run, Rows{Checks: checks}, "check", false)

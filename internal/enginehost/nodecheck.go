@@ -144,6 +144,18 @@ func (n *NodeChecks) Run(ctx context.Context, check store.NodeCheck) (store.Node
 	return stored, nil
 }
 
+// Stored returns the stored check with id, and whether the store holds one.
+func (n *NodeChecks) Stored(ctx context.Context, id string) (store.NodeCheck, bool, error) {
+	check, err := n.store.NodeCheck(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrNoNodeCheck):
+		return store.NodeCheck{}, false, nil
+	case err != nil:
+		return store.NodeCheck{}, false, fmt.Errorf("read node check %s: %w", id, err)
+	}
+	return check, true, nil
+}
+
 // Await returns the stored check with id once its drive has returned, and at once when no drive of it is under way. A
 // check a drive left for a restart, as one whose host cannot be read, is returned still running. It returns ctx's error
 // when ctx ends first, and errNodeChecksClosed once Close has been called, since the drives Close ends leave their

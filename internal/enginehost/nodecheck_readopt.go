@@ -64,12 +64,20 @@ func (n *NodeChecks) readoptStart(ctx context.Context, check store.NodeCheck) er
 	return nil
 }
 
-// readoptDrive takes up check at repo, on its host (see checkHost). A check with a stored grant readopts its gate, and
-// any other check runs from the start. A check whose host cannot be read is left for a restart.
+// readoptDrive takes up check at repo, on its host (see checkHost). A test run of a step that has ended is run no
+// further, since nothing will read it (readoptOrphan). A check with a stored grant readopts its gate, and any other
+// check runs from the start. A check whose host or step cannot be read is left for a restart.
 func (n *NodeChecks) readoptDrive(ctx context.Context, repo string, check store.NodeCheck) {
 	host, hostName, err := n.checkHost(ctx, check)
 	if err != nil {
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
+		return
+	}
+	if orphaned, ended, stepErr := n.stepEnded(ctx, check); stepErr != nil {
+		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", stepErr)
+		return
+	} else if orphaned {
+		n.record(ctx, check.ID, n.readoptOrphan(ctx, host, repo, check, ended))
 		return
 	}
 	if check.Grant == "" {
@@ -77,6 +85,33 @@ func (n *NodeChecks) readoptDrive(ctx context.Context, repo string, check store.
 		return
 	}
 	n.readoptGranted(ctx, host, hostName, repo, check)
+}
+
+// stepEnded reports whether check is a test run of a step that has ended, and how the step ended. A check of no step is
+// not such a one.
+func (n *NodeChecks) stepEnded(ctx context.Context, check store.NodeCheck) (bool, string, error) {
+	if check.Step == "" {
+		return false, "", nil
+	}
+	row, err := n.store.Step(ctx, check.Step)
+	if err != nil {
+		return false, "", fmt.Errorf("step %s of node check %s: %w", check.Step, check.ID, err)
+	}
+	return row.End != "", row.End, nil
+}
+
+// readoptOrphan ends check, a test run whose step ended with end while it ran, as a check that did not run: the gate
+// that asked for it will read no output, so its holder is stopped and cleared and its worktree removed rather than run
+// on, and a later return of a resumed step that asks again runs it afresh.
+func (n *NodeChecks) readoptOrphan(
+	ctx context.Context, host hostexec.Host, repo string, check store.NodeCheck, end string,
+) store.NodeCheckEnd {
+	if clearErr := gateClear(ctx, host, check.Holder); clearErr != nil {
+		n.logger.WarnContext(ctx, "node check cleanup failed", "check", check.ID, "holder", check.Holder,
+			"err", clearErr)
+	}
+	reason := fmt.Sprintf("its step %s ended %s before the run finished, so nothing would read it", check.Step, end)
+	return n.end(ctx, host, repo, filepath.Join(n.worktrees, check.ID), nil, reason)
 }
 
 // readoptUnlaunched runs check from the start when no grant is stored, so its gate never launched. A worktree a restart

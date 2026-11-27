@@ -65,7 +65,7 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := epicVerifierStart(tt.epic, "base111", "frozen222", rpFinding(), "step-7", "verifier")
+			got := epicVerifierStart(tt.epic, "base111", "frozen222", rpFinding(), nil, "step-7", "verifier")
 			finding := store.TaskFinding{
 				Position: 2, ID: "correctness-2", Claim: "the brief drops a Requirement", Citation: "R2",
 				Location: "internal/build/brief.go:42", Evidence: "requirementLines skips R2",
@@ -106,7 +106,7 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 
 func TestEpicVerifierPromptNamesTheEpicRangeAndEveryFindingField(t *testing.T) {
 	t.Parallel()
-	got := epicVerifierStart(rpEpic(), "base111", "frozen222", rpFinding(), "step-7", "verifier").Prompt
+	got := epicVerifierStart(rpEpic(), "base111", "frozen222", rpFinding(), nil, "step-7", "verifier").Prompt
 	want := strings.Join([]string{
 		build.VerifierRole(),
 		"Epic repo/epic-x (Review the epic)",

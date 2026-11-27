@@ -626,8 +626,12 @@ func TestSettleAmendmentRerunsAnEnvironmentRedThatChanged(t *testing.T) {
 	createAmendEpic(t, s)
 	amendOwner(t, s, newAmendItem())
 
-	stderrs := []string{noSlotStderr, boxGoneStderr, "gate-remote: ssh to i-0abc1234 refused, so nothing ran (exit 75)\n",
-		"gate-remote: the run was killed on the box after 30s (exit 75)\n"}
+	stderrs := []string{
+		noSlotStderr,
+		boxGoneStderr,
+		"gate-remote: ssh to i-0abc1234 refused, so nothing ran (exit 75)\n",
+		"gate-remote: the run was killed on the box after 30s (exit 75)\n",
+	}
 	for attempt, stderr := range stderrs {
 		at := int64(attempt)
 		environmentRun(t, s, newAmendItem(), AmendmentWorkID(amendEpic, 1, AmendmentRed, at), evidence.PhaseRed,

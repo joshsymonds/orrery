@@ -111,7 +111,11 @@ func (r *Runner) reviewUnitStart(
 		if err != nil {
 			return enginehost.StepStart{}, err
 		}
-		return epicVerifierStart(epic, epic.Base, act.Run.Revision, unit.Finding, unit.ID, agent), nil
+		runs, err := r.store.StepNodeChecks(ctx, unit.RaisedBy)
+		if err != nil {
+			return enginehost.StepStart{}, fmt.Errorf("test runs of reviewer step %s: %w", unit.RaisedBy, err)
+		}
+		return epicVerifierStart(epic, epic.Base, act.Run.Revision, unit.Finding, runs, unit.ID, agent), nil
 	case strings.HasPrefix(unit.Part, closePart):
 		frozen, err := r.frozenRevision(ctx, epic.ID)
 		if err != nil {

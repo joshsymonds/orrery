@@ -7,17 +7,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stepTestRuns runs the test runs an agent gate's return asks for, each as a node check of the gate's step, and waits
-// for each to end. *NodeChecks satisfies it.
+// stepTestRuns runs the test runs an agent gate's return asks for, each as a node check of the gate's step, waits for
+// each to end, and reads the ones the step ran before. *NodeChecks satisfies it.
 type stepTestRuns interface {
 	Run(ctx context.Context, check store.NodeCheck) (store.NodeCheck, error)
 	Await(ctx context.Context, id string) (store.NodeCheck, error)
+	Stored(ctx context.Context, id string) (store.NodeCheck, bool, error)
 }
 
 // testRunRequestsKey is the key of the test runs an agent gate's return asks for, as the verdict schema spells it.
@@ -40,7 +43,8 @@ type testRunRequest struct {
 }
 
 // testRun is one test run a round asked for: the request, the check that ran it, and earlier, set when the check is one
-// an earlier round of the step ran, so nothing ran for it now.
+// an earlier round of the step ran, so nothing ran for it now: the runs of its command at its commit had already
+// repeated one another's output (testRunRepeats).
 type testRun struct {
 	request testRunRequest
 	check   store.NodeCheck
@@ -67,10 +71,11 @@ func testRunRequestsOf(value json.RawMessage) []testRunRequest {
 
 // gateReturned ends an agent gate step on a return of round that passed its checks, or first carries out the test runs
 // the return asks for. A return that asks for none ends by its verdict (endVerdict). Each run is a node check of the
-// step, under an id derived from the step, the command and the commit it runs at, so a run asked for again at the same
-// commit is the check an earlier round ran, and runs nothing. A return whose every run is such a check has nothing new
-// to show the gate, whose output it has already been sent: it ends by its verdict, and a gate_failed end states that
-// its runs were not run again. Any other return's runs run, and once each has ended the session is sent their output to
+// step, under an id derived from the step, the command, the commit it runs at and how many runs of that command at that
+// commit came before it, so the gate may ask for a run again, to recheck a flaky test, and it runs again; once two runs
+// of a command at a commit showed the same output (testRunRepeats), asking again runs nothing and the latest run
+// stands. A return whose every run is such a run has nothing new to show the gate, whose output it has already been
+// sent: it ends by its verdict, and a gate_failed end states that its runs were not run again. Any other return's runs run, and once each has ended the session is sent their output to
 // judge again (testRunsPrompt). A step with no node checks runs none and ends by its verdict, which says so. It reports
 // whether the run goes on.
 func (r *stepRun) gateReturned(
@@ -102,21 +107,21 @@ func (r *stepRun) gateReturned(
 	})
 }
 
-// runTestRuns runs the test runs of round, each requests' entry as a node check of the step, and returns them in order
-// once each that this round started has ended. A check an earlier round ran is taken as it is stored. While the runs
-// run, the loop is in its gate stage and takes no owner action, as a writing step's gate does, and the time they take
-// is added to the start the agent gate's limit counts from, so the gate's limit counts only its own turns. A run that
-// cannot be stored is an error. It returns an error matching errTestRunsLeft when ctx ends or the node checks close
-// while it waits.
+// runTestRuns runs the test runs of round, each requests' entry as a node check of the step (testRunFor), and returns
+// them in order once each that this round started has ended. A run whose output had already repeated is taken as it is
+// stored. While the runs run, the loop is in its gate stage and takes no owner action, as a writing step's gate does,
+// and the time they take is added to the start the agent gate's limit counts from, so the gate's limit counts only its
+// own turns; each run has the gate's limit as its own. A run that cannot be stored is an error. It returns an error
+// matching errTestRunsLeft when ctx ends or the node checks close while it waits.
 func (r *stepRun) runTestRuns(ctx context.Context, round int, requests []testRunRequest) ([]testRun, error) {
 	path := testRunPath(r.id, round)
 	runs := make([]testRun, 0, len(requests))
 	for _, request := range requests {
-		stored, err := r.checks.Run(ctx, r.testRunCheck(ctx, path, request))
+		run, err := r.testRunFor(ctx, path, request)
 		if err != nil {
 			return nil, testRunError(ctx, fmt.Errorf("run test run %q of step %s: %w", request.Command, r.id, err))
 		}
-		runs = append(runs, testRun{request: request, check: stored, earlier: stored.Path != path})
+		runs = append(runs, run)
 	}
 	if !anyNewTestRun(runs) {
 		return runs, nil
@@ -149,6 +154,53 @@ func testRunError(ctx context.Context, err error) error {
 	return err
 }
 
+// testRunFor returns the test run of request in the round at path. The runs of its command at its commit the step
+// stored before are read in order, under the ids testRunID numbers them by. When the newest was started by this round,
+// which a restart in the middle of a round finds, it is this round's run. When the newest showed the same output as an
+// earlier one (testRunRepeats), running the command again would show it again, so the newest stands as an earlier
+// round's run and nothing runs. Otherwise the next run of the command starts.
+func (r *stepRun) testRunFor(ctx context.Context, path string, request testRunRequest) (testRun, error) {
+	check := r.testRunCheck(ctx, path, request)
+	var stored []store.NodeCheck
+	for n := 0; ; n++ {
+		id := testRunID(r.id, request.Command, check.Revision, n)
+		earlier, found, err := r.checks.Stored(ctx, id)
+		if err != nil {
+			return testRun{}, fmt.Errorf("read test run %s: %w", id, err)
+		}
+		if !found {
+			break
+		}
+		stored = append(stored, earlier)
+	}
+	if k := len(stored); k > 0 && (stored[k-1].Path == path || testRunRepeats(stored)) {
+		return testRun{request: request, check: stored[k-1], earlier: stored[k-1].Path != path}, nil
+	}
+	check.ID = testRunID(r.id, request.Command, check.Revision, len(stored))
+	started, err := r.checks.Run(ctx, check)
+	if err != nil {
+		return testRun{}, fmt.Errorf("start test run %s: %w", check.ID, err)
+	}
+	return testRun{request: request, check: started}, nil
+}
+
+// testRunRepeats reports whether the newest of runs, the stored runs of one command at one commit in order, showed the
+// same output as an earlier one: both ended, and they did not run for the same reason, or ran past their limit alike,
+// with the same exit and the same failure signature (store.CheckSign). Their numbers, timings, ids and the order of
+// their output do not tell them apart, so a deterministic run repeats on its first rerun and a flaky one runs again
+// until it shows an outcome it showed before.
+func testRunRepeats(runs []store.NodeCheck) bool {
+	newest := runs[len(runs)-1]
+	if newest.State != store.NodeEnded {
+		return false
+	}
+	return slices.ContainsFunc(runs[:len(runs)-1], func(earlier store.NodeCheck) bool {
+		return earlier.State == store.NodeEnded && earlier.NotRun == newest.NotRun &&
+			earlier.TimedOut == newest.TimedOut && earlier.Exit == newest.Exit &&
+			store.CheckSign(earlier) == store.CheckSign(newest)
+	})
+}
+
 // excludeFromGateLimit moves the start an agent gate's limit counts from on by spent, the time the engine spent on the
 // gate's test runs. The loop state stores the moved start with the next write.
 func (r *stepRun) excludeFromGateLimit(spent time.Duration) {
@@ -161,8 +213,10 @@ func (r *stepRun) excludeFromGateLimit(spent time.Duration) {
 
 // testRunCheck returns the node check that runs request for the step, in round's path: `sh -c COMMAND` at the root of a
 // fresh worktree at the commit request.Revision names, or at the step's own commit when it names none, within the
-// gate's limit, under one member of the default gate pool. The check belongs to the step and to the step's epic. A
-// revision that does not resolve, or a request with no command, is a check that did not run, with the reason.
+// gate's limit, under one member of the default gate pool, with the id of the first run of the command at that commit
+// (testRunFor numbers the rest). The check belongs to the step alone: it names no epic, so it is no row of the epic's
+// and moves none of the epic's revisions, and the verifiers that read it read it by its step. A revision that does not
+// resolve, or a request with no command, is a check that did not run, with the reason.
 func (r *stepRun) testRunCheck(ctx context.Context, path string, request testRunRequest) store.NodeCheck {
 	revision, notRun := r.start, ""
 	if request.Revision != "" {
@@ -177,7 +231,7 @@ func (r *stepRun) testRunCheck(ctx context.Context, path string, request testRun
 		notRun = "the request names no command"
 	}
 	return store.NodeCheck{
-		ID: testRunID(r.id, request.Command, revision), Epic: r.epic, Step: r.id, Path: path, Revision: revision,
+		ID: testRunID(r.id, request.Command, revision, 0), Step: r.id, Path: path, Revision: revision,
 		Argv: []string{testRunShell, "-c", request.Command}, Limit: int64(r.agentGate.Limit / time.Second),
 		NotRun: notRun,
 	}
@@ -188,11 +242,12 @@ func testRunPath(id string, round int) string {
 	return fmt.Sprintf("step %s round %d", id, round)
 }
 
-// testRunID returns the id of the check that runs command at revision for the step id: the first 32 hex digits of the
-// SHA-256 of the namespace, the step id, the command and the revision, joined with NUL bytes. The same request at the
-// same commit in any round of the step gives the same id.
-func testRunID(step, command, revision string) string {
-	sum := sha256.Sum256([]byte(strings.Join([]string{testRunIDNamespace, step, command, revision}, "\x00")))
+// testRunID returns the id of run n, counted from 0, of the check that runs command at revision for the step id: the
+// first 32 hex digits of the SHA-256 of the namespace, the step id, the command, the revision and n, joined with NUL
+// bytes. The nth run of the same request at the same commit in any round of the step gives the same id.
+func testRunID(step, command, revision string, n int) string {
+	sum := sha256.Sum256([]byte(strings.Join(
+		[]string{testRunIDNamespace, step, command, revision, strconv.Itoa(n)}, "\x00")))
 	return hex.EncodeToString(sum[:])[:testRunIDLength]
 }
 
@@ -206,15 +261,15 @@ func anyNewTestRun(runs []testRun) bool {
 	return false
 }
 
-// repeatedTestRuns is the reason a return whose every test run an earlier round ran adds to its verdict: that they were
-// not run again, and why, naming each command and the commit it ran at.
+// repeatedTestRuns is the reason a return whose every test run had already repeated its output adds to its verdict:
+// that they were not run again, and why, naming each command and the commit it ran at.
 func repeatedTestRuns(runs []testRun) string {
 	named := make([]string, 0, len(runs))
 	for _, run := range runs {
 		named = append(named, fmt.Sprintf("%q at %s", run.request.Command, run.check.Revision))
 	}
-	return "it asked again for test runs it had been sent the output of, at the same commits, so they were not run " +
-		"again: " + strings.Join(named, ", ")
+	return "it asked again for test runs whose runs at the same commits had already shown the same output twice, so " +
+		"they were not run again: " + strings.Join(named, ", ")
 }
 
 // testRunsPrompt is the prompt that sends the session the output of its round's test runs: what ran and how, then each
@@ -229,14 +284,15 @@ func testRunsPrompt(runs []testRun) string {
 		lines = append(lines, "")
 		lines = append(lines, testRunLines(i+1, run.check)...)
 		if run.earlier {
-			lines = append(lines, "This run had already run at this commit in an earlier round, so it was not run "+
-				"again; this is its output from then.")
+			lines = append(lines, "Runs of this command at this commit had already shown the same output twice, so "+
+				"it was not run again; this is its newest output.")
 		}
 	}
 	lines = append(lines, "",
-		"Judge every assertion again with this output, and return your whole verdict again. A test run you ask for "+
-			"again at the same revision is not run again, and a return whose every test run has already run is "+
-			"taken as your verdict.")
+		"Judge every assertion again with this output, and return your whole verdict again. To recheck a flaky "+
+			"result, ask for the same test run again: it runs again, until two of its runs at the same revision "+
+			"show the same output, numbers, timings and ids aside. After that it is not run again, and a return "+
+			"whose every test run is such a run is taken as your verdict.")
 	return strings.Join(lines, "\n")
 }
 

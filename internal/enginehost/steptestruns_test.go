@@ -25,15 +25,17 @@ const (
 )
 
 // fakeTestRuns is a stepTestRuns over a map of checks by id. Run stores a check that is not stored and records it as
-// started, and returns the stored check of an id it holds, as NodeChecks does. Await ends a running check with end, and
+// started, and returns the stored check of an id it holds, as NodeChecks does, and Stored reads the map. Await ends a running check with end, and
 // returns any other check as stored. advance, when set, is called by each Await of a running check, so a test moves its
 // clock by the time the run took. awaiting, when set, is signaled at each Await of a running check, which then waits
-// for release or for ctx to end.
+// for release or for ctx to end. ends, when set, gives the ends of the checks in the order they are awaited, the last
+// standing for every one after it, in place of end.
 type fakeTestRuns struct {
 	mu       sync.Mutex
 	checks   map[string]store.NodeCheck
 	started  []store.NodeCheck
 	end      store.NodeCheckEnd
+	ends     []store.NodeCheckEnd
 	advance  func()
 	awaiting chan struct{}
 	release  chan struct{}
@@ -79,10 +81,24 @@ func (f *fakeTestRuns) Await(ctx context.Context, id string) (store.NodeCheck, e
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	end := f.end
+	if len(f.ends) > 0 {
+		end = f.ends[0]
+		if len(f.ends) > 1 {
+			f.ends = f.ends[1:]
+		}
+	}
 	check.State = store.NodeEnded
-	check.Exit, check.Stdout, check.Stderr, check.KeyLines = f.end.Exit, f.end.Stdout, f.end.Stderr, f.end.KeyLines
+	check.Exit, check.Stdout, check.Stderr, check.KeyLines = end.Exit, end.Stdout, end.Stderr, end.KeyLines
 	f.checks[id] = check
 	return check, nil
+}
+
+func (f *fakeTestRuns) Stored(_ context.Context, id string) (store.NodeCheck, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	check, ok := f.checks[id]
+	return check, ok, nil
 }
 
 // startedChecks returns a copy of the checks Run started.
@@ -134,7 +150,7 @@ func newTestRunsFixture(t *testing.T, runs stepTestRuns, configure func(*stepRun
 		cfg.doneValue = stepDefaultDone
 		cfg.agentGate = &gate
 		cfg.start = testRunsStart
-		cfg.epic = "example-epic"
+
 		cfg.checks = runs
 		if configure != nil {
 			configure(cfg)
@@ -159,7 +175,7 @@ func TestGateTestRunsRunAsNodeChecksAndRejudge(t *testing.T) {
 
 	started := runs.startedChecks()
 	want := store.NodeCheck{
-		ID: testRunID(stepLoopID, testRunsCommand, testRunsStart), Epic: "example-epic", Step: stepLoopID,
+		ID: testRunID(stepLoopID, testRunsCommand, testRunsStart, 0), Step: stepLoopID,
 		Path: testRunPath(stepLoopID, 1), Revision: testRunsStart, Argv: []string{"sh", "-c", testRunsCommand},
 		Limit: 300, State: store.NodeRunning,
 	}
@@ -191,37 +207,88 @@ func TestGateTestRunsRunAsNodeChecksAndRejudge(t *testing.T) {
 	}
 }
 
-// TestGateTestRunsRepeatedAtTheSameCommitRunNothing is the no-progress backstop: a return that asks again for a run the
-// gate was already sent the output of, at the same commit, runs nothing, and its verdict stands. An undetermined one
-// ends gate_failed with that fact in its reason, for the model that owns the gate's outcome.
-func TestGateTestRunsRepeatedAtTheSameCommitRunNothing(t *testing.T) {
+// thingFailed returns the output of a run of testRunsCommand whose TestThing failed after took, as go test prints it.
+func thingFailed(took, pkgTook, addr string) store.NodeCheckEnd {
+	return store.NodeCheckEnd{
+		Exit: 1,
+		Stdout: "=== RUN   TestThing\n    thing_test.go:12: got " + addr + ", want nil\n--- FAIL: TestThing (" + took +
+			")\nFAIL\nFAIL\texample.test/internal/thing\t" + pkgTook + "\n",
+		KeyLines: []string{"--- FAIL: TestThing (" + took + ")", "FAIL\texample.test/internal/thing\t" + pkgTook},
+	}
+}
+
+// thingPassed is the output of a run of testRunsCommand that passed.
+func thingPassed() store.NodeCheckEnd {
+	return store.NodeCheckEnd{Stdout: "ok  \texample.test/internal/thing\t0.412s\n"}
+}
+
+// TestGateTestRunsAskedAgainRunUntilTheirOutputRepeats is the no-progress backstop: a return that asks again for a
+// run it was sent the output of runs it again, so a gate can recheck a flaky test, and once two runs of the command at
+// the commit showed the same failure, their timings, addresses and ids aside, asking again runs nothing and the
+// verdict stands. An undetermined one ends gate_failed with that fact in its reason, for the model that owns the
+// gate's outcome.
+func TestGateTestRunsAskedAgainRunUntilTheirOutputRepeats(t *testing.T) {
 	t.Parallel()
-	runs := newFakeTestRuns(store.NodeCheckEnd{Exit: 1})
+	runs := newFakeTestRuns(store.NodeCheckEnd{})
+	runs.ends = []store.NodeCheckEnd{
+		thingFailed("0.03s", "0.031s", "0xc0001a2b40"), thingFailed("1.20s", "1.204s", "0xc000ff0010"),
+	}
 	f := newTestRunsFixture(t, runs, nil)
 	_, done := f.start(t)
 	request := testRunRequest{Command: testRunsCommand}
 
-	// The same command at the same commit twice: the second round asks for the run the first was sent.
-	f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, testRunsUndetermined(), request)})
-	f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, testRunsUndetermined(), request)})
+	for range 3 {
+		f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, testRunsUndetermined(), request)})
+	}
 	waitRunEnd(t, done)
 
-	if got := len(runs.startedChecks()); got != 1 {
-		t.Errorf("started %d checks, want 1: the repeat runs nothing", got)
+	started := runs.startedChecks()
+	if len(started) != 2 || started[1].ID != testRunID(stepLoopID, testRunsCommand, testRunsStart, 1) {
+		t.Errorf("started %+v, want the first run and its rerun, and nothing once they repeated", started)
 	}
-	if got := len(f.sessions.continuedTexts()); got != 1 {
-		t.Errorf("Continue called %d times, want 1: the repeat is not sent back", got)
+	if got := len(f.sessions.continuedTexts()); got != 2 {
+		t.Errorf("Continue called %d times, want 2: the third ask is not sent back", got)
 	}
 	row := f.row(t)
-	wantReason := "undetermined: " + verdictTestMust + "; it asked again for test runs it had been sent the output " +
-		"of, at the same commits, so they were not run again: \"" + testRunsCommand + "\" at " + testRunsStart
+	wantReason := "undetermined: " + verdictTestMust + "; it asked again for test runs whose runs at the same " +
+		"commits had already shown the same output twice, so they were not run again: \"" + testRunsCommand +
+		"\" at " + testRunsStart
 	if row.End != stepLoopEndGateFailed || row.Reason != wantReason {
 		t.Fatalf("end = %q reason %q, want gate_failed with reason %q", row.End, row.Reason, wantReason)
 	}
 }
 
-// TestGateTestRunsRepeatThatHoldsEndsDone: the backstop lets a verdict stand as returned, so a repeat whose results all
-// hold ends done.
+// TestGateTestRunsFlakyRunsAgainUntilAnOutcomeComesBack: a run whose rerun showed another outcome, a failure and then a
+// pass, runs again when asked, and stops only once a run shows an outcome an earlier run of it showed, here the
+// failure of the first, not the one just before it.
+func TestGateTestRunsFlakyRunsAgainUntilAnOutcomeComesBack(t *testing.T) {
+	t.Parallel()
+	runs := newFakeTestRuns(store.NodeCheckEnd{})
+	runs.ends = []store.NodeCheckEnd{
+		thingFailed("0.03s", "0.031s", "0xc0001a2b40"), thingPassed(), thingFailed("2.71s", "2.9s", "0xc00a0b0c0d"),
+	}
+	f := newTestRunsFixture(t, runs, nil)
+	_, done := f.start(t)
+	request := testRunRequest{Command: testRunsCommand}
+
+	for range 4 {
+		f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, testRunsUndetermined(), request)})
+	}
+	waitRunEnd(t, done)
+
+	if got := len(runs.startedChecks()); got != 3 {
+		t.Errorf("started %d checks, want 3: fail, pass, then the fail again, which stops it", got)
+	}
+	if got := len(f.sessions.continuedTexts()); got != 3 {
+		t.Errorf("Continue called %d times, want 3", got)
+	}
+	if row := f.row(t); row.End != stepLoopEndGateFailed || !strings.Contains(row.Reason, "not run again") {
+		t.Fatalf("end = %q reason %q, want gate_failed saying the run was not run again", row.End, row.Reason)
+	}
+}
+
+// TestGateTestRunsRepeatThatHoldsEndsDone: the backstop lets a verdict stand as returned, so a return whose results
+// all hold and that asks for a run whose output already repeated ends done.
 func TestGateTestRunsRepeatThatHoldsEndsDone(t *testing.T) {
 	t.Parallel()
 	runs := newFakeTestRuns(store.NodeCheckEnd{})
@@ -229,6 +296,7 @@ func TestGateTestRunsRepeatThatHoldsEndsDone(t *testing.T) {
 	_, done := f.start(t)
 	request := testRunRequest{Command: testRunsCommand}
 
+	f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, testRunsUndetermined(), request)})
 	f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, testRunsUndetermined(), request)})
 	f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, verdictTestHolds(), request)})
 	waitRunEnd(t, done)
@@ -238,8 +306,8 @@ func TestGateTestRunsRepeatThatHoldsEndsDone(t *testing.T) {
 	}
 }
 
-// TestGateTestRunsWithANewRequestRunOnlyTheNewOne: a return that asks for a run already seen and a new one runs only
-// the new one, and sends both outputs back, the earlier one marked as not run again.
+// TestGateTestRunsWithANewRequestRunOnlyTheNewOne: a return that asks for a run whose output already repeated and a
+// new one runs only the new one, and sends both outputs back, the earlier one marked as not run again.
 func TestGateTestRunsWithANewRequestRunOnlyTheNewOne(t *testing.T) {
 	t.Parallel()
 	runs := newFakeTestRuns(store.NodeCheckEnd{Exit: 0, Stdout: "ok\n"})
@@ -249,28 +317,28 @@ func TestGateTestRunsWithANewRequestRunOnlyTheNewOne(t *testing.T) {
 	second := testRunRequest{Command: testRunsOther}
 
 	f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, testRunsUndetermined(), first)})
+	f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, testRunsUndetermined(), first)})
 	f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, testRunsUndetermined(), first, second)})
 	f.run.Return(session.TurnEnded{StructuredOutput: testRunsReturn(t, verdictTestHolds())})
 	waitRunEnd(t, done)
 
 	started := runs.startedChecks()
-	if len(started) != 2 || testRunCommand(started[1].Argv) != testRunsOther ||
-		started[1].Path != testRunPath(stepLoopID, 2) {
-		t.Fatalf("started checks = %+v, want the first command in round 1 and the second in round 2", started)
+	if len(started) != 3 || testRunCommand(started[2].Argv) != testRunsOther ||
+		started[2].Path != testRunPath(stepLoopID, 3) {
+		t.Fatalf("started checks = %+v, want the first command in rounds 1 and 2 and the second in round 3", started)
 	}
 	texts := f.sessions.continuedTexts()
-	if len(texts) != 2 {
-		t.Fatalf("Continue called %d times, want 2", len(texts))
+	if len(texts) != 3 {
+		t.Fatalf("Continue called %d times, want 3", len(texts))
 	}
-	for _, part := range []string{
-		"Test run 1: " + testRunsCommand, "already run at this commit in an earlier round", "Test run 2: " + testRunsOther,
-	} {
-		if !strings.Contains(texts[1], part) {
-			t.Errorf("round 2 test run prompt lacks %q:\n%s", part, texts[1])
+	const marked = "had already shown the same output twice"
+	for _, part := range []string{"Test run 1: " + testRunsCommand, marked, "Test run 2: " + testRunsOther} {
+		if !strings.Contains(texts[2], part) {
+			t.Errorf("round 3 test run prompt lacks %q:\n%s", part, texts[2])
 		}
 	}
-	if strings.Count(texts[1], "already run at this commit") != 1 {
-		t.Errorf("round 2 prompt marks other than the one earlier run as earlier:\n%s", texts[1])
+	if strings.Count(texts[2], marked) != 1 {
+		t.Errorf("round 3 prompt marks other than the one repeated run:\n%s", texts[2])
 	}
 }
 
@@ -389,20 +457,21 @@ func TestGateTestRunsWithoutNodeChecksEndByTheVerdict(t *testing.T) {
 
 func TestTestRunIDIsTheSameForTheSameRequestAtTheSameCommit(t *testing.T) {
 	t.Parallel()
-	id := testRunID(stepLoopID, testRunsCommand, testRunsStart)
+	id := testRunID(stepLoopID, testRunsCommand, testRunsStart, 0)
 	if err := checkID(id); err != nil {
 		t.Fatalf("testRunID = %q, which a node check refuses: %v", id, err)
 	}
-	if again := testRunID(stepLoopID, testRunsCommand, testRunsStart); again != id {
+	if again := testRunID(stepLoopID, testRunsCommand, testRunsStart, 0); again != id {
 		t.Errorf("testRunID of the same request = %q, want %q", again, id)
 	}
 	for _, other := range []string{
-		testRunID("4123456789abcdef0123456789abcdef", testRunsCommand, testRunsStart),
-		testRunID(stepLoopID, testRunsOther, testRunsStart),
-		testRunID(stepLoopID, testRunsCommand, "def4560000000000000000000000000000000000"),
+		testRunID("4123456789abcdef0123456789abcdef", testRunsCommand, testRunsStart, 0),
+		testRunID(stepLoopID, testRunsOther, testRunsStart, 0),
+		testRunID(stepLoopID, testRunsCommand, "def4560000000000000000000000000000000000", 0),
+		testRunID(stepLoopID, testRunsCommand, testRunsStart, 1),
 	} {
 		if other == id {
-			t.Errorf("testRunID of another step, command or commit = %q, the same id", other)
+			t.Errorf("testRunID of another step, command, commit or run = %q, the same id", other)
 		}
 	}
 }

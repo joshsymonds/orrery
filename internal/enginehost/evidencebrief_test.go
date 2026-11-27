@@ -92,7 +92,7 @@ func evidenceBriefFilings(amended evidence.Item) []evidenceBriefFiling {
 		{
 			name: "RunTask", id: evidenceTaskRunID, item: "T1", spec: item,
 			file: func(ctx context.Context, ev *Evidence, revision, phase string) (store.EvidenceRun, error) {
-				return ev.RunTask(ctx, evidenceTaskRunID, evidenceRunEpic, 1, revision, phase)
+				return ev.RunTask(ctx, evidenceTaskRunID, evidenceRunEpic, 1, revision, phase, false)
 			},
 		},
 		{

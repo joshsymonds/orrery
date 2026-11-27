@@ -109,10 +109,14 @@ func (r *Runner) checkRefs(ctx context.Context, epic store.EpicRow, view View, a
 	return r.written(ctx, epic.ID, seq, "check ref moves", err)
 }
 
-// startRun starts the evidence run action names. A run the evidence refuses is handled as DecideStartError decides.
+// startRun starts the evidence run action names. A run of a unit past its first run, as a planner's retry_epic of a
+// held build reruns it, is started retried, so its judge rules afresh rather than an earlier run's verdict standing for
+// it. A run the evidence refuses is handled as DecideStartError decides.
 func (r *Runner) startRun(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq := view.Task.Seq
-	_, err := r.evidence.RunTask(ctx, action.ID, epic.ID, seq, action.Revision, action.Phase)
+	_, err := r.evidence.RunTask(
+		ctx, action.ID, epic.ID, seq, action.Revision, action.Phase, view.Task.Build.Rerun > 0,
+	)
 	if errors.Is(err, enginehost.ErrEvidenceRefused) {
 		return r.execute(ctx, epic, view, DecideStartError(view, err))
 	}

@@ -17,13 +17,16 @@ import (
 // item, and its Spec is that item. A stored run with id is returned as it is, and nothing starts; the id is checked
 // first, and a stored run is returned whatever the other arguments are. An id that is not 32 lowercase hex digits, a
 // task the epic does not have, a task whose item is the zero value, and a bad phase are refused with an error matching
-// ErrEvidenceRefused, and store no run.
+// ErrEvidenceRefused, and store no run. retried is whether the run reruns its unit, as a planner's retry or any other
+// rerun does, which the run keeps, so its judge rules afresh (see RunItem).
 func (e *Evidence) RunTask(
-	ctx context.Context, id, epic string, task int64, revision, phase string,
+	ctx context.Context, id, epic string, task int64, revision, phase string, retried bool,
 ) (store.EvidenceRun, error) {
 	return e.runUnder(
 		ctx,
-		store.EvidenceRun{ID: id, Epic: epic, Item: fmt.Sprintf("T%d", task), Revision: revision, Phase: phase},
+		store.EvidenceRun{
+			ID: id, Epic: epic, Item: fmt.Sprintf("T%d", task), Revision: revision, Phase: phase, Retried: retried,
+		},
 		func(row store.EpicRow) (evidence.Item, error) {
 			return evidenceRunTaskItemOf(row, task, phase)
 		},
@@ -51,11 +54,13 @@ func (e *Evidence) RunItem(
 // of the item the Requirement holds: the run's Item is the Requirement's id, so the run is current once the Requirement holds
 // spec, and stale until then (see evidence.Current). A stored run with id is returned as it is, and nothing starts, whatever
 // the other arguments are. An id that is not 32 lowercase hex digits, a Requirement the epic does not hold, a spec that is the
-// zero value, and a bad phase are refused with an error matching ErrEvidenceRefused, and store no run.
+// zero value, and a bad phase are refused with an error matching ErrEvidenceRefused, and store no run. An amendment is
+// itself a deliberate ask to judge the item again, so its runs are always kept as retried and go to a judge, never
+// taking an earlier run's verdict (see unjudgedVerdict).
 func (e *Evidence) RunAmendment(
 	ctx context.Context, id, epic, requirement string, spec evidence.Item, revision, phase string,
 ) (store.EvidenceRun, error) {
-	asked := store.EvidenceRun{ID: id, Epic: epic, Item: requirement, Revision: revision, Phase: phase}
+	asked := store.EvidenceRun{ID: id, Epic: epic, Item: requirement, Revision: revision, Phase: phase, Retried: true}
 	return e.runUnder(ctx, asked, func(row store.EpicRow) (evidence.Item, error) {
 		if !slices.ContainsFunc(row.Requirements, func(r store.EpicRequirement) bool { return r.ID == requirement }) {
 			return evidence.Item{}, fmt.Errorf("%w: no requirement %s", ErrEvidenceRefused, requirement)

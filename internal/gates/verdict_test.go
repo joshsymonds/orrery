@@ -124,12 +124,13 @@ func TestJudgeCarryAgentGateInstructionNoStrictReading(t *testing.T) {
 }
 
 // TestVerdictInstructionSaysHowTestRunsAreCarriedOut: the instruction tells the agent that the engine runs its test
-// runner requests and sends their output back to judge again, and that a request already run is not run again.
+// runner requests and sends their output back to judge again, and that a request made again reruns it until two of its
+// runs show the same output.
 func TestVerdictInstructionSaysHowTestRunsAreCarriedOut(t *testing.T) {
 	for _, term := range []string{
 		"The engine runs each request with sh -c at the root of a fresh worktree at that revision",
 		"sends you each one's exit and output", "Judge again with them",
-		"A request you make again at the same revision is not run again",
+		"make the same request again: it runs again, until two of its runs at the same revision show the same output",
 	} {
 		if !strings.Contains(verdictInstruction, term) {
 			t.Errorf("instruction does not say %q", term)

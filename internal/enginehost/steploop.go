@@ -137,7 +137,7 @@ const apiErrorRateLimit = "rate_limit"
 // is given with each done return. agentGate is the agent gate a step runs, nil for any other step: each schema-valid
 // return is checked against its assertions, and never judged. A check at or past the limit of wall time from the run's
 // start ends an agent gate step overtime. checks runs the test runs an agent gate's return asks for, as node checks of
-// the step under epic, the step's epic; a nil checks runs none. returnCheck, when set, checks every schema-valid
+// the step; a nil checks runs none. returnCheck, when set, checks every schema-valid
 // return: its failure lines are stored as the return check and sent back, and a step with one is never judged. publish
 // is called with the step's id once the run's end or hold is stored, and a nil publish, which newStepRun makes a no-op,
 // reports nothing. wake is called after each prompt the run sends its session and after each resume of a limited run,
@@ -158,7 +158,6 @@ type stepRunConfig struct {
 	newTimer    func(time.Duration) (<-chan time.Time, func() bool)
 	agentGate   *gates.Gate
 	checks      stepTestRuns
-	epic        string
 	returnCheck func(value json.RawMessage) []string
 	publish     func(ctx context.Context, id string)
 	wake        func()

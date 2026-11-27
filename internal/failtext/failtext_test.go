@@ -55,7 +55,9 @@ func TestNormalizeKeepsDifferentFailuresApart(t *testing.T) {
 			t.Errorf("%s: Normalize(%q) and Normalize(%q) are both %q, want them apart", tc.name, tc.a, tc.b, a)
 		}
 	}
-	if got, want := Normalize("load 3.12 on i-0abc1234def at 0xc0001a2b40 (deadbeefcafe)"), "load # on # at # (#)"; got != want {
+	if got, want := Normalize(
+		"load 3.12 on i-0abc1234def at 0xc0001a2b40 (deadbeefcafe)",
+	), "load # on # at # (#)"; got != want {
 		t.Errorf("Normalize = %q, want %q", got, want)
 	}
 }
@@ -142,7 +144,11 @@ func TestSignatureKeepsDifferentFailuresApart(t *testing.T) {
 				"environment result, not a test failure (exit 75)",
 		},
 		{"another package", "FAIL\texample.test/a\t0.1s", "FAIL\texample.test/b\t0.1s"},
-		{"a reason line beside a failure line", "FAIL\texample.test/a\t0.1s", "FAIL\texample.test/a\t0.1s\nno slot (exit 75)"},
+		{
+			"a reason line beside a failure line",
+			"FAIL\texample.test/a\t0.1s",
+			"FAIL\texample.test/a\t0.1s\nno slot (exit 75)",
+		},
 	}
 	for _, tc := range cases {
 		if a, b := Signature(tc.a, 75), Signature(tc.b, 75); a == b {

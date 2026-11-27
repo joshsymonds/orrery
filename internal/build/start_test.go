@@ -51,7 +51,7 @@ type startEvidence struct {
 }
 
 func (f *startEvidence) RunTask(
-	_ context.Context, _, _ string, _ int64, _, _ string,
+	_ context.Context, _, _ string, _ int64, _, _ string, _ bool,
 ) (store.EvidenceRun, error) {
 	return store.EvidenceRun{}, errors.New("start tests run no evidence")
 }

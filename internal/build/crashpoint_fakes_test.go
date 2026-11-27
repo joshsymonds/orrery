@@ -435,7 +435,7 @@ func (r crashResume) AutoResume(ctx context.Context, id string, resets time.Time
 type crashEvidence struct{ w *crashWorld }
 
 func (e crashEvidence) RunTask(
-	ctx context.Context, id, epic string, seq int64, revision, phase string,
+	ctx context.Context, id, epic string, seq int64, revision, phase string, _ bool,
 ) (store.EvidenceRun, error) {
 	exit, verdict := 0, evidence.VerdictHolds
 	if phase == evidence.PhaseRed {

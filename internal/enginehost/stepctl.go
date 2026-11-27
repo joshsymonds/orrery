@@ -173,7 +173,6 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		restore:    &stepRestore{Row: row, Turn: turn, Found: found},
 		agentGate:  agent,
 		checks:     s.checks,
-		epic:       row.Epic,
 		publish:    s.publish,
 		wake:       s.stored,
 	}

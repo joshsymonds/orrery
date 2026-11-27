@@ -101,7 +101,10 @@ func TestEnvironmentRepeatedReadsFailureLinesAsASet(t *testing.T) {
 func TestEnvironmentRepeatedRun(t *testing.T) {
 	t.Parallel()
 	exited := EvidenceRun{
-		State: runEnded, Revision: "rev-1", Exit: EnvironmentExit, NotCaptured: EnvironmentNotCaptured("", noSlotStderr),
+		State:       runEnded,
+		Revision:    "rev-1",
+		Exit:        EnvironmentExit,
+		NotCaptured: EnvironmentNotCaptured("", noSlotStderr),
 	}
 	cases := []struct {
 		name    string
@@ -115,7 +118,8 @@ func TestEnvironmentRepeatedRun(t *testing.T) {
 		},
 		{
 			"another failure is progress",
-			func(r EvidenceRun) EvidenceRun { r.NotCaptured = EnvironmentNotCaptured("", boxGoneStderr); return r }, false,
+			func(r EvidenceRun) EvidenceRun { r.NotCaptured = EnvironmentNotCaptured("", boxGoneStderr); return r },
+			false,
 		},
 		{"another revision is progress", func(r EvidenceRun) EvidenceRun { r.Revision = "rev-2"; return r }, false},
 		{"an earlier run that exited 1 is not repeated",

@@ -392,7 +392,15 @@ func TestVerdictFailsWithoutCitingFindingIsSentBack(t *testing.T) {
 // its number, and by nothing else.
 func TestCitesResult(t *testing.T) {
 	t.Parallel()
-	cites := []string{verdictTestMust, " " + verdictTestMust + " ", "1", "#1", "assertion 1", "result 1", "keeps the API"}
+	cites := []string{
+		verdictTestMust,
+		" " + verdictTestMust + " ",
+		"1",
+		"#1",
+		"assertion 1",
+		"result 1",
+		"keeps the API",
+	}
 	for _, citation := range cites {
 		if !citesResult([]verdictFinding{{Citation: citation}}, 0, verdictTestMust, "keeps the API") {
 			t.Errorf("citesResult(%q) = false, want true", citation)

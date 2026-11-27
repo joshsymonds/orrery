@@ -273,14 +273,14 @@ func (p *reviewPass) settleReviewer(position int, reviewer Reviewer) {
 		})
 		// A finding raised beside an undetermined result is still a candidate defect: it is settled like any other.
 		for i, raised := range reviewRaisedFindings(chain.verdict.Result) {
-			p.settleFinding(position, reviewer, i+1, raised)
+			p.settleFinding(position, reviewer, i+1, raised, chain.verdict.ID)
 		}
 	default:
 		// reviewIsReviewerVerdict has read this return as one with findings, so the findings are read without a second check.
 		findings, _ := reviewFailedFindings(chain.verdict.Result)
 		p.addVerdict(position, reviewer, store.ReviewVerdict{Step: chain.verdict.ID, Verdict: reviewVerdictFails})
 		for i, raised := range findings {
-			p.settleFinding(position, reviewer, i+1, raised)
+			p.settleFinding(position, reviewer, i+1, raised, chain.verdict.ID)
 		}
 	}
 }
@@ -291,9 +291,12 @@ func (p *reviewPass) addVerdict(position int, reviewer Reviewer, verdict store.R
 	p.verdicts = append(p.verdicts, verdict)
 }
 
-// settleFinding settles finding number place that the reviewer at position raised. With verify off it is confirmed
-// unverified. Otherwise its verifier chain decides it: a verdict gives its result, and a gap leaves it undetermined.
-func (p *reviewPass) settleFinding(position int, reviewer Reviewer, place int, raised map[string]string) {
+// settleFinding settles finding number place that the reviewer at position raised in its step raisedBy. With verify off
+// it is confirmed unverified. Otherwise its verifier chain decides it: a verdict gives its result, and a gap leaves it
+// undetermined. A verifier it starts names raisedBy, so it reads the test runs that step ran.
+func (p *reviewPass) settleFinding(
+	position int, reviewer Reviewer, place int, raised map[string]string, raisedBy string,
+) {
 	finding := store.LedgerFinding{
 		ID:       fmt.Sprintf("%s-%d", reviewer.Name, place),
 		Reviewer: reviewer.Name,
@@ -316,7 +319,7 @@ func (p *reviewPass) settleFinding(position int, reviewer Reviewer, place int, r
 	case chain.gap != "":
 		finding.Step, finding.Result, finding.Reason = chain.last, reviewResultUndetermined, chain.gap
 	case chain.verdict == nil:
-		p.pending(chain, Unit{Part: part, Reviewer: reviewer.Name, Finding: finding})
+		p.pending(chain, Unit{Part: part, Reviewer: reviewer.Name, RaisedBy: raisedBy, Finding: finding})
 	default:
 		result, evidence, _ := reviewVerifierVerdict(*chain.verdict)
 		finding.Step, finding.Result, finding.Reason = chain.verdict.ID, result, evidence

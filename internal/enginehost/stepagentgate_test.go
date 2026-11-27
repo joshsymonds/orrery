@@ -353,9 +353,8 @@ func TestStepsStartAgentGateRunsItsTestRunsOnTheStepsNodeChecks(t *testing.T) {
 				t.Fatalf("Start: %v", err)
 			}
 			_, run := stepAgentGateRun(t, f)
-			if run.checks != runs || run.epic != "example-epic" {
-				t.Errorf("step run checks %v epic %q, want the Steps' node checks and the start's epic", run.checks,
-					run.epic)
+			if run.checks != runs {
+				t.Errorf("step run checks %v, want the Steps' node checks", run.checks)
 			}
 		})
 	}

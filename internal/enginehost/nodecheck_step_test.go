@@ -85,3 +85,39 @@ func TestNodeChecksAwaitAfterCloseIsRefused(t *testing.T) {
 		t.Fatalf("Await after Close = %v, want errNodeChecksClosed", err)
 	}
 }
+
+// TestNodeChecksResumeEndsATestRunOfAnEndedStep: a test run left running by a restart whose step has since ended, as
+// a restart ends a gate step with test runs in flight, is not run on, since nothing would read it: Resume ends it as a
+// check that did not run, saying why, asks for no grant and leaves no worktree.
+func TestNodeChecksResumeEndsATestRunOfAnEndedStep(t *testing.T) {
+	t.Parallel()
+	f := nodeCheckSetup(t)
+	addNodeCheckStep(t, f.st, f.repo)
+	ended := []store.EngineOp{store.StepEnd{ID: nodeCheckStepID, End: stepRestartedEnd}}
+	if err := f.st.ApplyEngine(t.Context(), ended, time.Unix(1700000001, 0)); err != nil {
+		t.Fatalf("end the step: %v", err)
+	}
+	check := store.NodeCheck{
+		ID: nodeCheckID, Step: nodeCheckStepID, Path: testRunPath(nodeCheckStepID, 1), Revision: f.head,
+		Argv: []string{"/bin/sh", "-c", "echo ran > ran.txt"}, Limit: 60,
+	}
+	if err := f.st.AddNodeCheck(t.Context(), check, time.Unix(1700000002, 0)); err != nil {
+		t.Fatalf("store AddNodeCheck: %v", err)
+	}
+
+	if err := f.checks.Resume(t.Context()); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	nodeCheckEnded(t, f.ended)
+	got := nodeCheckStored(t, f.st)
+	want := "its step " + nodeCheckStepID + " ended engine_restarted before the run finished, so nothing would read it"
+	if got.State != store.NodeEnded || got.NotRun != want {
+		t.Fatalf("stored check = %+v, want ended not run with %q", got, want)
+	}
+	if n := len(f.pools.requested()); n != 0 {
+		t.Errorf("grant requests = %d, want none for an orphaned test run", n)
+	}
+	if _, err := os.Lstat(filepath.Join(f.checks.worktrees, nodeCheckID)); err == nil {
+		t.Errorf("a worktree is left for the orphaned test run")
+	}
+}
