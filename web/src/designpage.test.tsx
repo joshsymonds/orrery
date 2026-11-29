@@ -307,9 +307,11 @@ test("DesignPage: each question draws as its own thread with the log lines that 
     assert.equal(sectionNamed(container, "Questions").querySelector(".n")?.textContent, "1 of 2 settled", "the heading does not count the settled questions");
     const open = container.querySelector<HTMLElement>('[aria-label="question Q1"]');
     assert.ok(open, "Q1 is not drawn as its thread");
-    assert.equal(open.querySelectorAll(".qt-msg").length, 2, "Q1's thread does not hold the two log lines that name it");
+    // Of the two log lines that name Q1, the ask is the question the block draws, so the thread holds the owner's one
+    // message about it (DECISIONS.md F2).
+    assert.equal(open.querySelectorAll(".qt-msg").length, 1, "Q1's thread does not hold the message that names it");
     assert.ok(container.querySelector('[aria-label="question Q2"]')?.classList.contains("settled"), "Q2 is not drawn settled");
-    await press(open, "Accept");
+    await press(open, "Accept: Keep the pin");
     assert.deepEqual(answers, [{ question: 1n, answer: { accept: true } }], "Accept does not answer Q1 by its id");
   });
 });

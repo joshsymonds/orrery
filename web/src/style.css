@@ -891,17 +891,41 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .ask.folded .ink-3 { color: var(--o-ink-3); }
 .ask.folded.settled { border-left-color: var(--o-ink-3); }
 .ask.folded.settled .lbl { color: var(--o-ink-3); }
-/* A question's thread: its messages under the options, and folded behind a disclosure once the question is settled. */
+/* An Ask's box for words of its own, under the option that opens it. */
 .ask .field.area textarea { width: 100%; min-height: calc(var(--o-type-body-line) * 3 + var(--o-space-16)); padding: 0; border: 0; border-radius: 0; background: none; color: var(--o-ink-1); font: var(--o-type-body); outline: 0; resize: vertical; }
+/* A design question's thread (round 8, DECISIONS.md F2): round 6's Ask grown a small conversation of its own, the same block
+   in the design and in the conversation. Its head wraps in a narrow column rather than push out; the asker and its time
+   cut. Each option leads with its key cap in the attention colour. Its messages hang on a hairline: a WhoTag, the time and
+   where, then what was said at body size, his on his rail. Its foot is a one-line box on the page's ground, the icon-only
+   Send and Accept, which take a line of their own each on the phone. */
+.ask.qthread > .head { flex-wrap: wrap; }
+.ask.qthread > .head .cut { flex: 0 1 auto; }
+.ask.qthread > .head .end { flex: 0 1 auto; flex-wrap: wrap; gap: var(--o-space-8); min-width: 0; }
+.ask .qt-other { flex: none; padding: 0; border: 0; background: none; color: var(--o-role-ref); font: var(--o-type-small); white-space: nowrap; cursor: pointer; appearance: none; -webkit-appearance: none; }
+.ask .qt-other:hover { text-decoration: underline; text-underline-offset: var(--o-space-2); }
+.ask .qopts .opt { padding: var(--o-space-4) var(--o-space-12); }
+.ask .opt kbd.attn { background: var(--o-role-attention); color: var(--o-ink-on-accent); }
+.ask .opt > .chip { justify-self: end; }
 .ask .qt-thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-8); min-width: 0; padding-left: var(--o-space-12); border-left: var(--o-size-hairline) solid var(--o-line-firm); }
-.ask .qt-msg { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: var(--o-space-8); align-items: baseline; min-width: 0; font: var(--o-type-small); color: var(--o-ink-2); }
-.ask .qt-msg code { color: var(--o-ink-3); font: var(--o-type-small); }
-.ask .qt-msg .qt-what { min-width: 0; color: var(--o-ink-3); overflow-wrap: anywhere; }
-.ask .qt-msg .qt-words { grid-column: 1 / -1; min-width: 0; color: var(--o-ink-1); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ask.folded.settled { flex-wrap: wrap; }
-.ask.folded > details { flex-basis: 100%; min-width: 0; color: var(--o-ink-2); }
-.ask.folded > details > summary { color: var(--o-ink-3); cursor: pointer; }
-.ask.folded > details > .qt-thread { margin-top: var(--o-space-8); }
+.ask .qt-msg { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--o-space-2) var(--o-space-8); min-width: 0; }
+.ask .qt-msg .at { color: var(--o-ink-3); font: var(--o-type-small); }
+.ask .qt-msg .tx { grid-column: 1 / -1; min-width: 0; color: var(--o-ink-1); font: var(--o-type-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask .qt-msg.you .tx { padding-left: var(--o-space-8); border-left: var(--o-size-rail) solid var(--o-role-you); }
+.ask .qt-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-8); min-width: 0; }
+.ask .qt-box { flex: 1 1 24ch; min-width: 0; background: var(--o-surface-page); }
+/* A settled question is one line on the ok rail, wrapping: who settled it, its id, the question, the answer in bold and when;
+   how under it; then its thread folded behind "N messages about it". The Director's is on the engine's rail. */
+.ask.folded.qline { flex-wrap: wrap; row-gap: var(--o-space-2); }
+.ask.folded.qline > * { min-width: 0; overflow-wrap: anywhere; }
+.ask.folded.qline .qq { flex: 1 1 auto; color: var(--o-ink-2); }
+.ask.folded.qline .qa { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
+.ask.folded.qline .why { flex-basis: 100%; color: var(--o-ink-2); font: var(--o-type-small); }
+.ask.folded.qline > .fold-line { flex-basis: 100%; width: auto; padding: 0; cursor: pointer; }
+.ask.folded.qline > .qt-thread { flex-basis: 100%; }
+.ask.folded.settled.qline { border-left-color: var(--o-role-ok); }
+.ask.folded.settled.qline .lbl { color: var(--o-role-ok); }
+.ask.folded.settled.qline.convo { border-left-color: var(--o-role-engine); }
+.ask.folded.settled.qline.convo .lbl { color: var(--o-role-engine); }
 /* The More menu's decline: a danger item, its sub-text at the end. */
 .menu-item.danger, .menu-item.danger .icon { color: var(--o-role-bad); }
 .menu-item .sub { margin-left: auto; color: var(--o-ink-3); }
@@ -912,6 +936,7 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
   .ask .opt .ds { grid-column: 1 / -1; }
   .ask .opt .field.area { grid-column: 1 / -1; }
   .ask kbd { display: none; }
+  .ask .qt-foot .btn:not(.icon-only) { flex: 1 1 100%; }
 }
 .reader .result.err { color: var(--o-role-bad); }
 .reader .notice { font: var(--o-type-small); color: var(--o-ink-3); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -2337,6 +2362,21 @@ button.block:hover { --ground: var(--o-surface-raised); }
 .ss-fields dt { color: var(--o-ink-3); }
 .ss-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .ss-fields code { font: var(--o-type-small); }
+
+/* The marks of a design's record (round 8, DECISIONS.md F4). A WhoTag is one maker as a tag of one shape, so a column of them
+   lines up: the Director's in the engine's colour, yours and orreryd's apart by icon and ink. A ByMark says who made a
+   decision: yours quiet, the Director's in the engine's colour on its tint, with its reason after it. A question's IdChip
+   takes the fifth series colour; a finding's and a concern's stay neutral, since neither is a contract's row. */
+.whotag { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: none; color: var(--o-ink-2); font: var(--o-type-small); font-weight: var(--o-font-weight-bold); white-space: nowrap; }
+.whotag > .icon { width: var(--o-space-12); height: var(--o-space-12); color: var(--o-role-you); }
+.whotag.director, .whotag.director > .icon { color: var(--o-role-engine); }
+.whotag.orreryd, .whotag.orreryd > .icon { color: var(--o-ink-3); }
+.bymark { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: none; color: var(--o-ink-3); font: var(--o-type-small); white-space: nowrap; }
+.bymark > .icon { color: var(--o-role-you); }
+.bymark.convo { padding: 0 var(--o-space-8) 0 var(--o-space-4); border-radius: var(--o-radius-1); background: var(--o-role-engine-fill); color: var(--o-role-engine); font-weight: var(--o-font-weight-bold); }
+.bymark.convo > .icon, .bymark.orrery > .icon { color: var(--o-role-engine); }
+.bymark-why { min-width: 0; color: var(--o-ink-2); font: var(--o-type-small); overflow-wrap: anywhere; }
+.idc[data-k="Q"] { background: var(--o-series-5-fill); color: var(--o-series-5); }
 
 /* The design's page, in round 8's order: its stage strip, what the Director decided for you, its contracts, its steelman,
    its approach, its questions, its research and its log. Each part is a section with its head, and a part the record does

@@ -55,6 +55,14 @@ const ICONS = defineIcons({
   person: { d: "M8 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4" },
   question: { d: "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3M8 11.3v.2" },
   host: { d: "M3 3h10v4H3zM3 9h10v4H3zM5.5 5h.5M5.5 11h.5" },
+  // Round 8's design page: a steelman pass, a frozen ledger, what a contract starts after, and a design (its contracts and
+  // the order between them), as the round 8 wireframe's icons.js draws them.
+  steel: { d: "M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4zM5.8 8l1.6 1.6 2.9-3.2" },
+  lock: { d: "M4.5 7.5h7V13h-7zM6 7.5V5.5a2 2 0 0 1 4 0v2" },
+  after: { d: "M3 3v6a2 2 0 0 0 2 2h8M10 8l3 3-3 3" },
+  design: {
+    d: "M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 4h1.5c2 0 2 4 4.5 4M5 12h1.5c2 0 2-4 4.5-4",
+  },
 });
 
 // IconName is the name of an icon in ICONS.

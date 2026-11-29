@@ -304,7 +304,7 @@ test("DesignPage: App Accept on an open question answers it once with accept, an
   return withApp(t, script, async ({ container, server, settle }) => {
     await holdTide(container);
     await settle(() => container.querySelector('[aria-label="question Q1"].qthread') !== null, "the open question is drawn");
-    await press(buttonNamed(required(container, '[aria-label="question Q1"]'), "Accept"));
+    await press(buttonNamed(required(container, '[aria-label="question Q1"]'), "Accept: Keep the pin"));
     await settle(() => container.querySelector('[aria-label="question Q1"].settled') !== null, "the question is drawn settled");
     assert.deepEqual(
       server.answers.map((answer) => ({ design: answer.design, question: answer.question, accept: answer.accept })),
@@ -345,7 +345,7 @@ test("DesignPage: App a refused Accept shows the refusal in the question's threa
   return withApp(t, script, async ({ container, server, settle }) => {
     await holdTide(container);
     await settle(() => container.querySelector('[aria-label="question Q1"].qthread') !== null, "the open question is drawn");
-    await press(buttonNamed(required(container, '[aria-label="question Q1"]'), "Accept"));
+    await press(buttonNamed(required(container, '[aria-label="question Q1"]'), "Accept: Keep the pin"));
     await settle(
       () => container.querySelector('[aria-label="question Q1"] [role="alert"]') !== null,
       "the refusal is drawn",

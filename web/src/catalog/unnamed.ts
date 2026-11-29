@@ -72,6 +72,12 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // QuestionThread draws one design question with its own thread, its own answer box and Accept, in the conversation and in the
   // design. Round 6 draws the Ask alone, with no thread and no box of its own.
   "question-thread": { replacement: "Ask", epic: "F3" },
+  // WhoTag draws one of the three makers a design's record names, you, the Director or orreryd, as a tag of one shape (round 8,
+  // DECISIONS.md F4). Round 6 draws no maker's tag; its Chip stands nearest.
+  "who-tag": { replacement: "Chip", epic: "F4" },
+  // ByMark draws who made a decision in a design's record, with when and why (round 8, "Who decided is always said"). Round 6
+  // draws no maker's mark; its Chip stands nearest.
+  "by-mark": { replacement: "Chip", epic: "F4" },
   // DesignSteelman draws a design's steelman: its budget's two cells in words, each discovery and closure pass, and the ledger
   // of its findings with who decided each. Round 6 draws no design's steelman; its stage track stands nearest, for the budget.
   "design-steelman": { replacement: "Track", epic: "F4" },
