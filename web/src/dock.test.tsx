@@ -1659,14 +1659,15 @@ test("DockSend: a shell's box says Type a command… and sends what is typed", a
   );
 });
 
-test("DockSend: the about line leads with the chat icon, and an about id draws as its chip before the words", async () => {
-  await withDock({ about: "The harbour office gets the same alert many times.", aboutId: "F2" }, async (_box, container) => {
+// Round 8 names the row the message is about with its contract, in bold, then its words (contract-talk: "about
+// office-alerts R4 · A failed send is retried three times."), where round 6 drew the bare id as a chip.
+test("DockSend: the about line leads with the chat icon, then names the row with its contract in bold before its words", async () => {
+  await withDock({ about: "The harbour office gets the same alert many times.", aboutId: "office-alerts F2" }, async (_box, container) => {
     const quote = container.querySelector(".quote");
     assert.equal(quote?.firstElementChild?.getAttribute("data-icon"), "chat", "the about line leads with the chat icon");
-    const chip = quote?.querySelector(".text .idc");
-    assert.equal(chip?.textContent, "F2", "the id draws as a chip");
-    assert.equal(chip?.getAttribute("data-k"), "F", "the chip is keyed by its id's first letter");
-    assert.equal(textOf(container, ".quote .text"), "about F2 The harbour office gets the same alert many times.");
+    assert.equal(quote?.querySelector(".text b")?.textContent, "office-alerts F2", "the row is named with its contract, in bold");
+    assert.equal(quote?.querySelector(".text .idc"), null, "the row is not drawn as a bare id chip");
+    assert.equal(textOf(container, ".quote .text"), "about office-alerts F2 · The harbour office gets the same alert many times.");
   });
 });
 

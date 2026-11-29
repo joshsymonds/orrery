@@ -13,7 +13,8 @@ import { type AskState, askKey, observe, press, settle } from "./askstate";
 import { epicCallsOf } from "./card";
 import { type DockHandle, UnreachableDock } from "./dock";
 import { ContractBody, type ContractDesign } from "./contract";
-import { ContractRecord } from "./contractrecord";
+import { ContractBand } from "./contractband";
+import { type ContractEpic, ContractRecord } from "./contractrecord";
 import { contractSlug, type RowAbout, statePill } from "./contracts";
 import { endedLead, EndedBar, unsteeredLead } from "./endedbar";
 import { type Conversation, shownConversation } from "./conversation";
@@ -21,7 +22,7 @@ import { ConvoRow } from "./convorow";
 import { DesignPage } from "./designpage";
 import { designCountsOf, type DesignRecord, designRefetch } from "./designrecords";
 import { type EpicCommands, EpicPage, type Landing, type SessionTarget, type SteerSheet } from "./epicpage";
-import { type MarkDetail, markDetailOf } from "./epicrow";
+import { epicRowWords, type MarkDetail, markDetailOf, nodeMarkDetail } from "./epicrow";
 import { type EpicItem, type EpicsView, epicsView, noEpics, type StepItem } from "./epics";
 import { findMatches } from "./find";
 import { type Followed, follow } from "./follow";
@@ -511,11 +512,10 @@ export function App({
   const [steppedTo, setSteppedTo] = useState<SteppedTo | null>(null);
   // The epic entry the last opened address named, whose sub-page the page lands on in the commit that moves the cursor.
   const [opened, setOpened] = useState<OpenedEpic | null>(null);
-  // The contract an opened address names, and the read set of the contract records, which the page keeps for its life.
+  // The contract an opened address names.
   const [openedContract, setOpenedContract] = useState<OpenedContract | null>(null);
   // The design an opened press named, and whose card is held while the cursor rests on the entry it opened over.
   const [openedDesign, setOpenedDesign] = useState<OpenedDesign | null>(null);
-  const [contractRead, setContractRead] = useState<ReadonlySet<string>>(() => new Set());
   // The About the middle dock holds, set by a row's control on an open contract's record, and whether the phone's sheet
   // holds the conversation over the record.
   const [about, setAbout] = useState<RowAbout | null>(null);
@@ -2746,7 +2746,6 @@ export function App({
   // contractPage draws the contract the address opened: its title row and its record, which is live while its
   // conversation is. writerOf names a session by its row's line, or by its id when no row holds it.
   const writerOf = (session: string): string => steererRowOf(rows, session)?.label ?? session;
-  const readContract = (key: string) => setContractRead((previous) => new Set(previous).add(key));
   // talkAbout is a row's control on the record: the row becomes the dock's About, and under 760px the conversation
   // rises in the sheet over the record.
   const talkAbout = (value: RowAbout) => {
@@ -2784,19 +2783,33 @@ export function App({
     () => ({ records: designRecords, answer: answerDesign }),
     [designRecords, answerDesign],
   );
-  // contractDesignOf is the design whose contracts include the contract id, as its record holds it: its questions and log,
-  // and the answer its questions take, which is the design page's own. It is absent when no design holds the contract, or
-  // the design's record has no stage yet.
+  // contractDesignOf is the design whose contracts include the contract id, as its record holds it: its questions, log,
+  // steps and delegations, and the answer its questions take, which is the design page's own. It is absent when no design
+  // holds the contract; a design whose record has not been read yet gives none of them.
   const contractDesignOf = (contractId: string): ContractDesign | undefined => {
     const holder = designs.find((candidate) => candidate.contracts.some((listed) => listed.id === contractId));
-    const record = holder === undefined ? undefined : designRecords.get(holder.id)?.get;
-    if (holder === undefined || record?.stage === undefined) {
+    if (holder === undefined) {
+      return undefined;
+    }
+    const record = designRecords.get(holder.id)?.get;
+    return {
+      questions: record?.stage?.questions ?? [],
+      log: record?.log ?? [],
+      steps: record?.stage?.steps ?? [],
+      delegations: record?.delegations ?? [],
+      onAnswer: (question, answer) => answerDesign(holder.id, question, answer),
+    };
+  };
+  // contractEpicOf is the epic made from a contract, as the inbox's tree holds it: its row's words and its detail. It is
+  // absent while the tree holds no epic of the contract's id.
+  const contractEpicOf = (contractId: string): ContractEpic | undefined => {
+    const node = treeEpicOf(contractId);
+    if (node === undefined) {
       return undefined;
     }
     return {
-      questions: record.stage.questions,
-      log: record.log,
-      onAnswer: (question, answer) => answerDesign(holder.id, question, answer),
+      words: epicRowWords(node, now).words,
+      detail: newerDetail(epics.details.get(contractId), askedDetails.get(contractId)),
     };
   };
   // The design of the open contract is read when the contract opens, so the questions it carries can draw, and again when
@@ -2843,33 +2856,81 @@ export function App({
         card={{ contracts, epicOf: treeEpicOf, onOpenEpic: navigated(openEpic), now }}
       />
     );
+  // contractBand is the band under the held contract's head: its design's pin and a chip for each of the design's contracts.
+  // A contract proposed with no design of its own has none. The band reads the design's proposed contracts again when the
+  // design's listing or any of its contracts' changes moves.
+  const contractStamp =
+    contractDesign === undefined
+      ? ""
+      : `${contractDesignListing} ${contracts
+          .filter((listed) => contractDesign.contracts.some((member) => member.id === listed.id))
+          .map((listed) => `${listed.id}@${listed.changed}`)
+          .join(" ")}`;
+  // contractRecordStamp moves when the open contract's listing changes or a question of its design is answered, and the
+  // record then reads the contract again, so what is left is the server's at that moment.
+  const contractRecordQuestions =
+    contract === undefined
+      ? ""
+      : (contractDesignOf(contract.id)?.questions ?? []).map((question) => `${question.id}:${question.answered}`).join(",");
+  const contractRecordStamp =
+    contract === undefined ? "" : `${contract.version}@${contract.changed}/${contract.state} ${contractRecordQuestions}`;
+  const contractBand =
+    contract === undefined ||
+    contractDesign === undefined ||
+    contractDesign.ofOne ||
+    contractDesign.contracts.every((member) => member.id === contractDesign.id) ? null : (
+      <ContractBand
+        key={contractDesign.id}
+        design={contractDesign}
+        current={contract.id}
+        clients={clients}
+        stamp={contractStamp}
+        epicMarkOf={(id) => {
+          const node = treeEpicOf(id);
+          return node === undefined ? undefined : nodeMarkDetail(node);
+        }}
+        onOpenDesign={navigated(() => openDesign(contractDesign.id))}
+        onOpenContract={(id) => {
+          if (contracts.some((candidate) => candidate.id === id)) {
+            navigated(openContractPanel)(id);
+          }
+        }}
+      />
+    );
   const contractPage =
     contract === undefined ? null : (
-      <section class="page contract-page" aria-label="contract">
-        <TitleRow
-          crumbs={[{ label: contractSlug(contract.id) }, { label: "contract" }]}
-          state={statePill(contract.state)}
-          onBack={framed ? undefined : closeContract}
-          strip={pageStrip(null, null)}
-        />
-        <ContractRecord
-          key={contract.id}
-          id={contract.id}
-          clients={clients}
-          writer={writerOf}
-          hasEpic={listsEpic(epics, contract.id)}
-          read={contractRead}
-          onRead={readContract}
-          live={contractLiveRow !== null}
-          onAbout={talkAbout}
-          aboutId={about?.id}
-          onTalk={
-            wide || contractLiveRow === null || contract.state !== "proposed" ? undefined : () => setTalking(true)
-          }
-          onOpenEpic={navigated(openEpic)}
-          design={contractDesignOf(contract.id)}
-        />
-      </section>
+      <>
+        {contractBand}
+        <section class="page contract-page" aria-label="contract">
+          <TitleRow
+            crumbs={[{ label: contractSlug(contract.id) }, { label: "contract" }]}
+            state={statePill(contract.state)}
+            onBack={framed ? undefined : closeContract}
+            strip={pageStrip(null, null)}
+          />
+          <ContractRecord
+            key={contract.id}
+            id={contract.id}
+            clients={clients}
+            writer={writerOf}
+            hasEpic={listsEpic(epics, contract.id)}
+            live={contractLiveRow !== null}
+            narrow={!wide}
+            stamp={contractRecordStamp}
+            now={now}
+            onAbout={talkAbout}
+            aboutId={about?.id}
+            onTalk={
+              wide || contractLiveRow === null || contract.state !== "proposed" ? undefined : () => setTalking(true)
+            }
+            onOpenEpic={navigated(openEpic)}
+            onOpenWriter={closeContract}
+            design={contractDesignOf(contract.id)}
+            listed={contractDesign}
+            epic={contractEpicOf(contract.id)}
+          />
+        </section>
+      </>
     );
 
   // steeredBar is an epic's ended bar, which steers the epic from another conversation, and whose current steering is
@@ -2943,10 +3004,12 @@ export function App({
               clients={clients}
               writer={writerOf}
               hasEpic
-              read={contractRead}
-              onRead={readContract}
               live={false}
+              narrow={!wide}
+              now={now}
               design={contractDesignOf(listed.id)}
+              listed={designs.find((candidate) => candidate.contracts.some((member) => member.id === listed.id))}
+              epic={contractEpicOf(listed.id)}
             />
           </section>
         );

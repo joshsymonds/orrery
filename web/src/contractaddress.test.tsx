@@ -27,7 +27,10 @@ const contractId = "tidepool/tide-alerts";
 const conversation = "sess-tide-16";
 // recordTitle is the title of the newest version's body, which the record draws as its heading.
 const recordTitle = tideProposed.versions.at(-1)?.contract?.title ?? "";
-const noLive = "Its conversation has ended: you can accept it or set it aside, but not change it.";
+// noLive is round 8's ended sentence in the contract's foot (contract.js acceptBar, noConversation), which names the way a
+// contract can be changed again: a conversation taking up its design.
+const noLive =
+  "Its conversation has ended: you can accept it or set it aside, but nothing can change it until a conversation takes the design up.";
 
 const contractAddress: Address = { view: "inbox", entry: { kind: "contract", id: contractId } };
 

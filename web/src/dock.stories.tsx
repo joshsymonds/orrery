@@ -98,7 +98,7 @@ function AboutDraft() {
       {...base}
       facts={facts({ state: "waiting" })}
       about="The harbour office gets the same alert many times."
-      aboutId="F2"
+      aboutId="office-alerts F2"
       inputRef={field}
     />
   );
