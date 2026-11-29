@@ -8,9 +8,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/protocol"
 )
 
-// TestTitleWrittenOnceNewClaudeSession checks that an update binding a Claude session other than the pane's unsets the
-// pane's label and conversation summary, and that an update with the same session id unsets neither.
-func TestTitleWrittenOnceNewClaudeSession(t *testing.T) {
+// TestTitleWrittenOnceNewClaudeSessionEndsRenameConversation checks that an update binding a Claude session other than
+// the pane's unsets the pane's label and conversation summary, and that an update with the same session id unsets
+// neither. A renamed label is the label it holds, so a new Claude session ends a rename as it ends a model title.
+func TestTitleWrittenOnceNewClaudeSessionEndsRenameConversation(t *testing.T) {
 	const (
 		heldSession = "synthetic-session-titled"
 		newSession  = "synthetic-session-new"
