@@ -312,7 +312,7 @@ test("WorkLink: no link holds a chevron, a state word or an ask", async () => {
     for (const [index, link] of links.entries()) {
       assert.equal(link.children.length, 2, "a link is its face and its name, and nothing else");
       assert.equal(link.lastElementChild?.textContent, items[index].name, "its name is its words");
-      assert.equal(link.querySelector(".chevron, .pill, .st, .sub"), null, "no chevron, pill, state or ask");
+      assertNone(link.querySelector(".chevron, .pill, .st, .sub"), "no chevron, pill, state or ask");
     }
   });
 });

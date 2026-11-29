@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -182,6 +183,51 @@ func TestJudgeLoopUnmetTwiceEndsGoalUnmetKeepingReturn(t *testing.T) {
 	judgeLoopCheckVerdict(t, row.Verdicts[1], 2, "unmet", "second gap", "end")
 }
 
+// TestJudgeLoopUnmetOnANewTreeIsSentBackAgain runs a writing step whose judge finds three done returns unmet. The second
+// return's commit changes a file, so its unmet verdict is sent back too; the third's commit is the second amended with
+// only its message changed, the same tree, so its unmet verdict repeats one on that tree and ends the step goal_unmet.
+func TestJudgeLoopUnmetOnANewTreeIsSentBackAgain(t *testing.T) {
+	t.Parallel()
+	dir, start := stepDoneRepo(t)
+	haiku := &judgeLoopHaiku{replies: []judgeLoopReply{
+		judgeLoopVerdict("unmet", "first gap"),
+		judgeLoopVerdict("unmet", "second gap"),
+		judgeLoopVerdict("unmet", "third gap"),
+	}}
+	f := newJudgeLoopFixture(t, haiku, stepDoneWriting(dir, start, nil, time.Minute, &fakeGatePools{}))
+	_, done := f.start(t)
+
+	first := stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "first\n"})
+	f.run.Return(stepDoneReturn(first))
+	waitUntil(t, engineOf(f.run), "the first unmet return is sent back", func() bool {
+		return len(f.sessions.continuedTexts()) == 1
+	})
+	second := stepGitTestCommit(t, dir, map[string]string{stepDoneOwned: "second\n"})
+	f.run.Return(stepDoneReturn(second))
+	waitUntil(t, engineOf(f.run), "the second unmet return, on a new tree, is sent back", func() bool {
+		return len(f.sessions.continuedTexts()) == 2
+	})
+	stepGitTestRun(t, dir, "commit", "-q", "--amend", "--allow-empty", "-m", "the same change, reworded")
+	amended := stepGitTestRun(t, dir, "rev-parse", "HEAD")
+	f.run.Return(stepDoneReturn(amended))
+	waitRunEnd(t, done)
+
+	continued := f.sessions.continuedTexts()
+	if len(continued) != 2 || !strings.HasSuffix(continued[1], judgeLoopContinueWriting) {
+		t.Fatalf("Continue texts = %q, want two, each saying what ends the step", continued)
+	}
+	row := f.row(t)
+	if row.End != "goal_unmet" || row.Reason != "third gap" {
+		t.Fatalf("end = %q reason %q, want goal_unmet with the third reason", row.End, row.Reason)
+	}
+	trees := []string{
+		stepGitTestRun(t, dir, "rev-parse", first+"^{tree}"), stepGitTestRun(t, dir, "rev-parse", second+"^{tree}"),
+	}
+	if !slices.Equal(row.LoopJudged, trees) {
+		t.Errorf("judged trees = %q, want the two trees sent back, %q", row.LoopJudged, trees)
+	}
+}
+
 func TestJudgeLoopWritingStepInputCarriesDiffStatAndGateTail(t *testing.T) {
 	t.Parallel()
 	dir, start := stepDoneRepo(t)
@@ -289,7 +335,7 @@ func TestJudgeLoopFailingCheckIsNeverJudged(t *testing.T) {
 	f := newJudgeLoopFixture(t, haiku, stepDoneWriting(dir, start, nil, time.Minute, &fakeGatePools{}))
 	_, done := f.start(t)
 
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(commit))
 	}
 	waitRunEnd(t, done)

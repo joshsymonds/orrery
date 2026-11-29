@@ -83,6 +83,7 @@ func TestTaskVersionEvidenceChangeRunsRedAtTheTaskBase(t *testing.T) {
 	f.pass()
 	want := passRun{
 		id: RunID(passEpic, 1, StageRed, 1, 1), epic: passEpic, seq: 1, revision: task.Build.Base, phase: StageRed,
+		retried: true,
 	}
 	if got := f.lastRun(); got != want {
 		t.Errorf("last evidence run = %+v, want %+v", got, want)

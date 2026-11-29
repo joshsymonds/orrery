@@ -66,43 +66,76 @@ func (e *Evidence) readoptDrive(ctx context.Context, repo string, run store.Evid
 	}
 }
 
-// readoptJudge gives judging run its verdict as judgeRun does. It waits for the judge step the run holds, or for the judge a
-// restart finds under the next derived id, and a judge that ends with no verdict is followed by another, up to evidenceJudgeTries
-// attempts in all. A run that holds no judge step and has a verdict without a judge (see unjudgedVerdict) is recorded with it,
-// and no judge starts. The verdict is recorded once.
+// readoptJudge gives judging run its verdict as judgeRun does. It waits for the judge step the run holds, or for the
+// judge a restart finds under the next derived id, and decides what follows its end as judgeNext does, comparing it
+// with the ends of every judge before it (see judgeEndsBefore); a judge that follows runs as judgeOn runs it. A run
+// that holds no judge step and has a verdict without a judge (see unjudgedVerdict) is recorded with it, and no judge
+// starts. The verdict is recorded once.
 func (e *Evidence) readoptJudge(ctx context.Context, repo string, run store.EvidenceRun) {
 	step, judges, err := e.readoptJudgeStep(ctx, run)
 	if err != nil {
 		e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", err)
 		return
 	}
-	verdict, reason := "", ""
 	if step == "" {
 		if unjudged, why, ok := e.unjudgedVerdict(ctx, repo, run); ok {
 			e.recordVerdict(ctx, run, unjudged, why)
 			return
 		}
-	}
-	if step != "" {
-		row, waitErr := e.awaitJudge(ctx, step)
-		if waitErr != nil {
-			e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", waitErr)
+		seen, endsErr := e.judgeEndsBefore(ctx, run, judges+1)
+		if endsErr != nil {
+			e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", endsErr)
 			return
 		}
-		verdict, reason = judgeVerdict(row)
+		e.judgeOn(ctx, repo, run, judges, seen)
+		return
 	}
-	for tries := judges; verdict == "" && tries < evidenceJudgeTries; tries++ {
-		var started bool
-		started, verdict, reason, err = e.judgeOnce(ctx, repo, run, judges+1)
+	next, err := e.readoptNext(ctx, run, step, judges)
+	if err != nil {
+		e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", err)
+		return
+	}
+	if !next.again {
+		e.recordVerdict(ctx, run, next.verdict, next.reason)
+		return
+	}
+	e.judgeOn(ctx, repo, run, judges, next.seen)
+}
+
+// readoptNext waits for step, judge number judges of run, to end, and returns what follows it, as judgeNext decides
+// with the ends of every judge before it (see judgeEndsBefore). An error is returned when the step cannot be waited for
+// or read.
+func (e *Evidence) readoptNext(ctx context.Context, run store.EvidenceRun, step string, judges int) (judgeStep, error) {
+	row, err := e.awaitJudge(ctx, step)
+	if err != nil {
+		return judgeStep{}, err
+	}
+	seen, err := e.judgeEndsBefore(ctx, run, judges)
+	if err != nil {
+		return judgeStep{}, err
+	}
+	return judgeNext(row, seen), nil
+}
+
+// judgeEndsBefore returns the ends of the judges before judge number judge of run, as judgeNext compares them: the end
+// of each judge from number 1 to judge-1 that has one, read from the store under its derived id. A judge the store does
+// not hold, one that has not ended, and one that was stopped or that a restart ended, which judgeNext does not compare
+// (judgeEndCompared), add none, so a first judge has none. An error is returned when a step cannot be read.
+func (e *Evidence) judgeEndsBefore(ctx context.Context, run store.EvidenceRun, judge int) ([]string, error) {
+	var ends []string
+	for n := 1; n < judge; n++ {
+		row, err := e.store.Step(ctx, evidenceJudgeID(run.ID, n))
+		if errors.Is(err, store.ErrNoStep) {
+			continue
+		}
 		if err != nil {
-			e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", err)
-			return
+			return nil, fmt.Errorf("judge %d of evidence run %s: %w", n, run.ID, err)
 		}
-		if started {
-			judges++
+		if row.End != "" && judgeEndCompared(row.End) {
+			ends = append(ends, row.End)
 		}
 	}
-	e.recordVerdict(ctx, run, verdict, reason)
+	return ends, nil
 }
 
 // readoptJudgeStep returns the judge step run holds and the judges the store counts for it. A run's next judge starts under the

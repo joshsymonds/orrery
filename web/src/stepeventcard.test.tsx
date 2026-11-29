@@ -12,7 +12,7 @@ import { noEpics } from "./epics";
 import { liveEpoch } from "./fixtures/clock";
 import { follow } from "./follow";
 import { Reader } from "./reader";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn, until } from "./testwait";
 
 // The step event cards over the reader and the fake transport: a reader follows a session's conversation through a fake
@@ -376,7 +376,7 @@ test("StepEventCard: a step whose event names an epic opens its page through ope
       "the card still draws its brief",
     );
 
-    assert.equal(withoutEpic.querySelector(".step-head"), null, "a card with no epic draws no open control");
+    assertNone(withoutEpic.querySelector(".step-head"), "a card with no epic draws no open control");
     await click(labelOf(withoutEpic));
     assert.deepEqual(opened.steps, [[epic, "s1"]], "a card with no epic opens nothing");
     assert.deepEqual(opened.returned, [], "a click on the head reads no return");

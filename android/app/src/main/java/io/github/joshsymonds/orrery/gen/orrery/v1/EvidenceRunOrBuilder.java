@@ -132,7 +132,8 @@ public interface EvidenceRunOrBuilder extends
 
   /**
    * <pre>
-   * The judge's verdict: holds, fails, or empty when the judge gave none.
+   * The judge's verdict: holds, fails, undetermined when the judge found the evidence shows neither, or empty when the
+   * judge gave none.
    * </pre>
    *
    * <code>string verdict = 8 [json_name = "verdict"];</code>
@@ -141,7 +142,8 @@ public interface EvidenceRunOrBuilder extends
   java.lang.String getVerdict();
   /**
    * <pre>
-   * The judge's verdict: holds, fails, or empty when the judge gave none.
+   * The judge's verdict: holds, fails, undetermined when the judge found the evidence shows neither, or empty when the
+   * judge gave none.
    * </pre>
    *
    * <code>string verdict = 8 [json_name = "verdict"];</code>
@@ -152,7 +154,8 @@ public interface EvidenceRunOrBuilder extends
 
   /**
    * <pre>
-   * Why the judge gave no verdict. Empty otherwise.
+   * The judge's reasoning: what it found for holds or fails, what it found missing for undetermined, and how its step
+   * ended when it gave no verdict.
    * </pre>
    *
    * <code>string judge_reason = 9 [json_name = "judgeReason"];</code>
@@ -161,7 +164,8 @@ public interface EvidenceRunOrBuilder extends
   java.lang.String getJudgeReason();
   /**
    * <pre>
-   * Why the judge gave no verdict. Empty otherwise.
+   * The judge's reasoning: what it found for holds or fails, what it found missing for undetermined, and how its step
+   * ended when it gave no verdict.
    * </pre>
    *
    * <code>string judge_reason = 9 [json_name = "judgeReason"];</code>

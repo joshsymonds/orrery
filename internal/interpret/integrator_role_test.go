@@ -13,7 +13,8 @@ import (
 func TestIntegratorRoleTakesOriginsSideOfAMeasuredFile(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
-		"a baseline, a recorded measurement or a snapshot of measured values, such as a test CPU budget",
+		"a baseline, a recorded measurement or a snapshot of measured values, such as a recorded table of test times or " +
+			"binary sizes,",
 		"whose content the epic's Done gates or evidence commands measure again or check",
 		"Take origin's whole version of such a file, with took origin",
 		"even when the repository has a command that measures it again",
@@ -27,7 +28,7 @@ func TestIntegratorRoleTakesOriginsSideOfAMeasuredFile(t *testing.T) {
 			t.Errorf("integrator role lacks %q", want)
 		}
 	}
-	for _, path := range []string{"testdata/", "test-budget.json", "remote-test-budget-update"} {
+	for _, path := range []string{"testdata/", "test-budget.json", "remote-test-budget-update", "CPU budget"} {
 		if strings.Contains(integratorRole, path) {
 			t.Errorf("integrator role names the repository path %q", path)
 		}
@@ -95,7 +96,8 @@ func TestIntegratorRoleMergesCleanOrConflicting(t *testing.T) {
 // beside the gates; read the evidence commands as references; run heavy commands where the repository's own
 // instructions say they run without naming any one project's command; list every command it ran and its choice of each
 // Done gate; and return done only when all of them passed or failed for a cause it showed the merge did not bring. The
-// narrow-checks-as-a-default text it replaces is gone.
+// narrow-checks-as-a-default text it replaces is gone, and the places it names where the sides meet name no one
+// repository's clients.
 func TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
@@ -105,9 +107,11 @@ func TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown(t *testing.T) {
 		"Read the epic's whole change since the merge base and origin's change since it",
 		"`git diff <merge base> HEAD` and `git diff <merge base> MERGE_HEAD` show each side's change",
 		"The merge needs checking where the two sides meet",
-		"a migration or schema and the code that reads it, generated code and the sources it is made from, the web " +
-			"client, the Android app, and the documents that cite code either side moved. A gate that checks any such " +
-			"place runs.",
+		"a migration or schema and the code that reads it, generated code and the sources it is made from, each " +
+			"client, app or module the repository builds from code either side changed, and the documents that cite " +
+			"code either side moved. A gate that checks any such place runs.",
+		"such as a gate that checks only one client or module when neither side changed it or anything it is built " +
+			"from.",
 		"A skip needs a reason grounded in what the two sides changed",
 		"When you cannot show that a skip is safe, run the gate",
 		"A gate declared always is never skipped.",
@@ -140,6 +144,8 @@ func TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown(t *testing.T) {
 		"not as a list to run",
 		"choose the narrowest command that shows the merge holds there",
 		"may need no more than a build",
+		"the web client",
+		"Android",
 	} {
 		if strings.Contains(integratorRole, gone) {
 			t.Errorf("integrator role still says %q", gone)
@@ -160,7 +166,7 @@ func TestIntegratorRoleDecidesWhetherEachEarlierVerdictStands(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
 		"Earlier reviews lists each release reviewer's verdict on the candidate it last read, with what its review " +
-			"returned, when the release made a candidate from this same release tip before origin's main moved past " +
+			"returned, when the release made a candidate from this same release tip before origin's default branch moved past " +
 			"it and git merges origin's commit into the tip without conflict",
 		"Origin since the reviewed candidates gives origin's change since each such candidate",
 		"For each reviewer Earlier reviews lists, decide whether its verdict still stands for the merge you make.",
@@ -224,7 +230,7 @@ func TestIntegratorRoleJudgesAFailedCheck(t *testing.T) {
 		"run the failing test again, alone or a few times, run the same command on origin's commit or on the release tip",
 		"a test that ran past a time limit on a busy machine says little about the code",
 		"A failure the merge did not cause does not stop the merge: a flaky test that neither side's change reaches, a " +
-			"failure of the machine or the network, or a failure origin's main already has",
+			"failure of the machine or the network, or a failure origin's default branch already has",
 		"A failure in code either side changed, or that either side's change reaches, counts against the merge until " +
 			"you show otherwise, and so does a failure you cannot explain.",
 		"say in the check's result and in the evidence what failed, what you did to find out why, and what that " +

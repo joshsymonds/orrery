@@ -22,7 +22,7 @@ func writeResumeFiles(t *testing.T, dir string) {
 
 // writeResumeNext writes fakeclaude.next into dir, so the resume prompt plays READDONE, which holds its turn until
 // releaseResumedTurn lets it finish. The steps these tests resume are read-only, so the resumed turn returns done
-// without a commit: a commit there would move the checkout and end the step checks_failed.
+// without a commit: a commit there would move the checkout and fail the return's checkout check.
 func writeResumeNext(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "fakeclaude.next"), []byte("READDONE"), 0o600); err != nil {

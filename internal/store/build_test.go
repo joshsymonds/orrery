@@ -92,10 +92,12 @@ func TestSetTaskBuildStoresEveryFieldFromTheReadBuild(t *testing.T) {
 
 	from := buildTaskOf(t, s, 1).Build
 	to := TaskBuild{
-		Stage: "implement", Base: buildBase, Attempt: 2, Rerun: 1, NoVerdict: 1, Held: "parked",
+		Stage: "implement", Base: buildBase, Attempt: 2, Rerun: 1, Held: "parked",
 		Step: "step-implement-2", RedRun: "red-run", GreenRun: "green-run", Revision: "abc1234",
 		Failure: "red: the conclusion holds at the base", Review: "reviewed",
 		Refs: "refs/heads/main=abc1234", GatePos: 1, FindingPos: 2,
+		NoVerdicts: `[{"name":"step-implement-1","key":"example-key"}]`,
+		Decided:    `[{"name":"T1-request-1","key":"example-decision"}]`,
 	}
 	if err := s.SetTaskBuild(ctx, buildEpic, 1, from, to); err != nil {
 		t.Fatalf("SetTaskBuild: %v", err)
@@ -166,7 +168,7 @@ func TestBuildEpicsListsEpicsWithBaseAndAnOpenTaskUnlessEnded(t *testing.T) {
 		onlyDone   = "orrery-1a2b3c4/only-done"
 		noTasks    = "orrery-1a2b3c4/no-tasks"
 	)
-	endedPhases := []string{"met_at_base", "clean", "ended_with_gaps", "released", "done", "stopped"}
+	endedPhases := []string{"clean", "ended_with_gaps", "released", "done", "stopped"}
 	stored := func(id, base, phase string) {
 		row := fullEpic(id)
 		row.Base, row.Phase = base, phase

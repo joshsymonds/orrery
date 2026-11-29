@@ -27,7 +27,7 @@ const noticesSeenPath = "/orrery.v1.Notices/Seen";
 const noticesListPath = "/orrery.v1.Notices/List";
 const apiRow = "pane:box:%1";
 const webRow = "pane:box:%2";
-const limitKey = "five-hour@1800000000";
+const alertKey = "five-hour-alert";
 // clockSeconds is the page's instant in unix seconds, which the age test sets on the mocked clock.
 const clockSeconds = 1_800_000_000;
 // A poll interval far longer than any test waits, so the rows load once, when the page starts.
@@ -376,20 +376,20 @@ test("NoticeStack: Open the conversation on a waiting pane notice sends Seen wit
     assert.equal(isCursored(root, apiRow), false, "the cursor is still on the api row");
   }));
 
-test("NoticeStack: a limit notice has no open control, and its Dismiss sends Seen and moves nothing", (t) =>
+test("NoticeStack: an alert notice has no open control, and its Dismiss sends Seen and moves nothing", (t) =>
   withPage(t.signal, async (root, server) => {
     assert.equal(clickRow(root, webRow), true, "no row for the web pane");
     await until(t.signal, () => isCursored(root, webRow), "the cursor on the web row");
-    sendNotice(server, shownMessage({ limit: limitKey }, "limit reached"));
-    await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "the limit notice in the stack");
+    sendNotice(server, shownMessage({ alert: alertKey }, "limit reached"));
+    await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "the alert notice in the stack");
     assert.deepEqual(
       [...(rowOf(root, "limit reached")?.querySelectorAll("button") ?? [])].map((button) => button.textContent),
       ["Dismiss"],
-      "the limit notice has an open control",
+      "the alert notice has an open control",
     );
     assert.equal(clickRowControl(root, "limit reached", true), true, "no Dismiss for the notice");
     await until(t.signal, () => server.seen.length === 1, "the Seen report");
-    assert.equal(server.seen[0].limit, limitKey);
+    assert.equal(server.seen[0].alert, alertKey);
     assert.equal(isCursored(root, webRow), true, "the cursor left the web row");
     assert.equal(isCursored(root, apiRow), false, "the cursor moved to the api row");
   }));
@@ -454,7 +454,7 @@ test("NoticeStack: Dismiss takes its row off at once, sends Seen for its key, an
     t.signal,
     async (root, server) => {
       sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
-      sendNotice(server, shownMessage({ limit: limitKey }, "limit reached"));
+      sendNotice(server, shownMessage({ alert: alertKey }, "limit reached"));
       await until(t.signal, () => stackRows(root).length === 2, "both notices in the stack", { step: settle });
       await act(() => {
         clickRowControl(root, "web needs you", true);
@@ -687,7 +687,7 @@ test("NoticeStack: a notice for an epic the list does not hold moves the cursor 
       await until(t.signal, () => rowOf(root, title) !== undefined, "the notice in the stack");
       assert.equal(clickRowControl(root, title), true, "no control for the notice");
       await until(t.signal, () => server.seen.length === 1, "the Seen report");
-      sendNotice(server, shownMessage({ limit: limitKey }, "limit reached"));
+      sendNotice(server, shownMessage({ alert: alertKey }, "limit reached"));
       await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "a later notice, drawn after the click");
       assert.equal(isCursored(root, epicKeyOf(asking)), true, "the cursor left the epic");
       assert.deepEqual(scrolled, []);

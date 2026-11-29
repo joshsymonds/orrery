@@ -35,7 +35,6 @@ class NoticeKeysTest {
         pane = pane,
         session = "",
         epic = epic,
-        limit = "",
         alert = "",
         state = "waiting",
         title = "",

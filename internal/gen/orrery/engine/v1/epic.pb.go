@@ -1050,9 +1050,11 @@ type EvidenceRun struct {
 	Artifacts []*EvidenceArtifact `protobuf:"bytes,13,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
 	// The id of the judge's step; empty until the run is judged.
 	JudgeStep string `protobuf:"bytes,14,opt,name=judge_step,json=judgeStep,proto3" json:"judge_step,omitempty"`
-	// The judge's verdict: holds, fails, or empty when the judge gave none.
+	// The judge's verdict: holds, fails, undetermined when the judge found the evidence shows neither, or empty when the
+	// judge gave none.
 	Verdict string `protobuf:"bytes,15,opt,name=verdict,proto3" json:"verdict,omitempty"`
-	// Why the judge gave no verdict. Empty otherwise.
+	// The judge's reasoning: what it found for holds or fails, what it found missing for undetermined, and how its step
+	// ended when it gave no verdict.
 	JudgeReason string `protobuf:"bytes,16,opt,name=judge_reason,json=judgeReason,proto3" json:"judge_reason,omitempty"`
 	// Whether the run passes its phase: red when the conclusion fails; green when it holds and the capture exited 0.
 	Passed bool `protobuf:"varint,17,opt,name=passed,proto3" json:"passed,omitempty"`
@@ -4935,14 +4937,11 @@ func (x *CreateEpicRequest) GetHost() string {
 	return ""
 }
 
-// CreateEpicResponse carries the stored epic and the warnings its contract drew. The epic is stored with them.
+// CreateEpicResponse carries the stored epic.
 type CreateEpicResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The stored epic.
-	Epic *StoredEpic `protobuf:"bytes,1,opt,name=epic,proto3" json:"epic,omitempty"`
-	// One warning for each lint finding that does not refuse the contract: a go test whose -run pattern matches a test at
-	// the base, or a release step that names a fixed version. Each names its field and reason.
-	Warnings      []string `protobuf:"bytes,2,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	Epic          *StoredEpic `protobuf:"bytes,1,opt,name=epic,proto3" json:"epic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4980,13 +4979,6 @@ func (*CreateEpicResponse) Descriptor() ([]byte, []int) {
 func (x *CreateEpicResponse) GetEpic() *StoredEpic {
 	if x != nil {
 		return x.Epic
-	}
-	return nil
-}
-
-func (x *CreateEpicResponse) GetWarnings() []string {
-	if x != nil {
-		return x.Warnings
 	}
 	return nil
 }
@@ -8085,10 +8077,9 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\bworkflow\x18\x03 \x01(\tR\bworkflow\x12\x0e\n" +
 	"\x02id\x18\x04 \x01(\tR\x02id\x12\x12\n" +
 	"\x04base\x18\x05 \x01(\tR\x04base\x12\x12\n" +
-	"\x04host\x18\x06 \x01(\tR\x04hostJ\x04\b\x01\x10\x02R\bcontract\"b\n" +
+	"\x04host\x18\x06 \x01(\tR\x04hostJ\x04\b\x01\x10\x02R\bcontract\"V\n" +
 	"\x12CreateEpicResponse\x120\n" +
-	"\x04epic\x18\x01 \x01(\v2\x1c.orrery.engine.v1.StoredEpicR\x04epic\x12\x1a\n" +
-	"\bwarnings\x18\x02 \x03(\tR\bwarnings\":\n" +
+	"\x04epic\x18\x01 \x01(\v2\x1c.orrery.engine.v1.StoredEpicR\x04epicJ\x04\b\x02\x10\x03R\bwarnings\":\n" +
 	"\x0eGetEpicRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\ahistory\x18\x02 \x01(\bR\ahistory\"C\n" +

@@ -15,8 +15,8 @@ import (
 // other contract's design must have a counted discovery, and nothing that names the contract may be open: no ledger
 // item whose contract is the contract or empty may have disposition open, and no question whose contract is the
 // contract or empty may be unanswered. Findings and questions naming another contract of the design do not refuse it.
-// A refusal is a failed precondition that names its reason, a contract no one holds is not found, and a failed read is
-// internal.
+// A refusal is a failed precondition that names its reason and the tool that settles it (design_steelman,
+// design_dispose or design_answer), a contract no one holds is not found, and a failed read is internal.
 func (s *Service) AcceptCheck(ctx context.Context, contract string) error {
 	staged, err := s.cfg.Store.ContractStaged(ctx, contract)
 	switch {
@@ -37,8 +37,11 @@ func (s *Service) AcceptCheck(ctx context.Context, contract string) error {
 	}
 	if !state.discoveryCounted {
 		return refuse(connect.CodeFailedPrecondition, fmt.Sprintf(
-			"accept: design %s has no counted discovery; its steelman discovery has not returned, or returned BLOCKED",
-			design))
+			"accept: design %s has no counted discovery; its steelman discovery has not returned, or returned BLOCKED; "+
+				"design_steelman runs the discovery pass, again after a BLOCKED one, and design_stage shows a pass "+
+				"still running",
+			design,
+		))
 	}
 	ledger, _, err := s.ledgerOf(ctx, design)
 	if err != nil {
@@ -47,7 +50,8 @@ func (s *Service) AcceptCheck(ctx context.Context, contract string) error {
 	for _, item := range ledger {
 		if item.Disposition == store.DispositionOpen && namesContract(item.Contract, contract) {
 			return refuse(connect.CodeFailedPrecondition, fmt.Sprintf(
-				"accept: item %s is open and names %s", item.ID, contractNameOf(item.Contract)))
+				"accept: item %s is open and names %s; design_dispose stores its disposition", item.ID,
+				contractNameOf(item.Contract)))
 		}
 	}
 	questions, err := s.cfg.Store.DesignQuestions(ctx, design)
@@ -57,7 +61,8 @@ func (s *Service) AcceptCheck(ctx context.Context, contract string) error {
 	for _, question := range questions {
 		if question.Answered.IsZero() && namesContract(question.Contract, contract) {
 			return refuse(connect.CodeFailedPrecondition, fmt.Sprintf(
-				"accept: question %d is unanswered and names %s", question.Seq, contractNameOf(question.Contract)))
+				"accept: question %d is unanswered and names %s; design_answer answers it", question.Seq,
+				contractNameOf(question.Contract)))
 		}
 	}
 	return nil

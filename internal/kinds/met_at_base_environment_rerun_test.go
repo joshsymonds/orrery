@@ -17,6 +17,13 @@ func envRedExited(part string) store.EvidenceRun {
 	}
 }
 
+// withStderr returns run with a reason that quotes stderr, as a capture that exited store.EnvironmentExit with that
+// stderr records it.
+func withStderr(run store.EvidenceRun, stderr string) store.EvidenceRun {
+	run.NotCaptured = store.EnvironmentNotCaptured("", stderr)
+	return run
+}
+
 // envRedJudgedHolds returns an ended red run of part at the epic's base whose verdict holds, so its conclusion already
 // holds at the base.
 func envRedJudgedHolds(part string) store.EvidenceRun {
@@ -57,7 +64,7 @@ func TestMetAtBaseQuestionEnvironmentExitRerunJudgedHolds(t *testing.T) {
 		"rerun judged holds ends the evidence node failed",
 		nodeWith(testRev, true),
 		rows,
-		Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 red: failed"},
+		Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 red: failed: judged holds"},
 	}})
 }
 
@@ -88,8 +95,9 @@ func TestMetAtBaseQuestionEnvironmentExitRerunPassedAtBase(t *testing.T) {
 	}
 }
 
-// TestMetAtBaseQuestionEnvironmentExitThirdRunRead checks that after two runs exited store.EnvironmentExit, MetAtBase
-// reads the third run, and names the Requirement when that run was judged holds.
+// TestMetAtBaseQuestionEnvironmentExitThirdRunRead checks that after two runs exited store.EnvironmentExit, each with
+// its own stderr so the second was rerun too, MetAtBase reads the third run, and names the Requirement when that run
+// was judged holds.
 func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 	t.Parallel()
 	node := Node{Run: store.NodeRun{ID: testRunID, Kind: "evidence", Attempt: 1}}
@@ -97,7 +105,11 @@ func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 	rows := Rows{
 		Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1}},
 		Evidence: []store.EvidenceRun{
-			envRedExited("R1"), envRedExited("R1 rerun"), envRedJudgedHolds("R1 rerun rerun"),
+			envRedExited(
+				"R1",
+			),
+			withStderr(envRedExited("R1 rerun"), "gate-remote: the box went away (exit 75)"),
+			envRedJudgedHolds("R1 rerun rerun"),
 		},
 	}
 	if got, want := MetAtBase(node, rows), []string{"R1"}; !reflect.DeepEqual(got, want) {
@@ -107,7 +119,7 @@ func TestMetAtBaseQuestionEnvironmentExitThirdRunRead(t *testing.T) {
 		"third run judged holds ends the evidence node failed",
 		nodeWith(testRev, true),
 		rows,
-		Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 red: failed"},
+		Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 red: failed: judged holds"},
 	}})
 }
 

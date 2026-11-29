@@ -662,7 +662,7 @@ data class EpicRow(
 )
 
 /**
- * One notice in the notice history, from List. [pane], [session], [epic], [limit] and [alert] are the notice's key: exactly
+ * One notice in the notice history, from List. [pane], [session], [epic] and [alert] are the notice's key: exactly
  * one is set. [blockKind] and [blockRef] name the block of the epic's page the notice opens on, empty when it opens the
  * epic view. [time] is when the router delivered the notice, in unix seconds; [read] is whether the owner has read it.
  * [host] is the host the key's pane or session is on, empty for the controller's own.
@@ -671,7 +671,6 @@ data class NoticeRow(
     val pane: String,
     val session: String,
     val epic: String,
-    val limit: String,
     val alert: String,
     val state: String,
     val title: String,
@@ -1868,7 +1867,6 @@ class OrreryClient(
                 .setPane(row.pane)
                 .setSession(row.session)
                 .setEpic(row.epic)
-                .setLimit(row.limit)
                 .setAlert(row.alert)
                 .setHost(row.host)
                 .build(),
@@ -2052,7 +2050,6 @@ class OrreryClient(
             pane = key.pane,
             session = key.session,
             epic = key.epic,
-            limit = key.limit,
             alert = key.alert,
             host = key.host,
             state = state,

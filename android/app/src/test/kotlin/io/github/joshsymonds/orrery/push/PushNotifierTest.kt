@@ -257,11 +257,9 @@ class PushNotifierTest {
     }
 
     @Test
-    fun limitAndAlertNoticesOfferNoActions() {
-        notifier.show(idleEvent.copy(pane = "", project = "Weekly usage limit reached", limit = "weekly"))
+    fun alertNoticesOfferNoActions() {
         notifier.show(idleEvent.copy(pane = "", project = "tide-alerts", state = "done", alert = "severe"))
 
-        assertTrue(posted(notificationId(host, "weekly")).actions.isNullOrEmpty())
         assertTrue(posted(notificationId(host, "alert:severe")).actions.isNullOrEmpty())
     }
 
@@ -575,16 +573,6 @@ class PushNotifierTest {
             assertEquals("Summary for ${case.slug}", textOf(notification))
             assertEquals(case.channelId, notification.channelId)
         }
-    }
-
-    @Test
-    fun limitNoticeIsTitledByProjectOnSilentChannel() {
-        notifier.show(idleEvent.copy(pane = "", project = "Weekly usage limit reached", summary = "Resets 15:10.", limit = "weekly"))
-
-        val notification = posted(notificationId(host, "weekly"))
-        assertEquals("Weekly usage limit reached", titleOf(notification))
-        assertEquals("Resets 15:10.", textOf(notification))
-        assertEquals(SILENT_CHANNEL_ID, notification.channelId)
     }
 
     @Test

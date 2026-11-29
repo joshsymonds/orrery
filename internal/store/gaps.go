@@ -2,19 +2,12 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
-
-// GapTurnBound is the most planner turns a gap is given: RecordGapTurn refuses a gap that has already had this many.
-const GapTurnBound = 2
-
-// ErrGapSpent reports that a gap has had GapTurnBound planner turns, so RecordGapTurn gives it no more.
-var ErrGapSpent = errors.New("gap has spent its planner turns")
 
 // GapDeclaration is one gap a planner turn declared it cannot resolve without the owner: the gap's id, the reason the
 // planner cannot resolve it, and what the planner recommends the owner do, release or correct.
@@ -30,13 +23,16 @@ type ReviewRerun struct {
 	Created        time.Time
 }
 
-// GapTurn is a turn a gap was given: the gap, the turn, the reason, and when it was recorded. Turn is the conclude gap
-// round the gap was given, 1 or 2, as StartGapRound records it, and not a planner turn seq.
+// GapTurn is a turn a gap was given: the gap, the turn, the reason, the stored base the epic held when the turn's gap
+// round started, the gap's signature then, what the gap was with no free text in it, and when it was recorded. Turn is
+// the number n of the conclude gap round G<n> that gave it, as StartGapRound records it, and is not a planner turn seq.
 type GapTurn struct {
-	Gap     string
-	Turn    int64
-	Reason  string
-	Created time.Time
+	Gap       string
+	Turn      int64
+	Reason    string
+	Base      string
+	Signature string
+	Created   time.Time
 }
 
 // checkGapDeclarations returns an error naming the first declaration whose recommendation is not release or correct.
@@ -125,35 +121,29 @@ func readReviewReruns(ctx context.Context, queries *sqlcgen.Queries, epic string
 	}), nil
 }
 
-// RecordGapTurn records in one write that gap of epic was given to planner turn turn, for reason, at at. Recording a gap
-// and turn that are already recorded changes nothing and returns nil. A gap that already has GapTurnBound turns, and no
-// record of turn, is an error wrapping ErrGapSpent, and writes nothing.
-func (s *Store) RecordGapTurn(ctx context.Context, epic, gap string, turn int64, reason string, at time.Time) error {
+// RecordGapTurn records in one write turn, a turn of a gap of epic, at at; its Created is not read. Recording a gap
+// and turn that are already recorded changes nothing and returns nil.
+func (s *Store) RecordGapTurn(ctx context.Context, epic string, turn GapTurn, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		return insertGapTurn(ctx, queries, epic, gap, turn, reason, at)
+		return insertGapTurn(ctx, queries, epic, turn, at)
 	})
 }
 
-// insertGapTurn records in the caller's write that gap of epic was given to turn for reason, at at. A gap and turn that
-// are recorded already change nothing and return nil. A gap that already has GapTurnBound turns, and no record of turn,
-// is an error wrapping ErrGapSpent, and writes nothing.
-func insertGapTurn(
-	ctx context.Context, queries *sqlcgen.Queries, epic, gap string, turn int64, reason string, at time.Time,
-) error {
-	given, err := queries.ListEpicGapTurnsOf(ctx, sqlcgen.ListEpicGapTurnsOfParams{Epic: epic, Gap: gap})
+// insertGapTurn records turn, a turn of a gap of epic, at at, in the caller's write. A gap and turn that are recorded
+// already change nothing and return nil.
+func insertGapTurn(ctx context.Context, queries *sqlcgen.Queries, epic string, turn GapTurn, at time.Time) error {
+	given, err := queries.ListEpicGapTurnsOf(ctx, sqlcgen.ListEpicGapTurnsOfParams{Epic: epic, Gap: turn.Gap})
 	if err != nil {
-		return fmt.Errorf("list turns of gap %s of epic %s: %w", gap, epic, err)
+		return fmt.Errorf("list turns of gap %s of epic %s: %w", turn.Gap, epic, err)
 	}
-	if slices.ContainsFunc(given, func(row sqlcgen.EpicGapTurn) bool { return row.Turn == turn }) {
+	if slices.ContainsFunc(given, func(row sqlcgen.EpicGapTurn) bool { return row.Turn == turn.Turn }) {
 		return nil
 	}
-	if len(given) >= GapTurnBound {
-		return fmt.Errorf("gap %s of epic %s has %d turns: %w", gap, epic, len(given), ErrGapSpent)
-	}
 	if err = queries.InsertEpicGapTurn(ctx, sqlcgen.InsertEpicGapTurnParams{
-		Epic: epic, Gap: gap, Turn: turn, Reason: reason, Created: at.Unix(),
+		Epic: epic, Gap: turn.Gap, Turn: turn.Turn, Reason: turn.Reason, Base: turn.Base, Signature: turn.Signature,
+		Created: at.Unix(),
 	}); err != nil {
-		return fmt.Errorf("insert turn %d of gap %s of epic %s: %w", turn, gap, epic, err)
+		return fmt.Errorf("insert turn %d of gap %s of epic %s: %w", turn.Turn, turn.Gap, epic, err)
 	}
 	return nil
 }
@@ -170,6 +160,9 @@ func readGapTurns(ctx context.Context, queries *sqlcgen.Queries, epic string) ([
 		return nil, fmt.Errorf("list gap turns of epic %s: %w", epic, err)
 	}
 	return mapInOrder(rows, func(row sqlcgen.EpicGapTurn) GapTurn {
-		return GapTurn{Gap: row.Gap, Turn: row.Turn, Reason: row.Reason, Created: time.Unix(row.Created, 0)}
+		return GapTurn{
+			Gap: row.Gap, Turn: row.Turn, Reason: row.Reason, Base: row.Base, Signature: row.Signature,
+			Created: time.Unix(row.Created, 0),
+		}
 	}), nil
 }

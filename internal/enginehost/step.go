@@ -46,7 +46,8 @@ const stepDefaultDone = "done"
 // stepDefaultGateLimit is the gate limit a step is stored with when it names no gate.
 const stepDefaultGateLimit = 30 * time.Minute
 
-// stepDefaultModelLimit is how long a step's model time may run when its StepStart names no limit.
+// stepDefaultModelLimit is the model time at which a step's watch first asks the monitor about overtime, and between each
+// later such question, when its StepStart names no limit. It never ends a step by itself.
 const stepDefaultModelLimit = 60 * time.Minute
 
 // StepStart describes a step to start. A writing step (ReadOnly false) runs in Workspace, a linked worktree, and its
@@ -54,7 +55,7 @@ const stepDefaultModelLimit = 60 * time.Minute
 // least one Owned path unless it is Unowned, or the start is refused with ErrBadOwned. A read-only step runs in
 // a detached worktree at Revision, which is removed when the step ends. Revision names the start commit and empty means
 // HEAD. DoneValue empty means "done", and ModelLimit zero means 60 minutes, the model-time limit the step is stored
-// with. Epic and Task are optional labels the step is stored with; a step with an empty Epic is never listed by List.
+// with, at each of which the watch asks the monitor whether the step is still progressing. Epic and Task are optional labels the step is stored with; a step with an empty Epic is never listed by List.
 // Caller is the session or pane that started the step, which the step is stored with (see store.StepAdd). A non-zero
 // Caller that names no sessions row is refused with ErrNoCaller, and a zero Caller is an in-process start.
 // Host is the orrery name of the host the start names, which the Steps service sets from the call's host field. Arrived
@@ -103,6 +104,10 @@ const stepDefaultModelLimit = 60 * time.Minute
 // check named return and sent back to the session, and a step with a ReturnCheck is never judged by Haiku. It is
 // Go-only: the Steps proto does not carry it, so only an in-process caller sets it.
 //
+// Unjudged, set, ends a done return that passes its checks done with no Haiku judge call, for a caller whose own gates
+// judge the step's work. The row stores it, so a re-adopted step is not judged either. It is Go-only, as ReturnCheck
+// is, so a step started through the Steps service is judged as before.
+//
 // Purpose is the step's purpose, stored with it. Empty asks Haiku for one from the step's prompt, when a Haiku caller is
 // configured; the answer is stored once it arrives, and the start does not wait for it (see askStepPurpose).
 //
@@ -134,6 +139,7 @@ type StepStart struct {
 	AgentGate   *gates.Gate
 	CommandGate *gates.Gate
 	ReturnCheck func(value json.RawMessage) []string
+	Unjudged    bool
 	Carry       []string
 }
 
@@ -180,6 +186,8 @@ type StepStore interface {
 // can wake that epic's flow. A nil EpicWake does nothing.
 // Hosts resolves the host names steps are stamped with to the Host their git and worktrees run on. A nil Hosts is
 // hostexec.LocalHosts, which every name resolves to the local host.
+// Checks runs the test runs each agent gate step's returns ask for, as node checks of the step (see
+// stepRun.gateReturned). A nil Checks runs none, and such a return ends by its verdict.
 type StepsConfig struct {
 	Sessions     stepSessions
 	Store        StepStore
@@ -197,6 +205,7 @@ type StepsConfig struct {
 	ReadoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	Stored       func()
 	EpicWake     func(epic string)
+	Checks       *NodeChecks
 	// Host is the Steps' own host name, which a start runs on when no epic, host, default or arrived host names another.
 	Host  string
 	Hosts hostexec.Hosts
@@ -236,6 +245,7 @@ type Steps struct {
 	readoptGate  func(ctx context.Context, row store.StepRow) (*gates.Gate, error)
 	stored       func()
 	epicWake     func(epic string)
+	checks       stepTestRuns
 	host         string
 	hosts        hostexec.Hosts
 	placement    HostPlacer
@@ -293,6 +303,9 @@ func NewSteps(cfg StepsConfig) *Steps {
 		starting:     map[string]bool{},
 		subs:         map[*StepSubscription]bool{},
 	}
+	if cfg.Checks != nil {
+		steps.checks = cfg.Checks
+	}
 	steps.idle = sync.NewCond(&steps.mu)
 	return steps
 }
@@ -305,8 +318,8 @@ func NewSteps(cfg StepsConfig) *Steps {
 // directory, which is removed when the step ends. Its checkout is
 // fingerprinted before its agent starts, and a git error there refuses the start the same way. A folder whose stamp
 // cannot be read refuses the start the same way. The step's monitor and judge calls carry the env of the stamp in
-// effect for its folder. Any other StartStep error, after the row is written, ends the step failed and returns its id
-// with the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
+// effect for its folder. Any other StartStep error, after the row is written, ends the step failed with the start fault
+// and returns its id with the error. A start with no Purpose and a Haiku caller asks Haiku for one once the row is written, in a goroutine
 // the start does not wait for; a failed call or write is only logged.
 func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 	defer s.calls.enter()()
@@ -351,7 +364,7 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		Workspace: start.Workspace, Revision: commit, DoneValue: doneValue, ReadOnly: start.ReadOnly,
 		Owned: start.Owned, Unowned: start.Unowned, Gate: gate.argv, GateName: gate.name, GateSource: gate.source,
 		GateNeeds: gate.needs, GateLimit: gateLimit, ModelLimit: modelLimit, Epic: start.Epic, Task: start.Task,
-		Purpose: start.Purpose, Caller: start.Caller, Host: hostName,
+		Purpose: start.Purpose, Caller: start.Caller, Host: hostName, Unjudged: start.Unjudged,
 	}
 	cfg := stepRunConfig{
 		id: id, schema: start.Schema, doneValue: doneValue, sessions: s.sessions, store: s.store, writer: s.writer,
@@ -360,7 +373,8 @@ func (s *Steps) Start(ctx context.Context, start StepStart) (string, error) {
 		gate:      gate.argv,
 		gateLimit: gateLimit, gateName: gate.name, gateSource: gate.source, grant: gate.grant, pools: s.pools,
 		environ: s.environ, prompt: start.Prompt, now: s.now, modelLimit: modelLimit, agentGate: gate.agent,
-		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck,
+		checks:   s.checks,
+		stateDir: s.gateStateDir, scope: s.gateScope, returnCheck: start.ReturnCheck, unjudged: start.Unjudged,
 		publish: s.publish,
 		wake:    s.stored,
 	}
@@ -557,14 +571,15 @@ func (s *Steps) resolveStart(
 }
 
 // startFailed handles a StartStep error for the step id run runs. A refusal stored nothing, so it removes the step's
-// worktree and returns the refusal with an empty id. Any other error ends the step failed and returns its id with the
-// error. The caller's ctx may have ended the start, so the removal and the failed end run without it.
+// worktree and returns the refusal with an empty id. Any other error ends the step failed, naming the start fault, since
+// its session never started, and returns its id with the error. The caller's ctx may have ended the start, so the
+// removal and the failed end run without it.
 func (s *Steps) startFailed(ctx context.Context, id string, run *stepRun, err error) (string, error) {
 	var refused stepRefusedError
 	if errors.As(err, &refused) {
 		return s.refuseStart(ctx, id, run.cleanup, refused.err)
 	}
-	run.finish(context.WithoutCancel(ctx), stepLoopEndFailed, "", err.Error())
+	run.finishFault(context.WithoutCancel(ctx), store.StepFaultStart, err.Error())
 	return id, fmt.Errorf("start step %s: %w", id, err)
 }
 

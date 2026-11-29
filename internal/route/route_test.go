@@ -235,19 +235,6 @@ func (f *fake) activeTimers() int {
 	return count
 }
 
-// activeTimersOf returns how many of the fake's timers that wait d are active.
-func (f *fake) activeTimersOf(d time.Duration) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	count := 0
-	for _, timer := range f.timers {
-		if timer.active() && timer.d == d {
-			count++
-		}
-	}
-	return count
-}
-
 // check asserts every line, desk post, and phone push the fake recorded, in order.
 func (f *fake) check(t *testing.T, lines []route.Line, posts []deskstream.Notice, pushes []push.Notification) {
 	t.Helper()

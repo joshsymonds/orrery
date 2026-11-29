@@ -198,8 +198,9 @@ func TestTaskLadderExecuteClimbs(t *testing.T) {
 			Kind: ActFail, Reason: long, Decision: decision,
 			Move: store.RungMove{MovedBy: store.MovedByFailDecision},
 		})
-		if got := f.task().Build.Failure; got != long[:store.TaskDecisionMax] {
-			t.Errorf("failure of %d bytes, want the first %d bytes of the reason", len(got), store.TaskDecisionMax)
+		if got := f.task().Build.Failure; got != store.ClimbCause(long, true) || len(got) != store.TaskDecisionMax {
+			t.Errorf("failure of %d bytes, want the %d bytes of the decided cut of the reason", len(got),
+				store.TaskDecisionMax)
 		}
 		d := f.epic().Decisions
 		if len(d) == 0 || d[len(d)-1].ID != decision.ID || d[len(d)-1].Text != decision.Text {
@@ -249,7 +250,9 @@ func TestTaskLadderRedPassKeepsRung(t *testing.T) {
 	passed := &store.EvidenceRun{
 		ID: "red-run", Ended: time.Unix(1700000900, 0), Verdict: evidence.VerdictFails, Passed: true,
 	}
-	build := store.TaskBuild{Stage: StageRed, Base: decideBranch, Attempt: 2, Rerun: 1, NoVerdict: 1}
+	build := store.TaskBuild{
+		Stage: StageRed, Base: decideBranch, Attempt: 2, Rerun: 1, NoVerdicts: withSeen("", "red-run-0", "earlier-key"),
+	}
 	got := Decide(View{Epic: decideEpic, Run: passed, Task: store.EpicTask{Seq: 3, Build: build}})
 	want := Action{Kind: ActMove, Next: store.TaskBuild{
 		Stage: StageImplement, Base: decideBranch, Attempt: 2, RedRun: "red-run",
@@ -259,18 +262,18 @@ func TestTaskLadderRedPassKeepsRung(t *testing.T) {
 	}
 }
 
-// TestTaskLadderWaitOnGapTaskClimbs: a build waiting on a task that ended as a gap climbs, naming the task as ended as
-// a gap.
-func TestTaskLadderWaitOnGapTaskClimbs(t *testing.T) {
+// TestTaskLadderWaitOnGapTaskClimbsNoRung: a build waiting on a task that ended as a gap climbs no rung: it keeps
+// waiting, its failure names the loss, and the planner is woken with it.
+func TestTaskLadderWaitOnGapTaskClimbsNoRung(t *testing.T) {
 	t.Parallel()
 	gapped := integrationOf(store.EpicTask{Seq: 4, Status: store.TaskGap}, nil)
+	waiting := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1, Held: HeldWaiting, After: "4"}
 	view := View{
 		Epic: decideEpic, Peers: []Peer{gapped},
-		Task: store.EpicTask{Seq: 3, Status: taskOpen, Build: store.TaskBuild{
-			Stage: StageImplement, Base: decideBranch, Attempt: 1, Held: HeldWaiting, After: "4",
-		}},
+		Task: store.EpicTask{Seq: 3, Status: taskOpen, Build: waiting},
 	}
-	want := Action{Kind: ActFail, Reason: "T3 waited on T4, which ended as a gap"}
+	want := lostWait(t, waiting, store.EpicTask{Seq: 4, Status: store.TaskGap}, "ended as a gap",
+		"T3 waits after T4 (after_tasks), which ended as a gap")
 	if got := Decide(view); !reflect.DeepEqual(got, want) {
 		t.Errorf("wait on a gap task = %+v, want %+v", got, want)
 	}

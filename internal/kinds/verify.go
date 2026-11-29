@@ -338,7 +338,7 @@ func GatesPassedAt(run store.NodeRun, rows Rows, revision string) []PassedGate {
 			if round.Path != run.Path || round.Attempt != run.Attempt || round.Head != revision {
 				continue
 			}
-			check, end := checkChain(roundRun(run, round.Task, round.Round), rows, donePart(i), true, true)
+			check, end := checkChain(roundRun(run, round.Task, round.Round), rows, donePart(i), true)
 			if end.outcome == chainEnded && checkPassed(check) && check.Revision == revision {
 				passed = append(passed, PassedGate{Gate: gate, Task: round.Task, Round: round.Round})
 				break

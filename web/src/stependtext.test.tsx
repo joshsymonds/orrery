@@ -10,7 +10,7 @@ import { noEpics } from "./epics";
 import { StepCard, type StepEvent, stepEventOf } from "./eventring";
 import { liveEpoch } from "./fixtures/clock";
 import { clock } from "./reader";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn, until } from "./testwait";
 
 // The step's end cards over the delivered step_end they draw from: read from its prompt's block, with its brief. A
@@ -248,6 +248,6 @@ test("Shapes: a step end's who is its task, else its step id, and its time is dr
   });
   await withCard(<StepCard event={{ ...event, task: "" }} />, async (container) => {
     assert.equal(textOf(container, ".who"), "s1", "the block names the step when it names no task");
-    assert.equal(container.querySelector(".at"), null, "no time is drawn when none is given");
+    assertNone(container.querySelector(".at"), "no time is drawn when none is given");
   });
 });

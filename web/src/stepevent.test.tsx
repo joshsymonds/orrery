@@ -139,7 +139,7 @@ test("StepEventBrief web: an epic block drawn from a new-form question block sho
     async (container) => {
       assert.equal(container.querySelectorAll(".block.epicevent").length, 1, "one EpicEventBlock is drawn");
       assert.equal(container.querySelector(".block.epicevent")?.getAttribute("data-tone"), "attention", "its rail asks");
-      assert.notEqual(container.querySelector(".block.epicevent .head svg"), null, "the icon draws");
+      assert.ok(container.querySelector(".block.epicevent .head svg") !== null, "the icon draws");
       assert.equal(textOf(container, ".ring-sentence"), `Epic ${ringEpic} (Plan the runner) asks a question.`);
       assert.equal(textOf(container, ".ring-slug"), "planner-runner");
     },
@@ -164,7 +164,7 @@ test("StepEventBrief web: an epic block drawn from a new-form release block draw
         "the sentence draws each escape as its character, and &amp;lt; as &lt;",
       );
       assert.equal(container.querySelector(".block.epicevent")?.getAttribute("data-tone"), "ok", "its rail reports ok");
-      assert.notEqual(container.querySelector(".block.epicevent .head svg"), null, "the icon draws");
+      assert.ok(container.querySelector(".block.epicevent .head svg") !== null, "the icon draws");
     },
   ));
 

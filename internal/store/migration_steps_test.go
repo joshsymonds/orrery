@@ -125,6 +125,20 @@ func migrationChecks() map[int64]migrationCheck {
 		123: questionCallsDownAndUp(),
 		125: {columnsAtEnd: "planner_actions"},
 		126: nodeCheckOnControllerDownAndUp(),
+		130: dropParkBoundDownAndUp(),
+		131: stallPlannerParkDownAndUp(),
+		132: {columnsAtEnd: "pending_notices"},
+		133: tellAudienceDownAndUp(),
+		134: integratorPositionsDownAndUp(),
+		135: stepLoopFailureDownAndUp(),
+		// The Down adds loop_judge_sent back after the steps' last column, where 00015_step_readopt.sql put it among the
+		// loop columns.
+		136: {columnsAtEnd: "steps"},
+		137: taskBuildRepeatsDownAndUp(),
+		155: metAtBaseParkDownAndUp(),
+		142: evidenceRunsRebuildDownAndUp(),
+		143: reproRulingEndsDownAndUp(),
+		144: gateTestRunsDownAndUp(),
 	}
 }
 

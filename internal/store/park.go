@@ -19,18 +19,9 @@ const (
 	ParkClassBranch ParkClass = "branch"
 	// ParkClassRefMove is a ref move the ref guard parks as unexplained.
 	ParkClassRefMove ParkClass = "ref_move"
-	// ParkClassMetAtBase is a Requirement the evidence found met at the epic's base.
-	ParkClassMetAtBase ParkClass = "met_at_base"
 	// ParkClassOrchestrator is an orchestrator unable to run: its role or agent does not resolve, or its pinned workflow
 	// does not load.
 	ParkClassOrchestrator ParkClass = "orchestrator"
-	// ParkClassRetryBound is a planner park sent to the owner: one the planner called the same problem back with no
-	// progress at the bound of its chain, one whose chain holds two refused actions, one an action reached before the
-	// planner's call at the bound, or one that came after the planner answered four parks in a row with no progress. The
-	// planner is not woken again for it: the owner answers it.
-	ParkClassRetryBound ParkClass = "retry_bound"
-	// ParkClassStall is an epic the stall check found idle twice with nothing changed, or idle with no plan run to wake.
-	ParkClassStall ParkClass = "stall"
 )
 
 // The planner classes. Each is answered by the planner's next turn.
@@ -43,6 +34,10 @@ const (
 	ParkClassLoop ParkClass = "loop"
 	// ParkClassNotBuilt is a plan run that ended with Requirements unbuilt.
 	ParkClassNotBuilt ParkClass = "not_built"
+	// ParkClassStall is an epic the stall check found idle with no plan run to wake, or idle again with nothing changed
+	// since its last stall. Its reason says what each idle task waits on (interpret.stallCause), so the planner settles
+	// the stall; a stall with nothing changed since the last one says so in its reason.
+	ParkClassStall ParkClass = "stall"
 	// ParkClassReleaseStep is a release stop the owner did not make: at its candidate, a refused review of it included, at
 	// a release step, or at its judge. The planner may resume it, except one its judge stopped with a verdict (judgeVerdictAt),
 	// which the planner asks the steerer about.
@@ -56,9 +51,9 @@ const (
 func (c ParkClass) OpensQuestion() bool {
 	switch c {
 	case "", ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove,
-		ParkClassMetAtBase, ParkClassOrchestrator, ParkClassRetryBound, ParkClassStall:
+		ParkClassOrchestrator:
 		return true
-	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassReleaseStep:
+	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep:
 		return false
 	}
 	return false

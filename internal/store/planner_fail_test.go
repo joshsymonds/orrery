@@ -104,6 +104,8 @@ func TestFailTurnStoresTheReasonAndFreesItsTriggersToPending(t *testing.T) {
 	}
 }
 
+// TestFailTurnCapsTheReasonAt1024Bytes: a reason longer than 1024 bytes keeps its first 256 bytes, the line that counts
+// the bytes cut, and its newest bytes, 1024 in all, where it kept its first 1024 bytes.
 func TestFailTurnCapsTheReasonAt1024Bytes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -119,11 +121,14 @@ func TestFailTurnCapsTheReasonAt1024Bytes(t *testing.T) {
 		t.Fatalf("FailTurn: %v", err)
 	}
 
-	if got := storedTurnReason(t, s, id, 1); got != strings.Repeat("x", 1024) {
-		t.Errorf("stored reason of a 2000-byte FailTurn has %d bytes, want 1024 bytes of x", len(got))
+	want := strings.Repeat("x", 512) + "\n[993 bytes cut]\n" + strings.Repeat("x", 495)
+	if got := storedTurnReason(t, s, id, 1); got != want {
+		t.Errorf("stored reason of a 2000-byte FailTurn = %q (%d bytes), want its first 512 bytes and its newest 495 "+
+			"around the cut line, 1024 bytes", got, len(got))
 	}
 }
 
+// TestFailTurnCapsTheReasonAtARuneBoundary: each cut of a reason longer than 1024 bytes falls between runes.
 func TestFailTurnCapsTheReasonAtARuneBoundary(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -135,13 +140,16 @@ func TestFailTurnCapsTheReasonAtARuneBoundary(t *testing.T) {
 		t.Fatalf("ClaimTurn: %v", err)
 	}
 
-	// Each 界 is three bytes, so byte 1024 falls inside the 342nd rune: 341 runes, 1023 bytes, are kept.
+	// Each 界 is three bytes. The first line keeps 170 runes, 510 bytes, since byte 512 falls inside the 171st, and the
+	// end's 496 bytes start inside a rune, so it keeps the 165 runes after it: 1023 bytes with the cut line.
 	if err := s.FailTurn(ctx, id, 1, strings.Repeat("界", 700), failedAt()); err != nil {
 		t.Fatalf("FailTurn: %v", err)
 	}
 
-	if got := storedTurnReason(t, s, id, 1); got != strings.Repeat("界", 341) {
-		t.Errorf("stored reason of a 2100-byte FailTurn = %d bytes, want 341 runes of 界 (1023 bytes)", len(got))
+	want := strings.Repeat("界", 170) + "\n[1095 bytes cut]\n" + strings.Repeat("界", 165)
+	if got := storedTurnReason(t, s, id, 1); got != want {
+		t.Errorf("stored reason of a 2100-byte FailTurn = %q (%d bytes), want 170 runes of 界, the cut line and 165 "+
+			"runes (1023 bytes)", got, len(got))
 	}
 }
 
@@ -258,6 +266,8 @@ func TestFreeTurnWithParkParksTheEpic(t *testing.T) {
 	}
 }
 
+// TestFreeTurnWithParkCapsTheParkReasonAt1024Bytes: a park reason longer than 1024 bytes keeps its first 256 bytes and
+// its end around the cut line, as a turn's reason does.
 func TestFreeTurnWithParkCapsTheParkReasonAt1024Bytes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -272,8 +282,10 @@ func TestFreeTurnWithParkCapsTheParkReasonAt1024Bytes(t *testing.T) {
 		t.Fatalf("FreeTurn: %v", err)
 	}
 
-	if _, parked := epicFlags(t, s); parked != strings.Repeat("y", 1024) {
-		t.Errorf("parked reason of a 2000-byte FreeTurn Park has %d bytes, want 1024 bytes of y", len(parked))
+	want := strings.Repeat("y", 512) + "\n[993 bytes cut]\n" + strings.Repeat("y", 495)
+	if _, parked := epicFlags(t, s); parked != want {
+		t.Errorf("parked reason of a 2000-byte FreeTurn Park = %q (%d bytes), want its first 512 bytes and its newest "+
+			"495 around the cut line", parked, len(parked))
 	}
 }
 

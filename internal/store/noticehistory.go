@@ -7,13 +7,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// NoticeHistoryKey names what a notice in the history is about. Exactly one of Pane, Session, Epic, Limit and Alert is
+// NoticeHistoryKey names what a notice in the history is about. Exactly one of Pane, Session, Epic and Alert is
 // set, as the notice's key is. Host is the orrery name of the pane's host, set with Pane and only with Pane.
 type NoticeHistoryKey struct {
 	Pane    string
 	Session string
 	Epic    string
-	Limit   string
 	Alert   string
 	Host    string
 }
@@ -41,7 +40,7 @@ func (s *Store) RecordNoticeHistory(ctx context.Context, row NoticeHistoryRow) e
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		updated, err := queries.UpdateUnreadNoticeHistory(ctx, sqlcgen.UpdateUnreadNoticeHistoryParams{
 			State: row.State, Title: row.Title, Body: row.Body, Block: row.Block, BlockRef: row.BlockRef,
-			Time: row.Time, Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, LimitKey: key.Limit,
+			Time: row.Time, Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic,
 			Alert: key.Alert,
 		})
 		if err != nil {
@@ -55,7 +54,6 @@ func (s *Store) RecordNoticeHistory(ctx context.Context, row NoticeHistoryRow) e
 			Pane:     key.Pane,
 			Session:  key.Session,
 			Epic:     key.Epic,
-			LimitKey: key.Limit,
 			Alert:    key.Alert,
 			State:    row.State,
 			Title:    row.Title,
@@ -77,13 +75,13 @@ func (s *Store) MarkNoticeHistoryRead(ctx context.Context, key NoticeHistoryKey,
 	var unread bool
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := queries.MarkNoticeHistoryRead(ctx, sqlcgen.MarkNoticeHistoryReadParams{
-			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, LimitKey: key.Limit, Alert: key.Alert,
+			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
 			Time: at,
 		}); err != nil {
 			return fmt.Errorf("mark notice history of %+v read: %w", key, err)
 		}
 		count, err := queries.CountUnreadNoticeHistory(ctx, sqlcgen.CountUnreadNoticeHistoryParams{
-			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, LimitKey: key.Limit, Alert: key.Alert,
+			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
 		})
 		if err != nil {
 			return fmt.Errorf("count unread notice history of %+v: %w", key, err)
@@ -123,7 +121,6 @@ func (s *Store) NoticeHistory(ctx context.Context, since int64) ([]NoticeHistory
 				Pane:    row.Pane,
 				Session: row.Session,
 				Epic:    row.Epic,
-				Limit:   row.LimitKey,
 				Alert:   row.Alert,
 			},
 			State: row.State, Title: row.Title, Body: row.Body, Block: row.Block, BlockRef: row.BlockRef,
@@ -143,7 +140,7 @@ func (s *Store) UnreadNoticeHistoryKeys(ctx context.Context) ([]NoticeHistoryKey
 	out := make([]NoticeHistoryKey, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, NoticeHistoryKey{
-			Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Limit: row.LimitKey, Alert: row.Alert,
+			Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Alert: row.Alert,
 		})
 	}
 	return out, nil

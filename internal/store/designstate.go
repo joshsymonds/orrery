@@ -11,8 +11,8 @@ const releasedPhrase = "released"
 //
 //   - "no contracts yet": the design has no contracts.
 //   - "set aside": every contract is set aside.
-//   - "held: a predecessor will not ship": some held epic starts after a contract that is set aside, or whose epic
-//     is in a phase that closes it without shipping.
+//   - "held: a predecessor stopped short": some held epic starts after a contract that has stopped short of shipping
+//     (PredecessorStoppedShort).
 //   - "drafting: A of N accepted": some contract is proposed.
 //   - "released": every contract not set aside has an epic that is released, done or closed shipped.
 //   - "building: R of N released": some epic is neither held nor in an ended phase.
@@ -29,8 +29,8 @@ func DesignState(record DesignRecord) string {
 	switch {
 	case tally.open == 0:
 		return "set aside"
-	case tally.lostPredecessor:
-		return "held: a predecessor will not ship"
+	case tally.stoppedShort:
+		return "held: a predecessor stopped short"
 	case tally.proposed:
 		return fmt.Sprintf("drafting: %d of %d accepted", tally.accepted, tally.open)
 	case tally.allShipped:
@@ -50,7 +50,7 @@ func DesignState(record DesignRecord) string {
 type designTally struct {
 	open, accepted, shipped, held, started int
 
-	proposed, building, lostPredecessor, allShipped bool
+	proposed, building, stoppedShort, allShipped bool
 }
 
 // tallyDesign counts the contracts of a design for DesignState.
@@ -79,15 +79,15 @@ func (t *designTally) addContract(contract DesignContract) {
 	if contract.State == ContractProposed {
 		t.proposed = true
 	}
-	if !isShippedPhase(contract.EpicPhase) {
+	if !ShippedPhase(contract.EpicPhase) {
 		t.allShipped = false
 	}
 }
 
-// addEpic counts the epic of a contract, when it has one, toward R, H, E and the building and lostPredecessor facts.
-// byID holds the contracts of the design by id.
+// addEpic counts the epic of a contract, when it has one, toward R, H, E and the building and stoppedShort facts. byID
+// holds the contracts of the design by id.
 func (t *designTally) addEpic(contract DesignContract, byID map[string]DesignContract) {
-	if isShippedPhase(contract.EpicPhase) {
+	if ShippedPhase(contract.EpicPhase) {
 		t.shipped++
 	}
 	if contract.EpicPhase != "" {
@@ -96,42 +96,25 @@ func (t *designTally) addEpic(contract DesignContract, byID map[string]DesignCon
 	switch {
 	case contract.EpicPhase == PhaseHeld:
 		t.held++
-		if losesPredecessor(contract.After, byID) {
-			t.lostPredecessor = true
+		if stopsShort(contract.After, byID) {
+			t.stoppedShort = true
 		}
 	case contract.EpicPhase != "" && !EndedPhase(contract.EpicPhase):
 		t.building = true
 	}
 }
 
-// losesPredecessor reports whether one of the contracts a held epic starts after, named by after, is set aside or has
-// an epic in a phase that closes it without shipping. byID holds the contracts of the design by id; an id it does not
-// hold reads as a contract with no state and no epic.
-func losesPredecessor(after []string, byID map[string]DesignContract) bool {
+// stopsShort reports whether one of the contracts a held epic starts after, named by after, has stopped short of
+// shipping (PredecessorStoppedShort). byID holds the contracts of the design by id; an id it does not hold reads as a
+// contract with no state and no epic.
+func stopsShort(after []string, byID map[string]DesignContract) bool {
 	for _, id := range after {
 		predecessor := byID[id]
-		if predecessor.State == ContractSetAside || isLostPhase(predecessor.EpicPhase) {
+		if PredecessorStoppedShort(HeldPredecessor{
+			Contract: id, ContractState: predecessor.State, EpicPhase: predecessor.EpicPhase,
+		}) {
 			return true
 		}
-	}
-	return false
-}
-
-// isShippedPhase reports whether phase is one an epic ends in having shipped: released, done or closed shipped.
-func isShippedPhase(phase string) bool {
-	switch phase {
-	case phaseReleased, phaseDone, PhaseClosedShipped:
-		return true
-	}
-	return false
-}
-
-// isLostPhase reports whether phase is one an epic ends in without shipping: closed superseded, closed abandoned or
-// ended with gaps.
-func isLostPhase(phase string) bool {
-	switch phase {
-	case PhaseClosedSuperseded, PhaseClosedAbandoned, phaseEndedWithGaps:
-		return true
 	}
 	return false
 }

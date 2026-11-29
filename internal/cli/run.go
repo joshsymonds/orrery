@@ -20,8 +20,15 @@ import (
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 )
 
-// ExitNoGrant is the exit status of `orrery run` when CMD did not run for want of a grant.
+// ExitNoGrant is the exit status of `orrery run` when CMD did not run for want of a grant. It is the environment result
+// of sysexits' EX_TEMPFAIL: the command may run once orreryd grants it.
 const ExitNoGrant = 75
+
+// ExitConfig is the exit status of `orrery run` and `orrery gate` when the command or gate cannot run as configured: a
+// gate no file defines, an agent gate, a pool no file declares, pool or gate files that are refused, or no project or
+// daemon socket that can be named. It is sysexits' EX_CONFIG, apart from ExitNoGrant, since running again changes
+// nothing until the configuration does.
+const ExitConfig = 78
 
 // ExitLimit is the exit status of `orrery run` when CMD ran past its Limit and was killed.
 const ExitLimit = 124

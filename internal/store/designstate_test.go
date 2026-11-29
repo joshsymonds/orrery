@@ -43,7 +43,7 @@ func TestDesignState(t *testing.T) {
 			want: "set aside",
 		},
 		{
-			name: "predecessor_will_not_ship",
+			name: "predecessor_stopped_short",
 			records: []store.DesignRecord{
 				stageRecord(
 					stageContract("a", store.ContractSetAside, ""),
@@ -61,14 +61,28 @@ func TestDesignState(t *testing.T) {
 					stageContract("a", store.ContractAccepted, "ended_with_gaps"),
 					stageContract("b", store.ContractAccepted, store.PhaseHeld, "a"),
 				),
-				// A proposed contract does not outrank the predecessor that will not ship.
+				stageRecord(
+					stageContract("a", store.ContractAccepted, store.PhaseStopped),
+					stageContract("b", store.ContractAccepted, store.PhaseHeld, "a"),
+				),
+				// A predecessor accepted with no epic, and one still proposed, have stopped short too.
+				stageRecord(
+					stageContract("a", store.ContractAccepted, ""),
+					stageContract("b", store.ContractAccepted, store.PhaseHeld, "a"),
+				),
+				// A proposed contract does not outrank the predecessor that stopped short, even when it is that
+				// predecessor.
+				stageRecord(
+					stageContract("a", store.ContractProposed, ""),
+					stageContract("b", store.ContractAccepted, store.PhaseHeld, "a"),
+				),
 				stageRecord(
 					stageContract("a", store.ContractSetAside, ""),
 					stageContract("b", store.ContractAccepted, store.PhaseHeld, "a"),
 					stageContract("c", store.ContractProposed, ""),
 				),
 			},
-			want: "held: a predecessor will not ship",
+			want: "held: a predecessor stopped short",
 		},
 		{
 			name: "drafting",
@@ -118,6 +132,11 @@ func TestDesignState(t *testing.T) {
 					stageContract("b", store.ContractAccepted, store.PhaseHeld, "a"),
 					stageContract("c", store.ContractAccepted, store.PhaseClosedShipped),
 				),
+				// A clean predecessor is under way: its release begins at once.
+				stageRecord(
+					stageContract("a", store.ContractAccepted, store.PhaseClean),
+					stageContract("b", store.ContractAccepted, store.PhaseHeld, "a"),
+				),
 			},
 			want: "waiting: 1 held",
 		},
@@ -146,5 +165,42 @@ func TestDesignState(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPredecessorStoppedShort asserts which predecessors of a held epic have stopped short of shipping: a set aside
+// contract, a contract with no epic, and an epic in a phase that is neither shipped, live nor held. A predecessor whose
+// epic shipped has not, even when its contract was set aside, and one whose epic is live or held is under way.
+func TestPredecessorStoppedShort(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		state, phase string
+		want         bool
+	}{
+		{state: store.ContractSetAside, phase: "", want: true},
+		{state: store.ContractSetAside, phase: "accepted", want: true},
+		{state: store.ContractSetAside, phase: "released", want: false},
+		{state: store.ContractProposed, phase: "", want: true},
+		{state: store.ContractAccepted, phase: "", want: true},
+		{state: store.ContractAccepted, phase: "ended_with_gaps", want: true},
+		{state: store.ContractAccepted, phase: store.PhaseStopped, want: true},
+		{state: store.ContractAccepted, phase: store.PhaseClosedSuperseded, want: true},
+		{state: store.ContractAccepted, phase: store.PhaseClosedAbandoned, want: true},
+		{state: store.ContractAccepted, phase: "released", want: false},
+		{state: store.ContractAccepted, phase: "done", want: false},
+		{state: store.ContractAccepted, phase: store.PhaseClosedShipped, want: false},
+		{state: store.ContractAccepted, phase: "accepted", want: false},
+		{state: store.ContractAccepted, phase: "built", want: false},
+		{state: store.ContractAccepted, phase: "reviewing", want: false},
+		{state: store.ContractAccepted, phase: "correcting", want: false},
+		{state: store.ContractAccepted, phase: store.PhaseClean, want: false},
+		{state: store.ContractAccepted, phase: store.PhaseReleasing, want: false},
+		{state: store.ContractAccepted, phase: store.PhaseHeld, want: false},
+	}
+	for _, tt := range tests {
+		predecessor := store.HeldPredecessor{Contract: "a", ContractState: tt.state, EpicPhase: tt.phase}
+		if got := store.PredecessorStoppedShort(predecessor); got != tt.want {
+			t.Errorf("PredecessorStoppedShort(contract %s, epic %q) = %v, want %v", tt.state, tt.phase, got, tt.want)
+		}
 	}
 }

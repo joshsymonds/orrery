@@ -159,7 +159,7 @@ test("ActivityLines: a shell's what is machine text, and an agent's is words", (
     draw(container, <ActivityLines lines={lines} now={now} open={null} onOpen={() => undefined} />);
 
     const [agentLine, shellLine] = all(container, ".activity-line");
-    assert.equal(agentLine.querySelector("code.what"), null);
+    assertNone(agentLine.querySelector("code.what"));
     assert.equal(shellLine.querySelector("code.what")?.textContent, "go test ./alerts -count=20");
   }));
 

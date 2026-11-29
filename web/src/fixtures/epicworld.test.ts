@@ -73,7 +73,7 @@ test("FixtureWorld: the epic list holds the ten epics of round 6, then the two a
 
 test("InboxTree: the list holds notices-usable parked and harbour-map paused by its owner, as their Epics.Get answers do", () => {
   const notices = epicOf("notices-usable");
-  assert.equal(notices.parked, "R5 is already met at the epic’s base", "the list row names the park");
+  assert.equal(notices.parked, "workflow node lint failed: just check exited 1", "the list row names the park");
   assert.equal(notices.parked, detailOf("notices-usable").parked, "the list row names the park its Epics.Get answer names");
   const harbour = epicOf("harbour-map");
   assert.deepEqual([harbour.paused, harbour.pauseSource], [true, "owner"], "the list row says the owner paused it");
@@ -173,11 +173,12 @@ test("FixtureWorld: notices-usable is parked, with none of its five requirements
   assert.deepEqual(provenIds("notices-usable"), []);
 });
 
-test("FixtureWorld: notices-usable is parked on the engine's question that R5 is already met", () => {
+test("FixtureWorld: notices-usable is parked on the engine's park question for its failed lint node", () => {
   const blocker = blockerOf(detailOf("notices-usable"));
   assert.ok(
-    blocker?.kind === "question" && blocker.question.text.startsWith("Requirement R5 is already met"),
-    "the engine asks about R5",
+    blocker?.kind === "question" && blocker.question.text === "workflow node lint failed: just check exited 1" &&
+      blocker.question.choices.map((choice) => choice.id).join(",") === "retry",
+    "the engine asks about the failed node, offering retry",
   );
 });
 
