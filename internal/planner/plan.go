@@ -200,14 +200,12 @@ const (
 	argMax         = "max"
 )
 
-// unacceptedArgs are the keys readArgs reads into an action's fields although no kind accepts them yet. Each is listed in
-// Unknown, as a key no kind uses is, until a kind takes it, so check.go refuses it as it refuses any such key.
-var unacceptedArgs = []string{argFor, argUntil, argCheck, argMax}
-
 // readArgs fills action's fields from args, a JSON object written as a string. Blank args reads as no fields. args that is
 // not a JSON object, or holds a key whose value is not of its field's type, leaves the fields empty and sets ArgsError; an
 // item with a key an evidence item does not have is such a value, and so is a descendant of tasks with one. Keys
-// outside the fifteen above, and the keys of unacceptedArgs, are listed in Unknown.
+// outside the fifteen above are listed in Unknown, and so are for, until, check and max, which are read into their
+// fields although no kind accepts them yet: each is listed as a key no kind uses, until a kind takes it, so check.go
+// refuses it as it refuses any such key.
 func readArgs(action *EngineAction, args string) {
 	if strings.TrimSpace(args) == "" {
 		return
@@ -235,7 +233,7 @@ func readArgs(action *EngineAction, args string) {
 			continue
 		}
 		field, known := fields[key]
-		if !known || slices.Contains(unacceptedArgs, key) {
+		if !known || slices.Contains([]string{argFor, argUntil, argCheck, argMax}, key) {
 			action.Unknown = append(action.Unknown, key)
 		}
 		if !known {
