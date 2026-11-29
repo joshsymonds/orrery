@@ -6,7 +6,14 @@
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
-import { ContractLeftSchema, ContractLengthSchema, ContractsGetResponseSchema, type ContractsGetResponse } from "../gen/orrery/v1/contracts_pb";
+import {
+  type Contract,
+  ContractLeftSchema,
+  ContractLengthSchema,
+  ContractSchema,
+  ContractsGetResponseSchema,
+  type ContractsGetResponse,
+} from "../gen/orrery/v1/contracts_pb";
 import {
   type Design,
   DesignApproachSchema,
@@ -518,4 +525,15 @@ export function proposedGets(): Map<string, ContractsGetResponse> {
     [pilots, contractGet(pilots, [["not_shown", "S2"]], 19)],
     [history, contractGet(history, [["addition", "A1"]], 12)],
   ]);
+}
+
+// listedContracts are the four contracts as Contracts.List holds them: each at version 1 (pilot-push at 2), with its level
+// of care.
+export function listedContracts(): Contract[] {
+  return [
+    create(ContractSchema, { id: feed, version: 1n, care: "serious", state: "proposed" }),
+    create(ContractSchema, { id: office, version: 1n, care: "severe", state: "proposed" }),
+    create(ContractSchema, { id: pilots, version: 2n, care: "severe", state: "proposed" }),
+    create(ContractSchema, { id: history, version: 1n, care: "limited", state: "proposed" }),
+  ];
 }

@@ -16,6 +16,7 @@ import {
   designOf,
   directorOnly,
   discoveryStep,
+  listedContracts,
   ledgerOf,
   logLines,
   proposedAll,
@@ -165,6 +166,7 @@ export const DesignPage: Stories = {
         error=""
         now={now}
         contractGets={proposedGets()}
+        card={{ contracts: listedContracts() }}
         conversation={conversation(false)}
         onOpenContract={noopOpen}
         onAnswer={noop}
@@ -204,6 +206,7 @@ export const DesignPage: Stories = {
         error=""
         now={now}
         contractGets={proposedGets()}
+        card={{ contracts: listedContracts() }}
         onOpenContract={noopOpen}
         onAnswer={noop}
       />
@@ -219,6 +222,7 @@ export const DesignPage: Stories = {
         error=""
         now={now}
         contractGets={proposedGets()}
+        card={{ contracts: listedContracts() }}
         conversation={conversation(true)}
         onContinue={noop}
         onOpenContract={noopOpen}

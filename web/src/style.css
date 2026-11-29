@@ -2341,7 +2341,8 @@ button.block:hover { --ground: var(--o-surface-raised); }
 .design-page .is-live { color: var(--o-role-live); }
 .design-page .is-bad { color: var(--o-role-bad); }
 .design-page .is-engine { color: var(--o-role-engine); font-weight: var(--o-font-weight-bold); }
-.design-page .mach, .design-page .mono { font: var(--o-type-code); }
+/* Machine text is in the code face wherever the page draws it (round 8, F3): a path, a command, a running step's doing. */
+.design-page code, .brief.delegated code, .design-page .mach, .design-page .mono { font: var(--o-type-code); }
 .design-page .chip > .icon { width: var(--o-space-12); height: var(--o-space-12); }
 .design-page .chip.engine { background: var(--o-role-engine-fill); color: var(--o-role-engine); }
 /* A pill takes its tone from data-tone: live, attention, ok, bad, the engine's, or neutral on the raised ground. */
@@ -2492,6 +2493,9 @@ button.block:hover { --ground: var(--o-surface-raised); }
 .design-page .cmark2.engine { color: var(--o-role-engine); }
 .design-page .cmark2.draft, .design-page .cmark2.aside { color: var(--o-ink-4); }
 .design-page .tr .cares { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4) var(--o-space-8); }
+/* The length meter in the care cell is its name and value, with no bar: in an auto column it is not a size container,
+   which would give it no width of its own and set each letter on a line. */
+.design-page .lenmeter .meter { container-type: normal; }
 .design-page .lenmeter .bar:empty { display: none; }
 .design-page .afters { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4); min-width: 0; font: var(--o-type-small); }
 .design-page .chip.after > .icon { color: var(--o-ink-4); }

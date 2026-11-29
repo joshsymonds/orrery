@@ -481,15 +481,13 @@ function ApproachCard(props: { approach: DesignApproach; chosen: boolean; lost: 
   );
 }
 
-// choiceMark says who chose an approach and why: the owner with his words, or the Director with its reason.
+// ChoiceMark says who chose an approach and why: the owner with his words, or the Director with its reason.
 function ChoiceMark({ choice }: { choice: DesignChoice }): JSX.Element {
   const who = whoOf(choice.maker?.kind ?? "owner_serve");
   const reason = who === "director" ? (choice.maker?.reason ?? "") : choice.words;
   return (
     <p class="inote design-choice">
-      <span>
-        <ByMark who={who} verb="Chosen" at={choice.time === 0n ? "" : noticeClock(choice.time)} reason={reason} />
-      </span>
+      <ByMark who={who} verb="Chosen" at={choice.time === 0n ? "" : noticeClock(choice.time)} reason={reason} />
     </p>
   );
 }
