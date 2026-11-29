@@ -5,54 +5,38 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import {
-  DesignLedgerItemSchema,
-  DesignStageSchema,
-  DesignStepSchema,
-  RecordMakerSchema,
-  type DesignLedgerItem,
-  type DesignStage,
-  type RecordMaker,
-} from "./gen/orrery/v1/designs_pb";
-import { DesignSteelman } from "./designsteelman";
+import type { RowAbout } from "./contracts";
+import { DesignSteelman, type DesignSteelmanProps } from "./designsteelman";
+import { at } from "./fixtures/clock";
+import { allSettled, closureStep, directorOnly, discoveryStep, ledgerOf, logLines, researchSteps } from "./fixtures/design";
+import { DesignStageSchema, RecordMakerSchema, type DesignStage } from "./gen/orrery/v1/designs_pb";
+import { noticeClock } from "./noticewords";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
-// stage is a design's stage with the given steps, ledger and budget flags, and nothing else set.
+// now is 14:41, the fixtures' instant; discovery started at 14:08.
+const now = Number(at("@14:41"));
+
+// log is the design's log: discovery started, S1 disposed, closure started with what it was told changed.
+const log = [logLines.discovery, logLines.disposed, logLines.closure];
+
+// stage is a design's stage with the parts given.
 function stage(init: MessageInitShape<typeof DesignStageSchema> = {}): DesignStage {
   return create(DesignStageSchema, init);
 }
 
-// step is a step of the design's stage, with the given kind, status, verdict and whether it counts.
-function step(init: MessageInitShape<typeof DesignStepSchema>) {
-  return create(DesignStepSchema, init);
-}
-
-// finding is a ledger item of the design's stage.
-function finding(init: MessageInitShape<typeof DesignLedgerItemSchema>): DesignLedgerItem {
-  return create(DesignLedgerItemSchema, init);
-}
-
-// makerOf is who made a record, with the fields the kind uses.
-function makerOf(init: MessageInitShape<typeof RecordMakerSchema>): RecordMaker {
-  return create(RecordMakerSchema, init);
-}
-
-// discoveryDone is the discovery pass that returned READY and counted.
-const discoveryDone = step({ step: "s1", kind: "discovery", subject: "the drafts", status: "done", verdict: "READY", counted: true, created: 1n });
-
-// closureBlocked is a closure pass that came back blocked, so it did not count.
-const closureBlocked = step({ step: "s2", kind: "closure", subject: "the revised drafts", status: "blocked", verdict: "BLOCKED", counted: false, created: 2n });
-
-// withSteelman renders a DesignSteelman of stage into a fresh container, runs check on it, and removes it.
-async function withSteelman(design: DesignStage, check: (container: HTMLElement) => void): Promise<void> {
+// withSteelman renders a DesignSteelman with the props given into a fresh container, runs check on it, and removes it.
+async function withSteelman(
+  props: Partial<DesignSteelmanProps> & { stage: DesignStage },
+  check: (container: HTMLElement) => Promise<void> | void,
+): Promise<void> {
   const window = installTestDom();
   const container = document.createElement("div");
   document.body.append(container);
   try {
     await act(() => {
-      render(<DesignSteelman stage={design} />, container);
+      render(<DesignSteelman log={log} now={now} {...props} />, container);
     });
-    check(container);
+    await check(container);
   } finally {
     await act(() => {
       render(null, container);
@@ -62,6 +46,11 @@ async function withSteelman(design: DesignStage, check: (container: HTMLElement)
   }
 }
 
+// textOf is an element's text with its runs of space made one, or null for no element.
+function textOf(element: Element | null | undefined): string | null {
+  return element === null || element === undefined ? null : (element.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
 // cellOf returns the budget's cell of pass, and fails when none is drawn for it.
 function cellOf(root: ParentNode, pass: "discovery" | "closure"): HTMLElement {
   const found = root.querySelector<HTMLElement>(`[data-cell="${pass}"]`);
@@ -69,244 +58,280 @@ function cellOf(root: ParentNode, pass: "discovery" | "closure"): HTMLElement {
   return found;
 }
 
-// cellWords returns the words the budget's cell of pass says.
-function cellWords(root: ParentNode, pass: "discovery" | "closure"): string {
-  return cellOf(root, pass).querySelector(".ds")?.textContent ?? "";
-}
-
-// passLines returns each pass's line, oldest first.
-function passLines(root: ParentNode): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>("li.ss-pass")];
-}
-
-// itemOf returns the ledger item with the given id, and fails when none is drawn for it.
-function itemOf(root: ParentNode, id: string): HTMLElement {
-  const found = root.querySelector<HTMLElement>(`li.ss-item[data-item="${id}"]`);
-  assert.ok(found, `the ledger item ${id} is drawn`);
+// findingOf returns the finding with the given id, and fails when none is drawn for it.
+function findingOf(root: ParentNode, id: string): HTMLElement {
+  const found = root.querySelector<HTMLElement>(`.finding[data-item="${id}"]`);
+  assert.ok(found, `the finding ${id} is drawn`);
   return found;
 }
 
-// fieldOf returns the text of the ledger item's field with the given label, or null when the item draws no such field.
-function fieldOf(item: ParentNode, label: string): string | null {
-  const term = [...item.querySelectorAll("dt")].find((dt) => dt.textContent === label);
-  return term?.nextElementSibling?.textContent ?? null;
+// fieldOf returns the text of a list's field with the given label, or null when none is drawn.
+function fieldOf(root: ParentNode, label: string): string | null {
+  const key = [...root.querySelectorAll(".k")].find((candidate) => textOf(candidate) === label.toUpperCase() || textOf(candidate) === label);
+  return textOf(key?.nextElementSibling);
 }
 
-test("DesignPage: steelman's budget says 1 left in both cells while no pass has counted", async () => {
-  const failed = step({ step: "s1", kind: "discovery", subject: "the drafts", status: "failed", counted: false, created: 1n });
-  await withSteelman(stage({ steps: [failed] }), (container) => {
-    assert.equal(cellOf(container, "discovery").querySelector(".nm")?.textContent, "Discovery · 1");
-    assert.equal(cellOf(container, "closure").querySelector(".nm")?.textContent, "Closure · at most 1");
-    assert.equal(cellWords(container, "discovery"), "1 left", "an uncounted discovery cell is not 1 left");
-    assert.equal(cellWords(container, "closure"), "1 left", "an unstarted closure cell is not 1 left");
+// click presses an element and lets what it changed draw.
+async function click(element: HTMLElement): Promise<void> {
+  await act(() => {
+    element.click();
+  });
+}
+
+test("Steelman: its head names the Steelman in its hue, counts the passes used and says in attention what waits on you", () =>
+  withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) }) }, (container) => {
+    const head = container.querySelector('section[aria-label="Steelman"] > .sec');
+    assert.equal(textOf(head?.querySelector(".name")), "Steelman");
+    assert.equal(head?.getAttribute("data-hue"), "2");
+    assert.ok(head?.querySelector("svg.icon") !== null, "the head has no icon");
+    assert.equal(textOf(head?.querySelector(".n")), "discovery used · 2 findings wait on you");
+    assert.ok(head?.classList.contains("attention"), "findings waiting do not turn the head to attention");
+  }));
+
+test("Steelman: the budget says left with when the Director runs each pass while none has run", () =>
+  withSteelman({ stage: stage({ ledger: ledgerOf({}) }) }, (container) => {
+    assert.equal(textOf(cellOf(container, "discovery").querySelector(".ds")), "1 left · the Director runs it when the drafts are whole");
+    assert.equal(textOf(cellOf(container, "closure").querySelector(".ds")), "1 left · after discovery");
+    assert.ok(cellOf(container, "discovery").classList.contains("ahead"));
+    assert.equal(textOf(container.querySelector(".inote")), "The Director runs discovery when the drafts are whole.");
+  }));
+
+test("Steelman: a running pass's cell is live with its clock, and its pass line says what it reads and for how long", () =>
+  withSteelman({ stage: stage({ steps: [discoveryStep(null)] }) }, (container) => {
+    const cell = cellOf(container, "discovery");
+    assert.ok(cell.classList.contains("now") && cell.classList.contains("live"), "the running cell is not live");
+    assert.equal(textOf(cell.querySelector(".ds")), "running · 33:00");
+    const line = container.querySelector('.passline[data-pass="discovery"]');
+    assert.equal(textOf(line?.querySelector("b")), "Discovery");
+    assert.equal(textOf(line?.querySelector(".is-live")), "is reading the drafts · 33:00");
+    assert.ok(line?.querySelector('svg.glyph[data-state="working"]') !== null, "the pass line has no working glyph");
+  }));
+
+test("Steelman: a used pass's cell says used and its verdict, done when ready and spent otherwise, and closure is left after it", async () => {
+  await withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")] }) }, (container) => {
+    const cell = cellOf(container, "discovery");
+    assert.equal(textOf(cell.querySelector(".ds")), "used · needs your decision");
+    assert.ok(cell.classList.contains("done") && cell.classList.contains("spent"), "a pass that is not ready is not spent");
+    assert.ok(cell.querySelector("svg.icon") !== null, "a used cell has no check");
+    assert.equal(textOf(cellOf(container, "closure").querySelector(".ds")), "1 left · the Director runs it after revising");
+  });
+  await withSteelman({ stage: stage({ steps: [discoveryStep("READY")] }) }, (container) => {
+    assert.ok(!cellOf(container, "discovery").classList.contains("spent"), "a ready pass is spent");
   });
 });
 
-test("DesignPage: steelman's budget says running in the cell of the pass that runs", async () => {
-  const running = step({ step: "s1", kind: "discovery", subject: "the drafts", status: "running", created: 1n });
-  await withSteelman(stage({ steps: [running] }), (container) => {
-    assert.equal(cellWords(container, "discovery"), "running", "the running discovery cell does not say running");
-    assert.equal(cellWords(container, "closure"), "1 left", "the closure cell is not 1 left while discovery runs");
-  });
-});
-
-test("DesignPage: steelman's budget says running in closure's cell while closure runs after a counted discovery", async () => {
-  const closureRunning = step({ step: "s2", kind: "closure", subject: "the revised drafts", status: "running", counted: false, created: 2n });
-  await withSteelman(stage({ steps: [discoveryDone, closureRunning], discoveryCounted: true }), (container) => {
-    assert.equal(cellWords(container, "closure"), "running", "the running closure cell does not say running");
-    assert.equal(cellWords(container, "discovery"), "used · ready", "the counted discovery cell does not say its verdict");
-  });
-});
-
-test("DesignPage: steelman's budget says used with the verdict of the pass that counted, in each cell", async () => {
-  const discovery = step({ step: "s1", kind: "discovery", subject: "the drafts", status: "done", verdict: "NEEDS_DECISION", counted: true, created: 1n });
-  const closure = step({ step: "s2", kind: "closure", subject: "the revised drafts", status: "done", verdict: "STILL_OPEN", counted: true, created: 2n });
-  await withSteelman(stage({ steps: [discovery, closure], discoveryCounted: true, closureCounted: true }), (container) => {
-    assert.equal(cellWords(container, "discovery"), "used · needs your decision");
-    assert.equal(cellWords(container, "closure"), "used · still open");
-  });
-});
-
-test("DesignPage: steelman's budget says not used · skipped in closure's cell when closure was skipped", async () => {
-  await withSteelman(stage({ steps: [discoveryDone], discoveryCounted: true, closureSkipped: true }), (container) => {
-    assert.equal(cellWords(container, "closure"), "not used · skipped", "the skipped closure cell does not say so");
-    assert.equal(cellWords(container, "discovery"), "used · ready");
-  });
-});
-
-test("DesignPage: steelman's passes are each discovery and closure step, oldest first, with its kind, status and verdict", async () => {
-  await withSteelman(stage({ steps: [discoveryDone, closureBlocked] }), (container) => {
-    const lines = passLines(container);
-    assert.deepEqual(
-      lines.map((line) => line.dataset.step),
-      ["s1", "s2"],
-      "the passes are not drawn oldest first",
-    );
-    assert.equal(lines[0].querySelector(".ss-kind")?.textContent, "discovery");
-    assert.equal(lines[0].querySelector(".ss-status")?.textContent, "done");
-    assert.equal(lines[0].querySelector(".chip")?.textContent, "ready");
-    assert.equal(lines[1].querySelector(".ss-kind")?.textContent, "closure");
-    assert.equal(lines[1].querySelector(".ss-status")?.textContent, "blocked");
-    assert.equal(lines[1].querySelector(".chip")?.textContent, "blocked");
-  });
-});
-
-test("DesignPage: steelman's passes leave out a research step", async () => {
-  const research = step({ step: "r1", kind: "research", subject: "the rota", status: "done", counted: false, created: 0n });
-  await withSteelman(stage({ steps: [research, discoveryDone] }), (container) => {
-    assert.deepEqual(
-      passLines(container).map((line) => line.dataset.step),
-      ["s1"],
-      "the research step is drawn as a pass",
-    );
-  });
-});
-
-test("DesignPage: steelman's pass that did not count says did not count, and a counted pass does not", async () => {
-  await withSteelman(stage({ steps: [discoveryDone, closureBlocked] }), (container) => {
-    const [counted, uncounted] = passLines(container);
-    assert.equal(uncounted.textContent?.includes("did not count"), true, "the uncounted closure pass does not say it did not count");
-    assert.equal(counted.textContent?.includes("did not count"), false, "the counted discovery pass says it did not count");
-  });
-});
-
-// The four findings the ledger is drawn with: one the conversation adopted for you, one still open, one rejected with your
-// words quoted, and one deferred in Orrery to a boundary.
-const adopted = finding({
-  id: "D1",
-  contract: "rota-export",
-  origin: "discovery",
-  impact: "The export drops the Lisbon rule.",
-  evidence: "rota_export.go:88",
-  change: "Keep the Lisbon rule in the export.",
-  disposition: "adopted",
-  maker: makerOf({ kind: "conversation", reason: "it only needs the text changed", delegation: "decide the small ones" }),
-});
-const open = finding({
-  id: "D2",
-  contract: "office-alerts",
-  origin: "discovery",
-  impact: "The alert names a port that left the rota.",
-  evidence: "alerts.yaml:14",
-  change: "Name the port from the rota.",
-  disposition: "open",
-});
-const rejected = finding({
-  id: "D3",
-  contract: "change-feed",
-  origin: "closure",
-  impact: "The feed replays a change after a restart.",
-  evidence: "feed.go:211",
-  change: "Drop the replayed change by its sequence.",
-  disposition: "rejected",
-  reason: "the feed is not restarted in the office",
-  maker: makerOf({ kind: "owner_conversation", quote: "Restarts do not happen in the office." }),
-});
-const deferred = finding({
-  id: "D4",
-  contract: "pilot-push",
-  origin: "discovery",
-  impact: "The pilot has no release steps.",
-  evidence: "pilot-push/plan.md:3",
-  change: "Add the release steps to the pilot.",
-  disposition: "deferred",
-  boundary: "the pilot is cut for the office",
-  maker: makerOf({ kind: "owner_serve" }),
-});
-
-test("DesignPage: steelman's ledger draws each item's id, origin, impact, change, evidence and disposition", async () => {
-  await withSteelman(stage({ steps: [discoveryDone], ledger: [adopted, open, rejected, deferred] }), (container) => {
-    const expected: [DesignLedgerItem, string][] = [
-      [adopted, "adopted"],
-      [open, "open"],
-      [rejected, "rejected"],
-      [deferred, "deferred"],
-    ];
-    for (const [item, disposition] of expected) {
-      const drawn = itemOf(container, item.id);
-      assert.equal(drawn.querySelector(".ss-head code")?.textContent, item.id, `${item.id} is not drawn in code`);
-      assert.equal(drawn.querySelector(".ss-impact")?.textContent, item.impact, `${item.id} has no impact`);
-      assert.equal(drawn.querySelector(".ss-head .chip")?.textContent, disposition, `${item.id} has no disposition`);
-      assert.equal(fieldOf(drawn, "Origin"), item.origin, `${item.id} has no origin`);
-      assert.equal(fieldOf(drawn, "Change"), item.change, `${item.id} has no change`);
-      assert.equal(drawn.querySelector("dd code")?.textContent, item.evidence, `${item.id} has no evidence in code`);
-    }
-  });
-});
-
-test("DesignPage: steelman's ledger names who decided each item, through whoOfMaker, and names no one for an open item", async () => {
-  await withSteelman(stage({ steps: [discoveryDone], ledger: [adopted, open, rejected, deferred] }), (container) => {
-    assert.equal(
-      itemOf(container, "D1").querySelector(".ss-who > span:last-child")?.textContent,
-      "the Director, because it only needs the text changed, under your words “decide the small ones”",
-      "the conversation's decision is not named by whoOfMaker",
-    );
-    assert.equal(
-      itemOf(container, "D3").querySelector(".ss-who")?.textContent,
-      "you, in the conversation, quoting “Restarts do not happen in the office.”",
-    );
-    assert.equal(itemOf(container, "D4").querySelector(".ss-who")?.textContent, "you, in Orrery");
-    assertNone(itemOf(container, "D2").querySelector(".ss-who"), "an open item names a maker");
-  });
-});
-
-test("DesignPage: steelman's ledger marks an item the conversation decided as decided for you, with its reason", async () => {
-  await withSteelman(stage({ steps: [discoveryDone], ledger: [adopted, rejected, deferred] }), (container) => {
-    const marked = itemOf(container, "D1").querySelector(".ss-who .chip");
-    assert.equal(marked?.textContent, "decided for you", "the conversation's decision is not marked as decided for you");
+test("Steelman: a blocked or failed pass's cell is red and says the pass is still left, and the section says nothing was read", async () => {
+  await withSteelman({ stage: stage({ steps: [discoveryStep("BLOCKED")] }) }, (container) => {
+    const cell = cellOf(container, "discovery");
+    assert.ok(cell.classList.contains("bad"), "a blocked cell is not red");
+    assert.equal(textOf(cell.querySelector(".ds")), "came back blocked · still 1 left");
+    assert.equal(textOf(container.querySelector(".inote.error")), "Discovery came back blocked: it examined nothing.");
     assert.ok(
-      itemOf(container, "D1").querySelector(".ss-who")?.textContent?.includes("it only needs the text changed"),
-      "the decision does not say its reason",
+      [...container.querySelectorAll(".inote")].some((note) => textOf(note) === "Nothing was examined, so the pass is still left."),
+      "it does not say the pass is still left",
     );
-    assertNone(itemOf(container, "D3").querySelector(".ss-who .chip"), "an item you decided is marked as decided for you");
-    assertNone(itemOf(container, "D4").querySelector(".ss-who .chip"), "an item decided in Orrery is marked as decided for you");
+    assert.equal(textOf(container.querySelector('.passline[data-pass="discovery"] .chip')), "blocked");
+  });
+  await withSteelman({ stage: stage({ steps: [discoveryStep("")] }) }, (container) => {
+    assert.equal(textOf(cellOf(container, "discovery").querySelector(".ds")), "the step failed · still 1 left");
+    assert.equal(textOf(container.querySelector(".inote.error")), "The discovery step failed: it ended with no return.");
+  });
+  await withSteelman({ stage: stage({ steps: [discoveryStep("", "s0"), discoveryStep(null)] }) }, (container) => {
+    assert.ok(cellOf(container, "discovery").classList.contains("live"), "a pass running again is not live");
   });
 });
 
-test("DesignPage: steelman's ledger says a rejected item's reason and a deferred item's boundary, and nothing for an adopted one", async () => {
-  await withSteelman(stage({ steps: [discoveryDone], ledger: [adopted, rejected, deferred] }), (container) => {
-    assert.equal(itemOf(container, "D3").querySelector(".ss-why")?.textContent, "Rejected because: the feed is not restarted in the office");
-    assert.equal(itemOf(container, "D4").querySelector(".ss-why")?.textContent, "Deferred until the pilot is cut for the office");
-    assertNone(itemOf(container, "D1").querySelector(".ss-why"), "an adopted item says why");
+test("Steelman: closure skipped locks its cell with the reason the skip was recorded with, and the end says so", () =>
+  withSteelman(
+    { stage: stage({ steps: [discoveryStep("REVISE")], closureSkipped: true, frozen: true, ledger: ledgerOf(directorOnly) }), log: [logLines.skipped] },
+    (container) => {
+      const cell = cellOf(container, "closure");
+      assert.equal(textOf(cell.querySelector(".ds")), "not used: nothing was left open");
+      assert.ok(cell.querySelector("svg.icon") !== null, "the skipped cell has no lock");
+      assert.equal(
+        textOf([...container.querySelectorAll(".inote")].at(-1)),
+        "Closure was skipped by the Director: “nothing was left open”. No pass read the revisions.",
+      );
+      assert.equal(
+        textOf(container.querySelector(".ledger .sec .rest")),
+        `frozen ${noticeClock(logLines.skipped.time)}, when the Director skipped closure`,
+      );
+    },
+  ));
+
+test("Steelman: discovery's return draws its verdict as a toned chip, the strongest case and alternative, and its evidence and coverage", () =>
+  withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) }) }, (container) => {
+    const chip = container.querySelector('.passline[data-pass="discovery"] .chip');
+    assert.equal(textOf(chip), "needs your decision");
+    assert.ok(chip?.classList.contains("attention"), "the verdict chip is not toned");
+    assert.equal(chip?.getAttribute("title"), "the steelman returned NEEDS_DECISION");
+    const blocks = [...container.querySelectorAll(".brief.plainb")].map((block) => textOf(block.querySelector(".lbl")));
+    assert.deepEqual(blocks, ["Strongest case for this design", "Strongest alternative, and when it wins"]);
+    assert.equal(fieldOf(container, "Evidence and coverage"), "Read tables/, config/office.toml and push/send.go, and the four drafts.");
+  }));
+
+test("Steelman: a ready discovery with no findings says there is nothing to change", () =>
+  withSteelman({ stage: stage({ steps: [discoveryStep("READY")] }) }, (container) => {
+    assert.equal(textOf(container.querySelector(".inote.ok")), "No findings. Nothing to change, and closure has nothing to check.");
+  }));
+
+test("Steelman: the ledger's head counts the findings and their dispositions, and those that wait on you in attention", () =>
+  withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) }) }, (container) => {
+    const head = container.querySelector(".ledger > .sec");
+    assert.equal(textOf(head?.querySelector(".name")), "Ledger");
+    assert.equal(textOf(head?.querySelector(".n")), "6 findings · 3 adopted · 1 deferred · 2 wait on you");
+    assert.equal(textOf(head?.querySelector(".n b.is-attention")), "2 wait on you");
+    assert.ok(head?.classList.contains("attention"));
+  }));
+
+test("Steelman: a frozen ledger says so with a lock, when and why it froze, and each finding carries the lock", () =>
+  withSteelman(
+    { stage: stage({ steps: [discoveryStep("NEEDS_DECISION"), closureStep(null)], ledger: ledgerOf(allSettled), frozen: true }) },
+    (container) => {
+      const head = container.querySelector(".ledger > .sec");
+      assert.equal(textOf(head?.querySelector(".name")), "Ledger, frozen");
+      assert.equal(textOf(head?.querySelector(".n")), "6 findings · 4 adopted · 1 rejected · 1 deferred · 2 decided by you");
+      assert.equal(textOf(head?.querySelector(".rest")), `frozen ${noticeClock(logLines.closure.time)}, when closure started`);
+      assert.ok(findingOf(container, "S1").querySelector('svg[aria-label="frozen"]') !== null, "a frozen finding has no lock");
+    },
+  ));
+
+test("Steelman: a finding the Director decided is on the engine's rail, says who and when, why, and folds; its head opens it", () =>
+  withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) }), log }, async (container) => {
+    const s1 = findingOf(container, "S1");
+    assert.ok(s1.classList.contains("convo"), "the Director's finding is not on the engine's rail");
+    assert.ok(s1.classList.contains("folded"), "a settled finding is not folded");
+    assert.equal(textOf(s1.querySelector(".fh .chip")), "adopted");
+    assert.equal(textOf(s1.querySelector(".bymark")), `Adopted by the Director · ${noticeClock(logLines.disposed.time)}`);
+    assert.ok(s1.querySelector(".bymark")?.classList.contains("convo"), "the Director's mark is not in its colour");
+    assert.deepEqual([...s1.querySelectorAll(".fwho .why")].map(textOf), ["The evidence is a line of code and the change is one row."]);
+    assertNone(s1.querySelector(".fb"), "a folded finding draws its fields");
+    const head = s1.querySelector<HTMLButtonElement>("button.fh");
+    assert.ok(head !== null, "a settled finding's head does not open it");
+    await click(head);
+    assert.equal(fieldOf(s1, "Smallest change"), "change-feed R2 compares the content hash, not the publish time.");
+    assert.equal(fieldOf(s1, "Evidence"), "tables/publish.go:58 writes published_at on every call");
+    assert.equal(textOf(s1.querySelector(".fb .idc")), "R2", "what it affects is not its row's id chip");
+    const s6 = findingOf(container, "S6");
+    assert.deepEqual([...s6.querySelectorAll(".fwho .why")].map(textOf), ["Deferred until the history holds a year of rows", "It adds a row nobody asked for."]);
+  }));
+
+test("Steelman: an open finding is on the attention rail, open, and offers to talk about it in the composer, lit while it is the About", async () => {
+  const abouts: RowAbout[] = [];
+  await withSteelman(
+    { stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) }), onAbout: (about) => abouts.push(about) },
+    async (container) => {
+      const s4 = findingOf(container, "S4");
+      assert.ok(s4.classList.contains("open") && !s4.classList.contains("folded"), "an open finding is not open on its rail");
+      assert.equal(textOf(s4.querySelector(".fh .chip")), "open");
+      assert.ok(s4.querySelector(".fh .chip")?.classList.contains("attention"), "an open finding's chip is not in attention");
+      assertNone(s4.querySelector(".fwho"), "an open finding names who settled it");
+      const talk = [...s4.querySelectorAll<HTMLButtonElement>("button")].find((button) => textOf(button) === "Talk about this finding");
+      assert.ok(talk !== undefined, "an open finding does not offer to talk about it");
+      await click(talk);
+      assert.deepEqual(abouts, [{ id: "S4", text: findingOf(container, "S4").querySelector(".imp")?.textContent ?? "" }]);
+      assert.equal(
+        [...findingOf(container, "S1").querySelectorAll("button")].filter((button) => textOf(button) === "Talk about this finding").length,
+        0,
+        "a settled finding offers to talk about it",
+      );
+    },
+  );
+  await withSteelman(
+    { stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) }), onAbout: () => undefined, aboutId: "S4" },
+    (container) => {
+      assert.ok(findingOf(container, "S4").querySelector(".say.on") !== null, "the finding the About names is not lit");
+    },
+  );
+  await withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) }) }, (container) => {
+    assertNone(findingOf(container, "S4").querySelector(".say"), "a finding offers to talk with no composer to take it");
   });
 });
 
-test("DesignPage: steelman's ledger draws closure's word and note once closure gave them, and no closure field before", async () => {
-  const closed = finding({
-    id: "D5",
-    contract: "office-alerts",
-    origin: "discovery",
-    impact: "The command still runs the old binary.",
-    evidence: "alerts.yaml:22",
-    change: "Run the alerts binary.",
+test("Steelman: a finding you decided names you with your words, and a rejection says why", () =>
+  withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(allSettled) }) }, (container) => {
+    const s5 = findingOf(container, "S5");
+    assert.ok(!s5.classList.contains("convo"), "your finding is on the engine's rail");
+    assert.equal(textOf(s5.querySelector(".bymark")), "Rejected by you");
+    assert.deepEqual([...s5.querySelectorAll(".fwho .why")].map(textOf), ["Rejected because: They asked for both devices.", "“Both, they asked for that.”"]);
+  }));
+
+test("Steelman: closure draws its head, its pass line, what it was told changed, its ready note and its coverage, and the end says it is finished", () =>
+  withSteelman(
+    {
+      stage: stage({
+        steps: [discoveryStep("NEEDS_DECISION"), closureStep("READY", [{ id: "S1", word: "satisfied", note: "R2 compares the hash." }])],
+        ledger: ledgerOf({ ...allSettled, S1: { ...allSettled.S1, closure: "satisfied", note: "R2 compares the hash." } }),
+        frozen: true,
+      }),
+    },
+    async (container) => {
+      const closure = container.querySelector<HTMLElement>('[aria-label="Closure"]');
+      assert.ok(closure !== null, "closure is not drawn");
+      assert.equal(textOf(closure.querySelector(".sec .name")), "Closure");
+      assert.equal(textOf(closure.querySelector(".passline")), "Closure returned ready");
+      assert.equal(fieldOf(closure, "What it was told changed"), logLines.closure.words);
+      assert.equal(textOf(closure.querySelector(".inote.ok")), "Every adopted finding is satisfied, nothing is left open, and the changes raised no concern.");
+      assert.equal(fieldOf(closure, "Evidence and coverage"), "Read the four drafts as revised, and the ledger as frozen.");
+      const end = [...container.querySelectorAll<HTMLElement>(".inote.ok")].at(-1);
+      assert.equal(textOf(end), "The steelman is finished. Both passes are used.");
+      const s1 = findingOf(container, "S1");
+      await click(s1.querySelector<HTMLButtonElement>("button.fh") as HTMLButtonElement);
+      assert.equal(fieldOf(s1, "Closure"), "satisfied R2 compares the hash.");
+      assert.ok(s1.querySelector(".fb .chip.ok") !== null, "a satisfied finding's closure chip is not ok");
+    },
+  ));
+
+test("Steelman: closure that leaves a finding still open or raises a concern says so at the end, and draws the concerns under their own head", async () => {
+  await withSteelman(
+    {
+      stage: stage({
+        steps: [discoveryStep("NEEDS_DECISION"), closureStep("STILL_OPEN")],
+        ledger: ledgerOf({ ...allSettled, S3: { ...allSettled.S3, closure: "not_satisfied" } }),
+        frozen: true,
+      }),
+    },
+    (container) => {
+      assert.equal(textOf([...container.querySelectorAll(".inote")].at(-1)), "Both passes are used. Closure left S3 still open.");
+    },
+  );
+  const concern = {
+    id: "C1",
+    contract: "R2",
+    origin: "closure",
+    impact: "Late alerts after a long outage come forty at once.",
     disposition: "adopted",
-    maker: makerOf({ kind: "conversation", reason: "it only needs the text changed" }),
-    closureWord: "still open",
-    closureNote: "the command runs pilotpush",
-  });
-  await withSteelman(stage({ steps: [discoveryDone], ledger: [closed, adopted] }), (container) => {
-    assert.equal(fieldOf(itemOf(container, "D5"), "Closure"), "still open · the command runs pilotpush");
-    assert.equal(fieldOf(itemOf(container, "D1"), "Closure"), null, "an item closure has not given a word draws a closure field");
-  });
+    maker: create(RecordMakerSchema, { kind: "conversation", reason: "It needs only the text changed." }),
+  };
+  await withSteelman(
+    {
+      stage: stage({
+        steps: [discoveryStep("NEEDS_DECISION"), closureStep("CHANGE_INDUCED_CONCERN")],
+        ledger: ledgerOf(allSettled, [concern]),
+        frozen: true,
+      }),
+    },
+    (container) => {
+      const concerns = container.querySelector<HTMLElement>('[aria-label="Concerns the changes raised"]');
+      assert.ok(concerns !== null, "the concerns have no head of their own");
+      assert.equal(textOf(concerns.querySelector(".sec .n")), "1");
+      const c1 = findingOf(concerns, "C1");
+      assert.ok(!c1.classList.contains("folded"), "a concern is folded");
+      assertNone(container.querySelector('.ledger .finding[data-item="C1"]'), "a concern is drawn in the ledger");
+      assert.equal(textOf([...container.querySelectorAll(".inote")].at(-1)), "Both passes are used. Closure raised 1 concern about a revision.");
+    },
+  );
 });
 
-test("DesignPage: steelman's ledger says it froze when closure started, and says nothing of it while unfrozen", async () => {
-  await withSteelman(stage({ steps: [discoveryDone], ledger: [adopted], frozen: true }), (container) => {
-    assert.equal(container.querySelector(".ss-ledger .name")?.textContent, "Ledger, frozen");
-    assert.equal(container.querySelector(".ss-ledger .rest")?.textContent, "froze when closure started");
-  });
-  await withSteelman(stage({ steps: [discoveryDone], ledger: [adopted] }), (container) => {
-    assert.equal(container.querySelector(".ss-ledger .name")?.textContent, "Ledger");
-    assertNone(container.querySelector(".ss-ledger .rest"), "an unfrozen ledger says it froze");
-  });
-});
+test("Steelman: with every finding decided and closure still to run, the end says the Director is revising first", () =>
+  withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(allSettled) }) }, (container) => {
+    assert.equal(
+      textOf([...container.querySelectorAll(".inote")].at(-1)),
+      "Every finding has its disposition. The Director is revising the drafts; closure runs by itself when they are revised.",
+    );
+  }));
 
-test("DesignPage: steelman draws nothing for a stage with no discovery or closure step and no ledger item", async () => {
-  const research = step({ step: "r1", kind: "research", subject: "the rota", status: "done", counted: false, created: 0n });
-  await withSteelman(stage({ steps: [research] }), (container) => {
-    assert.equal(container.innerHTML, "", "a stage with only a research step draws something");
-  });
-  await withSteelman(stage(), (container) => {
-    assert.equal(container.innerHTML, "", "an empty stage draws something");
-  });
-});
+test("Steelman: a stage with no pass, no ledger item and no skip draws nothing, and a research step is no pass", () =>
+  withSteelman({ stage: stage({ steps: [researchSteps.hash] }) }, (container) => {
+    assertNone(container.querySelector('section[aria-label="Steelman"]'), "the steelman is drawn for research alone");
+  }));

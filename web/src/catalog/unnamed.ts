@@ -78,6 +78,15 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // ByMark draws who made a decision in a design's record, with when and why (round 8, "Who decided is always said"). Round 6
   // draws no maker's mark; its Chip stands nearest.
   "by-mark": { replacement: "Chip", epic: "F4" },
+  // DesignEndedBar stands where an ended conversation's dock was while a design it worked is still open, and continues the
+  // design in a new conversation (round 8, design-convo-ended). Round 6 draws the Dock's ended state, which stands nearest.
+  "design-ended-bar": { replacement: "Dock", epic: "F3" },
+  // DelegatedBanner heads a design, or a contract decided under it, with the owner's delegation and what the Director did
+  // under it (round 8, delegated-told). Round 6 draws no delegation; its InlineNote stands nearest.
+  "delegated-banner": { replacement: "InlineNote", epic: "F4" },
+  // DecidedForYou lists every decision the Director made for the owner, one table per kind (round 8, delegated-read-after).
+  // Round 6 draws no such list; its RequirementTable stands nearest, for a table of rows.
+  "decided-for-you": { replacement: "RequirementTable", epic: "F4" },
   // DesignSteelman draws a design's steelman: its budget's two cells in words, each discovery and closure pass, and the ledger
   // of its findings with who decided each. Round 6 draws no design's steelman; its stage track stands nearest, for the budget.
   "design-steelman": { replacement: "Track", epic: "F4" },

@@ -21,6 +21,8 @@ import {
   type DesignsGetResponse,
   RecordMakerSchema,
 } from "./gen/orrery/v1/designs_pb";
+import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
+import type { Address } from "./router";
 import type { Row } from "./rows";
 import type { SeenClock } from "./seen";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
@@ -35,6 +37,8 @@ const desk = 1600;
 const session = "sess-tide";
 const getPath = "/orrery.v1.Designs/Get";
 const answerPath = "/orrery.v1.Designs/Answer";
+const continuePath = "/orrery.v1.Designs/Continue";
+const contractGetPath = "/orrery.v1.Contracts/Get";
 
 // tideRow is the working session sess-tide of /work/tide, which the design works.
 const tideRow: Row = {
@@ -150,11 +154,12 @@ interface Script {
 }
 
 // Server is the fake the App calls through. It records each Designs.Get's design id and each Designs.Answer's request, in
-// the order the calls came.
+// the order the calls came, and the path and body of every call.
 interface Server {
   fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   gets: string[];
   answers: DesignsAnswerRequest[];
+  calls: { path: string; body: string }[];
 }
 
 // json is a response of the value given, as JSON.
@@ -172,9 +177,16 @@ function refused(refusal: Refusal): Response {
 function fakeServer(script: Script): Server {
   const gets: string[] = [];
   const answers: DesignsAnswerRequest[] = [];
+  const calls: { path: string; body: string }[] = [];
   const fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
+    if (path === continuePath || path === contractGetPath) {
+      calls.push({ path, body: await request.clone().text() });
+    }
+    if (path === continuePath) {
+      return json({ session: "sess-new" });
+    }
     if (path.endsWith("/WatchConversation")) {
       return new Response(new ReadableStream<Uint8Array>({ start() {} }), {
         status: 200,
@@ -195,7 +207,7 @@ function fakeServer(script: Script): Server {
     }
     return json({});
   };
-  return { fetch, gets, answers };
+  return { fetch, gets, answers, calls };
 }
 
 // Rig is what a check reaches: App's container, the calls the fake server took, settle, which waits until check holds
@@ -207,9 +219,18 @@ interface Rig {
   redraw: (designs: Design[]) => Promise<void>;
 }
 
+// Over is what a test draws App over in place of the usual: the rows, the designs, the listed contracts, and the address
+// App opens at.
+interface Over {
+  rows?: Row[];
+  designs?: Design[];
+  contracts?: Contract[];
+  address?: Address;
+}
+
 // withApp mounts App at the desk's width over the session's row and the design tide, with a fake server of script behind
-// its clients, runs check on it, and unmounts App however check ends.
-async function withApp(t: TestContext, script: Script, check: (rig: Rig) => Promise<void>): Promise<void> {
+// its clients, runs check on it, and unmounts App however check ends. over replaces the rows, designs and contracts.
+async function withApp(t: TestContext, script: Script, check: (rig: Rig) => Promise<void>, over: Over = {}): Promise<void> {
   const window = installTestDom();
   window.innerWidth = desk;
   const container = document.createElement("div");
@@ -219,7 +240,15 @@ async function withApp(t: TestContext, script: Script, check: (rig: Rig) => Prom
   const draw = (designs: Design[]) =>
     act(() => {
       render(
-        <App rows={[tideRow]} now={now} clients={clients} contracts={[]} designs={designs} seenClock={stillClock} />,
+        <App
+          rows={over.rows ?? [tideRow]}
+          now={now}
+          clients={clients}
+          contracts={over.contracts ?? []}
+          designs={designs}
+          seenClock={stillClock}
+          address={over.address}
+        />,
         container,
       );
     });
@@ -231,7 +260,7 @@ async function withApp(t: TestContext, script: Script, check: (rig: Rig) => Prom
     await removeTestDom(window);
   });
   try {
-    await draw([tideOf("Being researched")]);
+    await draw(over.designs ?? [tideOf("Being researched")]);
     await check({
       container,
       server,
@@ -272,7 +301,7 @@ function buttonNamed(root: ParentNode, label: string): HTMLElement {
 test("DesignPage: App holding a design calls Designs.Get for it and draws its strip, steelman and log", (t) =>
   withApp(t, { get: () => ({ response: stagedRecord() }) }, async ({ container, server, settle }) => {
     await holdTide(container);
-    await settle(() => container.querySelector("section.design-log") !== null, "the held design's log is drawn");
+    await settle(() => container.querySelector('section[aria-label="Log"]') !== null, "the held design's log is drawn");
     assert.deepEqual(server.gets, ["tide"], "holding the design does not read it once, with Designs.Get");
     assert.equal(
       required(container, 'nav[aria-label="where this design is"] .stage.now').getAttribute("data-stage"),
@@ -280,15 +309,14 @@ test("DesignPage: App holding a design calls Designs.Get for it and draws its st
       "the strip does not show the stage the record reaches",
     );
     assert.ok(
-      container.querySelector('section.design-steelman[aria-label="the steelman"] li.ss-pass[data-step="s1"]') !== null,
+      container.querySelector('section.design-steelman[aria-label="Steelman"] .passline[data-pass="discovery"]') !== null,
       "the steelman does not draw the discovery pass",
     );
+    // Round 8's log is newest first, each line a sentence (DECISIONS.md F4).
     assert.deepEqual(
-      [...container.querySelectorAll("section.design-log li.design-log-line .design-log-what")].map(
-        (what) => what.textContent,
-      ),
-      ["asked", "said"],
-      "the log does not draw its lines, oldest first",
+      [...container.querySelectorAll('section[aria-label="Log"] .dlog > .lg .what')].map((what) => what.textContent),
+      ["Said.", "Asked a question."],
+      "the log does not draw its lines, newest first",
     );
   }));
 
@@ -324,16 +352,18 @@ test("DesignPage: App a failed Designs.Get draws the error line where the design
   withApp(
     t,
     { get: () => ({ refusal: { status: 503, code: "unavailable", message: "orreryd is not answering" } }) },
-    async ({ container, settle }) => {
+    async ({ container, server, settle }) => {
       await holdTide(container);
       await settle(() => container.querySelector(".design-page .inote.error") !== null, "the error line is drawn");
       assert.equal(
         required(container, ".design-page .inote.error").textContent,
-        "The server could not read this design.",
-        "the error line does not say the design could not be read",
+        "The server could not read this design’s record. Nothing was lost; it is the reading that failed.",
+        "the error line does not say the design's record could not be read",
       );
       assertNone(container.querySelector(".design-steelman"), "a failed read draws a steelman");
       assertNone(container.querySelector('nav[aria-label="where this design is"]'), "a failed read draws a stage strip");
+      await press(buttonNamed(required(container, ".design-page"), "Try again"));
+      await settle(() => server.gets.length === 2, "Try again reads the design again");
     },
   ));
 
@@ -368,3 +398,153 @@ test("DesignPage: App a held design whose listed entry changes is read again", (
     await settle(() => server.gets.length === 2, "the changed design is read again");
     assert.deepEqual(server.gets, ["tide", "tide"], "the changed listed entry does not read the design again");
   }));
+
+// endedRow is the session sess-tide as a headless session that stopped sixteen minutes before now, which ended its conversation,
+// and endedAt the address that opens it.
+const endedRow: Row = {
+  ...tideRow,
+  key: `session:${session}`,
+  kind: "session",
+  archiveKind: "headless",
+  state: "stopped",
+  endedAt: now - 960,
+};
+const endedAt: Address = { view: "inbox", entry: { kind: "session", id: session } };
+
+// tideWith is the design tide with the contracts given, each proposed at its place.
+function tideWith(...ids: string[]): Design {
+  return create(DesignSchema, {
+    id: "tide",
+    title: "Tide alerts",
+    conversation: session,
+    created: 10n,
+    state: "drafting: 0 of 2 accepted",
+    contracts: ids.map((id, index) => ({ id, title: id, repository: "tide", state: "proposed", position: BigInt(index + 1) })),
+  });
+}
+
+// listedOf is the list's contracts of the ids given, proposed by the session.
+function listedOf(...ids: string[]): Contract[] {
+  return ids.map((id) => create(ContractSchema, { id, state: "proposed", version: 1n, care: "serious", conversation: session }));
+}
+
+test("DesignPage: App holding a design reads Contracts.Get for each of its contracts, which say what each leaves you", (t) =>
+  withApp(
+    t,
+    { get: () => ({ response: create(DesignsGetResponseSchema, { design: tideWith("tide/alpha", "tide/beta"), stage: {} }) }) },
+    async ({ container, server, settle }) => {
+      await holdTide(container);
+      const contractGets = () =>
+        server.calls.filter((call) => call.path === contractGetPath).map((call) => (JSON.parse(call.body) as { id: string }).id);
+      await settle(() => contractGets().length >= 2, "each contract is read");
+      assert.deepEqual([...new Set(contractGets())].sort(), ["tide/alpha", "tide/beta"]);
+      await settle(
+        () =>
+          container.querySelectorAll("button.tr.design-contract").length === 2 &&
+          [...container.querySelectorAll("button.tr.design-contract .pill")].every((pill) => pill.textContent === "proposed · nothing left"),
+        "an answer with nothing left draws the contract ready",
+      );
+    },
+    { designs: [tideWith("tide/alpha", "tide/beta")], contracts: listedOf("tide/alpha", "tide/beta") },
+  ));
+
+test("DesignPage: App a conversation that ended with its design open draws the design's bar where its dock was, and Continue calls Designs.Continue", (t) =>
+  withApp(
+    t,
+    { get: () => ({ response: stagedRecord() }) },
+    async ({ container, server, settle }) => {
+      await settle(() => container.querySelector(".design-ended") !== null, "the design's ended bar is drawn");
+      const bar = required(container, ".design-ended");
+      assert.equal(bar.querySelector(".statebar .what")?.textContent, "· 16m ago", "the bar does not say when the conversation ended");
+      assert.equal(
+        bar.querySelector(".ended-lead")?.textContent,
+        "This conversation has ended, and tide is still open: no contract is proposed yet. Continue it in a new conversation, which starts with the design and its log.",
+      );
+      await press(buttonNamed(bar, "Continue in a new conversation"));
+      await settle(() => server.calls.some((call) => call.path === continuePath), "Continue calls Designs.Continue");
+      const asked = server.calls.find((call) => call.path === continuePath);
+      assert.deepEqual(JSON.parse(asked?.body ?? "{}"), { id: "tide" }, "Continue does not name the design");
+    },
+    { rows: [endedRow], address: endedAt },
+  ));
+
+test("DesignPage: App the held design's door names its conversation, and says when it ended", (t) =>
+  withApp(
+    t,
+    { get: () => ({ response: stagedRecord() }) },
+    async ({ container, settle }) => {
+      await settle(() => container.querySelector('.wlink[title="Open Tide alerts"]') !== null, "the design's link is drawn");
+      await press(required(container, '.wlink[title="Open Tide alerts"]'));
+      await settle(() => container.querySelector(".design-page button.door") !== null, "the door is drawn");
+      assert.equal(required(container, ".design-page button.door span").textContent, "tide · tide work · ended 16m ago");
+    },
+    { rows: [endedRow], address: endedAt },
+  ));
+
+test("DesignPage: App Talk about this finding makes the finding the dock's About", (t) =>
+  withApp(
+    t,
+    {
+      get: () => ({
+        response: create(DesignsGetResponseSchema, {
+          design: tideOf("Being researched"),
+          stage: {
+            steps: [discovery],
+            ledger: [{ id: "S4", origin: "discovery", impact: "A missed change is never sent.", disposition: "open" }],
+          },
+        }),
+      }),
+    },
+    async ({ container, settle }) => {
+      await holdTide(container);
+      await settle(() => container.querySelector('.finding[data-item="S4"]') !== null, "the open finding is drawn");
+      await press(buttonNamed(required(container, '.finding[data-item="S4"]'), "Talk about this finding"));
+      await settle(
+        () => [...container.querySelectorAll(".dock .idc")].some((chip) => chip.textContent === "S4"),
+        "the dock's About names the finding",
+      );
+    },
+  ));
+
+test("DesignPage: App a contract the Director accepted under a delegation is headed by the delegation's banner", (t) => {
+  const accepted = create(DesignSchema, {
+    id: "tide",
+    title: "Tide alerts",
+    conversation: session,
+    created: 10n,
+    state: "accepted: 0 of 1 started",
+    contracts: [{ id: "tide/alpha", title: "alpha", repository: "tide", state: "accepted", position: 1n }],
+  });
+  const record = create(DesignsGetResponseSchema, {
+    design: accepted,
+    stage: {},
+    delegations: [
+      {
+        seq: 1n,
+        message: "Accept what comes back ready.",
+        time: 900n,
+        decisions: [{ kind: "accept", ref: "tide/alpha", reason: "Closure was ready.", time: 950n }],
+      },
+    ],
+  });
+  return withApp(
+    t,
+    { get: () => ({ response: record }) },
+    async ({ container, settle }) => {
+      await holdTide(container);
+      await settle(() => container.querySelector("button.tr.design-contract") !== null, "the contract's row is drawn");
+      await press(required(container, "button.tr.design-contract"));
+      await settle(() => container.querySelector(".contract-page .brief.delegated") !== null, "the contract's banner is drawn");
+      assert.ok(
+        required(container, ".contract-page .brief.delegated .delegated-did").textContent?.startsWith(
+          "Under it the Director accepted this contract",
+        ),
+        "the banner does not say what the Director did to the contract",
+      );
+    },
+    {
+      designs: [accepted],
+      contracts: [create(ContractSchema, { id: "tide/alpha", state: "accepted", version: 1n, conversation: session })],
+    },
+  );
+});
