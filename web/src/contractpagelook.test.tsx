@@ -198,7 +198,14 @@ function recordDrawn(container: HTMLElement, label?: string): boolean {
   return Boolean(scope?.querySelector(".contract-record"));
 }
 
-// titleAndRecord is whether the page's only children are its title row, then its record, so a section gap separates them.
+// recordAlone is whether the page's only child is its record: held in a card or the phone's sheet, the head is the
+// contract's one title row (round 8, recordTitle), so the page draws none of its own.
+function recordAlone(page: Element): boolean {
+  return page.children.length === 1 && page.children[0]?.classList.contains("contract-record") === true;
+}
+
+// titleAndRecord is whether the page's only children are its title row, then its record, so a section gap separates them: a
+// contract reached inside an epic's page keeps its own title row, whose crumbs lead back to the epic.
 function titleAndRecord(page: Element): boolean {
   return (
     page.children.length === 2 &&
@@ -223,13 +230,13 @@ test("ContractPageLook: at the desk the contract page is a section.page directly
     );
   }));
 
-test("ContractPageLook: at the desk the contract's title row and record are a section gap apart, 32px, in a grid", (t) =>
+test("ContractPageLook: at the desk the held contract's page is its record alone under the card's head, and the page's parts are a section gap apart, 32px, in a grid", (t) =>
   withApp(t.signal, 1600, { rows: [conversationRow()], address: contractAddress }, async ({ container }) => {
     await settle(t.signal, () => recordDrawn(container, "tide-alerts"), "the record is drawn in the held card");
     const page = container.querySelector<HTMLElement>(
       'article.held-card[aria-label="tide-alerts"] section.page[aria-label="contract"]',
     );
-    assert.ok(page !== null && titleAndRecord(page), "the section holds the title row, then the record");
+    assert.ok(page !== null && recordAlone(page), "the section holds the record alone: the head is its title row");
     assert.equal(valueOf(css, ".contract-page", "display"), "grid", "the page lays its two parts out in a grid");
     assert.equal(
       valueOf(under("(min-width: 760px)"), ".contract-page", "gap"),
@@ -263,11 +270,11 @@ test("ContractPageLook: at a phone's width the contract page is a section.page i
     assert.equal(valueOf(under("(width < 760px)"), ".contract-page", "padding"), undefined, "the page adds none under 760px");
   }));
 
-test("ContractPageLook: under 760px the contract's title row and record are a section gap apart, 24px", (t) =>
+test("ContractPageLook: under 760px the contract's page in the sheet is its record alone under the sheet's head, and the page's parts are a section gap apart, 24px", (t) =>
   withApp(t.signal, 400, { rows: [conversationRow()], address: contractAddress }, async ({ container }) => {
     await settle(t.signal, () => recordDrawn(container), "the record is drawn");
     const page = container.querySelector<HTMLElement>('.held-sheet > .held-body > section.page[aria-label="contract"]');
-    assert.ok(page !== null && titleAndRecord(page), "the section holds the title row, then the record");
+    assert.ok(page !== null && recordAlone(page), "the section holds the record alone: the head is its title row");
     assert.equal(
       valueOf(under("(width < 760px)"), ".contract-page", "gap"),
       "var(--o-space-24)",

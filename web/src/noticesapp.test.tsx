@@ -276,9 +276,14 @@ function epicKeyOf(epic: Epic): string {
   return `epic:${epic.id}`;
 }
 
-// pageCrumb reads the current crumb of the epic page: its slug, or the page it has moved to. Empty when no page is drawn.
+// pageCrumb reads the current crumb of the epic page: the page it has moved to, or else its slug, which the held card's head
+// names where a card holds the epic (round 8, recordTitle). Empty when no page is drawn.
 function pageCrumb(root: HTMLElement): string {
-  return root.querySelector('[aria-label="epic"] .crumb.here')?.textContent ?? "";
+  return (
+    root.querySelector('[aria-label="epic"] .crumb.here')?.textContent ??
+    root.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
+    ""
+  );
 }
 
 // pageButtons reads the labels of the buttons the epic page draws.

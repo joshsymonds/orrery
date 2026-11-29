@@ -1199,6 +1199,18 @@ section.page.leave { animation: move-leave var(--o-move-leave); }
 .wlink-more { flex: none; min-height: 0; padding: 0 var(--o-space-4); border: 0; background: none; color: var(--o-ink-3); font: var(--o-type-small); white-space: nowrap; cursor: pointer; appearance: none; -webkit-appearance: none; }
 .wlink-more:hover, .wlink-more[aria-expanded="true"] { color: var(--o-ink-1); }
 .wlinks .menu { position: absolute; top: calc(100% + var(--o-space-4)); left: 0; z-index: var(--o-z-menu); }
+/* A design's face (round 8, designFace): a grid of one dot per contract, three to a row, two for up to four and one for one,
+   each dot in its contract's tone: attention, live, engine or ok in its role's colour, a quiet one at ink 4, and a draft (set
+   aside, stopped, closed) a hollow ring. */
+.dotgrid { display: grid; flex: none; grid-template-columns: repeat(3, var(--o-space-8)); gap: var(--o-space-4); }
+.dotgrid[data-columns="1"] { grid-template-columns: var(--o-space-8); }
+.dotgrid[data-columns="2"] { grid-template-columns: repeat(2, var(--o-space-8)); }
+.dotgrid > i { width: var(--o-space-8); height: var(--o-space-8); border-radius: var(--o-radius-round); background: var(--o-ink-4); }
+.dotgrid > i[data-tone="attention"] { background: var(--o-role-attention); }
+.dotgrid > i[data-tone="live"] { background: var(--o-role-live); }
+.dotgrid > i[data-tone="engine"] { background: var(--o-role-engine); }
+.dotgrid > i[data-tone="ok"] { background: var(--o-role-ok); }
+.dotgrid > i[data-tone="draft"] { background: none; box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-ink-4); }
 /* A command's error under the title row: an alert in the bad role's tint. */
 .page-note { margin: 0; padding: var(--o-space-4) var(--o-space-24); border-bottom: var(--o-size-hairline) solid var(--o-line-soft); background: var(--o-role-bad-fill); color: var(--o-role-bad); font: var(--o-type-small); overflow-wrap: anywhere; }
 /* The strip is the title row's own line under its controls: the host's name, then the context. */
@@ -1407,15 +1419,9 @@ button.act:active, .back:active, .crumb:active { transform: scale(.97); backgrou
 .epic-page .happen li.open { cursor: pointer; }
 .epic-page .happen.just li { transition: opacity var(--o-move-layout), transform var(--o-move-layout); }
 @starting-style { .epic-page .happen.just li { opacity: 0; transform: translateY(calc(-1 * var(--o-space-4))); } }
-/* At the desk a line's clock sits in a right-aligned gutter, a gap before its words, as the happenings draw it. In the
-   held card the title row stays pinned at the card's top edge, across the body's padding, while the record under it
-   scrolls. */
+/* At the desk a line's clock sits in a right-aligned gutter, a gap before its words, as the happenings draw it. */
 @media (min-width: 760px) {
   .epic-page { gap: var(--o-space-32); }
-  .held-card > .held-body > section.page > .epic-page > .title-row {
-    position: sticky; top: calc(-1 * var(--o-space-16)); z-index: var(--o-z-sticky);
-    margin-top: calc(-1 * var(--o-space-16)); padding-top: var(--o-space-16); background: var(--o-surface-side);
-  }
   .epic-page .happen li .at { display: inline-block; min-width: var(--o-layout-gutter-ch); margin-right: var(--o-space-16); color: var(--o-ink-4); text-align: right; }
 }
 .epic-page .happen .more { min-height: var(--o-space-24); padding: 0; border: 0; background: none; cursor: pointer; font: var(--o-type-small); color: var(--o-ink-3); appearance: none; -webkit-appearance: none; }
@@ -2148,22 +2154,47 @@ button.block:hover { --ground: var(--o-surface-raised); }
 .host-row[data-state="unreachable"] .host-label { color: var(--o-ink-3); font-weight: var(--o-font-weight-regular); }
 
 /* The held card (D12, D14, D15): a card on the side's ground, set into the conversation, with a spine of the open colour down
-   its left edge. Fold back sits at the card's left on that spine, in the same colour, and its head reads the mark, the kind
-   and the title of the thing it holds. The body scrolls on its own. The phone's sheet (D5, D6, D15) is on the side's ground,
-   with a spine and a foot of the bracket's ground. */
+   its left edge. Fold back sits at the card's left on that spine, in the same colour. The body scrolls on its own. The phone's
+   sheet (D5, D6, D15) is on the side's ground, with a spine and a foot of the bracket's ground. */
 .held-card { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--o-radius-3); background: var(--o-surface-side); }
 .held-spine { position: absolute; top: 0; bottom: 0; left: 0; width: var(--o-space-8); background: var(--o-ground-open); }
-.held-head { display: flex; align-items: center; gap: var(--o-space-8); flex: none; min-width: 0; padding: var(--o-space-8) var(--o-space-12) var(--o-space-8) var(--o-space-8); }
+/* The held head (round 8, recordTitle) is the card's one title row, two lines over a hairline. The first holds Fold back, the
+   row's mark and the word for its kind behind a hairline (the wireframe's pane-kind), the design it belongs to as a link, a
+   slash, the title at the title size, and its commands pushed to the end; it wraps, so the commands take a line of their own
+   in a narrow card. The second holds its pills, toned by where it stands. */
+.held-head { display: grid; gap: var(--o-space-4); flex: none; min-width: 0; padding: var(--o-space-8) var(--o-space-12) var(--o-space-8) var(--o-space-8); border-bottom: var(--o-size-hairline) solid var(--o-line-soft); }
+.held-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-4) var(--o-space-8); min-width: 0; min-height: var(--o-size-control-desk); }
 .held-head .held-mark { display: grid; flex: none; color: var(--o-ink-2); }
-.held-kind { flex: none; color: var(--o-ink-2); font: var(--o-type-small); }
+.held-kind { flex: none; padding-right: var(--o-space-12); border-right: var(--o-size-hairline) solid var(--o-line-soft); color: var(--o-ink-3); font: var(--o-type-label); }
 .held-parent { flex: 0 1 auto; min-width: 0; min-height: 0; max-width: 40%; overflow: hidden; padding: 0; border: 0; background: none; color: var(--o-role-ref); font: var(--o-type-small); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .held-parent:hover { text-decoration: underline; text-underline-offset: var(--o-space-2); }
 .held-slash { flex: none; color: var(--o-ink-4); font: var(--o-type-small); }
-/* The card's head already names what it holds, so the page it holds does not name it again: its title row keeps the state,
-   what blocks it and its commands, and drops its own crumbs and its host's band (the commands name the host). */
-.held-card .epic-page > .title-row .crumbs, .held-card .epic-page > .title-row > .pane-strip,
-.held-card .contract-page > .title-row .crumbs, .held-card .contract-page > .title-row > .pane-strip { display: none; }
-.held-title { min-width: 0; overflow: hidden; color: var(--o-ink-1); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); text-overflow: ellipsis; white-space: nowrap; }
+.held-title { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--o-ink-1); font: var(--o-type-title); text-overflow: ellipsis; white-space: nowrap; }
+.held-cmds { position: relative; display: inline-flex; flex: none; align-items: center; gap: var(--o-space-4); margin-left: auto; }
+.held-cmds .sure { color: var(--o-ink-2); font: var(--o-type-small); }
+.held-cmds button.act.danger { color: var(--o-role-bad); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-role-bad-line); }
+.held-pills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-8); min-width: 0; min-height: var(--o-space-24); }
+/* A held head's pill, as round 8's Pill draws it: the plain one in ink 2 on the raised ground, a toned one in its role's
+   colour on its role's fill. */
+.held-pills > .pill { min-width: 0; padding: var(--o-space-2) var(--o-space-12); overflow: hidden; color: var(--o-ink-2); background: var(--o-surface-raised); box-shadow: none; text-overflow: ellipsis; white-space: nowrap; }
+.held-pills > .pill[data-tone="live"] { color: var(--o-role-live); background: var(--o-role-live-fill); }
+.held-pills > .pill[data-tone="attention"] { color: var(--o-role-attention); background: var(--o-role-attention-fill); }
+.held-pills > .pill[data-tone="ok"] { color: var(--o-role-ok); background: var(--o-role-ok-fill); }
+.held-pills > .pill[data-tone="bad"] { color: var(--o-role-bad); background: var(--o-role-bad-fill); }
+.held-pills > .pill[data-tone="engine"] { color: var(--o-role-engine); background: var(--o-role-engine-fill); }
+/* A contract's doc mark is tinted by where the contract stands (round 8, cmark2): attention while proposed, live while it is
+   revised, bad once refused, ok once accepted, ink 4 once set aside. */
+.held-doc { display: grid; place-items: center; width: var(--o-size-gauge); height: var(--o-size-gauge); color: var(--o-ink-3); }
+.held-doc[data-tone="attention"] { color: var(--o-role-attention); }
+.held-doc[data-tone="live"] { color: var(--o-role-live); }
+.held-doc[data-tone="bad"] { color: var(--o-role-bad); }
+.held-doc[data-tone="ok"] { color: var(--o-role-ok); }
+.held-doc[data-tone="aside"] { color: var(--o-ink-4); }
+/* A command's note under the head, across the card. */
+.held-note { flex: none; }
+/* The head names what the card or sheet holds, so a page under it that keeps a title row of its own (a contract reached
+   inside an epic) draws no crumbs and no host band there. */
+:is(.held-card, .held-sheet) .contract-page > .title-row .crumbs, :is(.held-card, .held-sheet) .contract-page > .title-row > .pane-strip { display: none; }
 .fold-back { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: none; height: var(--o-size-control-desk); margin-left: calc(-1 * var(--o-space-8)); padding: 0 var(--o-space-12) 0 var(--o-space-8); border: 0; border-radius: 0 var(--o-radius-2) var(--o-radius-2) 0; background: var(--o-ground-open); color: var(--o-ink-1); font: var(--o-type-small); white-space: nowrap; }
 .fold-back:hover { background: var(--o-ground-open-hover); }
 .held-close { display: grid; flex: none; place-items: center; width: var(--o-size-control-desk); height: var(--o-size-control-desk); margin-left: auto; padding: 0; }
@@ -2203,6 +2234,11 @@ button.block:hover { --ground: var(--o-surface-raised); }
 /* The page the sheet holds takes the phone's page padding, past the spine down the sheet's left edge, so the spine covers none
    of its text. */
 .held-sheet > .held-body > :is(section.page, .design-page) { padding: var(--o-space-12) var(--o-layout-page-pad-phone) var(--o-space-8) calc(var(--o-space-8) + var(--o-layout-page-pad-phone)); }
+/* The sheet's head (round 8, recordPage on touch) takes the same padding past the spine. Its title is at the body size, in
+   bold, and its pills sit closer together than the card's. */
+.held-sheet > .held-head { padding: var(--o-space-8) var(--o-layout-page-pad-phone) var(--o-space-8) calc(var(--o-space-8) + var(--o-layout-page-pad-phone)); }
+.held-sheet .held-title { font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }
+.held-sheet .held-pills { gap: var(--o-space-4); }
 .convo-head > .head-band { height: var(--o-space-8); background: var(--o-surface-raised); }
 .wlink[aria-current="true"] { border-radius: var(--o-radius-2); background: var(--o-surface-raised); }
 

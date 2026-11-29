@@ -66,6 +66,12 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // DesignCard draws a design held at the desk: its state, then its contracts in position order, each with its state. Round 6
   // draws a design's contracts as Work cards, and no design's record.
   "design-card": { replacement: "WorkCard", epic: "F4" },
+  // DesignFace draws a design's face: a grid of one dot per contract in its tone, or the design's mark with none. Round 6 draws
+  // no design, and the rail's tiles, which draw a thing's face, stand nearest.
+  "design-face": { replacement: "Tile", epic: "F3" },
+  // EpicHeadCommands draws an epic's commands in its head: Pause, Resume, Stop… and its steering, with Stop's question in
+  // place. Round 6 draws them in the epic's title row.
+  "epic-head-commands": { replacement: "TitleRow", epic: "F4" },
   // ContractWork draws an accepted contract's work by requirement: the epic's door, then each requirement with its state,
   // its tasks and its proof. Round 6 draws an accepted contract as its document, and no work by requirement.
   "contract-work": { replacement: "contract-accepted", epic: "F4" },

@@ -43,6 +43,9 @@ export interface ContractRecordProps {
   // design is the design the contract belongs to, from its record. The questions of it that concern this contract draw
   // under its decisions.
   design?: ContractDesign;
+  // onView is told each Get the record reads and draws, so a held card's head can say where the contract stands from the
+  // same read (round 8, recordTitle).
+  onView?: (get: ContractsGetResponse) => void;
 }
 
 // Version is a version the record draws: one that holds its contract, which the record's body is drawn from.
@@ -143,6 +146,7 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
     onTalk,
     onOpenEpic,
     design,
+    onView,
   } = props;
   const [loaded, setLoaded] = useState<View | undefined>(undefined);
   const [loadError, setLoadError] = useState("");
@@ -156,6 +160,12 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
   const irreversibleRef = useRef<HTMLElement>(null);
   // A view is drawn only for the contract the record is given, never one loaded for another id.
   const view = loaded !== undefined && loaded.contract.id === id ? loaded : undefined;
+  // Each Get the record draws is told to onView, once per read.
+  useEffect(() => {
+    if (view !== undefined) {
+      onView?.(view.get);
+    }
+  }, [view?.get]);
 
   useEffect(() => {
     let current = true;

@@ -1420,9 +1420,10 @@ test("FixtureTransport: page/epic-handover draws the steer menu", (t) => {
   );
 });
 
-// titleRowTexts are the texts of the title row's commands, in order, the buttons of its acts.
+// titleRowTexts are the texts of the epic's commands, in order: the buttons of the held card's head, which is the epic's one
+// title row at the desk (round 8, recordTitle).
 function titleRowTexts(root: HTMLElement): string[] {
-  return [...root.querySelectorAll<HTMLButtonElement>(".epic-page .title-row .acts button")].map(
+  return [...root.querySelectorAll<HTMLButtonElement>(".held-card .held-cmds button")].map(
     (button) => button.textContent ?? "",
   );
 }
@@ -1588,14 +1589,15 @@ function nowSays(root: HTMLElement, text: string): boolean {
   return epicNow(root)?.textContent.includes(text) === true;
 }
 
-// pageTitleText is the epic page's title row, or the empty string when none is drawn.
+// pageTitleText is the epic's head: the held card's head at the desk, which is its one title row (round 8, recordTitle), or
+// the page's own title row where it is drawn alone; the empty string when neither is drawn.
 function pageTitleText(root: HTMLElement): string {
-  return root.querySelector("section.page .title-row")?.textContent ?? "";
+  return root.querySelector(".held-card .held-head, section.page .title-row")?.textContent ?? "";
 }
 
-// pageCommands are the epic page's commands in its title row.
+// pageCommands are the epic's commands in its head: the held card's at the desk, else the page's own title row's.
 function pageCommands(root: HTMLElement): string[] {
-  return [...root.querySelectorAll<HTMLButtonElement>("section.page .title-row .acts button.act")].map(
+  return [...root.querySelectorAll<HTMLButtonElement>(".held-card .held-cmds button.act, section.page .title-row .acts button.act")].map(
     (button) => button.textContent,
   );
 }
