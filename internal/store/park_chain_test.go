@@ -362,7 +362,10 @@ func TestParkChainOwnerParkEndsTheStreak(t *testing.T) {
 	parkChainNode(t, s, 6)
 
 	if chain := epicParkChain(t, s); chain.Seq != 6 || !chain.Bound {
-		t.Errorf("park chain after the owner's retry = %+v, want park 6 at the bound, waiting on the planner's call", chain)
+		t.Errorf(
+			"park chain after the owner's retry = %+v, want park 6 at the bound, waiting on the planner's call",
+			chain,
+		)
 	}
 	if epic := closeRow(t, s, claimEpic); epic.ParkClass != ParkClassNode || epic.Parked != parkChainReason(6) {
 		t.Errorf("park after the owner's retry = %q %q, want %q %q", epic.ParkClass, epic.Parked, ParkClassNode,

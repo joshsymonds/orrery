@@ -155,6 +155,9 @@ func TestReplanRerunsStepsParkRefusalsNotBound(t *testing.T) {
 		t.Errorf("pending triggers after two refusals = %v, want %v", got, want)
 	}
 	if chain := epicParkChain(t, s); chain.Bound {
-		t.Errorf("park chain after two refusals = %+v, want not at the bound: a release stop is outside the park bound", chain)
+		t.Errorf(
+			"park chain after two refusals = %+v, want not at the bound: a release stop is outside the park bound",
+			chain,
+		)
 	}
 }

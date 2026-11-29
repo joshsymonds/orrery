@@ -672,8 +672,11 @@ func amendmentLines(amendments []store.EvidenceAmendment) ([]string, error) {
 func chainLines(chain store.ParkChain) []string {
 	lines := []string{"Park: " + chain.Park}
 	if chain.Bound {
-		lines = append(lines, "The park is at the bound of its chain and waits on the planner's call: return park_recurs, "+
-			"or park_new before the actions that answer the park.")
+		lines = append(
+			lines,
+			"The park is at the bound of its chain and waits on the planner's call: return park_recurs, "+
+				"or park_new before the actions that answer the park.",
+		)
 	}
 	if len(chain.Earlier) == 0 {
 		lines = append(lines, "This park starts its chain.")

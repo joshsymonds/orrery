@@ -53,8 +53,15 @@ func TestChainOnEveryPark(t *testing.T) {
 		chain := epicParkChain(t, s)
 		if chain.Park != releaseParkReason(5) || !reflect.DeepEqual(chain.Earlier, earlier) ||
 			!reflect.DeepEqual(chain.Actions, actions) {
-			t.Errorf("park chain of the fifth park = park %q, earlier %q, actions %q; want park %q, earlier %q, actions %q",
-				chain.Park, chain.Earlier, chain.Actions, releaseParkReason(5), earlier, actions)
+			t.Errorf(
+				"park chain of the fifth park = park %q, earlier %q, actions %q; want park %q, earlier %q, actions %q",
+				chain.Park,
+				chain.Earlier,
+				chain.Actions,
+				releaseParkReason(5),
+				earlier,
+				actions,
+			)
 		}
 	})
 
@@ -132,7 +139,12 @@ func TestChainOnEveryPark(t *testing.T) {
 		actions := []string{"fail task 1: the build cannot reach the store (taken)"}
 		if chain.Park != "the build of T2 parked" || !reflect.DeepEqual(chain.Earlier, earlier) ||
 			!reflect.DeepEqual(chain.Actions, actions) {
-			t.Errorf("park chain of the replacing park = %+v, want park T2 after %q with actions %q", chain, earlier, actions)
+			t.Errorf(
+				"park chain of the replacing park = %+v, want park T2 after %q with actions %q",
+				chain,
+				earlier,
+				actions,
+			)
 		}
 	})
 }
