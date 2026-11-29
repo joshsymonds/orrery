@@ -133,6 +133,7 @@ type Store interface {
 	PromptWrite(ctx context.Context, id, promptID string) (store.PromptWrite, bool, error)
 	PromptsOfWrites(ctx context.Context, id string, writeIDs []string) ([]store.WritePrompt, error)
 	DeleteSessionCronJobs(ctx context.Context, session string) (int, error)
+	RenameSession(ctx context.Context, id, title string) error
 }
 
 // Config configures a Manager. Shell is the login shell and Claude the claude name, resolved with exec.LookPath at

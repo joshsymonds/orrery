@@ -258,14 +258,32 @@ func storedPane(row store.Session, host string) (*v1.Pane, error) {
 	}, nil
 }
 
-// Rename is not implemented yet: the epic's Rename tasks implement it.
+// Rename answers Panes.Rename. The title is cleaned as store.CleanTitle cleans it, and a title that is blank or
+// over-long is invalid. The pane is checked as SendText checks it, and a pane with no @orrery_id is not an orrery pane,
+// so it is a failed precondition. The title is then the pane's @orrery_label.
 func (s panesServer) Rename(
-	_ context.Context,
-	_ *connect.Request[v1.PanesRenameRequest],
+	ctx context.Context,
+	req *connect.Request[v1.PanesRenameRequest],
 ) (*connect.Response[v1.PanesRenameResponse], error) {
-	return nil, errors.Join(connect.NewError(
-		connect.CodeUnimplemented, errors.New("orrery.v1.Panes.Rename is not implemented"),
-	))
+	title, err := store.CleanTitle(req.Msg.GetTitle())
+	if err != nil {
+		return nil, connectError(routeError{status: http.StatusBadRequest, message: err.Error()})
+	}
+	pane, err := checkPane(ctx, s.tmux, req.Msg.GetPane())
+	if err != nil {
+		return nil, connectError(paneRouteError(err))
+	}
+	ids, err := s.tmux.PaneValues(ctx, pane.ID, protocol.OptionID)
+	if err != nil {
+		return nil, connectError(internalError())
+	}
+	if ids[0] == "" {
+		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, errors.New("pane has no orrery id")))
+	}
+	if err = s.tmux.SetPaneOption(ctx, pane.ID, protocol.OptionLabel, title); err != nil {
+		return nil, connectError(internalError())
+	}
+	return connect.NewResponse(&v1.PanesRenameResponse{}), nil
 }
 
 // Screen answers Panes.Screen with the screen of the pane. The request fields are encoded as the query screenFlags
