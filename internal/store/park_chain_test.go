@@ -338,8 +338,8 @@ func TestParkChainProgressEndsTheStreak(t *testing.T) {
 				t.Errorf("questions after progress = %+v, want none: progress ends the streak", got)
 			}
 			chain := epicParkChain(t, s)
-			if chain.Seq != 5 || chain.Park != parkChainReason(5) {
-				t.Errorf("bound chain = %+v, want park 5 at the bound", chain)
+			if chain.Seq != 5 || chain.Park != parkChainReason(5) || !chain.Bound {
+				t.Errorf("park chain = %+v, want park 5 at the bound", chain)
 			}
 			if want := tc.changed(base); !reflect.DeepEqual(chain.Changes, want) {
 				t.Errorf("changes since the chain's previous park = %q, want %q", chain.Changes, want)
