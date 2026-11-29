@@ -449,6 +449,24 @@ test("RailLineage opens the design or the child whose key is open, and no other"
   assert.deepEqual(open("epic:repo-a/other"), [false, [false, false]]);
 });
 
+test("RailLineage holds the conversation whose list of designs is held, its mark the neck, with no mark of its own open", () => {
+  const [convo] = railLineage(lineageProject(), "designs:a");
+  assert.equal(convo.held, true, "the conversation is held");
+  assert.deepEqual(
+    [convo.designs[0].open, ...convo.designs[0].marks.map((mark) => mark.open)],
+    [false, false, false],
+    "the list is the whole block, so no design or mark of it is the open one",
+  );
+  assert.deepEqual(
+    railLineage(lineageProject(), "designs:b").map((entry) => [entry.key, entry.held]),
+    [
+      ["a", false],
+      ["b", true],
+    ],
+    "another conversation's list holds that conversation, which is on the lineage for it, and not this one",
+  );
+});
+
 test("RailLineage is carried by each tile, with the open thing of the lineage the tiles are given", () => {
   const tiles = railTiles([lineageProject()], "", "contract:repo-a/beta");
   assert.deepEqual(

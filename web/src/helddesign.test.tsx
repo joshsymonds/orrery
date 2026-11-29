@@ -237,7 +237,7 @@ test("HeldLayout: the held card draws the design's contracts in position order, 
 test("HeldLayout: a design link in the title opens the design's card set into its conversation's column", (t) =>
   mountApp(t.signal, desk, async ({ container }) => {
     assertNone(heldDesign(container), "no design is held before the press");
-    await press(required(container, '.wlink[title="Open Tide alerts"]'));
+    await press(required(container, '.wlink[title="Open tide"]'));
     const card = heldDesign(container);
     assert.ok(card !== null, "the link holds the design's card");
     assert.equal(card.parentElement, required(container, "section.read.held"), "the card is set into the conversation's column");

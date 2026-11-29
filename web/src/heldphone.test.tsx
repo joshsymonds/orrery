@@ -288,7 +288,7 @@ test("HeldLayout: under 760px a contract opens the same way, as the sheet under 
 test("HeldLayout: under 760px a design opens the same way, as the sheet under its conversation's head with its contracts drawn in it, its work link lit", (t) =>
   mountApp(t.signal, { rows: [designRow()], designs: [tide], address: sessionAddress }, async ({ container }) => {
     assertNone(sheetOf(container), "no design is held before the press");
-    await press(required(container, '.convo-head .wlink[title="Open Tide alerts"]'));
+    await press(required(container, '.convo-head .wlink[title="Open tide"]'));
     const sheet = sheetOf(container);
     assert.ok(sheet !== null, "the design is held as the sheet");
     assert.equal(sheet.dataset.kind, "design", "the sheet holds the design");
@@ -297,7 +297,7 @@ test("HeldLayout: under 760px a design opens the same way, as the sheet under it
       step: () => act(turn),
     });
     checkUnderHead(container, sheet);
-    assertLitOnly(container, "Open Tide alerts");
+    assertLitOnly(container, "Open tide");
   }));
 
 test("HeldLayout: under 760px the sheet's X closes an epic back to its conversation, with the reader drawn, its link unlit, and the cursor on the conversation's row", (t) =>
@@ -325,7 +325,7 @@ test("HeldLayout: under 760px the sheet's X closes a contract back to its conver
 
 test("HeldLayout: under 760px the sheet's X closes a design back to its conversation, with the reader drawn and its link unlit", (t) =>
   mountApp(t.signal, { rows: [designRow()], designs: [tide], address: sessionAddress }, async ({ container }) => {
-    await press(required(container, '.convo-head .wlink[title="Open Tide alerts"]'));
+    await press(required(container, '.convo-head .wlink[title="Open tide"]'));
     await press(required(container, ".held-sheet .held-close"));
     assertNone(sheetOf(container), "the X closes the sheet");
     assert.ok(container.querySelector(".reader") !== null, "the conversation's reader is drawn again");

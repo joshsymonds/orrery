@@ -397,7 +397,10 @@ test("Running: a press on an activity line holds its thing open as a card, its h
     assert.equal(card.querySelector(".held-kind")?.textContent, "running");
     assert.ok(card.querySelector('.held-mark .glyph[data-state="working"]') !== null, "the head leads with the working glyph");
     assert.equal(card.querySelector(".held-title")?.textContent, "Explore · Map the rota");
-    assert.match(card.querySelector(".held-state .pill")?.textContent ?? "", /^running · \d+:\d\d$/);
+    // The pill that says it runs is on the head's second line, the pills every held thing's head draws (recordTitle).
+    const pill = card.querySelector(".held-pills .pill");
+    assert.match(pill?.textContent ?? "", /^running · \d+:\d\d$/);
+    assert.equal(pill?.getAttribute("data-tone"), "live", "the running pill is not in the live tone");
     assert.ok(card.querySelector('[aria-label="what it is for"]') !== null);
     assert.equal(
       card.querySelector('[aria-label="what it is doing"] .line .in')?.textContent,

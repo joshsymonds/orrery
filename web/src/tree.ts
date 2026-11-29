@@ -130,6 +130,12 @@ function idOf(hung: Hung): string {
   return hung.kind === "epic" ? hung.listed.id : hung.contract.id;
 }
 
+// standIn reports whether design is the stand-in the server makes for a contract proposed with no design: a design of one
+// whose id is its one contract's own. A real design with one contract is a design like any other, and is drawn (round 8).
+export function standIn(design: Design): boolean {
+  return design.ofOne && design.contracts.length === 1 && design.contracts[0].id === design.id;
+}
+
 // byCreated orders designs by when they were created, then by id.
 function byCreated(left: Design, right: Design): number {
   return Number(left.created - right.created) || left.id.localeCompare(right.id);
@@ -158,6 +164,18 @@ function designChildren(design: Design, items: readonly Item[], claimed: Readonl
     }
   }
   return [...children, ...shipped];
+}
+
+// inStartOrder is what a design's node holds in its contracts' start order, a shipped epic in its own place, as the list of
+// a conversation's designs reads them (round 8's designsPage). The node's own order, the tree's, puts what shipped at its
+// foot. A thing no contract of the design names, which the node never holds, would go last.
+export function inStartOrder(node: DesignNode): Hung[] {
+  const at = (hung: Hung): number => {
+    const id = idOf(hung);
+    const contract = node.design.contracts.find((listed) => listed.id === id || (listed.epic !== "" && listed.epic === id));
+    return contract === undefined ? Number.MAX_SAFE_INTEGER : Number(contract.position);
+  };
+  return [...node.hung].sort((left, right) => at(left) - at(right));
 }
 
 // placeOf is the project a thing sits in: the project of its absolute path at the serving host, or else a card named by
@@ -238,15 +256,15 @@ export function buildTree(input: TreeInput): Project[] {
     });
   }
 
-  // A design that is not of one is placed where its conversation is drawn: under that row, or in the inbox as a conversation
-  // of its own when no drawn conversation works it but a thing it holds is drawn, or its record holds questions open, since
-  // it still waits on the owner, an archived conversation's design among them. Its children are the items its contracts name,
-  // by id or by epic, in position order. A thing one design takes is no other design's child. The Archived view leaves out a
-  // design with no drawn conversation, so its things stay as they are, ungrouped.
+  // A design that is not a stand-in is placed where its conversation is drawn: under that row, or in the inbox as a
+  // conversation of its own when no drawn conversation works it but a thing it holds is drawn, or its record holds questions
+  // open, since it still waits on the owner, an archived conversation's design among them. Its children are the items its
+  // contracts name, by id or by epic, in position order. A thing one design takes is no other design's child. The Archived
+  // view leaves out a design with no drawn conversation, so its things stay as they are, ungrouped.
   const records = input.records ?? new Map<string, DesignsGetResponse>();
   const claimed = new Set<Item>();
   const placed: DesignPlace[] = [];
-  for (const design of (input.designs ?? []).filter((candidate) => !candidate.ofOne).sort(byCreated)) {
+  for (const design of (input.designs ?? []).filter((candidate) => !standIn(candidate)).sort(byCreated)) {
     const conversation = drawnRow(rowByConvo.get(design.conversation));
     const children = designChildren(design, items, claimed);
     const asks = recordQuestionsOf(records.get(design.id)).length > 0;

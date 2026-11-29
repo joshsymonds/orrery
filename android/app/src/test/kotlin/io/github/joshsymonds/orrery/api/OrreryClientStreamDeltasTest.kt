@@ -12,6 +12,8 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -52,6 +54,64 @@ class OrreryClientStreamDeltasTest {
         val error = assertThrows(IOException::class.java) { streamDeltas(stream) }
 
         assertSame(transport, error)
+    }
+
+    @Test
+    fun theSendAndTheClosingCancelRunOffTheCallersThread() {
+        val stream = ThreadRecordingStream()
+        val caller = Thread.currentThread()
+
+        assertThrows(DeltaSeen::class.java) {
+            runBlocking {
+                OrreryClient("http://localhost").streamDeltas(
+                    stream,
+                    WatchConversationRequest.getDefaultInstance(),
+                    { ConversationDelta(transcript = "", seq = 0L, reset = false, items = emptyList(), state = null) },
+                    { throw DeltaSeen() },
+                )
+            }
+        }
+
+        assertNotNull(stream.sentOn)
+        assertNotEquals(caller, stream.sentOn)
+        assertNotNull(stream.closedOn)
+        assertNotEquals(caller, stream.closedOn)
+    }
+
+    private class DeltaSeen : RuntimeException()
+
+    /**
+     * A stream holding one answer, which records the thread its send ran on and the thread its answer channel was
+     * closed on: connect-kotlin closes the HTTP call from the channel's close handler, so both write to the socket.
+     */
+    private class ThreadRecordingStream : ServerOnlyStreamInterface<WatchConversationRequest, WatchConversationResponse> {
+        private val responses = Channel<WatchConversationResponse>(Channel.UNLIMITED).also {
+            it.trySend(WatchConversationResponse.getDefaultInstance())
+            it.invokeOnClose { closedOn = Thread.currentThread() }
+        }
+
+        @Volatile var sentOn: Thread? = null
+
+        @Volatile var closedOn: Thread? = null
+
+        override fun responseChannel(): ReceiveChannel<WatchConversationResponse> = responses
+
+        override fun responseHeaders(): Deferred<Map<String, List<String>>> =
+            CompletableDeferred(emptyMap())
+
+        override fun responseTrailers(): Deferred<Map<String, List<String>>> =
+            CompletableDeferred(emptyMap())
+
+        override suspend fun sendAndClose(input: WatchConversationRequest): Result<Unit> {
+            sentOn = Thread.currentThread()
+            return Result.success(Unit)
+        }
+
+        override suspend fun receiveClose() {}
+
+        override fun isReceiveClosed(): Boolean = false
+
+        override fun isClosed(): Boolean = false
     }
 
     private fun streamDeltas(stream: FakeStream) {

@@ -26,19 +26,62 @@ const epicMark: MarkDetail = {
   ],
 };
 
+// parent is the invented design a contract or an epic belongs to, named by its short name.
+const parent = { title: "invented-design", onGo: noop };
+
 export const HeldCard: Stories = {
   design: () => (
-    <Card thing={design} title="Invented design" move="open" mark={null} onFoldBack={noop}>
+    <Card
+      thing={design}
+      title="invented-design"
+      pills={[
+        { text: "1 of 4 released", tone: "ok" },
+        { text: "2 building", tone: "live" },
+      ]}
+      move="open"
+      mark={null}
+      onFoldBack={noop}
+    >
       <p>an invented design's record</p>
     </Card>
   ),
   contract: () => (
-    <Card thing={contract} title="Invented contract" move="open" mark={null} onFoldBack={noop}>
+    <Card
+      thing={contract}
+      title="invented-contract"
+      parent={parent}
+      pills={[{ text: "proposed · v1 · 6m", tone: "attention" }]}
+      tone="attention"
+      move="open"
+      mark={null}
+      onFoldBack={noop}
+    >
       <p>an invented contract's record</p>
     </Card>
   ),
   epic: () => (
-    <Card thing={epic} title="Invented epic" move="open" mark={epicMark} onFoldBack={noop}>
+    <Card
+      thing={epic}
+      title="invented-epic"
+      parent={parent}
+      pills={[
+        { text: "building · 16 min", tone: "live" },
+        { text: "asks you a question · 2 min", tone: "attention" },
+      ]}
+      commands={
+        <>
+          <button type="button" class="act">
+            Pause
+          </button>
+          <button type="button" class="act danger">
+            Stop…
+          </button>
+        </>
+      }
+      move="open"
+      mark={epicMark}
+      onFoldBack={noop}
+    >
       <p>an invented epic's record</p>
     </Card>
   ),
@@ -46,8 +89,30 @@ export const HeldCard: Stories = {
 
 export const HeldSheet: Stories = {
   open: () => (
-    <Sheet thing={epic} title="Invented epic" move="open" mark={epicMark} onClose={noop}>
+    <Sheet
+      thing={epic}
+      title="invented-epic"
+      parent={parent}
+      pills={[{ text: "building · 16 min", tone: "live" }]}
+      move="open"
+      mark={epicMark}
+      onClose={noop}
+    >
       <p>an invented epic's record</p>
+    </Sheet>
+  ),
+  contract: () => (
+    <Sheet
+      thing={contract}
+      title="invented-contract"
+      parent={parent}
+      face={["ok", "live", "live", "quiet"]}
+      pills={[{ text: "accepted · v2 · its epic is building", tone: "ok" }]}
+      move="open"
+      mark={null}
+      onClose={noop}
+    >
+      <p>an invented contract's record</p>
     </Sheet>
   ),
 };

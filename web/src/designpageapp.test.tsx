@@ -473,8 +473,8 @@ test("DesignPage: App the held design's door names its conversation, and says wh
     t,
     { get: () => ({ response: stagedRecord() }) },
     async ({ container, settle }) => {
-      await settle(() => container.querySelector('.wlink[title="Open Tide alerts"]') !== null, "the design's link is drawn");
-      await press(required(container, '.wlink[title="Open Tide alerts"]'));
+      await settle(() => container.querySelector('.wlink[title="Open tide"]') !== null, "the design's link is drawn");
+      await press(required(container, '.wlink[title="Open tide"]'));
       await settle(() => container.querySelector(".design-page button.door") !== null, "the door is drawn");
       assert.equal(required(container, ".design-page button.door span").textContent, "tide · tide work · ended 16m ago");
     },

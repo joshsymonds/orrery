@@ -81,6 +81,9 @@ export interface ContractRecordProps {
   epic?: ContractEpic;
   // now is the time, in unix seconds, a held requirement's wait reads.
   now?: number;
+  // onView is told each Get the record reads and draws, so a held card's head can say where the contract stands from the
+  // same read (round 8, recordTitle).
+  onView?: (get: ContractsGetResponse) => void;
 }
 
 // Body is what the record draws as the document: a stored version, or the working copy the Director is writing.
@@ -277,6 +280,7 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
     listed,
     epic,
     now = 0,
+    onView,
   } = props;
   const [loaded, setLoaded] = useState<{ id: string; get: ContractsGetResponse } | undefined>(undefined);
   const [loadError, setLoadError] = useState<{ notFound: boolean; text: string } | undefined>(undefined);
@@ -293,6 +297,12 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
   const irreversibleRef = useRef<HTMLElement>(null);
   // A Get is drawn only for the contract the record is given, never one loaded for another id.
   const get = loaded !== undefined && loaded.id === id ? loaded.get : undefined;
+  // Each Get the record draws is told to onView, once per read.
+  useEffect(() => {
+    if (get !== undefined) {
+      onView?.(get);
+    }
+  }, [get]);
 
   useEffect(() => {
     setLoaded(undefined);

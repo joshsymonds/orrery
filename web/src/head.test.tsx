@@ -13,7 +13,8 @@ import {
 import type { Conversation } from "./conversation";
 import { Head, type HeadMenu, type HeadProps } from "./head";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
+import { styleDeclaration } from "./teststyle";
 
 // withHead renders the element into a fresh test DOM, runs the check on its container, and removes the DOM.
 async function withHead(
@@ -76,6 +77,7 @@ function conversationOf(goal: string, tokens: bigint, window: bigint): Conversat
 const menuOf = (init: Partial<HeadMenu> = {}): HeadMenu => ({
   stripsShown: true,
   toggleStrips: noop,
+  openWindow: noop,
   markSeen: noop,
   archive: null,
   keys: noop,
@@ -92,8 +94,6 @@ function headProps(init: Partial<HeadProps> = {}): HeadProps {
     showStrip: false,
     onBack: noop,
     note: "",
-    askingWords: "",
-    badges: [],
     fold: "open",
     narrow: false,
     onFind: noop,
@@ -106,7 +106,7 @@ function headProps(init: Partial<HeadProps> = {}): HeadProps {
 
 // more is the More button of the title row.
 function more(container: HTMLElement): HTMLElement {
-  const button = container.querySelector<HTMLElement>(".icon.more");
+  const button = container.querySelector<HTMLElement>(".btn.more");
   assert.notEqual(button, null, "the More button is drawn");
   return button as HTMLElement;
 }
@@ -129,7 +129,7 @@ test("HeadTitle: the place crumb is the row's directory, the page crumb is the t
   });
 });
 
-test("HeadTitle: the place crumb names its host for the phone layout", async () => {
+test("HeadTitle: the place crumb names its host only while the machine's band is folded away, round 8's D7", async () => {
   const props = headProps({
     row: makeRow({ project: "/home/owner/code/tidepool" }),
     conversation: conversationOf("", 174000n, 200000n),
@@ -137,10 +137,21 @@ test("HeadTitle: the place crumb names its host for the phone layout", async () 
     showStrip: true,
   });
   await withHead(<Head {...props} />, (container) => {
-    const place = container.querySelector(".crumb.place");
-    assert.equal(place?.getAttribute("data-host") ?? null, "halyard");
-    assert.equal(place?.textContent ?? null, "tidepool", "the host is drawn by the phone layout's style, not as text");
+    assert.notEqual(container.querySelector(".machine-band"), null, "the band is drawn");
+    assert.equal(
+      container.querySelector(".crumb.place")?.hasAttribute("data-host"),
+      false,
+      "the band names the machine, so the crumb does not",
+    );
   });
+  for (const folded of [{ showStrip: false }, { fold: "reading" as const, narrow: true }]) {
+    await withHead(<Head {...props} {...folded} />, (container) => {
+      assertNone(container.querySelector(".machine-band"), "the band is folded away");
+      const place = container.querySelector(".crumb.place");
+      assert.equal(place?.getAttribute("data-host") ?? null, "halyard");
+      assert.equal(place?.textContent ?? null, "tidepool", "the host is drawn by the phone layout's style, not as text");
+    });
+  }
 });
 
 // loadedHost is a host with a stat of each kind the machine band draws.
@@ -163,29 +174,65 @@ test("HeadBand: the context sits in the title row's line, named with its tokens,
     assert.equal(context?.querySelector(".name")?.textContent ?? null, "context");
     assert.equal(context?.querySelector(".pct")?.textContent ?? null, "9%");
     assert.equal(context?.querySelector(".used")?.textContent ?? null, "86k of 1M");
-    const find = container.querySelector(".title-row .icon.find") as Node;
-    const more = container.querySelector(".title-row .icon.more") as Node;
+    const find = container.querySelector(".title-row .btn.find") as Node;
+    const more = container.querySelector(".title-row .btn.more") as Node;
     assert.ok((context as Node).compareDocumentPosition(find) & Node.DOCUMENT_POSITION_FOLLOWING, "Find follows the context");
     assert.ok((context as Node).compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING, "More follows the context");
     assert.equal(container.querySelectorAll(".ctx").length, 1, "the context is drawn once");
   });
 });
 
-test("HeadBand: the machine row is its own band after the title row, holding the host alone and no meter", async () => {
-  const props = headProps({ conversation: conversationOf("Ship it.", 86000n, 1000000n), host: loadedHost, showStrip: true });
+test("HeadBand: the machine row is its own band after the title row, led by the word machine, then the host and each of its meters, round 8's D7", async () => {
+  const props = headProps({
+    conversation: conversationOf("Ship it.", 86000n, 1000000n),
+    host: { host: loadedHost.host, stats: loadedHost.stats },
+    showStrip: true,
+  });
   await withHead(<Head {...props} />, (container) => {
     const titleRow = container.querySelector(".convo-head > .title-row");
     const band = container.querySelector(".convo-head > .machine-band");
     assert.notEqual(band, null, "the machine band is a child of the head");
-    assert.equal(titleRow?.querySelector(".pane-strip"), null, "the title row holds no machine row");
-    assert.equal(titleRow?.nextElementSibling, band, "the band follows the title row");
-    assert.equal(band?.nextElementSibling ?? null, null, "nothing follows the band: the goal and the asks are not in the head");
-    assert.equal(band?.querySelector(".pane-strip-host")?.textContent ?? null, "vermission");
+    assertNone(titleRow?.querySelector(".pane-strip") ?? null, "the title row holds no machine row");
+    assert.ok(titleRow?.nextElementSibling === band, "the band follows the title row");
+    assert.ok((band?.nextElementSibling ?? null) === null, "nothing follows the band: the goal and the asks are not in the head");
+    assert.ok(band?.firstElementChild?.matches(".machine-lead") === true, "the band begins with its lead");
+    assert.equal(band?.querySelector(".machine-lead > .rowlabel")?.textContent ?? null, "machine", "the row says what it is");
+    assert.equal(band?.querySelector(".machine-lead .pane-strip-host")?.textContent ?? null, "vermission");
     assert.notEqual(band?.querySelector(".pane-strip-host svg.icon"), null, "the host is marked with the host icon");
-    assert.equal(band?.querySelectorAll(".meter").length, 0, "the band draws no meter");
-    assert.equal(band?.querySelector(".ctx"), null, "the context is not in the band");
-    assert.equal(container.querySelectorAll(".meter").length, 0, "the head draws no meter");
+    const meters = Array.from(band?.querySelectorAll<HTMLElement>(".meter") ?? []);
+    assert.deepEqual(
+      meters.map((meter) => [meter.querySelector(".name")?.textContent, meter.querySelector(".value")?.textContent, meter.className]),
+      [
+        ["net", "↓551K ↑72K", "meter series-1 level-ok"],
+        ["cpu", "93% 25/32", "meter series-2 level-warn"],
+        ["ram", "19G", "meter series-3 level-ok"],
+        ["disk io", "↓6K ↑2M", "meter series-4 level-ok"],
+        ["disk", "50%", "meter series-5 level-ok"],
+      ],
+      "each stat is a meter in the order the status gives, each in the next series colour, at its level",
+    );
+    assert.equal(meters[1]?.querySelector<HTMLElement>(".bar > i")?.style.width, "93%", "a meter's bar is filled to its percent");
+    assertNone(band?.querySelector(".ctx") ?? null, "the context is not in the band");
   });
+});
+
+test("HeadBand: a row whose host does not answer draws the band with the word machine and its host down, and no meter", async () => {
+  const props = headProps({
+    row: makeRow({ unreachable: true, host: "halyard" }),
+    host: { host: "halyard", stats: loadedHost.stats },
+    showStrip: true,
+  });
+  await withHead(<Head {...props} />, (container) => {
+    const band = container.querySelector(".convo-head > .machine-band");
+    assert.equal(band?.querySelector(".rowlabel")?.textContent ?? null, "machine");
+    assert.equal(band?.querySelector(".pane-strip-host .unreach")?.textContent ?? null, "unreachable");
+    assert.equal(band?.querySelectorAll(".meter").length, 0, "a host that does not answer has no meters");
+  });
+});
+
+test("HeadBand: a meter is a cell of the meter's width on the desk's band, and the band's word is in the label face's capitals", () => {
+  assert.equal(styleDeclaration(".machine-band .meter", "width"), "var(--o-layout-meter-cell)");
+  assert.equal(styleDeclaration(".machine-band .rowlabel", "text-transform"), "uppercase");
 });
 
 test("HeadBand: the context carries its name and tokens as its tooltip, for the widths that drop the word", async () => {
@@ -223,9 +270,9 @@ test("PhoneHead: folded, the title row keeps the context beside More, and the ma
     narrow: true,
   });
   await withHead(<Head {...props} />, (container) => {
-    assert.notEqual(container.querySelector(".compact"), null, "the head is folded");
+    assert.equal(container.querySelector(".convo-head")?.getAttribute("data-fold"), "reading", "the head is folded");
     assert.equal(container.querySelector(".title-row .ctx")?.getAttribute("data-level") ?? null, "ok");
-    assert.equal(container.querySelector(".machine-band"), null);
+    assertNone(container.querySelector(".machine-band"));
   });
 });
 
@@ -236,7 +283,7 @@ test("HeadTitle: with no host the place crumb names none", async () => {
   });
 });
 
-test("HeadTitle: find is titled Find  / and calls onFind", async () => {
+test("HeadTitle: Find is a raised button that says Find with its key, titled with what it does, and calls onFind, round 8's D7", async () => {
   let finds = 0;
   await withHead(
     <Head
@@ -247,25 +294,32 @@ test("HeadTitle: find is titled Find  / and calls onFind", async () => {
       })}
     />,
     async (container) => {
-      const find = container.querySelector<HTMLElement>("[title='Find  /']");
+      const find = container.querySelector<HTMLElement>(".title-row button.btn.find");
       assert.equal(find?.getAttribute("aria-label") ?? null, "Find in this conversation");
+      assert.equal(find?.getAttribute("title") ?? null, "Find in this conversation  /");
+      assert.equal(find?.querySelector("span")?.textContent ?? null, "Find", "Find says what it is in a word");
+      assert.equal(find?.querySelector("kbd")?.textContent ?? null, "/", "and shows its key");
+      assert.notEqual(find?.querySelector("svg.icon"), null, "with its magnifier");
       await click(find as HTMLElement);
       assert.equal(finds, 1);
     },
   );
 });
 
-test("HeadTitle: More is titled Archive, hide meters, keys, and opens a menu of its items with their keys", async () => {
+test("HeadTitle: More is a raised button that says More, its tip naming what it holds, and opens a menu of its items with their keys, Open in a new window first", async () => {
   await withHead(<Head {...headProps({ menu: menuOf({ archive: noop }) })} />, async (container) => {
-    assert.equal(more(container).getAttribute("title"), "Archive, hide meters, keys");
+    assert.ok(more(container).matches("button.btn"), "More is raised, on the ground a button has");
+    assert.equal(more(container).querySelector("span")?.textContent, "More", "More says what it is in a word");
+    assert.equal(more(container).getAttribute("title"), "Open in a new window, archive, hide the machine, keys");
     assert.equal(more(container).getAttribute("aria-expanded"), "false");
     await click(more(container));
     assert.equal(more(container).getAttribute("aria-expanded"), "true");
     assert.deepEqual(
       menuItems(container).map((item) => [item.label, item.key]),
       [
+        ["Open in a new window", null],
         ["Find in this conversation", "/"],
-        ["Hide the meters", "m"],
+        ["Hide the machine", "m"],
         ["Mark seen", "x"],
         ["Archive", null],
         ["Keys", "?"],
@@ -274,11 +328,17 @@ test("HeadTitle: More is titled Archive, hide meters, keys, and opens a menu of 
   });
 });
 
+test("HeadTitle: no control of the head is a bare icon: Find and More are raised buttons, their icons at the icon's size, round 8's D7", () => {
+  assert.equal(styleDeclaration(".btn", "background"), "var(--o-surface-raised)", "a raised button's ground");
+  assert.equal(styleDeclaration(".convo-head > .title-row .btn > .icon", "width"), "var(--o-size-icon)");
+});
+
 test("HeadTitle: each menu item runs its callback and closes the menu", async () => {
   const ran: string[] = [];
   const props = headProps({
     onFind: () => ran.push("find"),
     menu: menuOf({
+      openWindow: () => ran.push("window"),
       toggleStrips: () => ran.push("meters"),
       markSeen: () => ran.push("unseen"),
       archive: () => ran.push("archive"),
@@ -286,7 +346,7 @@ test("HeadTitle: each menu item runs its callback and closes the menu", async ()
     }),
   });
   await withHead(<Head {...props} />, async (container) => {
-    const expected = ["find", "meters", "unseen", "archive", "keys"];
+    const expected = ["window", "find", "meters", "unseen", "archive", "keys"];
     for (const [index, name] of expected.entries()) {
       await click(more(container));
       const item = menuItems(container)[index];
@@ -298,11 +358,11 @@ test("HeadTitle: each menu item runs its callback and closes the menu", async ()
   });
 });
 
-test("HeadTitle: the meters item says Show the meters while the meters are hidden", async () => {
+test("HeadTitle: the machine's item says Show the machine while the machine's band is hidden", async () => {
   await withHead(<Head {...headProps({ menu: menuOf({ stripsShown: false }) })} />, async (container) => {
     await click(more(container));
-    assert.equal(menuItems(container)[1]?.label, "Show the meters");
-    assert.equal(menuItems(container)[1]?.key, "m");
+    assert.equal(menuItems(container)[2]?.label, "Show the machine");
+    assert.equal(menuItems(container)[2]?.key, "m");
   });
 });
 
@@ -347,6 +407,20 @@ test("HeadTitle: Hide the header is listed only when narrow, and runs onHide", a
   });
 });
 
+test("HeadTitle: folded on the phone, More holds Show the header in Hide the header's place, and it runs onShow", async () => {
+  for (const fold of ["reading", "hidden"] as const) {
+    let shows = 0;
+    await withHead(<Head {...headProps({ narrow: true, fold, onShow: () => (shows += 1) })} />, async (container) => {
+      await click(more(container));
+      assert.equal(menuItems(container).some((item) => item.label === "Hide the header"), false);
+      const show = menuItems(container).find((item) => item.label === "Show the header");
+      assert.ok(show !== undefined, `${fold}, More offers Show the header`);
+      await click(show.element);
+      assert.equal(shows, 1);
+    });
+  }
+});
+
 test("HeadTitle: a note draws under the row as an alert", async () => {
   const note = "Could not archive this session: the server did not answer. Nothing changed.";
   await withHead(<Head {...headProps({ note })} />, (container) => {
@@ -358,7 +432,7 @@ test("HeadTitle: a note draws under the row as an alert", async () => {
 test("HeadTitle: the open head draws no goal and no ask under the title row, round 8's D9", async () => {
   const goal = "Every port’s tide table is cached through December 17 and the warm-up is one command.";
   await withHead(
-    <Head {...headProps({ conversation: conversationOf(goal, 0n, 0n), askingWords: "rota-export asks" })} />,
+    <Head {...headProps({ conversation: conversationOf(goal, 0n, 0n) })} />,
     (container) => {
       const head = container.querySelector(".convo-head");
       assert.deepEqual(
@@ -367,7 +441,6 @@ test("HeadTitle: the open head draws no goal and no ask under the title row, rou
         "the head is its title row alone",
       );
       assert.equal(head?.textContent?.includes(goal) ?? true, false, "the goal is not drawn");
-      assert.equal(head?.textContent?.includes("rota-export asks") ?? true, false, "the asks are not drawn");
     },
   );
 });
@@ -396,57 +469,39 @@ test("HeadTitle: with no onBack the title row draws no back button", async () =>
   });
 });
 
-test("PhoneHead: a folded head draws the title row and CompactHead, never the strip or band", async () => {
+test("PhoneHead: a folded head is the title row alone, with no line of asks or badges and no band, round 8's D9", async () => {
   const conversation = conversationOf("Ship the warm-up.", 174000n, 200000n);
   const host = create(HostStatusResponseSchema, {
     host: "halyard",
     stats: [{ label: "cpu", value: "71%", percent: 71, level: "warn" }],
   });
-  const props = headProps({ conversation, host, showStrip: true, narrow: true, askingWords: "rota-export asks" });
+  const props = headProps({ conversation, host: { host: host.host, stats: host.stats }, showStrip: true, narrow: true });
   await withHead(<Head {...props} fold="open" />, (container) => {
     assert.notEqual(container.querySelector(".machine-band"), null, "open draws the machine band");
-    assert.equal(container.querySelector(".compact"), null, "open draws no folded line");
   });
-  await withHead(<Head {...props} fold="reading" />, (container) => {
-    assertFolded(container);
-  });
-  await withHead(<Head {...props} fold="hidden" />, (container) => {
-    assertFolded(container);
-  });
+  for (const fold of ["reading", "hidden"] as const) {
+    await withHead(<Head {...props} fold={fold} />, (container) => {
+      const head = container.querySelector(".convo-head");
+      assert.deepEqual(
+        Array.from(head?.children ?? []).map((child) => child.className),
+        ["title-row"],
+        `${fold}, the head is its title row alone`,
+      );
+    });
+  }
 });
 
-// assertFolded checks what a folded head draws: the title row and the folded line, and no strip.
-function assertFolded(container: HTMLElement): void {
-  assert.notEqual(container.querySelector(".title-row"), null, "the title row is drawn");
-  assert.notEqual(container.querySelector(".compact"), null, "the folded line is drawn");
-  assert.equal(container.querySelector(".machine-band"), null, "the machine band is not drawn");
-}
+// phoneRule is a rule of the phone's media block, whose lines are indented by two spaces.
+const phoneRule = (selector: string, property: string) => styleDeclaration(`  ${selector}`, property);
 
-test("PhoneHead: a tap on the folded line calls onShow", async () => {
-  let shows = 0;
-  await withHead(
-    <Head
-      {...headProps({
-        fold: "reading",
-        narrow: true,
-        onShow: () => {
-          shows += 1;
-        },
-      })}
-    />,
-    async (container) => {
-      await click(container.querySelector(".compact") as HTMLElement);
-      assert.equal(shows, 1);
-    },
-  );
+test("PhoneHead: on the phone Back and More are raised, More as its icon alone at the touch size, and Find is in More, round 8's D7", () => {
+  assert.equal(phoneRule(".convo-head > .title-row .back", "background"), "var(--o-surface-raised)");
+  assert.equal(phoneRule(".convo-head > .title-row .btn.more", "width"), "var(--o-size-control-touch)");
+  assert.equal(phoneRule(".convo-head > .title-row .btn.more > span", "display"), "none");
+  assert.equal(phoneRule(".convo-head > .title-row .btn.find", "display"), "none");
 });
 
-test("PhoneHead: with asking words the folded line is attention and draws them", async () => {
-  await withHead(
-    <Head {...headProps({ fold: "reading", narrow: true, askingWords: "rota-export asks" })} />,
-    (container) => {
-      assert.equal(container.querySelector(".compact")?.classList.contains("attention") ?? false, true);
-      assert.equal(container.querySelector(".cask")?.textContent ?? null, "rota-export asks");
-    },
-  );
+test("PhoneHead: the phone's machine band is its label and its meters in a grid of four, naming the host only when it does not answer", () => {
+  assert.equal(phoneRule(".convo-head .machine-band", "grid-template-columns"), "repeat(4, minmax(0, 1fr))");
+  assert.equal(phoneRule(".convo-head .machine-band .pane-strip-host:not(:has(.unreach))", "display"), "none");
 });

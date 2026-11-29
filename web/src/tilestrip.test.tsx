@@ -426,20 +426,25 @@ test("TileStrip: the phone's epic page keeps its commands out of the title row, 
     );
   }));
 
-test("TileStrip: four epics' +n control opens a menu of the four, and its item pushes that epic's address", (t) => {
+test("TileStrip: four epics' +n control holds the list of the four as the sheet under the head, lit, and a row pushes that epic's address", (t) => {
   const four = ["alpha", "bravo", "charlie", "delta"].map((slug) => epicOf(slug, "s1"));
   const setup: Setup = { rows: [steererRow()], epics: view(four), address: sessionAddress };
   return withPhone(t.signal, setup, async ({ container, reported }) => {
-    const more = container.querySelector<HTMLElement>(".title-row .wlink-more");
+    const more = container.querySelector<HTMLElement>(".title-row .wlink.all");
     assert.ok(more !== null, "four epics draw one +n control");
     await press(more);
-    const items = [...container.querySelectorAll<HTMLElement>(".title-row .menu [role='menuitem']")];
-    assert.equal(items.length, 4, "the menu holds an item for each epic");
-    const delta = items.find((item) => item.textContent === "delta");
-    assert.ok(delta !== undefined, "the menu has the delta item");
+    assertNone(container.querySelector(".title-row .menu"), "no menu opens: the list is the sheet (round 8's designsPage)");
+    const sheet = container.querySelector<HTMLElement>('.held-sheet[data-kind="designs"]');
+    assert.ok(sheet !== null, "the list is the sheet under the head");
+    assert.equal(sheet.querySelector(".held-title")?.textContent, "4 things");
+    assert.equal(container.querySelector(".title-row .wlink.all")?.getAttribute("aria-current"), "true", "+n is lit");
+    const rows = [...sheet.querySelectorAll<HTMLElement>(".hrow.epic")];
+    assert.equal(rows.length, 4, "the list holds a row for each epic");
+    const delta = rows.find((row) => row.querySelector(".nm")?.textContent === "delta");
+    assert.ok(delta !== undefined, "the list has the delta row");
     await press(delta);
-    assert.deepEqual(lastReport(reported), { address: epicAddress("delta"), mode: "push" }, "the item's epic is pushed");
-    assertNone(container.querySelector(".title-row .menu"), "the menu is shut");
+    assert.deepEqual(lastReport(reported), { address: epicAddress("delta"), mode: "push" }, "the row's epic is pushed");
+    assertNone(container.querySelector('.held-sheet[data-kind="designs"]'), "the list is let go");
   });
 });
 
@@ -462,7 +467,8 @@ test("TileStrip: an activity line holds its running thing as the sheet under the
     const sheet = runningSheetOf(container);
     assert.ok(sheet !== null, "the running thing is drawn in the held sheet");
     assert.equal(sheet.querySelector(".held-title")?.textContent, "Explore · Map the rota");
-    assert.match(sheet.querySelector(".held-state .pill")?.textContent ?? "", /^running · /);
+    // The sheet's head draws the pill on its second line, as the card's does (recordTitle).
+    assert.match(sheet.querySelector(".held-pills .pill")?.textContent ?? "", /^running · /);
     assertNone(sheetOf(container), "no list sheet is drawn");
     assert.ok(conversationShown(container) !== null, "the conversation stays drawn above the sheet");
   }));

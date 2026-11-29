@@ -741,14 +741,14 @@ test("DesignTree a designless epic of the same conversation comes first in hung,
   assert.deepEqual(designLayout(convo), { "design:design-x": ["epic:repo-a/alpha"] });
 });
 
-test("DesignTree a design of one draws no DesignNode, and its things hang in the conversation as they did", () => {
+test("DesignTree the stand-in design of a contract proposed with no design draws no DesignNode, and its thing hangs in the conversation as it did", () => {
   const rows = [makeRow({ key: "a", label: "a", archiveId: "sess-a", project: "/srv/app", state: "working" })];
   const projects = buildTree(
     inputOf(rows, {
       epics: [makeEpic({ id: "repo-a/alpha", steering: "sess-a" })],
       contracts: [makeContract({ id: "repo-a/beta", conversation: "sess-a" })],
       designs: [
-        makeDesign({ id: "design-one", ofOne: true, contracts: [{ id: "repo-a/alpha", position: 1n }] }),
+        makeDesign({ id: "repo-a/alpha", ofOne: true, contracts: [{ id: "repo-a/alpha", position: 1n }] }),
         makeDesign({ id: "design-two", contracts: [{ id: "repo-a/beta", position: 1n }] }),
       ],
     }),
@@ -756,6 +756,18 @@ test("DesignTree a design of one draws no DesignNode, and its things hang in the
   const convo = rowConvo(projects, "a");
   assert.deepEqual(convo?.designs?.map((node) => node.key), ["design:design-two"]);
   assert.deepEqual(convo?.hung.map((hung) => hung.key), ["epic:repo-a/alpha", "contract:repo-a/beta"]);
+});
+
+test("DesignTree a real design with one contract is a design like any other, and draws its DesignNode with its one child, round 8", () => {
+  const rows = [makeRow({ key: "a", label: "a", archiveId: "sess-a", project: "/srv/app", state: "working" })];
+  const projects = buildTree(
+    inputOf(rows, {
+      epics: [makeEpic({ id: "repo-a/alpha", steering: "sess-a" })],
+      designs: [makeDesign({ id: "design-one", ofOne: true, contracts: [{ id: "repo-a/alpha", position: 1n }] })],
+    }),
+  );
+  const convo = rowConvo(projects, "a");
+  assert.deepEqual(designLayout(convo), { "design:design-one": ["epic:repo-a/alpha"] });
 });
 
 test("DesignTree a design's ended epic stays among its children, and is not folded under the conversation", () => {

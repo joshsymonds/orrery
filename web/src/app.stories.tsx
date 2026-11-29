@@ -145,11 +145,12 @@ async function typeInto(root: HTMLElement, selector: string, text: string): Prom
   return field;
 }
 
-// openSteer opens the steering menu of the epic page: at the desk its steering command in the title row, and under the
-// phone's width the foot bar's More and then the More sheet's Steer item, which opens the menu in a sheet.
+// openSteer opens the steering menu of the epic page: at the desk its steering command in the held card's head, which is the
+// epic's one title row (round 8, recordTitle), and under the phone's width the foot bar's More and then the More sheet's
+// Steer item, which opens the menu in a sheet.
 async function openSteer(root: HTMLElement): Promise<void> {
   if (window.innerWidth >= phoneWidth) {
-    await clickWhen(root, "section.page .title-row .icon.steer");
+    await clickWhen(root, ".held-card .held-cmds .icon.steer");
     return;
   }
   await clickWhen(root, "section.page .cmdbar button", "More");
@@ -172,16 +173,16 @@ async function openRunLog(root: HTMLElement): Promise<void> {
 // onPhone reports whether the layout is the phone's, where an epic's commands are under More and not in its title row.
 const onPhone = (): boolean => window.innerWidth < phoneWidth;
 
-// pressEpicCommand presses the epic page's command labelled label: in the page's title row at the desk, and under More
-// on the phone, where the command is one of More's sheet. The inbox's card of the epic has commands of its own, so the
-// page's are named by their place.
+// pressEpicCommand presses the epic page's command labelled label: in the held card's head at the desk, and under More on
+// the phone, where the command is one of More's sheet. The inbox's card of the epic has commands of its own, so the page's
+// are named by their place.
 async function pressEpicCommand(root: HTMLElement, label: string): Promise<void> {
   if (onPhone()) {
     await clickWhen(root, "section.page .cmdbar button", "More");
     await clickWhen(root, '[role="dialog"] button.act', label);
     return;
   }
-  await clickWhen(root, "section.page .title-row .acts button.act", label);
+  await clickWhen(root, ".held-card .held-cmds button.act", label);
 }
 
 // epicScenario draws the epic at address over the slices of the scenario named. With shown, the section it names is
@@ -446,9 +447,9 @@ export const Page: Stories = {
           section.scrollIntoView(),
         );
         await whenDrawn(root, ".cmdbar", "Nothing is left to settle.", () => {});
-        // The held card's body (.held-body) is what scrolls, so the title row is brought back into view there.
-        await whenDrawn(root, ".held-card .title-row", "", (title) => {
-          title.scrollIntoView({ block: "nearest" });
+        // The held card's body (.held-body) is what scrolls under its head, so the record's top is brought back into view there.
+        await whenDrawn(root, ".held-card .held-body .contract-record", "", (record) => {
+          record.scrollIntoView({ block: "start" });
         });
       }}
     />
@@ -539,7 +540,7 @@ export const Page: Stories = {
   ),
   "work-rail": () => <PageStory address={sessionAt(buoySession)} />,
   "work-rail-group": () => (
-    <PageStory address={paneAt("%22")} after={(root) => clickWhen(root, ".title-row .wlink-more")} />
+    <PageStory address={paneAt("%22")} after={(root) => clickWhen(root, ".title-row .wlink.all")} />
   ),
   "work-empty": () => <PageStory address={paneAt("%13")} />,
   // dock-running and dock-background hold the session's first sub-agent, and its first shell, open as a card (round 8, D11,

@@ -1,10 +1,10 @@
 // The stories of the running card (round 8, D11, section 4): a sub-agent held open with its brief from the call that started
-// it and its last report, a shell left running with its command as machine text, a design's scout that has reported nothing,
-// and the pill under the card's head. The clock is set at the fixtures' instant.
+// it and its last report, a shell left running with its command as machine text, and a design's scout that has reported
+// nothing. The clock is set at the fixtures' instant.
 
 import type { Stories } from "./catalog/story";
 import { liveEpoch } from "./fixtures/clock";
-import { RunningCard as Card, RunningState as State, type RunningThing } from "./runningcard";
+import { RunningCard as Card, type RunningThing } from "./runningcard";
 
 const now = Date.parse(liveEpoch) / 1000;
 
@@ -45,8 +45,4 @@ export const RunningCard: Stories = {
   agent: () => <Card thing={agent} now={now} />,
   shell: () => <Card thing={shell} now={now} />,
   step: () => <Card thing={scout} now={now} />,
-};
-
-export const RunningState: Stories = {
-  default: () => <State thing={agent} now={now} />,
 };

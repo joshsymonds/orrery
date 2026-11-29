@@ -69,6 +69,16 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // DesignWorkCard draws a design on its project's page as one card, a line for each of its contracts or epics (round 8,
   // section 4). Round 6 draws a project's contracts and epics as a Work card each.
   "design-work-card": { replacement: "WorkCard", epic: "F4" },
+  // DesignsList draws the list of all a conversation works on, which "+n" in its title holds as a card: each design a block
+  // headed by its tab, its epics in its well, then what it steers with no design. Round 6 draws a conversation's things as
+  // its Work cards.
+  "designs-list": { replacement: "WorkCard", epic: "F4" },
+  // DesignFace draws a design's face: a grid of one dot per contract in its tone, or the design's mark with none. Round 6 draws
+  // no design, and the rail's tiles, which draw a thing's face, stand nearest.
+  "design-face": { replacement: "Tile", epic: "F3" },
+  // EpicHeadCommands draws an epic's commands in its head: Pause, Resume, Stop… and its steering, with Stop's question in
+  // place. Round 6 draws them in the epic's title row.
+  "epic-head-commands": { replacement: "TitleRow", epic: "F4" },
   // ContractWork draws an accepted contract's work by requirement: the epic's door, then each requirement with its state,
   // its tasks and its proof. Round 6 draws an accepted contract as its document, and no work by requirement.
   "contract-work": { replacement: "contract-accepted", epic: "F4" },
@@ -149,10 +159,9 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   "run-row/agent": { replacement: "ConvoRow", epic: "F4" },
   "run-row/shell": { replacement: "ConvoRow", epic: "F4" },
   "run-row/step": { replacement: "ConvoRow", epic: "F4" },
-  // RunningCard draws a running thing held open as a card, what it is for and what it is doing, and RunningState the pill
-  // under the card's head (round 8, D11). Round 6 listed running things in ListPanel beside the conversation.
+  // RunningCard draws a running thing held open as a card, what it is for and what it is doing (round 8, D11). Round 6
+  // listed running things in ListPanel beside the conversation.
   "running-card": { replacement: "ListPanel", epic: "F4" },
-  "running-state": { replacement: "ListPanel", epic: "F4" },
   // DesignBlock draws a design's record in the transcript as one line, by its kind (round 8, section 4): an answer, a
   // delegation, a steelman pass, a contract proposed or accepted, a refused write. Round 6 has no design, and its contract's
   // block in the transcript stands nearest.

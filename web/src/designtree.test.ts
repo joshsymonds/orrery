@@ -7,7 +7,7 @@ import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { type Design, DesignSchema, type DesignsGetResponse, DesignsGetResponseSchema } from "./gen/orrery/v1/designs_pb";
 import { type Epic, EpicSchema } from "./gen/orrery/v1/epics_pb";
 import type { Row } from "./rows";
-import { asksThroughDesign, buildTree, type Convo, convoWaits, type Project, type TreeInput } from "./tree";
+import { asksThroughDesign, buildTree, type Convo, convoWaits, inStartOrder, type Project, type TreeInput } from "./tree";
 import { countsOf, narrow, search, waitOrder } from "./treefilter";
 import { flyoutOf } from "./railtiles";
 
@@ -98,6 +98,11 @@ test("DesignTree a design's released epics are quiet at the foot of its children
   assert.deepEqual(
     node.hung.map((hung) => hung.key),
     ["epic:work/office-alerts", "epic:work/alert-history", "epic:work/change-feed"],
+  );
+  assert.deepEqual(
+    inStartOrder(node).map((hung) => hung.key),
+    ["epic:work/change-feed", "epic:work/office-alerts", "epic:work/alert-history"],
+    "the list of a conversation's designs reads them in start order, the released epic in its own place",
   );
 });
 

@@ -20,7 +20,7 @@ function markOf(centre: string, states: readonly string[]) {
 export const Notice: Stories = {
   "asks-you": () => (
     <Row
-      head={{ lead: { kind: "glyph", state: "waiting" }, dir: "tidepool", what: "waiting on you" }}
+      head={{ lead: { kind: "glyph", state: "waiting" }, dir: "tidepool", what: "waiting on you", tone: "attention" }}
       when="2m"
       body="Which fix should I make?"
       act="Answer"
@@ -34,6 +34,7 @@ export const Notice: Stories = {
         lead: { kind: "mark", detail: markOf("asks", ["proven", "proven", "in_flight", "not_reached", "not_reached"]) },
         dir: "",
         what: "rota-export asks you a question",
+        tone: "attention",
       }}
       when="14m"
       body="Bump the embedded tz database?"
@@ -48,6 +49,7 @@ export const Notice: Stories = {
         lead: { kind: "mark", detail: markOf("shipped", ["proven", "proven", "proven", "proven", "proven"]) },
         dir: "",
         what: "tide-alerts finished",
+        tone: "ok",
       }}
       when="1h"
       body="epic integrated"
@@ -58,7 +60,7 @@ export const Notice: Stories = {
   ),
   failed: () => (
     <Row
-      head={{ lead: { kind: "glyph", state: "failed" }, dir: "halyard", what: "failed" }}
+      head={{ lead: { kind: "glyph", state: "failed" }, dir: "halyard", what: "failed", tone: "bad" }}
       when="3h"
       body="the release build exited 1"
       act="Open"
@@ -68,7 +70,7 @@ export const Notice: Stories = {
   ),
   "in-the-centre": () => (
     <Row
-      head={{ lead: { kind: "glyph", state: "waiting" }, dir: "tidepool", what: "waiting on you" }}
+      head={{ lead: { kind: "glyph", state: "waiting" }, dir: "tidepool", what: "waiting on you", tone: "attention" }}
       when="14:31"
       body="Which fix should I make?"
       flat

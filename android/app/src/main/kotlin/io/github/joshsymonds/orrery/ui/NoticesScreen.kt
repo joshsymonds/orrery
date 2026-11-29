@@ -178,7 +178,9 @@ fun NoticesScreen(
             }
             else -> {
                 val today = Instant.ofEpochSecond(now()).atZone(zone).toLocalDate()
-                val days = rows.sortedByDescending { it.time }.groupBy { Instant.ofEpochSecond(it.time).atZone(zone).toLocalDate() }
+                val sorted = rows.sortedByDescending { it.time }
+                val keyed = sorted.zip(noticeKeys(sorted))
+                val days = keyed.groupBy { (row, _) -> Instant.ofEpochSecond(row.time).atZone(zone).toLocalDate() }
                 LazyColumn(
                     modifier = Modifier.weight(1f).padding(horizontal = OrreryTokens.Space.sixteen),
                 ) {
@@ -191,7 +193,7 @@ fun NoticesScreen(
                                 color = OrreryTokens.Ink.three,
                             )
                         }
-                        items(dayRows, key = { "${noticeKeyOf(it)}@${it.time}" }) { row ->
+                        items(dayRows, key = { (_, key) -> key }) { (row, _) ->
                             NoticeRowItem(
                                 row = row,
                                 words = noticeWordsOf(row, tree, now()),
@@ -335,5 +337,17 @@ private fun ClockMark() {
 
 private fun DrawScope.iconPx(view: Float): Float = view * size.width / ICON_VIEW
 
-private fun noticeKeyOf(row: NoticeRow): String =
-    listOf(row.pane, row.session, row.epic, row.limit, row.alert).joinToString("|")
+/**
+ * One list key per notice row, in order: what the notice is about, its host and its time. The history keeps several rows
+ * for one key, and two can land in the same second, so a key that repeats gets an occurrence suffix; the list would
+ * otherwise throw on the repeated key and close the app.
+ */
+internal fun noticeKeys(rows: List<NoticeRow>): List<String> {
+    val seen = HashMap<String, Int>()
+    return rows.map { row ->
+        val base = listOf(row.host, row.pane, row.session, row.epic, row.limit, row.alert).joinToString("|") + "@${row.time}"
+        val occurrence = seen.getOrDefault(base, 0)
+        seen[base] = occurrence + 1
+        if (occurrence == 0) base else "$base#$occurrence"
+    }
+}

@@ -210,20 +210,6 @@ test("EpicCommands: a confirm sheet's Stop is drawn in the bad role, apart from 
   assert.equal(declaredValue(rules, ".sheet .foot .act.danger", "color"), "var(--o-role-bad)");
 });
 
-test("EpicRecord: in the desk's panel the epic page's title row stays pinned at the card's top edge, under the panel's controls", () => {
-  const desk = rulesUnder(css, "(min-width: 760px)");
-  const row = ".held-card > .held-body > section.page > .epic-page > .title-row";
-  assert.equal(declaredValue(desk, row, "position"), "sticky");
-  assert.equal(declaredValue(desk, row, "top"), "calc(-1 * var(--o-space-16))");
-  assert.equal(declaredValue(desk, row, "padding-top"), "var(--o-space-16)");
-  assert.equal(declaredValue(desk, row, "margin-top"), "calc(-1 * var(--o-space-16))");
-  assert.equal(declaredValue(desk, row, "z-index"), "var(--o-z-sticky)");
-  assert.equal(declaredValue(desk, row, "background"), "var(--o-surface-side)");
-  assert.equal(declaredValue(desk, row, "background"), declaredValue(rules, ".held-card", "background"), "the row is drawn in the held card's own surface");
-  assert.equal(declaredValue(rules, ".panel-ctl", "z-index"), "var(--o-z-flyout)", "the panel's controls sit above its pinned title row");
-  assert.equal(declaredValue(desk, ".epic-page > .title-row", "position"), undefined, "no page-wide pin outside the panel");
-});
-
 // outsideMedia is the stylesheet with the blocks of one query cut out, so a value is read as the widths outside that query read it.
 function outsideMedia(sheet: string, query: string): string {
   const opener = `@media ${query} {`;
@@ -242,11 +228,15 @@ function outsideMedia(sheet: string, query: string): string {
   return rest;
 }
 
-test("EpicPageLook: at the desk the epic page's sticky title row takes the card's own surface, so it reads as part of the card", () => {
-  const desk = rulesUnder(css, "(min-width: 760px)");
+test("EpicPageLook: the held card's head is the epic's one title row, so no rule styles a title row of the epic page inside the card", () => {
   const card = declaredValue(rules, ".held-card", "background");
   assert.equal(card, "var(--o-surface-side)", "the held card is drawn in the side surface");
-  assert.equal(declaredValue(desk, ".held-card > .held-body > section.page > .epic-page > .title-row", "background"), card);
+  assert.ok(
+    !css.includes(".held-card > .held-body > section.page > .epic-page > .title-row"),
+    "round 8's recordTitle: the head carries the epic's state and commands, and the page under it draws no second title row",
+  );
+  const desk = rulesUnder(css, "(min-width: 760px)");
+  assert.equal(declaredValue(desk, ".epic-page > .title-row", "position"), undefined, "no page-wide pin of the epic's own title row");
 });
 
 test("EpicPageLook: at the desk the epic page's sections sit 32 apart", () => {
@@ -429,13 +419,6 @@ function outsideDesk(sheet: string): string {
   }
   return rest;
 }
-
-test("EpicPageLook: at the desk the epic page's sticky title row takes the card's own background, so it reads as part of the card", () => {
-  const desk = rulesUnder(css, "(min-width: 760px)");
-  const row = ".held-card > .held-body > section.page > .epic-page > .title-row";
-  assert.equal(declaredValue(rules, ".held-card", "background"), "var(--o-surface-side)");
-  assert.equal(declaredValue(desk, row, "background"), declaredValue(rules, ".held-card", "background"));
-});
 
 test("EpicPageLook: at the desk the epic page's sections sit 32 apart", () => {
   const desk = rulesUnder(css, "(min-width: 760px)");

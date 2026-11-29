@@ -9,9 +9,11 @@ import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import { type EpicsView, epicsView } from "./epics";
 import { type Epic, EpicSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
+import { type HostStatusResponse, HostStatusResponseSchema } from "./gen/orrery/v1/orrery_pb";
 import type { Address } from "./router";
 import type { Row } from "./rows";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { styleDeclaration } from "./teststyle";
 
 // Each test's name carries the word PaneMotion. The checks read the data-move the App draws on the held layout's elements, and
 // the elements a move leaves mounted until their animationend, which each check dispatches itself. No check waits on the clock:
@@ -31,6 +33,8 @@ interface Setup {
   rows: Row[];
   epics: EpicsView;
   address: Address;
+  // host is the serving host's status, whose machine band the head draws; absent, the head draws none.
+  host?: HostStatusResponse;
 }
 
 // Mount is what a check gets: the container App draws into, and rerender, which draws App again with the setup given.
@@ -138,7 +142,7 @@ const steererAddress: Address = { view: "inbox", entry: { kind: "session", id: "
 function draw(container: HTMLElement, clients: Clients, setup: Setup): Promise<void> {
   return act(() => {
     render(
-      <App rows={setup.rows} now={now} clients={clients} epics={setup.epics} address={setup.address} />,
+      <App rows={setup.rows} now={now} clients={clients} epics={setup.epics} address={setup.address} host={setup.host} />,
       container,
     );
   });
@@ -285,6 +289,51 @@ test("PaneMotion other: the animationend that bubbles up from the column's fadin
     await rerender({ rows: [steererRow(), otherRow()], epics: view([alpha, gamma]), address: epicAddress("gamma") });
     await animationEnd(one(container, 'section.read[data-move="other"] > .reader'));
     assertNone(container.querySelector("section.read[data-move]"), "the column's mark clears on the reader's animationend");
+  }));
+
+// box is a serving host with one stat, so the head draws its machine band.
+const box = create(HostStatusResponseSchema, { host: "box", stats: [{ label: "cpu", value: "12%", percent: 12, level: "ok" }] });
+
+test("PaneMotion other: a move to another conversation fades its machine band and its send box where they stand, with its title and reader (flows 10a)", () => {
+  assert.equal(
+    styleDeclaration(
+      '  .read[data-move="other"] > :is(.reader, .send), .read[data-move="other"] .convo-head :is(.crumbs, .machine-band)',
+      "animation",
+    ),
+    "move-fade var(--o-move-state)",
+  );
+});
+
+test("PaneMotion other: the animationend that bubbles up from the column's fading machine band clears the column's other mark", (t) =>
+  mountApp(
+    t.signal,
+    desk,
+    { rows: [steererRow(), otherRow()], epics: view([alpha, gamma]), address: epicAddress("alpha"), host: box },
+    async ({ container, rerender }) => {
+      await rerender({ rows: [steererRow(), otherRow()], epics: view([alpha, gamma]), address: epicAddress("gamma"), host: box });
+      const band = one(container, 'section.read[data-move="other"] .convo-head .machine-band');
+      await animationEnd(band);
+      assertNone(container.querySelector("section.read[data-move]"), "the column's mark clears on the band's animationend");
+    },
+  ));
+
+test("PaneMotion other: the animationend that bubbles up from the column's fading send box clears the column's other mark", (t) =>
+  mountApp(t.signal, desk, { rows: [steererRow(), otherRow()], epics: view([alpha, gamma]), address: epicAddress("alpha") }, async ({ container, rerender }) => {
+    await rerender({ rows: [steererRow(), otherRow()], epics: view([alpha, gamma]), address: epicAddress("gamma") });
+    await animationEnd(one(container, 'section.read[data-move="other"] > .send'));
+    assertNone(container.querySelector("section.read[data-move]"), "the column's mark clears on the send box's animationend");
+  }));
+
+test("PaneMotion phone: the band under the head arrives over var(--o-move-state) while the sheet that hangs from it opens, and its own animationend clears its move", (t) =>
+  mountApp(t.signal, phone, { rows: [steererRow()], epics: view([alpha]), address: steererAddress }, async ({ container, rerender }) => {
+    assert.equal(styleDeclaration('  .convo-head > .head-band[data-move="open"]', "animation"), "move-fade var(--o-move-state)");
+    await rerender({ rows: [steererRow()], epics: view([alpha]), address: epicAddress("alpha") });
+    assert.equal(one(container, "section.held-sheet").getAttribute("data-move"), "open", "the sheet unfolds");
+    const band = one(container, ".convo-head > .head-band");
+    assert.equal(band.getAttribute("data-move"), "open", "the band arrives with it");
+    await animationEnd(band);
+    assert.equal(band.hasAttribute("data-move"), false, "the band's animationend clears its own move");
+    assert.equal(one(container, "section.held-sheet").getAttribute("data-move"), "open", "the sheet's move is its own");
   }));
 
 test("PaneMotion close: Fold back keeps the card with data-move=leave until its animationend, then the conversation is alone", (t) =>

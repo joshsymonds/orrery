@@ -163,9 +163,10 @@ function workRail(root: HTMLElement): boolean {
   );
 }
 
-// workRailGroup is Page/work-rail-group: pane %22's +n control is pressed, so its menu is open with a row for each of its four things.
+// workRailGroup is Page/work-rail-group: pane %22's +n control is pressed, so the list of its four things is held (round 8's
+// designsPage), titled by how many things it holds.
 function workRailGroup(root: HTMLElement): boolean {
-  return root.querySelectorAll(".title-row .menu [role='menuitem']").length === 4;
+  return root.querySelector(':is(article.held-card, .held-sheet)[data-kind="designs"] .held-title')?.textContent === "4 things";
 }
 
 // orchardTitle is pane %13's line, which its reader draws once the fixture world has loaded.
@@ -1361,7 +1362,7 @@ test("FixtureTransport: page/work-rail names the buoy session's work in its titl
   );
 });
 
-test("FixtureTransport: page/work-rail-group opens pane %22's +n menu, which lists its four things", (t) => {
+test("FixtureTransport: page/work-rail-group holds pane %22's list of its four things, from its +n", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
@@ -1369,7 +1370,7 @@ test("FixtureTransport: page/work-rail-group opens pane %22's +n menu, which lis
     workRailGroup,
     (root) => {
       assertNoFailure(root);
-      assert.ok(workRailGroup(root), "the menu is open with four rows");
+      assert.ok(workRailGroup(root), "the list holds its four things");
     },
   );
 });
@@ -1426,9 +1427,10 @@ test("FixtureTransport: page/epic-handover draws the steer menu", (t) => {
   );
 });
 
-// titleRowTexts are the texts of the title row's commands, in order, the buttons of its acts.
+// titleRowTexts are the texts of the epic's commands, in order: the buttons of the held card's head, which is the epic's one
+// title row at the desk (round 8, recordTitle).
 function titleRowTexts(root: HTMLElement): string[] {
-  return [...root.querySelectorAll<HTMLButtonElement>(".epic-page .title-row .acts button")].map(
+  return [...root.querySelectorAll<HTMLButtonElement>(".held-card .held-cmds button")].map(
     (button) => button.textContent ?? "",
   );
 }
@@ -1594,14 +1596,15 @@ function nowSays(root: HTMLElement, text: string): boolean {
   return epicNow(root)?.textContent.includes(text) === true;
 }
 
-// pageTitleText is the epic page's title row, or the empty string when none is drawn.
+// pageTitleText is the epic's head: the held card's head at the desk, which is its one title row (round 8, recordTitle), or
+// the page's own title row where it is drawn alone; the empty string when neither is drawn.
 function pageTitleText(root: HTMLElement): string {
-  return root.querySelector("section.page .title-row")?.textContent ?? "";
+  return root.querySelector(".held-card .held-head, section.page .title-row")?.textContent ?? "";
 }
 
-// pageCommands are the epic page's commands in its title row.
+// pageCommands are the epic's commands in its head: the held card's at the desk, else the page's own title row's.
 function pageCommands(root: HTMLElement): string[] {
-  return [...root.querySelectorAll<HTMLButtonElement>("section.page .title-row .acts button.act")].map(
+  return [...root.querySelectorAll<HTMLButtonElement>(".held-card .held-cmds button.act, section.page .title-row .acts button.act")].map(
     (button) => button.textContent,
   );
 }

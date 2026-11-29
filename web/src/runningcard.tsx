@@ -6,6 +6,7 @@ import { stepSubject, stepWords } from "./designrows";
 import type { DesignStep } from "./gen/orrery/v1/designs_pb";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon, StateGlyph } from "./glyphs";
+import type { HeldPill } from "./heldhead";
 import { toolIcon } from "./lines";
 import { Markdown } from "./markdown";
 import { clock } from "./reader";
@@ -79,9 +80,9 @@ export function runningTitle(thing: RunningThing): string {
   return `${thing.who} · ${thing.what}`;
 }
 
-// RunningState is the line under the card's head: a pill that says the thing runs, with its clock, in the live role.
-export function RunningState({ thing, now }: { thing: RunningThing; now: number }): JSX.Element {
-  return <span class="pill tone-working">{`running · ${elapsed(now - thing.started)}`}</span>;
+// runningPill is the pill of the card's head's second line: that the thing runs, with its clock, in the live tone (D11).
+export function runningPill(thing: RunningThing, now: number): HeldPill {
+  return { text: `running · ${elapsed(now - thing.started)}`, tone: "live" };
 }
 
 // RunningCard draws the held card's body for a running thing. "What it is for" is its brief, as Markdown, then a note that

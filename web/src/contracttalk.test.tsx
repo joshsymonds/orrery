@@ -12,7 +12,7 @@ import { tideProposed } from "./fixtures/contractrecords";
 import { type Contract, ContractsGetResponseSchema } from "./gen/orrery/v1/contracts_pb";
 import { type Address } from "./router";
 import type { Row } from "./rows";
-import { assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
 
 // Each test's name carries one of the tokens: ContractMine for a row's control and the dock's About, ContractLines for
@@ -321,17 +321,19 @@ test("ContractMine: the row the dock's About names draws its control lit, and no
     assert.equal(lit[0].closest("[data-row]")?.getAttribute("data-row"), firstRow, "the lit control is the About's row");
   }));
 
-test("ContractDoc: the contract page's title row carries the contract's state pill", async (t) => {
-  for (const [state, pill] of [
-    ["proposed", "proposed · waits for you"],
-    ["accepted", "accepted"],
-    ["set_aside", "set aside"],
+test("ContractDoc: the held contract's head carries its state as a pill, toned by the state, and the page under it no title row", async (t) => {
+  for (const [state, word, tone] of [
+    ["proposed", "proposed", "attention"],
+    ["accepted", "accepted", "ok"],
+    ["set_aside", "set aside", "quiet"],
   ] as const) {
     const shown: Contract[] = listed.map((entry) => ({ ...entry, state }));
     await withApp(t.signal, 1600, { rows: [conversationRow()], address: contractAddress, contracts: shown }, async ({ container }) => {
       await settle(t.signal, () => recordDrawn(container, "tide-alerts"), "the record is drawn in the panel");
-      const title = panelOf(container, "tide-alerts")?.querySelector(".state");
-      assert.equal(title?.textContent, pill, `a ${state} contract's title row says its state`);
+      const pill = panelOf(container, "tide-alerts")?.querySelector<HTMLElement>(".held-head .held-pills > .pill");
+      assert.ok(pill?.textContent?.startsWith(word), `a ${state} contract's head says its state: ${pill?.textContent}`);
+      assert.equal(pill?.dataset.tone, tone, `a ${state} contract's pill takes its tone`);
+      assertNone(panelOf(container, "tide-alerts")?.querySelector(".contract-page > .title-row") ?? null, "one head");
     });
   }
 });

@@ -107,8 +107,10 @@ export function railLineage(project: Project, open: string, running: RailRunning
     .filter((convo): convo is LineageConvo => convo !== null);
 }
 
-// lineageConvo is a conversation's lineage at open, or null when it works no design and holds no open thing. items is what
-// runs for it, when the app holds its stream.
+// lineageConvo is a conversation's lineage at open, or null when it works no design, steers no open designless thing, holds
+// no open running thing and does not hold the list of its designs. items is what runs for it, when the app holds its stream.
+// open is designs:<convo key> while that list is held, and the conversation is then held, its mark the neck, with no mark
+// of its own open (round 8, subject-many-open).
 function lineageConvo(convo: Convo, open: string, items: readonly RunItem[]): LineageConvo | null {
   const designs = convo.designs ?? [];
   const designed = new Set(designs.flatMap((node) => node.hung.map((hung) => hung.key)));
@@ -116,16 +118,17 @@ function lineageConvo(convo: Convo, open: string, items: readonly RunItem[]): Li
     .filter((hung) => hung.key === open && !designed.has(hung.key))
     .map((hung) => lineageMark(hung, open));
   const holdsRun = items.some((item) => item.key === open);
+  const holdsList = open === `designs:${convo.key}`;
   const holdsDesign = designs.some(
     (node) =>
       node.key === open ||
       node.hung.some((hung) => hung.key === open) ||
       runningStepsOf(node.design.id, node.record).some((step) => step.key === open),
   );
-  if (designs.length === 0 && own.length === 0 && !holdsRun) {
+  if (designs.length === 0 && own.length === 0 && !holdsRun && !holdsList) {
     return null;
   }
-  const held = own.length > 0 || holdsDesign || holdsRun;
+  const held = own.length > 0 || holdsDesign || holdsRun || holdsList;
   const run = (item: RunItem): LineageRun => ({
     key: item.key,
     who: item.who,

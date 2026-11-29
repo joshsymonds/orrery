@@ -2,6 +2,13 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
@@ -1014,6 +1021,49 @@ class ConversationViewTest {
         composeRule.waitForIdle()
         assertEquals(39, list.firstVisibleItemIndex)
         composeRule.onAllNodesWithText("synthetic appended reply").assertCountEquals(0)
+    }
+
+    @Test
+    fun aSlowDragOnToTheEndKeepsFollowingWhileAHeadAboveGrowsForIt() {
+        // The list's head above it grows while the list follows the newest line and shrinks while it does not, as the
+        // conversation head opens and folds. Each following change is recorded, so a fold and reopen within one drag
+        // step shows even though the step settles open.
+        val follows = mutableListOf<Boolean>()
+        composeRule.setContent {
+            MaterialTheme {
+                var following by remember { mutableStateOf(true) }
+                Column(modifier = Modifier.height(400.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(if (following) 80.dp else 20.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        ConversationView(
+                            entries = replies(1, 40),
+                            onFollowing = {
+                                following = it
+                                follows += it
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        val list = composeRule.onNodeWithTag("conversation-list")
+        list.performScrollToIndex(20)
+        composeRule.waitForIdle()
+        assertEquals(false, follows.last())
+
+        list.performTouchInput { down(center) }
+        repeat(300) {
+            list.performTouchInput { moveBy(Offset(0f, -4f)) }
+            composeRule.waitForIdle()
+        }
+        list.performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        val reached = follows.lastIndexOf(false) + 1
+        assertTrue("the drag reached the newest line", reached in 1 until follows.size)
+        assertEquals("following after the drag reached the end", listOf(true), follows.drop(reached).distinct())
+        assertEquals("the drag left following only once, when it scrolled back", 1, follows.count { !it })
+        composeRule.onNodeWithText("synthetic reply 40").assertIsDisplayed()
     }
 
     @Test

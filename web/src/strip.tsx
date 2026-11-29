@@ -2,11 +2,17 @@ import type { JSX } from "preact";
 
 import type { ConversationContext, HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
 import { HostLabel } from "./hostlabel";
+import { Meter, type MeterStat } from "./meter";
 import { context } from "./tokens/rules";
 
-// StripHost is the host a strip names. The strip draws the name alone: each host's load, memory and reach are drawn by
-// the hosts view.
-export type StripHost = Pick<HostStatusResponse, "host">;
+// StripHost is the host a strip names, and the meters a conversation head's machine band draws for it: the serving host's
+// stats as Host.Status gives them (cpu, ram, disk, net), or another host's load and memory from its entry. A page's strip
+// draws the name alone.
+export type StripHost = Pick<HostStatusResponse, "host"> & { stats?: readonly MeterStat[] };
+
+// seriesCount is how many series colours a band's meters take in turn: the meter at index i takes series
+// (i mod seriesCount) + 1.
+const seriesCount = 5;
 
 // contextBlocks are the blocks a context draws, numbered from one, each filled from its own percentPerBlock of the
 // window.
@@ -22,29 +28,50 @@ export interface ContextFigure {
 }
 
 // PaneStrip is a page's strip, drawn under its title row: the host's name as a HostLabel, and a pane conversation's
-// context. It draws no meters. With no host it draws no host part, and a context with no tokens or no window draws no
-// context part. A strip with neither draws nothing. As a band, it is a conversation head's machine band, its own row under
-// the title row.
+// context. With no host it draws no host part, and a context with no tokens or no window draws no context part. A strip
+// with neither draws nothing. As a band, it is a conversation head's machine band (round 8, D7), its own row under the
+// title row: it begins by saying what it is, the word machine, then names the host and draws each of the host's meters,
+// in its series colour in turn, as information on the row's own ground. down draws the band of a host that does not
+// answer: its host marked down, and no meters.
 export function PaneStrip({
   host,
   context,
   band = false,
+  down = false,
 }: {
   host: StripHost | null;
   context?: ConversationContext;
   band?: boolean;
+  down?: boolean;
 }): JSX.Element | null {
   const figure = context === undefined ? null : contextFigure(context);
   if (host === null && figure === null) {
     return null;
   }
+  const label =
+    host === null ? null : (
+      <span class="pane-strip-host">
+        <HostLabel name={host.host} down={down} />
+      </span>
+    );
+  if (!band) {
+    return (
+      <div class="pane-strip">
+        {label}
+        {context !== undefined && <ContextMeter context={context} />}
+      </div>
+    );
+  }
+  const stats = down ? [] : (host?.stats ?? []);
   return (
-    <div class={band ? "pane-strip machine-band" : "pane-strip"}>
-      {host !== null && (
-        <span class="pane-strip-host">
-          <HostLabel name={host.host} />
-        </span>
-      )}
+    <div class="pane-strip machine-band" aria-label="the machine this conversation runs on">
+      <span class="machine-lead">
+        <span class="rowlabel">machine</span>
+        {label}
+      </span>
+      {stats.map((stat, index) => (
+        <Meter key={index} stat={stat} series={(index % seriesCount) + 1} />
+      ))}
       {context !== undefined && <ContextMeter context={context} />}
     </div>
   );

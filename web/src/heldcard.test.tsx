@@ -74,10 +74,10 @@ function card(
   );
 }
 
-test("HeldCard FoldBack: the head's first element is Fold back, with its arrow, its words and its ] key", () =>
+test("HeldCard FoldBack: the head's first line begins with Fold back, with its arrow, its words and its ] key", () =>
   withDom((container) => {
     card(container, epic, { mark: epicMark });
-    const first = one(container, ".held-head").firstElementChild;
+    const first = one(container, ".held-head > .held-line").firstElementChild;
     assert.ok(first !== null && first.matches("button.fold-back"), "the head's first element is the Fold back button");
     assert.equal(first.getAttribute("aria-label"), "Fold back");
     assert.ok(first.querySelector("svg") !== null, "Fold back holds an arrow");
@@ -122,7 +122,7 @@ test("HeldCard FoldBack: the card draws the kind word and the mark of a design, 
     assert.equal(one(container, ".held-kind").textContent, "contract");
     const docMark = document.createElement("div");
     render(<Icon name="doc" />, docMark);
-    assert.equal(one(container, ".held-mark").innerHTML, docMark.innerHTML);
+    assert.equal(one(container, ".held-mark > .held-doc").innerHTML, docMark.innerHTML);
     render(null, docMark);
 
     card(container, epic, { mark: epicMark });
@@ -171,13 +171,13 @@ test("HeldCard OpenColour: the spine and Fold back are on var(--o-ground-open), 
   withDom((container) => {
     card(container, epic, { mark: epicMark });
     one(container, ".held-card > .held-spine");
-    one(container, ".held-head > button.fold-back");
+    one(container, ".held-head > .held-line > button.fold-back");
     assert.equal(styleDeclaration(".held-spine", "background"), "var(--o-ground-open)");
     assert.equal(styleDeclaration(".fold-back", "background"), "var(--o-ground-open)");
     assert.equal(styleDeclaration(".fold-back:hover", "background"), "var(--o-ground-open-hover)");
   }));
 
-test("HeldLayout: the phone's sheet heads with its mark, kind and title, keeps its X at the right, has no Fold back, and a press on the X calls onClose", () =>
+test("HeldLayout: the phone's sheet heads with its mark, the words working on and its title, keeps its X at the right, has no Fold back, and a press on the X calls onClose", () =>
   withDom((container) => {
     let closes = 0;
     render(
@@ -194,13 +194,13 @@ test("HeldLayout: the phone's sheet heads with its mark, kind and title, keeps i
       </HeldSheet>,
       container,
     );
-    const head = one(container, "section.held-sheet > .held-head");
+    const head = one(container, "section.held-sheet > .held-head > .held-line");
     assert.deepEqual(
       Array.from(head.children).map((part) => part.className),
       ["held-mark", "held-kind", "held-title", "held-close"],
     );
     assert.equal(one(head, ".held-mark svg.epicmark g.centre").getAttribute("data-tone"), "live");
-    assert.equal(one(head, ".held-kind").textContent, "epic");
+    assert.equal(one(head, ".held-kind").textContent, "working on", "round 8's sheet says it hangs from what the conversation works on");
     assert.equal(one(head, ".held-title").textContent, "Invented epic");
     const close = one(head, "button.held-close");
     assert.equal(close.getAttribute("aria-label"), "Close");
@@ -208,4 +208,142 @@ test("HeldLayout: the phone's sheet heads with its mark, kind and title, keeps i
     assertNone(container.querySelector(".fold-back"), "the sheet has no Fold back");
     close.click();
     assert.equal(closes, 1);
+  }));
+
+test("HeldHead: the head's second line draws each pill in order, toned by data-tone, and a head with no pills draws no second line", () =>
+  withDom((container) => {
+    render(
+      <HeldCard
+        thing={design}
+        title="tide-alerts"
+        pills={[
+          { text: "1 of 4 released", tone: "ok" },
+          { text: "2 building", tone: "live" },
+        ]}
+        move=""
+        mark={null}
+        onFoldBack={noop}
+      >
+        <p>the record</p>
+      </HeldCard>,
+      container,
+    );
+    const pills = all(container, ".held-head > .held-pills > .pill");
+    assert.deepEqual(
+      pills.map((pill) => [pill.textContent, pill.dataset.tone]),
+      [
+        ["1 of 4 released", "ok"],
+        ["2 building", "live"],
+      ],
+    );
+    card(container, design);
+    assertNone(container.querySelector(".held-pills"), "with no pills the head is its first line alone");
+  }));
+
+test("HeldHead: a contract's doc mark is tinted by tone, and an accepted contract with an epic leads with the epic's rim", () =>
+  withDom((container) => {
+    render(
+      <HeldCard thing={contract} title="office-alerts" tone="attention" move="" mark={null} onFoldBack={noop}>
+        <p>the record</p>
+      </HeldCard>,
+      container,
+    );
+    assert.equal(one(container, ".held-mark > .held-doc").dataset.tone, "attention");
+    render(
+      <HeldCard thing={contract} title="office-alerts" tone="ok" move="" mark={epicMark} onFoldBack={noop}>
+        <p>the record</p>
+      </HeldCard>,
+      container,
+    );
+    assertNone(container.querySelector(".held-doc"), "the rim takes the doc's place once the contract has an epic");
+    assert.equal(one(container, ".held-mark svg.epicmark g.centre").getAttribute("data-tone"), "live");
+  }));
+
+test("HeldHead: the card's commands end its first line, after the title, and its note draws under the head as an alert", () =>
+  withDom((container) => {
+    let pauses = 0;
+    render(
+      <HeldCard
+        thing={epic}
+        title="office-alerts"
+        commands={
+          <button type="button" class="act" onClick={() => (pauses += 1)}>
+            Pause
+          </button>
+        }
+        note="Pause did not land: the server did not answer."
+        move=""
+        mark={epicMark}
+        onFoldBack={noop}
+      >
+        <p>the record</p>
+      </HeldCard>,
+      container,
+    );
+    const line = one(container, ".held-head > .held-line");
+    assert.ok(line.lastElementChild?.matches(".held-cmds"), "the commands are the first line's last part");
+    assert.ok(one(line, ".held-title").compareDocumentPosition(one(line, ".held-cmds")) & Node.DOCUMENT_POSITION_FOLLOWING);
+    one(line, ".held-cmds button").click();
+    assert.equal(pauses, 1);
+    const note = one(container, ".held-card > p.held-note");
+    assert.equal(note.getAttribute("role"), "alert");
+    assert.equal(note.textContent, "Pause did not land: the server did not answer.");
+    assertSame(note.previousElementSibling, one(container, ".held-head"), "the note follows the head");
+  }));
+
+test("HeldHead: the band draws between the head and the body, in the card and in the sheet", () =>
+  withDom((container) => {
+    render(
+      <HeldCard thing={contract} title="office-alerts" band={<nav class="band">chips</nav>} move="" mark={null} onFoldBack={noop}>
+        <p>the record</p>
+      </HeldCard>,
+      container,
+    );
+    const band = one(container, ".held-card > nav.band");
+    assertSame(band.previousElementSibling, one(container, ".held-card > .held-head"));
+    assertSame(band.nextElementSibling, one(container, ".held-card > .held-body"));
+    render(
+      <HeldSheet thing={contract} title="office-alerts" band={<nav class="band">chips</nav>} move="" mark={null} onClose={noop}>
+        <p>the record</p>
+      </HeldSheet>,
+      container,
+    );
+    const sheetBand = one(container, ".held-sheet > nav.band");
+    assertSame(sheetBand.previousElementSibling, one(container, ".held-sheet > .held-head"));
+    assertSame(sheetBand.nextElementSibling, one(container, ".held-sheet > .held-body"));
+  }));
+
+test("HeldLayout: the sheet leads with the design's face when given one, names the design as a link before the title, draws its pills, and leaves the commands to the page's foot", () =>
+  withDom((container) => {
+    let goes = 0;
+    render(
+      <HeldSheet
+        thing={contract}
+        title="office-alerts"
+        parent={{ title: "tide-alerts", onGo: () => (goes += 1) }}
+        face={["ok", "live", "live", "quiet"]}
+        pills={[{ text: "accepted · v2 · its epic is building", tone: "ok" }]}
+        commands={<button type="button">Pause</button>}
+        move=""
+        mark={null}
+        onClose={noop}
+      >
+        <p>the record</p>
+      </HeldSheet>,
+      container,
+    );
+    const line = one(container, ".held-sheet > .held-head > .held-line");
+    assert.deepEqual(
+      all(line, ".held-mark .dotgrid > i").map((dot) => dot.dataset.tone),
+      ["ok", "live", "live", "quiet"],
+      "the face is the design's dots, one per contract",
+    );
+    assert.deepEqual(
+      all(line, ".held-kind, .held-parent, .held-slash, .held-title").map((part) => part.textContent),
+      ["working on", "tide-alerts", "/", "office-alerts"],
+    );
+    one(line, "button.held-parent").click();
+    assert.equal(goes, 1);
+    assert.equal(one(container, ".held-sheet .held-pills > .pill").textContent, "accepted · v2 · its epic is building");
+    assertNone(container.querySelector(".held-cmds"), "on the phone the commands stay in the page's foot bar");
   }));
