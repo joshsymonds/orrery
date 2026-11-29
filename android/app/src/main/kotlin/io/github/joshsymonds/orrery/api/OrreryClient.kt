@@ -121,6 +121,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.NotNowRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent as PendingEventProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PickerClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.PoolHold as PoolHoldProto
@@ -138,6 +139,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.PushClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage as QueuedMessageProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RecordMaker as RecordMakerProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.RenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext as RouteContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry as RouteRegistryProto
@@ -2004,6 +2006,24 @@ class OrreryClient(
         return stepCall { call(write = true) { standard.epics.unarchive(request, CLIENT_HEADERS) } }
     }
 
+    /**
+     * Sets the title of the tmux pane [pane] on [host] to [title], in the owner's words. A refused rename answers
+     * [StepCallResult.Refused] with the server's reason; a write that gets no answer throws, as the other writes do.
+     */
+    fun renamePane(host: String, pane: String, title: String): StepCallResult {
+        val request = PanesRenameRequest.newBuilder().setHost(host).setPane(pane).setTitle(title).build()
+        return renameCall { call(write = true) { standard.panes.rename(request, CLIENT_HEADERS) } }
+    }
+
+    /**
+     * Sets the title of the headless session [id] to [title], in the owner's words. A refused rename answers
+     * [StepCallResult.Refused] with the server's reason; a write that gets no answer throws, as the other writes do.
+     */
+    fun renameSession(id: String, title: String): StepCallResult {
+        val request = RenameRequest.newBuilder().setId(id).setTitle(title).build()
+        return renameCall { call(write = true) { standard.control.rename(request, CLIENT_HEADERS) } }
+    }
+
     fun registerPush(endpoint: String, p256dh: String, auth: String) {
         val request = RegisterRequest.newBuilder().setEndpoint(endpoint).setP256Dh(p256dh).setAuth(auth).build()
         call(write = true) { standard.push.register(request, CLIENT_HEADERS) }
@@ -2817,6 +2837,18 @@ class OrreryClient(
             StepCallResult.Landed
         } catch (e: OrreryCallException) {
             if (e.code == Code.FAILED_PRECONDITION) StepCallResult.Refused(e.message.orEmpty()) else throw e
+        }
+
+    /**
+     * The answer of a rename: [StepCallResult.Refused] with the server's reason when it answered with an error. Any
+     * failure that is not a server answer is thrown as [call] throws it.
+     */
+    private inline fun renameCall(rpc: () -> Any): StepCallResult =
+        try {
+            rpc()
+            StepCallResult.Landed
+        } catch (e: OrreryCallException) {
+            StepCallResult.Refused(e.message.orEmpty())
         }
 
     /**
