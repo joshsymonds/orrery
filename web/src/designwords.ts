@@ -190,6 +190,130 @@ export function orderWaitOf(design: Design, id: string): string {
   return pending.length === 0 ? "waits its turn" : `waits for ${andList(pending.map((candidate) => contractSlug(candidate.id)))}`;
 }
 
+// ChildTone is the tone a contract's or its epic's state is drawn in on a design's card: attention when it waits on the
+// owner or cannot go on, live while it is built, ok once it is accepted or shipped, and quiet otherwise.
+export type ChildTone = "attention" | "live" | "ok" | "quiet";
+
+// childState is where one contract of a design stands, in its card's words and tone: proposed; accepted, before its epic
+// is made; then its epic: what the start order holds it for, released once it shipped (the version is the server's to
+// give), ended with gaps, ended for another phase that closes it, else building; and set aside.
+export function childState(design: Design, contract: DesignContract): { words: string; tone: ChildTone } {
+  if (contract.state === setAsideState) {
+    return { words: "set aside", tone: "quiet" };
+  }
+  if (contract.state === proposedState) {
+    return { words: "proposed", tone: "attention" };
+  }
+  if (contract.epicPhase === "") {
+    return { words: "accepted", tone: "ok" };
+  }
+  const wait = orderWaitOf(design, contract.id);
+  if (wait !== "") {
+    return { words: wait, tone: wait.startsWith("cannot start") ? "attention" : "quiet" };
+  }
+  if (shippedPhases.has(contract.epicPhase)) {
+    return { words: "released", tone: "ok" };
+  }
+  const lost = lostPhaseWords.get(contract.epicPhase);
+  if (lost !== undefined) {
+    return { words: lost, tone: contract.epicPhase === "ended_with_gaps" ? "attention" : "quiet" };
+  }
+  return { words: "building", tone: "live" };
+}
+
+// startWords is when a contract starts in its design's order: "starts first", or "after" the contracts it starts after.
+export function startWords(contract: DesignContract): string {
+  return contract.after.length === 0 ? "starts first" : `after ${contract.after.map((id) => contractSlug(id)).join(", ")}`;
+}
+
+// byPosition is a design's contracts in its start order.
+function byPosition(design: Design): DesignContract[] {
+  return [...design.contracts].sort((left, right) => Number(left.position - right.position));
+}
+
+// designStateWords is a design's state as its card's pill says it: with no contract, where it stands (ownsNothingState);
+// with contracts all proposed, "4 contracts proposed"; otherwise how many of its contracts are released, building, ended
+// with gaps, waiting, accepted, proposed and set aside, each count that is not zero, in that order.
+export function designStateWords(design: Design, record: DesignsGetResponse | undefined, now: number): string {
+  if (design.contracts.length === 0) {
+    return ownsNothingState(design, record, now)
+      .map((part) => part.text)
+      .join(" · ");
+  }
+  const states = design.contracts.map((contract) => childState(design, contract).words);
+  const count = (match: (words: string) => boolean) => states.filter(match).length;
+  const proposed = count((words) => words === "proposed");
+  if (proposed === design.contracts.length) {
+    return proposed === 1 ? "1 contract proposed" : `${proposed} contracts proposed`;
+  }
+  const waits = count((words) => words.startsWith("waits"));
+  const parts = [
+    [count((words) => words === "released"), "released"],
+    [count((words) => words === "building"), "building"],
+    [count((words) => words === "ended with gaps"), "ended with gaps"],
+    [count((words) => words.startsWith("cannot start")), "cannot start"],
+    [waits, waits === 1 ? "waits" : "wait"],
+    [count((words) => words === "accepted"), "accepted"],
+    [proposed, "proposed"],
+    [count((words) => words === "set aside"), "set aside"],
+  ] as const;
+  return parts
+    .filter(([number]) => number > 0)
+    .map(([number, words]) => `${number} ${words}`)
+    .join(" · ");
+}
+
+// designNowSentence says in a sentence what a design is doing, as its card's first line: what of its stage runs, then where
+// its contracts stand: the ones released, the ones building, the ones that ended with gaps, what each epic the order holds
+// waits for, and, while some are proposed, that nothing is built until one is accepted. A design that owns nothing and runs
+// nothing says nothing.
+export function designNowSentence(design: Design, record: DesignsGetResponse | undefined): string {
+  const clauses: string[] = [];
+  const running = runningStepsOf(design.id, record);
+  const scouts = running.filter((step) => step.who === "scout").length;
+  if (scouts > 0) {
+    clauses.push(scouts === 1 ? "A scout is out" : `${scouts} scouts are out`);
+  }
+  if (running.some((step) => step.who === "reproduce")) {
+    clauses.push("A reproduction is running");
+  }
+  for (const kind of ["discovery", "closure"]) {
+    if (running.some((step) => step.what.startsWith(kind))) {
+      clauses.push(`The steelman's ${kind} is running`);
+    }
+  }
+  const contracts = byPosition(design);
+  const named = (match: (words: string) => boolean) =>
+    contracts.filter((contract) => match(childState(design, contract).words)).map((contract) => contractSlug(contract.id));
+  const released = named((words) => words === "released");
+  const building = named((words) => words === "building");
+  const gaps = named((words) => words === "ended with gaps");
+  if (released.length > 0) {
+    clauses.push(`${andList(released)} released`);
+  }
+  if (building.length > 0) {
+    clauses.push(`${andList(building)} ${building.length === 1 ? "is" : "are"} building`);
+  }
+  if (gaps.length > 0) {
+    clauses.push(`${andList(gaps)} ended with gaps`);
+  }
+  for (const contract of contracts) {
+    const wait = orderWaitOf(design, contract.id);
+    if (wait !== "") {
+      clauses.push(`${contractSlug(contract.id)} ${wait}`);
+    }
+  }
+  const proposed = named((words) => words === "proposed");
+  const open = contracts.filter((contract) => contract.state !== setAsideState).length;
+  if (proposed.length > 0 && proposed.length === open) {
+    const are = proposed.length === 1 ? "1 contract is" : `${proposed.length} contracts are`;
+    clauses.push(`${are} proposed, and nothing is built until one is accepted`);
+  } else if (proposed.length > 0) {
+    clauses.push(`${andList(proposed)} ${proposed.length === 1 ? "is" : "are"} still proposed`);
+  }
+  return clauses.map((clause) => `${clause}.`).join(" ");
+}
+
 // contractQuestionsOf is how many of a design's open questions concern the contract with the id.
 export function contractQuestionsOf(record: DesignsGetResponse | undefined, id: string): number {
   return openQuestionsOf(record).filter((question) => question.contract === id).length;

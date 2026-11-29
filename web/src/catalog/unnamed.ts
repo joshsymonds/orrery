@@ -66,6 +66,9 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // DesignCard draws a design held at the desk: its state, then its contracts in position order, each with its state. Round 6
   // draws a design's contracts as Work cards, and no design's record.
   "design-card": { replacement: "WorkCard", epic: "F4" },
+  // DesignWorkCard draws a design on its project's page as one card, a line for each of its contracts or epics (round 8,
+  // section 4). Round 6 draws a project's contracts and epics as a Work card each.
+  "design-work-card": { replacement: "WorkCard", epic: "F4" },
   // ContractWork draws an accepted contract's work by requirement: the epic's door, then each requirement with its state,
   // its tasks and its proof. Round 6 draws an accepted contract as its document, and no work by requirement.
   "contract-work": { replacement: "contract-accepted", epic: "F4" },
