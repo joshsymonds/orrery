@@ -2220,7 +2220,11 @@ ORDER BY states.at, states.contract, states.seq;
 SELECT CAST(COUNT(*) AS INTEGER) FROM designs WHERE id = ?;
 
 -- name: InsertDesign :exec
-INSERT INTO designs (id, title, conversation, created, host) VALUES (?, ?, ?, ?, ?);
+INSERT INTO designs (id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: UpdateDesignIdea :exec
+UPDATE designs SET idea = ?, idea_messages = ?, idea_writer = ?, idea_at = ? WHERE id = ?;
 
 -- name: NameUnhostedDesigns :execrows
 UPDATE designs SET host = sqlc.arg(host) WHERE host = '';
@@ -2590,6 +2594,9 @@ INSERT INTO design_step_reads (step, contract, version) VALUES (?, ?, ?);
 
 -- name: ListContractStepReads :many
 SELECT * FROM design_step_reads WHERE contract = ? ORDER BY step;
+
+-- name: ListStepReadsOfStep :many
+SELECT * FROM design_step_reads WHERE step = ? ORDER BY contract;
 
 -- name: GetContractWorking :one
 SELECT * FROM contract_working WHERE contract = ?;

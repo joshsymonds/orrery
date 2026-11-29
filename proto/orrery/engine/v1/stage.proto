@@ -102,6 +102,25 @@ message StageStep {
 
   // True when the step counts toward the design's budget of passes.
   bool counted = 11;
+
+  // When the step ended, in unix seconds; zero while it runs.
+  int64 ended = 12;
+
+  // Why the step failed or ended without a return; empty while it runs, and when it returned.
+  string reason = 13;
+
+  // The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+  // step runs.
+  repeated StageStepRead reads = 14;
+}
+
+// StageStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
+message StageStepRead {
+  // The contract the step was read over.
+  string contract = 1;
+
+  // The contract's version the step was read over; 0 for a draft.
+  int64 version = 2;
 }
 
 // StageQuestion is a question a design's stage asks, about one of its contracts, with its answer once one is given.

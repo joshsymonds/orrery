@@ -149,4 +149,63 @@ public interface DesignStepOrBuilder extends
    * @return The created.
    */
   long getCreated();
+
+  /**
+   * <pre>
+   * When the step ended, in unix seconds; zero while it runs.
+   * </pre>
+   *
+   * <code>int64 ended = 9 [json_name = "ended"];</code>
+   * @return The ended.
+   */
+  long getEnded();
+
+  /**
+   * <pre>
+   * Why the step failed or ended without a return; empty while it runs, and when it returned.
+   * </pre>
+   *
+   * <code>string reason = 10 [json_name = "reason"];</code>
+   * @return The reason.
+   */
+  java.lang.String getReason();
+  /**
+   * <pre>
+   * Why the step failed or ended without a return; empty while it runs, and when it returned.
+   * </pre>
+   *
+   * <code>string reason = 10 [json_name = "reason"];</code>
+   * @return The bytes for reason.
+   */
+  com.google.protobuf.ByteString
+      getReasonBytes();
+
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead> 
+      getReadsList();
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead getReads(int index);
+  /**
+   * <pre>
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
+   */
+  int getReadsCount();
 }

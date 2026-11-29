@@ -850,7 +850,7 @@ CREATE TABLE designs (
     title TEXT NOT NULL,
     conversation TEXT NOT NULL,    -- a sessions row id; no reference to sessions
     created INTEGER NOT NULL
-, host TEXT NOT NULL DEFAULT '');
+, host TEXT NOT NULL DEFAULT '', idea TEXT NOT NULL DEFAULT '', idea_messages TEXT NOT NULL DEFAULT '[]', idea_writer TEXT NOT NULL DEFAULT '', idea_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE design_contracts (
     contract TEXT PRIMARY KEY REFERENCES contracts (id),
     design TEXT NOT NULL REFERENCES designs (id),
@@ -1337,6 +1337,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (141,14
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (142,145,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (143,146,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (144,155,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (145,156,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
