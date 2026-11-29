@@ -437,6 +437,7 @@ func epicQuestionMessages(
 			Asked:             endedBySeq[question.GetTurn()],
 			Label:             question.GetLabel(),
 			Choices:           epicQuestionChoiceMessages(question.GetChoices()),
+			OffersOther:       question.GetOffersOther(),
 			Recommendation:    epicRecommendationMessage(question.GetRecommendation()),
 			Escalated:         question.GetEscalated(),
 			EscalationReason:  question.GetEscalationReason(),

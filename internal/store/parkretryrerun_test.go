@@ -16,9 +16,16 @@ const (
 // integrate node does when the epic's branch moved. The park opens the epic's park question, which names the run.
 func branchRunParked(t *testing.T, s *Store) {
 	t.Helper()
+	branchRunParkedAfter(t, s)
+}
+
+// branchRunParkedAfter is branchRunParked with the runs in before started first, so the park opens while they run.
+func branchRunParkedAfter(t *testing.T, s *Store, before ...NodeRun) {
+	t.Helper()
 	ctx := context.Background()
 	createEpic(t, s, fullEpic(claimEpic))
-	runs := []NodeRun{{Path: parkRetryRunPath, ID: "id-s1", Node: "integrate", Kind: "integrate", Attempt: 1}}
+	runs := append(append([]NodeRun{}, before...),
+		NodeRun{Path: parkRetryRunPath, ID: "id-s1", Node: "integrate", Kind: "integrate", Attempt: 1})
 	if err := s.StartNodes(ctx, claimEpic, runs, nil, claimedAt()); err != nil {
 		t.Fatalf("StartNodes: %v", err)
 	}
@@ -102,11 +109,12 @@ func TestParkRetryRerunLeavesAnotherParkedRunOfTheSameNodeParked(t *testing.T) {
 }
 
 // TestParkRetryRerunOtherAnswerRerunsNothing checks that answering a park question with a choice other than retry leaves
-// the run it names parked, while the epic's park ends as it does for any answer to a park question.
+// the run it names parked, while the epic's park ends as it does for any answer to a park question. The epic holds a
+// running plan run when the park opens, so the question offers other.
 func TestParkRetryRerunOtherAnswerRerunsNothing(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
-	branchRunParked(t, s)
+	branchRunParkedAfter(t, s, NodeRun{Path: "plan", ID: "id-plan", Node: "plan", Kind: "plan", Attempt: 1})
 
 	if _, err := s.AnswerQuestion(
 		context.Background(), claimEpic, "D3", "Keep the run parked", 1, ChoiceOther, Maker{},

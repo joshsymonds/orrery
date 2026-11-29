@@ -208,7 +208,10 @@ func runnerParkedByRole(t *testing.T, s *store.Store, steps *fakeSteps, broken *
 	return runner
 }
 
-func TestRunnerAnswerOtherWithWordsToParkQuestionHoldsWordsInNextPrompt(t *testing.T) {
+// TestRunnerAnswerRetryWithWordsToParkQuestionHoldsWordsInNextPrompt checks that the words of an answer to the park
+// question carry into the next prompt. The runner epic holds no plan run when the park opens, so the question offers no
+// other, and the words come with its retry choice.
+func TestRunnerAnswerRetryWithWordsToParkQuestionHoldsWordsInNextPrompt(t *testing.T) {
 	t.Parallel()
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
@@ -226,11 +229,11 @@ func TestRunnerAnswerOtherWithWordsToParkQuestionHoldsWordsInNextPrompt(t *testi
 		"answer-1",
 		words,
 		1,
-		store.ChoiceOther,
+		store.ChoiceRetry,
 		store.Maker{},
 		claimedAt(),
 	); err != nil {
-		t.Fatalf("AnswerQuestion of the park question with other: %v", err)
+		t.Fatalf("AnswerQuestion of the park question with retry: %v", err)
 	}
 	if got := epicOf(t, s).Parked; got != "" {
 		t.Fatalf("epic Parked after the other answer = %q, want empty", got)
@@ -242,7 +245,7 @@ func TestRunnerAnswerOtherWithWordsToParkQuestionHoldsWordsInNextPrompt(t *testi
 		"a planner step to start after the answer",
 		func() bool { return len(steps.started()) == 1 },
 	)
-	want := "- answer-1 (answers Q1 with other, by unknown): " + words
+	want := "- answer-1 (answers Q1 with retry, by unknown): " + words
 	if prompt := steps.started()[0].Prompt; !strings.Contains(prompt, want) {
 		t.Errorf("prompt of turn 2 lacks %q; prompt is:\n%s", want, prompt)
 	}

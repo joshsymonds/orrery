@@ -1805,9 +1805,9 @@ func epicGateMessage(gate store.EpicGate) *v1.EpicGate {
 	}
 }
 
-// questionMessage returns the EpicQuestion message of question: its id Q<seq>, its label, its declared choices, its
-// recommendation, which is unset when it recommends none, the questions it replaces and replaced, its answer, and its
-// escalation, which is zero and empty while it is not escalated.
+// questionMessage returns the EpicQuestion message of question: its id Q<seq>, its label, its declared choices, whether
+// it offers other, its recommendation, which is unset when it recommends none, the questions it replaces and replaced,
+// its answer, and its escalation, which is zero and empty while it is not escalated.
 func questionMessage(question store.EpicQuestion) *v1.EpicQuestion {
 	return &v1.EpicQuestion{
 		Id:                questionID(question.Seq),
@@ -1816,6 +1816,7 @@ func questionMessage(question store.EpicQuestion) *v1.EpicQuestion {
 		State:             question.State,
 		Label:             question.Label,
 		Choices:           epicMap(question.Choices, choiceMessage),
+		OffersOther:       question.OffersOther,
 		Recommendation:    recommendationMessage(question),
 		Replaces:          questionRef(question.Replaces),
 		ReplacedBy:        questionRef(question.ReplacedBy),

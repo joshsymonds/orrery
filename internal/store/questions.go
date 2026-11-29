@@ -27,7 +27,8 @@ const (
 	QuestionOvertaken = "overtaken"
 )
 
-// ChoiceOther is the choice orrery offers on every question. A question never declares it.
+// ChoiceOther is the choice of an answer in the owner's own words. A question offers it when it offers other
+// (offersOther), and no question declares it.
 const ChoiceOther = "other"
 
 // ChoiceRetry is the choice a park question that is not final declares: ending the park and starting a turn on the
@@ -95,6 +96,91 @@ type EpicQuestionInput struct {
 	Why         string
 	Confidence  string
 	Replaces    string
+	// OffersOther is whether the question offers other. The store sets it on each insert (offersOther); a caller leaves it
+	// unset.
+	OffersOther bool
+}
+
+// questionKind is the kind of question an epic opens, which decides whether the question offers other (offersOther).
+type questionKind int
+
+const (
+	// kindPlanner is a question a planner turn asks, or the question of an orchestrator's ask. It offers other.
+	kindPlanner questionKind = iota
+	// kindGaps is the question of an epic that ends with gaps. It does not offer other.
+	kindGaps
+	// kindHeld is the question of a held epic. It does not offer other.
+	kindHeld
+	// kindPark is a park question, and the wait-deadline question a later change adds. It offers other only when the
+	// epic has a running plan run or holds a planner park (parkOffersOther).
+	kindPark
+	// kindFinalPark is the park question of an epic in met_at_base. It declares no choice, so other is its one answer.
+	kindFinalPark
+	// kindMetAtBase is the park question of a Requirement an evidence run found met at the base. It offers other
+	// whatever the epic holds: the rule of kindPark does not apply to it.
+	kindMetAtBase
+)
+
+// offersOther reports whether a question of kind that epic opens offers other. A question kind a rule does not name is
+// an error, so no question is opened with an offer no rule gave it. A park question reads the park epic holds, so its
+// caller asks before it sets the park.
+func offersOther(ctx context.Context, queries *sqlcgen.Queries, epic string, kind questionKind) (bool, error) {
+	switch kind {
+	case kindPlanner, kindFinalPark, kindMetAtBase:
+		return true, nil
+	case kindGaps, kindHeld:
+		return false, nil
+	case kindPark:
+		return parkOffersOther(ctx, queries, epic)
+	}
+	return false, fmt.Errorf("epic %s: question kind %d has no rule for other", epic, kind)
+}
+
+// parkOffersOther reports whether a park question of epic offers other: the epic has a running plan run, or it holds a
+// planner park, one the planner answers. The owner's words then have a planner to reach, so a stall park opened for
+// having no plan run offers none.
+func parkOffersOther(ctx context.Context, queries *sqlcgen.Queries, epic string) (bool, error) {
+	runs, err := queries.ListEpicNodeRuns(ctx, epic)
+	if err != nil {
+		return false, fmt.Errorf("list node runs of epic %s: %w", epic, err)
+	}
+	if slices.ContainsFunc(runs, runningPlanRun) {
+		return true, nil
+	}
+	head, err := epicHead(ctx, queries, epic)
+	if err != nil {
+		return false, err
+	}
+	return plannerParked(head.Parked, head.ParkClass), nil
+}
+
+// runningPlanRun reports whether run is a plan run that is running, the run the stall check looks for (hasRunningPlan).
+func runningPlanRun(run sqlcgen.EpicNodeRun) bool {
+	return run.Kind == "plan" && run.State == NodeRunning
+}
+
+// parkKindOf returns the kind of park question an epic opens when its head row is head: a final park when the epic is
+// met_at_base, and a park otherwise (parkQuestion).
+func parkKindOf(head sqlcgen.Epic) questionKind {
+	if head.Phase == phaseMetAtBase {
+		return kindFinalPark
+	}
+	return kindPark
+}
+
+// parkQuestionKind returns the kind of park question a park of class opens on epic: the met-at-base park's own kind
+// when class is ParkClassMetAtBase, and otherwise the kind parkKindOf gives the epic's head row.
+func parkQuestionKind(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, class ParkClass,
+) (questionKind, error) {
+	if class == ParkClassMetAtBase {
+		return kindMetAtBase, nil
+	}
+	head, err := epicHead(ctx, queries, epic)
+	if err != nil {
+		return 0, err
+	}
+	return parkKindOf(head), nil
 }
 
 // minChoices is the fewest choices a question declares.
@@ -300,6 +386,7 @@ func insertParkQuestion(
 	if err = queries.InsertEpicQuestion(withEpicEvent(ctx), sqlcgen.InsertEpicQuestionParams{
 		Epic: epic, Seq: seq, Turn: 0, Text: question.Text, Label: question.Label, Choices: string(choices),
 		Recommended: question.Recommended, Why: question.Why, Confidence: question.Confidence, Replaces: replaces,
+		OffersOther: boolInt(question.OffersOther),
 	}); err != nil {
 		return 0, fmt.Errorf("insert park question %d of epic %s: %w", seq, epic, err)
 	}

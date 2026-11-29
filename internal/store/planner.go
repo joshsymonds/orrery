@@ -939,7 +939,8 @@ func decodeSeqs(encoded string) ([]int64, error) {
 }
 
 // insertQuestions stores questions as the next question seqs of epic after its highest, each open, with its label,
-// choices, recommendation and replacement, and closes each question a question replaces.
+// choices, recommendation and replacement, and closes each question a question replaces. A planner's question and an
+// orchestrator's ask are both stored here, and both offer other.
 func insertQuestions(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -951,7 +952,12 @@ func insertQuestions(
 	if err != nil {
 		return fmt.Errorf("read question count of epic %s: %w", epic, err)
 	}
+	offers, err := offersOther(ctx, queries, epic, kindPlanner)
+	if err != nil {
+		return err
+	}
 	return insertInOrder(questions, func(position int64, question EpicQuestionInput) error {
+		question.OffersOther = offers
 		seq := highest + position
 		choices, encodeErr := json.Marshal(question.Choices)
 		if encodeErr != nil {
@@ -969,6 +975,7 @@ func insertQuestions(
 		return queries.InsertEpicQuestion(withEpicEvent(ctx), sqlcgen.InsertEpicQuestionParams{
 			Epic: epic, Seq: seq, Turn: turn, Text: question.Text, Label: question.Label, Choices: string(choices),
 			Recommended: question.Recommended, Why: question.Why, Confidence: question.Confidence, Replaces: replaces,
+			OffersOther: boolInt(question.OffersOther),
 		})
 	})
 }
@@ -1201,10 +1208,28 @@ func setParked(
 func openPark(
 	ctx context.Context, queries *sqlcgen.Queries, epic, park string, class ParkClass, question EpicQuestionInput,
 ) (int64, error) {
-	if err := setPark(ctx, queries, epic, park, class); err != nil {
+	question, err := setParkOffering(ctx, queries, epic, park, class, question)
+	if err != nil {
 		return 0, err
 	}
 	return insertParkQuestion(ctx, queries, epic, question)
+}
+
+// setParkOffering returns question with OffersOther set as the kind of park class opens says, and parks epic as park of
+// class in the caller's write. The offer is read before the park is set, since the rule reads the park epic holds.
+func setParkOffering(
+	ctx context.Context, queries *sqlcgen.Queries, epic, park string, class ParkClass, question EpicQuestionInput,
+) (EpicQuestionInput, error) {
+	kind, err := parkQuestionKind(ctx, queries, epic, class)
+	if err != nil {
+		return question, err
+	}
+	offers, err := offersOther(ctx, queries, epic, kind)
+	if err != nil {
+		return question, err
+	}
+	question.OffersOther = offers
+	return question, setPark(ctx, queries, epic, park, class)
 }
 
 // setPark stores park and class as the park reason and park class of epic, in the caller's write.

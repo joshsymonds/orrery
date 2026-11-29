@@ -401,7 +401,8 @@ func TestCompleteTurnReplacingUnknownQuestionIsBadQuestionAndWritesNothing(t *te
 }
 
 // parkQuestionOf returns the open park question a store reads back for a park with text at seq that is not final: one
-// declared choice, retry, recommended with a low confidence.
+// declared choice, retry, recommended with a low confidence. The park holds no plan run and no planner park, so the
+// question offers no other.
 func parkQuestionOf(seq int64, text string) EpicQuestion {
 	return EpicQuestion{
 		Seq: seq, Turn: 0, Text: text, State: QuestionOpen, Label: ParkLabel,
@@ -412,7 +413,7 @@ func parkQuestionOf(seq int64, text string) EpicQuestion {
 		Recommended: "retry",
 		Why:         "no model judges a park; retry runs the epic again on its waiting triggers",
 		Confidence:  "low",
-		OffersOther: true,
+		OffersOther: false,
 	}
 }
 
