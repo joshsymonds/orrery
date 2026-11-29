@@ -69,6 +69,15 @@
 #       - `ec2 up orrery-gate --spot-only`, once: never on-demand, never retried. ec2's output goes to the wake's output
 #         as it runs. A refused launch prints "gate-remote: orrery-gate launch refused: <ec2's last line>" and exits 1.
 #
+#   scripts/gate-remote.sh state
+#       Prints one line on stdout saying where a capture would run now, and exits 0 whatever it finds. It probes the box
+#       the host file names, or $ORRERY_GATE_DEST, as step 1 of a run does, and reads the wake's last result from
+#       orrery-gate-wake.result beside the wake lock; it never runs the wake and never calls ec2 or launches a box. It
+#       prints "up: <destination>" when a box answers and ORRERY_GATE_REMOTE is not 0. It prints
+#       "down: <why>; a capture under box runs here" when ORRERY_GATE_REMOTE=0, when $ORRERY_GATE_DEST does not answer,
+#       or when the last wake failed (its refusal is named; a run would try the wake once more). Otherwise, when no box
+#       answers, it prints "asleep: <why>; a capture under box wakes one first".
+#
 # Environment (each command variable is split into words; the destination is appended as the last word):
 #   ORRERY_GATE_DEST       ssh destination of the box, in place of the host file
 #   ORRERY_GATE_HOST_FILE  host file (default ${XDG_CONFIG_HOME:-$HOME/.config}/orrery/gate-host)
@@ -102,6 +111,7 @@ self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 usage() {
     echo "usage: gate-remote.sh <command> [args...]" >&2
     echo "       gate-remote.sh wake" >&2
+    echo "       gate-remote.sh state" >&2
     exit 2
 }
 
@@ -109,6 +119,7 @@ read -ra ssh_cmd <<<"${ORRERY_GATE_SSH:-ssh -o BatchMode=yes -o ConnectTimeout=5
 host_file="${ORRERY_GATE_HOST_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/orrery/gate-host}"
 runtime="${XDG_RUNTIME_DIR:-/tmp}"
 wake_log="$runtime/orrery-gate-wake.log"
+result_file="$runtime/orrery-gate-wake.result"
 
 probe() {
     local -a command
@@ -783,7 +794,6 @@ wake() {
     local -a ec2
     read -ra ec2 <<<"${ORRERY_GATE_EC2:-ec2}"
     local user="${ORRERY_GATE_USER:-orrery}" listing name known before="" after="" kind rest out status
-    result_file="$runtime/orrery-gate-wake.result"
     wake_id="$(date +%s)-$$-$RANDOM"
 
     export EC2_FLEET_AWS_ENV_FILE="${EC2_FLEET_AWS_ENV_FILE:-/run/user/$UID/agenix/ec2-fleet-aws}"
@@ -837,11 +847,51 @@ wake() {
     wake_found "$user@$name"
 }
 
+# Prints the one line `state` says: where a capture would run now. It probes the box as step 1 does and reads the
+# wake's last result, never running the wake, so an answering box is up, and a failed last wake is down whatever else.
+state() {
+    local dest="" last="" kind="" rest="" why=""
+    if [ "${ORRERY_GATE_REMOTE:-1}" = 0 ]; then
+        echo "down: ORRERY_GATE_REMOTE=0; a capture under box runs here"
+        exit 0
+    fi
+    if [ -n "${ORRERY_GATE_DEST:-}" ]; then
+        dest="$ORRERY_GATE_DEST"
+    else
+        dest="$(host_file_dest)"
+    fi
+    if [ -n "$dest" ] && probe "$dest"; then
+        echo "up: $dest"
+        exit 0
+    fi
+    if [ -n "${ORRERY_GATE_DEST:-}" ]; then
+        echo "down: ORRERY_GATE_DEST $dest did not answer; a capture under box runs here"
+        exit 0
+    fi
+    last="$(cat "$result_file" 2>/dev/null || true)"
+    read -r _ kind rest <<<"$last" || true
+    if [ "$kind" = failed ]; then
+        echo "down: the last wake failed: $rest; a capture under box runs here"
+        exit 0
+    fi
+    if [ -n "$dest" ]; then
+        why="$dest did not answer"
+    else
+        why="no gate box is known yet"
+    fi
+    echo "asleep: $why; a capture under box wakes one first"
+    exit 0
+}
+
 case "${1:-}" in
     "") usage ;;
     wake)
         [ "$#" -eq 1 ] || usage
         wake
+        ;;
+    state)
+        [ "$#" -eq 1 ] || usage
+        state
         ;;
     *) run_remote "$@" ;;
 esac
