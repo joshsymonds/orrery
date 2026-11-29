@@ -513,7 +513,7 @@ test("ContractActions: a set-aside contract's foot says when, by whom, that noth
   let changed = 0;
   await withRecord(t, { script: { get: () => tideSetAside }, onChanged: () => (changed += 1) }, async (rig) => {
     await drawn(rig);
-    assert.equal(footNote(rig.container), `Set aside ${clock(at("@14:40"))}, in the app. Nothing was built.`);
+    assert.equal(footNote(rig.container), `Set aside ${clock(at("@14:40"))}. Nothing was built.`);
     assert.equal(textOf(foot(rig.container), ".by"), "Set aside by you");
     assert.equal(textOf(foot(rig.container), ".why"), "“Not until the pilots’ season ends.”");
     const reopen = button(rig.container, "Reopen");

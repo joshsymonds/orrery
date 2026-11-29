@@ -244,7 +244,8 @@ export function ContractFoot(props: ContractFootProps): JSX.Element {
       );
     }
     case "aside": {
-      const via = state.by?.via ?? "";
+      // The bar names where it was set aside only when it was the conversation: in the app is what the bar is.
+      const via = state.by?.via === "the conversation" ? state.by.via : "";
       return bar(
         <>
           <Note text={`Set aside ${state.at}${via === "" ? "" : `, in ${via}`}. Nothing was built.`} />

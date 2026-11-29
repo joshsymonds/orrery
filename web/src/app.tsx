@@ -3018,7 +3018,7 @@ export function App({
         return (
           <section class="page contract-page" aria-label="contract">
             <TitleRow crumbs={crumbs} onBack={back} strip={pageStrip(null, null)} />
-            <ContractBody contract={detail.contract} requirements={detail.requirements} />
+            <ContractBody contract={detail.contract} requirements={detail.requirements} attending={false} frozen />
           </section>
         );
       }

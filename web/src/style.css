@@ -2162,7 +2162,7 @@ button.block:hover { --ground: var(--o-surface-raised); }
 /* A held contract's tables follow the card's own width, not the window's: the card is a container, and under 760 of it a
    table is the phone's, each row its touch template with its wide cells across the row and no head, as the phone draws
    it. The keyed lists stack, and the work's door puts its end under its sentence. */
-.held-card[data-kind="contract"] { container: held-contract / inline-size; }
+.held-card:is([data-kind="contract"], [data-kind="epic"]) { container: held-contract / inline-size; }
 @container held-contract (width < 760px) {
   .contract .tbl { grid-template-columns: minmax(0, 1fr); }
   .contract .tr { grid-template-columns: var(--cols-touch, minmax(0, 1fr) auto); column-gap: var(--o-space-12); row-gap: var(--o-space-2); }

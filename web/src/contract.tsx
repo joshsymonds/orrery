@@ -361,7 +361,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
                       {talk(id, addition.what)}
                     </span>
                   </Row>
-                  {(decision !== undefined || (attending && !frozen) || refusalText !== undefined) && (
+                  {(decision !== undefined || deciding || refusalText !== undefined) && (
                     <div class="tr-detail">
                       {decision !== undefined && (
                         <p class="inote decided-by">
@@ -370,7 +370,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
                           </span>
                         </p>
                       )}
-                      {decision === undefined && attending && !frozen && (
+                      {deciding && (
                         <p class="inote asked">
                           <span>{`Asked in the conversation${asked[index] === undefined || asked[index] === "" ? "" : ` ${asked[index]}`}. Say “keep it” or “strike it” there, or press here.`}</span>
                         </p>

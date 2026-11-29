@@ -496,7 +496,7 @@ test("ContractMine: Keep and Strike call keeping with the addition's position, o
 });
 
 test("ContractMine: an addition no one decided is on the attention rail and says where to decide it", () =>
-  withDoc(officeProps({ asked: [clock(at("@15:03"))] }), (container) => {
+  withDoc(officeProps({ asked: [clock(at("@15:03"))], keeping: { sending: false, onKeep: () => undefined, onStrike: () => undefined } }), (container) => {
     const section = sectionOf(container, sectionNames[2]);
     assert.ok(one(section, ".sec").classList.contains("attention"));
     assert.ok(one(section, '.tr[data-row="A1"]').classList.contains("attention"));
@@ -533,6 +533,13 @@ test("ContractMine: a struck addition reads struck in both cells, with a struck 
     );
   });
 });
+
+test("ContractMine: an addition no one can keep or strike here says nothing of pressing, though it stays on the rail", () =>
+  withDoc(officeProps(), (container) => {
+    const section = sectionOf(container, sectionNames[2]);
+    assert.ok(one(section, '.tr[data-row="A1"]').classList.contains("attention"));
+    assert.equal(section.querySelectorAll(".inote.asked").length, 0);
+  }));
 
 test("ContractMine: on a frozen contract an addition no one decided reads not decided, with no rail and no note", () =>
   withDoc(officeProps({ frozen: true, attending: false }), (container) => {
