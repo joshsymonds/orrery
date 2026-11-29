@@ -143,6 +143,14 @@
   --o-syntax-comment: var(--o-palette-overlay2);
   --o-syntax-operator: var(--o-palette-sky);
 
+  /* group: an account group's colour */
+  --o-group-blue: var(--o-palette-blue);
+  --o-group-teal: var(--o-palette-teal);
+  --o-group-green: var(--o-palette-green);
+  --o-group-lavender: var(--o-palette-lavender);
+  --o-group-maroon: var(--o-palette-maroon);
+  --o-group-rosewater: var(--o-palette-rosewater);
+
   /* type: one font shorthand per level, and the label's tracking */
   --o-font-mono: "Orrery Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
   --o-font-inter: "Inter", system-ui, sans-serif;
