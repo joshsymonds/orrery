@@ -115,6 +115,11 @@ func gapsQuestionInput(question GapsQuestion) EpicQuestionInput {
 // insertGapsQuestion opens question, a gaps question, for epic in the caller's write, as the next question seq of epic
 // at turn 0. Each open gaps question of epic is replaced by it, and the last one it replaces is the one it names.
 func insertGapsQuestion(ctx context.Context, queries *sqlcgen.Queries, epic string, question EpicQuestionInput) error {
+	offers, err := offersOther(ctx, queries, epic, kindGaps)
+	if err != nil {
+		return err
+	}
+	question.OffersOther = offers
 	open, err := queries.ListOpenEpicQuestions(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read open questions of epic %s: %w", epic, err)
@@ -143,6 +148,7 @@ func insertGapsQuestion(ctx context.Context, queries *sqlcgen.Queries, epic stri
 	if err = queries.InsertEpicQuestion(withEpicEvent(ctx), sqlcgen.InsertEpicQuestionParams{
 		Epic: epic, Seq: seq, Turn: 0, Text: question.Text, Label: question.Label, Choices: string(choices),
 		Recommended: question.Recommended, Why: question.Why, Confidence: question.Confidence, Replaces: replaces,
+		OffersOther: boolInt(question.OffersOther),
 	}); err != nil {
 		return fmt.Errorf("insert gaps question %d of epic %s: %w", seq, epic, err)
 	}

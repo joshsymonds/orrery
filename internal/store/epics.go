@@ -33,7 +33,7 @@ var ErrNoQuestion = errors.New("no question")
 var ErrQuestionClosed = errors.New("question closed")
 
 // ErrNoChoice reports that the question does not offer the choice an answer names: neither one of its declared choices
-// nor other.
+// nor other, which only a question that offers other offers. Its text names the choices the question offers.
 var ErrNoChoice = errors.New("question offers no such choice")
 
 // ErrOtherNeedsText reports an answer that needs text and has none: other with text that is blank, or correct to a
@@ -916,17 +916,18 @@ func (s *Store) AnswerEpic(
 }
 
 // AnswerQuestion records text as decision id on epic, answering question seq with choice, in one write. choice is one
-// the question offers: one of its declared choices, or ChoiceOther, which needs text that is not blank; a declared
-// choice keeps text as given, which may be empty. An unknown epic is ErrNoEpic. A stored id with equal text and choice
-// returns the stored decision and writes nothing, even after its question closed; a stored id with other text or
-// another choice is ErrDecisionConflict. A question the epic does not have is ErrNoQuestion, a replaced one is a
-// *QuestionReplacedError, an overtaken one, which the epic moved on from without its answer, is a
-// *QuestionOvertakenError, and an answered one is ErrQuestionClosed. A choice the question does not offer is ErrNoChoice,
-// other with blank text is ErrOtherNeedsText, and so is correct with blank text to a gaps question. Each refusal
-// writes nothing. Otherwise the question becomes answered with choice, a pending trigger `answer:<id>` is added unless
-// the epic is in a final phase, the decision is appended with its question, and the epic's changed moves to at. An
-// answer to a park question that is not final also ends the park, as RetryEpic does; a final park offers only other and
-// stays parked. An answer to a gaps question carries out its choice in the same write, as answerGapsQuestion gives.
+// the question offers: one of its declared choices, or ChoiceOther when the question offers other, which needs text
+// that is not blank; a declared choice keeps text as given, which may be empty. An unknown epic is ErrNoEpic. A stored
+// id with equal text and choice returns the stored decision and writes nothing, even after its question closed; a
+// stored id with other text or another choice is ErrDecisionConflict. A question the epic does not have is
+// ErrNoQuestion, a replaced one is a *QuestionReplacedError, an overtaken one, which the epic moved on from without its
+// answer, is a *QuestionOvertakenError, and an answered one is ErrQuestionClosed. A choice the question does not offer
+// is ErrNoChoice, which names the choices it offers, so other on a question that does not offer it is ErrNoChoice too.
+// Other with blank text is ErrOtherNeedsText, and so is correct with blank text to a gaps question. Each refusal writes
+// nothing. Otherwise the question becomes answered with choice, a pending trigger `answer:<id>` is added unless the epic
+// is in a final phase, the decision is appended with its question, and the epic's changed moves to at. An answer to a
+// park question that is not final also ends the park, as RetryEpic does; a final park offers only other and stays
+// parked. An answer to a gaps question carries out its choice in the same write, as answerGapsQuestion gives.
 func (s *Store) AnswerQuestion(
 	ctx context.Context,
 	epic, id, text string,
@@ -1190,12 +1191,13 @@ func requireAnswerable(
 	if stored.State != QuestionOpen {
 		return sqlcgen.EpicQuestion{}, fmt.Errorf("question %d on epic %s: %w", question, epic, ErrQuestionClosed)
 	}
-	offered, err := offers(stored, choice)
+	declared, err := choicesOf(stored.Choices)
 	if err != nil {
-		return sqlcgen.EpicQuestion{}, err
+		return sqlcgen.EpicQuestion{}, fmt.Errorf("choices of question %d on epic %s: %w", question, epic, err)
 	}
-	if !offered {
-		return sqlcgen.EpicQuestion{}, fmt.Errorf("question %d on epic %s: %w", question, epic, ErrNoChoice)
+	if !offers(stored, declared, choice) {
+		return sqlcgen.EpicQuestion{}, fmt.Errorf("question %d on epic %s: %w: choices offered are %s",
+			question, epic, ErrNoChoice, offeredText(stored, declared))
 	}
 	if choiceNeedsText(stored, choice) && strings.TrimSpace(text) == "" {
 		return sqlcgen.EpicQuestion{}, fmt.Errorf("question %d on epic %s: %w", question, epic, ErrOtherNeedsText)
@@ -1209,16 +1211,32 @@ func choiceNeedsText(question sqlcgen.EpicQuestion, choice string) bool {
 	return choice == ChoiceOther || (choice == ChoiceCorrect && isGapsQuestion(question))
 }
 
-// offers reports whether question offers choice: other, which every question offers, or one of its declared choices.
-func offers(question sqlcgen.EpicQuestion, choice string) (bool, error) {
+// offers reports whether question, which declares the choices declared, offers choice: other when question offers
+// other, or one of its declared choices.
+func offers(question sqlcgen.EpicQuestion, declared []EpicChoice, choice string) bool {
 	if choice == ChoiceOther {
-		return true, nil
+		return question.OffersOther != 0
 	}
-	declared, err := choicesOf(question.Choices)
-	if err != nil {
-		return false, fmt.Errorf("choices of question %d on epic %s: %w", question.Seq, question.Epic, err)
+	return slices.ContainsFunc(declared, func(offered EpicChoice) bool { return offered.ID == choice })
+}
+
+// noOffer is the text that names the choices of a question that offers none.
+const noOffer = "none"
+
+// offeredText names the choices question offers, for the refusal of an answer it does not offer: the ids of its
+// declared choices in order, then other when it offers other, or noOffer when it offers nothing.
+func offeredText(question sqlcgen.EpicQuestion, declared []EpicChoice) string {
+	ids := make([]string, 0, len(declared)+1)
+	for _, choice := range declared {
+		ids = append(ids, choice.ID)
 	}
-	return slices.ContainsFunc(declared, func(offered EpicChoice) bool { return offered.ID == choice }), nil
+	if question.OffersOther != 0 {
+		ids = append(ids, ChoiceOther)
+	}
+	if len(ids) == 0 {
+		return noOffer
+	}
+	return strings.Join(ids, ", ")
 }
 
 // appendDecision appends text as decision id on epic, answering question (0 for a note), made by maker and owed to the

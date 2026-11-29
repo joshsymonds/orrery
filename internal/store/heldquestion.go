@@ -49,6 +49,10 @@ func isHeldQuestionLabel(question sqlcgen.EpicQuestion) bool {
 // insertHeldQuestion opens the held question of epic with text in the caller's write, as the next question seq of epic
 // at turn 0. It offers ChoiceStart and ChoiceClose, each with what it does, and recommends nothing.
 func insertHeldQuestion(ctx context.Context, queries *sqlcgen.Queries, epic, text string) error {
+	offers, err := offersOther(ctx, queries, epic, kindHeld)
+	if err != nil {
+		return err
+	}
 	highest, err := queries.MaxEpicQuestionSeq(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read question count of epic %s: %w", epic, err)
@@ -62,6 +66,7 @@ func insertHeldQuestion(ctx context.Context, queries *sqlcgen.Queries, epic, tex
 	}
 	if err = queries.InsertEpicQuestion(withEpicEvent(ctx), sqlcgen.InsertEpicQuestionParams{
 		Epic: epic, Seq: highest + 1, Turn: 0, Text: text, Label: HeldLabel, Choices: string(choices),
+		OffersOther: boolInt(offers),
 	}); err != nil {
 		return fmt.Errorf("insert held question of epic %s: %w", epic, err)
 	}

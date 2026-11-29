@@ -30,6 +30,14 @@ func parkCheckRun(t *testing.T, s *Store, attempt int64, reason string) {
 	}
 }
 
+// retryBoundQuestionOf returns the open park question of a retry-bound park with text, at seq 1. The epic holds a planner
+// park, the last park of its chain, when the owner's question opens, so the question offers other.
+func retryBoundQuestionOf(text string) EpicQuestion {
+	question := parkQuestionOf(1, text)
+	question.OffersOther = true
+	return question
+}
+
 // retryCheck is the action that reruns the check node, for reason.
 func retryCheck(reason string) EpicActionInput {
 	return EpicActionInput{Kind: ActionRetryNode, Node: retryBoundCheck, Reason: reason}
@@ -171,7 +179,7 @@ func TestOrchestratorRetryBoundThirdParkCalledRecurringOpensTheOwnerQuestion(t *
 	if epic := closeRow(t, s, claimEpic); epic.Parked != third || epic.ParkClass != ParkClassRetryBound {
 		t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, ParkClassRetryBound, third)
 	}
-	if got, want := questionsOf(t, s), []EpicQuestion{parkQuestionOf(1, text)}; !reflect.DeepEqual(got, want) {
+	if got, want := questionsOf(t, s), []EpicQuestion{retryBoundQuestionOf(text)}; !reflect.DeepEqual(got, want) {
 		t.Errorf("questions after the third park = %+v, want %+v", got, want)
 	}
 	if got, want := moveTellsOf(context.Background(), t, s), []string{text}; !reflect.DeepEqual(got, want) {
@@ -208,7 +216,7 @@ func TestOrchestratorRetryBoundTwoRefusedActionsReachTheOwnerQuestion(t *testing
 	if epic := closeRow(t, s, claimEpic); epic.Parked != park || epic.ParkClass != ParkClassRetryBound {
 		t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, ParkClassRetryBound, park)
 	}
-	if got, want := questionsOf(t, s), []EpicQuestion{parkQuestionOf(1, text)}; !reflect.DeepEqual(got, want) {
+	if got, want := questionsOf(t, s), []EpicQuestion{retryBoundQuestionOf(text)}; !reflect.DeepEqual(got, want) {
 		t.Errorf("questions after the second refusal = %+v, want %+v", got, want)
 	}
 	if got, want := moveTellsOf(context.Background(), t, s), []string{text}; !reflect.DeepEqual(got, want) {
@@ -281,7 +289,7 @@ func TestOrchestratorRetryBoundReplacedTaskParkContinuesItsPredecessorCount(t *t
 	if epic := closeRow(t, s, claimEpic); epic.Parked != third || epic.ParkClass != ParkClassRetryBound {
 		t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, ParkClassRetryBound, third)
 	}
-	if got, want := questionsOf(t, s), []EpicQuestion{parkQuestionOf(1, text)}; !reflect.DeepEqual(got, want) {
+	if got, want := questionsOf(t, s), []EpicQuestion{retryBoundQuestionOf(text)}; !reflect.DeepEqual(got, want) {
 		t.Errorf("questions after the replacing park = %+v, want %+v", got, want)
 	}
 	if n := len(pendingCauses(t, s)); n != 0 {

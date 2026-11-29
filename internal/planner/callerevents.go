@@ -500,10 +500,13 @@ func choiceLines(choices []store.EpicChoice) []string {
 	return lines
 }
 
-// answerLines returns the other line, which orrery offers on every question, then the recommendation when question
-// recommends one, with its why cut to recommendWhyRunes.
+// answerLines returns the other line when question offers other, then the recommendation when question recommends one,
+// with its why cut to recommendWhyRunes.
 func answerLines(question store.EpicQuestion) []string {
-	lines := []string{fmt.Sprintf("  %s: answer in your own words", store.ChoiceOther)}
+	var lines []string
+	if question.OffersOther {
+		lines = append(lines, fmt.Sprintf("  %s: answer in your own words", store.ChoiceOther))
+	}
 	if question.Recommended != "" {
 		lines = append(lines, fmt.Sprintf("  recommended: %s (%s): %s",
 			question.Recommended, question.Confidence, cutRunes(question.Why, recommendWhyRunes)))

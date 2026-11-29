@@ -1139,8 +1139,8 @@ WHERE epic_task_test_runs.epic = sqlc.arg(epic) AND epic_task_test_runs.task = s
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_questions WHERE epic = ?;
 
 -- name: InsertEpicQuestion :exec
-INSERT INTO epic_questions (epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces)
-VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_questions (epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, offers_other)
+VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ConsumeEpicTriggers :exec
 UPDATE epic_triggers SET state = 'consumed' WHERE epic = ? AND turn = ? AND state = 'claimed';

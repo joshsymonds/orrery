@@ -26,7 +26,7 @@ func longQuestion(label string) store.EpicQuestion {
 	}
 	return store.EpicQuestion{
 		Seq: 1, Label: label, Text: strings.Repeat("q", 5000), Choices: choices,
-		Recommended: "c1", Confidence: "medium", Why: strings.Repeat("w", 2000),
+		Recommended: "c1", Confidence: "medium", Why: strings.Repeat("w", 2000), OffersOther: true,
 	}
 }
 
@@ -96,7 +96,7 @@ func TestParkEventBodyWithoutChoicesEpicByPart(t *testing.T) {
 	t.Parallel()
 	entry := boundEntry()
 	entry.Parked = "the reason"
-	_, body := questionEventOf(entry, store.EpicQuestion{Seq: 1, Label: store.ParkLabel})
+	_, body := questionEventOf(entry, store.EpicQuestion{Seq: 1, Label: store.ParkLabel, OffersOther: true})
 	want := strings.Join([]string{
 		"Epic orrery-bound/epic (Bound the event) is parked.",
 		"parked: the reason",
@@ -112,7 +112,7 @@ func TestParkEventBodyWithoutChoicesEpicByPart(t *testing.T) {
 func TestQuestionEventBodyCutFurtherOnRunesEpicByPart(t *testing.T) {
 	t.Parallel()
 	// Multi-byte text with no choice: 600 runes of text are 1800 bytes, so the text is cut further to fit.
-	question := store.EpicQuestion{Seq: 2, Label: "which-store", Text: strings.Repeat("界", 5000)}
+	question := store.EpicQuestion{Seq: 2, Label: "which-store", Text: strings.Repeat("界", 5000), OffersOther: true}
 	kind, body := questionEventOf(boundEntry(), question)
 	if kind != store.CallerKindQuestion {
 		t.Fatalf("kind = %q, want %q", kind, store.CallerKindQuestion)

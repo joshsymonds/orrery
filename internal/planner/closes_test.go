@@ -163,7 +163,7 @@ func TestPlanOfCarriesTheFindingsAChoiceCloses(t *testing.T) {
 func TestChoiceLinesNameTheFindingsAChoiceCloses(t *testing.T) {
 	t.Parallel()
 	question := store.EpicQuestion{
-		Seq: 2, Turn: 22, Label: "review-finding-scope", Text: "Keep the edit?", State: "open",
+		Seq: 2, Turn: 22, Label: "review-finding-scope", Text: "Keep the edit?", State: "open", OffersOther: true,
 		Choices: []store.EpicChoice{
 			{ID: "keep-fix", Does: "Keep it and close conformance-1.", Closes: []string{"conformance-1"}},
 			{ID: "revert-fix", Does: "Restore the test."},

@@ -4313,8 +4313,8 @@ func (q *Queries) InsertEpicPremise(ctx context.Context, arg InsertEpicPremisePa
 }
 
 const insertEpicQuestion = `-- name: InsertEpicQuestion :exec
-INSERT INTO epic_questions (epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces)
-VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_questions (epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, offers_other)
+VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicQuestionParams struct {
@@ -4328,6 +4328,7 @@ type InsertEpicQuestionParams struct {
 	Why         string
 	Confidence  string
 	Replaces    int64
+	OffersOther int64
 }
 
 func (q *Queries) InsertEpicQuestion(ctx context.Context, arg InsertEpicQuestionParams) error {
@@ -4342,6 +4343,7 @@ func (q *Queries) InsertEpicQuestion(ctx context.Context, arg InsertEpicQuestion
 		arg.Why,
 		arg.Confidence,
 		arg.Replaces,
+		arg.OffersOther,
 	)
 	return err
 }
