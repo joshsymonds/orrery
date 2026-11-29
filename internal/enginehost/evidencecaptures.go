@@ -63,6 +63,7 @@ type CaptureStore interface {
 	RunningCaptures(ctx context.Context) ([]store.Capture, error)
 	UndeliveredCaptures(ctx context.Context) ([]store.Capture, error)
 	CapturesAt(ctx context.Context, repository, commit string) ([]store.Capture, error)
+	CountOpenBriefsAt(ctx context.Context, repository, commit string) (int, error)
 	AttachCapture(ctx context.Context, capture string, runs []string, at time.Time) ([]store.EvidenceRun, error)
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
@@ -111,6 +112,7 @@ type Captures struct {
 	briefs   CaptureBriefs
 	deliver  func(context.Context, DeliverRequest) error
 	captures evidenceCapture
+	turns    *captureTurns
 	hosts    hostexec.Hosts
 	newTimer func(time.Duration) (<-chan time.Time, func() bool)
 	now      func() time.Time
@@ -144,6 +146,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 	if hosts == nil {
 		hosts = hostexec.LocalHosts()
 	}
+	turns := newCaptureTurns()
 	return &Captures{
 		store:   cfg.Store,
 		steps:   cfg.Steps,
@@ -156,7 +159,9 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			gateStateDir: cfg.GateStateDir,
 			gateScope:    cfg.GateScope,
 			blobs:        evidenceBlobs{dir: filepath.Join(cfg.StateDir, "evidence", "blobs")},
+			turns:        turns,
 		},
+		turns:    turns,
 		hosts:    hosts,
 		newTimer: newTimer,
 		now:      now,
@@ -426,15 +431,23 @@ func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) err
 	})
 }
 
-// runFresh runs capture at its commit in repo on host under a grant of the gate pool. The grant is recorded once it holds,
-// and the capture is then settled (see settle). The grant names the name its epic is stored with as its host, which is read
-// here, and a capture whose epic's host cannot be read is left for a restart.
+// runFresh runs capture at its commit in repo on host under a grant of the gate pool. It first takes the turn in the commit's
+// worktree, which it holds until its run ends, so a queued capture holds no gate pool member. The grant is recorded once it
+// holds, and the capture is then settled (see settle). The grant names the name its epic is stored with as its host, which is
+// read here, and a capture whose epic's host cannot be read is left for a restart. A gate that detached keeps running in the
+// worktree, so its turn is not given up, and a restart takes the capture up.
 func (c *Captures) runFresh(
 	ctx context.Context, host hostexec.Host, repo string, capture store.Capture, item evidence.Item,
 ) {
 	hostName, hostErr := c.store.EpicHost(ctx, capture.Epic)
 	if hostErr != nil {
 		c.settle(ctx, capture, store.EvidenceCapture{}, fmt.Errorf("host of epic %s: %w", capture.Epic, hostErr), false)
+		return
+	}
+	key := captureTurnKey{host: hostName, repository: repo, commit: capture.Commit}
+	release, takeErr := c.turns.take(ctx, key, capture.ID, capture.Created)
+	if takeErr != nil {
+		c.settle(ctx, capture, store.EvidenceCapture{}, takeErr, false)
 		return
 	}
 	launched := false
@@ -448,6 +461,9 @@ func (c *Captures) runFresh(
 		return nil
 	}
 	end, err := c.captures.onHost(hostName, host).run(ctx, repo, capture.Commit, capture.ID, item, started)
+	if !errors.Is(err, errGateDetach) {
+		release()
+	}
 	c.settle(ctx, capture, end, err, launched)
 }
 
@@ -502,10 +518,11 @@ func endedCapture(capture store.Capture, end store.EvidenceCapture) store.Captur
 	return capture
 }
 
-// deliverEnd settles the briefs of capture, then tells the step that asked for it that it ended, in one block, and marks the
-// capture delivered once the block is delivered or the step has ended. Briefs that cannot be settled leave the capture
-// undelivered, for a restart's Resume to settle and deliver. A step that is busy or running its gate is tried again every captureDeliverRetry, until ctx
-// ends. Any other failure is logged, and the capture is left undelivered for a restart's Resume to deliver.
+// deliverEnd settles the briefs of capture, retires the worktree it ran in (see retireWorktree), then tells the step that
+// asked for it that it ended, in one block, and marks the capture delivered once the block is delivered or the step has
+// ended. Briefs that cannot be settled leave the capture undelivered, for a restart's Resume to settle and deliver. A step
+// that is busy or running its gate is tried again every captureDeliverRetry, until ctx ends. Any other failure is logged, and
+// the capture is left undelivered for a restart's Resume to deliver.
 func (c *Captures) deliverEnd(ctx context.Context, capture store.Capture) {
 	if c.briefs != nil {
 		if err := c.briefs.Settle(ctx, capture); err != nil {
@@ -520,6 +537,7 @@ func (c *Captures) deliverEnd(ctx context.Context, capture store.Capture) {
 			return
 		}
 	}
+	c.retireWorktree(ctx, capture)
 	text, err := c.block(capture)
 	if err != nil {
 		c.logger.ErrorContext(ctx, "capture end unread, left for a restart", "capture", capture.ID, "err", err)
