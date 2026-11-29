@@ -96,7 +96,7 @@ CREATE TABLE pending_notices (
     watch_logged BOOLEAN NOT NULL,
     source_kind TEXT NOT NULL,
     source BLOB
-, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', limit_key TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
+, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', limit_key TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', design TEXT NOT NULL DEFAULT '', design_epic TEXT NOT NULL DEFAULT '', design_contract TEXT NOT NULL DEFAULT '', design_question TEXT NOT NULL DEFAULT '', design_step TEXT NOT NULL DEFAULT '');
 CREATE TABLE pending_notice_ids (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     high INTEGER NOT NULL
@@ -114,7 +114,7 @@ CREATE TABLE epics (
     phase TEXT NOT NULL,
     created INTEGER NOT NULL,
     changed INTEGER NOT NULL
-, paused INTEGER NOT NULL DEFAULT 0, parked TEXT NOT NULL DEFAULT '', retried INTEGER NOT NULL DEFAULT 0, base TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '' CHECK (branch IN ('', 'creating', 'created')), workflow TEXT NOT NULL DEFAULT '', workflow_text TEXT NOT NULL DEFAULT '', workflow_sha256 TEXT NOT NULL DEFAULT '', pause_source TEXT NOT NULL DEFAULT '' CHECK (pause_source IN ('', 'owner', 'limit')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', phase_at INTEGER NOT NULL DEFAULT 0, report_phase TEXT NOT NULL DEFAULT '', report_shipped TEXT NOT NULL DEFAULT '[]', report_not_shipped TEXT NOT NULL DEFAULT '[]', report_why TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '', superseded_by TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', steerer TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
+, paused INTEGER NOT NULL DEFAULT 0, parked TEXT NOT NULL DEFAULT '', retried INTEGER NOT NULL DEFAULT 0, base TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '' CHECK (branch IN ('', 'creating', 'created')), workflow TEXT NOT NULL DEFAULT '', workflow_text TEXT NOT NULL DEFAULT '', workflow_sha256 TEXT NOT NULL DEFAULT '', pause_source TEXT NOT NULL DEFAULT '' CHECK (pause_source IN ('', 'owner', 'limit')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', phase_at INTEGER NOT NULL DEFAULT 0, report_phase TEXT NOT NULL DEFAULT '', report_shipped TEXT NOT NULL DEFAULT '[]', report_not_shipped TEXT NOT NULL DEFAULT '[]', report_why TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '', superseded_by TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', steerer TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', release_tag TEXT NOT NULL DEFAULT '');
 CREATE TABLE epic_failures (
     epic TEXT NOT NULL,
     position INTEGER NOT NULL,
@@ -599,7 +599,7 @@ CREATE TABLE notice_history (
     block_ref TEXT NOT NULL DEFAULT '',
     time INTEGER NOT NULL,
     read BOOLEAN NOT NULL DEFAULT 0
-, host TEXT NOT NULL DEFAULT '');
+, host TEXT NOT NULL DEFAULT '', design TEXT NOT NULL DEFAULT '', design_epic TEXT NOT NULL DEFAULT '', design_contract TEXT NOT NULL DEFAULT '', design_question TEXT NOT NULL DEFAULT '', design_step TEXT NOT NULL DEFAULT '', message INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX notice_history_time ON notice_history (time);
 CREATE TABLE planner_unresolvable (
     epic TEXT NOT NULL,
@@ -1078,7 +1078,6 @@ CREATE TABLE pushed_notices (
     host TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (host, pane, session)
 );
-CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, limit_key, alert, id);
 CREATE TABLE epic_stalls (
     epic TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -1237,6 +1236,17 @@ CREATE TABLE epic_question_calls (
     reason TEXT NOT NULL,
     PRIMARY KEY (epic, question, turn)
 );
+CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, limit_key, alert, design, design_epic,
+    design_contract, design_question, design_step, id);
+CREATE TABLE design_notices_told (
+    design TEXT NOT NULL DEFAULT '',
+    epic TEXT NOT NULL DEFAULT '',
+    contract TEXT NOT NULL DEFAULT '',
+    question TEXT NOT NULL DEFAULT '',
+    step TEXT NOT NULL DEFAULT '',
+    told INTEGER NOT NULL,
+    PRIMARY KEY (design, epic, contract, question, step)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1270,6 +1280,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,127,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,128,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

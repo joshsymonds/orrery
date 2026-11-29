@@ -3334,7 +3334,10 @@ type Epic struct {
 	// The orrery name of the host the epic lives on.
 	Host string `protobuf:"bytes,24,opt,name=host,proto3" json:"host,omitempty"`
 	// When the epic was created, in unix seconds.
-	Created       int64 `protobuf:"varint,25,opt,name=created,proto3" json:"created,omitempty"`
+	Created int64 `protobuf:"varint,25,opt,name=created,proto3" json:"created,omitempty"`
+	// The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+	// a step passed.
+	ReleaseTag    string `protobuf:"bytes,26,opt,name=release_tag,json=releaseTag,proto3" json:"release_tag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3521,6 +3524,13 @@ func (x *Epic) GetCreated() int64 {
 		return x.Created
 	}
 	return 0
+}
+
+func (x *Epic) GetReleaseTag() string {
+	if x != nil {
+		return x.ReleaseTag
+	}
+	return ""
 }
 
 // EpicBuildTask is one task of an orreryd epic's plan, with its build.
@@ -6246,7 +6256,7 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02by\x18\x03 \x01(\tR\x02by\"\x14\n" +
-	"\x12EpicsCloseResponse\"\x9d\x05\n" +
+	"\x12EpicsCloseResponse\"\xbe\x05\n" +
 	"\x04Epic\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -6273,7 +6283,9 @@ const file_orrery_v1_epics_proto_rawDesc = "" +
 	"\x0eopen_questions\x18\x16 \x01(\x05R\ropenQuestions\x12#\n" +
 	"\rsteerer_heard\x18\x17 \x01(\bR\fsteererHeard\x12\x12\n" +
 	"\x04host\x18\x18 \x01(\tR\x04host\x12\x18\n" +
-	"\acreated\x18\x19 \x01(\x03R\acreatedJ\x04\b\t\x10\n" +
+	"\acreated\x18\x19 \x01(\x03R\acreated\x12\x1f\n" +
+	"\vrelease_tag\x18\x1a \x01(\tR\n" +
+	"releaseTagJ\x04\b\t\x10\n" +
 	"J\x04\b\v\x10\fJ\x04\b\f\x10\rR\aproblemR\x0eoutcome_detailR\awaiting\"\xbe\x02\n" +
 	"\rEpicBuildTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +

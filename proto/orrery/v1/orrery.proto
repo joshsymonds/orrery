@@ -146,6 +146,9 @@ message Session {
   // The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
   // @orrery_conversation_summary option.
   string conversation_summary = 18;
+
+  // The row's context figure, read from its transcript; unset when none was read.
+  ConversationContext context_figure = 19;
 }
 
 // ListHeadlessRequest asks for the headless sessions of the last 14 days. It has no fields.
@@ -222,6 +225,9 @@ message HeadlessSession {
 
   // The conversation's stored summary of what it is about and where it stands, at most two lines.
   string conversation_summary = 18;
+
+  // The row's context figure, read from its transcript; unset when none was read.
+  ConversationContext context_figure = 19;
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -1154,6 +1160,9 @@ message ConversationItem {
 
   // The stage record of the item, unset when the item carries none.
   EngineDesign design = 20;
+
+  // The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+  string parent = 21;
 }
 
 // ConversationContext is the context figure of a conversation: its tokens out of the window they are measured
@@ -1309,7 +1318,8 @@ message ConversationState {
   // The caller events held for the headless session, oldest first. Pane streams never set it.
   repeated PendingEvent pending = 9;
 
-  // The background tasks the headless session reported. Pane streams never set it.
+  // The background tasks the conversation reported: a headless session's from its events, and a pane stream's read from
+  // the pane's transcript.
   repeated BackgroundTask background = 10;
 
   // The unix seconds of the engine_interrupt that makes interrupting true, and 0 when interrupting is false. Pane

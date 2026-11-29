@@ -19,7 +19,7 @@ import (
 // 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079 and 00081
 // create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
-// 00083 and 00085 add to epic tables.
+// 00083, 00085 and 00128 add to epic tables.
 func epicTableColumns() map[string][]string {
 	return map[string][]string{
 		"epics": {
@@ -35,6 +35,8 @@ func epicTableColumns() map[string][]string {
 			"steerer",
 			// host, the host the epic's work lives on, is 00097_engine_hosts.sql.
 			"host",
+			// release_tag, the tag the epic's release tag step names, is 00128_epics_notices_activity.sql.
+			"release_tag",
 		},
 		// Each epic's revision, which 00072_epic_revisions_table.sql moves out of epics.
 		"epic_revisions": {"epic", "revision"},
@@ -1242,10 +1244,11 @@ func TestPlannerControlsDefaultOnRowsStoredAtVersion16(t *testing.T) {
 			"",
 			"",
 			"",
+			"",
 		},
 		"epic_turns":      {int64(0), int64(0), int64(0)},
 		"epic_decisions":  {int64(0), "", "", ""},
-		"pending_notices": {"", "", ""},
+		"pending_notices": {"", "", "", "", "", "", "", ""},
 	}
 	for _, table := range tables {
 		want := make([][]any, len(before[table]))

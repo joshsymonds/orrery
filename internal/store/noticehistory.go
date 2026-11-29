@@ -8,19 +8,26 @@ import (
 )
 
 // NoticeHistoryKey names what a notice in the history is about. Exactly one of Pane, Session, Epic, Limit and Alert is
-// set, as the notice's key is. Host is the orrery name of the pane's host, set with Pane and only with Pane.
+// set, as the notice's key is. Host is the orrery name of the pane's host, set with Pane and only with Pane. A design
+// notice's key sets Design and exactly one of DesignEpic, DesignContract, DesignQuestion and DesignStep, as its notice's
+// key does.
 type NoticeHistoryKey struct {
-	Pane    string
-	Session string
-	Epic    string
-	Limit   string
-	Alert   string
-	Host    string
+	Pane           string
+	Session        string
+	Epic           string
+	Limit          string
+	Alert          string
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
 }
 
 // NoticeHistoryRow is one notice the router delivered. Key names the notice's key, host included. Time is the unix
-// second the router delivered it. Read reports whether a client has read it. ID is the row's id, set by the store, and
-// ignored when a row is recorded.
+// second the router delivered it. Read reports whether a client has read it. Message is the seq of the design's event
+// that asks, or 0 when the notice names none. ID is the row's id, set by the store, and ignored when a row is recorded.
 type NoticeHistoryRow struct {
 	ID       int64
 	Key      NoticeHistoryKey
@@ -31,6 +38,7 @@ type NoticeHistoryRow struct {
 	BlockRef string
 	Time     int64
 	Read     bool
+	Message  int64
 }
 
 // RecordNoticeHistory records row. When the newest row of row.Key is unread, it replaces that row's state, title, body,
