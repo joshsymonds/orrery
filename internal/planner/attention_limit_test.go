@@ -2,6 +2,7 @@ package planner
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -291,5 +292,19 @@ func TestAttentionTellsAStuckLimitOfAStepWithNoEpicAsTheStepsNotice(t *testing.T
 	attentionOver(s, seen).pass(ctx)
 	if len(seen.seens) != 1 || seen.seens[0].key.Session != "step-alone" {
 		t.Errorf("seen reports after the step resumed = %+v, want the step's notice seen", seen.seens)
+	}
+}
+
+// TestStuckLimitBodyCountsTheChainNotTheLifetimeAttempt: a stuck row's body counts the resumes of its own chain, the
+// blind resumes that met the limit again, and not every probe row its target has had.
+func TestStuckLimitBodyCountsTheChainNotTheLifetimeAttempt(t *testing.T) {
+	t.Parallel()
+	row := store.DueResume{Kind: "epic", Target: runnerEpicID, Account: "acct-a", Attempt: 9, Chain: 2, Stuck: true}
+	if got := stuckLimitBody(runnerEpicID, row); !strings.Contains(got, ": its last resume met it again") {
+		t.Errorf("body of a chain of 2 at attempt 9 = %q, want its last resume", got)
+	}
+	row.Chain = 4
+	if got := stuckLimitBody(runnerEpicID, row); !strings.Contains(got, ": each of its last 3 resumes met it again") {
+		t.Errorf("body of a chain of 4 at attempt 9 = %q, want each of its last 3 resumes", got)
 	}
 }

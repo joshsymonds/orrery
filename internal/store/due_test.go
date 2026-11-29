@@ -374,6 +374,10 @@ func TestProbeChainCountsBlindResumesAndProgressEndsIt(t *testing.T) {
 	if err = s.MarkProbeBlind(ctx, rows[0].ID, "acct-a"); err != nil {
 		t.Fatalf("MarkProbeBlind: %v", err)
 	}
+	// The chain was told, so a limit inherited the told mark while the chain went on.
+	if err = s.MarkDueResumeTold(ctx, rows[0].ID); err != nil {
+		t.Fatalf("MarkDueResumeTold: %v", err)
+	}
 	applyDue(t, s, StepDueResumesClosed{ID: "s1"}, StepLoop{ID: "s1"})
 	applyDue(t, s, StepLoop{ID: "s1", Round: 1})
 	applyDue(t, s, StepLoop{ID: "s1", Round: 1, Limited: true})
