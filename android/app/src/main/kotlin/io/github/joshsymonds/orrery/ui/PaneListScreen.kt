@@ -152,7 +152,7 @@ internal class TreeData(
  * opens the archived tree and returns from it. A tap on a conversation calls [onOpenPane] with its pane, a tap on an epic or one of its steps calls [onOpenEpic], a tap on a contract's row calls [onOpenContract]
  * with its id and the conversation it hangs under, whose pane is null for a contract on its own row, and a tap on a project's
  * name calls [onOpenProject] with its key. A long press on a conversation or an epic opens its sheet, where the owner
- * marks it seen or archives it, and a landed change reads the tree again; a landed archive also shows the [ArchiveToast]
+ * marks it seen, renames it or archives it, and a landed change reads the tree again; a landed archive also shows the [ArchiveToast]
  * at the foot, whose Undo reads the tree again. An answer that moved rows shows its move notice in that same place, which
  * names the moved rows and their places, with Show and Undo. New opens the Starter as a bottom sheet, and a start it
  * answers opens that session through [onStartedSession]. The Hosts button opens the hosts view through [onOpenHosts],
@@ -308,6 +308,12 @@ fun PaneListScreen(
                     onLanded = {
                         // A row the owner archived or marked here is not a move: the next answer leaves it out.
                         (row as? SheetRow.Conversation)?.let { state.handMoved = state.handMoved + convoKeyOf(it.pane) }
+                        sheet = null
+                        generation++
+                    },
+                    onRenamed = { title ->
+                        // The row draws the new title at once; the read after it takes the title the server holds.
+                        data = data?.renamed(rowKey, title)
                         sheet = null
                         generation++
                     },
@@ -526,6 +532,21 @@ private fun TreeData.holding(held: String?): TreeData {
         hosts = hosts,
     )
 }
+
+/**
+ * The read with the conversation keyed [key] titled [title], as the owner renamed it. The next read replaces it with the
+ * title the server holds.
+ */
+private fun TreeData.renamed(key: String, title: String): TreeData = TreeData(
+    panes = panes.map { if (convoKeyOf(it) == key) it.copy(label = title) else it },
+    archived = archived,
+    epics = epics,
+    details = details,
+    contracts = contracts,
+    host = host,
+    designs = designs,
+    hosts = hosts,
+)
 
 /**
  * Whether a row drawn at [spot] is drawn on the screen now: a tree row in the inbox, a row behind an open ended line in
