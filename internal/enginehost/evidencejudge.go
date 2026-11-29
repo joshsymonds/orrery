@@ -141,12 +141,27 @@ func judgeSpecLines(run store.EvidenceRun, task store.EpicTask) []string {
 	return nil
 }
 
+// The lines judgeCaptureLines adds for a capture that answers other briefs too. The heading is followed by one line per other
+// brief, which names its epic and item.
+const (
+	judgeSharedHeading  = "This capture answers other briefs too, not only this run's brief. Each of them is:"
+	judgeSharedExitLine = "The exit status and any output may come from tests or checks that those other briefs name, " +
+		"so they do not on their own show this conclusion."
+	judgeSharedTestsLine          = "Judge this conclusion by what the logs show of the tests and checks it names."
+	judgeSharedExitConclusionLine = "Where a conclusion speaks of the run's exit, read it as the outcome of the part " +
+		"of the command that shows this conclusion, as the logs show it."
+)
+
 // judgeCaptureLines returns the lines a judge prompt of run puts after judgePrompt's when run has the capture capture. They
 // name the capture by its id, its argv as a JSON array, its commit and its runner, which is "local" when it names none, and
 // the step that asked for it by its id and role. They ask the judge to decide whether that command at that commit, run by
-// that runner, could have produced the bytes named above, and to fail the run when the output does not fit that command. It
-// returns an error when the argv cannot be encoded.
-func judgeCaptureLines(run store.EvidenceRun, capture store.Capture) ([]string, error) {
+// that runner, could have produced the bytes named above, and to fail the run when the output does not fit that command.
+// others are the evidence runs of the other briefs the capture answers. When there are any, the lines also say that the
+// capture answers them too and name each one's epic and item, say that the exit and output may come from their tests and
+// checks, tell the judge to judge this conclusion by what the logs show of the tests and checks it names, and say that a
+// conclusion about the run's exit is read as the outcome of the part of the command that shows this conclusion. A capture
+// that answers no other brief gets none of those lines. It returns an error when the argv cannot be encoded.
+func judgeCaptureLines(run store.EvidenceRun, capture store.Capture, others ...store.EvidenceRun) ([]string, error) {
 	argv, err := json.Marshal(capture.Argv)
 	if err != nil {
 		return nil, fmt.Errorf("argv of capture %s of evidence run %s: %w", capture.ID, run.ID, err)
@@ -155,7 +170,7 @@ func judgeCaptureLines(run store.EvidenceRun, capture store.Capture) ([]string, 
 	if runner == "" {
 		runner = localRunnerName
 	}
-	return []string{
+	lines := []string{
 		"Capture: " + capture.ID,
 		"Capture command: " + string(argv),
 		"Capture commit: " + capture.Commit,
@@ -164,7 +179,15 @@ func judgeCaptureLines(run store.EvidenceRun, capture store.Capture) ([]string, 
 		"Asking role: " + capture.Role,
 		"Decide whether that command at that commit, run by that runner, could have produced those bytes. " +
 			"Fail the run when the output does not fit that command.",
-	}, nil
+	}
+	if len(others) == 0 {
+		return lines, nil
+	}
+	lines = append(lines, judgeSharedHeading)
+	for _, other := range others {
+		lines = append(lines, "- epic "+other.Epic+", item "+other.Item)
+	}
+	return append(lines, judgeSharedExitLine, judgeSharedTestsLine, judgeSharedExitConclusionLine), nil
 }
 
 // judgeStart returns the read-only start of the judge step of run at repo. The step runs at run's revision under the
