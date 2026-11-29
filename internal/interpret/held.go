@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -28,7 +29,8 @@ const defaultHeldRetry = time.Minute
 // tells its steering conversation about its predecessors when what it would say has changed (tellHeld). It runs first
 // in every pass, so a held epic starts on the pass that sees its last predecessor ship. A held epic whose fetch, start,
 // ask or overtake fails is logged, stays held, and is tried again after the held retry: until that retry fires, no pass
-// fetches, starts, asks or overtakes for it (retryHeld).
+// fetches, starts, asks or overtakes for it (retryHeld). A start that fails again the same way, with nothing changed,
+// is told to the epic's steering conversation once (heldStartFailed).
 func (r *Runner) passHeld(ctx context.Context, epics []store.EpicRow) []store.EpicRow {
 	held, err := r.store.HeldEpics(ctx)
 	if err != nil {
@@ -46,9 +48,11 @@ func (r *Runner) passHeld(ctx context.Context, epics []store.EpicRow) []store.Ep
 		}
 		if err = r.startHeldEpic(ctx, epic); err != nil {
 			r.logger.ErrorContext(ctx, "start held epic", "epic", epic.ID, "err", err)
+			r.heldStartFailed(ctx, epic, err)
 			r.retryHeld(epic.ID)
 			continue
 		}
+		r.clearHeldFailure(epic.ID)
 		started = append(started, epic.ID)
 	}
 	if len(started) == 0 {
@@ -200,6 +204,65 @@ func (r *Runner) startHeldEpic(ctx context.Context, epic store.HeldEpic) error {
 	}
 	r.logger.InfoContext(ctx, "held epic started", "epic", epic.ID, "base", base)
 	return nil
+}
+
+// heldFailure is what a held epic's last failed start was, its normalized error and the epic's held state when it
+// failed (heldFailureKey), and whether the epic's steering conversation was told it.
+type heldFailure struct {
+	key  string
+	told bool
+}
+
+// heldFailureKey returns what a failed start of epic with err is compared by: err normalized as the no-progress
+// backstops normalize a failure (failtext.Normalize), and what the epic's predecessors and held question were, so a
+// change of either reads as a different failure.
+func heldFailureKey(epic store.HeldEpic, err error) string {
+	return fmt.Sprintf("%s\x00%s\x00Q%d %s %s", failtext.Normalize(err.Error()), predecessorsNow(epic.Predecessors),
+		epic.Question.Seq, epic.Question.State, epic.Question.Choice)
+}
+
+// heldStartFailed records that epic, which is ready to start, failed to start with err. When the failure is the same as
+// the epic's last one since its last success, by heldFailureKey, so the retry changed nothing, the epic's steering
+// conversation is told it, once for that failure: the error, that the engine keeps trying on the held retry, and what
+// fixes it. A different failure replaces the last one and is told when it repeats. Nothing is counted: the tell waits
+// only for a repeat with nothing changed. A tell that cannot be written is logged and told on the next repeat.
+func (r *Runner) heldStartFailed(ctx context.Context, epic store.HeldEpic, err error) {
+	key := heldFailureKey(epic, err)
+	r.heldMu.Lock()
+	last, failed := r.heldFailed[epic.ID]
+	if !failed || last.key != key {
+		r.heldFailed[epic.ID] = heldFailure{key: key}
+		r.heldMu.Unlock()
+		return
+	}
+	if last.told {
+		r.heldMu.Unlock()
+		return
+	}
+	r.heldFailed[epic.ID] = heldFailure{key: key, told: true}
+	r.heldMu.Unlock()
+	text := fmt.Sprintf("Epic %s is ready to start but cannot: its start failed the same way again, with nothing "+
+		"changed since the last try: %v. The engine tries again every %s. Fix what the error names, such as an origin "+
+		"that cannot be reached from the epic's host, its credentials, or a remote that moved, and the next try starts "+
+		"the epic; close it with epic_close if it should not start.", epic.ID, err, r.heldRetry)
+	if tellErr := r.store.TellEpic(
+		ctx,
+		epic.ID,
+		store.Tell{Text: text, Audience: store.TellSteerer},
+		r.now(),
+	); tellErr != nil {
+		r.logger.ErrorContext(ctx, "tell held epic of its failed start", "epic", epic.ID, "err", tellErr)
+		r.heldMu.Lock()
+		r.heldFailed[epic.ID] = heldFailure{key: key}
+		r.heldMu.Unlock()
+	}
+}
+
+// clearHeldFailure forgets the failed start of held epic once it started.
+func (r *Runner) clearHeldFailure(epic string) {
+	r.heldMu.Lock()
+	defer r.heldMu.Unlock()
+	delete(r.heldFailed, epic)
 }
 
 // retryHeld arms the retry of held epic after its fetch, start or ask failed: a timer that wakes the runner for epic once
