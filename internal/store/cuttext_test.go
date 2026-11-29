@@ -69,7 +69,8 @@ func requireCutOf(t *testing.T, text, got string, limit int) {
 }
 
 // TestClimbCauseKeepsTheEndOfALongGateFailure: the cause of a climb off a gate failure longer than TurnReasonMax keeps
-// its leading lines, the first of which names the end, the check and its exit, and its end, where the failing test and package are,
+// its first line, which names the end, the check and its exit, and opens the stdout tail, so no passing package of the
+// tail takes the head's room, and its end, where the failing test and package are,
 // and fills TurnReasonMax exactly. The cut used to keep the first TurnReasonMax bytes, which held passing packages only.
 func TestClimbCauseKeepsTheEndOfALongGateFailure(t *testing.T) {
 	t.Parallel()
@@ -80,7 +81,7 @@ func TestClimbCauseKeepsTheEndOfALongGateFailure(t *testing.T) {
 	if len(got) != TurnReasonMax {
 		t.Errorf("cause is %d bytes, want it to fill TurnReasonMax, %d", len(got), TurnReasonMax)
 	}
-	if !strings.HasPrefix(got, gateFailureHead+"\n") || !strings.Contains(got, " bytes cut]\n") {
+	if !strings.HasPrefix(got, gateFailureHead+"\n[") {
 		t.Errorf("cause does not keep its first line %q:\n%s", gateFailureHead, got)
 	}
 	if !strings.HasSuffix(got, gateFailureEnd) {
@@ -125,6 +126,16 @@ func TestCutKeepingEnd(t *testing.T) {
 		requireCutOf(t, text, got, 200)
 		if head, _, _ := cutParts(t, got); head != lead {
 			t.Errorf("leading lines kept = %q, want %q", head, lead)
+		}
+	})
+	t.Run("a line that opens a stream ends the head", func(t *testing.T) {
+		t.Parallel()
+		lead := "what failed\nstderr:"
+		text := lead + "\n" + strings.Repeat("ok  pkg\n", 100) + "how it failed"
+		got := cutKeepingEnd(text, 200)
+		requireCutOf(t, text, got, 200)
+		if head, _, _ := cutParts(t, got); head != lead {
+			t.Errorf("head kept = %q, want %q, the lines up to the stream", head, lead)
 		}
 	})
 	t.Run("a long first line keeps half of the limit", func(t *testing.T) {

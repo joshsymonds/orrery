@@ -11,7 +11,8 @@ import (
 
 // TaskDecisionMax is the most bytes the failure of a task keeps when an orchestrator's decision failed it. It is larger
 // than TurnReasonMax, which an implementer's failure is cut to, because the orchestrator writes the failure as a digest
-// for the planner. A longer failure keeps its first line and its end, as cutKeepingEnd cuts it.
+// for the planner. A longer failure keeps its head, the lines before the stream it quotes, and its end, as
+// cutKeepingEnd cuts it.
 const TaskDecisionMax = 4096
 
 // TaskDecision is the record of an orchestrator's decision on a task: the id and the text of the decision of the epic

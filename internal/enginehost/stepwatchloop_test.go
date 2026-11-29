@@ -428,7 +428,9 @@ func TestWatchLoopLongCommandExtendsOnEachTrip(t *testing.T) {
 // wakes nothing more.
 func TestWatchLoopOvertimeWithTheMonitorDownWakesTheEpic(t *testing.T) {
 	t.Parallel()
-	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopFailure(), watchLoopFailure()}}
+	haiku := &watchLoopHaiku{replies: []watchLoopReply{
+		watchLoopFailure(), watchLoopFailure(), watchLoopFailure(), watchLoopFailure(), watchLoopFailure(),
+	}}
 	sessions := &stepLoopSessions{}
 	f := newWatchLoopFixtureOf(t, haiku, sessions, 4*time.Minute, "acme-epic")
 	f.event(0, session.Started{})
@@ -436,15 +438,26 @@ func TestWatchLoopOvertimeWithTheMonitorDownWakesTheEpic(t *testing.T) {
 	f.tick(t, 4*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
 	watchLoopWantVerdict(t, verdicts[0], watchTripOvertime, "", "", true, "retry")
-	f.tick(t, 4*time.Minute+watchRetryFirst)
-	f.waitVerdicts(t, 2)
+	// The step keeps generating while the monitor is down, so model time crosses several minutes between the retries:
+	// each retry is of the one overtime trip, and none adds a trigger.
+	at, wait := 4*time.Minute, watchRetryFirst
+	for retry := 2; retry <= 5; retry++ {
+		at += wait
+		f.event(at-time.Second, session.Block{Kind: session.BlockText, Role: "assistant", Text: "still working"})
+		f.tick(t, at)
+		f.waitVerdicts(t, retry)
+		wait *= watchRetryGrowth
+	}
 	stepDeadlineWantOpen(t, f)
+	if at < 9*time.Minute {
+		t.Fatalf("retries reached %s of model time, want several minutes past the trip", at)
+	}
 
 	triggers, err := f.store.TurnTriggers(t.Context(), "acme-epic", 0)
 	if err != nil {
 		t.Fatalf("TurnTriggers: %v", err)
 	}
-	if len(triggers) != 1 || triggers[0].ID != "monitor-down:"+stepLoopID+":4" {
+	if len(triggers) != 1 || triggers[0].ID != "monitor-down:"+stepLoopID+":240" {
 		t.Fatalf("triggers = %+v, want one monitor-down trigger for the trip", triggers)
 	}
 	watchLoopWantContains(t, triggers[0].Cause, "step "+stepLoopID+" has used 4m0s of model time and its monitor "+

@@ -154,8 +154,8 @@ const (
 // StepLoop sets a step's loop state: its round, the rounds its loop sent back for failed checks since the last round
 // that passed its checks or the owner's last words to the step, each with its repeat key (Failures, oldest first, none
 // when no such round stands), the nudge texts the next turn end is continued with, whether a watchdog nudge is open (it
-// landed, and no monitor verdict since has carried the step on), whether it is held, whether its judge has sent it
-// back, and its usage-limit hold:
+// landed, and no monitor verdict since has carried the step on), whether it is held, the trees of the done returns its
+// judge found unmet (Judged, oldest first), and its usage-limit hold:
 // whether it is limited, the kind of limit and the time it resets, zero when the reset is unknown, and the time an
 // agent gate step's limit counts from after a resume from a usage limit or its test runs, zero when it counts from the
 // step's start. It
@@ -171,7 +171,7 @@ type StepLoop struct {
 	OwnerNudge  string
 	Nudged      bool
 	Held        bool
-	JudgeSent   bool
+	Judged      []string
 	Limited     bool
 	LimitKind   string
 	LimitResets time.Time
@@ -254,7 +254,7 @@ type StepRow struct {
 	LoopOwnerNudge  string
 	LoopNudged      bool
 	LoopHeld        bool
-	LoopJudgeSent   bool
+	LoopJudged      []string
 	LoopSeq         int64
 	GateGrant       string
 	GateHolder      string
@@ -368,9 +368,13 @@ func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, no
 	if err != nil {
 		return fmt.Errorf("encode loop failures of step %s: %w", op.ID, err)
 	}
+	judged, err := encodeJudged(op.Judged)
+	if err != nil {
+		return fmt.Errorf("encode judged trees of step %s: %w", op.ID, err)
+	}
 	if err = queries.UpdateStepLoop(ctx, sqlcgen.UpdateStepLoopParams{
 		LoopRound: int64(op.Round), LoopFailures: failures, LoopNudge: op.Nudge,
-		LoopOwnerNudge: op.OwnerNudge, LoopNudged: op.Nudged, LoopHeld: op.Held, LoopJudgeSent: op.JudgeSent,
+		LoopOwnerNudge: op.OwnerNudge, LoopNudged: op.Nudged, LoopHeld: op.Held, LoopJudged: judged,
 		LoopLimited: op.Limited, LoopLimitKind: op.LimitKind, LoopLimitResets: resets, LoopGateFrom: gateFrom,
 		LoopStage: op.Stage, LoopStageFrom: stageFrom, ID: op.ID,
 	}); err != nil {
@@ -612,6 +616,10 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 	if err != nil {
 		return StepRow{}, fmt.Errorf("decode loop failures of step %s: %w", row.ID, err)
 	}
+	judged, err := decodeJudged(row.LoopJudged)
+	if err != nil {
+		return StepRow{}, fmt.Errorf("decode judged trees of step %s: %w", row.ID, err)
+	}
 	var ended time.Time
 	if row.EndValue != "" {
 		ended = time.Unix(row.Ended, 0)
@@ -667,7 +675,7 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		LoopOwnerNudge:  row.LoopOwnerNudge,
 		LoopNudged:      row.LoopNudged,
 		LoopHeld:        row.LoopHeld,
-		LoopJudgeSent:   row.LoopJudgeSent,
+		LoopJudged:      judged,
 		LoopSeq:         row.LoopSeq,
 		GateGrant:       row.GateGrant,
 		GateHolder:      row.GateHolder,
@@ -720,6 +728,30 @@ func encodeLoopFailures(failures []StepLoopFailure) (string, error) {
 		return "", fmt.Errorf("encode loop failures: %w", err)
 	}
 	return string(raw), nil
+}
+
+// encodeJudged returns trees as steps.loop_judged holds them: a JSON list, [] for none.
+func encodeJudged(trees []string) (string, error) {
+	if len(trees) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal(trees)
+	if err != nil {
+		return "", fmt.Errorf("encode judged trees: %w", err)
+	}
+	return string(raw), nil
+}
+
+// decodeJudged returns the trees steps.loop_judged holds, nil for none.
+func decodeJudged(raw string) ([]string, error) {
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, fmt.Errorf("decode judged trees: %w", err)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // decodeLoopFailures returns the rounds steps.loop_failures holds, nil for none.

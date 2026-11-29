@@ -65,7 +65,7 @@ CREATE TABLE steps (
     end_value TEXT NOT NULL,
     reason TEXT NOT NULL,
     ended INTEGER NOT NULL
-, model_limit INTEGER NOT NULL DEFAULT 0, doing TEXT NOT NULL DEFAULT '', verdicts TEXT NOT NULL DEFAULT '[]', epic TEXT NOT NULL DEFAULT '', task TEXT NOT NULL DEFAULT '', gate_name TEXT NOT NULL DEFAULT '', gate_source TEXT NOT NULL DEFAULT '', gate_needs TEXT NOT NULL DEFAULT '[]', loop_round INTEGER NOT NULL DEFAULT 0, loop_nudge TEXT NOT NULL DEFAULT '', loop_owner_nudge TEXT NOT NULL DEFAULT '', loop_nudged BOOLEAN NOT NULL DEFAULT 0, loop_held BOOLEAN NOT NULL DEFAULT 0, loop_judge_sent BOOLEAN NOT NULL DEFAULT 0, loop_seq INTEGER NOT NULL DEFAULT 0, gate_grant TEXT NOT NULL DEFAULT '', gate_holder TEXT NOT NULL DEFAULT '', gate_round INTEGER NOT NULL DEFAULT 0, loop_limited BOOLEAN NOT NULL DEFAULT 0, loop_limit_kind TEXT NOT NULL DEFAULT '', loop_limit_resets INTEGER NOT NULL DEFAULT 0, loop_gate_from INTEGER NOT NULL DEFAULT 0, checkout_head TEXT NOT NULL DEFAULT '', checkout_hash TEXT NOT NULL DEFAULT '', loop_stage TEXT NOT NULL DEFAULT '', loop_stage_from INTEGER NOT NULL DEFAULT 0, agents TEXT NOT NULL DEFAULT '', unowned INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', lines_counted INTEGER NOT NULL DEFAULT 0, lines_files INTEGER NOT NULL DEFAULT 0, lines_added INTEGER NOT NULL DEFAULT 0, lines_removed INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', loop_failures TEXT NOT NULL DEFAULT '[]', unjudged INTEGER NOT NULL DEFAULT 0, fault TEXT NOT NULL DEFAULT '');
+, model_limit INTEGER NOT NULL DEFAULT 0, doing TEXT NOT NULL DEFAULT '', verdicts TEXT NOT NULL DEFAULT '[]', epic TEXT NOT NULL DEFAULT '', task TEXT NOT NULL DEFAULT '', gate_name TEXT NOT NULL DEFAULT '', gate_source TEXT NOT NULL DEFAULT '', gate_needs TEXT NOT NULL DEFAULT '[]', loop_round INTEGER NOT NULL DEFAULT 0, loop_nudge TEXT NOT NULL DEFAULT '', loop_owner_nudge TEXT NOT NULL DEFAULT '', loop_nudged BOOLEAN NOT NULL DEFAULT 0, loop_held BOOLEAN NOT NULL DEFAULT 0, loop_seq INTEGER NOT NULL DEFAULT 0, gate_grant TEXT NOT NULL DEFAULT '', gate_holder TEXT NOT NULL DEFAULT '', gate_round INTEGER NOT NULL DEFAULT 0, loop_limited BOOLEAN NOT NULL DEFAULT 0, loop_limit_kind TEXT NOT NULL DEFAULT '', loop_limit_resets INTEGER NOT NULL DEFAULT 0, loop_gate_from INTEGER NOT NULL DEFAULT 0, checkout_head TEXT NOT NULL DEFAULT '', checkout_hash TEXT NOT NULL DEFAULT '', loop_stage TEXT NOT NULL DEFAULT '', loop_stage_from INTEGER NOT NULL DEFAULT 0, agents TEXT NOT NULL DEFAULT '', unowned INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', lines_counted INTEGER NOT NULL DEFAULT 0, lines_files INTEGER NOT NULL DEFAULT 0, lines_added INTEGER NOT NULL DEFAULT 0, lines_removed INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', loop_failures TEXT NOT NULL DEFAULT '[]', loop_judged TEXT NOT NULL DEFAULT '[]', unjudged INTEGER NOT NULL DEFAULT 0, fault TEXT NOT NULL DEFAULT '');
 CREATE TABLE grants (
     id TEXT PRIMARY KEY,
     project TEXT NOT NULL,
@@ -1257,16 +1257,17 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (130,13
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (131,133,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (132,134,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (133,135,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (134,137,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (135,138,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (136,140,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (137,142,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (138,143,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (139,144,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (134,136,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (135,137,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (136,138,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (137,140,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (138,142,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (139,143,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (140,145,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (141,146,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (142,155,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (140,144,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (141,145,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (142,146,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (143,155,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);

@@ -821,14 +821,32 @@ func TestDecideWaitAndAsked(t *testing.T) {
 				"T3 waits after T5 (after_tasks), which is not a task of the epic"),
 		},
 		{
-			name: "a loss the build's failure already records has woken the planner: the build waits, moving nothing",
+			name: "a loss whose trigger the epic holds has woken the planner: the build waits, moving nothing",
 			view: func() View {
 				v := wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed"}, State: Lost, Why: "failed"},
 					integrated(5))
 				v.Task.Build.Failure = "T3 waits after T4 (after_tasks), which failed"
+				v.Woken = []string{afterLost(v, store.EpicTask{Seq: 4, Status: "failed"}, "failed").ID}
 				return v
 			}(),
 			want: Action{Kind: ActNone},
+		},
+		{
+			name: "a loss again for the same reason after the task was reopened wakes the planner again",
+			view: func() View {
+				v := wait(Peer{Task: store.EpicTask{Seq: 4, Status: "failed", Generation: 1}, State: Lost,
+					Why: "failed"}, integrated(5))
+				v.Task.Build.Failure = "T3 waits after T4 (after_tasks), which failed"
+				v.Woken = []string{afterLost(v, store.EpicTask{Seq: 4, Status: "failed"}, "failed").ID}
+				return v
+			}(),
+			want: func() Action {
+				reopened := waiting
+				reopened.Failure = "T3 waits after T4 (after_tasks), which failed"
+				trigger := afterLost(View{Epic: decideEpic, Task: store.EpicTask{Seq: 3, Build: reopened}},
+					store.EpicTask{Seq: 4, Status: "failed", Generation: 1}, "failed")
+				return Action{Kind: ActMove, Next: reopened, Triggers: []store.NodeTrigger{trigger}}
+			}(),
 		},
 		{
 			name: "a build whose waited tasks were all lost resumes on the new base",

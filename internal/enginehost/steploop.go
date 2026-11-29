@@ -232,8 +232,9 @@ type stepRun struct {
 	// limitReleased is set by Steps.Stop when the step's stored row is limited: its process was released for the limit, so
 	// finish stops no session. Nothing else sets it, since a failed resume may leave a respawned process live.
 	limitReleased bool
-	// judgeSent is set once the judge has sent the step back, so a second unmet verdict ends goal_unmet.
-	judgeSent bool
+	// judged holds the tree of each done return the judge found unmet, oldest first: an unmet verdict on a tree it holds
+	// ends goal_unmet, and one on a new tree is sent back (see judgeReturn). A read-only step's tree is empty.
+	judged []string
 	// judgedCommit is the commit of the done return the judge sent back, which passed every check. It is kept in memory
 	// only, so a run re-adopted after a restart has none.
 	judgedCommit string
@@ -517,7 +518,7 @@ func (r *stepRun) resume(ctx context.Context, restore stepRestore) bool {
 	r.failures = row.LoopFailures
 	r.nudge = row.LoopNudge
 	r.restoreOwnerWords(row)
-	r.judgeSent = row.LoopJudgeSent
+	r.judged = row.LoopJudged
 	r.gateFrom = row.LoopGateFrom
 	r.held.Store(row.LoopHeld)
 	// A pending nudge is the interrupt of the running turn, so the turn's periodic check is off until its end.
@@ -715,8 +716,8 @@ func (r *stepRun) wakeCaller() {
 }
 
 // loopState returns the loop state the run stores: its round and the rounds it sent back that a failed round is compared
-// with, the nudges pending for the next turn end, whether the watch has a nudge open, whether the run is held, whether the judge
-// has sent the step back, its usage limit, and its stage with the time the stage started.
+// with, the nudges pending for the next turn end, whether the watch has a nudge open, whether the run is held, the trees
+// of the done returns the judge found unmet, its usage limit, and its stage with the time the stage started.
 func (r *stepRun) loopState() store.StepLoop {
 	r.gateMu.Lock()
 	defer r.gateMu.Unlock()
@@ -729,7 +730,7 @@ func (r *stepRun) loopStateLocked() store.StepLoop {
 	return store.StepLoop{
 		ID: r.id, Round: r.round, Failures: slices.Clone(r.failures), Nudge: r.nudge,
 		OwnerNudge: joinNudges(r.ownerNudge, r.afterRound),
-		Nudged:     r.watch.nudgeIsOpen(), Held: r.held.Load(), JudgeSent: r.judgeSent,
+		Nudged:     r.watch.nudgeIsOpen(), Held: r.held.Load(), Judged: slices.Clone(r.judged),
 		Limited: r.limited, LimitKind: r.limitKind, LimitResets: r.limitResets, GateFrom: r.gateFrom,
 		Stage: r.stage, StageFrom: r.stageFrom,
 	}

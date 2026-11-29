@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,8 +198,9 @@ func TestStepLoopSaveJudgeSendBackStoresJudgeSent(t *testing.T) {
 	if got := len(f.sessions.continuedTexts()); got != 1 {
 		t.Fatalf("Continue called %d times, want 1 for the judge's send-back", got)
 	}
-	if row := f.row(t); !row.LoopJudgeSent {
-		t.Fatal("loop judge sent = false after the judge sent the step back, want true")
+	if row := f.row(t); !slices.Equal(row.LoopJudged, []string{""}) {
+		t.Fatalf("loop judged trees = %q after the judge sent a read-only step back, want its empty tree",
+			row.LoopJudged)
 	}
 }
 

@@ -953,9 +953,6 @@ func repeatPark(view View, ret orchestratorReturn, earlier string) Action {
 	next := view.Task.Build
 	next.Held = HeldParked
 	commit := "the same tree " + view.Tree
-	if view.Tree == "" {
-		commit = "the same worktree, whose tree could not be read"
-	}
 	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
 		"%s orchestrator %s returned %s on the same state as %s, the %s orreryd carried out since the task last "+
 			"parked, so it was not carried out: the implementer would run again under the same spec, at %s, after "+
@@ -1220,9 +1217,10 @@ func decisionText(seq int64, ret orchestratorReturn) string {
 // as it stands. The build keeps waiting, and the planner, whose judgement it is, is woken with the loss once: it can
 // reopen or retry that task, after which the build waits on it again, or fail the waiting task. In one move the
 // build's failure gains the loss, `T<seq> waits after T<n> (after_tasks), which <why>`, so its next implementer and any
-// orchestrator it asks read it, and a trigger with that cause wakes the planner (afterLost). A loss the failure
-// already records has woken the planner, so it moves nothing. The build waits while a task it waits for is pending or
-// lost. Once every one is integrated, the build resumes on NewBase: its worktree moves there, and the build is stored
+// orchestrator it asks read it, and a trigger with that cause wakes the planner (afterLost). A loss whose trigger id the
+// epic already holds (View.Woken), in any state, has woken the planner, so it moves nothing; a loss after either task
+// was reopened has a trigger id of its own, so it wakes the planner again. The build waits while a task it waits for
+// is pending or lost. Once every one is integrated, the build resumes on NewBase: its worktree moves there, and the build is stored
 // with that base and no hold. Its After stays, the record of the tasks it waited for.
 func decideWait(view View) Action {
 	if view.Paused || view.Parked {
@@ -1247,9 +1245,12 @@ func decideWait(view View) Action {
 	next := build
 	var triggers []store.NodeTrigger
 	for _, loss := range woken {
-		if !strings.Contains(build.Failure, loss.Cause) {
+		if slices.Contains(view.Woken, loss.ID) {
+			continue
+		}
+		triggers = append(triggers, loss)
+		if !strings.Contains(next.Failure, loss.Cause) {
 			next.Failure = joinFailure(next.Failure, loss.Cause)
-			triggers = append(triggers, loss)
 		}
 	}
 	if len(triggers) > 0 {
