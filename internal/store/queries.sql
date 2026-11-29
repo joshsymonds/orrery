@@ -88,6 +88,9 @@ FROM sessions WHERE sessions.id = ?;
 -- name: SetSessionTitle :exec
 UPDATE sessions SET title = ? WHERE id = ? AND kind = 'engine' AND title = '';
 
+-- name: RenameSession :execrows
+UPDATE sessions SET title = ? WHERE id = ? AND kind = 'engine';
+
 -- name: ListUntitledEngineSessions :many
 SELECT sessions.id, sessions.dir, CAST(COALESCE((
     SELECT json_extract(events.payload, '$.text') FROM events

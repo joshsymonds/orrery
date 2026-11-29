@@ -42,6 +42,7 @@ type Commands interface {
 	Withdraw(ctx context.Context, id, promptID string) ([]string, error)
 	NotNow(ctx context.Context, req PutOffRequest) error
 	BringBack(ctx context.Context, req PutOffRequest) error
+	Rename(ctx context.Context, id, title string) error
 }
 
 // Listen returns a listener on the engine socket at socketPath. daemon.Listen creates the socket directory and
@@ -376,14 +377,22 @@ func (s *service) Decline(
 	}
 }
 
-// Rename is not implemented yet: the epic's Rename tasks implement it.
+// Rename sets a headless session's title to the owner's words. A step is refused as Stop refuses it, and the title is
+// cleaned and stored by Commands.Rename.
 func (s *service) Rename(
-	_ context.Context,
-	_ *connect.Request[v1.RenameRequest],
+	ctx context.Context,
+	req *connect.Request[v1.RenameRequest],
 ) (*connect.Response[v1.RenameResponse], error) {
-	return nil, errors.Join(connect.NewError(
-		connect.CodeUnimplemented, errors.New("orrery.engine.v1.Engine.Rename is not implemented"),
-	))
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := s.refuseStep(ctx, req.Msg.GetId()); err != nil {
+		return nil, err
+	}
+	if err := s.commands.Rename(ctx, req.Msg.GetId(), req.Msg.GetTitle()); err != nil {
+		return nil, commandError(err)
+	}
+	return connect.NewResponse(&v1.RenameResponse{}), nil
 }
 
 func (s *service) Stop(
@@ -508,7 +517,7 @@ func commandError(err error) error {
 		code = connect.CodeNotFound
 	case errors.Is(err, ErrBadDir), errors.Is(err, ErrEmptyPrompt), errors.Is(err, ErrBadModel),
 		errors.Is(err, ErrBadID), errors.Is(err, ErrBadAnswer), errors.Is(err, session.ErrUnverifiedAnswer),
-		errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost):
+		errors.Is(err, ErrBadPutOff), errors.Is(err, ErrUnknownHost), errors.Is(err, store.ErrBadTitle):
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, ErrNotResumable), errors.Is(err, ErrUnknownPrompt), errors.Is(err, ErrQuestionNotOpen),
 		errors.Is(err, ErrPaneInMode):

@@ -14669,6 +14669,23 @@ func (q *Queries) RenameLLMAccount(ctx context.Context, arg RenameLLMAccountPara
 	return result.RowsAffected()
 }
 
+const renameSession = `-- name: RenameSession :execrows
+UPDATE sessions SET title = ? WHERE id = ? AND kind = 'engine'
+`
+
+type RenameSessionParams struct {
+	Title string
+	ID    string
+}
+
+func (q *Queries) RenameSession(ctx context.Context, arg RenameSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renameSession, arg.Title, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const renewEpicParkChain = `-- name: RenewEpicParkChain :execrows
 UPDATE epic_parks SET chain = seq, state = 'planner'
 WHERE epic = ?1 AND seq = ?2 AND state = 'bound'

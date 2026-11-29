@@ -35,6 +35,7 @@ type call struct {
 	promptID     string
 	answer       string
 	questionHash string
+	title        string
 }
 
 // fakeCommands records every call and returns startID from Start, interruptTexts from OwnerInterrupt and err from every
@@ -123,6 +124,10 @@ func (f *fakeCommands) NotNow(_ context.Context, req PutOffRequest) error {
 
 func (f *fakeCommands) BringBack(_ context.Context, req PutOffRequest) error {
 	return f.record(call{method: "BringBack", id: req.ID, requestID: req.RequestID})
+}
+
+func (f *fakeCommands) Rename(_ context.Context, id, title string) error {
+	return f.record(call{method: "Rename", id: id, title: title})
 }
 
 // startServer listens on a socket in a temp directory and serves commands on it, with no steps. The returned stop
