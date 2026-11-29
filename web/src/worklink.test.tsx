@@ -147,14 +147,12 @@ function headWith(links: WorkLinkItem[] | undefined, narrow: boolean): JSX.Eleme
       showStrip={false}
       onBack={noop}
       note=""
-      askingWords=""
-      badges={[]}
       fold="open"
       narrow={narrow}
       onFind={noop}
       onHide={noop}
       onShow={noop}
-      menu={{ stripsShown: false, toggleStrips: noop, markSeen: noop, archive: null, keys: noop }}
+      menu={{ stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, keys: noop }}
       workLinks={links === undefined ? undefined : { items: links, onOpen: noop }}
     />
   );

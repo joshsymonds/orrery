@@ -39,14 +39,12 @@ const epicCalls: EpicCalls = {
   epics: noEpics,
 };
 
-// bareHead is a column's head with no strip, asks, badges or note, and a More menu that does nothing.
+// bareHead is a column's head with no strip and no note, and a More menu that does nothing.
 const bareHead: ColumnHead = {
   host: null,
   showStrip: false,
-  askingWords: "",
-  badges: [],
   note: "",
-  menu: { stripsShown: false, toggleStrips: () => {}, markSeen: () => {}, archive: null, keys: () => {} },
+  menu: { stripsShown: false, toggleStrips: () => {}, openWindow: () => {}, markSeen: () => {}, archive: null, keys: () => {} },
 };
 
 function item(init: MessageInitShape<typeof ConversationItemSchema>): ConversationItem {

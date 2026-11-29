@@ -8,7 +8,6 @@ import * as actions from "./actions";
 import type { Clients } from "./actions";
 import { ActivityLines } from "./activitylines";
 import { type AskTarget, conversationAsk } from "./askmodel";
-import { askingWords, askLines, headBadges, ownAsks, steeredEpics } from "./asks";
 import { type AskState, askKey, observe, press, settle } from "./askstate";
 import { epicCallsOf } from "./card";
 import { type DockHandle, UnreachableDock } from "./dock";
@@ -55,6 +54,7 @@ import {
   type KeyContext,
 } from "./keymap";
 import { listHolds, listsEpic } from "./listholds";
+import type { MeterStat } from "./meter";
 import { type Move, moveNotice, movesBetween, type Placed, spotsOf } from "./moves";
 import { NoticeCentre } from "./noticecentre";
 import { useNoticeLog } from "./noticelog";
@@ -2228,19 +2228,15 @@ export function App({
   // projectKeyOf is the key of the project whose card in the inbox holds a row, or "" when no card holds it.
   const projectKeyOf = (row: Row): string =>
     tree.find((project) => [...project.convos, ...project.ended].some((convo) => convo.key === row.key))?.key ?? "";
-  // headOf is what a row's head draws: the strip's host, the asks its conversation draws, the note the More menu's archive
-  // left for it, and the More menu's items for it. The asks are the epics steered by the row's id, and the row's own
-  // question asks while the row waits and its pane or session is not put off. Only the middle column's head draws the
-  // work links, since they act on the middle conversation. The project's name in the title row opens the project's page.
+  // headOf is what a row's head draws: the strip's host and its meters, the note the More menu's archive left for it, and
+  // the More menu's items for it. Nothing in the head names what waits on the owner (round 8, D9). Only the middle column's
+  // head draws the work links, since they act on the middle conversation. The project's name in the title row opens the
+  // project's page. More's Open in a new window opens the row's address in a new window, in the view the page shows, as the
+  // row's own More does.
   const headOf = (row: Row, conversation: Conversation | null, middle = false): ColumnHead => {
-    const steering = steeredEpics(row.archiveId, marked.listed.values());
-    const lines = askLines(steering, epics.details);
-    const ownName = ownAsks(row, conversation) ? lastPathElement(row.project) || row.label : null;
     return {
       host: stripHost(row, host),
       showStrip: stripsShown,
-      askingWords: askingWords(ownName, lines),
-      badges: headBadges(steering, lines, conversation?.state?.background ?? []),
       onProject: projectKeyOf(row) === "" ? undefined : () => openProject(projectKeyOf(row)),
       usage: middle ? usageReadout : undefined,
       // While a card is held the card is the work, so the head names no work link. Under 760px the sheet under the head
@@ -2257,6 +2253,9 @@ export function App({
       menu: {
         stripsShown,
         toggleStrips,
+        openWindow: () => {
+          window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage, null) }), "_blank");
+        },
         markSeen: () => void writeSeen(row),
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
         keys: () => setHelpOpen((open) => !open),
@@ -4042,16 +4041,29 @@ function markUnreachable(rows: Row[], reach: HostReach): Row[] {
   return rows.map((row) => (hostDown(reach, row.host) ? { ...row, unreachable: true } : row));
 }
 
-// stripHost is the host a page's strip names. A pane or headless session row names the host it runs on, and a row with no
-// host, such as a Sessions.List row, and any other page name the serving host. With no status there is no host part.
+// stripHost is the host a page's strip names, with the meters the head's machine band draws for it (round 8, D7). A pane or
+// headless session row names the host it runs on: on another host that host, with its load and memory from its entry in
+// the status while it answers, and no meters while it does not or the status lists none; a row with no host, such as a
+// Sessions.List row, and any other page name the serving host, with its stats. With no status there is no host part.
 export function stripHost(row: Row | null, host: HostStatusResponse | null): StripHost | null {
   if (host === null) {
     return null;
   }
   if (row !== null && row.host !== "" && row.host !== host.host) {
-    return { host: row.host };
+    const entry = host.hosts.find((candidate) => candidate.name === row.host);
+    return { host: row.host, stats: entry === undefined || !entry.reachable ? [] : hostEntryStats(entry) };
   }
-  return { host: host.host };
+  return { host: host.host, stats: host.stats };
+}
+
+// hostEntryStats are the meters a host's entry in Host.Status draws: its load and its memory, each its percent rounded to a
+// whole number, with its bar filled to that number up to 100, as the hosts view draws them. An entry has no warn or crit
+// level, so its meters take the ok level.
+function hostEntryStats(entry: HostStatusResponse["hosts"][number]): MeterStat[] {
+  return [
+    { label: "load", value: `${Math.round(entry.loadPercent)}%`, percent: Math.min(Math.round(entry.loadPercent), 100), level: "ok" },
+    { label: "memory", value: `${Math.round(entry.memoryPercent)}%`, percent: Math.min(Math.round(entry.memoryPercent), 100), level: "ok" },
+  ];
 }
 
 // failureReason is why a call failed, as a page's note says it: that the server did not answer, for a call that never

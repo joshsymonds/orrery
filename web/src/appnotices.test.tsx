@@ -390,7 +390,7 @@ async function archiveFromRow(container: HTMLElement, key: string): Promise<void
 
 // archiveFromHead opens the More menu of the reader's head and chooses its Archive, which archives the row the reader shows.
 async function archiveFromHead(container: HTMLElement): Promise<void> {
-  await press(one(container, 'section[aria-label="reader"]:not([hidden]) .icon.more'));
+  await press(one(container, 'section[aria-label="reader"]:not([hidden]) .btn.more'));
   const item = [...container.querySelectorAll<HTMLElement>('section[aria-label="reader"] .head-menu button')].find(
     (candidate) => candidate.textContent.trim() === "Archive",
   );

@@ -222,7 +222,7 @@ async function clickOn(container: HTMLElement, selector: string): Promise<void> 
 
 // clickMenuItem opens the More menu of the cursor's head and chooses the item with the label given.
 async function clickMoreItem(container: HTMLElement, label: string): Promise<void> {
-  await clickOn(container, 'section[aria-label="reader"] .icon.more');
+  await clickOn(container, 'section[aria-label="reader"] .btn.more');
   const item = [...container.querySelectorAll<HTMLElement>('section[aria-label="reader"] .head-menu [role="menuitem"]')].find(
     (candidate) => candidate.textContent?.startsWith(label),
   );
@@ -319,9 +319,11 @@ function textOf(container: HTMLElement, selector: string): string | null {
   return container.querySelector(selector)?.textContent ?? null;
 }
 
-// badgeOf is the folded line's badge for the key given: a steered epic's id, agents, or running.
-function badgeOf(container: HTMLElement, key: string): HTMLElement | null {
-  return container.querySelector<HTMLElement>(`section[aria-label="reader"] .compact [data-badge="${key}"]`);
+// headChildren are the class names of the cursor's head's children: its title row, and its band when it is drawn.
+function headChildren(container: HTMLElement): string[] {
+  return Array.from(container.querySelector('section[aria-label="reader"] .convo-head')?.children ?? []).map(
+    (child) => child.className,
+  );
 }
 
 // replyBox is the reply box of the cursor's reader, or null while none is drawn.
@@ -329,7 +331,7 @@ function replyBox(container: HTMLElement): HTMLTextAreaElement | null {
   return container.querySelector<HTMLTextAreaElement>('section[aria-label="reader"] .reply:not([hidden]) .dock-input textarea');
 }
 
-test("PhoneHead: an epic this conversation created but another steers is not asked for on the folded line, while the transcript draws its card", (t) => {
+test("PhoneHead: an epic this conversation created but another steers is not asked for in the folded head, while the transcript draws its card", (t) => {
   const steered = makeEpic("rota-export", { steering: "orr-web" });
   const detail = create(EpicsGetResponseSchema, {
     epic: steered,
@@ -349,9 +351,12 @@ test("PhoneHead: an epic this conversation created but another steers is not ask
     assert.equal(textOf(container, 'section[aria-label="reader"] .epic-card .slug'), "rota-export", "the transcript draws the created card");
     await clickMoreItem(container, "Hide the header");
     assert.equal(foldOf(container), "hidden");
-    const compact = container.querySelector('section[aria-label="reader"] .compact');
-    assert.equal(compact?.classList.contains("attention"), false, "the folded line is not attention");
-    assert.equal(textOf(container, 'section[aria-label="reader"] .compact .cask'), null, "the folded line asks for nothing");
+    assert.deepEqual(headChildren(container), ["title-row"], "the folded head is its title row alone (round 8, D9)");
+    assert.equal(
+      container.querySelector('section[aria-label="reader"] .convo-head')?.textContent?.includes("asks") ?? true,
+      false,
+      "the folded head asks for nothing",
+    );
   });
 });
 
@@ -402,21 +407,21 @@ test("HeadTitle: a failed More Archive puts its note under the title row, with t
     },
   ));
 
-test("PhoneHead: under 760px, scrolling off the newest line folds the header to its reading line, returning to the newest opens it, and a tap opens it", (t) =>
+test("PhoneHead: under 760px, scrolling off the newest line folds the header to its title row, returning to the newest opens it, and More's Show the header opens it", (t) =>
   withHead(t.signal, { width: phoneWidth }, async ({ container, transport }) => {
     await openConversation(t.signal, container, transport, "api");
     await scrollReader(container, 0);
     assert.equal(foldOf(container), "reading", "a scroll off the newest line folds the header");
-    assert.ok(container.querySelector('section[aria-label="reader"] .compact') !== null, "the folded line is drawn");
+    assert.deepEqual(headChildren(container), ["title-row"], "the folded head is its title row alone (round 8, D9)");
     await scrollReader(container, 1600);
     assert.equal(foldOf(container), "open", "returning to the newest line opens the header");
     await scrollReader(container, 0);
     assert.equal(foldOf(container), "reading");
-    await clickOn(container, 'section[aria-label="reader"] .compact');
-    assert.equal(foldOf(container), "open", "a tap on the folded line opens it");
+    await clickMoreItem(container, "Show the header");
+    assert.equal(foldOf(container), "open", "More's Show the header opens it");
   }));
 
-test("PhoneHead: Hide the header keeps it folded in another conversation and after a remount over the same storage, until a tap opens it", (t) => {
+test("PhoneHead: Hide the header keeps it folded in another conversation and after a remount over the same storage, until More's Show the header opens it", (t) => {
   const items = new Map<string, string>();
   return withHead(
     t.signal,
@@ -431,60 +436,20 @@ test("PhoneHead: Hide the header keeps it folded in another conversation and aft
       await remount();
       await showRow(container, "api");
       assert.equal(foldOf(container), "hidden", "a remount over the same storage keeps it folded");
-      await clickOn(container, 'section[aria-label="reader"] .compact');
-      assert.equal(foldOf(container), "open", "a tap opens the header");
+      await clickMoreItem(container, "Show the header");
+      assert.equal(foldOf(container), "open", "More's Show the header opens the header");
       assert.equal(items.has(headKey), false, "opening clears the kept setting");
     },
   );
 });
 
-test("PhoneHead: a folded header with an ask draws its line as attention, with '<slug> asks'", (t) => {
+test("PhoneHead: a folded head draws no line of asks or badges, though an epic it steers asks and its agents and shells run, round 8's D9", (t) => {
   const asking = makeEpic("rota-export", { steering: "orr-api" });
   return withHead(
     t.signal,
     {
       width: phoneWidth,
-      rows: [row({ key: "api", label: "api", archiveKind: "session", archiveId: "orr-api" })],
-      epics: askingEpics([asking, "Which tide table?"]),
-    },
-    async ({ container }) => {
-      await showRow(container, "api");
-      await clickMoreItem(container, "Hide the header");
-      assert.equal(foldOf(container), "hidden");
-      const compact = container.querySelector('section[aria-label="reader"] .compact');
-      assert.equal(compact?.classList.contains("attention"), true, "the folded line is attention");
-      assert.equal(textOf(container, 'section[aria-label="reader"] .compact .cask'), "rota-export asks");
-    },
-  );
-});
-
-test("PhoneHead: a waiting row's own question makes the folded line attention, named by its directory", (t) =>
-  withHead(t.signal, { width: phoneWidth, rows: [row({ key: "api", label: "api", state: "waiting" })] }, async ({ container, transport }) => {
-    await openConversation(t.signal, container, transport, "api");
-    await clickMoreItem(container, "Hide the header");
-    assert.equal(foldOf(container), "hidden");
-    const compact = container.querySelector('section[aria-label="reader"] .compact');
-    assert.equal(compact?.classList.contains("attention"), true, "the folded line is attention");
-    assert.equal(textOf(container, 'section[aria-label="reader"] .compact .cask'), "app asks");
-  }));
-
-test("PhoneHead: a waiting row whose pane is put off draws no asking words and no attention on its folded line", (t) =>
-  withHead(t.signal, { width: phoneWidth, rows: [row({ key: "api", label: "api", state: "waiting" })] }, async ({ container, transport }) => {
-    await openConversation(t.signal, container, transport, "api", { pane: { putOff: true } });
-    await clickMoreItem(container, "Hide the header");
-    assert.equal(foldOf(container), "hidden");
-    const compact = container.querySelector('section[aria-label="reader"] .compact');
-    assert.equal(compact?.classList.contains("attention"), false, "the folded line is not attention");
-    assert.equal(textOf(container, 'section[aria-label="reader"] .compact .cask'), null, "no asking words");
-  }));
-
-test("PhoneHead: a session's background tasks draw the agents and running badges with their counts, and a steered epic that asks draws its badge with '?'", (t) => {
-  const asking = makeEpic("rota-export", { steering: "orr-api" });
-  return withHead(
-    t.signal,
-    {
-      width: phoneWidth,
-      rows: [row({ key: "sess", kind: "session", label: "api", archiveKind: "session", archiveId: "orr-api" })],
+      rows: [row({ key: "sess", kind: "session", label: "api", state: "waiting", archiveKind: "session", archiveId: "orr-api" })],
       epics: askingEpics([asking, "Which tide table?"]),
     },
     async ({ container, transport }) => {
@@ -492,17 +457,15 @@ test("PhoneHead: a session's background tasks draw the agents and running badges
       await openConversation(t.signal, container, transport, "sess", {
         background: [
           { id: "a1", type: "agent", status: "running" },
-          { id: "a2", type: "agent", status: "running" },
-          { id: "a3", type: "agent", status: "done" },
           { id: "s1", type: "shell", status: "running" },
         ],
       });
       await clickMoreItem(container, "Hide the header");
       assert.equal(foldOf(container), "hidden");
-      assert.equal(badgeOf(container, "agents")?.textContent, "agents 2", "two agents are running");
-      assert.equal(badgeOf(container, "running")?.textContent, "running 1", "one shell is running");
-      assert.equal(badgeOf(container, asking.id)?.textContent, "rota?", "the asking epic's badge names it with a question mark");
-      assert.equal(badgeOf(container, asking.id)?.classList.contains("attention"), true, "the asking epic's badge is attention");
+      assert.deepEqual(headChildren(container), ["title-row"], "the folded head is its title row alone");
+      const head = container.querySelector('section[aria-label="reader"] .convo-head')?.textContent ?? "";
+      assert.equal(head.includes("asks"), false, "it names nothing that asks: the chat and the inbox say that");
+      assert.equal(head.includes("agents"), false, "and no badge of what runs");
     },
   );
 });

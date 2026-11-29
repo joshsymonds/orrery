@@ -123,14 +123,12 @@ test("InboxWebBroken: a failed conversation's row and an unbound pane's row each
 // noop is a callback that does nothing.
 const noop = () => {};
 
-// bareHead is a column's head with no strip, asks, badges or note, and a More menu that does nothing.
+// bareHead is a column's head with no strip and no note, and a More menu that does nothing.
 const bareHead: ColumnHead = {
   host: null,
   showStrip: false,
-  askingWords: "",
-  badges: [],
   note: "",
-  menu: { stripsShown: false, toggleStrips: noop, markSeen: noop, archive: null, keys: noop },
+  menu: { stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, keys: noop },
 };
 
 // neverFetch is the transport the column runs over. A column makes no call while it draws, so no request is sent.

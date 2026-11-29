@@ -332,7 +332,7 @@ test("InboxTidyKeys: the row menu unarchives a row in the Archived view, and dra
 test("InboxTidyKeys: the head menu archives the conversation it shows, and draws no key cap on Archive", (t) =>
   withInbox({ rows: [session({ key: "s1", id: "s1", label: "notes" })] }, async (container, fake) => {
     await click(one(container, '.row[data-key="s1"]'));
-    await click(one(container, 'section[aria-label="reader"] .icon.more'));
+    await click(one(container, 'section[aria-label="reader"] .btn.more'));
     const items = container.querySelectorAll<HTMLButtonElement>('section[aria-label="reader"] .head-menu [role="menuitem"]');
     const item = [...items].find((candidate) => candidate.firstChild?.textContent === "Archive");
     assert.ok(item, "the head's More menu holds Archive");
