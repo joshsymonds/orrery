@@ -95,7 +95,7 @@ async function drawAll(check: (places: Places) => void): Promise<void> {
       render(<WorkCard card={workCardOf(node, now)} onOpen={() => {}} />, places.workCard);
       render(
         <Notice
-          head={{ lead: { kind: "mark", detail }, dir: "", what: "mark-places asks you a question" }}
+          head={{ lead: { kind: "mark", detail }, dir: "", what: "mark-places asks you a question", tone: "attention" }}
           when="2m"
           body="a body"
         />,

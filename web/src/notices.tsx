@@ -146,9 +146,10 @@ interface NoticeStackProps {
 }
 
 // NoticeStack shows the notices as a stack of two-line rows under the page's title row: the first three that are still on
-// it, then an "N more in Notices" link for the rest, which calls onMore. A row's Answer or Open calls onOpen with its
-// notice, and a row's Bring it back calls onBringBack with the row it takes, leaving the notice on the stack. A refused
-// Bring it back shows the reason it resolves on that row. Its Mark read calls onRead and drops the row at once. A row
+// it, then an "N more in Notices" link for the rest, which calls onMore. A row's act (Open the conversation, Answer, Read or
+// Open) calls onOpen with its notice, and a row's Bring it back calls onBringBack with the row it takes, leaving the notice on
+// the stack. A refused Bring it back shows the reason it resolves on that row. Its Dismiss calls onRead and drops the row at
+// once. A row
 // also leaves the stack noticeLifetimeMillis after it first shows, and nothing is told of that. Each row's clock starts
 // when it is drawn, and a row that leaves the stack is forgotten, so a notice that is shown again under its key shows
 // again. The stack makes no sound.
@@ -163,7 +164,7 @@ export function NoticeStack({
   onRead,
   onMore,
 }: NoticeStackProps): JSX.Element {
-  // gone holds the keys of the notices this page has taken off the stack, by a Mark read or by the lifetime.
+  // gone holds the keys of the notices this page has taken off the stack, by a Dismiss or by the lifetime.
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
   // refusals holds the reason of each row's latest refused Bring it back, by key. A row whose Bring it back is taken
   // has none.
@@ -314,11 +315,13 @@ interface NoticeProps {
   onClick?: () => void;
 }
 
-// Notice draws one notice in two lines, as round 6 draws it. The first line is its lead, its directory in the place
-// colour and its words, then its age. The second is the body's first line, since a body may hold several lines. A stack
-// row is a status block with its primary control, Answer or Open when it has one, a quiet Bring it back when it has
-// onBringBack, and a quiet Mark read; a refusal of that Bring it back is drawn as a line under the body. A flat row is
-// one button, marked unread while it is unread, and holds no control.
+// Notice draws one notice in two lines, as round 6 draws it with round 8's tones. The first line is its lead, its
+// directory in the place colour and its words, then its age. The second is the body's first line, since a body may hold
+// several lines. Its rail and its lead take its head's tone (attention while it waits on the owner, ok, bad, live), which
+// data-tone names. A stack row is a status block with its act when it has one (Open the conversation, Answer, Read or
+// Open), primary while the notice is attention; a quiet Bring it back when it has onBringBack; and a quiet Dismiss, which
+// takes it off the stack. A refusal of that Bring it back is drawn as a line under the body. A flat row is one button,
+// marked unread while it is unread, and holds no control.
 export function Notice({
   head,
   when,
@@ -349,18 +352,23 @@ export function Notice({
   );
   if (flat) {
     return (
-      <button type="button" class={unread ? "notice flat unread" : "notice flat"} onClick={onClick}>
+      <button
+        type="button"
+        class={unread ? "notice flat unread" : "notice flat"}
+        data-tone={head.tone === "" ? undefined : head.tone}
+        onClick={onClick}
+      >
         {words}
       </button>
     );
   }
   return (
-    <div class="notice" role="status">
+    <div class="notice" role="status" data-tone={head.tone === "" ? undefined : head.tone}>
       {words}
       {refusal !== undefined && <span class="refusal">{refusal}</span>}
       <span class="acts">
         {act !== null && (
-          <button type="button" class={act === "Answer" ? "btn primary" : "btn"} onClick={onAct}>
+          <button type="button" class={head.tone === "attention" ? "btn primary" : "btn"} onClick={onAct}>
             {act}
           </button>
         )}
@@ -370,7 +378,7 @@ export function Notice({
           </button>
         )}
         <button type="button" class="btn quiet" onClick={onRead}>
-          Mark read
+          Dismiss
         </button>
       </span>
     </div>

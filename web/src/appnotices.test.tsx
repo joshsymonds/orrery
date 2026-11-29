@@ -531,7 +531,7 @@ test("NoticeStack: a put-off pane notice draws Open and Bring it back, and no An
     async (container, server) => {
       const stackRow = stackRowOf(container, "api needs you body");
       assert.ok(stackRow !== undefined, "the put-off notice is on the stack");
-      assert.deepEqual(buttonLabels(stackRow), ["Open", "Bring it back", "Mark read"], "a put-off notice's controls");
+      assert.deepEqual(buttonLabels(stackRow), ["Open", "Bring it back", "Dismiss"], "a put-off notice's controls");
       await press(buttonNamed(stackRow, "Bring it back"));
       await until(t.signal, () => callsTo(server, bringBackSuffix) === 1, "the Bring it back call");
       const call = server.requests.find((request) => request.path.endsWith(bringBackSuffix));
@@ -552,7 +552,7 @@ test("NoticeStack: an archived waiting row's notice draws Open and no Answer and
     (container) => {
       const stackRow = stackRowOf(container, "api needs you body");
       assert.ok(stackRow !== undefined, "the archived notice is on the stack");
-      assert.deepEqual(buttonLabels(stackRow), ["Open", "Mark read"], "an archived notice's controls");
+      assert.deepEqual(buttonLabels(stackRow), ["Open", "Dismiss"], "an archived notice's controls");
     },
   ));
 
@@ -581,11 +581,11 @@ test("NoticeStack: a notice that leaves the stack after 8 s leaves its log row u
   );
 });
 
-test("NoticeBell: Mark read on a stack row lists the log again, and the bell's count drops by the notice it read", (t) =>
+test("NoticeBell: Dismiss on a stack row lists the log again, and the bell's count drops by the notice it read", (t) =>
   withDesk(t.signal, { width: wideWidth, notices: stackedNotices() }, async (container) => {
     await until(t.signal, () => bellCount(container) === "2", "the bell's count of 2");
     await press(stackRowOf(container, "web finished body")?.querySelector(".acts > button.quiet"));
-    await until(t.signal, () => bellCount(container) === "1", "the bell's count after Mark read");
+    await until(t.signal, () => bellCount(container) === "1", "the bell's count after Dismiss");
   }));
 
 test("NoticeBell: Mark all read in the centre lists the log again, and the bell's count clears", (t) =>
