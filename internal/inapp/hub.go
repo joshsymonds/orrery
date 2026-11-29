@@ -18,6 +18,7 @@ type Notice struct {
 	Key                notice.Key
 	State, Title, Body string
 	Block, BlockRef    string
+	Message            int64
 }
 
 // Change is one change to the notices showing: a notice now showing, or the end of one. An ended change carries only

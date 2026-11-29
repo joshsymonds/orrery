@@ -238,6 +238,15 @@ type DesignLog struct {
 	Words   string
 }
 
+type DesignNoticesTold struct {
+	Design   string
+	Epic     string
+	Contract string
+	Question string
+	Step     string
+	Told     int64
+}
+
 type DesignQuestion struct {
 	Design         string
 	Seq            int64
@@ -340,6 +349,7 @@ type Epic struct {
 	ParkClass        string
 	Steerer          string
 	Host             string
+	ReleaseTag       string
 }
 
 type EpicAction struct {
@@ -1078,20 +1088,26 @@ type LlmAccount struct {
 }
 
 type NoticeHistory struct {
-	ID       int64
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
-	State    string
-	Title    string
-	Body     string
-	Block    string
-	BlockRef string
-	Time     int64
-	Read     bool
-	Host     string
+	ID             int64
+	Pane           string
+	Session        string
+	Epic           string
+	LimitKey       string
+	Alert          string
+	State          string
+	Title          string
+	Body           string
+	Block          string
+	BlockRef       string
+	Time           int64
+	Read           bool
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Message        int64
 }
 
 type PaneSend struct {
@@ -1103,21 +1119,26 @@ type PaneSend struct {
 }
 
 type PendingNotice struct {
-	ID          int64
-	Pane        string
-	Session     string
-	State       string
-	Time        int64
-	Phase       string
-	Due         int64
-	DelayServed bool
-	WatchLogged bool
-	SourceKind  string
-	Source      []byte
-	Silent      bool
-	Epic        string
-	LimitKey    string
-	Host        string
+	ID             int64
+	Pane           string
+	Session        string
+	State          string
+	Time           int64
+	Phase          string
+	Due            int64
+	DelayServed    bool
+	WatchLogged    bool
+	SourceKind     string
+	Source         []byte
+	Silent         bool
+	Epic           string
+	LimitKey       string
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
 }
 
 type PendingNoticeID struct {
