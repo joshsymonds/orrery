@@ -121,6 +121,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.NotNowRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.PendingEvent as PendingEventProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PickerClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.PoolHold as PoolHoldProto
@@ -138,6 +139,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.PushClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.QueuedMessage as QueuedMessageProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RecordMaker as RecordMakerProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RegisterRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.RenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ResumeRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext as RouteContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry as RouteRegistryProto
@@ -266,16 +268,30 @@ data class Pane(
     val ended: Boolean = false,
     /** Unix seconds the pane's tracked session ended, from serve's ended_at; 0 when it has not ended or is unknown. */
     val endedAt: Long = 0L,
+    /** Unix seconds the conversation started, from its tracked session or a headless session; 0 when unknown. */
+    val started: Long = 0L,
     /** True when claude runs in the pane and no Claude session is bound to it. */
     val unbound: Boolean = false,
     /** The pane's @orrery_claude_session option, the Claude session bound to it; "" when unset. */
     val claudeSession: String = "",
     /** True when the pane's host did not answer within its bound, so the pane is listed from its stored row alone. */
     val unreachable: Boolean = false,
+    /** The conversation's stored summary of what it is about and where it stands, at most two lines; "" when it has none. */
+    val conversationSummary: String = "",
 )
 
-/** One tracked session's marks from Sessions.List: its [id], whether the owner archived it, and whether its conversation ended. */
-data class SessionMark(val id: String, val archived: Boolean, val ended: Boolean, val endedAt: Long)
+/**
+ * One tracked session's marks from Sessions.List: its [id], whether the owner archived it, whether its conversation ended
+ * and when, when the conversation [started], 0 when unknown, and its stored [conversationSummary], "" when it has none.
+ */
+data class SessionMark(
+    val id: String,
+    val archived: Boolean,
+    val ended: Boolean,
+    val endedAt: Long,
+    val started: Long,
+    val conversationSummary: String,
+)
 
 data class PaneTool(val id: String, val name: String, val input: String, val start: Long)
 
@@ -621,7 +637,7 @@ data class StepRow(
  * the epic. [steering] is the id of the conversation that steers the epic, empty when none; [path] is the absolute
  * repository path. [paused] and [pauseSource] say whether, and why, the epic is paused. [parked] is why the epic is
  * parked, empty when it is not. [openQuestions] counts the questions still open. [host] is the orrery name of the host
- * the epic lives on, empty when none.
+ * the epic lives on, empty when none. [created] is when the epic was created, in unix seconds; 0 when unknown.
  */
 data class EpicRow(
     val id: String,
@@ -642,6 +658,7 @@ data class EpicRow(
     val parked: String = "",
     val openQuestions: Int = 0,
     val host: String = "",
+    val created: Long = 0L,
 )
 
 /**
@@ -1231,7 +1248,16 @@ class OrreryClient(
         val sessions = absentAsEmpty {
             call(write = false) { standard.sessions.list(ListRequest.getDefaultInstance(), CLIENT_HEADERS) }.sessionsList
         }
-        return sessions.map { SessionMark(id = it.id, archived = it.archived, ended = it.ended, endedAt = it.endedAt) }
+        return sessions.map {
+            SessionMark(
+                id = it.id,
+                archived = it.archived,
+                ended = it.ended,
+                endedAt = it.endedAt,
+                started = it.started,
+                conversationSummary = it.conversationSummary,
+            )
+        }
     }
 
     /**
@@ -1988,6 +2014,24 @@ class OrreryClient(
         return stepCall { call(write = true) { standard.epics.unarchive(request, CLIENT_HEADERS) } }
     }
 
+    /**
+     * Sets the title of the tmux pane [pane] on [host] to [title], in the owner's words. A refused rename answers
+     * [StepCallResult.Refused] with the server's reason; a write that gets no answer throws, as the other writes do.
+     */
+    fun renamePane(host: String, pane: String, title: String): StepCallResult {
+        val request = PanesRenameRequest.newBuilder().setHost(host).setPane(pane).setTitle(title).build()
+        return renameCall { call(write = true) { standard.panes.rename(request, CLIENT_HEADERS) } }
+    }
+
+    /**
+     * Sets the title of the headless session [id] to [title], in the owner's words. A refused rename answers
+     * [StepCallResult.Refused] with the server's reason; a write that gets no answer throws, as the other writes do.
+     */
+    fun renameSession(id: String, title: String): StepCallResult {
+        val request = RenameRequest.newBuilder().setId(id).setTitle(title).build()
+        return renameCall { call(write = true) { standard.control.rename(request, CLIENT_HEADERS) } }
+    }
+
     fun registerPush(endpoint: String, p256dh: String, auth: String) {
         val request = RegisterRequest.newBuilder().setEndpoint(endpoint).setP256Dh(p256dh).setAuth(auth).build()
         call(write = true) { standard.push.register(request, CLIENT_HEADERS) }
@@ -2037,6 +2081,7 @@ class OrreryClient(
             parked = parked,
             openQuestions = openQuestions,
             host = host,
+            created = created,
         )
 
     private fun ContractProto.toContractRow(): ContractRow =
@@ -2595,6 +2640,7 @@ class OrreryClient(
             unbound = unbound,
             claudeSession = claudeSession,
             unreachable = unreachable,
+            conversationSummary = conversationSummary,
         )
 
     /** A headless session as the pane list shows it: its id is the session's, and it has no tmux pane. */
@@ -2621,6 +2667,8 @@ class OrreryClient(
             putOff = putOff,
             ended = ended,
             endedAt = endedAt,
+            started = started,
+            conversationSummary = conversationSummary,
         )
 
     private fun ConversationItemProto.toConversationItem(): ConversationItem =
@@ -2797,6 +2845,18 @@ class OrreryClient(
             StepCallResult.Landed
         } catch (e: OrreryCallException) {
             if (e.code == Code.FAILED_PRECONDITION) StepCallResult.Refused(e.message.orEmpty()) else throw e
+        }
+
+    /**
+     * The answer of a rename: [StepCallResult.Refused] with the server's reason when it answered with an error. Any
+     * failure that is not a server answer is thrown as [call] throws it.
+     */
+    private inline fun renameCall(rpc: () -> Any): StepCallResult =
+        try {
+            rpc()
+            StepCallResult.Landed
+        } catch (e: OrreryCallException) {
+            StepCallResult.Refused(e.message.orEmpty())
         }
 
     /**

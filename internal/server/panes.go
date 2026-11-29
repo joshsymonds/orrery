@@ -130,6 +130,10 @@ func newPanesHandler(local panesServer) (string, http.Handler) {
 // camel case the tag linter asks for. claudeSessionKey is the key protocol.Pane writes for ClaudeSession.
 const claudeSessionKey = "claude_session"
 
+// conversationSummaryKey is the key protocol.Pane writes for ConversationSummary, which it writes only when the summary
+// is set. paneSummary reads it.
+const conversationSummaryKey = "conversation_summary"
+
 // paneJSON is one pane object of a listing, decoded by the keys its tags name. The keys
 // claudeSessionKey, questionHashKey and newestReplyKey are read from the same object by paneField.
 type paneJSON struct {
@@ -237,20 +241,49 @@ func storedPane(row store.Session, host string) (*v1.Pane, error) {
 		return nil, err
 	}
 	return &v1.Pane{
-		Id:            row.Pane,
-		Host:          host,
-		OrreryId:      row.ID,
-		State:         row.Fields.State,
-		Summary:       row.Fields.Summary,
-		Label:         row.Fields.Label,
-		Changed:       changed,
-		Seen:          seen,
-		Question:      row.Fields.Question,
-		Context:       row.Fields.Context,
-		Tool:          row.Fields.Tool,
-		ClaudeSession: row.Fields.ClaudeSession,
-		Unreachable:   true,
+		Id:                  row.Pane,
+		Host:                host,
+		OrreryId:            row.ID,
+		State:               row.Fields.State,
+		Summary:             row.Fields.Summary,
+		Label:               row.Fields.Label,
+		Changed:             changed,
+		Seen:                seen,
+		Question:            row.Fields.Question,
+		Context:             row.Fields.Context,
+		Tool:                row.Fields.Tool,
+		ClaudeSession:       row.Fields.ClaudeSession,
+		ConversationSummary: row.Fields.ConversationSummary,
+		Unreachable:         true,
 	}, nil
+}
+
+// Rename answers Panes.Rename. The title is cleaned as store.CleanTitle cleans it, and a title that is blank or
+// over-long is invalid. The pane is checked as SendText checks it, and a pane with no @orrery_id is not an orrery pane,
+// so it is a failed precondition. The title is then the pane's @orrery_label.
+func (s panesServer) Rename(
+	ctx context.Context,
+	req *connect.Request[v1.PanesRenameRequest],
+) (*connect.Response[v1.PanesRenameResponse], error) {
+	title, err := store.CleanTitle(req.Msg.GetTitle())
+	if err != nil {
+		return nil, connectError(routeError{status: http.StatusBadRequest, message: err.Error()})
+	}
+	pane, err := checkPane(ctx, s.tmux, req.Msg.GetPane())
+	if err != nil {
+		return nil, connectError(paneRouteError(err))
+	}
+	ids, err := s.tmux.PaneValues(ctx, pane.ID, protocol.OptionID)
+	if err != nil {
+		return nil, connectError(internalError(err))
+	}
+	if ids[0] == "" {
+		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, errors.New("pane has no orrery id")))
+	}
+	if err = s.tmux.SetPaneOption(ctx, pane.ID, protocol.OptionLabel, title); err != nil {
+		return nil, connectError(internalError(err))
+	}
+	return connect.NewResponse(&v1.PanesRenameResponse{}), nil
 }
 
 // Screen answers Panes.Screen with the screen of the pane. The request fields are encoded as the query screenFlags
@@ -439,30 +472,35 @@ func paneMessages(panes []map[string]json.RawMessage) ([]*v1.Pane, error) {
 		if err != nil {
 			return nil, err
 		}
+		summary, err := paneSummary(fields)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, &v1.Pane{
-			Id:            pane.ID,
-			Host:          pane.Host,
-			Session:       pane.Session,
-			Window:        pane.Window,
-			Pane:          pane.Pane,
-			Cwd:           pane.Cwd,
-			Command:       pane.Command,
-			State:         pane.State,
-			Summary:       pane.Summary,
-			Label:         pane.Label,
-			Changed:       pane.Changed,
-			Seen:          pane.Seen,
-			Question:      pane.Question,
-			Context:       pane.Context,
-			Activity:      pane.Activity,
-			Tool:          pane.Tool,
-			Held:          pane.Held,
-			ClaudeSession: claudeSession,
-			QuestionHash:  questionHash,
-			NewestReply:   newestReply,
-			LastTurnEnd:   lastTurnEnd,
-			OrreryId:      orreryID,
-			Unbound:       pane.Command == "claude" && claudeSession == "",
+			Id:                  pane.ID,
+			Host:                pane.Host,
+			Session:             pane.Session,
+			Window:              pane.Window,
+			Pane:                pane.Pane,
+			Cwd:                 pane.Cwd,
+			Command:             pane.Command,
+			State:               pane.State,
+			Summary:             pane.Summary,
+			Label:               pane.Label,
+			Changed:             pane.Changed,
+			Seen:                pane.Seen,
+			Question:            pane.Question,
+			Context:             pane.Context,
+			Activity:            pane.Activity,
+			Tool:                pane.Tool,
+			Held:                pane.Held,
+			ClaudeSession:       claudeSession,
+			QuestionHash:        questionHash,
+			NewestReply:         newestReply,
+			LastTurnEnd:         lastTurnEnd,
+			OrreryId:            orreryID,
+			Unbound:             pane.Command == "claude" && claudeSession == "",
+			ConversationSummary: summary,
 		})
 	}
 	return out, nil
@@ -489,6 +527,19 @@ func paneExtras(fields map[string]json.RawMessage) (string, string, int64, int64
 		return "", "", 0, 0, "", err
 	}
 	return claudeSession, questionHash, newestReply, lastTurnEnd, orreryID, nil
+}
+
+// paneSummary returns the conversation_summary of one pane object of a listing, or "" when the object lacks the key. A
+// value that does not decode is an error.
+func paneSummary(fields map[string]json.RawMessage) (string, error) {
+	if _, ok := fields[conversationSummaryKey]; !ok {
+		return "", nil
+	}
+	var summary string
+	if err := paneField(fields, conversationSummaryKey, &summary); err != nil {
+		return "", err
+	}
+	return summary, nil
 }
 
 // paneField decodes the value of key in fields into dst. A value that does not decode is an error.

@@ -75,6 +75,7 @@ function sessionRow(): Row {
     host: "",
     state: "done",
     summary: "wrote the guide",
+    conversationSummary: "a guide to the build",
     question: "",
     questionHash: "",
     archiveKind: "session",
@@ -133,11 +134,11 @@ test("InboxTree: a terminal pane with no state draws the idle glyph and no secon
     assertNone(container.querySelector(".l2"), "the row draws no second line");
   }));
 
-test("InboxTree: a session row's title is its label alone, and its second line is its summary", () =>
+test("InboxTree: a session row's title is its label alone, and its second line is its conversation summary", () =>
   withRow(idleLine(sessionRow()), (container) => {
     assert.equal(container.querySelector(".title")?.textContent, "notes");
     assertNone(container.querySelector(".title-dir"), "the row draws no directory");
-    assert.equal(container.querySelector(".l2")?.textContent, "wrote the guide");
+    assert.equal(container.querySelector(".l2")?.textContent, "a guide to the build");
   }));
 
 test("InboxTree: an unseen row carries data-unseen and the new dot's tip, and a seen row carries neither", async () => {

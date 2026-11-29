@@ -130,6 +130,13 @@ func (f *urlFake) NotNow(
 	return controlReply(f, req.Msg, &orreryv1.NotNowResponse{})
 }
 
+func (f *urlFake) Rename(
+	_ context.Context,
+	req *connect.Request[orreryv1.RenameRequest],
+) (*connect.Response[orreryv1.RenameResponse], error) {
+	return controlReply(f, req.Msg, &orreryv1.RenameResponse{})
+}
+
 func (f *urlFake) BringBack(
 	_ context.Context,
 	req *connect.Request[orreryv1.BringBackRequest],

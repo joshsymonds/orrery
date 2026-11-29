@@ -305,6 +305,7 @@ type storedHead interface {
 	GetPauseSource() string
 	GetParked() string
 	GetHost() string
+	GetCreated() int64
 }
 
 // storedPhaseLive reports whether an orreryd epic in phase is live: it is not released or done, which end an epic, and
@@ -315,11 +316,12 @@ func storedPhaseLive(phase string) bool {
 }
 
 // storedEpicMessage returns the Epic of an epic orreryd's database holds, from its head: its outcome is the phase,
-// which for a closed epic is the closed phase of its kind, its phase time, changed time, seen time and revision are the
-// database's, and it is live unless the phase is released or done, which end an epic, or a closed phase,
-// which a close ends it in; ended_with_gaps and stopped stay live. Its host, steering and whether it is heard, paused,
-// pause source and park are the head's, its path is the repository path given and its open questions are the count
-// given, since the two heads answer them differently. Its running steps and its count of ended steps are counts'.
+// which for a closed epic is the closed phase of its kind, its created time, phase time, changed time, seen time and
+// revision are the database's, and it is live unless the phase is released or done, which end an epic, or
+// a closed phase, which a close ends it in; ended_with_gaps and stopped stay live. Its host, steering and whether it is
+// heard, paused, pause source and park are the head's, its path is the repository path given and its open questions are
+// the count given, since the two heads answer them differently. Its running steps and its count of ended steps are
+// counts'.
 func storedEpicMessage(
 	id string,
 	head storedHead,
@@ -339,6 +341,7 @@ func storedEpicMessage(
 		Seen:          head.GetSeen(),
 		Revision:      head.GetRevision(),
 		Live:          storedPhaseLive(phase),
+		Created:       head.GetCreated(),
 		RunningSteps:  counts.running,
 		EndedSteps:    counts.ended,
 		Source:        epicSourceOrreryd,

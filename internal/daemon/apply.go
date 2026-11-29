@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/state"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -81,6 +82,10 @@ func applyState(
 	extra []tmuxctl.OptionWrite, then []string,
 ) (Transition, bool, string, error) {
 	pane := state.Pane{Unbound: update.Unbound, Status: update.Status, WaitingFor: update.WaitingFor, Turn: update.Turn}
+	extra, err := conversationWrites(ctx, client, update, extra)
+	if err != nil {
+		return Transition{}, false, "", err
+	}
 	change, changed, out, err := state.ApplyPane(ctx, client, update.PaneID, pane, now, extra, then)
 	if err != nil {
 		return Transition{}, false, "", fmt.Errorf("apply state: %w", err)
@@ -107,4 +112,25 @@ func (h *frameHandler) registryWrites(ctx context.Context, update PaneUpdate) []
 		extra = append(extra, state.SessionValueWrites(update.SessionID, update.Transcript)...)
 	}
 	return extra
+}
+
+// conversationWrites returns extra with the writes that end the pane's conversation when update binds a Claude session
+// other than the one the pane holds: the pane's label and conversation summary are unset, since a new session in the
+// pane is a new conversation that takes a title of its own. The pane's session is read in one tmux invocation before
+// the update's writes run, and an update with the same id, with no id or that unbinds the pane changes nothing. The
+// caller holds the mutex.
+func conversationWrites(
+	ctx context.Context, client *tmuxctl.Client, update PaneUpdate, extra []tmuxctl.OptionWrite,
+) ([]tmuxctl.OptionWrite, error) {
+	if update.Unbound || update.SessionID == "" {
+		return extra, nil
+	}
+	held, _, err := client.PaneOption(ctx, update.PaneID, protocol.OptionClaudeSession)
+	if err != nil {
+		return nil, fmt.Errorf("read pane %s session: %w", update.PaneID, err)
+	}
+	if held == update.SessionID {
+		return extra, nil
+	}
+	return append(extra, tmuxctl.Unset(protocol.OptionLabel), tmuxctl.Unset(protocol.OptionConversationSummary)), nil
 }

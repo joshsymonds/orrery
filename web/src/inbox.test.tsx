@@ -334,7 +334,7 @@ test("InboxPin: j with the inbox collapsed expands it and leaves the cursor row 
     assert.equal(paneState(container), "expanded", "j expands the collapsed inbox");
     assert.equal(cursorKey(container), "a", "the press that expands the inbox does not move the cursor");
     await press("j");
-    assert.equal(cursorKey(container), "b", "the next j moves the cursor in the expanded inbox");
+    assert.equal(cursorKey(container), "c", "the next j moves the cursor in the expanded inbox");
   }));
 
 test("InboxPin: Enter with the inbox collapsed and no flyout opens the cursor row and leaves the inbox collapsed", (t) =>
@@ -402,7 +402,7 @@ test("InboxPin: at 700px a row opened by click leaves the inbox as the stacked l
     assert.equal(paneState(container), "expanded", "a narrow window draws the inbox expanded once a row is open");
     await leaveReplyBox(container);
     await press("j");
-    assert.equal(cursorKey(container), "b", "the first j moves the cursor to the next row");
+    assert.equal(cursorKey(container), "c", "the first j moves the cursor to the next row");
     assert.equal(paneState(container), "expanded");
   }));
 

@@ -29,6 +29,7 @@ public  final class SessionChanged extends
     tool_ = "";
     claudeSession_ = "";
     transcript_ = "";
+    conversationSummary_ = "";
   }
   private int bitField0_;
   public static final int STATE_FIELD_NUMBER = 1;
@@ -819,6 +820,85 @@ public  final class SessionChanged extends
     checkByteStringIsUtf8(value);
     transcript_ = value.toStringUtf8();
     bitField0_ |= 0x00000200;
+  }
+
+  public static final int CONVERSATION_SUMMARY_FIELD_NUMBER = 11;
+  private java.lang.String conversationSummary_;
+  /**
+   * <pre>
+   * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+   * </pre>
+   *
+   * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+   * @return Whether the conversationSummary field is set.
+   */
+  @java.lang.Override
+  public boolean hasConversationSummary() {
+    return ((bitField0_ & 0x00000400) != 0);
+  }
+  /**
+   * <pre>
+   * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+   * </pre>
+   *
+   * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+   * @return The conversationSummary.
+   */
+  @java.lang.Override
+  public java.lang.String getConversationSummary() {
+    return conversationSummary_;
+  }
+  /**
+   * <pre>
+   * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+   * </pre>
+   *
+   * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+   * @return The bytes for conversationSummary.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getConversationSummaryBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(conversationSummary_);
+  }
+  /**
+   * <pre>
+   * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+   * </pre>
+   *
+   * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+   * @param value The conversationSummary to set.
+   */
+  private void setConversationSummary(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    bitField0_ |= 0x00000400;
+    conversationSummary_ = value;
+  }
+  /**
+   * <pre>
+   * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+   * </pre>
+   *
+   * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+   */
+  private void clearConversationSummary() {
+    bitField0_ = (bitField0_ & ~0x00000400);
+    conversationSummary_ = getDefaultInstance().getConversationSummary();
+  }
+  /**
+   * <pre>
+   * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+   * </pre>
+   *
+   * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+   * @param value The bytes for conversationSummary to set.
+   */
+  private void setConversationSummaryBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    conversationSummary_ = value.toStringUtf8();
+    bitField0_ |= 0x00000400;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.SessionChanged parseFrom(
@@ -1732,6 +1812,87 @@ public  final class SessionChanged extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+     * </pre>
+     *
+     * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+     * @return Whether the conversationSummary field is set.
+     */
+    @java.lang.Override
+    public boolean hasConversationSummary() {
+      return instance.hasConversationSummary();
+    }
+    /**
+     * <pre>
+     * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+     * </pre>
+     *
+     * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+     * @return The conversationSummary.
+     */
+    @java.lang.Override
+    public java.lang.String getConversationSummary() {
+      return instance.getConversationSummary();
+    }
+    /**
+     * <pre>
+     * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+     * </pre>
+     *
+     * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+     * @return The bytes for conversationSummary.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getConversationSummaryBytes() {
+      return instance.getConversationSummaryBytes();
+    }
+    /**
+     * <pre>
+     * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+     * </pre>
+     *
+     * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+     * @param value The conversationSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConversationSummary(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setConversationSummary(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+     * </pre>
+     *
+     * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearConversationSummary() {
+      copyOnWrite();
+      instance.clearConversationSummary();
+      return this;
+    }
+    /**
+     * <pre>
+     * The new &#64;orrery_conversation_summary value. An empty value means the option was unset.
+     * </pre>
+     *
+     * <code>optional string conversation_summary = 11 [json_name = "conversationSummary"];</code>
+     * @param value The bytes for conversationSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConversationSummaryBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setConversationSummaryBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.SessionChanged)
   }
   @java.lang.Override
@@ -1759,11 +1920,12 @@ public  final class SessionChanged extends
             "tool_",
             "claudeSession_",
             "transcript_",
+            "conversationSummary_",
           };
           java.lang.String info =
-              "\u0000\n\u0000\u0001\u0001\n\n\u0000\u0000\u0000\u0001\u1208\u0000\u0002\u1208\u0001" +
-              "\u0003\u1208\u0002\u0004\u1208\u0003\u0005\u1208\u0004\u0006\u1208\u0005\u0007\u1208" +
-              "\u0006\b\u1208\u0007\t\u1208\b\n\u1208\t";
+              "\u0000\u000b\u0000\u0001\u0001\u000b\u000b\u0000\u0000\u0000\u0001\u1208\u0000\u0002" +
+              "\u1208\u0001\u0003\u1208\u0002\u0004\u1208\u0003\u0005\u1208\u0004\u0006\u1208\u0005" +
+              "\u0007\u1208\u0006\b\u1208\u0007\t\u1208\b\n\u1208\t\u000b\u1208\n";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

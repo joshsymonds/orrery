@@ -275,4 +275,34 @@ public interface HeadlessSessionOrBuilder extends
    * <code>repeated .orrery.v1.Design designs = 16 [json_name = "designs"];</code>
    */
   int getDesignsCount();
+
+  /**
+   * <pre>
+   * The unix seconds the session was created.
+   * </pre>
+   *
+   * <code>int64 started = 17 [json_name = "started"];</code>
+   * @return The started.
+   */
+  long getStarted();
+
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @return The conversationSummary.
+   */
+  java.lang.String getConversationSummary();
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @return The bytes for conversationSummary.
+   */
+  com.google.protobuf.ByteString
+      getConversationSummaryBytes();
 }

@@ -31,6 +31,7 @@ public  final class HeadlessSession extends
     headline_ = "";
     host_ = "";
     designs_ = emptyProtobufList();
+    conversationSummary_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -997,6 +998,111 @@ public  final class HeadlessSession extends
   private void removeDesigns(int index) {
     ensureDesignsIsMutable();
     designs_.remove(index);
+  }
+
+  public static final int STARTED_FIELD_NUMBER = 17;
+  private long started_;
+  /**
+   * <pre>
+   * The unix seconds the session was created.
+   * </pre>
+   *
+   * <code>int64 started = 17 [json_name = "started"];</code>
+   * @return The started.
+   */
+  @java.lang.Override
+  public long getStarted() {
+    return started_;
+  }
+  /**
+   * <pre>
+   * The unix seconds the session was created.
+   * </pre>
+   *
+   * <code>int64 started = 17 [json_name = "started"];</code>
+   * @param value The started to set.
+   */
+  private void setStarted(long value) {
+    
+    started_ = value;
+  }
+  /**
+   * <pre>
+   * The unix seconds the session was created.
+   * </pre>
+   *
+   * <code>int64 started = 17 [json_name = "started"];</code>
+   */
+  private void clearStarted() {
+
+    started_ = 0L;
+  }
+
+  public static final int CONVERSATION_SUMMARY_FIELD_NUMBER = 18;
+  private java.lang.String conversationSummary_;
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @return The conversationSummary.
+   */
+  @java.lang.Override
+  public java.lang.String getConversationSummary() {
+    return conversationSummary_;
+  }
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @return The bytes for conversationSummary.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getConversationSummaryBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(conversationSummary_);
+  }
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @param value The conversationSummary to set.
+   */
+  private void setConversationSummary(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    conversationSummary_ = value;
+  }
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   */
+  private void clearConversationSummary() {
+
+    conversationSummary_ = getDefaultInstance().getConversationSummary();
+  }
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @param value The bytes for conversationSummary to set.
+   */
+  private void setConversationSummaryBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    conversationSummary_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession parseFrom(
@@ -2112,6 +2218,115 @@ public  final class HeadlessSession extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The unix seconds the session was created.
+     * </pre>
+     *
+     * <code>int64 started = 17 [json_name = "started"];</code>
+     * @return The started.
+     */
+    @java.lang.Override
+    public long getStarted() {
+      return instance.getStarted();
+    }
+    /**
+     * <pre>
+     * The unix seconds the session was created.
+     * </pre>
+     *
+     * <code>int64 started = 17 [json_name = "started"];</code>
+     * @param value The started to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStarted(long value) {
+      copyOnWrite();
+      instance.setStarted(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The unix seconds the session was created.
+     * </pre>
+     *
+     * <code>int64 started = 17 [json_name = "started"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearStarted() {
+      copyOnWrite();
+      instance.clearStarted();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @return The conversationSummary.
+     */
+    @java.lang.Override
+    public java.lang.String getConversationSummary() {
+      return instance.getConversationSummary();
+    }
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @return The bytes for conversationSummary.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getConversationSummaryBytes() {
+      return instance.getConversationSummaryBytes();
+    }
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @param value The conversationSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConversationSummary(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setConversationSummary(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearConversationSummary() {
+      copyOnWrite();
+      instance.clearConversationSummary();
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @param value The bytes for conversationSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConversationSummaryBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setConversationSummaryBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.HeadlessSession)
   }
   @java.lang.Override
@@ -2145,11 +2360,14 @@ public  final class HeadlessSession extends
             "host_",
             "designs_",
             io.github.joshsymonds.orrery.gen.orrery.v1.Design.class,
+            "started_",
+            "conversationSummary_",
           };
           java.lang.String info =
-              "\u0000\u0010\u0000\u0000\u0001\u0010\u0010\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0012\u0000\u0000\u0001\u0012\u0012\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0002\u0007\u0208\b\u0208\t\u0002\n\u0007" +
-              "\u000b\u0208\f\u0007\r\u0007\u000e\u0002\u000f\u0208\u0010\u001b";
+              "\u000b\u0208\f\u0007\r\u0007\u000e\u0002\u000f\u0208\u0010\u001b\u0011\u0002\u0012" +
+              "\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

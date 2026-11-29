@@ -333,6 +333,24 @@ func (c controlServer) BringBack(
 	return connect.NewResponse(&orreryv1.BringBackResponse{}), nil
 }
 
+// Rename forwards a rename to the engine with its id and title unchanged, with no step check: the engine refuses a
+// step.
+func (c controlServer) Rename(
+	ctx context.Context,
+	req *connect.Request[orreryv1.RenameRequest],
+) (*connect.Response[orreryv1.RenameResponse], error) {
+	err := c.forward(ctx, func(ctx context.Context, engine enginev1connect.EngineClient) error {
+		_, err := engine.Rename(ctx, connect.NewRequest(&enginev1.RenameRequest{
+			Id: req.Msg.GetId(), Title: req.Msg.GetTitle(),
+		}))
+		return wrapEngine("rename", err)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.RenameResponse{}), nil
+}
+
 // forward runs call against the engine under the control timeout. A nil engine answers unavailable. Any engine
 // error answers as translateError does.
 func (c controlServer) forward(
