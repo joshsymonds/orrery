@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { DesignSchema } from "./gen/orrery/v1/designs_pb";
 import { EpicSchema } from "./gen/orrery/v1/epics_pb";
+import { markDetailOf } from "./epicrow";
 import { RailLineage } from "./inboxrail";
 import { type LineageConvo, railLineage } from "./railtiles";
 import type { Row } from "./rows";
@@ -120,15 +121,18 @@ const heldConvos: LineageConvo[] = [
   {
     key: "sess-tide",
     held: true,
+    row: true,
+    running: [],
     own: [],
     designs: [
       {
         key: "design:tide",
         name: "Tide alerts",
         open: false,
+        steps: [],
         marks: [
-          { key: "epic:tide/alerts", kind: "epic", name: "alerts", open: true },
-          { key: "contract:tide/table", kind: "contract", name: "table", open: false },
+          { key: "epic:tide/alerts", kind: "epic", name: "alerts", open: true, detail: null, ended: false },
+          { key: "contract:tide/table", kind: "contract", name: "table", open: false, detail: null, ended: false },
         ],
       },
     ],
@@ -136,13 +140,16 @@ const heldConvos: LineageConvo[] = [
   {
     key: "sess-harbour",
     held: false,
+    row: true,
+    running: [],
     own: [],
     designs: [
       {
         key: "design:feed",
         name: "Harbour feed",
         open: false,
-        marks: [{ key: "epic:feed/ingest", kind: "epic", name: "ingest", open: false }],
+        steps: [],
+        marks: [{ key: "epic:feed/ingest", kind: "epic", name: "ingest", open: false, detail: null, ended: false }],
       },
     ],
   },
@@ -164,7 +171,9 @@ test("HeldLayout: railLineage marks the held conversation, and gives a designles
   assert.deepEqual(lineage.find((convo) => convo.key === "sess-b"), {
     key: "sess-b",
     held: true,
-    own: [{ key: "epic:repo-a/alpha", kind: "epic", name: "alpha", open: true }],
+    row: true,
+    running: [],
+    own: [{ key: "epic:repo-a/alpha", kind: "epic", name: "alpha", open: true, detail: markDetailOf(undefined), ended: false }],
     designs: [],
   });
   assert.equal(lineage.find((convo) => convo.key === "sess-a")?.held, false, "the other conversation is not held");
@@ -203,13 +212,16 @@ test("HeldLayout: RailLineage draws a held conversation's own marks before its d
     {
       key: "sess-tide",
       held: true,
-      own: [{ key: "epic:tide/alerts", kind: "epic", name: "alerts", open: true }],
+      row: true,
+      running: [],
+      own: [{ key: "epic:tide/alerts", kind: "epic", name: "alerts", open: true, detail: null, ended: false }],
       designs: [
         {
           key: "design:tide",
           name: "Tide alerts",
           open: false,
-          marks: [{ key: "contract:tide/table", kind: "contract", name: "table", open: false }],
+          steps: [],
+          marks: [{ key: "contract:tide/table", kind: "contract", name: "table", open: false, detail: null, ended: false }],
         },
       ],
     },

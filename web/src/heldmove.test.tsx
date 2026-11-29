@@ -213,13 +213,16 @@ const heldDesignLineage: LineageConvo[] = [
   {
     key: "convo:one",
     held: true,
+    row: true,
+    running: [],
     own: [],
     designs: [
       {
         key: "design:d",
         name: "d",
         open: true,
-        marks: [{ key: "epic:in", kind: "epic", name: "in", open: false }],
+        steps: [],
+        marks: [{ key: "epic:in", kind: "epic", name: "in", open: false, detail: null, ended: false }],
       },
     ],
   },
@@ -228,7 +231,9 @@ const heldEpicLineage: LineageConvo[] = [
   {
     key: "convo:two",
     held: true,
-    own: [{ key: "epic:own", kind: "epic", name: "own", open: true }],
+    row: true,
+    running: [],
+    own: [{ key: "epic:own", kind: "epic", name: "own", open: true, detail: null, ended: false }],
     designs: [],
   },
 ];

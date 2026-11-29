@@ -2216,12 +2216,21 @@ export function App({
       openFlyoutItem(item);
     }
   }, [view]);
-  // openLineage is a press on a mark of the rail's lineage. A design's mark opens its card, as its tab does. An epic's or a
+  // openLineage is a press on a mark of the rail's lineage. A design's mark opens its card, as its tab does. A
+  // conversation's mark opens the conversation on its own, as its flyout row does: a card it holds folds back. An epic's or a
   // contract's mark opens it as a flyout row does; openFlyoutItem reads only the item's key and kind, so the rest of the row
   // is left empty.
   const openLineage = (key: string) => {
     if (key.startsWith("design:")) {
       navigated(openDesign)(key.slice("design:".length));
+      return;
+    }
+    const row = shownRows.find((candidate) => candidate.key === key);
+    if (row !== undefined) {
+      if (tiles.some((tile) => (tile.lineage ?? []).some((convo) => convo.key === key && convo.held))) {
+        closeHeld();
+      }
+      openFlyoutItem({ kind: "row", key, row });
       return;
     }
     openFlyoutItem({ kind: "hung", key, name: "", ask: "", changed: 0 });

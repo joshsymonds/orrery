@@ -1630,7 +1630,10 @@ button.act:active, .back:active, .crumb:active { transform: scale(.97); backgrou
   border-radius: var(--o-radius-2); background: none; color: var(--o-ink-3); cursor: pointer; appearance: none; -webkit-appearance: none;
 }
 .lmark:hover { background: var(--o-surface-raised); color: var(--o-ink-1); }
-.lconv { cursor: default; }
+/* The conversation's mark opens the conversation; a design drawn with no conversation of its own has a mark that opens
+   nothing. */
+.lconv:disabled { cursor: default; }
+.lconv:disabled:hover { background: none; color: var(--o-ink-3); }
 .ldesign > .lmark { width: 100%; border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; background: var(--o-surface-side); color: var(--o-ink-1); }
 .lmark.open { background: var(--open); color: var(--o-ink-1); }
 .lmark.open:hover { background: var(--open-hover); }
@@ -1645,6 +1648,21 @@ button.act:active, .back:active, .crumb:active { transform: scale(.97); backgrou
 .lmark.open[data-held="open"]:hover { background: var(--o-ground-open-hover); }
 .lmark.open[data-held="open"]::after { content: ""; position: absolute; top: 0; bottom: 0; left: 100%; width: var(--o-layout-rail-width); background: var(--o-ground-open); }
 .lmark.open[data-held="open"]:hover::after { background: var(--o-ground-open-hover); }
+
+/* Round 8, section 4: the rail's marks and its tab. An epic's mark is its rim, as its tree row's mark, at the glyph's size
+   in its mark's box as the wireframe's rim is in its own; an ended epic's mark is quiet, in ink-4. A running thing, on the
+   tab, is its glyph. While a thing is held the rail has no edge of its own: its last space-8 is the conversation's ground,
+   as the docked inbox's is (D22). The conversation that holds the thing is the tab: its pill is on the bracket's ground,
+   and its project's block runs from where it stood to that strip, so the tab ends at the strip with square right corners. */
+.lmark > .epicmark, .lmark > .glyph { width: var(--o-size-glyph); height: var(--o-size-glyph); }
+.lmark.ended { color: var(--o-ink-4); }
+.panes[data-side="held"] > .rail.start { border-right: 0; background: linear-gradient(to left, var(--o-surface-page) var(--o-space-8), var(--o-surface-side) var(--o-space-8)); }
+.rail-lineage:has(> .lconvo[data-held="tab"]) {
+  align-self: stretch; width: auto; margin: 0 var(--o-space-8) 0 calc((var(--o-layout-rail-width) - var(--o-space-32) - var(--o-space-8)) / 2);
+  padding-right: 0; border-radius: var(--o-radius-2) 0 0 var(--o-radius-2);
+}
+.lconvo[data-held="tab"] { border-radius: var(--o-radius-3) 0 0 var(--o-radius-3); background: var(--o-surface-raised); }
+.lconvo[data-held="tab"] .lmark:not([data-held]):hover { background: var(--o-surface-pressed); }
 
 /* A project's flyout, beside the rail over the page: its head with the project's name, counts and path, its rows that wait
    and then its new rows, which scroll when they are long, the line that counts the rest, and its foot. App sets its top
