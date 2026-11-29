@@ -1,3 +1,4 @@
+import { toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -35,7 +36,7 @@ import { findMatches } from "./find";
 import { type Followed, follow } from "./follow";
 import type { RouteRegistry } from "./gen/orrery/v1/accounts_pb";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
-import type { Design } from "./gen/orrery/v1/designs_pb";
+import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
 import type { Epic, EpicHistoryEntry, EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { InAppNotice, NoticeKey } from "./gen/orrery/v1/notice_pb";
 import type { HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
@@ -2883,6 +2884,8 @@ export function App({
       ? undefined
       : designs.find((candidate) => candidate.contracts.some((listed) => listed.id === contract.id));
   const contractDesignId = contractDesign?.id ?? "";
+  // contractDesignListing is the design's listing as Designs.List gives it, which the contract's band reads again on.
+  const contractDesignListing = contractDesign === undefined ? "" : toJsonString(DesignSchema, contractDesign);
   const contractDesignKey = contractDesign === undefined ? "" : designReadKey(contractDesign, rows);
   useEffect(() => {
     if (contractDesignId !== "") {
