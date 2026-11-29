@@ -936,7 +936,7 @@ CREATE TABLE design_questions (
     maker_reason TEXT NOT NULL DEFAULT '',
     delegation TEXT NOT NULL DEFAULT '',
     answerer TEXT NOT NULL DEFAULT '',
-    answered INTEGER NOT NULL DEFAULT 0,
+    answered INTEGER NOT NULL DEFAULT 0, choices TEXT NOT NULL DEFAULT '[]', reason TEXT NOT NULL DEFAULT '', concerns TEXT NOT NULL DEFAULT '[]', place TEXT NOT NULL DEFAULT '' CHECK (place IN ('', 'design', 'contract', 'phone')),
     PRIMARY KEY (design, seq)
 );
 CREATE TABLE design_dispositions (
@@ -1019,7 +1019,7 @@ CREATE TABLE design_log (
     session TEXT NOT NULL,         -- a sessions row id; no reference to sessions
     what TEXT NOT NULL,
     ids TEXT NOT NULL,             -- JSON array of strings
-    words TEXT NOT NULL,
+    words TEXT NOT NULL, place TEXT NOT NULL DEFAULT '' CHECK (place IN ('', 'design', 'contract', 'phone')),
     PRIMARY KEY (design, seq)
 );
 CREATE TABLE design_step_reads (
@@ -1270,6 +1270,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,127,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,128,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

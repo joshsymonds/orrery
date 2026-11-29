@@ -236,6 +236,7 @@ type DesignLog struct {
 	What    string
 	Ids     string
 	Words   string
+	Place   string
 }
 
 type DesignQuestion struct {
@@ -255,6 +256,10 @@ type DesignQuestion struct {
 	Delegation     string
 	Answerer       string
 	Answered       int64
+	Choices        string
+	Reason         string
+	Concerns       string
+	Place          string
 }
 
 type DesignStep struct {
