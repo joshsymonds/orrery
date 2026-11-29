@@ -109,7 +109,8 @@ func gathererTestHistoryLines(commit string) string {
 // holds judged runs of R1 and R2 and a run of R1 with no verdict. The brief's block lists the latest three judged runs
 // of R1, oldest first, each with its revision, phase, the argv its capture ran, its exit, verdict and judge reason, and
 // leaves out the oldest, the run of R2 and the run with no verdict. The prompt states the rule for an earlier run whose
-// command ran no test, and that a brief whose tests are not at its commit yet is captured as given.
+// command ran no test, and that a brief whose tests are not at its commit yet may take the cheapest capture that shows
+// they are not there.
 func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 	t.Parallel()
 	repo, base := captureTestRepo(t)
@@ -128,13 +129,14 @@ func TestGathererPromptListsTheEarlierJudgedRunsOfEachBriefsItem(t *testing.T) {
 		"  When an earlier judged run of a brief's item was judged not to show its conclusion because its command " +
 			"ran no test, or not the tests the conclusion names, the same command at a commit with the same tests " +
 			"shows the same. Change the command so it runs what the conclusion names: a capture may run any argv, " +
-			"not only the brief's capture argv. When no command at the brief's commit can show it although the tests " +
-			"its conclusion names are there, leave the brief without a capture, and say in the note that the item's " +
-			"evidence needs amending, naming the item and the judge's reason.\n",
-		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or " +
-			"before a later task adds them, run the brief's capture argv as given. A run that finds no test, such as " +
-			"pytest's exit 5, is the evidence that the conclusion does not hold there yet; the judge records it, so " +
-			"never leave such a brief without a capture.\n",
+			"not only the brief's capture argv. When no command at the brief's commit can show it, leave the brief " +
+			"with `orrery evidence leave`, and a reason that names the item and the judge's reason and says that the " +
+			"item's evidence needs amending.\n",
+		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or before a " +
+			"later task adds them, the brief may take any capture that shows its tests are not there yet, the cheapest " +
+			"the gatherer judges will show it, such as its capture argv narrowed to the packages it names. A run that " +
+			"finds no test, such as pytest's exit 5, is the evidence that the conclusion does not hold there yet; the " +
+			"judge records it. Such a brief is never left without a capture.\n",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)

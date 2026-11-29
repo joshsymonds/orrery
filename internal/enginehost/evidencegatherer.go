@@ -660,12 +660,12 @@ func briefBlock(run store.EvidenceRun, captures []store.Capture, earlier []judge
 }
 
 // gathererPrompt returns the prompt of the gatherer of epic. It says what the gatherer is for, lists the runners a
-// capture can run under, with local first, names the orrery commands that capture and attach evidence, which the
-// gatherer runs from its shell, since a step has no orrery MCP tools, and says that a capture reaches its briefs when it
-// ends, so the gatherer does not wait for it. It states the rules it gathers by, among them that a command an earlier
-// judged run showed to run no test, or not the tests its conclusion names, is changed rather than run again, and that a
-// brief no command can show is left with a note that its item's evidence needs amending. blocks are the briefs, each as
-// briefBlock gives it.
+// capture can run under, with local first, names the orrery commands that capture, list, attach and leave evidence,
+// which the gatherer runs from its shell, since a step has no orrery MCP tools, and says that a capture reaches its
+// briefs when it ends, so the gatherer does not wait for it. It states the rules it gathers by: what a command costs,
+// how captures are shared, that a command an earlier judged run showed to run no test, or not the tests its conclusion
+// names, is changed rather than run again, and that a brief no command can show is left with `orrery evidence leave`
+// and a reason that names its item's evidence as needing amending. blocks are the briefs, each as briefBlock gives it.
 func gathererPrompt(epic string, runners []ProjectRunner, blocks []string) string {
 	lines := make([]string, 0, 3+2*len(blocks)+len(runners)+13)
 	lines = append(lines,
@@ -697,30 +697,46 @@ func gathererPrompt(epic string, runners []ProjectRunner, blocks []string) strin
 			"ARGV...: runs ARGV at SHA under the runner (local when --runner is left out), as a capture of each brief "+
 			"RUN it answers, and keeps each file listed. It prints the capture's id. When the capture ends, orrery "+
 			"attaches it to each of those briefs still open, so do not wait for it or attach it yourself.",
-		"  orrery evidence attach CAPTURE RUN...: attaches an ended capture, such as an earlier one at a brief's "+
-			"commit, to the briefs it answers, and prints each run it moved.",
+		"  orrery evidence captures --commit SHA: lists every capture at SHA, from every epic, with its state (queued, "+
+			"running or ended) and the briefs it answers.",
+		"  orrery evidence attach CAPTURE RUN...: attaches a capture to the briefs it answers and prints each run it "+
+			"moved. The capture may be queued or running as well as ended, such as an earlier one at a brief's commit: "+
+			"a capture that has not ended joins its briefs, so it reaches them when it ends.",
+		"  orrery evidence leave RUN... --reason TEXT: leaves each brief RUN without a capture, with TEXT as the reason.",
 		"  orrery evidence get RUN [NAME]: writes an evidence run's kept file NAME, or its log, to stdout.",
 		"",
 		"Rules:",
-		"  Run one capture per distinct command at a commit, with a --brief for every brief it shows.",
+		"  A command costs what it builds, not what it runs: a test-name filter still builds and links every package "+
+			"its pattern names. Prefer a command scoped to the packages that hold the tests a conclusion names.",
+		"  Briefs at one commit whose tests can run in one command may share one capture, such as `-run 'A|B'` over "+
+			"their packages, since each brief is judged on its own tests. Such a capture must keep every brief's "+
+			"results within the limit below.",
+		"  Before starting a capture, look at the captures at the commit (the brief block lists the ended ones, and "+
+			"`orrery evidence captures` lists every state) and attach to one that shows the brief, queued or running, "+
+			"rather than start the same build again.",
+		"  Captures at one commit take turns in one worktree.",
+		"  A capture keeps only the newest 1 MiB of its stdout and of its stderr, so a shared command must keep every "+
+			"brief's results within that. A brief whose item names artifacts needs a capture that keeps them, with --file.",
 		"  Run the narrowest command that shows each conclusion.",
 		"  Run a heavy command on the runner whose note favors it.",
+		"  Choose a runner by its state as well as its note, since captures already queued or running on it start later.",
 		"  An earlier capture at a brief's commit may be attached to that brief when it shows the conclusion; "+
 			"judge that yourself.",
 		"  When an earlier judged run of a brief's item was judged not to show its conclusion because its command "+
 			"ran no test, or not the tests the conclusion names, the same command at a commit with the same tests "+
 			"shows the same. Change the command so it runs what the conclusion names: a capture may run any argv, "+
-			"not only the brief's capture argv. When no command at the brief's commit can show it although the tests "+
-			"its conclusion names are there, leave the brief without a capture, and say in the note that the item's "+
-			"evidence needs amending, naming the item and the judge's reason.",
-		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or "+
-			"before a later task adds them, run the brief's capture argv as given. A run that finds no test, such as "+
-			"pytest's exit 5, is the evidence that the conclusion does not hold there yet; the judge records it, so "+
-			"never leave such a brief without a capture.",
+			"not only the brief's capture argv. When no command at the brief's commit can show it, leave the brief "+
+			"with `orrery evidence leave`, and a reason that names the item and the judge's reason and says that the "+
+			"item's evidence needs amending.",
+		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or before a "+
+			"later task adds them, the brief may take any capture that shows its tests are not there yet, the cheapest "+
+			"the gatherer judges will show it, such as its capture argv narrowed to the packages it names. A run that "+
+			"finds no test, such as pytest's exit 5, is the evidence that the conclusion does not hold there yet; the "+
+			"judge records it. Such a brief is never left without a capture.",
 		"",
-		"Finish as soon as every brief has a capture started or attached, with status done and a note: what you "+
-			"started or attached, and the reason any brief is left without a capture. A capture that captures "+
-			"nothing brings its brief back to a gatherer.",
+		"Finish once every brief has a capture started, attached or joined, or is left with `orrery evidence leave`, "+
+			"with status done and a note: what you started, attached or joined, and the reason any brief is left. A "+
+			"capture that captures nothing brings its brief back to a gatherer.",
 	)
 	return strings.Join(lines, "\n")
 }
