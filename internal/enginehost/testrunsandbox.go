@@ -161,10 +161,10 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // hide the owner's private directories: its .claude, and its configuration directory, XDG_CONFIG_HOME or .config. The
 // writable directories are its cache directory, XDG_CACHE_HOME or .cache, where build tools keep their caches, the
 // Gradle home GRADLE_USER_HOME names, which orreryd keeps in its state directory (GradleEnviron), and what that home's
-// links to the user's own Gradle home lead to (gradleSharedTargets). The runtime
-// directory is XDG_RUNTIME_DIR. The service takes each variable of the gate's environment whose name systemd can set
-// (envName). A hidden directory or runtime directory the host does not hold is left out, since a
-// mount over it would create it. A sandbox that cannot be made is an error that says why.
+// links to the user's own Gradle home lead to (gradleSharedTargets). The runtime directory is XDG_RUNTIME_DIR. The
+// service takes each variable of the gate's environment whose name systemd can set (envName). A hidden directory or
+// runtime directory the host does not hold is left out, since a mount over it would create it. A sandbox that cannot
+// be made is an error that says why.
 func (n *NodeChecks) sandboxOf(
 	ctx context.Context, host hostexec.Host, worktree string, check store.NodeCheck,
 ) (testRunSandbox, error) {
