@@ -150,6 +150,18 @@ func (r *stepRun) autoResumeLimited(ctx context.Context, resets time.Time) error
 	})
 }
 
+// probeResumeLimited sends the automatic resume to a run held by a limit with no known reset, stored at since. It runs
+// in the loop goroutine. A run that no limit holds, or whose limit names a reset, refuses with ErrStepNotLimited and
+// sends nothing. The prompt carries the PromptID derived from the step and since, so each limit's resume is sent once.
+func (r *stepRun) probeResumeLimited(ctx context.Context, since time.Time) error {
+	if !r.limited || !r.limitResets.IsZero() {
+		return ErrStepNotLimited
+	}
+	return r.resumeWith(ctx, StepPrompt{
+		Text: stepResumePrompt, Sender: store.PromptSenderEngine, PromptID: resumePromptID(r.id, since.Unix()),
+	})
+}
+
 // resumeWith sends prompt to a limited run, which respawns its released process in its session. It runs in the loop
 // goroutine. A failed Continue ends the step failed. A
 // sent resume clears the limit, moves the loop into turn, restarts an agent gate step's limit from now, so the wait for the
@@ -266,6 +278,21 @@ func (s *Steps) AutoResume(ctx context.Context, id string, resets time.Time) err
 	}
 	return run.do(ctx, func(ctx context.Context) error {
 		return run.autoResumeLimited(ctx, resets)
+	})
+}
+
+// ProbeResume resumes the step with id that a usage limit with no known reset, stored at since, holds, as AutoResume
+// resumes one whose reset has passed. The due pass calls it once a limit reading shows the step's account usable again,
+// or once the row's backoff has passed. It refuses as AutoResume does, with ErrStepNotLimited for a step that no such
+// limit holds.
+func (s *Steps) ProbeResume(ctx context.Context, id string, since time.Time) error {
+	defer s.calls.enter()()
+	run, err := s.runOf(ctx, id)
+	if err != nil {
+		return err
+	}
+	return run.do(ctx, func(ctx context.Context) error {
+		return run.probeResumeLimited(ctx, since)
 	})
 }
 

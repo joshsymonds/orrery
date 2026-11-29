@@ -102,7 +102,7 @@ func sameReleaseRun(a, b store.ReleaseRun) bool {
 		a.Start == b.Start && a.Head == b.Head && a.Reason == b.Reason && a.Passed == b.Passed && a.At.Equal(b.At)
 }
 
-// passedRound returns a round of the release integrator at attempt 1 and position 4, the round of generation 1, that
+// passedRound returns a round of the release integrator at attempt 1 and position 2, the round of generation 1, that
 // passed with the merge m2 as its head.
 func passedRound() store.ReleaseRun {
 	return store.ReleaseRun{
@@ -200,8 +200,8 @@ func TestRecordIntegratorRoundStoresItsReviews(t *testing.T) {
 func TestReleaseGenerationArithmetic(t *testing.T) {
 	t.Parallel()
 	if got := []int64{store.ReleaseIntegratorPosition(0), store.ReleaseIntegratorPosition(2)}; !slices.Equal(
-		got, []int64{1, 7}) {
-		t.Errorf("integrator positions = %v, want [1 7]", got)
+		got, []int64{1, 3}) {
+		t.Errorf("integrator positions = %v, want [1 3]", got)
 	}
 	if got := []int64{store.ReleaseReviewPosition(0, 2, 1), store.ReleaseReviewPosition(1, 2, 2)}; !slices.Equal(
 		got, []int64{1, 4}) {

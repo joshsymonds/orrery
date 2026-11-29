@@ -57,7 +57,12 @@ func TestTellReachesSteererHookFiresOnceForTellWrite(t *testing.T) {
 	createSteerEpic(t, s, steerAlpha, "Steer alpha")
 	record := recordCallerEvents(t, s, func() ([]SteererTell, error) { return s.UndeliveredTells(ctx) })
 
-	if err := s.TellEpic(ctx, steerAlpha, "check the gate", steerTellAt()); err != nil {
+	if err := s.TellEpic(
+		ctx,
+		steerAlpha,
+		Tell{Text: "check the gate", Audience: TellOwner},
+		steerTellAt(),
+	); err != nil {
 		t.Fatalf("TellEpic: %v", err)
 	}
 	if record.calls != 1 || len(record.seen) != 1 || len(record.seen[0]) != 1 {
@@ -76,7 +81,7 @@ func TestTellReachesSteererUndeliveredListsPlainTellsInOrderUntilMarked(t *testi
 	for _, tell := range []struct{ epic, text string }{
 		{steerBeta, "beta first"}, {steerAlpha, "alpha first"}, {steerAlpha, "alpha second"},
 	} {
-		if err := s.TellEpic(ctx, tell.epic, tell.text, steerTellAt()); err != nil {
+		if err := s.TellEpic(ctx, tell.epic, Tell{Text: tell.text, Audience: TellOwner}, steerTellAt()); err != nil {
 			t.Fatalf("TellEpic %q: %v", tell.text, err)
 		}
 	}
@@ -88,10 +93,13 @@ func TestTellReachesSteererUndeliveredListsPlainTellsInOrderUntilMarked(t *testi
 	}
 
 	want := []SteererTell{
-		{Epic: steerAlpha, Title: "Steer alpha", Seq: 1, Text: "alpha first", At: steerTellAt()},
-		{Epic: steerAlpha, Title: "Steer alpha", Seq: 2, Text: "alpha second", At: steerTellAt()},
-		{Epic: steerBeta, Title: "Steer beta", Seq: 1, Text: "beta first", At: steerTellAt()},
-		{Epic: steerBeta, Title: "Steer beta", Seq: 2, Text: "beta answer", At: steerTellAt(), Question: 4},
+		{Epic: steerAlpha, Title: "Steer alpha", Seq: 1, Text: "alpha first", At: steerTellAt(), Audience: TellOwner},
+		{Epic: steerAlpha, Title: "Steer alpha", Seq: 2, Text: "alpha second", At: steerTellAt(), Audience: TellOwner},
+		{Epic: steerBeta, Title: "Steer beta", Seq: 1, Text: "beta first", At: steerTellAt(), Audience: TellOwner},
+		{
+			Epic: steerBeta, Title: "Steer beta", Seq: 2, Text: "beta answer", At: steerTellAt(), Question: 4,
+			Audience: TellOwner,
+		},
 	}
 	got, err := s.UndeliveredTells(ctx)
 	if err != nil {
@@ -138,7 +146,9 @@ func TestTellReachesSteererEndEpicTellStoredDelivered(t *testing.T) {
 		t.Errorf("steerer_delivered of the done ending tell = %d, want 1", delivered)
 	}
 
-	want := []SteererTell{{Epic: steerBeta, Title: "Steer beta", Seq: 1, Text: "beta built", At: steerTellAt()}}
+	want := []SteererTell{{
+		Epic: steerBeta, Title: "Steer beta", Seq: 1, Text: "beta built", At: steerTellAt(), Audience: TellOwner,
+	}}
 	got, err := s.UndeliveredTells(ctx)
 	if err != nil {
 		t.Fatalf("UndeliveredTells: %v", err)
@@ -153,7 +163,7 @@ func TestTellDeliveredOnceUnknownTellMatchesErrNoTell(t *testing.T) {
 	ctx := context.Background()
 	s := openEpicStore(t)
 	createSteerEpic(t, s, steerAlpha, "Steer alpha")
-	if err := s.TellEpic(ctx, steerAlpha, "only tell", steerTellAt()); err != nil {
+	if err := s.TellEpic(ctx, steerAlpha, Tell{Text: "only tell", Audience: TellOwner}, steerTellAt()); err != nil {
 		t.Fatalf("TellEpic: %v", err)
 	}
 
@@ -209,14 +219,16 @@ func TestTellDeliveredOnceMigrationMarksStoredTellsDelivered(t *testing.T) {
 	}
 
 	// A tell stored after the migration starts undelivered, so the empty listing above is not for want of a row.
-	if err := s.TellEpic(ctx, seededEpic, "stored after", steerTellAt()); err != nil {
+	if err := s.TellEpic(ctx, seededEpic, Tell{Text: "stored after", Audience: TellOwner}, steerTellAt()); err != nil {
 		t.Fatalf("TellEpic after migration: %v", err)
 	}
 	tells, err = s.UndeliveredTells(ctx)
 	if err != nil {
 		t.Fatalf("UndeliveredTells after new tell: %v", err)
 	}
-	want := []SteererTell{{Epic: seededEpic, Title: "Epic one", Seq: 3, Text: "stored after", At: steerTellAt()}}
+	want := []SteererTell{{
+		Epic: seededEpic, Title: "Epic one", Seq: 3, Text: "stored after", At: steerTellAt(), Audience: TellOwner,
+	}}
 	if !reflect.DeepEqual(tells, want) {
 		t.Fatalf("undelivered tells after a new tell = %v, want %v", tells, want)
 	}

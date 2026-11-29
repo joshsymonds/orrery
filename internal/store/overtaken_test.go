@@ -121,7 +121,9 @@ func TestReleaseOvertakesEachOpenQuestionWithADecisionAndATell(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UndeliveredTells: %v", err)
 	}
-	wantUndelivered := []SteererTell{{Epic: claimEpic, Title: "Synthetic epic", Seq: 2, Text: tell, At: at}}
+	wantUndelivered := []SteererTell{{
+		Epic: claimEpic, Title: "Synthetic epic", Seq: 2, Text: tell, At: at, Audience: TellOwner,
+	}}
 	if !reflect.DeepEqual(undelivered, wantUndelivered) {
 		t.Errorf("tells the steerer is owed = %+v, want %+v: the release tell rides the phase event, the "+
 			"overtaken one is sent", undelivered, wantUndelivered)

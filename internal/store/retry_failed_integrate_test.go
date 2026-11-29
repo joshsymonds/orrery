@@ -16,7 +16,10 @@ const (
 const retryComposed = `{"base":"base-1","candidate":"rev-1","composed":[{"task":1,"commit":"c1"}],"leftOut":[]}`
 
 // retryNotParked is the refusal of a RetryNode that has no integrate run of its node to rerun.
-const retryNotParked = "node integrate of epic " + integrateEpic + " is not parked"
+const retryNotParked = "node integrate of epic " + integrateEpic + " is not parked" + retryNothing
+
+// retryNothing ends the refusal of a retry on an epic that has no run a retry reruns and no parked loop.
+const retryNothing = ", and no run of the epic is parked or its node's latest failed integrate run, so no retry reruns anything"
 
 // retryParkReason is the park reason the retry tests park integrateEpic with.
 const retryParkReason = "epic not built: R1 is not green"
@@ -114,6 +117,26 @@ func TestRetryFailedIntegrateRerunsLatestFailedRunKeepingRevisionAndResult(t *te
 		s.RetryNode(ctx, integrateEpic, "integrate", Maker{By: MakerOwner}, time.Unix(1700000000, 0)),
 		retryNotParked,
 	)
+}
+
+// TestRetryOfANodeWithNothingToRerunNamesTheFailedIntegrateRun checks that a retry of a node with nothing to rerun is
+// refused with the runs a retry does rerun: here the latest integrate run, which ended failed, and not the earlier one
+// it superseded. The refusal changes nothing.
+func TestRetryOfANodeWithNothingToRerunNamesTheFailedIntegrateRun(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openIntegrateStore(t)
+	failIntegrateRun(t, s, retryEarlierBatch, "id-s1", "rev-earlier", "earlier red")
+	failIntegrateRun(t, s, retryLatestBatch, "id-s2", "rev-1", "lint failed")
+	parkIntegrateEpic(t, s)
+
+	requireRefusal(
+		t,
+		s.RetryNode(ctx, integrateEpic, "plan/S9/check", Maker{By: MakerOwner}, time.Unix(1700000000, 0)),
+		"node plan/S9/check of epic "+integrateEpic+" is not parked; a retry of one of these paths reruns it: "+
+			retryLatestBatch+" (failed integrate)",
+	)
+	requireParkOfIntegrateEpic(t, s, retryParkReason)
 }
 
 // TestRetryFailedIntegrateRefusesRunningRun checks that RetryNode of an integrate run that is running is a

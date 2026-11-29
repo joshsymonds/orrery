@@ -114,8 +114,13 @@ func TestLimitedTurnWithAKnownResetPausesWithSourceLimitAndStoresTheEpicDueRow(t
 	}
 }
 
-func TestLimitedTurnWithoutAResetTimePausesWithSourceLimitAndStoresNoDueRow(t *testing.T) {
+// TestLimitedTurnWithoutAResetTimePausesWithSourceLimitAndStoresAProbeRow: a planner turn's limit with no reset pauses
+// the epic as a limit and stores the epic's probe row, stored at the limit, so the due pass resumes it on a reading or
+// its backoff rather than waiting on the owner. A second limit of the epic after a resume counts as its second attempt,
+// and ResumeDueEpic resumes the epic from a probe row.
+func TestLimitedTurnWithoutAResetTimePausesWithSourceLimitAndStoresAProbeRow(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
 	freeLimitOf(t, s, claimTurnOf(t, s), time.Time{})
@@ -126,8 +131,25 @@ func TestLimitedTurnWithoutAResetTimePausesWithSourceLimitAndStoresNoDueRow(t *t
 	if got := pauseSourceOf(t, s); got != "limit" {
 		t.Errorf("pause source after a limit with no reset = %q, want limit", got)
 	}
-	if got := dueIDs(t, s); len(got) != 0 {
-		t.Errorf("due rows after a limit with no reset = %v, want none", got)
+	rows, err := s.DueResumes(ctx)
+	if err != nil {
+		t.Fatalf("DueResumes: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Kind != dueKindEpic || rows[0].Target != claimEpic || !rows[0].Probe ||
+		!rows[0].Resets.IsZero() || !rows[0].Since.Equal(failedAt()) || rows[0].Attempt != 1 {
+		t.Fatalf("due rows after a limit with no reset = %+v, want the epic's probe row at the limit, attempt 1", rows)
+	}
+	resumed, err := s.ResumeDueEpic(ctx, rows[0].ID)
+	if err != nil || !resumed {
+		t.Fatalf("ResumeDueEpic of the probe row = %v, %v; want resumed", resumed, err)
+	}
+	if paused, _ := epicFlags(t, s); paused != 0 {
+		t.Errorf("paused after the probe row resumed = %d, want 0", paused)
+	}
+
+	freeLimitOf(t, s, claimTurnOf(t, s), time.Time{})
+	if rows, err = s.DueResumes(ctx); err != nil || len(rows) != 1 || rows[0].Attempt != 2 {
+		t.Errorf("due rows after a second limit = %+v, %v; want one probe row at attempt 2", rows, err)
 	}
 }
 

@@ -2,116 +2,145 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
-	"strings"
+	"strconv"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// BoundChain is the chain of the planner park an epic holds at the bound of its chain, which waits on the planner's call:
-// whether the park is the same problem as an earlier park of the chain, back with no progress, or a new one. Seq and Park
-// are the seq and reason of the held park. Earlier holds the reason of each earlier park of the chain, in park order.
-// Actions holds one line for each planner action taken or refused on the chain, as actionLines gives it. Changes holds
-// what moved in the epic since the chain's previous park, as changeLines gives it. The zero BoundChain is no such park.
-type BoundChain struct {
-	Seq     int64
-	Park    string
-	Earlier []string
-	Actions []string
-	Changes []string
+// taskSubject returns the subject of the park of task seq: T<seq>, the name the task has in the store's rows.
+func taskSubject(seq int64) string {
+	return "T" + strconv.FormatInt(seq, 10)
 }
 
-// BoundChain returns the chain of the park epic holds at the bound of its chain and waiting on the planner's call, or the
-// zero BoundChain when it holds none. An unknown epic is ErrNoEpic.
-func (s *Store) BoundChain(ctx context.Context, epic string) (BoundChain, error) {
-	queries := sqlcgen.New(s.read)
+// plannerParked reports whether an epic parked with reason, of class, holds a planner park: one the planner answers.
+func plannerParked(reason, class string) bool {
+	return reason != "" && !ParkClass(class).OpensQuestion()
+}
+
+// parkChainOf returns the chain a planner park of class with subject joins: the chain of the epic's latest park row
+// with that class and subject. A task park with no such row joins the chain of the task it replaces, followed back
+// through the replacements of that task. It returns 0 when the park starts a chain.
+func parkChainOf(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, class ParkClass, subject string,
+) (int64, error) {
+	latest, found, err := latestParkOf(ctx, queries, epic, class, subject)
+	if err != nil {
+		return 0, err
+	}
+	if found {
+		return latest.Chain, nil
+	}
+	if class != ParkClassTask {
+		return 0, nil
+	}
+	replaced, err := queries.ReplacedEpicTask(ctx, sqlcgen.ReplacedEpicTaskParams{Epic: epic, Subject: subject})
+	if err != nil {
+		return 0, fmt.Errorf("read the task that %s of epic %s replaces: %w", subject, epic, err)
+	}
+	if replaced == 0 {
+		return 0, nil
+	}
+	return parkChainOf(ctx, queries, epic, class, taskSubject(replaced))
+}
+
+// latestParkOf returns the epic's latest park row of class with subject, and whether it has one.
+func latestParkOf(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, class ParkClass, subject string,
+) (sqlcgen.EpicPark, bool, error) {
+	park, err := queries.GetLatestEpicParkOf(ctx, sqlcgen.GetLatestEpicParkOfParams{
+		Epic: epic, Class: string(class), Subject: subject,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlcgen.EpicPark{}, false, nil
+	}
+	if err != nil {
+		return sqlcgen.EpicPark{}, false, fmt.Errorf("read the latest park of epic %s: %w", epic, err)
+	}
+	return park, true, nil
+}
+
+// latestEpicPark returns the epic's latest park row, which is the planner park the epic holds when it holds one, and
+// whether it has one.
+func latestEpicPark(ctx context.Context, queries *sqlcgen.Queries, epic string) (sqlcgen.EpicPark, bool, error) {
+	park, err := queries.GetLatestEpicPark(ctx, epic)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlcgen.EpicPark{}, false, nil
+	}
+	if err != nil {
+		return sqlcgen.EpicPark{}, false, fmt.Errorf("read the latest park of epic %s: %w", epic, err)
+	}
+	return park, true, nil
+}
+
+// chainActions returns the actions taken or refused on chain of epic, in turn then position order.
+func chainActions(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, chain int64,
+) ([]sqlcgen.PlannerAction, error) {
+	actions, err := queries.ListEpicChainActions(ctx, sqlcgen.ListEpicChainActionsParams{Epic: epic, Chain: chain})
+	if err != nil {
+		return nil, fmt.Errorf("list actions of chain %d of epic %s: %w", chain, epic, err)
+	}
+	return actions, nil
+}
+
+// parkPlanner parks epic with park as the planner class of subject, in the caller's write, and stores the park as a row
+// of epic_parks that records the epic's stored base and candidate. The park joins the chain parkChainOf gives it, or
+// starts one. The planner answers every planner park, whatever its chain holds and however many parks came before it:
+// the chain is the park's history, which the turn that answers it reads (Store.ParkHistory), and the caller wakes the
+// planner.
+func parkPlanner(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	class ParkClass,
+	subject string,
+	park string,
+	at time.Time,
+) error {
 	head, err := epicHead(ctx, queries, epic)
 	if err != nil {
-		return BoundChain{}, err
+		return err
 	}
-	held, found, err := heldBoundPark(ctx, queries, epic, head)
-	if err != nil || !found {
-		return BoundChain{}, err
-	}
-	parks, err := queries.ListEpicChainParks(ctx, sqlcgen.ListEpicChainParksParams{Epic: epic, Chain: held.Chain})
+	chain, err := parkChainOf(ctx, queries, epic, class, subject)
 	if err != nil {
-		return BoundChain{}, fmt.Errorf("list parks of chain %d of epic %s: %w", held.Chain, epic, err)
+		return err
 	}
-	chain := BoundChain{Seq: held.Seq, Park: held.Reason}
-	var previous sqlcgen.EpicPark
-	for _, park := range parks {
-		if park.Seq < held.Seq {
-			chain.Earlier = append(chain.Earlier, park.Reason)
-			previous = park
+	highest, err := queries.MaxEpicParkSeq(ctx, epic)
+	if err != nil {
+		return fmt.Errorf("read park count of epic %s: %w", epic, err)
+	}
+	seq := highest + 1
+	if chain == 0 {
+		chain = seq
+	}
+	if err = queries.InsertEpicPark(ctx, sqlcgen.InsertEpicParkParams{
+		Epic: epic, Seq: seq, Class: string(class), Subject: subject, Chain: chain, Reason: park, Created: at.Unix(),
+		StoredBase: head.StoredBase, Candidate: head.Candidate,
+	}); err != nil {
+		return fmt.Errorf("insert park %d of epic %s: %w", seq, epic, err)
+	}
+	return setPark(ctx, queries, epic, park, class)
+}
+
+// actionPark returns the seq of the planner park action answers, or 0 when it answers none. An action answers the
+// planner park its epic holds when its control runs. Every action of a turn counts, though an earlier action of the
+// turn may have ended the park, so an action with no planner park held answers the park an earlier action of its turn
+// answered.
+func actionPark(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, head sqlcgen.Epic) (int64, error) {
+	if plannerParked(head.Parked, head.ParkClass) {
+		held, found, err := latestEpicPark(ctx, queries, action.Epic)
+		if err != nil || !found {
+			return 0, err
 		}
+		return held.Seq, nil
 	}
-	actions, err := chainActions(ctx, queries, epic, held.Chain)
+	park, err := queries.MaxTurnActionPark(ctx, sqlcgen.MaxTurnActionParkParams{Epic: action.Epic, Turn: action.Turn})
 	if err != nil {
-		return BoundChain{}, err
+		return 0, fmt.Errorf("read the park of turn %d of epic %s: %w", action.Turn, action.Epic, err)
 	}
-	if chain.Actions, err = actionLines(actions); err != nil {
-		return BoundChain{}, err
-	}
-	if previous.Seq != 0 {
-		if chain.Changes, err = changeLines(ctx, queries, epic, previous, held); err != nil {
-			return BoundChain{}, err
-		}
-	}
-	return chain, nil
-}
-
-// changeLines returns what moved in epic between park previous and park held, as the store records it: the stored base
-// and the candidate each park recorded, then the node runs that ended passed after previous was stored, by path, then
-// the release steps that passed after it, by position and attempt. A head that did not move is named as unchanged, and an
-// empty one as none.
-func changeLines(
-	ctx context.Context, queries *sqlcgen.Queries, epic string, previous, held sqlcgen.EpicPark,
-) ([]string, error) {
-	passed, err := queries.ListEpicNodeRunsPassedAfter(ctx, sqlcgen.ListEpicNodeRunsPassedAfterParams{
-		Epic: epic, After: previous.Created,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list node runs of epic %s passed since park %d: %w", epic, previous.Seq, err)
-	}
-	steps, err := queries.ListEpicReleaseStepsPassedAfter(ctx, sqlcgen.ListEpicReleaseStepsPassedAfterParams{
-		Epic: epic, After: previous.Created,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list release steps of epic %s passed since park %d: %w", epic, previous.Seq, err)
-	}
-	released := make([]string, 0, len(steps))
-	for _, step := range steps {
-		released = append(released, fmt.Sprintf("step %d at attempt %d", step.Position, step.Attempt))
-	}
-	return []string{
-		headLine("stored base", previous.StoredBase, held.StoredBase),
-		headLine("candidate", previous.Candidate, held.Candidate),
-		"node runs passed since: " + joinedOrNone(passed),
-		"release steps passed since: " + joinedOrNone(released),
-	}, nil
-}
-
-// headLine returns the line that names head as it was at the earlier park, then, and at the held park, now: unchanged
-// when the two are the same, and each as none when it is empty.
-func headLine(head, then, now string) string {
-	if then == now {
-		return fmt.Sprintf("%s: unchanged at %s", head, commitOrNone(now))
-	}
-	return fmt.Sprintf("%s: %s then, %s now", head, commitOrNone(then), commitOrNone(now))
-}
-
-// commitOrNone returns commit, or none when it is empty.
-func commitOrNone(commit string) string {
-	if commit == "" {
-		return "none"
-	}
-	return commit
-}
-
-// joinedOrNone returns items joined by commas, or none when there are none.
-func joinedOrNone(items []string) string {
-	if len(items) == 0 {
-		return "none"
-	}
-	return strings.Join(items, ", ")
+	return park, nil
 }

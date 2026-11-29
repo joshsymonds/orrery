@@ -317,7 +317,7 @@ func (op StepReturn) applyEngine(ctx context.Context, queries *sqlcgen.Queries, 
 	return nil
 }
 
-func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
+func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
 	row, err := requireStep(ctx, queries, op.ID)
 	if err != nil {
 		return err
@@ -340,11 +340,15 @@ func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ 
 	}); err != nil {
 		return fmt.Errorf("update loop of step %s: %w", op.ID, err)
 	}
-	// StepEnd closed the due rows of an ended step, so a limit that arrives after the end stores none.
-	if op.Limited && !op.LimitResets.IsZero() && row.EndValue == "" {
-		return insertDueResume(ctx, queries, dueKindStep, op.ID, op.LimitResets.Unix())
+	// StepEnd closed the due rows of an ended step, so a limit that arrives after the end stores none. A limit with no
+	// known reset stores a probe row, which a limit reading or the backoff resumes.
+	switch {
+	case !op.Limited || row.EndValue != "":
+		return nil
+	case op.LimitResets.IsZero():
+		return insertProbeDueResume(ctx, queries, dueKindStep, op.ID, now)
 	}
-	return nil
+	return insertDueResume(ctx, queries, dueKindStep, op.ID, op.LimitResets.Unix())
 }
 
 func (op StepGate) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {

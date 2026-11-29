@@ -33,6 +33,9 @@ func openWorkStore(t *testing.T) (*store.Store, *sql.DB) {
 }
 
 // requireRefusalError fails unless err is a RefusalError whose text is want.
+// workNothing ends the refusal of a retry of a node on an epic with no run a retry reruns and no parked loop.
+const workNothing = ", and no run of the epic is parked or its node's latest failed integrate run, so no retry reruns anything"
+
 func requireRefusalError(t *testing.T, err error, want string) {
 	t.Helper()
 	var refusal store.RefusalError
@@ -174,16 +177,44 @@ func TestCheckNodeRefsOnlyAddsTellsOnce(t *testing.T) {
 		t.Fatalf("EndNodes: %v", err)
 	}
 
-	if err := s.CheckNodeRefs(ctx, workEpic, "check", 1, []string{"moved a"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"check",
+		1,
+		[]store.Tell{{Text: "moved a", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("CheckNodeRefs: %v", err)
 	}
-	if err := s.CheckNodeRefs(ctx, workEpic, "check", 1, []string{"moved b"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"check",
+		1,
+		[]store.Tell{{Text: "moved b", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("repeat CheckNodeRefs: %v", err)
 	}
-	if err := s.CheckNodeRefs(ctx, workEpic, "check", 2, []string{"moved c"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"check",
+		2,
+		[]store.Tell{{Text: "moved c", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("CheckNodeRefs at another attempt: %v", err)
 	}
-	if err := s.CheckNodeRefs(ctx, workEpic, "done", 1, []string{"moved d"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"done",
+		1,
+		[]store.Tell{{Text: "moved d", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("CheckNodeRefs of an ended run: %v", err)
 	}
 
@@ -491,7 +522,7 @@ func TestRetryNodeTurnsParkedRunRunningAtNextAttempt(t *testing.T) {
 	requireRefusalError(
 		t,
 		s.RetryNode(ctx, workEpic, "check", store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0)),
-		"node check of epic "+workEpic+" is not parked",
+		"node check of epic "+workEpic+" is not parked"+workNothing,
 	)
 	requireNodeRuns(t, s, workEpic, want)
 }
@@ -510,7 +541,7 @@ func TestRetryNodeWithoutParkedRunIsRefused(t *testing.T) {
 
 	for _, node := range []string{"check", "missing"} {
 		err := s.RetryNode(ctx, workEpic, node, store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0))
-		requireRefusalError(t, err, "node "+node+" of epic "+workEpic+" is not parked")
+		requireRefusalError(t, err, "node "+node+" of epic "+workEpic+" is not parked"+workNothing)
 	}
 	requireNodeRuns(t, s, workEpic, []store.NodeRun{
 		{Path: "check", ID: "id-check", Node: "check", Kind: "gate", Attempt: 1,
@@ -522,7 +553,7 @@ func TestRetryNodeWithoutParkedRunIsRefused(t *testing.T) {
 }
 
 // TestRetryNodeNamingAParkedLoopIsRefused checks that a parked loop is not retried as a node: the loop and the epic's
-// park stay as ParkLoop left them, since a loop takes its extra round from RetryEpic.
+// park stay as ParkLoop left them, since a loop takes its extra round from RetryEpic, which the refusal names.
 func TestRetryNodeNamingAParkedLoopIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -538,7 +569,8 @@ func TestRetryNodeNamingAParkedLoopIsRefused(t *testing.T) {
 	}
 
 	err := s.RetryNode(ctx, workEpic, "r", store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0))
-	requireRefusalError(t, err, "node r of epic "+workEpic+" is not parked")
+	requireRefusalError(t, err, "node r of epic "+workEpic+" is not parked; a retry of the epic with no node "+
+		"grants one more round to the parked loop r")
 	requireNodeRuns(t, s, workEpic, []store.NodeRun{
 		{Path: "r", ID: "id-r", Node: "r", Kind: "loop", LoopRound: 1, State: store.NodeParked,
 			Started: nodeStartedAt()},

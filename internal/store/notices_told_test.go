@@ -100,7 +100,7 @@ func TestPutNoticeMarksItsTellToldInTheWriteThatStoresTheRow(t *testing.T) {
 	createEpic(t, s, fullEpic(claimEpic))
 	endTurnOfClaimEpic(t, s)
 	if err := s.SetTaskBuildTelling(
-		ctx, claimEpic, 1, TaskBuild{}, TaskBuild{}, []string{"synthetic tell"}, claimedAt(),
+		ctx, claimEpic, 1, TaskBuild{}, TaskBuild{}, []Tell{{Text: "synthetic tell", Audience: TellOwner}}, claimedAt(),
 	); err != nil {
 		t.Fatalf("SetTaskBuildTelling: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestPutNoticeWithAMarkOfAMissingTellStoresNothingAndMarksNothing(t *testing
 	createEpic(t, s, fullEpic(claimEpic))
 	endTurnOfClaimEpic(t, s)
 	if err := s.SetTaskBuildTelling(
-		ctx, claimEpic, 1, TaskBuild{}, TaskBuild{}, []string{"synthetic tell"}, claimedAt(),
+		ctx, claimEpic, 1, TaskBuild{}, TaskBuild{}, []Tell{{Text: "synthetic tell", Audience: TellOwner}}, claimedAt(),
 	); err != nil {
 		t.Fatalf("SetTaskBuildTelling: %v", err)
 	}

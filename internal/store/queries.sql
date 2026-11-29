@@ -592,16 +592,6 @@ SELECT * FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC;
 SELECT DISTINCT host, pane, session, epic, limit_key, alert FROM notice_history
 WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert;
 
--- name: InsertToldLimitStep :exec
-INSERT INTO told_limit_steps (limit_key, step) VALUES (?, ?)
-ON CONFLICT (limit_key, step) DO NOTHING;
-
--- name: DeleteToldLimit :exec
-DELETE FROM told_limit_steps WHERE limit_key = ?;
-
--- name: ListToldLimitSteps :many
-SELECT * FROM told_limit_steps ORDER BY limit_key, step;
-
 -- name: InsertEpic :exec
 INSERT INTO epics (id, repository, base, stored_base, title, approved, intent, care, approach, release_then, checks,
     phase, created, changed, workflow, workflow_text, workflow_sha256, phase_at, steerer, host)
@@ -1282,7 +1272,7 @@ SELECT * FROM epic_task_refused WHERE epic = ? ORDER BY task, created, path;
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_tells WHERE epic = ?;
 
 -- name: InsertEpicTell :exec
-INSERT INTO epic_tells (epic, seq, text, at, told) VALUES (?, ?, ?, ?, 0);
+INSERT INTO epic_tells (epic, seq, text, at, told, audience) VALUES (?, ?, ?, ?, 0, ?);
 
 -- name: InsertEpicQuestionTell :exec
 INSERT INTO epic_tells (epic, seq, text, at, told, question) VALUES (?, ?, ?, ?, 0, ?);
@@ -1294,7 +1284,8 @@ SELECT * FROM epic_tells WHERE epic = ? ORDER BY seq;
 UPDATE epic_tells SET told = 1 WHERE epic = ? AND seq = ?;
 
 -- name: ListUndeliveredEpicTells :many
-SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question
+SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question,
+    epic_tells.audience
 FROM epic_tells JOIN epics ON epics.id = epic_tells.epic
 WHERE epic_tells.steerer_delivered = 0
 ORDER BY epic_tells.epic, epic_tells.seq;
@@ -1569,6 +1560,38 @@ WHERE NOT EXISTS (
       AND due_resumes.resets >= sqlc.arg(resets)
 );
 
+-- name: CountProbeDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1;
+
+-- name: InsertProbeDueResume :exec
+INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account)
+SELECT sqlc.arg(id), sqlc.arg(kind), sqlc.arg(target), 0, 'due', 1, sqlc.arg(since), sqlc.arg(attempt),
+    sqlc.arg(stuck), sqlc.arg(told), sqlc.arg(account)
+WHERE NOT EXISTS (
+    SELECT 1 FROM due_resumes
+    WHERE due_resumes.kind = sqlc.arg(kind) AND due_resumes.target = sqlc.arg(target) AND due_resumes.state = 'due'
+);
+
+-- name: GetLatestProbeDueResumeOf :one
+SELECT * FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1 ORDER BY attempt DESC LIMIT 1;
+
+-- name: MarkProbeDueResumeBlind :exec
+UPDATE due_resumes SET blind = 1, account = ? WHERE id = ? AND probe = 1;
+
+-- name: MarkDueResumeTold :exec
+UPDATE due_resumes SET told = 1 WHERE id = ?;
+
+-- name: ListStuckDueResumesOfEpic :many
+SELECT due_resumes.* FROM due_resumes
+WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND (
+    (due_resumes.kind = 'epic' AND due_resumes.target = sqlc.arg(epic))
+    OR (due_resumes.kind = 'step' AND due_resumes.target IN (SELECT steps.id FROM steps WHERE steps.epic = sqlc.arg(epic)))
+)
+ORDER BY due_resumes.kind, due_resumes.target;
+
+-- name: CountOpenDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND state = 'due';
+
 -- name: GetDueResume :one
 SELECT * FROM due_resumes WHERE id = ?;
 
@@ -1758,20 +1781,12 @@ WHERE epic = sqlc.arg(epic) AND turn = sqlc.arg(turn) AND position = sqlc.arg(po
 SELECT CAST(COALESCE(MAX(park), 0) AS INTEGER) FROM planner_actions WHERE epic = ? AND turn = ?;
 
 -- name: InsertEpicPark :exec
-INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, state, stored_base, candidate)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, stored_base, candidate)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
--- name: SetEpicParkState :exec
-UPDATE epic_parks SET state = sqlc.arg(state) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
-
--- RenewEpicParkChain moves the park seq of an epic, stored at the bound of its chain, to a chain of its own, which its
--- seq numbers, and makes it a park the planner answers. A park that is not at the bound is left as it is.
--- name: RenewEpicParkChain :execrows
-UPDATE epic_parks SET chain = seq, state = 'planner'
-WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'bound';
-
--- name: ListLatestEpicParks :many
-SELECT * FROM epic_parks WHERE epic = sqlc.arg(epic) ORDER BY seq DESC LIMIT sqlc.arg(count);
+-- ListEpicParksBefore lists the park rows of an epic stored before the park seq, the latest first.
+-- name: ListEpicParksBefore :many
+SELECT * FROM epic_parks WHERE epic = sqlc.arg(epic) AND seq < sqlc.arg(seq) ORDER BY seq DESC;
 
 -- LatestEpicPass returns the latest time, in unix seconds, a node run of an epic ended passed or a release step of it
 -- passed, or 0 when none has.

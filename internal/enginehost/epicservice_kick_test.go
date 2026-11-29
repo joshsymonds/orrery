@@ -105,5 +105,7 @@ func TestEpicKickMapsEachStoreRefusalToItsCode(t *testing.T) {
 		t.Fatalf("FreeTurn: %v", err)
 	}
 	wantConnectError(t, kick(epicServiceID), connect.CodeFailedPrecondition,
-		"epic "+epicServiceID+" is parked; orrery epic retry "+epicServiceID+" ends the park before a kick")
+		"epic "+epicServiceID+" is parked on a question the planner does not answer, so no turn claims a kick until "+
+			"the park ends; answer the park question with epic_answer, or end the park with orrery epic retry "+
+			epicServiceID+", then kick it")
 }

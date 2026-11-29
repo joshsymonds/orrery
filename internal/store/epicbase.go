@@ -38,9 +38,9 @@ func (s *Store) MoveEpicBase(ctx context.Context, epic, from, to string, at time
 	return moved, nil
 }
 
-// TellEpic adds text to epic as one tell, written at at, in one write.
-func (s *Store) TellEpic(ctx context.Context, epic, text string, at time.Time) error {
+// TellEpic adds tell to epic as one tell for its audience, written at at, in one write.
+func (s *Store) TellEpic(ctx context.Context, epic string, tell Tell, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		return insertTell(ctx, queries, epic, text, at)
+		return insertTellTo(ctx, queries, epic, tell.Text, tell.Audience, at)
 	})
 }

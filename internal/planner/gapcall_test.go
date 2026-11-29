@@ -18,7 +18,7 @@ func gapCallTrigger(id, key string) store.EpicTrigger {
 // woke.
 func gapCallRefusals(raw string, triggers []store.EpicTrigger) []string {
 	check := returnCheck(
-		context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, givenGaps(triggers), false,
+		context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, givenGaps(triggers),
 	)
 	return check(json.RawMessage(raw))
 }

@@ -15,6 +15,8 @@ type ToldMark struct {
 	Seq        int64
 	Tell       bool
 	Escalation bool
+	// Due, when not empty, names the stuck due row the notice tells of, and the mark is that row's told mark.
+	Due string
 }
 
 // NoticeRow is one pending notice. Exactly one of Pane, Session and Epic names what it is about. Host is the orrery
@@ -67,6 +69,12 @@ func (s *Store) PutNotice(ctx context.Context, row NoticeRow) error {
 // turn, tell or question that does not exist is an error matching ErrNoTurn, ErrNoTell or ErrNoQuestion, which fails
 // that write.
 func markToldIn(ctx context.Context, queries *sqlcgen.Queries, told ToldMark) error {
+	if told.Due != "" {
+		if err := queries.MarkDueResumeTold(ctx, told.Due); err != nil {
+			return fmt.Errorf("mark due resume %s told: %w", told.Due, err)
+		}
+		return nil
+	}
 	if told.Escalation {
 		rows, err := queries.SetEpicQuestionEscalationTold(ctx, sqlcgen.SetEpicQuestionEscalationToldParams{
 			Epic: told.Epic, Seq: told.Seq,

@@ -611,6 +611,22 @@ func (q *Queries) CountMemberGrants(ctx context.Context, member string) (int64, 
 	return count, err
 }
 
+const countOpenDueResumesOf = `-- name: CountOpenDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND state = 'due'
+`
+
+type CountOpenDueResumesOfParams struct {
+	Kind   string
+	Target string
+}
+
+func (q *Queries) CountOpenDueResumesOf(ctx context.Context, arg CountOpenDueResumesOfParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOpenDueResumesOf, arg.Kind, arg.Target)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOpenRequirementAmendments = `-- name: CountOpenRequirementAmendments :one
 SELECT COUNT(*) FROM epic_amendments
 WHERE epic = ? AND requirement = ? AND state IN ('checking', 'capturing')
@@ -659,6 +675,22 @@ func (q *Queries) CountPendingEpicTriggers(ctx context.Context, epic string) (in
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const countProbeDueResumesOf = `-- name: CountProbeDueResumesOf :one
+SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1
+`
+
+type CountProbeDueResumesOfParams struct {
+	Kind   string
+	Target string
+}
+
+func (q *Queries) CountProbeDueResumesOf(ctx context.Context, arg CountProbeDueResumesOfParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countProbeDueResumesOf, arg.Kind, arg.Target)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const countRouteContext = `-- name: CountRouteContext :one
@@ -1136,15 +1168,6 @@ type DeleteStaleEngineTextParams struct {
 
 func (q *Queries) DeleteStaleEngineText(ctx context.Context, arg DeleteStaleEngineTextParams) error {
 	_, err := q.db.ExecContext(ctx, deleteStaleEngineText, arg.Cutoff, arg.Live)
-	return err
-}
-
-const deleteToldLimit = `-- name: DeleteToldLimit :exec
-DELETE FROM told_limit_steps WHERE limit_key = ?
-`
-
-func (q *Queries) DeleteToldLimit(ctx context.Context, limitKey string) error {
-	_, err := q.db.ExecContext(ctx, deleteToldLimit, limitKey)
 	return err
 }
 
@@ -1741,7 +1764,7 @@ func (q *Queries) GetDesignQuestion(ctx context.Context, arg GetDesignQuestionPa
 }
 
 const getDueResume = `-- name: GetDueResume :one
-SELECT id, kind, target, resets, state FROM due_resumes WHERE id = ?
+SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account FROM due_resumes WHERE id = ?
 `
 
 func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error) {
@@ -1753,6 +1776,13 @@ func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error
 		&i.Target,
 		&i.Resets,
 		&i.State,
+		&i.Probe,
+		&i.Since,
+		&i.Attempt,
+		&i.Blind,
+		&i.Stuck,
+		&i.Told,
+		&i.Account,
 	)
 	return i, err
 }
@@ -2439,7 +2469,7 @@ func (q *Queries) GetLatestEndedEpicTurn(ctx context.Context, epic string) (Epic
 }
 
 const getLatestEpicPark = `-- name: GetLatestEpicPark :one
-SELECT epic, seq, class, subject, chain, reason, created, state, stored_base, candidate FROM epic_parks WHERE epic = ? ORDER BY seq DESC LIMIT 1
+SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate FROM epic_parks WHERE epic = ? ORDER BY seq DESC LIMIT 1
 `
 
 func (q *Queries) GetLatestEpicPark(ctx context.Context, epic string) (EpicPark, error) {
@@ -2453,7 +2483,6 @@ func (q *Queries) GetLatestEpicPark(ctx context.Context, epic string) (EpicPark,
 		&i.Chain,
 		&i.Reason,
 		&i.Created,
-		&i.State,
 		&i.StoredBase,
 		&i.Candidate,
 	)
@@ -2461,7 +2490,7 @@ func (q *Queries) GetLatestEpicPark(ctx context.Context, epic string) (EpicPark,
 }
 
 const getLatestEpicParkOf = `-- name: GetLatestEpicParkOf :one
-SELECT epic, seq, class, subject, chain, reason, created, state, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND class = ?2 AND subject = ?3
+SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND class = ?2 AND subject = ?3
 ORDER BY seq DESC LIMIT 1
 `
 
@@ -2482,9 +2511,37 @@ func (q *Queries) GetLatestEpicParkOf(ctx context.Context, arg GetLatestEpicPark
 		&i.Chain,
 		&i.Reason,
 		&i.Created,
-		&i.State,
 		&i.StoredBase,
 		&i.Candidate,
+	)
+	return i, err
+}
+
+const getLatestProbeDueResumeOf = `-- name: GetLatestProbeDueResumeOf :one
+SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1 ORDER BY attempt DESC LIMIT 1
+`
+
+type GetLatestProbeDueResumeOfParams struct {
+	Kind   string
+	Target string
+}
+
+func (q *Queries) GetLatestProbeDueResumeOf(ctx context.Context, arg GetLatestProbeDueResumeOfParams) (DueResume, error) {
+	row := q.db.QueryRowContext(ctx, getLatestProbeDueResumeOf, arg.Kind, arg.Target)
+	var i DueResume
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Target,
+		&i.Resets,
+		&i.State,
+		&i.Probe,
+		&i.Since,
+		&i.Attempt,
+		&i.Blind,
+		&i.Stuck,
+		&i.Told,
+		&i.Account,
 	)
 	return i, err
 }
@@ -4150,8 +4207,8 @@ func (q *Queries) InsertEpicNodeRun(ctx context.Context, arg InsertEpicNodeRunPa
 }
 
 const insertEpicPark = `-- name: InsertEpicPark :exec
-INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, state, stored_base, candidate)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_parks (epic, seq, class, subject, chain, reason, created, stored_base, candidate)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicParkParams struct {
@@ -4162,7 +4219,6 @@ type InsertEpicParkParams struct {
 	Chain      int64
 	Reason     string
 	Created    int64
-	State      string
 	StoredBase string
 	Candidate  string
 }
@@ -4176,7 +4232,6 @@ func (q *Queries) InsertEpicPark(ctx context.Context, arg InsertEpicParkParams) 
 		arg.Chain,
 		arg.Reason,
 		arg.Created,
-		arg.State,
 		arg.StoredBase,
 		arg.Candidate,
 	)
@@ -4954,14 +5009,15 @@ func (q *Queries) InsertEpicTaskVersion(ctx context.Context, arg InsertEpicTaskV
 }
 
 const insertEpicTell = `-- name: InsertEpicTell :exec
-INSERT INTO epic_tells (epic, seq, text, at, told) VALUES (?, ?, ?, ?, 0)
+INSERT INTO epic_tells (epic, seq, text, at, told, audience) VALUES (?, ?, ?, ?, 0, ?)
 `
 
 type InsertEpicTellParams struct {
-	Epic string
-	Seq  int64
-	Text string
-	At   int64
+	Epic     string
+	Seq      int64
+	Text     string
+	At       int64
+	Audience string
 }
 
 func (q *Queries) InsertEpicTell(ctx context.Context, arg InsertEpicTellParams) error {
@@ -4970,6 +5026,7 @@ func (q *Queries) InsertEpicTell(ctx context.Context, arg InsertEpicTellParams) 
 		arg.Seq,
 		arg.Text,
 		arg.At,
+		arg.Audience,
 	)
 	return err
 }
@@ -5554,6 +5611,41 @@ func (q *Queries) InsertPlannerUnresolvable(ctx context.Context, arg InsertPlann
 	return err
 }
 
+const insertProbeDueResume = `-- name: InsertProbeDueResume :exec
+INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account)
+SELECT ?1, ?2, ?3, 0, 'due', 1, ?4, ?5,
+    ?6, ?7, ?8
+WHERE NOT EXISTS (
+    SELECT 1 FROM due_resumes
+    WHERE due_resumes.kind = ?2 AND due_resumes.target = ?3 AND due_resumes.state = 'due'
+)
+`
+
+type InsertProbeDueResumeParams struct {
+	ID      string
+	Kind    string
+	Target  string
+	Since   int64
+	Attempt int64
+	Stuck   int64
+	Told    int64
+	Account string
+}
+
+func (q *Queries) InsertProbeDueResume(ctx context.Context, arg InsertProbeDueResumeParams) error {
+	_, err := q.db.ExecContext(ctx, insertProbeDueResume,
+		arg.ID,
+		arg.Kind,
+		arg.Target,
+		arg.Since,
+		arg.Attempt,
+		arg.Stuck,
+		arg.Told,
+		arg.Account,
+	)
+	return err
+}
+
 const insertPromptState = `-- name: InsertPromptState :execrows
 INSERT INTO prompt_states (session_id, write_id, state)
 SELECT ?1, ?2, ?3
@@ -5820,21 +5912,6 @@ func (q *Queries) InsertToldEpicTell(ctx context.Context, arg InsertToldEpicTell
 		arg.Text,
 		arg.At,
 	)
-	return err
-}
-
-const insertToldLimitStep = `-- name: InsertToldLimitStep :exec
-INSERT INTO told_limit_steps (limit_key, step) VALUES (?, ?)
-ON CONFLICT (limit_key, step) DO NOTHING
-`
-
-type InsertToldLimitStepParams struct {
-	LimitKey string
-	Step     string
-}
-
-func (q *Queries) InsertToldLimitStep(ctx context.Context, arg InsertToldLimitStepParams) error {
-	_, err := q.db.ExecContext(ctx, insertToldLimitStep, arg.LimitKey, arg.Step)
 	return err
 }
 
@@ -7214,7 +7291,7 @@ func (q *Queries) ListDesigns(ctx context.Context) ([]Design, error) {
 }
 
 const listDueResumes = `-- name: ListDueResumes :many
-SELECT id, kind, target, resets, state FROM due_resumes WHERE state = 'due' ORDER BY resets, id
+SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account FROM due_resumes WHERE state = 'due' ORDER BY resets, id
 `
 
 func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
@@ -7232,6 +7309,13 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 			&i.Target,
 			&i.Resets,
 			&i.State,
+			&i.Probe,
+			&i.Since,
+			&i.Attempt,
+			&i.Blind,
+			&i.Stuck,
+			&i.Told,
+			&i.Account,
 		); err != nil {
 			return nil, err
 		}
@@ -7585,7 +7669,7 @@ func (q *Queries) ListEpicChainActions(ctx context.Context, arg ListEpicChainAct
 }
 
 const listEpicChainParks = `-- name: ListEpicChainParks :many
-SELECT epic, seq, class, subject, chain, reason, created, state, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND chain = ?2 ORDER BY seq
+SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND chain = ?2 ORDER BY seq
 `
 
 type ListEpicChainParksParams struct {
@@ -7610,7 +7694,6 @@ func (q *Queries) ListEpicChainParks(ctx context.Context, arg ListEpicChainParks
 			&i.Chain,
 			&i.Reason,
 			&i.Created,
-			&i.State,
 			&i.StoredBase,
 			&i.Candidate,
 		); err != nil {
@@ -8286,6 +8369,49 @@ func (q *Queries) ListEpicNodeRunsPassedAfter(ctx context.Context, arg ListEpicN
 			return nil, err
 		}
 		items = append(items, path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEpicParksBefore = `-- name: ListEpicParksBefore :many
+SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate FROM epic_parks WHERE epic = ?1 AND seq < ?2 ORDER BY seq DESC
+`
+
+type ListEpicParksBeforeParams struct {
+	Epic string
+	Seq  int64
+}
+
+// ListEpicParksBefore lists the park rows of an epic stored before the park seq, the latest first.
+func (q *Queries) ListEpicParksBefore(ctx context.Context, arg ListEpicParksBeforeParams) ([]EpicPark, error) {
+	rows, err := q.db.QueryContext(ctx, listEpicParksBefore, arg.Epic, arg.Seq)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicPark
+	for rows.Next() {
+		var i EpicPark
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Seq,
+			&i.Class,
+			&i.Subject,
+			&i.Chain,
+			&i.Reason,
+			&i.Created,
+			&i.StoredBase,
+			&i.Candidate,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -9770,7 +9896,7 @@ func (q *Queries) ListEpicTasks(ctx context.Context, epic string) ([]EpicTask, e
 }
 
 const listEpicTells = `-- name: ListEpicTells :many
-SELECT epic, seq, text, at, told, question, steerer_delivered FROM epic_tells WHERE epic = ? ORDER BY seq
+SELECT epic, seq, text, at, told, question, steerer_delivered, audience FROM epic_tells WHERE epic = ? ORDER BY seq
 `
 
 func (q *Queries) ListEpicTells(ctx context.Context, epic string) ([]EpicTell, error) {
@@ -9790,6 +9916,7 @@ func (q *Queries) ListEpicTells(ctx context.Context, epic string) ([]EpicTell, e
 			&i.Told,
 			&i.Question,
 			&i.SteererDelivered,
+			&i.Audience,
 		); err != nil {
 			return nil, err
 		}
@@ -11063,49 +11190,6 @@ func (q *Queries) ListLabelledSteps(ctx context.Context, task string) ([]Step, e
 			&i.LinesRemoved,
 			&i.Host,
 			&i.Purpose,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLatestEpicParks = `-- name: ListLatestEpicParks :many
-SELECT epic, seq, class, subject, chain, reason, created, state, stored_base, candidate FROM epic_parks WHERE epic = ?1 ORDER BY seq DESC LIMIT ?2
-`
-
-type ListLatestEpicParksParams struct {
-	Epic  string
-	Count int64
-}
-
-func (q *Queries) ListLatestEpicParks(ctx context.Context, arg ListLatestEpicParksParams) ([]EpicPark, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestEpicParks, arg.Epic, arg.Count)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []EpicPark
-	for rows.Next() {
-		var i EpicPark
-		if err := rows.Scan(
-			&i.Epic,
-			&i.Seq,
-			&i.Class,
-			&i.Subject,
-			&i.Chain,
-			&i.Reason,
-			&i.Created,
-			&i.State,
-			&i.StoredBase,
-			&i.Candidate,
 		); err != nil {
 			return nil, err
 		}
@@ -13433,20 +13517,38 @@ func (q *Queries) ListStepFacts(ctx context.Context, ids []string) ([]ListStepFa
 	return items, nil
 }
 
-const listToldLimitSteps = `-- name: ListToldLimitSteps :many
-SELECT limit_key, step FROM told_limit_steps ORDER BY limit_key, step
+const listStuckDueResumesOfEpic = `-- name: ListStuckDueResumesOfEpic :many
+SELECT due_resumes.id, due_resumes.kind, due_resumes.target, due_resumes.resets, due_resumes.state, due_resumes.probe, due_resumes.since, due_resumes.attempt, due_resumes.blind, due_resumes.stuck, due_resumes.told, due_resumes.account FROM due_resumes
+WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND (
+    (due_resumes.kind = 'epic' AND due_resumes.target = ?1)
+    OR (due_resumes.kind = 'step' AND due_resumes.target IN (SELECT steps.id FROM steps WHERE steps.epic = ?1))
+)
+ORDER BY due_resumes.kind, due_resumes.target
 `
 
-func (q *Queries) ListToldLimitSteps(ctx context.Context) ([]ToldLimitStep, error) {
-	rows, err := q.db.QueryContext(ctx, listToldLimitSteps)
+func (q *Queries) ListStuckDueResumesOfEpic(ctx context.Context, epic string) ([]DueResume, error) {
+	rows, err := q.db.QueryContext(ctx, listStuckDueResumesOfEpic, epic)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ToldLimitStep
+	var items []DueResume
 	for rows.Next() {
-		var i ToldLimitStep
-		if err := rows.Scan(&i.LimitKey, &i.Step); err != nil {
+		var i DueResume
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Target,
+			&i.Resets,
+			&i.State,
+			&i.Probe,
+			&i.Since,
+			&i.Attempt,
+			&i.Blind,
+			&i.Stuck,
+			&i.Told,
+			&i.Account,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -13520,7 +13622,8 @@ func (q *Queries) ListUnansweredBriefsOfGatherer(ctx context.Context, gatherer s
 }
 
 const listUndeliveredEpicTells = `-- name: ListUndeliveredEpicTells :many
-SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question
+SELECT epic_tells.epic, epics.title, epic_tells.seq, epic_tells.text, epic_tells.at, epic_tells.question,
+    epic_tells.audience
 FROM epic_tells JOIN epics ON epics.id = epic_tells.epic
 WHERE epic_tells.steerer_delivered = 0
 ORDER BY epic_tells.epic, epic_tells.seq
@@ -13533,6 +13636,7 @@ type ListUndeliveredEpicTellsRow struct {
 	Text     string
 	At       int64
 	Question int64
+	Audience string
 }
 
 func (q *Queries) ListUndeliveredEpicTells(ctx context.Context) ([]ListUndeliveredEpicTellsRow, error) {
@@ -13551,6 +13655,7 @@ func (q *Queries) ListUndeliveredEpicTells(ctx context.Context) ([]ListUndeliver
 			&i.Text,
 			&i.At,
 			&i.Question,
+			&i.Audience,
 		); err != nil {
 			return nil, err
 		}
@@ -13913,6 +14018,15 @@ func (q *Queries) MarkAllNoticeHistoryRead(ctx context.Context) error {
 	return err
 }
 
+const markDueResumeTold = `-- name: MarkDueResumeTold :exec
+UPDATE due_resumes SET told = 1 WHERE id = ?
+`
+
+func (q *Queries) MarkDueResumeTold(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, markDueResumeTold, id)
+	return err
+}
+
 const markEpicTellSteererDelivered = `-- name: MarkEpicTellSteererDelivered :execrows
 UPDATE epic_tells SET steerer_delivered = 1 WHERE epic = ? AND seq = ?
 `
@@ -13998,6 +14112,20 @@ func (q *Queries) MarkNoticeHistoryRead(ctx context.Context, arg MarkNoticeHisto
 		arg.Alert,
 		arg.Time,
 	)
+	return err
+}
+
+const markProbeDueResumeBlind = `-- name: MarkProbeDueResumeBlind :exec
+UPDATE due_resumes SET blind = 1, account = ? WHERE id = ? AND probe = 1
+`
+
+type MarkProbeDueResumeBlindParams struct {
+	Account string
+	ID      string
+}
+
+func (q *Queries) MarkProbeDueResumeBlind(ctx context.Context, arg MarkProbeDueResumeBlindParams) error {
+	_, err := q.db.ExecContext(ctx, markProbeDueResumeBlind, arg.Account, arg.ID)
 	return err
 }
 
@@ -14686,26 +14814,6 @@ func (q *Queries) RenameLLMAccount(ctx context.Context, arg RenameLLMAccountPara
 	return result.RowsAffected()
 }
 
-const renewEpicParkChain = `-- name: RenewEpicParkChain :execrows
-UPDATE epic_parks SET chain = seq, state = 'planner'
-WHERE epic = ?1 AND seq = ?2 AND state = 'bound'
-`
-
-type RenewEpicParkChainParams struct {
-	Epic string
-	Seq  int64
-}
-
-// RenewEpicParkChain moves the park seq of an epic, stored at the bound of its chain, to a chain of its own, which its
-// seq numbers, and makes it a park the planner answers. A park that is not at the bound is left as it is.
-func (q *Queries) RenewEpicParkChain(ctx context.Context, arg RenewEpicParkChainParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renewEpicParkChain, arg.Epic, arg.Seq)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const replacedEpicTask = `-- name: ReplacedEpicTask :one
 SELECT CAST(COALESCE(MIN(failed.seq), 0) AS INTEGER)
 FROM epic_tasks AS failed
@@ -15099,21 +15207,6 @@ type SetEpicNodeCheckGrantParams struct {
 
 func (q *Queries) SetEpicNodeCheckGrant(ctx context.Context, arg SetEpicNodeCheckGrantParams) error {
 	_, err := q.db.ExecContext(ctx, setEpicNodeCheckGrant, arg.GrantID, arg.Holder, arg.ID)
-	return err
-}
-
-const setEpicParkState = `-- name: SetEpicParkState :exec
-UPDATE epic_parks SET state = ?1 WHERE epic = ?2 AND seq = ?3
-`
-
-type SetEpicParkStateParams struct {
-	State string
-	Epic  string
-	Seq   int64
-}
-
-func (q *Queries) SetEpicParkState(ctx context.Context, arg SetEpicParkStateParams) error {
-	_, err := q.db.ExecContext(ctx, setEpicParkState, arg.State, arg.Epic, arg.Seq)
 	return err
 }
 

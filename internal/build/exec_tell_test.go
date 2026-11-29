@@ -16,12 +16,12 @@ import (
 // SetTaskBuildTelling and each ParkTask is handed recorded in telling and parks.
 type tellStore struct {
 	*store.Store
-	telling [][]string
-	parks   [][]string
+	telling [][]store.Tell
+	parks   [][]store.Tell
 }
 
 func (s *tellStore) SetTaskBuildTelling(
-	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []string, at time.Time,
+	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []store.Tell, at time.Time,
 ) error {
 	s.telling = append(s.telling, tells)
 	return s.Store.SetTaskBuildTelling(ctx, epic, seq, from, to, tells, at)
@@ -29,7 +29,7 @@ func (s *tellStore) SetTaskBuildTelling(
 
 func (s *tellStore) ParkTask(
 	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, class store.ParkClass, reason string,
-	at time.Time, tells ...string,
+	at time.Time, tells ...store.Tell,
 ) error {
 	s.parks = append(s.parks, tells)
 	return s.Store.ParkTask(ctx, epic, seq, from, to, class, reason, at, tells...)
@@ -44,7 +44,7 @@ type refusingStore struct {
 }
 
 func (s *refusingStore) SetTaskBuildTelling(
-	_ context.Context, _ string, _ int64, _, _ store.TaskBuild, tells []string, _ time.Time,
+	_ context.Context, _ string, _ int64, _, _ store.TaskBuild, tells []store.Tell, _ time.Time,
 ) error {
 	s.telling = append(s.telling, tells)
 	return errRefused
@@ -57,7 +57,7 @@ type parkRefusingStore struct {
 
 func (s *parkRefusingStore) ParkTask(
 	_ context.Context, _ string, _ int64, _, _ store.TaskBuild, _ store.ParkClass, _ string, _ time.Time,
-	tells ...string,
+	tells ...store.Tell,
 ) error {
 	s.parks = append(s.parks, tells)
 	return errRefused
@@ -75,6 +75,12 @@ func isFeatureMove(text, commit string) bool {
 	return strings.HasPrefix(text, "T1 implementer moved refs/heads/feature (") && strings.Contains(text, commit)
 }
 
+// isFeatureMoveTell reports whether tell is the tell of the implementer's move of refs/heads/feature to commit, for no
+// one: a move's tell is routed to no surface.
+func isFeatureMoveTell(tell store.Tell, commit string) bool {
+	return isFeatureMove(tell.Text, commit) && tell.Audience == store.TellNone
+}
+
 // TestPassRefMoveIsToldInTheMoveWrite covers R3 and R4: a ref move that does not park reaches the store in the one
 // write that moves the build, with its tell.
 func TestPassRefMoveIsToldInTheMoveWrite(t *testing.T) {
@@ -90,7 +96,7 @@ func TestPassRefMoveIsToldInTheMoveWrite(t *testing.T) {
 	f.pass()
 
 	if len(tells.telling) != 1 || len(tells.telling[0]) != 1 ||
-		!isFeatureMove(tells.telling[0][0], commit) {
+		!isFeatureMoveTell(tells.telling[0][0], commit) {
 		t.Errorf("SetTaskBuildTelling tells = %q, want the move of refs/heads/feature to %s in one write",
 			tells.telling, commit)
 	}
@@ -123,7 +129,7 @@ func TestPassParkingRefCheckWritesItsOtherTellsWithThePark(t *testing.T) {
 		t.Errorf("epic Parked = %q, want %q", got, reason)
 	}
 	if len(tells.parks) != 1 || len(tells.parks[0]) != 1 ||
-		!isFeatureMove(tells.parks[0][0], commit) {
+		!isFeatureMoveTell(tells.parks[0][0], commit) {
 		t.Errorf("ParkTask tells = %q, want the move of refs/heads/feature to %s in the park's write",
 			tells.parks, commit)
 	}
@@ -149,7 +155,7 @@ func TestPassRefCheckRefusedByStoreRecordsNoTell(t *testing.T) {
 	f.pass()
 
 	if len(refusing.telling) != 1 || len(refusing.telling[0]) != 1 ||
-		!isFeatureMove(refusing.telling[0][0], commit) {
+		!isFeatureMoveTell(refusing.telling[0][0], commit) {
 		t.Fatalf("SetTaskBuildTelling tells = %q, want the refused move of refs/heads/feature to %s",
 			refusing.telling, commit)
 	}
@@ -179,7 +185,7 @@ func TestPassParkingRefCheckRefusedByStoreRecordsNoTell(t *testing.T) {
 	f.pass()
 
 	if len(refusing.parks) != 1 || len(refusing.parks[0]) != 1 ||
-		!isFeatureMove(refusing.parks[0][0], commit) {
+		!isFeatureMoveTell(refusing.parks[0][0], commit) {
 		t.Fatalf("ParkTask tells = %q, want the move of refs/heads/feature to %s in the refused park",
 			refusing.parks, commit)
 	}

@@ -220,6 +220,14 @@ func epicRecordTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 	}
 }
 
+// epicKickDescription is the description of epic_kick.
+const epicKickDescription = "Kick an epic by id: record text as a decision made by the caller and wake the epic's " +
+	"planner with it at the epic's next plan run. An epic parked for its planner takes the kick, which its next turn " +
+	"reads with the park. Refused for a paused epic, for an epic parked on a question the planner does not answer " +
+	"(epic_answer answers the park question, or epic_retry ends the park, before a kick), and for an epic in an " +
+	"ended phase, which takes no kick. Returns a short acknowledgement, not the stored epic: the epic id, its phase " +
+	"and one line naming what changed."
+
 // epicControlTools returns the epic tools that pause, resume, stop, retry, kick, release, close and amend epics, each
 // calling epics with its input schema from in.
 func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
@@ -263,11 +271,8 @@ func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 			Handler:     epicRetryHandler(epics),
 		},
 		{
-			Name: "epic_kick",
-			Description: "Kick an epic by id: record text as a decision made by the caller and wake the epic's planner with it " +
-				"at the epic's next plan run. Refused for a paused epic, for a parked epic (epic_retry ends the park " +
-				"first), and for an epic in an ended phase, which takes no kick. Returns a short acknowledgement, " +
-				"not the stored epic: the epic id, its phase and one line naming what changed.",
+			Name:        "epic_kick",
+			Description: epicKickDescription,
 			InputSchema: in.kick,
 			Handler:     epicKickHandler(epics),
 		},

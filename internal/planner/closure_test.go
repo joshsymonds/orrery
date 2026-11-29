@@ -41,7 +41,7 @@ func TestCheckClosureEvidenceKind(t *testing.T) {
 				`"files":["internal/x/x_test.go"],"requirements":["R1"],"gate":"check",` +
 				`"evidence":{"kind":"closure","conclusion":"c"}}],"outline":"o","questions":[],"outcome":"work"}`
 			epic := store.EpicRow{Phase: "accepted", Requirements: []store.EpicRequirement{{ID: "R1"}}}
-			check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, nil, false)
+			check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, nil)
 			got := check(json.RawMessage(plan))
 			if want := []string{line}; !reflect.DeepEqual(got, want) {
 				t.Errorf("returnCheck() = %q, want %q", got, want)
@@ -59,7 +59,7 @@ func TestCheckClosureEvidenceKind(t *testing.T) {
 			`"files":["src/FooSpec.scala","android/app/src/test/X.kt"],"requirements":["R1"],"gate":"check",` +
 			`"evidence":{"kind":"closure","conclusion":"c"}}],"outline":"o","questions":[],"outcome":"work"}`
 		epic := store.EpicRow{Phase: phaseCorrecting, Requirements: []store.EpicRequirement{{ID: "R1"}}}
-		check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, nil, false)
+		check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, nil)
 		if got := check(json.RawMessage(plan)); len(got) != 0 {
 			t.Errorf("returnCheck() = %q, want no refusal", got)
 		}

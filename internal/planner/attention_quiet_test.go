@@ -79,7 +79,7 @@ func TestQuietImplementerTellGetsNoNoticeAndStaysInTheEpic(t *testing.T) {
 			s := openRunnerStore(t)
 			createRunnerEpic(t, s)
 			endWorkTurn(t, s, claimedAt())
-			tellRunner(t, s, tc.text, claimedAt().Add(time.Second))
+			tellRunnerTo(t, s, tc.text, store.TellNone, claimedAt().Add(time.Second))
 			router := &fakeAttentionRouter{}
 
 			attentionOver(s, router).pass(ctx)
@@ -122,7 +122,7 @@ func TestQuietImplementerTellAfterAnAnsweredQuestionLeavesTheEpicNeedingNothing(
 		claimedAt()); err != nil {
 		t.Fatalf("AnswerQuestion: %v", err)
 	}
-	tellRunner(t, s, implementerMoveText, claimedAt().Add(time.Second))
+	tellRunnerTo(t, s, implementerMoveText, store.TellNone, claimedAt().Add(time.Second))
 
 	attention.pass(ctx)
 
@@ -144,7 +144,7 @@ func TestQuietImplementerTellBesideTheEndingTellNotifiesOnlyTheEnding(t *testing
 	s := openRunnerStore(t)
 	createRunnerEpic(t, s)
 	endWorkTurn(t, s, claimedAt())
-	tellRunner(t, s, implementerMoveText, claimedAt().Add(time.Second))
+	tellRunnerTo(t, s, implementerMoveText, store.TellNone, claimedAt().Add(time.Second))
 	if err := s.EndEpic(
 		ctx, runnerEpicID, "released", "Released. No gaps.", nil, claimedAt().Add(2*time.Second),
 	); err != nil {

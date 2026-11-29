@@ -264,8 +264,7 @@ Every table lives in `orrery.db`. The migrations under `internal/store/migration
 | | `engine_text` | The text so far of each open content block. |
 | | `engine_prompt_failed` | A prompt whose send failed, so a retry returns the stored failure. |
 | | `engine_rate_limits` | A session's rejected rate limit, which marks a step as limited. |
-| | `due_resumes` | A limited step or epic, its reset time, and a state of `due` until its automatic resume is done. |
-| | `told_limit_steps` | Marks of the usage limits whose notice has already been routed. |
+| | `due_resumes` | A limited step or epic, its reset time, or for a limit with no known reset a probe row resumed on a limit reading or a backoff, and a state of `due` until its automatic resume is done. |
 | Notices | `pending_notices`, `pending_notice_ids` | Notices that no rule has ended yet, with the phase each is in. |
 | | `pushed_notices`, `pushed_limit_notices`, `pushed_epic_notices`, `pushed_alert_notices` | The time of the last push for each pane, limit, epic and alert, so a seen write can clear it. |
 | Pools | `grants`, `grant_members`, `holds` | Live grants, the members each holds, and owner holds. |

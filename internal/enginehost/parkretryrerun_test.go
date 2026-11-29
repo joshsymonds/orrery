@@ -80,7 +80,8 @@ func TestParkRetryRerunEpicRetryNamingPathWithNoParkedRunIsRefused(t *testing.T)
 		connect.NewRequest(&v1.RetryEpicRequest{Id: epicServiceID, Node: "plan/S9/integrate"}),
 	)
 	wantConnectError(t, err, connect.CodeFailedPrecondition,
-		"node plan/S9/integrate of epic "+epicServiceID+" is not parked")
+		"node plan/S9/integrate of epic "+epicServiceID+" is not parked; a retry of one of these paths reruns it: "+
+			"plan/S1/integrate (parked)")
 	if got := getEpicOK(t, client).GetParked(); got != reason {
 		t.Fatalf("parked = %q after the refused RetryEpic, want %q", got, reason)
 	}

@@ -275,11 +275,18 @@ type DesignStepRead struct {
 }
 
 type DueResume struct {
-	ID     string
-	Kind   string
-	Target string
-	Resets int64
-	State  string
+	ID      string
+	Kind    string
+	Target  string
+	Resets  int64
+	State   string
+	Probe   int64
+	Since   int64
+	Attempt int64
+	Blind   int64
+	Stuck   int64
+	Told    int64
+	Account string
 }
 
 type EnginePromptFailed struct {
@@ -531,7 +538,6 @@ type EpicPark struct {
 	Chain      int64
 	Reason     string
 	Created    int64
-	State      string
 	StoredBase string
 	Candidate  string
 }
@@ -868,6 +874,7 @@ type EpicTell struct {
 	Told             int64
 	Question         int64
 	SteererDelivered int64
+	Audience         string
 }
 
 type EpicTrigger struct {
@@ -1355,9 +1362,4 @@ type StepListing struct {
 	Caller          string
 	Summary         string
 	Host            string
-}
-
-type ToldLimitStep struct {
-	LimitKey string
-	Step     string
 }

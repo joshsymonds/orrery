@@ -290,7 +290,7 @@ CREATE TABLE epic_tells (
     seq INTEGER NOT NULL,
     text TEXT NOT NULL,
     at INTEGER NOT NULL,
-    told INTEGER NOT NULL DEFAULT 0, question INTEGER NOT NULL DEFAULT 0, steerer_delivered INTEGER NOT NULL DEFAULT 0,
+    told INTEGER NOT NULL DEFAULT 0, question INTEGER NOT NULL DEFAULT 0, steerer_delivered INTEGER NOT NULL DEFAULT 0, audience TEXT NOT NULL DEFAULT 'owner' CHECK (audience IN ('owner', 'steerer', 'none')),
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE epic_workflow_nodes (
@@ -309,14 +309,9 @@ CREATE TABLE due_resumes (
     target TEXT NOT NULL,
     resets INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('due', 'done'))
-);
+, probe INTEGER NOT NULL DEFAULT 0 CHECK (probe IN (0, 1)), since INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 0, blind INTEGER NOT NULL DEFAULT 0 CHECK (blind IN (0, 1)), stuck INTEGER NOT NULL DEFAULT 0 CHECK (stuck IN (0, 1)), told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1)), account TEXT NOT NULL DEFAULT '');
 CREATE INDEX due_resumes_target ON due_resumes (kind, target, resets);
 CREATE INDEX due_resumes_due ON due_resumes (resets, id) WHERE state = 'due';
-CREATE TABLE told_limit_steps (
-    limit_key TEXT NOT NULL,
-    step TEXT NOT NULL,
-    PRIMARY KEY (limit_key, step)
-);
 CREATE TABLE epic_node_runs (
     epic TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -493,7 +488,7 @@ CREATE TABLE epic_parks (
     subject TEXT NOT NULL,
     chain INTEGER NOT NULL,
     reason TEXT NOT NULL,
-    created INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'planner' CHECK (state IN ('planner', 'bound', 'owner')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL, stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE archived_rows (
@@ -1261,10 +1256,15 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,145,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,146,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,130,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,131,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (130,155,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (130,132,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (131,133,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (132,134,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (133,145,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (134,146,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (135,155,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);

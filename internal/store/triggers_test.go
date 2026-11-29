@@ -62,14 +62,6 @@ func triggerWriters() []triggerWriter {
 		{"a stall", onClaimEpic(func(s *Store) error {
 			return s.WakeStall(context.Background(), claimEpic, "the epic is idle", StallMark{}, at)
 		}), "stall:1"},
-		{"a stall park's retry", func(t *testing.T) (*Store, string, func() error) {
-			t.Helper()
-			s := claimEpicStore(t)
-			if err := s.ParkStall(context.Background(), claimEpic, "the epic is idle", StallMark{}, at); err != nil {
-				t.Fatalf("ParkStall: %v", err)
-			}
-			return s, claimEpic, func() error { return s.RetryEpic(context.Background(), claimEpic, Maker{By: MakerOwner}, at) }
-		}, "stall-retry:1"},
 		{"a planner park", func(t *testing.T) (*Store, string, func() error) {
 			t.Helper()
 			s := claimEpicStore(t)
