@@ -8,6 +8,81 @@ import (
 	"database/sql"
 )
 
+type ArchivedMetAtBase struct {
+	Epic         string
+	Question     int64
+	Path         string
+	Attempt      int64
+	Requirements string
+	RunAdded     int64
+	Archived     int64
+}
+
+type ArchivedMetAtBaseDrop struct {
+	Epic        string
+	Position    int64
+	Requirement string
+	DroppedBy   int64
+	Archived    int64
+}
+
+type ArchivedMetAtBaseEpic struct {
+	ID          string
+	Phase       string
+	ClosedBy    string
+	Parked      string
+	ParkClass   string
+	Paused      int64
+	PauseSource string
+	Archived    int64
+}
+
+type ArchivedMetAtBaseQuestion struct {
+	Epic        string
+	Seq         int64
+	State       string
+	Choices     string
+	Recommended string
+	Why         string
+	Confidence  string
+	Archived    int64
+}
+
+type ArchivedNoticeHistoryLimit struct {
+	ID       int64
+	Pane     string
+	Session  string
+	Epic     string
+	LimitKey string
+	Alert    string
+	State    string
+	Title    string
+	Body     string
+	Block    string
+	BlockRef string
+	Time     int64
+	Read     bool
+	Host     string
+	Archived int64
+}
+
+type ArchivedReleaseIntegratorRound struct {
+	Epic     string
+	Part     string
+	Position int64
+	Attempt  int64
+	Step     string
+	Start    string
+	Head     string
+	Finish   string
+	Commits  string
+	Evidence string
+	Passed   bool
+	Reason   string
+	At       int64
+	Archived int64
+}
+
 type ArchivedRow struct {
 	Kind         string
 	ID           string

@@ -4,6 +4,77 @@
 -- met_at_base phase that end set, its park class, the epic_met_at_base table and the epic_requirements.dropped_by
 -- column that drop set go with it.
 --
+-- What the migration removes or rewrites is history, so it is kept first, each row with the unix second it was archived.
+-- Nothing reads the archives; the Down puts them back. archived_met_at_base keeps each epic_met_at_base row whole, and
+-- run_added marks the row whose park question run this migration adds, since no run of its question was stored.
+-- archived_met_at_base_drops keeps each Requirement's drop, by epic and position with its id. archived_met_at_base_epics
+-- keeps the phase, closer, park and pause of each epic the migration changes: one in met_at_base, or parked under that
+-- class. archived_met_at_base_questions keeps the state and choices of each open question the migration rewrites or
+-- overtakes.
+CREATE TABLE archived_met_at_base (
+    epic TEXT NOT NULL,
+    question INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    requirements TEXT NOT NULL,
+    run_added INTEGER NOT NULL CHECK (run_added IN (0, 1)),
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, question)
+);
+INSERT INTO archived_met_at_base (epic, question, path, attempt, requirements, run_added, archived)
+SELECT m.epic, m.question, m.path, m.attempt, m.requirements,
+       CASE WHEN q.state = 'open' AND NOT EXISTS (
+           SELECT 1 FROM epic_park_question_runs AS r WHERE r.epic = m.epic AND r.question = m.question
+       ) THEN 1 ELSE 0 END,
+       CAST(strftime('%s', 'now') AS INTEGER)
+FROM epic_met_at_base AS m
+LEFT JOIN epic_questions AS q ON q.epic = m.epic AND q.seq = m.question;
+
+CREATE TABLE archived_met_at_base_drops (
+    epic TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    requirement TEXT NOT NULL,
+    dropped_by INTEGER NOT NULL,
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, position)
+);
+INSERT INTO archived_met_at_base_drops (epic, position, requirement, dropped_by, archived)
+SELECT epic, position, id, dropped_by, CAST(strftime('%s', 'now') AS INTEGER)
+FROM epic_requirements WHERE dropped_by <> 0;
+
+CREATE TABLE archived_met_at_base_epics (
+    id TEXT PRIMARY KEY,
+    phase TEXT NOT NULL,
+    closed_by TEXT NOT NULL,
+    parked TEXT NOT NULL,
+    park_class TEXT NOT NULL,
+    paused INTEGER NOT NULL,
+    pause_source TEXT NOT NULL,
+    archived INTEGER NOT NULL
+);
+INSERT INTO archived_met_at_base_epics (id, phase, closed_by, parked, park_class, paused, pause_source, archived)
+SELECT id, phase, closed_by, parked, park_class, paused, pause_source, CAST(strftime('%s', 'now') AS INTEGER)
+FROM epics WHERE phase = 'met_at_base' OR park_class = 'met_at_base';
+
+CREATE TABLE archived_met_at_base_questions (
+    epic TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    choices TEXT NOT NULL,
+    recommended TEXT NOT NULL,
+    why TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, seq)
+);
+INSERT INTO archived_met_at_base_questions (epic, seq, state, choices, recommended, why, confidence, archived)
+SELECT epic, seq, state, choices, recommended, why, confidence, CAST(strftime('%s', 'now') AS INTEGER)
+FROM epic_questions
+WHERE state = 'open' AND (
+    (epic, seq) IN (SELECT epic, question FROM epic_met_at_base)
+    OR epic IN (SELECT id FROM epics WHERE phase = 'met_at_base')
+);
+
 -- An open Met at base park question keeps only its retry choice, which reruns its parked red run: the run's path moves
 -- to epic_park_question_runs, where an answer of retry and RetryEpic find the run of every park question, and the
 -- question declares retry as every other park question does. Its epic's park takes the empty class, which opens a
@@ -43,8 +114,9 @@ DROP TABLE epic_met_at_base;
 ALTER TABLE epic_requirements DROP COLUMN dropped_by;
 
 -- +goose Down
--- The table and the column come back empty, and no Requirement is dropped. An epic the up step closed as shipped stays
--- closed_shipped, and an open question keeps its retry choice alone.
+-- The table and the column come back, filled from the archives: each Met at base row and each Requirement's drop, each
+-- changed epic's phase, closer, park and pause, and each rewritten or overtaken question's state and choices. The park
+-- question runs the up step added go, and the archives go.
 ALTER TABLE epic_requirements ADD COLUMN dropped_by INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE epic_met_at_base (
     epic TEXT NOT NULL,
@@ -54,3 +126,23 @@ CREATE TABLE epic_met_at_base (
     requirements TEXT NOT NULL,
     PRIMARY KEY (epic, question)
 );
+INSERT INTO epic_met_at_base (epic, question, path, attempt, requirements)
+SELECT epic, question, path, attempt, requirements FROM archived_met_at_base;
+DELETE FROM epic_park_question_runs
+WHERE (epic, question) IN (SELECT epic, question FROM archived_met_at_base WHERE run_added = 1);
+UPDATE epic_requirements SET dropped_by = d.dropped_by
+FROM archived_met_at_base_drops AS d
+WHERE d.epic = epic_requirements.epic AND d.position = epic_requirements.position;
+UPDATE epics
+SET phase = a.phase, closed_by = a.closed_by, parked = a.parked, park_class = a.park_class, paused = a.paused,
+    pause_source = a.pause_source
+FROM archived_met_at_base_epics AS a
+WHERE a.id = epics.id;
+UPDATE epic_questions
+SET state = a.state, choices = a.choices, recommended = a.recommended, why = a.why, confidence = a.confidence
+FROM archived_met_at_base_questions AS a
+WHERE a.epic = epic_questions.epic AND a.seq = epic_questions.seq;
+DROP TABLE archived_met_at_base_questions;
+DROP TABLE archived_met_at_base_epics;
+DROP TABLE archived_met_at_base_drops;
+DROP TABLE archived_met_at_base;

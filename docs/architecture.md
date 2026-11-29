@@ -278,6 +278,7 @@ Every table lives in `orrery.db`. The migrations under `internal/store/migration
 | | `epic_release_runs` | Each release run's steps. |
 | Evidence | `evidence_runs`, `evidence_artifacts` | Each evidence run and the artifacts it kept. The bytes are in blob files. |
 | Contracts | `contracts`, `contract_versions`, `contract_states` | The contract record: each contract, its saved versions and its state changes. Rows only append. |
+| Archives | `archived_notice_history_limits`, `archived_release_integrator_rounds`, `archived_met_at_base`, `archived_met_at_base_drops`, `archived_met_at_base_epics`, `archived_met_at_base_questions` | History a migration removed from a live table, kept whole with the time it was archived. No code reads them; each migration's Down puts its rows back. |
 
 ### tmux options
 

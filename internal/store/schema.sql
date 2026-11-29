@@ -1164,7 +1164,41 @@ CREATE TABLE epic_question_calls (
     reason TEXT NOT NULL,
     PRIMARY KEY (epic, question, turn)
 );
+CREATE TABLE archived_notice_history_limits (
+    id INTEGER PRIMARY KEY,
+    pane TEXT NOT NULL,
+    session TEXT NOT NULL,
+    epic TEXT NOT NULL,
+    limit_key TEXT NOT NULL,
+    alert TEXT NOT NULL,
+    state TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    block TEXT NOT NULL,
+    block_ref TEXT NOT NULL,
+    time INTEGER NOT NULL,
+    read BOOLEAN NOT NULL,
+    host TEXT NOT NULL,
+    archived INTEGER NOT NULL
+);
 CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, alert, id);
+CREATE TABLE archived_release_integrator_rounds (
+    epic TEXT NOT NULL,
+    part TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    attempt INTEGER NOT NULL,
+    step TEXT NOT NULL,
+    start TEXT NOT NULL,
+    head TEXT NOT NULL,
+    finish TEXT NOT NULL,
+    commits TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    passed BOOLEAN NOT NULL,
+    reason TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, part, position, attempt)
+);
 CREATE TABLE evidence_brief_gatherers (
     run TEXT NOT NULL,
     step TEXT NOT NULL,
@@ -1213,6 +1247,45 @@ CREATE TABLE repro_rulings (
     PRIMARY KEY (epic, repro_check, judge)
 );
 CREATE INDEX epic_node_checks_step ON epic_node_checks (step) WHERE step != '';
+CREATE TABLE archived_met_at_base (
+    epic TEXT NOT NULL,
+    question INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    requirements TEXT NOT NULL,
+    run_added INTEGER NOT NULL CHECK (run_added IN (0, 1)),
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, question)
+);
+CREATE TABLE archived_met_at_base_drops (
+    epic TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    requirement TEXT NOT NULL,
+    dropped_by INTEGER NOT NULL,
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, position)
+);
+CREATE TABLE archived_met_at_base_epics (
+    id TEXT PRIMARY KEY,
+    phase TEXT NOT NULL,
+    closed_by TEXT NOT NULL,
+    parked TEXT NOT NULL,
+    park_class TEXT NOT NULL,
+    paused INTEGER NOT NULL,
+    pause_source TEXT NOT NULL,
+    archived INTEGER NOT NULL
+);
+CREATE TABLE archived_met_at_base_questions (
+    epic TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    choices TEXT NOT NULL,
+    recommended TEXT NOT NULL,
+    why TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, seq)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
