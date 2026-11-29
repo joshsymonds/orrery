@@ -265,7 +265,11 @@ func TestRunnerStartFailingAsTheTurnBeforeParksForTheOwner(t *testing.T) {
 			epic := epicOf(t, s)
 			if !tc.parks {
 				if epic.Parked != "" || epic.Turns[1].State != "failed" {
-					t.Fatalf("epic parked %q with turn 2 %+v, want turn 2 failed and no park", epic.Parked, epic.Turns[1])
+					t.Fatalf(
+						"epic parked %q with turn 2 %+v, want turn 2 failed and no park",
+						epic.Parked,
+						epic.Turns[1],
+					)
 				}
 				return
 			}
