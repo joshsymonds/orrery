@@ -142,8 +142,9 @@ type Unresolvable struct {
 // wait waits for with its conditions, check and max, and the planner's reason. check.go lists the fields each kind uses.
 // The return carries the fields a kind uses as args, a JSON object written as a string, so that the schema the model is
 // held to stays one small fixed shape however many kinds there are; Parse reads args into these fields. Check and Max
-// are the Go durations their args give as text, as ReadWaitSpec reads them. ArgsError is why args did not read, and
-// Unknown lists the keys of args that no kind uses; check.go refuses either.
+// are the Go durations their args give as text, as ReadWaitSpec reads them. Args is the args as the return wrote them,
+// which ReadWaitSpec reads whole. ArgsError is why args did not read, and Unknown lists the keys of args that no kind
+// uses; check.go refuses either.
 type EngineAction struct {
 	Kind        string                `json:"kind"`
 	Node        string                `json:"-"`
@@ -161,6 +162,7 @@ type EngineAction struct {
 	Until       []store.WaitCondition `json:"-"`
 	Check       string                `json:"-"`
 	Max         string                `json:"-"`
+	Args        string                `json:"-"`
 	Reason      string                `json:"reason"`
 	ArgsError   string                `json:"-"`
 	Unknown     []string              `json:"-"`
@@ -204,9 +206,10 @@ const (
 // not a JSON object, or holds a key whose value is not of its field's type, leaves the fields empty and sets ArgsError; an
 // item with a key an evidence item does not have is such a value, and so is a descendant of tasks with one. Keys
 // outside the fifteen above are listed in Unknown, and so are for, until, check and max, which are read into their
-// fields although no kind accepts them yet: each is listed as a key no kind uses, until a kind takes it, so check.go
-// refuses it as it refuses any such key.
+// fields and listed too: checkAction takes them out of the refusal on a kind that uses them, a wait, and refuses them on
+// any other kind as it refuses any key no kind uses.
 func readArgs(action *EngineAction, args string) {
+	action.Args = args
 	if strings.TrimSpace(args) == "" {
 		return
 	}

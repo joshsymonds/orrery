@@ -324,6 +324,10 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the park bound of epic %s: %w", epic, err)
 	}
+	_, waiting, err := r.store.StandingWait(ctx, epic)
+	if err != nil {
+		return "", fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
+	}
 	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, Held{Chain: chain})
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
@@ -333,16 +337,18 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		revision = row.StoredBase
 	}
 	id, err := r.steps.Start(ctx, enginehost.StepStart{
-		ID:          turnStepID(epic, turn.Seq),
-		Agent:       agent,
-		Prompt:      prompt,
-		Schema:      Schema,
-		Workspace:   row.Repository,
-		Revision:    revision,
-		ReadOnly:    true,
-		Epic:        row.ID,
-		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: returnCheck(ctx, row, review, r.resolve, priorGapTurns(gapTurns, triggers), chain.Seq != 0),
+		ID:        turnStepID(epic, turn.Seq),
+		Agent:     agent,
+		Prompt:    prompt,
+		Schema:    Schema,
+		Workspace: row.Repository,
+		Revision:  revision,
+		ReadOnly:  true,
+		Epic:      row.ID,
+		Purpose:   fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
+		ReturnCheck: returnCheckWaiting(
+			ctx, row, review, r.resolve, priorGapTurns(gapTurns, triggers), chain.Seq != 0, waiting,
+		),
 	})
 	if id != "" {
 		if setErr := r.recordStep(ctx, epic, turn.Seq, id); setErr != nil {
@@ -821,7 +827,21 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 	}
 }
 
-// returnCheck returns the check a planner step's return runs for epic. A return that does not parse is one line.
+// returnCheck returns the check of a planner step's return for epic when no standing wait holds epic. It is
+// returnCheckWaiting with waiting false.
+func returnCheck(
+	ctx context.Context,
+	epic store.EpicRow,
+	review store.Review,
+	resolve Resolver,
+	gapTurns []store.GapTurn,
+	bound bool,
+) func(value json.RawMessage) []string {
+	return returnCheckWaiting(ctx, epic, review, resolve, gapTurns, bound, false)
+}
+
+// returnCheckWaiting returns the check a planner step's return runs for epic. waiting reports whether a standing wait holds
+// epic, which keeps its park. A return that does not parse is one line.
 // Any other return gets the refusals of Check, against the epic's Requirement ids and its tasks, whose tasks a depends_on
 // entry may name, and the gates and judges that resolve answers for epic, then those of checkAmendKeeps against the
 // epic's Requirements, then those of checkClosureTasks against the epic's phase, then those of checkCloses against the
@@ -831,16 +851,18 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 // the bound of its chain and waits on the planner's call, then those of checkQuestionCalls against the epic's questions,
 // so each open question a planner turn asked takes its call. Coverage and the spent lines are not refusals: the prompt names
 // them. When epic holds a planner-class park that is not at the bound, a return with no action and no question gets one
-// more line from checkPark, which names the park reason; at the bound, checkCall refuses that return instead. A question
+// more line from checkPark, which names the park reason, unless waiting: a standing wait keeps the park, so such a return
+// passes; at the bound, checkCall refuses that return instead. A question
 // park is not checked, since its park question answers it. The gate resolves under ctx without its cancellation, so the
 // turn that started the step ending does not refuse its return.
-func returnCheck(
+func returnCheckWaiting(
 	ctx context.Context,
 	epic store.EpicRow,
 	review store.Review,
 	resolve Resolver,
 	gapTurns []store.GapTurn,
 	bound bool,
+	waiting bool,
 ) func(value json.RawMessage) []string {
 	requirements := make([]string, 0, len(epic.Requirements))
 	for _, requirement := range epic.Requirements {
@@ -873,6 +895,6 @@ func returnCheck(
 		if bound {
 			return refusals
 		}
-		return append(refusals, checkPark(ret, park)...)
+		return append(refusals, checkPark(ret, park, waiting)...)
 	}
 }

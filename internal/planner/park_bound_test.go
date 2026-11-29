@@ -82,7 +82,7 @@ func TestParkBoundCheckCall(t *testing.T) {
 		{
 			name: "nothing off the bound", ret: boundReturn("", ""),
 			want: []string{"actions: the epic is parked (workflow node check failed: exit 1); return an action for " +
-				"the park or a catastrophe question"},
+				"the park, a wait, or a catastrophe question"},
 		},
 	}
 	for _, tc := range cases {
