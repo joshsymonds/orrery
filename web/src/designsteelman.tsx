@@ -2,7 +2,8 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 
 import { contractSlug, type RowAbout } from "./contracts";
-import { ByMark, IdChip } from "./designmarks";
+import { ByMark } from "./bymark";
+import { IdChip } from "./contractline";
 import {
   blockedVerdict,
   clockOf,
@@ -287,9 +288,14 @@ function Finding({ item, log, frozen, unfolded = false, onAbout, aboutId }: Find
       {settled && (
         <div class="fwho">
           <ByMark
-            who={who}
-            verb={look.word.charAt(0).toUpperCase() + look.word.slice(1)}
-            at={disposed === undefined ? "" : noticeClock(disposed.time)}
+            mark={{
+              who: who === "director" ? "director" : "you",
+              verb: look.word.charAt(0).toUpperCase() + look.word.slice(1),
+              at: disposed === undefined ? "" : noticeClock(disposed.time),
+              where: "",
+              words: "",
+              via: "",
+            }}
           />
           {whyOf(item).map((why, index) => (
             <span key={index} class="why">

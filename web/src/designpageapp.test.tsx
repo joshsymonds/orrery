@@ -500,7 +500,7 @@ test("DesignPage: App Talk about this finding makes the finding the dock's About
       await settle(() => container.querySelector('.finding[data-item="S4"]') !== null, "the open finding is drawn");
       await press(buttonNamed(required(container, '.finding[data-item="S4"]'), "Talk about this finding"));
       await settle(
-        () => [...container.querySelectorAll(".dock .idc")].some((chip) => chip.textContent === "S4"),
+        () => [...container.querySelectorAll(".dock .about-row")].some((name) => name.textContent === "tide S4"),
         "the dock's About names the finding",
       );
     },

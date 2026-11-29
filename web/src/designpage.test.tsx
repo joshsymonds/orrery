@@ -27,6 +27,7 @@ import {
 } from "./fixtures/design";
 import { DesignChoiceSchema, DesignLogLineSchema, RecordMakerSchema } from "./gen/orrery/v1/designs_pb";
 import { noticeClock } from "./noticewords";
+import type { RowAbout } from "./contracts";
 import type { QuestionAnswer } from "./questionthread";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn } from "./testwait";
@@ -400,8 +401,8 @@ test("DesignPage: approaches are cards with their facts and research by subject;
     const cards = [...section.querySelectorAll<HTMLElement>(".appr-card")];
     assert.deepEqual(cards.map((card) => card.classList.contains("chosen")), [true, false, false]);
     assert.deepEqual(cards.map((card) => card.classList.contains("lost")), [false, true, true]);
-    assert.equal(textOf(section.querySelector(".design-choice .bymark")), `Chosen by you · ${noticeClock(chosen.time)}`);
-    assert.equal(textOf(section.querySelector(".design-choice .bymark-why")), "“Yes, the sender.”");
+    assert.equal(textOf(section.querySelector(".design-choice .by")), `Chosen by you · ${noticeClock(chosen.time)}`);
+    assert.equal(textOf(section.querySelector(".design-choice .why")), "“Yes, the sender.”");
     assertNone(section.querySelector(":scope > .sec .n"), "the head still counts the approaches after a choice");
   });
   const forYou = create(DesignChoiceSchema, {
@@ -412,8 +413,8 @@ test("DesignPage: approaches are cards with their facts and research by subject;
   });
   await withPage({ design, get: recordOf(design, { approaches, choice: forYou }) }, (container) => {
     const mark = sectionNamed(container, "Approach").querySelector(".design-choice");
-    assert.equal(textOf(mark?.querySelector(".bymark")), `Chosen by the Director · ${noticeClock(at("@13:31"))}`);
-    assert.equal(textOf(mark?.querySelector(".bymark-why")), "It needs no change record.");
+    assert.equal(textOf(mark?.querySelector(".by")), `Chosen by the Director · ${noticeClock(at("@13:31"))}`);
+    assert.equal(textOf(mark?.querySelector(".why")), "It needs no change record.");
   });
 });
 
@@ -512,6 +513,21 @@ test("DesignPage: the contracts section is named for its epics once one has an e
   await withPage({ design: accepted, get: recordOf(accepted) }, (container) => {
     assert.equal(textOf(sectionNamed(container, "Contracts").querySelector(":scope > .sec .name")), "Contracts and their epics");
     assert.equal(textOf(sectionNamed(container, "Contracts").querySelector(":scope > .sec .n")), "4 accepted · 1 released · 2 building · 1 waits");
+  });
+});
+
+test("DesignPage: Talk about this finding names it with its design, as a contract's row is named with its contract, and that name lights it", async () => {
+  const design = designOf();
+  const get = recordOf(design, { stage: { steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) } });
+  const abouts: RowAbout[] = [];
+  await withPage({ design, get, onAbout: (about) => abouts.push(about) }, async (container) => {
+    const finding = container.querySelector<HTMLElement>('.finding[data-item="S4"]');
+    await click([...(finding?.querySelectorAll("button") ?? [])].find((button) => textOf(button) === "Talk about this finding"));
+    assert.deepEqual(abouts.map((about) => about.id), ["tide-alerts S4"]);
+  });
+  await withPage({ design, get, onAbout: () => undefined, aboutId: "tide-alerts S4" }, (container) => {
+    assert.ok(container.querySelector('.finding[data-item="S4"] .say.on') !== null, "the finding the About names is not lit");
+    assertNone(container.querySelector('.finding[data-item="S5"] .say.on'), "a finding the About does not name is lit");
   });
 });
 

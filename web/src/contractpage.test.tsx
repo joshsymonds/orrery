@@ -12,6 +12,7 @@ import { at } from "./fixtures/clock";
 import {
   type ContractDecision,
   ContractDecisionSchema,
+  ContractLengthSchema,
   ContractSchema,
   ContractVersionSchema,
   Contracts,
@@ -35,11 +36,13 @@ function decision(init: MessageInitShape<typeof ContractDecisionSchema>): Contra
   return create(ContractDecisionSchema, { question, reason, row: "F1", answer: "", ...init });
 }
 
-// proposedGet is the Get of a proposed contract at version 1, whose body and decisions are the ones given. Its care is
-// limited, so Accept is offered once no decision is open.
+// proposedGet is the Get of a proposed contract at version 1, whose body and decisions are the ones given, and whose length
+// is the lines given, warned from 41 and strongly from 61. Its care is limited and the server leaves nothing, so Accept is
+// offered.
 function proposedGet(
   body: MessageInitShape<typeof EpicContractSchema>,
   decisions: ContractDecision[] = [],
+  lines = 1n,
 ): ContractsGetResponse {
   return create(ContractsGetResponseSchema, {
     contract: create(ContractSchema, {
@@ -64,12 +67,8 @@ function proposedGet(
         writer: "s1",
       }),
     ],
+    length: create(ContractLengthSchema, { lines, warn: 41n, strong: 61n }),
   });
-}
-
-// intentOf is an intent of n non-empty lines, so a contract that holds nothing else is n lines long.
-function intentOf(n: number): string {
-  return Array.from({ length: n }, (_, index) => `line ${index + 1}`).join("\n");
 }
 
 // serveGet is a fake server whose Contracts.Get answers the Get given. The record makes no other call in these tests.
@@ -97,8 +96,6 @@ async function rendered(
     clients: { contracts: serveGet(get) },
     writer: (session) => `writer ${session}`,
     hasEpic: false,
-    read: new Set(),
-    onRead: () => undefined,
     live: true,
     ...extra,
   };
@@ -133,7 +130,7 @@ function decisionsOf(container: HTMLElement): HTMLElement {
   return one(container, 'section[aria-label="Decisions I need from you"]');
 }
 
-test("ContractPage: each open decision draws its question, each option as its own row, and the recommended option marked", (t) =>
+test("ContractPage: each open decision draws as a question's block: its question, its reason, and each option, the recommended one marked", (t) =>
   rendered(
     t,
     proposedGet({ intent: "x" }, [
@@ -145,35 +142,31 @@ test("ContractPage: each open decision draws its question, each option as its ow
     ]),
     {},
     (container) => {
-      const questionRow = one(container, '.tr[data-row="D1"]');
-      assert.equal(one(questionRow, ".strong").textContent, question);
-      assert.equal(one(questionRow, ".wide.ink-3").textContent, reason);
-      const options = all(decisionsOf(container), ".tr.option");
+      const thread = one(decisionsOf(container), '.ask.qthread[aria-label="decision D1"]');
+      assert.equal(one(thread, ".q").textContent, question);
+      assert.equal(one(thread, ".qmore").textContent, reason);
+      assert.equal(one(thread, ".ctx-chips").textContent, "concerns F1");
       assert.deepEqual(
-        options.map((row) => [row.querySelector(".wide")?.textContent, row.querySelector(".chip")?.textContent ?? ""]),
+        all(thread, ".opt").map((row) => [row.querySelector(".nm")?.textContent, row.querySelector(".chip")?.textContent ?? ""]),
         [
           ["Alerts at once", ""],
           ["Alerts after two days", "recommended"],
           ["Alerts never", ""],
         ],
       );
-      assertSame(options[0]?.previousElementSibling, questionRow, "the options follow their question");
+      assert.equal(one(thread, ".inote:last-child").textContent, "Say your answer to D1 in the conversation.");
     },
   ));
 
-test("ContractPage: a recommendation that is no option is drawn beside its question, marked recommended", (t) =>
+test("ContractPage: a recommendation that is no option is said under the options", (t) =>
   rendered(
     t,
     proposedGet({ intent: "x" }, [decision({ id: "D1", options: ["Yes", "No"], recommendation: "Maybe later" })]),
     {},
     (container) => {
-      const questionRow = one(container, '.tr[data-row="D1"]');
-      assert.equal(one(questionRow, ".chip").textContent, "recommended");
-      assert.equal(one(questionRow, ".chip").parentElement?.textContent, "recommended Maybe later");
-      assert.deepEqual(
-        all(decisionsOf(container), ".tr.option").map((row) => row.querySelector(".chip")?.textContent ?? ""),
-        ["", ""],
-      );
+      const thread = one(decisionsOf(container), '.ask.qthread[aria-label="decision D1"]');
+      assert.deepEqual(all(thread, ".opt").map((row) => row.querySelector(".chip")?.textContent ?? ""), ["", ""]);
+      assert.ok(all(thread, ".inote").some((note) => note.textContent === "Recommended: Maybe later"));
     },
   ));
 
@@ -204,6 +197,8 @@ test("ContractPage: a question the design carries draws as a thread after the de
   const design: ContractDesign = {
     questions,
     log,
+    steps: [],
+    delegations: [],
     onAnswer: async (asked, answer) => {
       answered.push([asked, answer]);
     },
@@ -217,10 +212,11 @@ test("ContractPage: a question the design carries draws as a thread after the de
     // Q1's one log line, its ask, is no message (DECISIONS.md F2).
     assert.equal(all(thread, ".qt-msg").length, 0, "the thread draws the line that asked it as a message");
     assert.equal(
-      one(container, '.tr[data-row="D1"]').compareDocumentPosition(thread) & Node.DOCUMENT_POSITION_FOLLOWING,
+      one(container, '[aria-label="decision D1"]').compareDocumentPosition(thread) & Node.DOCUMENT_POSITION_FOLLOWING,
       Node.DOCUMENT_POSITION_FOLLOWING,
       "the thread follows the decisions",
     );
+    assert.equal(one(container, ".dline .facts .is-attention").textContent, "2", "the decision and the question both count");
     // Round 8's Accept names the option it takes: "Accept: ‹recommendation›".
     const accept = all(thread, "button").find((button) => button.textContent === "Accept: Keep");
     assert.ok(accept !== undefined, "the thread offers Accept");
@@ -230,21 +226,24 @@ test("ContractPage: a question the design carries draws as a thread after the de
 });
 
 test("ContractPage: a contract of 40 lines draws its count with no length word, and Accept stays enabled", (t) =>
-  rendered(t, proposedGet({ intent: intentOf(40) }), {}, (container) => {
-    assert.equal(one(container, ".dline .length").textContent, "40 lines");
+  rendered(t, proposedGet({ intent: "x" }, [], 40n), {}, (container) => {
+    assert.equal(one(container, ".dline .meter .value").textContent, "40 lines");
+    assert.ok(one(container, ".dline .meter").classList.contains("level-ok"));
     assert.equal(one(container, ".cmdbar button.primary").hasAttribute("disabled"), false);
   }));
 
 test("ContractPage: a contract of 41 lines draws long, and Accept stays enabled", (t) =>
-  rendered(t, proposedGet({ intent: intentOf(41) }), {}, (container) => {
-    assert.equal(one(container, ".dline .length").textContent, "41 lines · long");
+  rendered(t, proposedGet({ intent: "x" }, [], 41n), {}, (container) => {
+    assert.equal(one(container, ".dline .meter .value").textContent, "41 lines · long");
+    assert.ok(one(container, ".dline .meter").classList.contains("level-warn"));
     assert.equal(one(container, ".cmdbar button.primary").hasAttribute("disabled"), false);
   }));
 
-test("ContractPage: a contract of 61 lines draws very long, says the length is never a refusal, and Accept stays enabled", (t) =>
-  rendered(t, proposedGet({ intent: intentOf(61) }), {}, (container) => {
-    const meter = one(container, ".dline .length");
-    assert.equal(meter.textContent, "61 lines · very long");
-    assert.ok(meter.getAttribute("title")?.includes("never a refusal"), "the title says the length is never a refusal");
+test("ContractPage: a contract of 61 lines draws very long, says the length is never refused, and Accept stays enabled", (t) =>
+  rendered(t, proposedGet({ intent: "x" }, [], 61n), {}, (container) => {
+    const meter = one(container, ".dline .meter");
+    assert.equal(one(meter, ".value").textContent, "61 lines · very long");
+    assert.ok(meter.classList.contains("level-crit"));
+    assert.ok(meter.getAttribute("title")?.includes("never refused"), "the title says the length is never refused");
     assert.equal(one(container, ".cmdbar button.primary").hasAttribute("disabled"), false);
   }));

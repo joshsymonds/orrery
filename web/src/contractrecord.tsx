@@ -1,27 +1,54 @@
-import { ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 import type { createClients } from "./client";
-import { type AdditionDecision, type AdditionKeeping, ContractBody, type ContractDesign, type DocMarks } from "./contract";
+import {
+  type AdditionDecision,
+  type AdditionKeeping,
+  ContractBody,
+  type ContractDesign,
+  type DocMarks,
+  type Pending,
+} from "./contract";
+import { ContractFoot, type FootState } from "./contractfoot";
+import { DecisionLine, VersionsTable } from "./contractline";
 import {
   acceptable,
   acceptStep,
+  afterChipsOf,
+  asideSentence,
+  changeMark,
+  chipStateOf,
   concernedRows,
   contractSlug,
-  footText,
   leftOf,
-  type Left,
-  openDecisions,
-  readKey,
-  recordLine,
+  leftWords,
+  lengthStatOf,
+  newestVersion,
+  passOf,
+  recordWords,
+  refusalsOf,
+  reopenedOf,
   type RowAbout,
+  writeMark,
 } from "./contracts";
-import { ContractWork } from "./contractwork";
-import type { EpicContract } from "./gen/orrery/v1/epics_pb";
-import type { Contract, ContractRowWrite, ContractsGetResponse, ContractVersion } from "./gen/orrery/v1/contracts_pb";
+import { type ContractWorkEpic, ContractWork } from "./contractwork";
+import type {
+  ContractDecision,
+  ContractRowWrite,
+  ContractsGetResponse,
+} from "./gen/orrery/v1/contracts_pb";
+import type { Design } from "./gen/orrery/v1/designs_pb";
+import type { EpicContract, EpicRequirement, EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 import { clock } from "./reader";
-import { whoOfMaker } from "./stagewho";
+
+// ContractEpic is the epic made from an accepted contract, as the inbox's tree holds it: where it stands in its row's
+// words, and its detail, which the work reads its requirements' states and runs and its tasks' cells from.
+export interface ContractEpic {
+  words: string;
+  detail?: EpicsGetResponse;
+}
 
 // ContractRecordProps are what the contract panel gives the record of one contract: its id, the client that reads and
 // settles it, the writer's name for a session, and what the page allows the record to do.
@@ -30,152 +57,268 @@ export interface ContractRecordProps {
   clients: Pick<ReturnType<typeof createClients>, "contracts">;
   writer: (session: string) => string;
   hasEpic: boolean;
-  read: ReadonlySet<string>;
-  onRead: (key: string) => void;
   live: boolean;
+  // narrow draws the set-aside form as a sheet, as the phone does.
+  narrow?: boolean;
+  // stamp changes when something the record reads may have changed elsewhere, such as a question it carries answered in
+  // its design, and the record reads the contract again.
+  stamp?: string;
   onAbout?: (about: RowAbout) => void;
-  // aboutId is the id of the row the dock's About names, whose control the record draws lit.
+  // aboutId is the name of the row the dock's About names, whose control the record draws lit.
   aboutId?: string;
   onChanged?: () => void;
   onTalk?: () => void;
   // onOpenEpic opens the contract's epic, which the record links once the contract is accepted and has one.
   onOpenEpic?: (id: string) => void;
-  // design is the design the contract belongs to, from its record. The questions of it that concern this contract draw
-  // under its decisions.
+  // onOpenWriter opens the conversation that wrote the contract.
+  onOpenWriter?: () => void;
+  // design is the design the contract belongs to, from its record: the questions of it that concern this contract draw
+  // with its decisions, and its steps and delegations word the record.
   design?: ContractDesign;
+  // listed is the design as the designs list holds it, which gives the contract's start order and its successors.
+  listed?: Design;
+  // epic is the contract's epic, once it has one.
+  epic?: ContractEpic;
+  // now is the time, in unix seconds, a held requirement's wait reads.
+  now?: number;
 }
 
-// Version is a version the record draws: one that holds its contract, which the record's body is drawn from.
-type Version = ContractVersion & { contract: EpicContract };
-
-// View is the contract as the record draws it: the Get it came from, its contract, its versions oldest first, the
-// version drawn and the newest.
-interface View {
-  get: ContractsGetResponse;
-  contract: Contract;
-  versions: Version[];
-  drawn: Version;
-  newest: Version;
+// Body is what the record draws as the document: a stored version, or the working copy the Director is writing.
+interface Body {
+  contract: EpicContract;
+  requirements: EpicRequirement[];
+  decisions: ContractDecision[];
+  version: bigint;
+  working: boolean;
 }
 
-// concerning is the design with only the questions that concern the contract id: the ones the record draws under the
-// contract's decisions.
+// notProposed is what the record says when the server holds no proposed version of the contract yet.
+const notProposed = "Not proposed yet. The Director is still drafting it; it can be read here once it is proposed.";
+
+// newerOf is the newer version Accept found, as the foot names it: the version read and the newest.
+interface Newer {
+  read: bigint;
+  newest: bigint;
+}
+
+// bodiesOf is the bodies a Get can draw: each stored version that holds its contract, oldest first, and the working copy
+// when it holds its contract.
+function bodiesOf(get: ContractsGetResponse): { versions: Body[]; working: Body | undefined } {
+  const versions = get.versions.flatMap((version): Body[] =>
+    version.contract === undefined
+      ? []
+      : [
+          {
+            contract: version.contract,
+            requirements: version.requirements,
+            decisions: version.decisions,
+            version: version.version,
+            working: false,
+          },
+        ],
+  );
+  const copy = get.working;
+  const working =
+    copy?.contract === undefined
+      ? undefined
+      : {
+          contract: copy.contract,
+          requirements: copy.requirements,
+          decisions: copy.decisions,
+          version: copy.version,
+          working: true,
+        };
+  return { versions, working };
+}
+
+// concerning is the design with only the questions that concern the contract id: the ones that name it, and the open
+// ones of the whole design, which name no contract and which the server leaves on every contract until they are answered.
+// A question of the whole design once answered is the design's, and is not drawn on each contract.
 function concerning(design: ContractDesign, id: string): ContractDesign {
-  return { ...design, questions: design.questions.filter((question) => question.contract === id) };
+  return {
+    ...design,
+    questions: design.questions.filter(
+      (question) => question.contract === id || (question.contract === "" && question.answered === 0n),
+    ),
+  };
 }
 
-// newerNote is what the record says when Accept finds a newer version than the one drawn.
-const newerNote = "A newer version came in. Read it before you accept.";
+// rowIds are the ids of a body's failures, requirements, premises and decisions.
+function rowIds(body: Body): string[] {
+  return [
+    ...body.contract.failures.map((failure) => failure.id),
+    ...body.requirements.map((requirement) => requirement.id),
+    ...body.contract.premises.map((premise) => premise.id),
+    ...body.decisions.map((decision) => decision.id),
+  ];
+}
 
-// versionsHead names the versions table's columns, round 6's: the version, when, by whom, and what changed.
-const versionsHead = ["", "when", "by", "what changed"];
+// withRemoved is the working copy with the rows of the newest version it drops put back, so the document shows them
+// being removed.
+function withRemoved(working: Body, newest: Body, removed: ReadonlySet<string>): Body {
+  const failures = [
+    ...working.contract.failures,
+    ...newest.contract.failures.filter((failure) => removed.has(failure.id)),
+  ];
+  const premises = [
+    ...working.contract.premises,
+    ...newest.contract.premises.filter((premise) => removed.has(premise.id)),
+  ];
+  return {
+    ...working,
+    contract: { ...working.contract, failures, premises },
+    requirements: [...working.requirements, ...newest.requirements.filter((requirement) => removed.has(requirement.id))],
+    decisions: [...working.decisions, ...newest.decisions.filter((decision) => removed.has(decision.id))],
+  };
+}
 
-// noLive is the line the record draws when the conversation that wrote the contract has ended.
-const noLive = "Its conversation has ended: you can accept it or set it aside, but not change it.";
-
-// viewOf draws a Get's contract at its newest version. A Get with no contract, no version, or a version without its
-// contract is unavailable.
-function viewOf(response: ContractsGetResponse): View {
-  const versions = response.versions.map((version) => {
-    if (version.contract === undefined) {
-      throw new Error("contract unavailable");
+// pendingOf is what the Director is doing to each row while it writes the working copy over the newest version: the rows
+// the copy changed are being revised, the rows only the copy has are being written, and the rows only the newest has
+// are being removed.
+function pendingOf(working: Body, newest: Body | undefined, changed: readonly string[]): Map<string, Pending> {
+  const pending = new Map<string, Pending>();
+  const before = new Set(newest === undefined ? [] : rowIds(newest));
+  const after = new Set(rowIds(working));
+  for (const id of after) {
+    if (!before.has(id) && newest !== undefined) {
+      pending.set(id, "adding");
+    } else if (changed.includes(id)) {
+      pending.set(id, "changing");
     }
-    return { ...version, contract: version.contract };
-  });
-  const newest = versions.at(-1);
-  if (response.contract === undefined || newest === undefined) {
-    throw new Error("contract unavailable");
   }
-  return { get: response, contract: response.contract, versions, drawn: newest, newest };
+  for (const id of before) {
+    if (!after.has(id)) {
+      pending.set(id, "removing");
+    }
+  }
+  return pending;
 }
 
-// leftOfView is what the drawn version still asks of its owner: its open decisions, and an unread irreversible section.
-function leftOfView(view: View, read: ReadonlySet<string>): Left {
-  const shown = read.has(readKey(view.contract.id, view.drawn.version));
-  return leftOf(openDecisions(view.drawn.decisions), view.contract.care, shown);
-}
-
-// decisionsOfAdditions is what the record holds of each addition of the version drawn, which has count additions. It reads
-// the row writes made at the version's number: an addition's newest write on its row A<n>, kept or struck, and for a
-// struck addition the removals that name it. An addition with no such write is open, and undefined.
+// decisionsOfAdditions is what the record holds of each addition of a version, which has count additions. It reads the
+// row writes made at the version's number: an addition's newest write on its row A<n>, kept or struck, with who made it,
+// and for a struck addition the removals that name it. An addition with no such write is open, and undefined.
 function decisionsOfAdditions(
   rows: readonly ContractRowWrite[],
   version: bigint,
   count: number,
+  design: ContractDesign | undefined,
 ): (AdditionDecision | undefined)[] {
   const written = rows.filter((write) => write.version === version);
+  const delegations = design?.delegations ?? [];
   return Array.from({ length: count }, (_, index): AdditionDecision | undefined => {
     const row = `A${index + 1}`;
     const newest = written.filter((write) => write.row === row).at(-1);
     if (newest?.action === "keep") {
-      return { kind: "kept", who: whoOfMaker(newest.maker) };
+      return { kind: "kept", by: writeMark(newest, "Kept", delegations) };
     }
     if (newest?.action === "strike") {
       const removed = written
         .filter((write) => write.action === "remove" && write.depends === row)
         .map((write) => write.row);
-      return { kind: "struck", who: whoOfMaker(newest.maker), words: newest.words, removed };
+      return { kind: "struck", by: writeMark(newest, "Struck", delegations), removed };
     }
     return undefined;
   });
 }
 
-// ContractRecord is a contract drawn as the contract document, read from Contracts.Get. Its newest version is drawn unless
-// the viewer picks an older one, which is read-only. Accept, Set aside and Reopen each send one call, and a refusal's
-// reason is shown in place of nothing looking done. Keep and Strike each send one call for an addition, and the record
-// reads again once it answers, with a refusal drawn in that addition's row. The irreversible section is marked read once
-// it is on screen.
-//
-// An accepted contract whose Get carries work draws the work by requirement under the document's decision line, its title
-// and facts, as round 8 draws an accepted contract, and the document's sections follow it.
+// askedOf is when each addition of a body was first asked about in the conversation: the time of the first version that
+// held an addition of the same words, or of the body's own version when none did.
+function askedOf(body: Body, versions: readonly Body[], times: ReadonlyMap<bigint, bigint>): string[] {
+  return body.contract.additions.map((addition) => {
+    const first = versions.find((version) => version.contract.additions.some((held) => held.what === addition.what));
+    return clock(times.get(first?.version ?? body.version) ?? 0n);
+  });
+}
+
+// refusedOf is the checks' refusals of the drawn body, by the row or field each concerns: the newest refusal of each.
+function refusedOf(get: ContractsGetResponse): Map<string, string> {
+  return new Map(refusalsOf(get).map((refusal) => [refusal.field, refusal.text]));
+}
+
+// shownAll is whether every release step of a version was shown to the owner, by the Get's shown rows.
+function shownAll(get: ContractsGetResponse, version: bigint, steps: number): boolean {
+  if (steps === 0) {
+    return false;
+  }
+  const shown = new Set(get.shown.filter((mark) => mark.version === version).map((mark) => mark.row));
+  return Array.from({ length: steps }, (_, index) => `S${index + 1}`).every((row) => shown.has(row));
+}
+
+// refusalText is what the bar says when a call is refused: what was not done, the server's reason, and that nothing
+// changed.
+function refusalText(what: string, error: unknown): string {
+  const reason = ConnectError.from(error).rawMessage.replace(/\.$/, "");
+  return `${what}: ${reason}. Nothing changed.`;
+}
+
+// ContractRecord is a contract drawn as round 8's contract page, read from Contracts.Get: its decision line, its work once
+// accepted, its document, and the foot that accepts it, sets it aside or reopens it. It draws the working copy while the
+// Director writes one, with the rows it revises, writes and removes marked, and the newest version otherwise; the viewer
+// can pick an older version, which is read-only. What is left to settle is the server's, and Accept is offered only when
+// nothing is left. Accept, Set aside and Reopen each send one call, and a refusal's reason is shown in the bar in place of
+// nothing looking done. Keep and Strike each send one call for an addition, and the record reads again once it answers.
+// The irreversible section is marked shown with Contracts.Shown once it is on screen, so the read survives a reload.
 export function ContractRecord(props: ContractRecordProps): JSX.Element {
   const {
     id,
     clients,
     writer,
     hasEpic,
-    read,
-    onRead,
     live,
+    narrow = false,
+    stamp,
     onAbout,
     aboutId,
     onChanged,
     onTalk,
     onOpenEpic,
+    onOpenWriter,
     design,
+    listed,
+    epic,
+    now = 0,
   } = props;
-  const [loaded, setLoaded] = useState<View | undefined>(undefined);
-  const [loadError, setLoadError] = useState("");
+  const [loaded, setLoaded] = useState<{ id: string; get: ContractsGetResponse } | undefined>(undefined);
+  const [loadError, setLoadError] = useState<{ notFound: boolean; text: string } | undefined>(undefined);
+  const [picked, setPicked] = useState<bigint | null>(null);
   const [sending, setSending] = useState(false);
-  const [refusal, setRefusal] = useState("");
+  // accepting is whether the call being sent is an Accept, which the foot says while it waits.
+  const [accepting, setAccepting] = useState(false);
+  const [error, setError] = useState("");
+  const [newer, setNewer] = useState<Newer | undefined>(undefined);
   const [additionRefusal, setAdditionRefusal] = useState<{ index: number; text: string } | undefined>(undefined);
-  const [note, setNote] = useState("");
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const [setAsideOpen, setSetAsideOpen] = useState(false);
+  const [asideOpen, setAsideOpen] = useState(false);
   const [words, setWords] = useState("");
   const irreversibleRef = useRef<HTMLElement>(null);
-  // A view is drawn only for the contract the record is given, never one loaded for another id.
-  const view = loaded !== undefined && loaded.contract.id === id ? loaded : undefined;
+  // A Get is drawn only for the contract the record is given, never one loaded for another id.
+  const get = loaded !== undefined && loaded.id === id ? loaded.get : undefined;
+
+  useEffect(() => {
+    setLoaded(undefined);
+    setLoadError(undefined);
+    setPicked(null);
+    setError("");
+    setNewer(undefined);
+    setAdditionRefusal(undefined);
+    setVersionsOpen(false);
+    setAsideOpen(false);
+    setWords("");
+  }, [id, clients]);
 
   useEffect(() => {
     let current = true;
-    setLoaded(undefined);
-    setLoadError("");
-    setRefusal("");
-    setAdditionRefusal(undefined);
-    setNote("");
-    setVersionsOpen(false);
-    setSetAsideOpen(false);
-    setWords("");
     const load = async (): Promise<void> => {
       try {
-        const next = viewOf(await clients.contracts.get({ id }));
+        const next = await clients.contracts.get({ id });
         if (current) {
-          setLoaded(next);
+          setLoaded({ id, get: next });
+          setLoadError(undefined);
         }
-      } catch (error) {
+      } catch (failure) {
         if (current) {
-          setLoadError(ConnectError.from(error).rawMessage);
+          const connect = ConnectError.from(failure);
+          setLoadError({ notFound: connect.code === Code.NotFound, text: connect.rawMessage });
         }
       }
     };
@@ -183,92 +326,197 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
     return () => {
       current = false;
     };
-  }, [id, clients]);
+  }, [id, clients, stamp]);
 
-  const watching = view !== undefined && view.contract.state === "proposed" && leftOfView(view, read).unread;
-  const key = view === undefined ? "" : readKey(view.contract.id, view.drawn.version);
+  // reload draws the contract again, at its newest, once a write has changed it.
+  const reload = async (): Promise<void> => {
+    setLoaded({ id, get: await clients.contracts.get({ id }) });
+  };
+
+  const contract = get?.contract;
+  const proposed = contract === undefined || contract.state === "proposed";
+  const bodies = get === undefined ? { versions: [], working: undefined } : bodiesOf(get);
+  const newestBody = bodies.versions.at(-1);
+  const pickedBody = picked === null ? undefined : bodies.versions.find((body) => body.version === picked);
+  const working = proposed ? bodies.working : undefined;
+  // The drawn body: an older version the viewer picked, the working copy while there is one, else the newest version.
+  const shown = pickedBody ?? working ?? newestBody;
+  const isNewest = pickedBody === undefined || pickedBody.version === newestBody?.version;
+  const left = leftOf(get?.left ?? []);
+  // attending is whether the drawn body is the one the viewer decides: the proposed contract's newest or working copy.
+  const attending = proposed && isNewest && shown !== undefined;
+  // watching is whether the record watches for the irreversible section to come on screen: the newest version is drawn,
+  // and the server still lists one of its release steps as not shown.
+  const watching = attending && working === undefined && left.unshown.length > 0 && newestBody !== undefined;
+  const shownKey = watching && newestBody !== undefined ? `${id}@${newestBody.version}` : "";
+  const marking = useRef("");
   useEffect(() => {
     const Observer = globalThis.IntersectionObserver as typeof IntersectionObserver | undefined;
     const section = irreversibleRef.current;
-    if (!watching || Observer === undefined || section === null) {
+    if (shownKey === "" || Observer === undefined || section === null || newestBody === undefined) {
       return undefined;
     }
+    const version = newestBody.version;
+    const rows = left.unshown;
     const observer = new Observer((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        observer.disconnect();
-        onRead(key);
+      if (!entries.some((entry) => entry.isIntersecting) || marking.current === shownKey) {
+        return;
       }
+      observer.disconnect();
+      marking.current = shownKey;
+      void (async () => {
+        try {
+          await clients.contracts.shown({ id, version, rows });
+          await reload();
+        } catch (failure) {
+          setError(refusalText("Not marked as read", failure));
+        }
+      })();
     });
     observer.observe(section);
     return () => observer.disconnect();
-  }, [watching, key, onRead]);
+  }, [shownKey]);
 
-  if (view === undefined) {
+  if (get === undefined || shown === undefined) {
     return (
       <div class="contract-record">
-        {loadError === "" ? (
+        {get === undefined && loadError === undefined ? (
           <p class="inote">
             <span>Reading the contract…</span>
           </p>
+        ) : loadError?.notFound === true || get !== undefined ? (
+          <>
+            <p class="inote">
+              <span>{notProposed}</span>
+            </p>
+            <ContractFoot state={{ kind: "drafting" }} onTalk={onTalk} onAccept={() => undefined} />
+          </>
         ) : (
           <p class="inote error" role="alert">
-            <span>contract unavailable</span> <span>{loadError}</span>
+            <span>contract unavailable</span> <span>{loadError?.text}</span>
           </p>
         )}
       </div>
     );
   }
 
-  // send runs one call the viewer made: nothing shows done until it answers, and a refusal's reason shows instead.
-  const send = async (call: () => Promise<void>): Promise<void> => {
+  const newest = newestVersion(get);
+  const steps = design?.steps ?? [];
+  const delegations = design?.delegations ?? [];
+  const member = listed?.contracts.find((candidate) => candidate.id === id);
+  const name = contractSlug(id);
+
+  // send runs one call the viewer made: nothing shows done until it answers, and a refusal's reason shows in the bar.
+  const send = async (what: string, call: () => Promise<void>): Promise<void> => {
     setSending(true);
-    setRefusal("");
-    setNote("");
+    setError("");
     try {
       await call();
-    } catch (error) {
-      setRefusal(ConnectError.from(error).rawMessage);
+    } catch (failure) {
+      setError(refusalText(what, failure));
     } finally {
       setSending(false);
     }
-  };
-
-  // reload draws the contract again, at its newest version, once a write has changed it.
-  const reload = async (): Promise<void> => {
-    setLoaded(viewOf(await clients.contracts.get({ id })));
   };
 
   // decide sends one Keep or Strike for the addition at index, named by its position as A<n>, then reads the record
   // again. A refusal is drawn in that addition's row, and nothing shows done until the call answers.
   const decide = async (index: number, call: (addition: string) => Promise<unknown>): Promise<void> => {
     setSending(true);
-    setRefusal("");
-    setNote("");
+    setError("");
     setAdditionRefusal(undefined);
     try {
       await call(`A${index + 1}`);
       await reload();
-    } catch (error) {
-      setAdditionRefusal({ index, text: ConnectError.from(error).rawMessage });
+    } catch (failure) {
+      setAdditionRefusal({ index, text: ConnectError.from(failure).rawMessage });
     } finally {
       setSending(false);
     }
   };
 
-  const { get, contract, versions, drawn, newest } = view;
-  const isNewest = drawn.version === newest.version;
-  const proposed = contract.state === "proposed";
-  const left = leftOfView(view, read);
-  // additionDecisions is what the drawn version's row writes hold for each addition. While the newest version holds a
-  // struck addition, Accept waits for the next version, which the Director writes without it.
-  const additionDecisions = decisionsOfAdditions(get.rows, drawn.version, drawn.contract.additions.length);
-  const waitsForNext = proposed && isNewest && additionDecisions.some((decision) => decision?.kind === "struck");
-  const acceptOk = acceptable(get, drawn.version, read, sending) && !waitsForNext;
-  const canSetAside = isNewest && (proposed || (contract.state === "accepted" && !hasEpic));
-  const canReopen = isNewest && contract.state === "set_aside";
-  const talking = live && proposed && isNewest ? onAbout : undefined;
+  // accept re-reads the contract at the press. While it is still proposed at the version drawn, it sends one Accept
+  // with no words. Otherwise it sends nothing, draws the newer answer, and says a newer version arrived.
+  const accept = (): Promise<void> =>
+    send("Not accepted", async () => {
+      setAccepting(true);
+      const read = shown.version;
+      const reread = await clients.contracts.get({ id });
+      const step = acceptStep(read, reread);
+      if (step.kind === "redraw") {
+        setLoaded({ id, get: step.get });
+        setPicked(read);
+        const arrived = newestVersion(step.get)?.version ?? read;
+        setNewer(arrived === read ? undefined : { read, newest: arrived });
+        return;
+      }
+      await clients.contracts.accept({ id, words: "" });
+      onChanged?.();
+      await reload();
+    }).finally(() => setAccepting(false));
+
+  const setAside = (): Promise<void> =>
+    send("Not set aside", async () => {
+      await clients.contracts.setAside({ id, words: words.trim() });
+      setAsideOpen(false);
+      setWords("");
+      onChanged?.();
+      await reload();
+    });
+
+  const reopen = (): Promise<void> =>
+    send("Not reopened", async () => {
+      await clients.contracts.reopen({ id, words: "" });
+      onChanged?.();
+      await reload();
+    });
+
+  // The drawn body's marks: the rows open decisions concern, the irreversible section's read, the rows its version changed,
+  // what the Director is doing to each row while it writes, and the checks' refusals.
+  const changedRows = shown.working
+    ? []
+    : (get.versions.find((version) => version.version === shown.version)?.changedRows ?? []);
+  const struckRemoving = new Set(
+    decisionsOfAdditions(get.rows, newest?.version ?? 0n, newestBody?.contract.additions.length ?? 0, design).flatMap(
+      (decision) => (decision?.kind === "struck" ? decision.removed : []),
+    ),
+  );
+  let drawn = shown;
+  let pending = new Map<string, Pending>();
+  if (shown.working) {
+    pending = pendingOf(shown, newestBody, get.working?.changedRows ?? []);
+    const removed = new Set([...pending].filter(([, what]) => what === "removing").map(([row]) => row));
+    drawn = newestBody === undefined ? shown : withRemoved(shown, newestBody, removed);
+  } else if (attending) {
+    for (const row of struckRemoving) {
+      pending.set(row, "removing");
+    }
+  }
+  const marks: DocMarks = {
+    concerned: concernedRows(drawn.decisions),
+    unread: attending && left.unshown.length > 0,
+    read: shownAll(get, shown.version, drawn.contract.releaseSteps.length),
+    changedRows: new Set(changedRows),
+    version: Number(shown.version),
+    pending,
+    refused: attending ? refusedOf(get) : new Map(),
+  };
+
+  const contractDesign = design === undefined ? undefined : concerning(design, id);
+  // The additions' decisions are the newest version's: the owner's latest keeps and strikes, which a working copy carries
+  // on, and an older version's are its own.
+  const additionDecisions = decisionsOfAdditions(
+    get.rows,
+    pickedBody?.version ?? newest?.version ?? 0n,
+    drawn.contract.additions.length,
+    design,
+  );
+  const times = new Map(get.versions.map((version) => [version.version, version.time]));
+  // While the newest version holds a struck addition, Accept waits for the next version, which the Director writes
+  // without it.
+  const waitsForNext = attending && !shown.working && additionDecisions.some((decision) => decision?.kind === "struck");
   const keeping: AdditionKeeping | undefined =
-    live && proposed && isNewest
+    live && attending && !shown.working
       ? {
           sending,
           refusal: additionRefusal,
@@ -276,200 +524,188 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
           onStrike: (index) => void decide(index, (addition) => clients.contracts.strike({ id, addition })),
         }
       : undefined;
-  // An accepted contract with work opens on the work, whose door is the epic the page can open.
-  const showWork = contract.state === "accepted" && get.work.length > 0;
-  const workEpic = hasEpic && onOpenEpic !== undefined ? { id, onOpen: () => onOpenEpic(id) } : null;
+  const talking = live && attending ? onAbout : undefined;
 
-  // accept re-reads the contract at the press. While it is still proposed at the version drawn, it sends one Accept
-  // with no words. Otherwise it sends nothing and draws the newer answer with its note.
-  const accept = (): Promise<void> =>
-    send(async () => {
-      const reread = await clients.contracts.get({ id });
-      const step = acceptStep(drawn.version, reread);
-      if (step.kind === "redraw") {
-        setLoaded(viewOf(step.get));
-        setNote(newerNote);
-        return;
+  // open is the decisions still open: the drawn body's own and the questions it carries, and never fewer than the server
+  // leaves, which counts a carried question before the design's record is read.
+  const openCarried = contractDesign?.questions.filter((question) => question.answered === 0n).length ?? 0;
+  const openDrawn = drawn.decisions.filter((decision) => decision.answer === "").length + openCarried;
+  const open = attending ? Math.max(openDrawn, left.decisions.length) : 0;
+  const careBy = drawn.contract.failures
+    .filter((failure) => failure.rating === drawn.contract.care)
+    .map((failure) => failure.id);
+
+  // The epic's words in the decision line: where it stands, by its design's listing or its row, with how many of its
+  // requirements are proven.
+  const accepted = contract?.state === "accepted";
+  const epicState = member === undefined || listed === undefined ? undefined : chipStateOf(member, listed, get);
+  const requirementStates = epic?.detail?.requirements ?? [];
+  const provenCount =
+    requirementStates.length > 0
+      ? ` · ${requirementStates.filter((requirement) => requirement.state === "proven").length} of ${requirementStates.length} proven`
+      : "";
+  const epicWords = epicState === undefined ? (epic?.words ?? "") : `${epicState.word}${epicState.word.startsWith("waits") ? "" : provenCount}`;
+  const openEpic = hasEpic && onOpenEpic !== undefined ? () => onOpenEpic(id) : undefined;
+  const workEpic: ContractWorkEpic | null = hasEpic
+    ? {
+        name,
+        words: epic !== undefined && epic.words !== "" ? epic.words : (epicState?.word ?? ""),
+        tone: epicState?.tone ?? "",
+        onOpen: openEpic,
       }
-      await clients.contracts.accept({ id, words: "" });
-      onChanged?.();
-      await reload();
-    });
+    : null;
 
-  const setAside = (): Promise<void> =>
-    send(async () => {
-      await clients.contracts.setAside({ id, words });
-      setSetAsideOpen(false);
-      setWords("");
-      onChanged?.();
-      await reload();
-    });
+  const byMark = accepted
+    ? changeMark(get, "accepted", "Accepted", delegations)
+    : contract?.state === "set_aside"
+      ? changeMark(get, "set_aside", "Set aside", delegations)
+      : undefined;
+  const reopened = reopenedOf(get);
 
-  const reopen = (): Promise<void> =>
-    send(async () => {
-      await clients.contracts.reopen({ id, words: "" });
-      onChanged?.();
-      await reload();
-    });
-
-  const versionsLabel = versions.length === 1 ? "1 version" : `${versions.length} versions`;
-  const facts = (
-    <>
-      <div class="facts rec">
-        <span class="by">
-          <span>{`written by ${writer(versions[0].writer)}`}</span>
-        </span>
-        <button type="button" class="link" aria-expanded={versionsOpen} onClick={() => setVersionsOpen(!versionsOpen)}>
-          {versionsLabel}
-        </button>
-        {contract.state === "accepted" && hasEpic && onOpenEpic !== undefined && (
-          <button type="button" class="link" onClick={() => onOpenEpic(id)}>
-            {`its epic, ${contractSlug(id)}`}
-          </button>
-        )}
-      </div>
-      {versionsOpen && (
-        <div class="tbl versions">
-          <div class="tr head">
-            {versionsHead.map((name) => (
-              <span>{name}</span>
-            ))}
-          </div>
-          {versions
-            .slice()
-            .reverse()
-            .map((version) => (
-              <button type="button" class="tr" onClick={() => setLoaded({ ...view, drawn: version })}>
-                <span class={version.version === newest.version ? "chip new" : "chip"}>{`v${version.version}`}</span>
-                <span class="id">{clock(version.time)}</span>
-                <span class="wide">{writer(version.writer)}</span>
-                <span class="wide">
-                  {version.changedRows.map((row) => (
-                    <span class="idc" data-k={row.charAt(0)}>
-                      {row}
-                    </span>
-                  ))}
-                  {` ${version.words}`}
-                </span>
-              </button>
-            ))}
-        </div>
-      )}
-    </>
+  const line = (
+    <DecisionLine
+      title={drawn.contract.title}
+      care={drawn.contract.care}
+      careBy={careBy}
+      open={open}
+      length={get.length === undefined ? undefined : lengthStatOf(get.length)}
+      record={recordWords(get, steps)}
+      commit={drawn.contract.base}
+      by={byMark}
+      writer={
+        bodies.versions.length === 0 && get.working === undefined
+          ? undefined
+          : { name: writer(get.versions[0]?.writer ?? get.working?.writer ?? ""), onOpen: onOpenWriter }
+      }
+      versions={
+        get.versions.length === 0
+          ? undefined
+          : {
+              count: get.versions.length,
+              open: versionsOpen,
+              onToggle: () => setVersionsOpen(!versionsOpen),
+              table: (
+                <VersionsTable
+                  rows={get.versions
+                    .slice()
+                    .reverse()
+                    .map((version) => ({
+                      version: version.version,
+                      at: clock(version.time),
+                      changedRows: version.changedRows,
+                      words: version.words,
+                      pass: passOf(version.readBy, steps),
+                      newest: version.version === newest?.version,
+                      drawn: !shown.working && version.version === shown.version,
+                    }))}
+                  onPick={(version) => {
+                    setPicked(version === newest?.version ? null : version);
+                    setNewer(undefined);
+                  }}
+                />
+              ),
+            }
+      }
+      after={member === undefined || listed === undefined ? undefined : afterChipsOf(member, listed)}
+      epic={accepted && hasEpic ? { words: epicWords, onOpen: openEpic } : undefined}
+    />
   );
 
-  const marks: DocMarks = {
-    concerned: concernedRows(drawn.decisions),
-    unread: left.unread,
-    changedRows: new Set(drawn.changedRows),
-    changedSections: new Set(drawn.changedSections),
-    version: Number(drawn.version),
-  };
+  // The foot's state: what was done to the contract, else where the version drawn stands. Accept is ready only when
+  // acceptable says so: the newest version is drawn and the server leaves nothing to settle.
+  const lastAside = get.states.filter((change) => change.state === "set_aside").at(-1);
+  const lastAccept = get.states.filter((change) => change.state === "accepted").at(-1);
+  let foot: FootState;
+  if (contract?.state === "accepted") {
+    foot = { kind: "accepted", version: lastAccept?.version ?? newest?.version ?? 0n, by: byMark, epic: hasEpic };
+  } else if (contract?.state === "set_aside") {
+    foot = { kind: "aside", at: clock(lastAside?.time ?? 0n), by: byMark };
+  } else if (newer !== undefined) {
+    foot = { kind: "newer", read: newer.read, newest: newer.newest };
+  } else if (newest === undefined) {
+    foot = { kind: "drafting" };
+  } else if (accepting) {
+    foot = { kind: "sending", version: newest.version };
+  } else if (left.revising || shown.working || waitsForNext) {
+    foot = { kind: "revising", version: newest.version };
+  } else if (!live) {
+    foot = { kind: "ended", version: newest.version, ready: acceptable(get, shown.version, sending) };
+  } else if (acceptable(get, shown.version, sending)) {
+    foot = { kind: "ready", version: newest.version };
+  } else {
+    foot = { kind: "closed", left: isNewest ? leftWords(left) : [] };
+  }
+  const canSetAside = isNewest && (proposed || (accepted && !hasEpic)) && newest !== undefined;
 
   return (
     <div class="contract-record">
-      {!isNewest && (
+      {reopened !== undefined && (
+        <p class="inote reopened">
+          <span>
+            {`Reopened ${clock(reopened.reopen.time)}. It was set aside at ${clock(reopened.aside.time)}${reopened.aside.words === "" ? "." : `: “${reopened.aside.words}”`}`}
+          </span>
+        </p>
+      )}
+      {!isNewest && pickedBody !== undefined && newest !== undefined && (
         <p class="inote banner">
-          <span>{`v${drawn.version} of ${newest.version} · not the newest`}</span>{" "}
-          <button type="button" class="link" onClick={() => setLoaded({ ...view, drawn: newest })}>
+          <span>{`v${pickedBody.version} of ${newest.version} · not the newest`}</span>{" "}
+          <button
+            type="button"
+            class="link"
+            onClick={() => {
+              setPicked(null);
+              setNewer(undefined);
+            }}
+          >
             Read the newest
           </button>
         </p>
       )}
       <ContractBody
+        contractId={id}
         contract={drawn.contract}
         requirements={drawn.requirements}
         decisions={drawn.decisions}
         additionDecisions={additionDecisions}
+        asked={askedOf(drawn, bodies.versions, times)}
         keeping={keeping}
-        design={design === undefined ? undefined : concerning(design, id)}
-        record={recordLine(get)}
-        facts={facts}
+        design={contractDesign}
+        line={line}
         marks={marks}
-        attending={proposed && isNewest}
+        attending={attending}
+        frozen={!proposed}
+        drafting={newest === undefined}
         aboutId={aboutId}
         onAbout={talking}
         irreversibleRef={irreversibleRef}
-        work={showWork ? <ContractWork work={get.work} epic={workEpic} /> : undefined}
+        work={
+          accepted && get.work.length > 0 ? (
+            <ContractWork work={get.work} epic={workEpic} detail={epic?.detail} now={now} />
+          ) : undefined
+        }
       />
-      <div class="cmdbar">
-        <p class="inote">
-          <span>{proposed ? footText(left) : recordLine(get)}</span>
-        </p>
-        {waitsForNext && (
-          <p class="inote">
-            <span>Accept waits for the next version, which leaves the struck addition out.</span>
-          </p>
-        )}
-        <span class="end">
-          {onTalk !== undefined && (
-            <button type="button" class="btn" onClick={onTalk}>
-              Talk about it
-            </button>
-          )}
-          {proposed && (
-            <button type="button" class="btn primary" disabled={!acceptOk} onClick={() => void accept()}>
-              Accept
-            </button>
-          )}
-          {canSetAside && !setAsideOpen && (
-            <button type="button" class="btn" disabled={sending} onClick={() => setSetAsideOpen(true)}>
-              Set aside…
-            </button>
-          )}
-          {setAsideOpen && (
-            <>
-              <input
-                type="text"
-                class="field"
-                aria-label="Why you set it aside"
-                value={words}
-                disabled={sending}
-                onInput={(event) => setWords(event.currentTarget.value)}
-              />
-              <button
-                type="button"
-                class="btn"
-                disabled={sending || words.trim() === ""}
-                onClick={() => void setAside()}
-              >
-                Set aside
-              </button>
-              <button
-                type="button"
-                class="btn quiet"
-                disabled={sending}
-                onClick={() => {
-                  setSetAsideOpen(false);
-                  setWords("");
-                }}
-              >
-                Cancel
-              </button>
-            </>
-          )}
-          {canReopen && (
-            <button type="button" class="btn" disabled={sending} onClick={() => void reopen()}>
-              Reopen
-            </button>
-          )}
-        </span>
-      </div>
-      {refusal !== "" && (
-        <p class="inote error" role="alert">
-          <span>{refusal}</span>
-        </p>
-      )}
-      {note !== "" && (
-        <p class="inote">
-          <span>{note}</span>
-        </p>
-      )}
-      {!live && proposed && (
-        <p class="inote">
-          <span>{noLive}</span>
-        </p>
-      )}
+      <ContractFoot
+        state={foot}
+        error={error}
+        narrow={narrow}
+        aside={asideOpen ? { name, sentence: asideSentence(id, listed), words, sending } : undefined}
+        onTalk={onTalk}
+        onSetAside={canSetAside && !sending ? () => setAsideOpen(true) : undefined}
+        onAccept={proposed ? () => void accept() : undefined}
+        onReadNewer={() => {
+          setPicked(null);
+          setNewer(undefined);
+        }}
+        onOpenEpic={openEpic}
+        onReopen={isNewest && contract?.state === "set_aside" && !sending ? () => void reopen() : undefined}
+        onAsideWords={setWords}
+        onAsideCancel={() => {
+          setAsideOpen(false);
+          setWords("");
+          setError("");
+        }}
+        onAsideSend={() => void setAside()}
+      />
     </div>
   );
 }

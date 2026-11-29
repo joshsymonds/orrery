@@ -6,7 +6,8 @@
 import type { JSX } from "preact";
 
 import { contractSlug } from "./contracts";
-import { ByMark, IdChip } from "./designmarks";
+import { ByMark } from "./bymark";
+import { IdChip } from "./contractline";
 import { decidedKinds, delegatedDidOf, firstLine, listWords } from "./designwords";
 import type { DesignDecision, DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import { Icon } from "./glyphs";
@@ -66,10 +67,14 @@ export function DelegatedBanner({ record, contract, onDecided }: DelegatedBanner
       {record.delegations.map((delegation) => (
         <span key={String(delegation.seq)} class="delegated-by">
           <ByMark
-            who="you"
-            verb="Delegated"
-            at={delegation.time === 0n ? "" : noticeClock(delegation.time)}
-            reason={delegation.message}
+            mark={{
+              who: "you",
+              verb: "Delegated",
+              at: delegation.time === 0n ? "" : noticeClock(delegation.time),
+              where: "",
+              words: delegation.message,
+              via: "",
+            }}
           />
         </span>
       ))}

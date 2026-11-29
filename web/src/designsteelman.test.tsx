@@ -213,8 +213,8 @@ test("Steelman: a finding the Director decided is on the engine's rail, says who
     assert.ok(s1.classList.contains("convo"), "the Director's finding is not on the engine's rail");
     assert.ok(s1.classList.contains("folded"), "a settled finding is not folded");
     assert.equal(textOf(s1.querySelector(".fh .chip")), "adopted");
-    assert.equal(textOf(s1.querySelector(".bymark")), `Adopted by the Director · ${noticeClock(logLines.disposed.time)}`);
-    assert.ok(s1.querySelector(".bymark")?.classList.contains("convo"), "the Director's mark is not in its colour");
+    assert.equal(textOf(s1.querySelector(".fwho .by")), `Adopted by the Director · ${noticeClock(logLines.disposed.time)}`);
+    assert.ok(s1.querySelector(".fwho .by")?.classList.contains("convo"), "the Director's mark is not in its colour");
     assert.deepEqual([...s1.querySelectorAll(".fwho .why")].map(textOf), ["The evidence is a line of code and the change is one row."]);
     assertNone(s1.querySelector(".fb"), "a folded finding draws its fields");
     const head = s1.querySelector<HTMLButtonElement>("button.fh");
@@ -263,7 +263,7 @@ test("Steelman: a finding you decided names you with your words, and a rejection
   withSteelman({ stage: stage({ steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(allSettled) }) }, (container) => {
     const s5 = findingOf(container, "S5");
     assert.ok(!s5.classList.contains("convo"), "your finding is on the engine's rail");
-    assert.equal(textOf(s5.querySelector(".bymark")), "Rejected by you");
+    assert.equal(textOf(s5.querySelector(".fwho .by")), "Rejected by you");
     assert.deepEqual([...s5.querySelectorAll(".fwho .why")].map(textOf), ["Rejected because: They asked for both devices.", "“Both, they asked for that.”"]);
   }));
 

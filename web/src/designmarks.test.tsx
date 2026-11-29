@@ -4,9 +4,10 @@ import { test } from "node:test";
 import { type VNode, render } from "preact";
 import { act } from "preact/test-utils";
 
-import { ByMark, IdChip, WhoTag } from "./designmarks";
+import { IdChip } from "./contractline";
+import { WhoTag } from "./designmarks";
 import { whereOfLog, whoOf } from "./stagewho";
-import { assertNone, installTestDom, removeTestDom } from "./testdom";
+import { installTestDom, removeTestDom } from "./testdom";
 
 // drawn renders node into a fresh container, runs check on it, and removes it.
 async function drawn(node: VNode, check: (container: HTMLElement) => void): Promise<void> {
@@ -56,26 +57,7 @@ test("Marks: a WhoTag draws its maker's name with the maker's look, one shape fo
   }
 });
 
-test("Marks: a ByMark says the verb, the maker and when, then your words quoted, or the Director's reason plain on its tint", async () => {
-  await drawn(<ByMark who="you" verb="Chosen" at="13:31" reason="Yes, the sender." />, (container) => {
-    const mark = container.querySelector(".bymark");
-    assert.equal(mark?.textContent, "Chosen by you · 13:31");
-    assert.ok(mark?.classList.contains("you"), "your mark is not quiet");
-    assert.equal(container.querySelector(".bymark-why")?.textContent, "“Yes, the sender.”", "your words are not quoted");
-  });
-  await drawn(<ByMark who="director" verb="Adopted" at="14:20" reason="It needs only the text changed." />, (container) => {
-    const mark = container.querySelector(".bymark");
-    assert.equal(mark?.textContent, "Adopted by the Director · 14:20");
-    assert.ok(mark?.classList.contains("convo"), "the Director's mark is not in the engine's colour");
-    assert.equal(container.querySelector(".bymark-why")?.textContent, "It needs only the text changed.");
-  });
-  await drawn(<ByMark who="you" verb="Delegated" />, (container) => {
-    assert.equal(container.querySelector(".bymark")?.textContent, "Delegated by you", "a mark with no time draws one");
-    assertNone(container.querySelector(".bymark-why"), "a mark with no reason draws one");
-  });
-});
-
-test("Marks: an IdChip draws its id with its kind, the id's first letter", async () => {
+test("Marks: a question's IdChip carries the question's kind, Q, which its colour reads", async () => {
   await drawn(<IdChip id="Q3" />, (container) => {
     const chip = container.querySelector(".idc");
     assert.equal(chip?.textContent, "Q3");

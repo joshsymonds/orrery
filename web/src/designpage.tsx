@@ -5,7 +5,9 @@ import { useRef, useState } from "preact/hooks";
 import type { RowAbout } from "./contracts";
 import { DesignCard, type DesignCardProps } from "./designcard";
 import { DecidedForYou, DelegatedBanner } from "./designdelegated";
-import { ByMark, IdChip, WhoTag } from "./designmarks";
+import { ByMark } from "./bymark";
+import { IdChip } from "./contractline";
+import { WhoTag } from "./designmarks";
 import { DesignSteelman } from "./designsteelman";
 import { ago } from "./dockwords";
 import {
@@ -487,7 +489,16 @@ function ChoiceMark({ choice }: { choice: DesignChoice }): JSX.Element {
   const reason = who === "director" ? (choice.maker?.reason ?? "") : choice.words;
   return (
     <p class="inote design-choice">
-      <ByMark who={who} verb="Chosen" at={choice.time === 0n ? "" : noticeClock(choice.time)} reason={reason} />
+      <ByMark
+        mark={{
+          who: who === "director" ? "director" : "you",
+          verb: "Chosen",
+          at: choice.time === 0n ? "" : noticeClock(choice.time),
+          where: "",
+          words: reason,
+          via: "",
+        }}
+      />
     </p>
   );
 }
@@ -658,9 +669,10 @@ export interface DesignPageProps {
   // onContinue continues the design in a new conversation once its conversation has ended, as Designs.Continue does. It
   // rejects with the refusal's message. Absent, the page offers no way on.
   onContinue?: () => Promise<void>;
-  // onAbout makes a finding the composer's About, as a contract's row does; absent, no finding offers to talk about it.
+  // onAbout makes a finding the composer's About, named with the design's short name ("tide-alerts S4") as a contract's
+  // row is named with its contract; absent, no finding offers to talk about it.
   onAbout?: (about: RowAbout) => void;
-  // aboutId is the id the composer's About names now, whose finding is lit.
+  // aboutId is the name the composer's About holds now; the finding it names is lit.
   aboutId?: string;
   // inConversation is, for a question, the press that shows its thread where the conversation asked it, or undefined when
   // the conversation draws no thread for it; absent, no thread links there.
@@ -787,6 +799,9 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
   const done = reached === "done";
   const endedAt = conversation === undefined ? null : conversation.endedAt;
   const wayOn = endedAt !== null && props.onContinue !== undefined;
+  // findingsOf names the design a finding belongs to in the composer's About, as a contract names its row there: "tide-alerts
+  // S4" (RowAbout's id is the row named with what holds it).
+  const findingsOf = shortName(design.id);
   const needs = get.stage === undefined ? [] : needsOf(facts);
   // goTo scrolls the section or row of this page whose id is anchor into view.
   const goTo = (anchor: string) => {
@@ -849,7 +864,17 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
         </section>
       )}
       {get.stage !== undefined && (
-        <DesignSteelman stage={stage} log={get.log} now={now} onAbout={props.onAbout} aboutId={props.aboutId} />
+        <DesignSteelman
+          stage={stage}
+          log={get.log}
+          now={now}
+          onAbout={
+            props.onAbout === undefined
+              ? undefined
+              : (about) => props.onAbout?.({ id: `${findingsOf} ${about.id}`, text: about.text })
+          }
+          aboutId={props.aboutId?.startsWith(`${findingsOf} `) === true ? props.aboutId.slice(findingsOf.length + 1) : undefined}
+        />
       )}
       <Approaches approaches={get.approaches} choice={get.choice} steps={stage.steps} />
       {get.stage !== undefined && (

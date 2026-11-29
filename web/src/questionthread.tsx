@@ -2,7 +2,8 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 
 import { contractSlug } from "./contracts";
-import { IdChip, WhoTag } from "./designmarks";
+import { IdChip } from "./contractline";
+import { WhoTag } from "./designmarks";
 import type { DesignLogLine, DesignQuestion, RecordMaker } from "./gen/orrery/v1/designs_pb";
 import { Icon } from "./glyphs";
 import { noticeClock } from "./noticewords";

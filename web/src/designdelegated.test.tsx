@@ -52,8 +52,8 @@ test("DelegatedBanner: it heads the design on the engine's rail with his words, 
   await drawn(<DelegatedBanner record={record()} onDecided={() => (shown += 1)} />, async (container) => {
     const banner = container.querySelector(".brief.delegated");
     assert.equal(textOf(banner?.querySelector(".lbl")), "Decided for you by the Director");
-    assert.equal(textOf(banner?.querySelector(".bymark")), `Delegated by you · ${noticeClock(at("@13:58"))}`);
-    assert.equal(textOf(banner?.querySelector(".bymark-why")), `“${delegation.message}”`);
+    assert.equal(textOf(banner?.querySelector(".by")), `Delegated by you · ${noticeClock(at("@13:58"))}`);
+    assert.equal(textOf(banner?.querySelector(".by + .why")), `“${delegation.message}”`);
     assert.equal(
       textOf(banner?.querySelector(".delegated-did")),
       "Under it the Director settled one question, decided one finding, kept or struck one added row and accepted one contract.",
