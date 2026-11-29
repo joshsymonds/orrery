@@ -9,5 +9,5 @@ import (
 // ListCaptures returns one rendered line per capture at commit, for the caller session. It is not implemented yet,
 // so it returns an error matching errors.ErrUnsupported.
 func (*Evidence) ListCaptures(_ context.Context, _, _ string) ([]string, error) {
-	return nil, fmt.Errorf("list captures: %w", errors.ErrUnsupported)
+	return []string{}, fmt.Errorf("list captures: %w", errors.ErrUnsupported)
 }

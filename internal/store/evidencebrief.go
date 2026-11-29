@@ -781,7 +781,7 @@ type BriefHistory struct {
 func (s *Store) LeaveEvidenceBriefs(
 	_ context.Context, _, _, _ string, _ []string, _ time.Time,
 ) ([]EvidenceRun, error) {
-	return nil, fmt.Errorf("leave evidence briefs: %w", errors.ErrUnsupported)
+	return []EvidenceRun{}, fmt.Errorf("leave evidence briefs: %w", errors.ErrUnsupported)
 }
 
 // MarkEvidenceGathererProgress records that the gatherer step has reported progress. It is not implemented yet, so it
@@ -793,5 +793,6 @@ func (s *Store) MarkEvidenceGathererProgress(_ context.Context, _ string) error 
 // BriefHistory returns the history of the captured run whose id is run. It is not implemented yet, so it returns an
 // error matching errors.ErrUnsupported.
 func (s *Store) BriefHistory(_ context.Context, _ string) (BriefHistory, error) {
-	return BriefHistory{}, fmt.Errorf("brief history: %w", errors.ErrUnsupported)
+	return BriefHistory{Gatherers: []EvidenceGatherer{}, Captures: []Capture{}},
+		fmt.Errorf("brief history: %w", errors.ErrUnsupported)
 }
