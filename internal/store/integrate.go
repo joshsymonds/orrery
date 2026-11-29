@@ -383,7 +383,7 @@ func endAndTell(
 	if err := endNodeRuns(ctx, queries, epic, ends, at); err != nil {
 		return err
 	}
-	return insertTell(ctx, queries, epic, capTurnText(tell), at)
+	return insertTell(ctx, queries, epic, CapTurnText(tell), at)
 }
 
 // ParkEpicWaking parks epic with reason as the not_built planner class, and adds trigger pending, in one write. The
@@ -398,7 +398,7 @@ func (s *Store) ParkEpicWaking(ctx context.Context, epic, reason string, trigger
 		if stored != 0 {
 			return nil
 		}
-		if _, err = setParked(ctx, queries, epic, ParkClassNotBuilt, "", capTurnText(reason), at); err != nil {
+		if _, err = setParked(ctx, queries, epic, ParkClassNotBuilt, "", CapTurnText(reason), at); err != nil {
 			return err
 		}
 		return insertTriggerOnce(ctx, queries, epic, trigger.ID, trigger.Cause, at)
@@ -466,7 +466,7 @@ func parkMetAtBase(
 	ctx context.Context, queries *sqlcgen.Queries, epic, path string, attempt int64, reason string, met []string,
 	at time.Time,
 ) error {
-	park := capTurnText(reason)
+	park := CapTurnText(reason)
 	question, err := openPark(ctx, queries, epic, park, ParkClassMetAtBase, metAtBaseQuestion(park, met))
 	if err != nil {
 		return err

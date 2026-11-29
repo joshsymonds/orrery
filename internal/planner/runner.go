@@ -16,6 +16,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -619,15 +620,36 @@ func endedRow(rows []store.StepRow) (store.StepRow, bool) {
 	return store.StepRow{}, false
 }
 
-// refuse settles turn seq of epic whose planner step did not start, by the error of its start. An agent that does not resolve, or is not a valid agent name, frees the turn and parks
-// the epic with the error text. Any other error fails the turn with its text.
+// refuse settles turn seq of epic whose planner step did not start, by the error of its start. An agent that does not
+// resolve, or is not a valid agent name, frees the turn and parks the epic with the error text. A start that fails as the
+// turn before it failed, other than for a host that does not answer, frees the turn and parks the epic for the owner
+// with that error, since the planner cannot run to decide anything (see failedAlike). A host that does not answer is
+// left to come back. Any other error fails the turn with its text.
 func (r *Runner) refuse(ctx context.Context, epic string, seq int64, err error) {
 	switch {
 	case errors.Is(err, agents.ErrUnresolved), errors.Is(err, enginehost.ErrBadAgent):
 		r.release(ctx, epic, seq, store.TurnFree{Reason: err.Error(), Park: err.Error()})
+	case !errors.Is(err, holderhost.ErrUnreachable) && r.failedAlike(ctx, epic, seq, err.Error()):
+		reason := "the planner cannot start: its turn failed to start again as the turn before it did: " + err.Error()
+		r.release(ctx, epic, seq, store.TurnFree{Reason: reason, Park: reason})
 	default:
 		r.fail(ctx, epic, seq, err.Error())
 	}
+}
+
+// failedAlike reports whether the turn of epic before turn seq failed with reason, as the store keeps a turn's reason.
+// A second start that fails as the first did makes no progress, and failing it would hand its triggers straight to a
+// third turn that fails the same way. An epic that cannot be read is logged and reports false.
+func (r *Runner) failedAlike(ctx context.Context, epic string, seq int64, reason string) bool {
+	row, err := r.store.Epic(ctx, epic)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read epic for its last failed turn", "epic", epic, "err", err)
+		return false
+	}
+	stored := store.CapTurnText(reason)
+	return slices.ContainsFunc(row.Turns, func(turn store.EpicTurn) bool {
+		return turn.Seq == seq-1 && turn.State == turnFailed && turn.Reason == stored
+	})
 }
 
 // settle settles turn seq of epic, whose step id ended as ended. A kept rejected rate limit of the step frees the turn

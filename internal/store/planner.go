@@ -1079,7 +1079,7 @@ func pauseEpicAs(ctx context.Context, queries *sqlcgen.Queries, epic, source str
 // running, or does not exist, is ErrTurnNotRunning and writes nothing.
 func (s *Store) FailTurn(ctx context.Context, epic string, turn int64, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		stored := capTurnText(reason)
+		stored := CapTurnText(reason)
 		if err := endTurn(ctx, queries, epic, turn, "failed", stored, at); err != nil {
 			return err
 		}
@@ -1096,7 +1096,7 @@ func (s *Store) FailTurn(ctx context.Context, epic string, turn int64, reason st
 // and writes nothing.
 func (s *Store) FreeTurn(ctx context.Context, epic string, turn int64, free TurnFree, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := endTurn(ctx, queries, epic, turn, "free", capTurnText(free.Reason), at); err != nil {
+		if err := endTurn(ctx, queries, epic, turn, "free", CapTurnText(free.Reason), at); err != nil {
 			return err
 		}
 		if resets, stores := storedResetsOf(free); stores {
@@ -1183,7 +1183,7 @@ func setParked(
 	if err != nil {
 		return 0, err
 	}
-	park := capTurnText(reason)
+	park := CapTurnText(reason)
 	if !class.OpensQuestion() {
 		return parkPlanner(ctx, queries, epic, class, subject, park, at)
 	}
@@ -1248,7 +1248,7 @@ func parkEpicQuestion(
 	reason string,
 	at time.Time,
 ) (int64, error) {
-	park := capTurnText(reason)
+	park := CapTurnText(reason)
 	question, err := setParked(ctx, queries, epic, class, subject, park, at)
 	if err != nil {
 		return 0, err
@@ -1281,7 +1281,7 @@ func insertParkTrigger(ctx context.Context, queries *sqlcgen.Queries, epic, reas
 	return insertTriggerOnce(ctx, queries, epic, fmt.Sprintf("%s%d", parkTriggerPrefix, stored+1), reason, at)
 }
 
-// capTurnText cuts text to at most TurnReasonMax bytes at a UTF-8 rune start.
-func capTurnText(text string) string {
+// CapTurnText cuts text to at most TurnReasonMax bytes at a UTF-8 rune start, as a turn's reason is stored.
+func CapTurnText(text string) string {
 	return capText(text, TurnReasonMax)
 }
