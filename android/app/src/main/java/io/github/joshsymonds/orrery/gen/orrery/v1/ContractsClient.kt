@@ -138,4 +138,20 @@ public class ContractsClient(
     ),
   )
 
+
+  /**
+   *  Answer forwards the owner's answer to a decision of the named contract to orreryd and returns the contract as it
+   *  stands.
+   */
+  override suspend fun answer(request: ContractsAnswerRequest, headers: Headers): ResponseMessage<ContractsAnswerResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Contracts/Answer",
+      io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

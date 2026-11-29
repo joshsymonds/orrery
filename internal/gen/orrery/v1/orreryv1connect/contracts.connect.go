@@ -49,6 +49,8 @@ const (
 	ContractsStrikeProcedure = "/orrery.v1.Contracts/Strike"
 	// ContractsShownProcedure is the fully-qualified name of the Contracts's Shown RPC.
 	ContractsShownProcedure = "/orrery.v1.Contracts/Shown"
+	// ContractsAnswerProcedure is the fully-qualified name of the Contracts's Answer RPC.
+	ContractsAnswerProcedure = "/orrery.v1.Contracts/Answer"
 )
 
 // ContractsClient is a client for the orrery.v1.Contracts service.
@@ -71,6 +73,9 @@ type ContractsClient interface {
 	Strike(context.Context, *connect.Request[v1.ContractsStrikeRequest]) (*connect.Response[v1.ContractsStrikeResponse], error)
 	// Shown forwards the rows of a contract version the owner was shown to orreryd and returns the rows it marked.
 	Shown(context.Context, *connect.Request[v1.ContractsShownRequest]) (*connect.Response[v1.ContractsShownResponse], error)
+	// Answer forwards the owner's answer to a decision of the named contract to orreryd and returns the contract as it
+	// stands.
+	Answer(context.Context, *connect.Request[v1.ContractsAnswerRequest]) (*connect.Response[v1.ContractsAnswerResponse], error)
 }
 
 // NewContractsClient constructs a client for the orrery.v1.Contracts service. By default, it uses
@@ -132,6 +137,12 @@ func NewContractsClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(contractsMethods.ByName("Shown")),
 			connect.WithClientOptions(opts...),
 		),
+		answer: connect.NewClient[v1.ContractsAnswerRequest, v1.ContractsAnswerResponse](
+			httpClient,
+			baseURL+ContractsAnswerProcedure,
+			connect.WithSchema(contractsMethods.ByName("Answer")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -145,6 +156,7 @@ type contractsClient struct {
 	keep     *connect.Client[v1.ContractsKeepRequest, v1.ContractsKeepResponse]
 	strike   *connect.Client[v1.ContractsStrikeRequest, v1.ContractsStrikeResponse]
 	shown    *connect.Client[v1.ContractsShownRequest, v1.ContractsShownResponse]
+	answer   *connect.Client[v1.ContractsAnswerRequest, v1.ContractsAnswerResponse]
 }
 
 // List calls orrery.v1.Contracts.List.
@@ -187,6 +199,11 @@ func (c *contractsClient) Shown(ctx context.Context, req *connect.Request[v1.Con
 	return c.shown.CallUnary(ctx, req)
 }
 
+// Answer calls orrery.v1.Contracts.Answer.
+func (c *contractsClient) Answer(ctx context.Context, req *connect.Request[v1.ContractsAnswerRequest]) (*connect.Response[v1.ContractsAnswerResponse], error) {
+	return c.answer.CallUnary(ctx, req)
+}
+
 // ContractsHandler is an implementation of the orrery.v1.Contracts service.
 type ContractsHandler interface {
 	// List returns every contract, created ascending, then by id, with no versions or states.
@@ -207,6 +224,9 @@ type ContractsHandler interface {
 	Strike(context.Context, *connect.Request[v1.ContractsStrikeRequest]) (*connect.Response[v1.ContractsStrikeResponse], error)
 	// Shown forwards the rows of a contract version the owner was shown to orreryd and returns the rows it marked.
 	Shown(context.Context, *connect.Request[v1.ContractsShownRequest]) (*connect.Response[v1.ContractsShownResponse], error)
+	// Answer forwards the owner's answer to a decision of the named contract to orreryd and returns the contract as it
+	// stands.
+	Answer(context.Context, *connect.Request[v1.ContractsAnswerRequest]) (*connect.Response[v1.ContractsAnswerResponse], error)
 }
 
 // NewContractsHandler builds an HTTP handler from the service implementation. It returns the path
@@ -264,6 +284,12 @@ func NewContractsHandler(svc ContractsHandler, opts ...connect.HandlerOption) (s
 		connect.WithSchema(contractsMethods.ByName("Shown")),
 		connect.WithHandlerOptions(opts...),
 	)
+	contractsAnswerHandler := connect.NewUnaryHandler(
+		ContractsAnswerProcedure,
+		svc.Answer,
+		connect.WithSchema(contractsMethods.ByName("Answer")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.v1.Contracts/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContractsListProcedure:
@@ -282,6 +308,8 @@ func NewContractsHandler(svc ContractsHandler, opts ...connect.HandlerOption) (s
 			contractsStrikeHandler.ServeHTTP(w, r)
 		case ContractsShownProcedure:
 			contractsShownHandler.ServeHTTP(w, r)
+		case ContractsAnswerProcedure:
+			contractsAnswerHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -321,4 +349,8 @@ func (UnimplementedContractsHandler) Strike(context.Context, *connect.Request[v1
 
 func (UnimplementedContractsHandler) Shown(context.Context, *connect.Request[v1.ContractsShownRequest]) (*connect.Response[v1.ContractsShownResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Contracts.Shown is not implemented"))
+}
+
+func (UnimplementedContractsHandler) Answer(context.Context, *connect.Request[v1.ContractsAnswerRequest]) (*connect.Response[v1.ContractsAnswerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Contracts.Answer is not implemented"))
 }

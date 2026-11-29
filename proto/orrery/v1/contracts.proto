@@ -33,6 +33,10 @@ service Contracts {
 
   // Shown forwards the rows of a contract version the owner was shown to orreryd and returns the rows it marked.
   rpc Shown(ContractsShownRequest) returns (ContractsShownResponse);
+
+  // Answer forwards the owner's answer to a decision of the named contract to orreryd and returns the contract as it
+  // stands.
+  rpc Answer(ContractsAnswerRequest) returns (ContractsAnswerResponse);
 }
 
 // Contract is one contract as List gives it.
@@ -443,4 +447,25 @@ message ContractsShownRequest {
 message ContractsShownResponse {
   // The rows orreryd marked.
   repeated string rows = 1;
+}
+
+// ContractsAnswerRequest asks for the owner's answer to a decision of a contract to be forwarded to orreryd.
+message ContractsAnswerRequest {
+  // The contract's id, as List gave it.
+  string id = 1;
+
+  // The id of the decision the owner answers.
+  string decision = 2;
+
+  // The owner's answer's words; empty when accept is set.
+  string answer = 3;
+
+  // True when the owner accepts the decision's recommendation as the answer, in which case answer is empty.
+  bool accept = 4;
+}
+
+// ContractsAnswerResponse carries the contract as it stands after the answer.
+message ContractsAnswerResponse {
+  // The contract.
+  Contract contract = 1;
 }

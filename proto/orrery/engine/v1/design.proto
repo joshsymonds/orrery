@@ -68,6 +68,9 @@ message OrderDesignRequest {
   // The contracts the contract starts after, all of the same design. They replace its earlier ones, and empty names
   // none.
   repeated string after = 3;
+
+  // Why the contract starts after the contracts in after. Empty gives none.
+  string reason = 4;
 }
 
 // OrderDesignResponse carries the design OrderDesign returns.
@@ -103,6 +106,15 @@ message StoredDesign {
   string host = 8;
 }
 
+// StoredDesignEdge is one contract a contract starts after, with the reason it starts after it.
+message StoredDesignEdge {
+  // The id of the contract the contract starts after.
+  string after = 1;
+
+  // Why the contract starts after it. Empty when none is given.
+  string reason = 2;
+}
+
 // StoredDesignContract is a contract as its design holds it: its place in the start order and the contracts it starts
 // after.
 message StoredDesignContract {
@@ -129,4 +141,8 @@ message StoredDesignContract {
 
   // The phase of that epic, or empty when none has been made.
   string epic_phase = 8;
+
+  // The edges this contract starts after, in the order after lists them, each with its reason. Empty when ordered with
+  // none.
+  repeated StoredDesignEdge starts_after = 9;
 }

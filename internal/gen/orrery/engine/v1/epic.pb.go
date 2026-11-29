@@ -257,7 +257,10 @@ type EpicFailure struct {
 	// The failure's level of care: limited, serious or severe.
 	Rating string `protobuf:"bytes,3,opt,name=rating,proto3" json:"rating,omitempty"`
 	// What the epic does about the failure.
-	Response      string `protobuf:"bytes,4,opt,name=response,proto3" json:"response,omitempty"`
+	Response string `protobuf:"bytes,4,opt,name=response,proto3" json:"response,omitempty"`
+	// How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+	// response then holds the rows and any further clause.
+	Verb          string `protobuf:"bytes,5,opt,name=verb,proto3" json:"verb,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -316,6 +319,13 @@ func (x *EpicFailure) GetRating() string {
 func (x *EpicFailure) GetResponse() string {
 	if x != nil {
 		return x.Response
+	}
+	return ""
+}
+
+func (x *EpicFailure) GetVerb() string {
+	if x != nil {
+		return x.Verb
 	}
 	return ""
 }
@@ -1253,7 +1263,10 @@ type EpicPremise struct {
 	// The assumption.
 	Text string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
 	// What changes if the assumption is wrong.
-	IfWrong       string `protobuf:"bytes,3,opt,name=if_wrong,json=ifWrong,proto3" json:"if_wrong,omitempty"`
+	IfWrong string `protobuf:"bytes,3,opt,name=if_wrong,json=ifWrong,proto3" json:"if_wrong,omitempty"`
+	// Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+	// Unset when the contract does not say.
+	Survives      *bool `protobuf:"varint,4,opt,name=survives,proto3,oneof" json:"survives,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1307,6 +1320,13 @@ func (x *EpicPremise) GetIfWrong() string {
 		return x.IfWrong
 	}
 	return ""
+}
+
+func (x *EpicPremise) GetSurvives() bool {
+	if x != nil && x.Survives != nil {
+		return *x.Survives
+	}
+	return false
 }
 
 // EpicAlternative is one approach considered and not chosen.
@@ -7652,12 +7672,13 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\n" +
 	"done_gates\x18\x13 \x03(\tR\tdoneGates\x12!\n" +
 	"\freview_gates\x18\x14 \x03(\tR\vreviewGates\x12<\n" +
-	"\treviewers\x18\x15 \x03(\v2\x1e.orrery.engine.v1.EpicReviewerR\treviewers\"e\n" +
+	"\treviewers\x18\x15 \x03(\v2\x1e.orrery.engine.v1.EpicReviewerR\treviewers\"y\n" +
 	"\vEpicFailure\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
 	"\x06rating\x18\x03 \x01(\tR\x06rating\x12\x1a\n" +
-	"\bresponse\x18\x04 \x01(\tR\bresponse\"d\n" +
+	"\bresponse\x18\x04 \x01(\tR\bresponse\x12\x12\n" +
+	"\x04verb\x18\x05 \x01(\tR\x04verb\"d\n" +
 	"\fEpicAddition\x12\x1a\n" +
 	"\blocation\x18\x01 \x01(\tR\blocation\x12\x12\n" +
 	"\x04what\x18\x02 \x01(\tR\x04what\x12\x10\n" +
@@ -7748,11 +7769,13 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x05ended\x18\x13 \x01(\x03R\x05ended\x12\x1f\n" +
 	"\vstderr_hash\x18\x14 \x01(\tR\n" +
 	"stderrHash\x12!\n" +
-	"\fstderr_bytes\x18\x15 \x01(\x03R\vstderrBytes\"L\n" +
+	"\fstderr_bytes\x18\x15 \x01(\x03R\vstderrBytes\"z\n" +
 	"\vEpicPremise\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x19\n" +
-	"\bif_wrong\x18\x03 \x01(\tR\aifWrong\"l\n" +
+	"\bif_wrong\x18\x03 \x01(\tR\aifWrong\x12\x1f\n" +
+	"\bsurvives\x18\x04 \x01(\bH\x00R\bsurvives\x88\x01\x01B\v\n" +
+	"\t_survives\"l\n" +
 	"\x0fEpicAlternative\x12 \n" +
 	"\valternative\x18\x01 \x01(\tR\valternative\x12\x17\n" +
 	"\awhy_not\x18\x02 \x01(\tR\x06whyNot\x12\x1e\n" +
@@ -8505,6 +8528,7 @@ func file_orrery_engine_v1_epic_proto_init() {
 		return
 	}
 	file_orrery_engine_v1_epic_proto_msgTypes[3].OneofWrappers = []any{}
+	file_orrery_engine_v1_epic_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

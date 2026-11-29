@@ -121,7 +121,12 @@ func gateAlwaysNoteDownAndUp() migrationCheck {
 	return migrationCheck{
 		seed: func(t *testing.T, s *Store) {
 			t.Helper()
-			createEpic(t, s, evidenceEpic(id))
+			// A store at version 121 has no verb or survives column, which the store's writes of failures and premises
+			// name, so the seeded epic has neither; the walk reads only its gates.
+			row := evidenceEpic(id)
+			row.Failures = nil
+			row.Premises = nil
+			createEpic(t, s, row)
 		},
 		down: func(t *testing.T, s *Store) {
 			t.Helper()

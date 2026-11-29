@@ -326,6 +326,10 @@ message EpicFailure {
 
   // What the epic does about the failure.
   string response = 4;
+
+  // How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+  // response then holds the rows and any further clause.
+  string verb = 5;
 }
 
 // EpicAddition is one thing an epic's contract adds that the owner did not ask for.
@@ -353,6 +357,10 @@ message EpicPremise {
 
   // What changes if the assumption is wrong.
   string if_wrong = 3;
+
+  // Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+  // Unset when the contract does not say.
+  optional bool survives = 4;
 }
 
 // EpicAlternative is one approach an epic's contract considered and did not choose.
@@ -1187,6 +1195,12 @@ message EpicRequirement {
 
   // The requirement's state: proven, failed, held, in_flight or not_reached.
   string state = 7;
+
+  // The command the requirement's evidence item runs, its program first; empty when the item runs none.
+  repeated string capture = 8;
+
+  // The test files the requirement's evidence item names.
+  repeated string tests = 9;
 }
 
 // EpicNodeCheck is the check a gate or command node run ran: its state, how it ended, and its output.

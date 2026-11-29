@@ -26,6 +26,8 @@ public  final class EpicRequirement extends
     runs_ = emptyProtobufList();
     conclusion_ = "";
     state_ = "";
+    capture_ = emptyProtobufList();
+    tests_ = emptyProtobufList();
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -565,6 +567,264 @@ public  final class EpicRequirement extends
     checkByteStringIsUtf8(value);
     state_ = value.toStringUtf8();
 
+  }
+
+  public static final int CAPTURE_FIELD_NUMBER = 8;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> capture_;
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @return A list containing the capture.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getCaptureList() {
+    return capture_;
+  }
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @return The count of capture.
+   */
+  @java.lang.Override
+  public int getCaptureCount() {
+    return capture_.size();
+  }
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @param index The index of the element to return.
+   * @return The capture at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getCapture(int index) {
+    return capture_.get(index);
+  }
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the capture at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getCaptureBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        capture_.get(index));
+  }
+  private void ensureCaptureIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        capture_;  if (!tmp.isModifiable()) {
+      capture_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @param index The index to set the value at.
+   * @param value The capture to set.
+   */
+  private void setCapture(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCaptureIsMutable();
+    capture_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @param value The capture to add.
+   */
+  private void addCapture(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureCaptureIsMutable();
+    capture_.add(value);
+  }
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @param values The capture to add.
+   */
+  private void addAllCapture(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureCaptureIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, capture_);
+  }
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   */
+  private void clearCapture() {
+    capture_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @param value The bytes of the capture to add.
+   */
+  private void addCaptureBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureCaptureIsMutable();
+    capture_.add(value.toStringUtf8());
+  }
+
+  public static final int TESTS_FIELD_NUMBER = 9;
+  private com.google.protobuf.Internal.ProtobufList<java.lang.String> tests_;
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @return A list containing the tests.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.String> getTestsList() {
+    return tests_;
+  }
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @return The count of tests.
+   */
+  @java.lang.Override
+  public int getTestsCount() {
+    return tests_.size();
+  }
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @param index The index of the element to return.
+   * @return The tests at the given index.
+   */
+  @java.lang.Override
+  public java.lang.String getTests(int index) {
+    return tests_.get(index);
+  }
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the tests at the given index.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getTestsBytes(int index) {
+    return com.google.protobuf.ByteString.copyFromUtf8(
+        tests_.get(index));
+  }
+  private void ensureTestsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
+        tests_;  if (!tmp.isModifiable()) {
+      tests_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @param index The index to set the value at.
+   * @param value The tests to set.
+   */
+  private void setTests(
+      int index, java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureTestsIsMutable();
+    tests_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @param value The tests to add.
+   */
+  private void addTests(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+    ensureTestsIsMutable();
+    tests_.add(value);
+  }
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @param values The tests to add.
+   */
+  private void addAllTests(
+      java.lang.Iterable<java.lang.String> values) {
+    ensureTestsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, tests_);
+  }
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   */
+  private void clearTests() {
+    tests_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @param value The bytes of the tests to add.
+   */
+  private void addTestsBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ensureTestsIsMutable();
+    tests_.add(value.toStringUtf8());
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EpicRequirement parseFrom(
@@ -1232,6 +1492,262 @@ public  final class EpicRequirement extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+     * </pre>
+     *
+     * <code>repeated string capture = 8 [json_name = "capture"];</code>
+     * @return A list containing the capture.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getCaptureList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getCaptureList());
+    }
+    /**
+     * <pre>
+     * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+     * </pre>
+     *
+     * <code>repeated string capture = 8 [json_name = "capture"];</code>
+     * @return The count of capture.
+     */
+    @java.lang.Override
+    public int getCaptureCount() {
+      return instance.getCaptureCount();
+    }
+    /**
+     * <pre>
+     * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+     * </pre>
+     *
+     * <code>repeated string capture = 8 [json_name = "capture"];</code>
+     * @param index The index of the element to return.
+     * @return The capture at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getCapture(int index) {
+      return instance.getCapture(index);
+    }
+    /**
+     * <pre>
+     * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+     * </pre>
+     *
+     * <code>repeated string capture = 8 [json_name = "capture"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the capture at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getCaptureBytes(int index) {
+      return instance.getCaptureBytes(index);
+    }
+    /**
+     * <pre>
+     * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+     * </pre>
+     *
+     * <code>repeated string capture = 8 [json_name = "capture"];</code>
+     * @param index The index to set the value at.
+     * @param value The capture to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCapture(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setCapture(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+     * </pre>
+     *
+     * <code>repeated string capture = 8 [json_name = "capture"];</code>
+     * @param value The capture to add.
+     * @return This builder for chaining.
+     */
+    public Builder addCapture(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addCapture(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+     * </pre>
+     *
+     * <code>repeated string capture = 8 [json_name = "capture"];</code>
+     * @param values The capture to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllCapture(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllCapture(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+     * </pre>
+     *
+     * <code>repeated string capture = 8 [json_name = "capture"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCapture() {
+      copyOnWrite();
+      instance.clearCapture();
+      return this;
+    }
+    /**
+     * <pre>
+     * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+     * </pre>
+     *
+     * <code>repeated string capture = 8 [json_name = "capture"];</code>
+     * @param value The bytes of the capture to add.
+     * @return This builder for chaining.
+     */
+    public Builder addCaptureBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addCaptureBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The test files the requirement's evidence item names.
+     * </pre>
+     *
+     * <code>repeated string tests = 9 [json_name = "tests"];</code>
+     * @return A list containing the tests.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.String>
+        getTestsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getTestsList());
+    }
+    /**
+     * <pre>
+     * The test files the requirement's evidence item names.
+     * </pre>
+     *
+     * <code>repeated string tests = 9 [json_name = "tests"];</code>
+     * @return The count of tests.
+     */
+    @java.lang.Override
+    public int getTestsCount() {
+      return instance.getTestsCount();
+    }
+    /**
+     * <pre>
+     * The test files the requirement's evidence item names.
+     * </pre>
+     *
+     * <code>repeated string tests = 9 [json_name = "tests"];</code>
+     * @param index The index of the element to return.
+     * @return The tests at the given index.
+     */
+    @java.lang.Override
+    public java.lang.String getTests(int index) {
+      return instance.getTests(index);
+    }
+    /**
+     * <pre>
+     * The test files the requirement's evidence item names.
+     * </pre>
+     *
+     * <code>repeated string tests = 9 [json_name = "tests"];</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the tests at the given index.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getTestsBytes(int index) {
+      return instance.getTestsBytes(index);
+    }
+    /**
+     * <pre>
+     * The test files the requirement's evidence item names.
+     * </pre>
+     *
+     * <code>repeated string tests = 9 [json_name = "tests"];</code>
+     * @param index The index to set the value at.
+     * @param value The tests to set.
+     * @return This builder for chaining.
+     */
+    public Builder setTests(
+        int index, java.lang.String value) {
+      copyOnWrite();
+      instance.setTests(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The test files the requirement's evidence item names.
+     * </pre>
+     *
+     * <code>repeated string tests = 9 [json_name = "tests"];</code>
+     * @param value The tests to add.
+     * @return This builder for chaining.
+     */
+    public Builder addTests(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.addTests(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The test files the requirement's evidence item names.
+     * </pre>
+     *
+     * <code>repeated string tests = 9 [json_name = "tests"];</code>
+     * @param values The tests to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllTests(
+        java.lang.Iterable<java.lang.String> values) {
+      copyOnWrite();
+      instance.addAllTests(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The test files the requirement's evidence item names.
+     * </pre>
+     *
+     * <code>repeated string tests = 9 [json_name = "tests"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearTests() {
+      copyOnWrite();
+      instance.clearTests();
+      return this;
+    }
+    /**
+     * <pre>
+     * The test files the requirement's evidence item names.
+     * </pre>
+     *
+     * <code>repeated string tests = 9 [json_name = "tests"];</code>
+     * @param value The bytes of the tests to add.
+     * @return This builder for chaining.
+     */
+    public Builder addTestsBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.addTestsBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EpicRequirement)
   }
   @java.lang.Override
@@ -1256,10 +1772,12 @@ public  final class EpicRequirement extends
             io.github.joshsymonds.orrery.gen.orrery.v1.EvidenceRun.class,
             "conclusion_",
             "state_",
+            "capture_",
+            "tests_",
           };
           java.lang.String info =
-              "\u0000\u0007\u0000\u0000\u0001\u0007\u0007\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u001b\u0006\u0208\u0007\u0208";
+              "\u0000\t\u0000\u0000\u0001\t\t\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u001b\u0006\u0208\u0007\u0208\b\u021a\t\u021a";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
