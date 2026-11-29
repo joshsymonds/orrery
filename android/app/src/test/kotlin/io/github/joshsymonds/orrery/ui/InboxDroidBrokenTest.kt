@@ -156,7 +156,6 @@ class InboxDroidBrokenTest {
                         PaneListScreen(
                             client = client,
                             onOpenPane = { opened = it },
-                            onOpenPaneId = {},
                             onStartedSession = {},
                             onOpenSettings = {},
                             now = { NOW },

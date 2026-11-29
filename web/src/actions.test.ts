@@ -114,12 +114,12 @@ function fakeClients(reply: (path: string) => Response = (path) => okJSON(path =
   return { clients: createClients(transport), calls };
 }
 
-test("markSeen on a pane calls Panes.MarkSeen with the pane id and no read-up-to", async () => {
+test("markSeen on a pane calls Panes.MarkSeen with the pane id, its host and no read-up-to", async () => {
   const { clients, calls } = fakeClients();
   await markSeen(clients, paneRow);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, "/orrery.v1.Panes/MarkSeen");
-  assert.deepEqual(calls[0].body, { pane: "%3" });
+  assert.deepEqual(calls[0].body, { pane: "%3", host: "box" });
   assert.ok(calls[0].header?.trim(), "the client header is set");
 });
 
@@ -137,7 +137,7 @@ test("answer on a waiting pane sends the digit as its one key, expecting the row
   assert.equal(sent, true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, "/orrery.v1.Panes/SendKeys");
-  assert.deepEqual(calls[0].body, { pane: "%3", keys: ["2"], expectQuestion: "qh-1" });
+  assert.deepEqual(calls[0].body, { pane: "%3", host: "box", keys: ["2"], expectQuestion: "qh-1" });
 });
 
 test("answer on a session names the open request and the option at the digit's position", async () => {
@@ -196,7 +196,7 @@ test("send to a pane calls Panes.SendText with the pane id and the text", async 
   await send(clients, paneRow, "keep going", "unused-for-panes");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, "/orrery.v1.Panes/SendText");
-  assert.deepEqual(calls[0].body, { pane: "%3", text: "keep going" });
+  assert.deepEqual(calls[0].body, { pane: "%3", host: "box", text: "keep going" });
 });
 
 test("send to a session calls Control.Say with the given prompt id", async () => {
@@ -213,7 +213,7 @@ test("pullQueued on a pane returns the text Panes.PullQueued took back", async (
   assert.equal(text, "queued");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, pullPath);
-  assert.deepEqual(calls[0].body, { pane: "%3" });
+  assert.deepEqual(calls[0].body, { pane: "%3", host: "box" });
 });
 
 test("pullQueued on a session resolves empty and sends nothing", async () => {
@@ -239,7 +239,7 @@ test("withdraw on a pane resolves its pulled text as one message, and none when 
   const { clients, calls } = fakeClients();
   assert.deepEqual(await withdraw(clients, paneRow), ["queued"]);
   assert.equal(calls[0].path, pullPath);
-  assert.deepEqual(calls[0].body, { pane: "%3" });
+  assert.deepEqual(calls[0].body, { pane: "%3", host: "box" });
   const empty = fakeClients(() => okJSON({ text: "" }));
   assert.deepEqual(await withdraw(empty.clients, paneRow), []);
 });
@@ -257,7 +257,7 @@ test("interrupt on a pane sends the Escape key to it, and no question is expecte
   await interrupt(clients, paneRow);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, "/orrery.v1.Panes/SendKeys");
-  assert.deepEqual(calls[0].body, { pane: "%3", keys: ["Escape"] });
+  assert.deepEqual(calls[0].body, { pane: "%3", host: "box", keys: ["Escape"] });
 });
 
 test("a failed call rejects and is not repeated", async () => {
@@ -320,7 +320,7 @@ test("AskAnswer: each digit 1-9 on a waiting pane sends its own key with the row
   }
   assert.deepEqual(
     calls.map((call) => call.body),
-    digits.map((digit) => ({ pane: "%3", keys: [String(digit)], expectQuestion: "qh-1" })),
+    digits.map((digit) => ({ pane: "%3", host: "box", keys: [String(digit)], expectQuestion: "qh-1" })),
   );
 });
 

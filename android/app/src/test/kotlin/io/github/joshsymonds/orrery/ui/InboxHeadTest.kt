@@ -93,7 +93,6 @@ class InboxHeadTest {
             PaneListScreen(
                 client = client,
                 onOpenPane = {},
-                onOpenPaneId = {},
                 onStartedSession = {},
                 onOpenSettings = { settingsOpened++ },
                 now = { NOW },

@@ -256,7 +256,7 @@ class PushNotifier(private val context: Context) {
                 if (event.blockRef.isNotEmpty()) intent.putExtra(EXTRA_BLOCK_REF, event.blockRef)
             }
             event.session.isNotEmpty() -> intent.putExtra(EXTRA_SESSION, event.session)
-            event.pane.isNotEmpty() -> intent.putExtra(EXTRA_PANE, event.pane)
+            event.pane.isNotEmpty() -> intent.putExtra(EXTRA_PANE, event.pane).putExtra(EXTRA_HOST, event.host)
         }
         return PendingIntent.getActivity(
             context,
@@ -278,6 +278,7 @@ class PushNotifier(private val context: Context) {
             .putExtra(EXTRA_NOTIFICATION_ID, id)
             .putExtra(EXTRA_DIR, event.project)
             .putExtra(EXTRA_PANE, event.pane)
+            .putExtra(EXTRA_HOST, event.host)
             .putExtra(EXTRA_KEY, key.toString())
             .putExtra(EXTRA_QUESTION_HASH, event.questionHash)
         return answerAction(event, tag, key, title, intent)

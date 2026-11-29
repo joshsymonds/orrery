@@ -163,7 +163,6 @@ class HostsDroidHostLabelTest {
             PaneListScreen(
                 client = client,
                 onOpenPane = {},
-                onOpenPaneId = {},
                 onStartedSession = {},
                 onOpenSettings = {},
                 now = { NOW },

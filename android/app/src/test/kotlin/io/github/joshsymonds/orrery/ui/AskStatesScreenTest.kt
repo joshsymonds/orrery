@@ -94,7 +94,7 @@ class AskStatesScreenTest {
         }
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
-            MaterialTheme { PaneScreen(PANE_ID, client, clock = { NOW }) }
+            MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { NOW }) }
         }
     }
 

@@ -196,7 +196,7 @@ fun JoinKeptReplies(draft: DockDraft, host: String, kind: String, id: String) {
  * then scrolls inside itself, keeping the cursor's line in view from the first character of a new
  * line. [hint] shows in the empty field. [onDraftPresent] hears whether the draft has any text,
  * each time that changes. [onSend] hears each tap on Send, before the request goes out. [send]
- * takes the whole draft off the main thread; it defaults to posting the draft to [paneId]. A
+ * takes the whole draft off the main thread; it defaults to posting the draft to [paneId] on [paneHost]. A
  * throw of [IOException] keeps the draft and shows the failure label, as a failed post does. A landed send also lets go
  * of the kept shade replies the draft held when Send was tapped.
  */
@@ -205,6 +205,7 @@ fun DockBox(
     draft: DockDraft,
     client: OrreryClient,
     paneId: String,
+    paneHost: String,
     modifier: Modifier = Modifier,
     edge: ComposeEdge = ComposeEdge.IDLE,
     maxFieldHeight: Dp = Dp.Unspecified,
@@ -212,7 +213,7 @@ fun DockBox(
     onDraftPresent: (Boolean) -> Unit = {},
     status: (@Composable () -> Unit)? = null,
     onSend: () -> Unit = {},
-    send: (String) -> Unit = { text -> client.sendComposed(paneId, text) },
+    send: (String) -> Unit = { text -> client.sendComposed(paneId, paneHost, text) },
 ) {
     key(paneId) {
         DockField(draft, edge, modifier, maxFieldHeight, hint, onDraftPresent, status, onSend, send)

@@ -280,7 +280,7 @@ class UsageSheetTest {
     private fun setPaneScreen(server: FakeOrreryServer) {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
-            MaterialTheme { PaneScreen(PANE_ID, client, clock = { FIXED_NOW_SECONDS }) }
+            MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { FIXED_NOW_SECONDS }) }
         }
     }
 
