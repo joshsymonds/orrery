@@ -371,14 +371,34 @@ func TestReviewRetries(t *testing.T) {
 			gapAt("reviewer 1 try 3", repeated("failed", "exit 2", "reviewer 1", "reviewer 1 try 3")),
 		},
 		{
-			"restarts after a costly end make no repeat",
+			"restarts that another end separates make no repeat",
 			node,
 			Rows{Reviewers: security, Steps: []store.StepRow{
-				{ID: workID("reviewer 1"), End: "failed", Reason: "exit 2"},
-				{ID: workID("reviewer 1 try 2"), End: "engine_restarted"},
-				{ID: workID("reviewer 1 try 3"), End: "engine_restarted"},
+				{ID: workID("reviewer 1"), End: "engine_restarted", Revision: "rev-a"},
+				{ID: workID("reviewer 1 try 2"), End: "failed", Reason: "exit 2", Revision: "rev-a"},
+				{ID: workID("reviewer 1 try 3"), End: "engine_restarted", Revision: "rev-a"},
 			}},
 			retryAt("4"),
+		},
+		{
+			"two tries in a row lost at a restart at one revision give a gap that says so",
+			node,
+			Rows{Reviewers: security, Steps: []store.StepRow{
+				{ID: workID("reviewer 1"), End: "failed", Reason: "exit 2", Revision: "rev-a"},
+				{ID: workID("reviewer 1 try 2"), End: "engine_restarted", Revision: "rev-a"},
+				{ID: workID("reviewer 1 try 3"), End: "engine_restarted", Revision: "rev-a"},
+			}},
+			gapAt("reviewer 1 try 3", "reviewer 1 was lost at a restart on two tries in a row at rev-a, with "+
+				"nothing between them (step "+workID("reviewer 1 try 2")+", then step "+workID("reviewer 1 try 3")+")"),
+		},
+		{
+			"restarts in a row at another revision start another try",
+			node,
+			Rows{Reviewers: security, Steps: []store.StepRow{
+				{ID: workID("reviewer 1"), End: "engine_restarted", Revision: "rev-a"},
+				{ID: workID("reviewer 1 try 2"), End: "engine_restarted", Revision: "rev-b"},
+			}},
+			retryAt("3"),
 		},
 		{
 			"gate_failed without findings is a costly end",
