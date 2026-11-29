@@ -15,8 +15,9 @@ import (
 )
 
 // fakeSandboxScript is the fake systemd-run a test's sandbox runs under, with %[1]s its record. It records its
-// arguments, one per line, then runs the argv after `--` in the directory --working-directory names. It makes no mount
-// namespace, so it hands the command a home it cannot write, as the real sandbox's read-only home is, for the guard.
+// arguments, one per line, then runs, in the directory --working-directory names, the test run's command: the last of
+// its arguments, after env -i, the run's environment and the guard's /bin/sh -c GUARD NAME. It makes no namespace, so
+// it runs the command without the guard, whose own tests check it, and in the test's own environment.
 const fakeSandboxScript = `#!/bin/sh
 printf '%%s\n' "$@" > '%[1]s'
 dir=
@@ -28,7 +29,8 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 cd "$dir" || exit 200
-HOME=/ exec "$@"
+for command; do :; done
+exec /bin/sh -c "$command"
 `
 
 // fakeSystemctlScript is the fake systemctl beside a fake systemd-run, with %[1]s its record: it records its arguments
@@ -66,41 +68,36 @@ func recordedLines(t *testing.T, path string) []string {
 }
 
 // TestTestRunSandboxArgv: a test run's argv is the wrapper, then systemd-run as a waited, collected user service that
-// passes its streams through, expands nothing, runs in the worktree with the named variables, and has every sandbox
-// property: a read-only home, a private /tmp, no new privileges, the state and hidden directories empty and read-only,
-// the runtime directory empty and writable, the worktree and its git directory writable, the repository's git
-// directory readable, each writable directory bound when it exists, a gate's CPU weight, and a runtime bound by the
-// limit and the grace;
-// then the guard and the command.
+// passes its streams through, expands nothing, runs in the worktree, and has every sandbox property: every home, /run and the state directory hidden, a private /tmp, PID namespace and network, no new
+// privileges, the worktree and its git directory writable, the repository's git directory readable, the run's own
+// cache at the home's .cache, each read-only path bound when it exists, the machine's task and memory bounds, a gate's
+// CPU weight, a stop timeout and a runtime bound of the holder's grace; then env -i with the sandbox's environment
+// alone, the guard and the command.
 func TestTestRunSandboxArgv(t *testing.T) {
 	t.Parallel()
 	got := testRunSandboxArgv(testRunSandbox{
 		SystemdRun: "/sw/bin/systemd-run", Unit: "orrery-test-run-abc", Worktree: "/state/node-check-worktrees/abc",
-		GitDir: "/repo/.git/worktrees/abc", CommonDir: "/repo/.git", StateDir: "/state",
-		Hidden: []string{"/home/u/.claude", "/home/u/.config"}, Writable: []string{"/home/u/.cache", "/state/gradle"},
-		Runtime: "/run/user/1000", Environ: []string{"PATH", "HOME"}, Limit: 60, Command: "go test ./x",
+		GitDir: "/repo/.git/worktrees/abc", CommonDir: "/repo/.git", StateDir: "/state", Home: "/home/u",
+		Cache: "/state/test-run-cache", ReadOnly: []string{"/home/u/go/pkg/mod", "/run/current-system"},
+		Environ: []string{"PATH=/bin", "HOME=/home/u"}, Limit: 60, MemoryMax: "50%", TasksMax: 16384,
+		Command: "go test ./x",
 	})
 	want := []string{
 		"/bin/sh", "-c", testRunWrapper, "orrery-test-run", "/sw/bin/systemctl", "orrery-test-run-abc",
 		"/sw/bin/systemd-run", "--user", "--pipe", "--wait", "--collect", "--expand-environment=no",
 		"--unit=orrery-test-run-abc", "--working-directory=/state/node-check-worktrees/abc",
-		"--setenv=PATH", "--setenv=HOME",
-		"-p", "ProtectHome=read-only", "-p", "PrivateTmp=yes", "-p", "NoNewPrivileges=yes",
-		"-p", `TemporaryFileSystem="/state":ro`,
-		"-p", `TemporaryFileSystem="/home/u/.claude":ro`, "-p", `TemporaryFileSystem="/home/u/.config":ro`,
-		"-p", `TemporaryFileSystem="/run/user/1000"`,
+		"-p", "ProtectHome=tmpfs", "-p", "TemporaryFileSystem=/run:ro", "-p", `TemporaryFileSystem="/state":ro`,
+		"-p", "PrivateTmp=yes", "-p", "PrivatePIDs=yes", "-p", "PrivateNetwork=yes", "-p", "NoNewPrivileges=yes",
 		"-p", `BindPaths="/state/node-check-worktrees/abc"`, "-p", `BindPaths="/repo/.git/worktrees/abc"`,
-		"-p", `BindReadOnlyPaths="/repo/.git"`,
-		"-p", `BindPaths=-"/home/u/.cache"`, "-p", `BindPaths=-"/state/gradle"`,
-		"-p", "CPUWeight=20", "-p", "RuntimeMaxSec=65",
-		"--", "/bin/sh", "-c", testRunGuard, "orrery-test-run", "go test ./x",
+		"-p", `BindReadOnlyPaths="/repo/.git"`, "-p", `BindPaths="/state/test-run-cache":"/home/u/.cache"`,
+		"-p", `BindReadOnlyPaths=-"/home/u/go/pkg/mod"`, "-p", `BindReadOnlyPaths=-"/run/current-system"`,
+		"-p", "TasksMax=16384", "-p", "MemoryMax=50%", "-p", "CPUWeight=20", "-p", "TimeoutStopSec=5",
+		"-p", "RuntimeMaxSec=65",
+		"--", "/usr/bin/env", "-i", "PATH=/bin", "HOME=/home/u",
+		"/bin/sh", "-c", testRunGuard, "orrery-test-run", "go test ./x",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("argv =\n%q\nwant\n%q", got, want)
-	}
-	noLimit := testRunSandboxArgv(testRunSandbox{SystemdRun: "/sw/bin/systemd-run", Command: "true"})
-	if slices.ContainsFunc(noLimit, func(arg string) bool { return strings.HasPrefix(arg, "RuntimeMaxSec=") }) {
-		t.Errorf("argv of a run with no limit %q has a RuntimeMaxSec", noLimit)
 	}
 }
 
@@ -122,67 +119,118 @@ func sandboxChecks(stateDir, systemdRun string, environ []string) *NodeChecks {
 	return NewNodeChecks(NodeChecksConfig{StateDir: stateDir, Sandbox: systemdRun, Environ: environ})
 }
 
-// TestNodeChecksSandboxOfReadsTheEnvironmentAndTheHost: a test run's sandbox hides the state directory and the home's
-// .claude and configuration directory the host holds, gives the run an empty runtime directory in place of the one the
-// environment names, binds the cache directory, the Gradle home and what its links to the user's Gradle home lead to,
-// reads the worktree's git directories from git,
-// names each variable of the gate's environment once, without tmux's and those whose names systemd refuses, and takes the check's limit and command. A
-// directory the host does not hold is not hidden, so no mount creates it.
+// TestNodeChecksSandboxOfReadsTheEnvironmentAndTheHost: a test run's sandbox takes its bounds and read-only paths from
+// the machine's test-run file, falls back to the file's limit for a run with none, reads the worktree's git
+// directories from git, keeps of the gate's environment only the variables a shell needs, PATH with its home entries
+// read as where they lead and those that stay in the home left out, binds what of /run the PATH reads but the users'
+// runtime directories, points the toolchain at the run's own cache with no network to fetch from, makes that cache and
+// the home's .cache, and copies each seed into the cache.
 func TestNodeChecksSandboxOfReadsTheEnvironmentAndTheHost(t *testing.T) {
 	t.Parallel()
 	worktree, stateDir, repo := sandboxRepoWorktree(t)
-	home, runtime, gradle := t.TempDir(), t.TempDir(), filepath.Join(stateDir, "gradle")
-	userCaches := filepath.Join(home, ".gradle", "caches")
-	for _, dir := range []string{filepath.Join(home, ".claude"), filepath.Join(home, ".config"), userCaches, gradle} {
+	home, outside := t.TempDir(), t.TempDir()
+	profile := filepath.Join(outside, "profile")
+	for _, dir := range []string{filepath.Join(profile, "bin"), filepath.Join(home, "go", "bin")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatalf("make %s: %v", dir, err)
 		}
 	}
-	if err := os.Symlink(userCaches, filepath.Join(gradle, "caches")); err != nil {
-		t.Fatalf("link the Gradle home's caches: %v", err)
+	if err := os.Symlink(profile, filepath.Join(home, ".nix-profile")); err != nil {
+		t.Fatalf("link the profile: %v", err)
 	}
+	seed := filepath.Join(home, ".cache", "tool", "seed.db")
+	writeSandboxFile(t, seed, "seeded\n")
+	writeSandboxFile(t, filepath.Join(home, ".config", "orrery", testRunFileName),
+		"read_only = [\"~/.cache/tool/store\"]\nseed = [\"~/.cache/tool/seed.db\"]\nmemory_max = \"8G\"\n"+
+			"tasks_max = 512\nlimit = 90\n")
+	path := strings.Join([]string{
+		filepath.Join(home, ".nix-profile", "bin"), filepath.Join(home, "go", "bin"), "/run/wrappers/bin",
+		"/run/current-system/sw/bin", "/run/user/1000/bin", "/usr/bin", "/run/wrappers/bin",
+	}, ":")
 	environ := []string{
-		"PATH=/bin", "HOME=" + home, "XDG_RUNTIME_DIR=" + runtime, "GRADLE_USER_HOME=" + gradle, "TMUX=/tmp/t",
-		"PATH=/usr/bin", "BASH_FUNC_f%%=() { true; }", "1X=y",
+		"PATH=" + path, "HOME=" + home, "LANG=en_US.UTF-8", "LC_ALL=C", "TERM=xterm", "ANTHROPIC_API_KEY=secret",
+		"SSH_AUTH_SOCK=/run/user/1000/ssh", "LANG=C.UTF-8", "LC_BAD%=x",
 	}
-	check := store.NodeCheck{
-		ID:    nodeCheckID,
-		Step:  nodeCheckStepID,
-		Argv:  []string{"sh", "-c", "go test ./x"},
-		Limit: 30,
-	}
+	check := store.NodeCheck{ID: nodeCheckID, Step: nodeCheckStepID, Argv: []string{"sh", "-c", "go test ./x"}}
 	got, err := sandboxChecks(stateDir, "/sw/bin/systemd-run", environ).
 		sandboxOf(t.Context(), hostexec.NewLocal(), worktree, check)
 	if err != nil {
 		t.Fatalf("sandboxOf: %v", err)
 	}
+	cache := filepath.Join(home, ".cache")
 	want := testRunSandbox{
 		SystemdRun: "/sw/bin/systemd-run", Unit: testRunUnitPrefix + nodeCheckID, Worktree: worktree,
 		GitDir: filepath.Join(repo, ".git", "worktrees", nodeCheckID), CommonDir: filepath.Join(repo, ".git"),
-		StateDir: stateDir, Hidden: []string{filepath.Join(home, ".claude"), filepath.Join(home, ".config")},
-		Writable: []string{filepath.Join(home, ".cache"), gradle, userCaches}, Runtime: runtime,
-		Environ: []string{"PATH", "HOME", "XDG_RUNTIME_DIR", "GRADLE_USER_HOME"}, Limit: 30, Command: "go test ./x",
+		StateDir: stateDir, Home: home, Cache: filepath.Join(stateDir, testRunCacheName),
+		ReadOnly: []string{filepath.Join(home, ".cache", "tool", "store"), "/run/wrappers", "/run/current-system"},
+		Environ: []string{
+			"HOME=" + home, "LANG=C.UTF-8", "LC_ALL=C", "TERM=xterm",
+			"PATH=" + strings.Join([]string{
+				filepath.Join(profile, "bin"), "/run/wrappers/bin", "/run/current-system/sw/bin", "/run/user/1000/bin",
+				"/usr/bin",
+			}, ":"),
+			"XDG_CACHE_HOME=" + cache, "XDG_RUNTIME_DIR=/tmp", "XDG_DATA_HOME=/tmp/xdg-data",
+			"XDG_STATE_HOME=/tmp/xdg-state", "XDG_CONFIG_HOME=/tmp/xdg-config",
+			"GOCACHE=" + filepath.Join(cache, "go-build"), "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local",
+			"GRADLE_USER_HOME=" + filepath.Join(cache, "gradle"),
+		},
+		Limit: 90, MemoryMax: "8G", TasksMax: 512, Command: "go test ./x",
 	}
 	if !sandboxEqual(got, want) {
 		t.Errorf("sandbox =\n%+v\nwant\n%+v", got, want)
 	}
+	copied, err := os.ReadFile(filepath.Join(want.Cache, "tool", "seed.db"))
+	if err != nil || string(copied) != "seeded\n" {
+		t.Errorf("seed in the run's cache = %q, %v; want the machine's copy", copied, err)
+	}
+	check.Limit = 30
+	if got, err = sandboxChecks(stateDir, "/sw/bin/systemd-run", environ).
+		sandboxOf(t.Context(), hostexec.NewLocal(), worktree, check); err != nil || got.Limit != 30 {
+		t.Errorf("sandbox of a run with a limit = %+v, %v; want its own limit, 30", got, err)
+	}
+}
 
-	bare := t.TempDir()
-	got, err = sandboxChecks(stateDir, "/sw/bin/systemd-run", []string{"HOME=" + bare, "XDG_RUNTIME_DIR=/no/such"}).
-		sandboxOf(t.Context(), hostexec.NewLocal(), worktree, check)
-	if err != nil {
-		t.Fatalf("sandboxOf with a bare home: %v", err)
+// writeSandboxFile writes text to path, making its directory.
+func writeSandboxFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("make the directory of %s: %v", path, err)
 	}
-	if len(got.Hidden) != 0 || got.Runtime != "" ||
-		!slices.Equal(got.Writable, []string{filepath.Join(bare, ".cache")}) {
-		t.Errorf(
-			"sandbox over a bare home = %+v, want nothing hidden, no runtime directory and its .cache writable",
-			got,
-		)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatalf("write %s: %v", path, err)
 	}
-	for _, dir := range []string{".claude", ".config"} {
-		if _, statErr := os.Lstat(filepath.Join(bare, dir)); !errors.Is(statErr, os.ErrNotExist) {
-			t.Errorf("%s in a bare home: %v, want none made", dir, statErr)
+}
+
+// TestTestRunConfigDefaultsAndRefusals: with no test-run file a run takes the defaults, the Go module cache readable;
+// a file that names a key it does not hold, a memory bound that is no bound, or a bound below 1 is refused with why.
+func TestTestRunConfigDefaultsAndRefusals(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	got, err := testRunConfigOf(t.Context(), hostexec.NewLocal(), filepath.Join(dir, "none.toml"))
+	want := testRunConfig{
+		ReadOnly: []string{
+			testRunGoModules,
+		},
+		MemoryMax: testRunMemoryMax,
+		TasksMax:  testRunTasksMax,
+		Limit:     testRunLimit,
+	}
+	if err != nil || !slices.Equal(got.ReadOnly, want.ReadOnly) || got.MemoryMax != want.MemoryMax ||
+		got.TasksMax != want.TasksMax || got.Limit != want.Limit || got.Seed != nil {
+		t.Errorf("defaults = %+v, %v; want %+v", got, err, want)
+	}
+	for _, tc := range []struct{ text, want string }{
+		{"writable = [\"~/.ssh\"]\n", "names writable"},
+		{"memory_max = \"infinity\"\n", `memory_max "infinity" is no size`},
+		{"memory_max = \"150%\"\n", `memory_max "150%" is no size`},
+		{"tasks_max = 0\n", "tasks_max 0 is below 1"},
+		{"limit = -1\n", "limit -1 is below 1"},
+	} {
+		path := filepath.Join(dir, "test-runs.toml")
+		writeSandboxFile(t, path, tc.text)
+		if _, err = testRunConfigOf(t.Context(), hostexec.NewLocal(), path); err == nil ||
+			!strings.Contains(err.Error(), tc.want) {
+			t.Errorf("file %q: error = %v, want one saying %q", tc.text, err, tc.want)
 		}
 	}
 }
@@ -190,18 +238,21 @@ func TestNodeChecksSandboxOfReadsTheEnvironmentAndTheHost(t *testing.T) {
 // sandboxEqual reports whether two sandboxes name the same things.
 func sandboxEqual(a, b testRunSandbox) bool {
 	return a.SystemdRun == b.SystemdRun && a.Unit == b.Unit && a.Worktree == b.Worktree && a.GitDir == b.GitDir &&
-		a.CommonDir == b.CommonDir && a.StateDir == b.StateDir && slices.Equal(a.Hidden, b.Hidden) &&
-		slices.Equal(a.Writable, b.Writable) && a.Runtime == b.Runtime && slices.Equal(a.Environ, b.Environ) &&
-		a.Limit == b.Limit && a.Command == b.Command
+		a.CommonDir == b.CommonDir && a.StateDir == b.StateDir && a.Home == b.Home && a.Cache == b.Cache &&
+		slices.Equal(a.ReadOnly, b.ReadOnly) && slices.Equal(a.Environ, b.Environ) && a.Limit == b.Limit &&
+		a.MemoryMax == b.MemoryMax && a.TasksMax == b.TasksMax && a.Command == b.Command
 }
 
-// TestNodeChecksSandboxOfRefusesWhatItCannotMake: with no systemd-run, with no HOME, or with a path the sandbox's
-// properties cannot name, no sandbox is made, and the error says why.
+// TestNodeChecksSandboxOfRefusesWhatItCannotMake: with no systemd-run, with no HOME, with a path the sandbox's
+// properties cannot name, or with a test-run file that does not hold, no sandbox is made, and the error says why.
 func TestNodeChecksSandboxOfRefusesWhatItCannotMake(t *testing.T) {
 	t.Parallel()
 	worktree, stateDir, _ := sandboxRepoWorktree(t)
 	check := store.NodeCheck{ID: nodeCheckID, Step: nodeCheckStepID, Argv: []string{"sh", "-c", "true"}}
 	quoted := filepath.Join(t.TempDir(), `a"b`)
+	relative, broken := t.TempDir(), t.TempDir()
+	writeSandboxFile(t, filepath.Join(relative, ".config", "orrery", testRunFileName), "read_only = [\"mod\"]\n")
+	writeSandboxFile(t, filepath.Join(broken, ".config", "orrery", testRunFileName), "tasks_max = \"many\"\n")
 	cases := []struct {
 		name, systemdRun string
 		environ          []string
@@ -210,13 +261,16 @@ func TestNodeChecksSandboxOfRefusesWhatItCannotMake(t *testing.T) {
 		{"no systemd-run", "", []string{"HOME=/home/u"}, "orreryd was started with no --holder-scope"},
 		{"no HOME", "/sw/bin/systemd-run", []string{"PATH=/bin"}, "names no HOME"},
 		{
-			"a quote in a path", "/sw/bin/systemd-run", []string{"HOME=/home/u", "XDG_CACHE_HOME=" + quoted},
+			"a quote in the home", "/sw/bin/systemd-run", []string{"HOME=" + quoted},
 			"holds a quote, a backslash or a control character",
 		},
 		{
-			"a relative path", "/sw/bin/systemd-run", []string{"HOME=/home/u", "GRADLE_USER_HOME=gradle"},
-			`the path "gradle" is not absolute`,
+			"a relative read-only path",
+			"/sw/bin/systemd-run",
+			[]string{"HOME=" + relative},
+			`the path "mod" is not absolute`,
 		},
+		{"a test-run file that does not decode", "/sw/bin/systemd-run", []string{"HOME=" + broken}, "test-runs.toml"},
 	}
 	for _, tc := range cases {
 		_, err := sandboxChecks(stateDir, tc.systemdRun, tc.environ).
@@ -283,11 +337,23 @@ func TestNodeChecksTestRunRunsInItsSandbox(t *testing.T) {
 		t.Errorf("stored argv = %q, want the command's own %q", got.Argv, argv)
 	}
 	args := recordedLines(t, runRecord)
+	env := slices.Index(args, "-i")
+	if env < 1 || args[env-1] != testRunEnvPath {
+		t.Fatalf("systemd-run args %q run no %s -i, want the run's environment alone", args, testRunEnvPath)
+	}
+	for _, arg := range args[env+1:] {
+		if strings.HasPrefix(arg, "XDG_CONFIG_HOME=") && arg != "XDG_CONFIG_HOME=/tmp/xdg-config" {
+			t.Errorf("the run's environment holds the gate's own %q, want only the sandbox's", arg)
+		}
+	}
 	for _, want := range []string{
 		"--user", "--pipe", "--wait", "--collect", "--expand-environment=no", "--unit=" + testRunUnitPrefix + nodeCheckID,
-		"--working-directory=" + worktree, "ProtectHome=read-only", "PrivateTmp=yes", "NoNewPrivileges=yes",
+		"--working-directory=" + worktree, "HOME=" + home, "ProtectHome=tmpfs", "TemporaryFileSystem=/run:ro",
+		"PrivateTmp=yes", "PrivatePIDs=yes", "PrivateNetwork=yes", "NoNewPrivileges=yes",
 		`TemporaryFileSystem="` + filepath.Dir(f.checks.worktrees) + `":ro`, `BindPaths="` + worktree + `"`,
-		"RuntimeMaxSec=65",
+		`BindPaths="` + filepath.Join(filepath.Dir(f.checks.worktrees), testRunCacheName) + `":"` +
+			filepath.Join(home, ".cache") + `"`,
+		"TimeoutStopSec=5", "RuntimeMaxSec=65",
 	} {
 		if !slices.Contains(args, want) {
 			t.Errorf("systemd-run args %q have no %q", args, want)
@@ -295,9 +361,9 @@ func TestNodeChecksTestRunRunsInItsSandbox(t *testing.T) {
 	}
 }
 
-// TestTestRunGuardRefusesAWritableHome: a service whose home can be written was not sandboxed, so the guard exits 78
-// with why and runs nothing.
-func TestTestRunGuardRefusesAWritableHome(t *testing.T) {
+// TestTestRunGuardRefusesWhatIsNoSandbox: a guard that is not the first process of its own PID namespace was not
+// sandboxed, so it exits 78 with why and runs nothing.
+func TestTestRunGuardRefusesWhatIsNoSandbox(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	cmd := exec.Command(testRunShellPath, "-c", testRunGuard, "orrery-test-run", "echo ran > ran.txt")
@@ -305,11 +371,31 @@ func TestTestRunGuardRefusesAWritableHome(t *testing.T) {
 	cmd.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH")}
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 78 || !strings.Contains(string(out), "did not make") {
-		t.Fatalf("guard over a writable home = %v, %q; want exit 78 saying the home was not made read-only", err, out)
+	if !errors.As(err, &exit) || exit.ExitCode() != 78 ||
+		!strings.Contains(string(out), "did not give it a PID namespace of its own") {
+		t.Fatalf("guard outside a PID namespace = %v, %q; want exit 78 saying so", err, out)
 	}
 	if _, statErr := os.Lstat(filepath.Join(dir, "ran.txt")); statErr == nil {
-		t.Error("the guard ran the command over a writable home")
+		t.Error("the guard ran the command outside its sandbox")
+	}
+}
+
+// TestTestRunRepeatsReadsNotRunWithoutItsWorktree: two runs of one request that could not start for the same reason,
+// each naming its own worktree, repeat each other; another reason does not.
+func TestTestRunRepeatsReadsNotRunWithoutItsWorktree(t *testing.T) {
+	t.Parallel()
+	notRun := func(id, why string) store.NodeCheck {
+		return store.NodeCheck{
+			ID: id, State: store.NodeEnded,
+			NotRun: "could not start: add step worktree at /state/node-check-worktrees/" + id + ": " + why,
+		}
+	}
+	first := notRun("0a1b2c3d4e5f60718293a4b5c6d7e8f9", "exit status 128")
+	if !testRunRepeats([]store.NodeCheck{first, notRun("9f8e7d6c5b4a39281706f5e4d3c2b1a0", "exit status 128")}) {
+		t.Error("two runs that could not start alike in their own worktrees do not repeat, want a repeat")
+	}
+	if testRunRepeats([]store.NodeCheck{first, notRun("9f8e7d6c5b4a39281706f5e4d3c2b1a0", "disk full")}) {
+		t.Error("two runs that could not start for other reasons repeat, want them apart")
 	}
 }
 

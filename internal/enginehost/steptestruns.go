@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -189,7 +190,8 @@ func (r *stepRun) testRunFor(ctx context.Context, path string, request testRunRe
 }
 
 // testRunRepeats reports whether the newest of runs, the stored runs of one command at one commit in order, showed the
-// same output as an earlier one: both ended, and they did not run for the same reason, or ran past their limit alike,
+// same output as an earlier one: both ended, and they did not run for the same reason, read without its numbers, ids and
+// scratch paths (failtext.Normalize), since a reason names the run's own worktree, or ran past their limit alike,
 // with the same exit and the same failure signature (store.CheckSign). Their numbers, timings, ids and the order of
 // their output do not tell them apart, so a deterministic run repeats on its first rerun and a flaky one runs again
 // until it shows an outcome it showed before.
@@ -199,8 +201,10 @@ func testRunRepeats(runs []store.NodeCheck) bool {
 		return false
 	}
 	return slices.ContainsFunc(runs[:len(runs)-1], func(earlier store.NodeCheck) bool {
-		return earlier.State == store.NodeEnded && earlier.NotRun == newest.NotRun &&
-			earlier.TimedOut == newest.TimedOut && earlier.Exit == newest.Exit &&
+		sameNotRun := failtext.Normalize(earlier.NotRun) == failtext.Normalize(newest.NotRun)
+		return earlier.State == store.NodeEnded && sameNotRun &&
+			earlier.TimedOut == newest.TimedOut &&
+			earlier.Exit == newest.Exit &&
 			store.CheckSign(earlier) == store.CheckSign(newest)
 	})
 }
@@ -282,10 +286,11 @@ func repeatedTestRuns(runs []testRun) string {
 func testRunsPrompt(runs []testRun) string {
 	lines := []string{
 		"Orrery ran the test runs your return asked for, each as `sh -c COMMAND` at the root of a fresh worktree at " +
-			"its revision, in its sandbox: a systemd user service in which the home directories are read-only, /tmp " +
-			"is its own, and only the worktree, the cache directory and the Gradle home can be written, with orrery's " +
-			"state, ~/.claude and the configuration directory hidden. systemd-run's own lines open and close each " +
-			"run's stderr, and a run whose sandbox could not be set up says so there. Their output follows.",
+			"its revision, in its sandbox: a systemd user service that sees its worktree, the repository, the " +
+			"toolchain and a cache of its own and nothing else of the home directories or /run, with its own /tmp, " +
+			"no network but its own loopback and no other process, and a Go module its cache lacks fails at once. " +
+			"systemd-run's own lines open and close each run's stderr, and a run whose sandbox could not be set up " +
+			"says so there. Their output follows.",
 	}
 	for i, run := range runs {
 		lines = append(lines, "")
