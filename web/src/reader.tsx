@@ -8,12 +8,15 @@ import { ContractBlock } from "./contractblock";
 import { type Conversation, shownConversation } from "./conversation";
 import { DesignBlock, type RecordLink, type RecordLook, recordLook, refusedDesignOf, refusedLook } from "./designrecord";
 import type { DesignRecord } from "./designrecords";
+import { stepOfRecords } from "./designrows";
+import { designToolLine, startedStepOf } from "./designtools";
+import { elapsed } from "./dockwords";
 import type { Match } from "./find";
 import { EventRing, epicEventOf, StepCard, stepEventOf } from "./eventring";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { ConversationItem, EngineText } from "./gen/orrery/v1/orrery_pb";
-import { EngineFold, NoticeLine, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
+import { EngineFold, NoticeLine, type RunCall, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
 import { type QuestionAnswer, QuestionThread } from "./questionthread";
 import { Reply } from "./reply";
 import { Rule } from "./rules";
@@ -63,6 +66,37 @@ const designCallsContext = createContext<DesignCalls | null>(null);
 // of the design whose step it was through them.
 export function useDesignCalls(): DesignCalls | null {
   return useContext(designCallsContext);
+}
+
+// readerNowContext holds the reader's now, in unix seconds, for the few lines that read a clock: a design step's running
+// clock on the line of the call that started it. Only those lines draw again as now moves; the rows around them do not.
+const readerNowContext = createContext<number | undefined>(undefined);
+
+// StepClock draws the running clock of the step a design's tool call started (round 8, section 4: "design_steelman
+// discovery · 3:12"): the step its result names, found in its design's record, timed from its start to the reader's now.
+// A step that has ended, one no record holds, or a reader with no now or no design calls draws nothing.
+function StepClock({ result }: { result: ConversationItem }): JSX.Element | null {
+  const calls = useContext(designCallsContext);
+  const now = useContext(readerNowContext);
+  const id = result.error ? "" : startedStepOf(result.text);
+  const held = id === "" || calls === null ? null : stepOfRecords(calls.records, id);
+  if (held === null || now === undefined || held.step.status !== "running") {
+    return null;
+  }
+  return <span class="end step-clock">{elapsed(now - Number(held.step.created))}</span>;
+}
+
+// stepClockOf is a tool call's line's tail: the StepClock of a design's call with a result, and nothing for any other.
+function stepClockOf(item: ConversationItem, result: ConversationItem | undefined): JSX.Element | undefined {
+  if (result === undefined || item.kind !== "tool" || designToolLine(item.tool, "") === null) {
+    return undefined;
+  }
+  return <StepClock result={result} />;
+}
+
+// runCallTail is a run's call's line's tail, as stepClockOf gives it.
+function runCallTail(call: RunCall): JSX.Element | undefined {
+  return stepClockOf(call.item, call.result);
 }
 
 // withDesignCalls draws children in the design calls given, which every reader among them reads. It is the one way App gives
@@ -355,7 +389,7 @@ export function Reader({
         running: running.has(index),
         current: currentAt(index),
       }));
-      rows.push(<MemoToolRun key={keys[first]} calls={calls} query={query} />);
+      rows.push(<MemoToolRun key={keys[first]} calls={calls} query={query} tailOf={runCallTail} />);
       return;
     }
     // Only a compaction row draws the open state, so a toggle of it leaves every other row as it was.
@@ -400,7 +434,7 @@ export function Reader({
           <span>{hint}</span>
         </div>
       )}
-      {rows}
+      <readerNowContext.Provider value={now}>{rows}</readerNowContext.Provider>
       {ask}
       {live}
       {sendingRows}
@@ -706,7 +740,9 @@ function itemBody({
       // A write to a design that another conversation works is refused: its line is followed by the line that says so
       // (round 8, section 4).
       const refused = refusedDesignOf(result);
-      const line = <ToolLine item={item} result={result} running={running} query={query} current={current} />;
+      const line = (
+        <ToolLine item={item} result={result} running={running} query={query} current={current} tail={stepClockOf(item, result)} />
+      );
       return refused === "" ? (
         line
       ) : (

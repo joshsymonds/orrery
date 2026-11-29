@@ -75,6 +75,16 @@ function valueWords(field: Field): string {
   return field.cut ? `${text}…` : text;
 }
 
+// startedStepPattern matches the step a stage call's result names first: serve answers design_research, design_reproduce
+// and design_steelman with the step it started as JSON, {"step":{"step":"‹id›",…},…}.
+const startedStepPattern = /"step"\s*:\s*\{\s*"step"\s*:\s*"([^"\\]+)"/;
+
+// startedStepOf is the id of the step a design's tool call started, read from the call's result, or "" for a result that
+// names none.
+export function startedStepOf(result: string): string {
+  return startedStepPattern.exec(result)?.[1] ?? "";
+}
+
 // designToolLine is the compact line of a design's or a contract's tool call, its short name and its words, or null for any
 // other tool. A call whose input is not an object's JSON, as one serve gives by its command, keeps its input as its words.
 // The design is named only when it is the one value the call has.

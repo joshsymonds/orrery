@@ -2,7 +2,7 @@ import type { JSX } from "preact";
 
 import { designName } from "./convorow";
 import { elapsed } from "./dockwords";
-import { stepWords } from "./designrows";
+import { stepSubject, stepWords } from "./designrows";
 import type { DesignStep } from "./gen/orrery/v1/designs_pb";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon, StateGlyph } from "./glyphs";
@@ -33,8 +33,9 @@ export interface RunningThing {
 // record is held, its conversation's stream is not), with the items of its conversation. An agent's brief is the input of
 // the Agent call that started it, read from the transcript by the tool use's id when the transcript holds it, and a
 // shell's the call's input in the same way; else, and for a step with no record, the brief is what the line says it is for.
-// A step's brief is its subject, from its design's record. An agent or a shell was started by the conversation's turn, and a
-// step by its design.
+// A step's brief is what it looks into, from its design's record, and a discovery pass, which looks into nothing past its
+// design, is briefed by who it is and its design: "steelman discovery on tide-alerts". An agent or a shell was started by
+// the conversation's turn, and a step by its design.
 export function runningThingOf(
   line: ActivityLine | undefined,
   step: { design: string; step: DesignStep } | null,
@@ -45,13 +46,13 @@ export function runningThingOf(
   }
   const design = step?.design ?? line?.design ?? "";
   if (step !== null && (line === undefined || line.type === "step")) {
-    const words = stepWords(step.step.kind, step.step.subject);
+    const words = stepWords(step.step, step.design);
     return {
       key: `running:${step.step.step}`,
       type: "step",
       who: words.who,
       what: words.what,
-      brief: step.step.subject,
+      brief: stepSubject(step.step, step.design) || `${words.who} ${words.what} on ${designName(design)}`,
       started: line?.started ?? Number(step.step.created),
       doing: line?.doing ?? "",
       starter: `the design ${designName(design)}`,

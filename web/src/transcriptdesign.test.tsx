@@ -9,7 +9,7 @@ import type { EpicCalls } from "./card";
 import type { Conversation } from "./conversation";
 import { DesignBlock, type RecordLink, recordLook, refusedDesignOf, refusedLook } from "./designrecord";
 import type { DesignRecord } from "./designrecords";
-import { designToolLine } from "./designtools";
+import { designToolLine, startedStepOf } from "./designtools";
 import { epicsView } from "./epics";
 import { EventRing, epicEventOf, StepCard, stepEventOf } from "./eventring";
 import { DesignsGetResponseSchema } from "./gen/orrery/v1/designs_pb";
@@ -39,7 +39,10 @@ function designItem(what: string, ids: string[], words = ""): ConversationItem {
 const record = create(DesignsGetResponseSchema, {
   approaches: [{ seq: 2n, name: "A sender on the change record" }],
   stage: {
-    steps: [{ step: "st1", kind: "closure", subject: "the revised drafts", status: "running" }],
+    steps: [
+      { step: "st1", kind: "closure", subject: "the revised drafts", status: "running", created: 1000n },
+      { step: "st2", kind: "discovery", subject: design, status: "done", created: 900n },
+    ],
     questions: [
       { id: 1n, text: "Who hears?", answer: "As guessed", answered: 5n, accepted: true, maker: { kind: "owner_serve" } },
       { id: 2n, text: "How soon?", answer: "Office and the pilots.", answered: 5n, maker: { kind: "owner_conversation", quote: "Office and the pilots." } },
@@ -117,6 +120,31 @@ test("Transcript: a write refused because another conversation works the design 
   assert.equal(refusedDesignOf(item({ kind: "result", error: true, text: "not found" })), "");
   assert.equal(refusedLook(design).text, "This conversation cannot change tide-alerts: another conversation works it.");
 });
+
+test("Transcript: a stage call's result names the step it started, which its line's clock is read from", () => {
+  assert.equal(startedStepOf('{"step":{"step":"st1","kind":"closure","subject":"x"},"pass":false}'), "st1");
+  assert.equal(startedStepOf('{"step": {"step": "st-9"}}'), "st-9");
+  assert.equal(startedStepOf('{"item":{"id":"D4"}}'), "", "a result that started no step names none");
+});
+
+test("Transcript: a design call's line ends with its step's running clock, at the reader's now, while the step runs", () =>
+  withDom((container) => {
+    const steelman = (id: string, step: string) => [
+      item({ kind: "tool", tool: "mcp__orrery__design_steelman", id, input: `{"design":"${design}","delta":"the revised drafts"}` }),
+      item({ kind: "result", id, text: `{"step":{"step":"${step}","kind":"closure"},"pass":false}` }),
+    ];
+    const items = [...steelman("a", "st1"), item({ kind: "reply", text: "Waiting on the pass." }), ...steelman("b", "st2")];
+    const reader = (now: number) => (
+      <Reader conversation={conversationOf(items)} seenAt={Infinity} now={now} open={false} />
+    );
+    draw(container, withDesignCalls(callsOf([]), reader(1192)));
+    const clocks = () => [...container.querySelectorAll(".design-tool")].map((line) => line.querySelector(".step-clock")?.textContent ?? "");
+    assert.deepEqual(clocks(), ["3:12", ""], "the running pass reads its clock, and the ended one none");
+    draw(container, withDesignCalls(callsOf([]), reader(1250)));
+    assert.deepEqual(clocks(), ["4:10", ""], "the clock moves with the reader's now");
+    draw(container, reader(1250));
+    assert.deepEqual(clocks(), ["", ""], "with no design record held, no clock is drawn");
+  }));
 
 test("Transcript: a design's and a contract's tool calls read compactly, by their short names and the words a reader needs", () => {
   const line = (tool: string, input: string) => designToolLine(`mcp__orrery__${tool}`, input);

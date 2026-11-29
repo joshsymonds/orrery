@@ -5,7 +5,7 @@ import { Ask, AskLine } from "./ask";
 import { epicAsk, epicProject } from "./askmodel";
 import { Block } from "./blocks";
 import { type EpicCalls, useEpicReading } from "./card";
-import { stepOfRecords } from "./designrows";
+import { stepOfRecords, stepSubject } from "./designrows";
 import { EpicMark } from "./epicmark";
 import { type MarkDetail, markDetailOf } from "./epicrow";
 import type { StepFacts } from "./gen/orrery/v1/orrery_pb";
@@ -425,14 +425,16 @@ export function StepCard({
   const chip = <span class={`chip ${verdict.tone}`}>{endWords.get(event.end) ?? event.end}</span>;
   const opens = calls !== undefined && event.epic !== "";
   // A step of a design's stage is named by its kind and what it looked into, from the design's record when the design calls
-  // hold it (round 8, section 4): "research · How many tables change on a normal day?".
+  // hold it (round 8, section 4): "research · How many tables change on a normal day?", and a discovery pass by its kind.
   const designStep = stepOfRecords(useDesignCalls()?.records ?? new Map(), event.step);
   const named =
     designStep === null
       ? event.task !== ""
         ? event.task
         : event.step
-      : [designStep.step.kind, designStep.step.subject.split("\n")[0]].filter((part) => part !== "").join(" · ");
+      : [designStep.step.kind, stepSubject(designStep.step, designStep.design).split("\n")[0]]
+          .filter((part) => part !== "")
+          .join(" · ");
   return (
     <div class="step-card">
       <Block

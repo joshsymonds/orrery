@@ -56,14 +56,22 @@ export interface RunningStep {
   design: string;
 }
 
-// stepWords is who a step of a design's kind goes by and what it is for: a research step is a scout looking into the first
-// line of its question, a reproduction runs the first line of its command, and a pass of the steelman reads as
-// "discovery · ‹subject›" or "closure · ‹subject›". A kind it does not name goes by its own name.
-export function stepWords(kind: string, subject: string): { who: string; what: string } {
-  const [line] = subject.split("\n");
+// stepSubject is what a step of a design's stage looks into, in full: a research step's question and a reproduction's
+// command. A pass of the steelman has its design's id as its subject, which the design's block, card and page already name,
+// so it looks into nothing more ("").
+export function stepSubject(step: DesignStep, design: string): string {
+  return step.subject === design ? "" : step.subject;
+}
+
+// stepWords is who a step of a design goes by and what it is for: a research step is a scout looking into the first line of
+// its question, a reproduction runs the first line of its command, and a pass of the steelman reads as its kind,
+// "discovery" or "closure", with the first line of its subject after a middot when the subject is not its design. A kind it
+// does not name goes by its own name.
+export function stepWords(step: DesignStep, design: string): { who: string; what: string } {
+  const [line] = stepSubject(step, design).split("\n");
   return {
-    who: stepWho[kind] ?? kind,
-    what: passKinds.has(kind) ? [kind, line].filter((part) => part !== "").join(" · ") : line,
+    who: stepWho[step.kind] ?? step.kind,
+    what: passKinds.has(step.kind) ? [step.kind, line].filter((part) => part !== "").join(" · ") : line,
   };
 }
 
@@ -79,7 +87,7 @@ export function runningStepsOf(design: string, record: DesignsGetResponse | unde
 
 // runningStepOf is one running step of a design as a line and a row draw it.
 function runningStepOf(design: string, step: DesignStep): RunningStep {
-  const words = stepWords(step.kind, step.subject);
+  const words = stepWords(step, design);
   return { key: `running:${step.step}`, id: step.step, who: words.who, what: words.what, started: Number(step.created), design };
 }
 

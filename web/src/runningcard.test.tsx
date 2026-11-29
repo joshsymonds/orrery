@@ -45,6 +45,10 @@ test("Running: a design's step is read from its record, its brief the whole subj
     ["step", "steelman", "discovery · the four drafts", "the four drafts\nand the ledger", now - 30, "the design tide-alerts"],
   );
   assert.equal(runningThingOf(undefined, null, []), null, "a thing with neither a line nor a step is none");
+  // The server gives a pass of the steelman its design's id as its subject, which names nothing the card does not.
+  const pass = create(DesignStepSchema, { ...step, subject: "orrery-0668c87/tide-alerts" });
+  const passed = runningThingOf(undefined, { design: "orrery-0668c87/tide-alerts", step: pass }, []);
+  assert.deepEqual(passed && [passed.what, passed.brief], ["discovery", "steelman discovery on tide-alerts"]);
 });
 
 test("Running: the card says what it is for, what started it and when, and what it is doing as a running tool line", async () => {

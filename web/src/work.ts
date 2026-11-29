@@ -120,7 +120,7 @@ function activityLineOf(
   }
   const held = stepOfRecords(records, task.id);
   if (held !== null) {
-    return { ...line, ...stepWords(held.step.kind, held.step.subject) };
+    return { ...line, ...stepWords(held.step, held.design) };
   }
   const pass = /^(discovery|closure) · /.test(task.description);
   return { ...line, who: pass ? "steelman" : "scout" };

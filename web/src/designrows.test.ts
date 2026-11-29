@@ -11,10 +11,18 @@ import {
   ownsNothingState,
   runningStepsOf,
   stepOfRecords,
+  stepSubject,
   stepWords,
 } from "./designrows";
 import { listWords } from "./designwords";
-import { type Design, DesignSchema, type DesignsGetResponse, DesignsGetResponseSchema } from "./gen/orrery/v1/designs_pb";
+import {
+  type Design,
+  DesignSchema,
+  type DesignStep,
+  DesignStepSchema,
+  type DesignsGetResponse,
+  DesignsGetResponseSchema,
+} from "./gen/orrery/v1/designs_pb";
 
 // Each test's name carries the word DesignRows: the words a design and the things it owns read in the inbox's tree, its
 // rail and its project's page (round 8, section 4).
@@ -31,11 +39,22 @@ function record(stage: MessageInitShape<typeof DesignsGetResponseSchema>["stage"
   return create(DesignsGetResponseSchema, { stage });
 }
 
+// stepOf is a step of the work/d design of the kind, looking into the subject.
+function stepOf(kind: string, subject: string): DesignStep {
+  return create(DesignStepSchema, { step: "st1", kind, subject });
+}
+
 test("DesignRows a step goes by its kind's word: a research step is a scout, a pass is the steelman's, led by its kind", () => {
-  assert.deepEqual(stepWords("research", "How is a table published?\nmore"), { who: "scout", what: "How is a table published?" });
-  assert.deepEqual(stepWords("reproduce", "go test ./tables"), { who: "reproduce", what: "go test ./tables" });
-  assert.deepEqual(stepWords("discovery", "the four drafts"), { who: "steelman", what: "discovery · the four drafts" });
-  assert.deepEqual(stepWords("closure", ""), { who: "steelman", what: "closure" });
+  assert.deepEqual(stepWords(stepOf("research", "How is a table published?\nmore"), "work/d"), { who: "scout", what: "How is a table published?" });
+  assert.deepEqual(stepWords(stepOf("reproduce", "go test ./tables"), "work/d"), { who: "reproduce", what: "go test ./tables" });
+  assert.deepEqual(stepWords(stepOf("discovery", "the four drafts"), "work/d"), { who: "steelman", what: "discovery · the four drafts" });
+  assert.deepEqual(stepWords(stepOf("closure", ""), "work/d"), { who: "steelman", what: "closure" });
+});
+
+test("DesignRows a pass of the steelman, whose subject is its own design's id, looks into nothing more than its design", () => {
+  assert.equal(stepSubject(stepOf("discovery", "work/d"), "work/d"), "");
+  assert.deepEqual(stepWords(stepOf("closure", "work/d"), "work/d"), { who: "steelman", what: "closure" });
+  assert.equal(stepSubject(stepOf("research", "Who is on shift?"), "work/d"), "Who is on shift?");
 });
 
 test("DesignRows the running steps are the record's steps that run, in the order they started, keyed running:<id>", () => {

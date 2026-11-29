@@ -2,6 +2,7 @@
 // line, and three or more calls in a row are one run line that opens to a line per call. A line with something to open is
 // a button, and what it opens follows it in an opened element.
 
+import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useState } from "preact/hooks";
 
 import { designToolLine } from "./designtools";
@@ -54,19 +55,22 @@ export function toolIcon(tool: string): IconName {
 // result opens when the current match moves into it, and then its match is marked. A result that counts lines it added or
 // removed draws +N and −M after the input. query and current are as ItemRow's are. A design's or a contract's tool call is
 // drawn compactly (round 8, section 4): its short name and the words of its input a reader needs, designToolLine's, marked
-// with the query but holding no current match, since its words are not the searched input.
+// with the query but holding no current match, since its words are not the searched input. tail, when given, ends the
+// line: the running clock of the step a design's call started, which the reader draws.
 export function ToolLine({
   item,
   result,
   running,
   query,
   current,
+  tail,
 }: {
   item: ConversationItem;
   result: ConversationItem | undefined;
   running: boolean;
   query: string;
   current: number;
+  tail?: ComponentChildren;
 }) {
   const [shown, setShown] = useState(false);
   const [flashing, flash] = useFlash();
@@ -93,6 +97,7 @@ export function ToolLine({
       )}
       {result?.error && <span class="fail">✗</span>}
       {running && <span class="running-mark">running</span>}
+      {tail}
     </>
   );
   if (result === undefined) {
@@ -138,8 +143,17 @@ export type RunCall = {
 // one dot per call in call order. Each dot carries its call's status: ok, failed, running, or none for a call with no
 // result that is not running. A run holding a running call carries the running class and mark too. A click shows a
 // line per call under it, as an opened element, each folding its own result, and a second click folds them again. The run
-// opens when the current match moves into one of its calls.
-export function ToolRun({ calls, query }: { calls: RunCall[]; query: string }) {
+// opens when the current match moves into one of its calls. tailOf, when given, is each call's line's tail, as ToolLine
+// draws it.
+export function ToolRun({
+  calls,
+  query,
+  tailOf,
+}: {
+  calls: RunCall[];
+  query: string;
+  tailOf?: (call: RunCall) => ComponentChildren;
+}) {
   const [shown, setShown] = useState(false);
   const running = calls.some((call) => call.running);
   useReveal(
@@ -175,6 +189,7 @@ export function ToolRun({ calls, query }: { calls: RunCall[]; query: string }) {
                   running={call.running}
                   query={query}
                   current={call.current}
+                  tail={tailOf?.(call)}
                 />
               ))}
             </div>
