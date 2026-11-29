@@ -12,6 +12,7 @@ import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
 import type { Row } from "./rows";
 import type { SeenClock } from "./seen";
 import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { turn, until } from "./testwait";
 
 // Each test's name carries the token HeldLayout: an opened design is held as a card set into its conversation's column, drawn
 // as the epic and contract cards are. The checks read the DOM only. Each test mounts App at a window width of its own, since
@@ -156,6 +157,14 @@ async function mountApp(signal: AbortSignal, width: number, check: (mount: Mount
   }
 }
 
+// recordRead waits until the held design's page draws its contracts' rows, which it does once Designs.Get answers: round 8's
+// page says it is loading, alone, until then.
+function recordRead(signal: AbortSignal, container: HTMLElement): Promise<void> {
+  return until(signal, () => container.querySelector("article.held-card button.tr.design-contract") !== null, "the design's record is read", {
+    step: () => act(turn),
+  });
+}
+
 // press clicks an element and lets Preact draw what the click changed.
 async function press(element: HTMLElement): Promise<void> {
   await act(() => {
@@ -180,13 +189,14 @@ function foldBack(container: HTMLElement): HTMLElement {
   return required(container, 'article.held-card button[aria-label="Fold back"]');
 }
 
-// contractRow is the head of the held design's card's block for the contract with the title given: the press that opens it.
+// contractRow is the held design's row for the contract with the title given (round 8's contracts table, each row a press
+// that opens its contract).
 function contractRow(container: HTMLElement, title: string): HTMLElement {
-  const block = [...container.querySelectorAll<HTMLElement>("article.held-card .design-contract")].find(
-    (candidate) => candidate.querySelector(".design-card-title")?.textContent === title,
+  const row = [...container.querySelectorAll<HTMLElement>("article.held-card button.tr.design-contract")].find(
+    (candidate) => candidate.querySelector(".rq .ans")?.textContent === title,
   );
-  assert.ok(block !== undefined, `the held design's card draws the contract ${title}`);
-  return required(block, "button.design-card-contract");
+  assert.ok(row !== undefined, `the held design's card draws the contract ${title}`);
+  return row;
 }
 
 test("HeldLayout: a press on a design's tab holds its card in its conversation's column, with the design's tab the open row and the conversation's tab and both necks", (t) =>
@@ -203,20 +213,23 @@ test("HeldLayout: a press on a design's tab holds its card in its conversation's
     assert.equal(container.querySelectorAll(".list .design-tab[data-held]").length, 1, "only the design's tab is held");
   }));
 
-test("HeldLayout: the held card draws the design's state, then its contracts in position order, each with its title and its state", (t) =>
+// Round 8's design page draws no line of the record's state phrase in its body: the design's state is the held card head's
+// pills. The page's contracts table draws each contract in position order with its title and its state as a pill.
+test("HeldLayout: the held card draws the design's contracts in position order, each with its title and its state", (t) =>
   mountApp(t.signal, desk, async ({ container }) => {
     await press(required(container, '.list .design-tab[data-key="design:tide"]'));
+    await recordRead(t.signal, container);
     const card = required(container, 'article.held-card[data-kind="design"]');
-    assert.equal(required(card, ".design-card-state").textContent, "One contract accepted, one proposed", "the state is the record's phrase");
-    const rows = [...card.querySelectorAll<HTMLElement>(".design-contract")];
+    const rows = [...card.querySelectorAll<HTMLElement>("button.tr.design-contract")];
     assert.deepEqual(
-      rows.map((row) => row.querySelector(".design-card-title")?.textContent),
+      rows.map((row) => row.querySelector(".rq .ans")?.textContent),
       ["alpha", "beta"],
       "the contracts are in position order",
     );
     assert.deepEqual(
-      rows.map((row) => row.querySelector(".design-card-contract-state")?.textContent),
-      ["accepted", "proposed"],
+      rows.map((row) => row.querySelector(".end .pill")?.textContent),
+      // The fake server's Contracts.Get for beta answers with nothing left, so beta reads proposed with nothing left.
+      ["accepted", "proposed · nothing left"],
       "each contract draws its state",
     );
   }));
@@ -248,6 +261,7 @@ test("HeldLayout: between 760 and 1250 the rail's design mark opens the card, an
 test("HeldLayout: a press on one of the held design's contract rows holds that contract instead of the design", (t) =>
   mountApp(t.signal, desk, async ({ container }) => {
     await press(required(container, '.list .design-tab[data-key="design:tide"]'));
+    await recordRead(t.signal, container);
     await press(contractRow(container, "beta"));
     assertNone(heldDesign(container), "the design's card is no longer held");
     assert.ok(container.querySelector('article.held-card[data-kind="contract"]') !== null, "the contract's card is held");

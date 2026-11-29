@@ -4,12 +4,10 @@ import { test } from "node:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import {
-  type ContractRefusalSchema,
   ContractSchema,
   ContractsGetResponseSchema,
   ContractStateChangeSchema,
   ContractVersionSchema,
-  ContractWorkingSchema,
 } from "./gen/orrery/v1/contracts_pb";
 import {
   DesignApproachSchema,
@@ -26,16 +24,7 @@ import {
   RecordMakerSchema,
 } from "./gen/orrery/v1/designs_pb";
 import { EpicSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
-import {
-  contractPills,
-  contractTone,
-  designDots,
-  designPills,
-  dotOf,
-  epicPills,
-  epicStandOf,
-  type HeldPill,
-} from "./heldhead";
+import { contractPills, contractTone, designDots, designPills, epicPills, type HeldPill } from "./heldhead";
 import { noticeClock } from "./noticewords";
 
 // Each test reads the held head's words from invented records, at an invented now, and checks the pills, tones and stands
@@ -65,14 +54,16 @@ function recordOf(init: MessageInitShape<typeof DesignsGetResponseSchema> = {}) 
   return create(DesignsGetResponseSchema, { stage: create(DesignStageSchema, {}), ...init });
 }
 
-// step is a stage step of kind, started seconds before now, with its status and verdict.
+// step is a stage step of kind, started seconds before now, with its status and verdict. A pass that returned with a verdict
+// other than blocked counted toward the budget, as the server records it.
 function step(kind: string, ago: number, status: string, verdict = "", subject = "a question") {
-  return create(DesignStepSchema, { kind, created: BigInt(now - ago), status, verdict, subject });
+  const counted = status !== "running" && status !== "" && verdict !== "" && verdict !== "BLOCKED";
+  return create(DesignStepSchema, { kind, created: BigInt(now - ago), status, verdict, subject, counted });
 }
 
-// question is an open question with its id, or a settled one when answer is given.
+// question is an open question with its id, or a settled one, answered a minute before now, when answer is given.
 function question(id: bigint, answer = "") {
-  return create(DesignQuestionSchema, { id, answer });
+  return create(DesignQuestionSchema, { id, answer, answered: answer === "" ? 0n : BigInt(now - 60) });
 }
 
 // texts is the words and tones of pills, for one comparison.
@@ -80,22 +71,7 @@ function texts(pills: HeldPill[]): [string, string][] {
   return pills.map((pill) => [pill.text, pill.tone]);
 }
 
-test("HeldHead epicStandOf: a held epic waits its turn, and cannot start once a contract it starts after is set aside or ended with gaps", () => {
-  const before = listed("change-feed", "accepted", "building");
-  const held = listed("office-alerts", "accepted", "held", ["change-feed"]);
-  assert.equal(epicStandOf(held, [before, held]), "waiting");
-  const gaps = listed("change-feed", "accepted", "ended_with_gaps");
-  assert.equal(epicStandOf(held, [gaps, held]), "blocked");
-  const aside = listed("change-feed", "set_aside");
-  assert.equal(epicStandOf(held, [aside, held]), "blocked");
-  assert.equal(epicStandOf(listed("a", "accepted", "reviewing"), []), "building");
-  assert.equal(epicStandOf(listed("a", "accepted", "clean"), []), "ready");
-  assert.equal(epicStandOf(listed("a", "accepted", "releasing"), []), "releasing");
-  assert.equal(epicStandOf(listed("a", "accepted", "closed_shipped"), []), "released");
-  assert.equal(epicStandOf(listed("a", "accepted"), []), "none");
-});
-
-test("HeldHead designDots: one dot per contract in position order, toned as round 8's dotOf tones them", () => {
+test("HeldHead designDots: one dot per contract in position order, toned as the design page reads its stand and round 8's dotOf tones it", () => {
   const design = designOf([
     listed("history", "proposed", "", [], 4n),
     listed("feed", "accepted", "released", [], 1n),
@@ -103,8 +79,13 @@ test("HeldHead designDots: one dot per contract in position order, toned as roun
     listed("pilots", "set_aside", "", [], 3n),
   ]);
   assert.deepEqual(designDots(design), ["ok", "live", "draft", "attention"]);
-  assert.equal(dotOf(listed("a", "accepted", "held"), []), "quiet", "an epic waiting its turn is a quiet dot");
-  assert.equal(dotOf(listed("a", "accepted", "releasing"), []), "engine");
+  assert.deepEqual(designDots(designOf([listed("a", "accepted", "held")])), ["quiet"], "an epic waiting its turn is a quiet dot");
+  assert.deepEqual(designDots(designOf([listed("a", "accepted", "releasing")])), ["engine"]);
+  assert.deepEqual(
+    designDots(designOf([listed("feed", "accepted", "ended_with_gaps", [], 1n), listed("office", "accepted", "held", ["feed"], 2n)])),
+    ["attention", "attention"],
+    "an epic that ended with gaps, and one that cannot start after it, are attention",
+  );
   assert.deepEqual(designDots(designOf()), [], "a design with no contracts has no dots: its face is its mark");
 });
 
@@ -120,10 +101,15 @@ function contractOf(init: MessageInitShape<typeof ContractSchema> = {}) {
   });
 }
 
-// getOf is an invented Get of the contract with versions up to newest, and the parts given.
+// getOf is an invented Get of the contract with versions up to newest, leaving a decision unless init says otherwise.
 function getOf(newest: bigint, init: MessageInitShape<typeof ContractsGetResponseSchema> = {}) {
   const versions = Array.from({ length: Number(newest) }, (_, index) => create(ContractVersionSchema, { version: BigInt(index + 1) }));
   return create(ContractsGetResponseSchema, { versions, left: [{ kind: "decision", ref: "D1", text: "a decision" }], ...init });
+}
+
+// leaving is a Get's left list of one item of the kind given, as the stage records what it left.
+function leaving(kind: string) {
+  return [{ kind, ref: "", text: "" }];
 }
 
 test("HeldHead contractPills: a proposal says its version and how long ago it changed, in attention", () => {
@@ -131,16 +117,15 @@ test("HeldHead contractPills: a proposal says its version and how long ago it ch
   assert.equal(contractTone(contractOf(), null), "attention");
 });
 
-test("HeldHead contractPills: a proposal with nothing left is ready, one being rewritten past its newest version is being revised, and a refused proposal says it was not proposed", () => {
+test("HeldHead contractPills: a proposal with nothing left is ready, one the stage is revising is being revised, and a refused proposal says it was not proposed, as the design page reads its Get", () => {
   const ready = getOf(1n, { left: [] });
   assert.deepEqual(texts(contractPills(contractOf({ openDecisions: 0n }), ready, undefined, now)), [
     ["proposed · nothing left · v1 · 6m", "attention"],
   ]);
-  const revising = getOf(1n, { working: create(ContractWorkingSchema, { version: 2n }) });
+  const revising = getOf(1n, { left: leaving("revising") });
   assert.deepEqual(texts(contractPills(contractOf(), revising, undefined, now)), [["being revised · v1 · 6m", "live"]]);
   assert.equal(contractTone(contractOf(), revising), "live");
-  const refusal: MessageInitShape<typeof ContractRefusalSchema> = { version: 2n, field: "R4", text: "it names no evidence" };
-  const refused = getOf(1n, { refusals: [refusal] });
+  const refused = getOf(1n, { left: leaving("refused") });
   assert.deepEqual(texts(contractPills(contractOf(), refused, undefined, now)), [["refused by the checks · not proposed", "bad"]]);
   assert.equal(contractTone(contractOf(), refused), "bad");
 });
@@ -158,6 +143,11 @@ test("HeldHead contractPills: an accepted contract says where its epic stands, a
   assert.deepEqual(texts(contractPills(accepted, null, { contract: waiting, contracts: [waiting] }, now)), [
     ["accepted · v2 · its epic waits its turn", "ok"],
   ]);
+  const feed = listed("change-feed", "accepted", "building");
+  const after = listed("office-alerts", "accepted", "held", ["change-feed"]);
+  assert.deepEqual(texts(contractPills(accepted, null, { contract: after, contracts: [feed, after] }, now)), [
+    ["accepted · v2 · its epic waits for change-feed", "ok"],
+  ], "a waiting epic says what it waits for, as the design page says it");
   assert.equal(contractTone(accepted, null), "ok");
 });
 

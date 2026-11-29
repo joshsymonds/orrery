@@ -16,6 +16,7 @@ import type { Address } from "./router";
 import type { Row } from "./rows";
 import type { SeenClock } from "./seen";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { turn, until } from "./testwait";
 
 // Each test's name carries the token HeldLayout: under 760px an opened epic, contract or design is the phone's sheet, set under
 // its conversation's head, and the head's work link for it is lit. The checks read the DOM only, and each test mounts App at
@@ -291,7 +292,10 @@ test("HeldLayout: under 760px a design opens the same way, as the sheet under it
     const sheet = sheetOf(container);
     assert.ok(sheet !== null, "the design is held as the sheet");
     assert.equal(sheet.dataset.kind, "design", "the sheet holds the design");
-    assert.equal(sheet.querySelectorAll(".design-card-contract").length, 2, "the sheet draws the design's two contracts");
+    // Round 8's page shows its loading line alone until Designs.Get answers; its contracts follow the record.
+    await until(t.signal, () => sheet.querySelectorAll("button.tr.design-contract").length === 2, "the sheet draws the design's two contracts", {
+      step: () => act(turn),
+    });
     checkUnderHead(container, sheet);
     assertLitOnly(container, "Open tide");
   }));
