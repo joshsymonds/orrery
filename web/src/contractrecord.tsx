@@ -526,8 +526,11 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
       : undefined;
   const talking = live && attending ? onAbout : undefined;
 
+  // open is the decisions still open: the drawn body's own and the questions it carries, and never fewer than the server
+  // leaves, which counts a carried question before the design's record is read.
   const openCarried = contractDesign?.questions.filter((question) => question.answered === 0n).length ?? 0;
-  const open = attending ? drawn.decisions.filter((decision) => decision.answer === "").length + openCarried : 0;
+  const openDrawn = drawn.decisions.filter((decision) => decision.answer === "").length + openCarried;
+  const open = attending ? Math.max(openDrawn, left.decisions.length) : 0;
   const careBy = drawn.contract.failures
     .filter((failure) => failure.rating === drawn.contract.care)
     .map((failure) => failure.id);
