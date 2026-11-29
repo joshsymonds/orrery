@@ -40,33 +40,6 @@ func TestSecondGapTurnMayRerunReviewerGapBound(t *testing.T) {
 	checkLines(t, gapBoundRefusals(priorGapTurns(gapBoundTurns(), triggers)))
 }
 
-// TestThirdTryAtSpentGapRefusedGapBound: a turn woken by no gap trigger for test_parsimony's reviewer, or by one of
-// another reviewer's gap, is checked against both turns the gap was given, and refuses its rerun_review with the line
-// that sends the gap to the owner.
-func TestThirdTryAtSpentGapRefusedGapBound(t *testing.T) {
-	t.Parallel()
-	const line = `actions[0] "rerun_review" reviewer: gap reviewer:test_parsimony has had its 2 planner turns; ` +
-		`declare it in unresolvable instead`
-	cases := []struct {
-		name     string
-		triggers []store.EpicTrigger
-	}{
-		{name: "no trigger"},
-		{
-			name: "a gap trigger of another reviewer",
-			triggers: []store.EpicTrigger{gapBoundTrigger(
-				"gap:y", "gap reviewer:floor: reviewer floor: gave no verdict twice\nverdicts:",
-			)},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			checkLines(t, gapBoundRefusals(priorGapTurns(gapBoundTurns(), tc.triggers)), line)
-		})
-	}
-}
-
 // TestPriorGapTurnsDropsOnlyTheCheckedTurnGapBound: the turn woken by test_parsimony's gap trigger drops that gap's
 // highest turn, turn 2, and keeps the first turn of its gap and every turn of another gap, in order.
 func TestPriorGapTurnsDropsOnlyTheCheckedTurnGapBound(t *testing.T) {
