@@ -33,6 +33,9 @@ const contractCommandsUnavailable = "contract command service unavailable"
 // contractStageUnavailable is the fixed message for a contract's keep, strike or shown when serve has no stage client.
 const contractStageUnavailable = "contract stage service unavailable"
 
+// contractAnswerUnimplemented is the fixed message for a contract's answer, which is not built yet.
+const contractAnswerUnimplemented = "answering a contract decision is not built yet"
+
 // The by names a state change of a contract carries: the owner, or a session.
 const (
 	contractByOwner   = "owner"
@@ -490,6 +493,14 @@ func (c contractsServer) Shown(
 		return nil, err
 	}
 	return connect.NewResponse(&orreryv1.ContractsShownResponse{Rows: reply.Msg.GetRows()}), nil
+}
+
+// Answer answers unimplemented: answering a contract's decision is not built yet.
+func (c contractsServer) Answer(
+	_ context.Context,
+	_ *connect.Request[orreryv1.ContractsAnswerRequest],
+) (*connect.Response[orreryv1.ContractsAnswerResponse], error) {
+	return nil, listError(connect.CodeUnimplemented, contractAnswerUnimplemented)
 }
 
 // forwardStage runs call against the stage client. A nil client answers unavailable. A call whose connection was never

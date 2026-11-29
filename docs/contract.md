@@ -3092,10 +3092,10 @@ Each section table has an `epic` column and a `position` column, which counts fr
 
 | Table | Columns | Migration lines |
 |---|---|---|
-| `epic_failures` | `id`, `text`, `rating`, `response` | `internal/store/migrations/00014_epics.sql: CREATE TABLE epic_failures` |
+| `epic_failures` | `id`, `text`, `rating`, `response`, and `verb`, the failure's verb (`prevent`, `reduce`, `recover` or `accept`; `''` when the contract names none), which `00128_contract_fields.sql` adds (`internal/store/migrations/00014_epics.sql: CREATE TABLE epic_failures`) | `internal/store/migrations/00014_epics.sql: CREATE TABLE epic_failures` |
 | `epic_additions` | `location`, `what`, `why`, `cost` | `internal/store/migrations/00014_epics.sql: CREATE TABLE epic_additions` |
 | `epic_requirements` | `id`, `text`, `evidence`, `kind`, and `item`, the evidence item as JSON, which `00020_evidence.sql` adds, and `dropped_by`, which `00044_met_at_base_question.sql` adds (`internal/store/migrations/00014_epics.sql: CREATE TABLE epic_failures`) | `internal/store/migrations/00014_epics.sql: CREATE TABLE epic_requirements` |
-| `epic_premises` | `id`, `text`, `if_wrong` | `internal/store/migrations/00014_epics.sql: CREATE TABLE epic_premises` |
+| `epic_premises` | `id`, `text`, `if_wrong`, and `survives`, whether what the owner asked for survives the premise being wrong (`1` survives, `0` cannot, `NULL` when the contract does not say), which `00128_contract_fields.sql` adds (`internal/store/migrations/00014_epics.sql: CREATE TABLE epic_premises`) | `internal/store/migrations/00014_epics.sql: CREATE TABLE epic_premises` |
 | `epic_exclusions` | `text` | `internal/store/migrations/00014_epics.sql: CREATE TABLE epic_exclusions` |
 | `epic_alternatives` | `alternative`, `why_not`, `reconsider` | `internal/store/migrations/00014_epics.sql: CREATE TABLE epic_alternatives` |
 | `epic_release_steps` | `step`, `target`, `undo`, `kind`, `params` | `internal/store/migrations/00014_epics.sql: CREATE TABLE epic_release_steps` |

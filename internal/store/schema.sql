@@ -121,7 +121,7 @@ CREATE TABLE epic_failures (
     id TEXT NOT NULL,
     text TEXT NOT NULL,
     rating TEXT NOT NULL,
-    response TEXT NOT NULL,
+    response TEXT NOT NULL, verb TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_additions (
@@ -147,7 +147,7 @@ CREATE TABLE epic_premises (
     position INTEGER NOT NULL,
     id TEXT NOT NULL,
     text TEXT NOT NULL,
-    if_wrong TEXT NOT NULL,
+    if_wrong TEXT NOT NULL, survives INTEGER,
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_exclusions (
@@ -894,7 +894,7 @@ CREATE TABLE design_edges (
     design TEXT NOT NULL REFERENCES designs (id),
     contract TEXT NOT NULL,
     after TEXT NOT NULL,
-    created INTEGER NOT NULL,
+    created INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (contract, after)
 );
 CREATE TABLE contract_drafts (
@@ -1270,6 +1270,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,127,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,128,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

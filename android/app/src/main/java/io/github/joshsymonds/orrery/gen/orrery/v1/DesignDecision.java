@@ -23,6 +23,7 @@ public  final class DesignDecision extends
     ref_ = "";
     text_ = "";
     reason_ = "";
+    contract_ = "";
   }
   public static final int KIND_FIELD_NUMBER = 1;
   private java.lang.String kind_;
@@ -328,6 +329,73 @@ public  final class DesignDecision extends
   private void clearTime() {
 
     time_ = 0L;
+  }
+
+  public static final int CONTRACT_FIELD_NUMBER = 6;
+  private java.lang.String contract_;
+  /**
+   * <pre>
+   * The contract a keep, strike or accept was made on. Empty for other kinds.
+   * </pre>
+   *
+   * <code>string contract = 6 [json_name = "contract"];</code>
+   * @return The contract.
+   */
+  @java.lang.Override
+  public java.lang.String getContract() {
+    return contract_;
+  }
+  /**
+   * <pre>
+   * The contract a keep, strike or accept was made on. Empty for other kinds.
+   * </pre>
+   *
+   * <code>string contract = 6 [json_name = "contract"];</code>
+   * @return The bytes for contract.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getContractBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(contract_);
+  }
+  /**
+   * <pre>
+   * The contract a keep, strike or accept was made on. Empty for other kinds.
+   * </pre>
+   *
+   * <code>string contract = 6 [json_name = "contract"];</code>
+   * @param value The contract to set.
+   */
+  private void setContract(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    contract_ = value;
+  }
+  /**
+   * <pre>
+   * The contract a keep, strike or accept was made on. Empty for other kinds.
+   * </pre>
+   *
+   * <code>string contract = 6 [json_name = "contract"];</code>
+   */
+  private void clearContract() {
+
+    contract_ = getDefaultInstance().getContract();
+  }
+  /**
+   * <pre>
+   * The contract a keep, strike or accept was made on. Empty for other kinds.
+   * </pre>
+   *
+   * <code>string contract = 6 [json_name = "contract"];</code>
+   * @param value The bytes for contract to set.
+   */
+  private void setContractBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    contract_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DesignDecision parseFrom(
@@ -747,6 +815,75 @@ public  final class DesignDecision extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The contract a keep, strike or accept was made on. Empty for other kinds.
+     * </pre>
+     *
+     * <code>string contract = 6 [json_name = "contract"];</code>
+     * @return The contract.
+     */
+    @java.lang.Override
+    public java.lang.String getContract() {
+      return instance.getContract();
+    }
+    /**
+     * <pre>
+     * The contract a keep, strike or accept was made on. Empty for other kinds.
+     * </pre>
+     *
+     * <code>string contract = 6 [json_name = "contract"];</code>
+     * @return The bytes for contract.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getContractBytes() {
+      return instance.getContractBytes();
+    }
+    /**
+     * <pre>
+     * The contract a keep, strike or accept was made on. Empty for other kinds.
+     * </pre>
+     *
+     * <code>string contract = 6 [json_name = "contract"];</code>
+     * @param value The contract to set.
+     * @return This builder for chaining.
+     */
+    public Builder setContract(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setContract(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract a keep, strike or accept was made on. Empty for other kinds.
+     * </pre>
+     *
+     * <code>string contract = 6 [json_name = "contract"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearContract() {
+      copyOnWrite();
+      instance.clearContract();
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract a keep, strike or accept was made on. Empty for other kinds.
+     * </pre>
+     *
+     * <code>string contract = 6 [json_name = "contract"];</code>
+     * @param value The bytes for contract to set.
+     * @return This builder for chaining.
+     */
+    public Builder setContractBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setContractBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DesignDecision)
   }
   @java.lang.Override
@@ -768,10 +905,11 @@ public  final class DesignDecision extends
             "text_",
             "reason_",
             "time_",
+            "contract_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0002";
+              "\u0000\u0006\u0000\u0000\u0001\u0006\u0006\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -3487,7 +3487,7 @@ func (q *Queries) InsertDesignDisposition(ctx context.Context, arg InsertDesignD
 }
 
 const insertDesignEdge = `-- name: InsertDesignEdge :exec
-INSERT INTO design_edges (design, contract, after, created) VALUES (?, ?, ?, ?)
+INSERT INTO design_edges (design, contract, after, created, reason) VALUES (?, ?, ?, ?, ?)
 `
 
 type InsertDesignEdgeParams struct {
@@ -3495,6 +3495,7 @@ type InsertDesignEdgeParams struct {
 	Contract string
 	After    string
 	Created  int64
+	Reason   string
 }
 
 func (q *Queries) InsertDesignEdge(ctx context.Context, arg InsertDesignEdgeParams) error {
@@ -3503,6 +3504,7 @@ func (q *Queries) InsertDesignEdge(ctx context.Context, arg InsertDesignEdgePara
 		arg.Contract,
 		arg.After,
 		arg.Created,
+		arg.Reason,
 	)
 	return err
 }
@@ -3957,7 +3959,7 @@ func (q *Queries) InsertEpicExclusion(ctx context.Context, arg InsertEpicExclusi
 }
 
 const insertEpicFailure = `-- name: InsertEpicFailure :exec
-INSERT INTO epic_failures (epic, position, id, text, rating, response) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO epic_failures (epic, position, id, text, rating, response, verb) VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicFailureParams struct {
@@ -3967,6 +3969,7 @@ type InsertEpicFailureParams struct {
 	Text     string
 	Rating   string
 	Response string
+	Verb     string
 }
 
 func (q *Queries) InsertEpicFailure(ctx context.Context, arg InsertEpicFailureParams) error {
@@ -3977,6 +3980,7 @@ func (q *Queries) InsertEpicFailure(ctx context.Context, arg InsertEpicFailurePa
 		arg.Text,
 		arg.Rating,
 		arg.Response,
+		arg.Verb,
 	)
 	return err
 }
@@ -4263,7 +4267,7 @@ func (q *Queries) InsertEpicParkQuestionRun(ctx context.Context, arg InsertEpicP
 }
 
 const insertEpicPremise = `-- name: InsertEpicPremise :exec
-INSERT INTO epic_premises (epic, position, id, text, if_wrong) VALUES (?, ?, ?, ?, ?)
+INSERT INTO epic_premises (epic, position, id, text, if_wrong, survives) VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicPremiseParams struct {
@@ -4272,6 +4276,7 @@ type InsertEpicPremiseParams struct {
 	ID       string
 	Text     string
 	IfWrong  string
+	Survives sql.NullInt64
 }
 
 func (q *Queries) InsertEpicPremise(ctx context.Context, arg InsertEpicPremiseParams) error {
@@ -4281,6 +4286,7 @@ func (q *Queries) InsertEpicPremise(ctx context.Context, arg InsertEpicPremisePa
 		arg.ID,
 		arg.Text,
 		arg.IfWrong,
+		arg.Survives,
 	)
 	return err
 }
@@ -7095,7 +7101,7 @@ func (q *Queries) ListDesignDrafts(ctx context.Context, design string) ([]Contra
 }
 
 const listDesignEdges = `-- name: ListDesignEdges :many
-SELECT design, contract, "after", created FROM design_edges WHERE design = ? ORDER BY created, contract, after
+SELECT design, contract, "after", created, reason FROM design_edges WHERE design = ? ORDER BY created, contract, after
 `
 
 func (q *Queries) ListDesignEdges(ctx context.Context, design string) ([]DesignEdge, error) {
@@ -7112,6 +7118,7 @@ func (q *Queries) ListDesignEdges(ctx context.Context, design string) ([]DesignE
 			&i.Contract,
 			&i.After,
 			&i.Created,
+			&i.Reason,
 		); err != nil {
 			return nil, err
 		}
@@ -7859,7 +7866,7 @@ func (q *Queries) ListEpicExclusions(ctx context.Context, epic string) ([]EpicEx
 }
 
 const listEpicFailures = `-- name: ListEpicFailures :many
-SELECT epic, position, id, text, rating, response FROM epic_failures WHERE epic = ? ORDER BY position
+SELECT epic, position, id, text, rating, response, verb FROM epic_failures WHERE epic = ? ORDER BY position
 `
 
 func (q *Queries) ListEpicFailures(ctx context.Context, epic string) ([]EpicFailure, error) {
@@ -7878,6 +7885,7 @@ func (q *Queries) ListEpicFailures(ctx context.Context, epic string) ([]EpicFail
 			&i.Text,
 			&i.Rating,
 			&i.Response,
+			&i.Verb,
 		); err != nil {
 			return nil, err
 		}
@@ -8404,7 +8412,7 @@ func (q *Queries) ListEpicPlanStates(ctx context.Context) ([]ListEpicPlanStatesR
 }
 
 const listEpicPremises = `-- name: ListEpicPremises :many
-SELECT epic, position, id, text, if_wrong FROM epic_premises WHERE epic = ? ORDER BY position
+SELECT epic, position, id, text, if_wrong, survives FROM epic_premises WHERE epic = ? ORDER BY position
 `
 
 func (q *Queries) ListEpicPremises(ctx context.Context, epic string) ([]EpicPremise, error) {
@@ -8422,6 +8430,7 @@ func (q *Queries) ListEpicPremises(ctx context.Context, epic string) ([]EpicPrem
 			&i.ID,
 			&i.Text,
 			&i.IfWrong,
+			&i.Survives,
 		); err != nil {
 			return nil, err
 		}
@@ -15114,6 +15123,21 @@ type SetCronJobFiredParams struct {
 
 func (q *Queries) SetCronJobFired(ctx context.Context, arg SetCronJobFiredParams) error {
 	_, err := q.db.ExecContext(ctx, setCronJobFired, arg.LastFireAt, arg.JobID)
+	return err
+}
+
+const setDesignEdgeReason = `-- name: SetDesignEdgeReason :exec
+UPDATE design_edges SET reason = ?1 WHERE contract = ?2 AND after = ?3
+`
+
+type SetDesignEdgeReasonParams struct {
+	Reason   string
+	Contract string
+	After    string
+}
+
+func (q *Queries) SetDesignEdgeReason(ctx context.Context, arg SetDesignEdgeReasonParams) error {
+	_, err := q.db.ExecContext(ctx, setDesignEdgeReason, arg.Reason, arg.Contract, arg.After)
 	return err
 }
 

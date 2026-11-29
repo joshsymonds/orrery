@@ -225,6 +225,7 @@ type DesignEdge struct {
 	Contract string
 	After    string
 	Created  int64
+	Reason   string
 }
 
 type DesignLog struct {
@@ -428,6 +429,7 @@ type EpicFailure struct {
 	Text     string
 	Rating   string
 	Response string
+	Verb     string
 }
 
 type EpicGapTurn struct {
@@ -554,6 +556,7 @@ type EpicPremise struct {
 	ID       string
 	Text     string
 	IfWrong  string
+	Survives sql.NullInt64
 }
 
 type EpicQuestion struct {

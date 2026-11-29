@@ -727,7 +727,7 @@ WHERE epic = sqlc.arg(epic) AND state = 'running';
 UPDATE epic_triggers SET state = 'consumed' WHERE epic = ? AND state = 'pending';
 
 -- name: InsertEpicFailure :exec
-INSERT INTO epic_failures (epic, position, id, text, rating, response) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO epic_failures (epic, position, id, text, rating, response, verb) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicFailures :many
 SELECT * FROM epic_failures WHERE epic = ? ORDER BY position;
@@ -751,7 +751,7 @@ UPDATE epic_requirements SET dropped_by = sqlc.arg(decision) WHERE epic = sqlc.a
 UPDATE epic_requirements SET item = sqlc.arg(item) WHERE epic = sqlc.arg(epic) AND id = sqlc.arg(id);
 
 -- name: InsertEpicPremise :exec
-INSERT INTO epic_premises (epic, position, id, text, if_wrong) VALUES (?, ?, ?, ?, ?);
+INSERT INTO epic_premises (epic, position, id, text, if_wrong, survives) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicPremises :many
 SELECT * FROM epic_premises WHERE epic = ? ORDER BY position;
@@ -2258,7 +2258,10 @@ ORDER BY members.position;
 SELECT * FROM design_edges WHERE design = ? ORDER BY created, contract, after;
 
 -- name: InsertDesignEdge :exec
-INSERT INTO design_edges (design, contract, after, created) VALUES (?, ?, ?, ?);
+INSERT INTO design_edges (design, contract, after, created, reason) VALUES (?, ?, ?, ?, ?);
+
+-- name: SetDesignEdgeReason :exec
+UPDATE design_edges SET reason = sqlc.arg(reason) WHERE contract = sqlc.arg(contract) AND after = sqlc.arg(after);
 
 -- name: ListContractPredecessors :many
 SELECT CAST(COALESCE(epics.phase, '') AS TEXT) AS epic_phase
