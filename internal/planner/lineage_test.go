@@ -148,7 +148,7 @@ func TestPlannerInfoPromptListsTheSpentLines(t *testing.T) {
 		syntheticTriggers(),
 		nil,
 		[]SpentLine{{Failed: []int64{17, 19}}},
-		store.BoundChain{},
+		Held{},
 	)
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)

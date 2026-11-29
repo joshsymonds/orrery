@@ -122,8 +122,9 @@ type EpicTask struct {
 // Choices, Recommended, Why, Confidence and Replaces are the question's shape as the turn stored it. ReplacedBy is the
 // seq of the question that replaced it, and Choice is the choice that answered it: ChoiceOther for words, "" while it
 // is open or replaced. Escalated is when the question was escalated, zero while it is not; EscalationReason and
-// EscalationMaker are what that escalation names, and EscalationTold is set once the owner has been told of it. Calls
-// are the calls planner turns stored on the question, in turn order, nil for none.
+// EscalationMaker are what that escalation names, and EscalationTold is set once the owner has been told of it. OffersOther
+// is set when the question offers other. Calls are the calls planner turns stored on the question, in turn order, nil for
+// none.
 type EpicQuestion struct {
 	Seq              int64
 	Turn             int64
@@ -141,6 +142,7 @@ type EpicQuestion struct {
 	EscalationReason string
 	EscalationMaker  Maker
 	EscalationTold   bool
+	OffersOther      bool
 	Calls            []QuestionCall
 }
 
@@ -530,6 +532,7 @@ func questionOf(question sqlcgen.EpicQuestion) (EpicQuestion, error) {
 		Escalated: escalated, EscalationReason: question.EscalationReason,
 		EscalationMaker: Maker{By: question.EscalationMaker, Session: question.EscalationSession},
 		EscalationTold:  question.EscalationTold != 0,
+		OffersOther:     question.OffersOther != 0,
 	}, nil
 }
 

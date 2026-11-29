@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // Schema is the JSON schema of the planner turn's return. It uses only the keywords the step schema check accepts. A
@@ -62,9 +63,11 @@ const Schema = `{
 							"properties": {
 								"id": {"type": "string"},
 								"does": {"type": "string"},
-								"closes": {"type": "string"}
+								"closes": {"type": "string"},
+								"waits": {"type": "string"},
+								"releases": {"type": "boolean"}
 							},
-							"required": ["id", "does", "closes"],
+							"required": ["id", "does", "closes", "waits", "releases"],
 							"additionalProperties": false
 						}
 					},
@@ -135,27 +138,32 @@ type Unresolvable struct {
 }
 
 // EngineAction is one action the planner asks the engine to carry out: its kind, the node, task, close, replacing epic,
-// Requirement, evidence item, deliverable, files and reviewer its kind uses, the descendants a split names, and the
-// planner's reason. check.go lists the fields each kind uses. The return carries the fields a kind uses as args, a JSON
-// object written as a string, so that the schema the model is held to stays one small fixed shape however many kinds
-// there are; Parse reads args into these fields. ArgsError is why args did not read, and Unknown lists the keys of args
-// that no kind uses; check.go refuses either.
+// Requirement, evidence item, deliverable, files and reviewer its kind uses, the descendants a split names, the words a
+// wait waits for with its conditions, check and max, and the planner's reason. check.go lists the fields each kind uses.
+// The return carries the fields a kind uses as args, a JSON object written as a string, so that the schema the model is
+// held to stays one small fixed shape however many kinds there are; Parse reads args into these fields. Check and Max
+// are the Go durations their args give as text, as ReadWaitSpec reads them. ArgsError is why args did not read, and
+// Unknown lists the keys of args that no kind uses; check.go refuses either.
 type EngineAction struct {
-	Kind        string        `json:"kind"`
-	Node        string        `json:"-"`
-	Task        int64         `json:"-"`
-	Close       string        `json:"-"`
-	By          string        `json:"-"`
-	Requirement string        `json:"-"`
-	Item        evidence.Item `json:"-"`
-	Deliverable string        `json:"-"`
-	Files       []string      `json:"-"`
-	Remove      []string      `json:"-"`
-	Reviewer    string        `json:"-"`
-	Split       []Descendant  `json:"-"`
-	Reason      string        `json:"reason"`
-	ArgsError   string        `json:"-"`
-	Unknown     []string      `json:"-"`
+	Kind        string                `json:"kind"`
+	Node        string                `json:"-"`
+	Task        int64                 `json:"-"`
+	Close       string                `json:"-"`
+	By          string                `json:"-"`
+	Requirement string                `json:"-"`
+	Item        evidence.Item         `json:"-"`
+	Deliverable string                `json:"-"`
+	Files       []string              `json:"-"`
+	Remove      []string              `json:"-"`
+	Reviewer    string                `json:"-"`
+	Split       []Descendant          `json:"-"`
+	For         string                `json:"-"`
+	Until       []store.WaitCondition `json:"-"`
+	Check       string                `json:"-"`
+	Max         string                `json:"-"`
+	Reason      string                `json:"reason"`
+	ArgsError   string                `json:"-"`
+	Unknown     []string              `json:"-"`
 }
 
 // Descendant is one task a split action gives in place of the task it splits, as the args of the action write it: its
@@ -186,12 +194,16 @@ const (
 	argRemove      = "remove"
 	argReviewer    = "reviewer"
 	argTasks       = "tasks"
+	argFor         = "for"
+	argUntil       = "until"
+	argCheck       = "check"
+	argMax         = "max"
 )
 
 // readArgs fills action's fields from args, a JSON object written as a string. Blank args reads as no fields. args that is
 // not a JSON object, or holds a key whose value is not of its field's type, leaves the fields empty and sets ArgsError; an
 // item with a key an evidence item does not have is such a value, and so is a descendant of tasks with one. Keys
-// outside the eleven above are listed in Unknown.
+// outside the fifteen above are listed in Unknown.
 func readArgs(action *EngineAction, args string) {
 	if strings.TrimSpace(args) == "" {
 		return
@@ -206,6 +218,7 @@ func readArgs(action *EngineAction, args string) {
 		argNode: &read.Node, argTask: &read.Task, argClose: &read.Close, argBy: &read.By,
 		argRequirement: &read.Requirement, argItem: &read.Item, argDeliverable: &read.Deliverable,
 		argFiles: &read.Files, argRemove: &read.Remove, argReviewer: &read.Reviewer,
+		argFor: &read.For, argUntil: &read.Until, argCheck: &read.Check, argMax: &read.Max,
 	}
 	for key, value := range keys {
 		if key == argTasks {
@@ -234,6 +247,7 @@ func readArgs(action *EngineAction, args string) {
 	action.Requirement, action.Item, action.Deliverable = read.Requirement, read.Item, read.Deliverable
 	action.Files, action.Remove = read.Files, read.Remove
 	action.Reviewer, action.Split = read.Reviewer, read.Split
+	action.For, action.Until, action.Check, action.Max = read.For, read.Until, read.Check, read.Max
 }
 
 // readDescendants returns the descendants that the tasks key of a split action holds, a JSON array of objects. Each
@@ -287,11 +301,15 @@ type Question struct {
 // Choice is one choice a question declares: its id, what choosing it does, and closes, the ids of the open ledger
 // findings that choosing it settles with no code change, separated by commas, or blank when it closes none. The closure
 // round closes each of them on that answer. closes is one string the engine splits (closesOf), as an action's args is,
-// so that the schema keeps the size the API compiles (TestPlannerSchemaIsTheOneTheAPIAccepted).
+// so that the schema keeps the size the API compiles (TestPlannerSchemaIsTheOneTheAPIAccepted). waits is the wait spec
+// choosing it holds the epic to, a JSON object written as a string, blank for none, and releases is true for a choice
+// that releases the epic. The store carries both on the choice.
 type Choice struct {
-	ID     string `json:"id"`
-	Does   string `json:"does"`
-	Closes string `json:"closes"`
+	ID       string `json:"id"`
+	Does     string `json:"does"`
+	Closes   string `json:"closes"`
+	Waits    string `json:"waits"`
+	Releases bool   `json:"releases"`
 }
 
 // closesOf returns the finding ids a choice's closes names, in order, each with its surrounding spaces trimmed. A blank

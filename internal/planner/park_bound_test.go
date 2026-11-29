@@ -107,7 +107,7 @@ func TestParkBoundPromptShowsTheChain(t *testing.T) {
 		Actions: []string{"resume release: the restart cut the step short (taken)"},
 		Changes: []string{"stored base: unchanged at b1", "release steps passed since: none"},
 	}
-	prompt, err := Prompt(syntheticEpic(), 2, syntheticTriggers(), nil, nil, chain)
+	prompt, err := Prompt(syntheticEpic(), 2, syntheticTriggers(), nil, nil, Held{Chain: chain})
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestParkBoundPromptShowsTheChain(t *testing.T) {
 		"- release steps passed since: none\n"
 	inOrder(t, prompt, "## Triggers\n", section, "## Spent lines\n")
 
-	plain, err := Prompt(syntheticEpic(), 2, syntheticTriggers(), nil, nil, store.BoundChain{})
+	plain, err := Prompt(syntheticEpic(), 2, syntheticTriggers(), nil, nil, Held{})
 	if err != nil {
 		t.Fatalf("Prompt with no bound chain: %v", err)
 	}

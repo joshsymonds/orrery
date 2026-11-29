@@ -37,7 +37,7 @@ func TestPlannerInfoPromptListsEachUnclaimedRequirement(t *testing.T) {
 		Requirements: []store.EpicRequirement{{ID: "R1"}, {ID: "R2"}, {ID: "R3"}},
 		Tasks:        []store.EpicTask{{Seq: 1, Title: "stored", Status: "open", Requirements: []string{"R1"}}},
 	}
-	prompt, err := Prompt(epic, 2, nil, nil, nil, store.BoundChain{})
+	prompt, err := Prompt(epic, 2, nil, nil, nil, Held{})
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestPlannerInfoPromptReadsTheFailuresOfTheRunBeforeIt(t *testing.T) {
 		{Seq: 5, State: "failed", Reason: "third failure"},
 		{Seq: 6, State: "running"},
 	}}
-	prompt, err := Prompt(epic, 6, nil, nil, nil, store.BoundChain{})
+	prompt, err := Prompt(epic, 6, nil, nil, nil, Held{})
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
