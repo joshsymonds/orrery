@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 // releaseSteps are the release steps of claimEpic in these tests. The publish step's undo is not none, so a stop at it is a
@@ -70,8 +72,8 @@ func requireReleasePark(t *testing.T, s *Store, reason string) {
 	if !slices.Contains(pendingCauses(t, s), reason) {
 		t.Errorf("pending triggers = %v, want one that wakes the planner with %q", pendingCauses(t, s), reason)
 	}
-	if chain := boundChainOf(t, s); chain.Seq != 0 {
-		t.Errorf("bound chain = %+v, want none: a release stop is outside the park bound", chain)
+	if chain := epicParkChain(t, s); chain.Bound {
+		t.Errorf("park chain = %+v, want not at the bound: a release stop is outside the park bound", chain)
 	}
 }
 
@@ -154,7 +156,32 @@ func TestReplanRerunsStepsParkRefusalsNotBound(t *testing.T) {
 	if got := pendingCauses(t, s); !reflect.DeepEqual(got, want) {
 		t.Errorf("pending triggers after two refusals = %v, want %v", got, want)
 	}
-	if chain := boundChainOf(t, s); chain.Seq != 0 {
-		t.Errorf("bound chain after two refusals = %+v, want none: a release stop is outside the park bound", chain)
+	if chain := epicParkChain(t, s); chain.Bound {
+		t.Errorf(
+			"park chain after two refusals = %+v, want not at the bound: a release stop is outside the park bound",
+			chain,
+		)
+	}
+}
+
+// TestReplanRerunsStepsParkStoredBoundNotAtBound checks that a release_step park whose row is stored bound is not at the
+// bound of its chain: its park chain shows the park, not waiting on the planner's call, since the planner's park_recurs
+// and park_new are refused on a release_step park.
+func TestReplanRerunsStepsParkStoredBoundNotAtBound(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	startRelease(t, s, releaseSteps())
+	reason := "the publish step failed"
+	releaseStepStop(t, s, reason)
+	held := epicParkChain(t, s)
+	if err := s.fixtureQueries().SetEpicParkState(context.Background(), sqlcgen.SetEpicParkStateParams{
+		State: parkStateBound, Epic: claimEpic, Seq: held.Seq,
+	}); err != nil {
+		t.Fatalf("store park %d bound: %v", held.Seq, err)
+	}
+
+	if chain := epicParkChain(t, s); chain.Seq != held.Seq || chain.Park != reason || chain.Bound {
+		t.Errorf("park chain of the release_step park stored bound = %+v, want park %d %q not at the bound",
+			chain, held.Seq, reason)
 	}
 }

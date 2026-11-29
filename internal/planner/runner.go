@@ -41,7 +41,7 @@ type Store interface {
 	EpicPlannerActions(ctx context.Context, epic string) ([]store.PlannerAction, error)
 	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
 	StallMark(ctx context.Context, epic string) (store.StallMark, error)
-	BoundChain(ctx context.Context, epic string) (store.BoundChain, error)
+	ParkChain(ctx context.Context, epic string) (store.ParkChain, error)
 	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
 	TellEpic(ctx context.Context, epic, text string, at time.Time) error
@@ -323,9 +323,9 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the gap history of turn %d of epic %s: %w", turn.Seq, epic, err)
 	}
-	chain, err := r.store.BoundChain(ctx, epic)
+	chain, err := r.store.ParkChain(ctx, epic)
 	if err != nil {
-		return "", fmt.Errorf("read the park bound of epic %s: %w", epic, err)
+		return "", fmt.Errorf("read the park chain of epic %s: %w", epic, err)
 	}
 	_, waiting, err := r.store.StandingWait(ctx, epic)
 	if err != nil {
@@ -349,7 +349,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		ReadOnly:    true,
 		Epic:        row.ID,
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: returnCheck(ctx, row, review, r.resolve, chain.Seq != 0, waiting),
+		ReturnCheck: returnCheck(ctx, row, review, r.resolve, chain.Bound, waiting),
 	})
 	if id != "" {
 		if setErr := r.recordStep(ctx, epic, turn.Seq, id); setErr != nil {

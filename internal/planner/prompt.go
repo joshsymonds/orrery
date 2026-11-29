@@ -28,11 +28,11 @@ const (
 	turnFree     = "free"
 )
 
-// Held is what an epic holds when its planner turn is prompted. Chain is the chain of the park the epic holds at the bound
-// of its chain, the zero BoundChain when it holds none. Wait is the standing wait the epic holds, and Waiting is set when
-// it holds one. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them.
+// Held is what an epic holds when its planner turn is prompted. Chain is the chain of the planner park the epic holds,
+// the zero ParkChain when it holds none. Wait is the standing wait the epic holds, and Waiting is set when it holds one.
+// Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them.
 type Held struct {
-	Chain   store.BoundChain
+	Chain   store.ParkChain
 	Wait    store.Wait
 	Waiting bool
 	Gaps    []string
@@ -41,11 +41,11 @@ type Held struct {
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
 // tasks, the Requirements no live task claims, the evidence amendments, the triggers, the gap turns the turn was woken
-// for when there are any, the park bound when the epic holds a park at the bound of its chain, the spent lines and the
-// failed turns that ran before turn. epic is read after the turn is claimed, so its Turns include turn, and triggers are
-// the triggers turn claimed. follows are the store's follow counts per label, spent are the spent lines of failed tasks
-// (spentLines), and held is what the epic holds (Held). It returns an error when a gate, a Requirement's evidence item, a
-// task's evidence item or an amendment's item cannot be encoded.
+// for when there are any, the park chain when the epic holds a planner park, the spent lines and the failed turns that
+// ran before turn. epic is read after the turn is claimed, so its Turns include turn, and triggers are the triggers turn
+// claimed. follows are the store's follow counts per label, spent are the spent lines of failed tasks (spentLines), and
+// held is what the epic holds (Held). It returns an error when a gate, a Requirement's evidence item, a task's evidence
+// item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
@@ -83,7 +83,7 @@ func Prompt(
 		WriteSection(&out, "Gap turns", held.Gaps)
 	}
 	if held.Chain.Seq != 0 {
-		WriteSection(&out, "Park bound", boundLines(held.Chain))
+		WriteSection(&out, "Park chain", chainLines(held.Chain))
 	}
 	spentText := make([]string, len(spent))
 	for i, line := range spent {
@@ -673,15 +673,30 @@ func amendmentLines(amendments []store.EvidenceAmendment) ([]string, error) {
 	return lines, nil
 }
 
-// boundLines returns the Park bound section of a turn whose epic holds a park at the bound of its chain: the park as
-// `Park: reason`, then the earlier parks of the chain, the planner actions on it with their outcomes, and what changed
-// since the chain's previous park, each a list of `- item` lines under its label, or its label with None. when it has
-// none.
-func boundLines(chain store.BoundChain) []string {
+// chainLines returns the Park chain section of a turn whose epic holds a planner park: the park as `Park: reason`, then
+// the line that it waits on the planner's call when it is at the bound of its chain. Then the earlier parks of the chain,
+// or the line that the park starts its chain when there are none. Then the planner actions on the chain, each with its
+// outcome. When the chain has an earlier park, the changes since the chain's previous park come last. Each list is
+// `- item` lines under its label, or its label with None when it has none.
+func chainLines(chain store.ParkChain) []string {
 	lines := []string{"Park: " + chain.Park}
-	lines = append(lines, ListLines("Earlier parks on this chain", bulletItems(chain.Earlier))...)
+	if chain.Bound {
+		lines = append(
+			lines,
+			"The park is at the bound of its chain and waits on the planner's call: return park_recurs, "+
+				"or park_new before the actions that answer the park.",
+		)
+	}
+	if len(chain.Earlier) == 0 {
+		lines = append(lines, "This park starts its chain.")
+	} else {
+		lines = append(lines, ListLines("Earlier parks on this chain", bulletItems(chain.Earlier))...)
+	}
 	lines = append(lines, ListLines("Planner actions on this chain", bulletItems(chain.Actions))...)
-	return append(lines, ListLines("Changed since the chain's previous park", bulletItems(chain.Changes))...)
+	if len(chain.Earlier) > 0 {
+		lines = append(lines, ListLines("Changed since the chain's previous park", bulletItems(chain.Changes))...)
+	}
+	return lines
 }
 
 // bulletItems returns each of texts as `- text`.

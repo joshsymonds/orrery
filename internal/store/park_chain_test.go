@@ -63,18 +63,8 @@ func parkChainToBound(t *testing.T, s *Store) {
 	parkChainNode(t, s, 3)
 }
 
-// boundChainOf returns the bound chain of claimEpic, failing the test on error.
-func boundChainOf(t *testing.T, s *Store) BoundChain {
-	t.Helper()
-	chain, err := s.BoundChain(context.Background(), claimEpic)
-	if err != nil {
-		t.Fatalf("BoundChain: %v", err)
-	}
-	return chain
-}
-
 // requirePlannerPark fails unless claimEpic holds the node park of park n with no question open and its park trigger
-// pending, the planner's to answer, and its bound chain is the zero BoundChain.
+// pending, the planner's to answer, and the park is not at the bound of its chain.
 func requirePlannerPark(t *testing.T, s *Store, n int) {
 	t.Helper()
 	if epic := closeRow(t, s, claimEpic); epic.Parked != parkChainReason(n) || epic.ParkClass != ParkClassNode {
@@ -86,8 +76,8 @@ func requirePlannerPark(t *testing.T, s *Store, n int) {
 	if want := []string{parkChainReason(n)}; !reflect.DeepEqual(pendingCauses(t, s), want) {
 		t.Errorf("pending triggers = %v, want %v", pendingCauses(t, s), want)
 	}
-	if chain := boundChainOf(t, s); chain.Seq != 0 {
-		t.Errorf("bound chain = %+v, want none: the park is not at the bound", chain)
+	if chain := epicParkChain(t, s); chain.Park != parkChainReason(n) || chain.Bound {
+		t.Errorf("park chain = %+v, want park %q not at the bound", chain, parkChainReason(n))
 	}
 }
 
@@ -124,8 +114,8 @@ func TestParkChainParkAtTheBoundWaitsOnThePlannersCall(t *testing.T) {
 	if want := []string{parkChainReason(3)}; !reflect.DeepEqual(pendingCauses(t, s), want) {
 		t.Errorf("pending triggers = %v, want %v", pendingCauses(t, s), want)
 	}
-	want := BoundChain{
-		Seq: 3, Park: parkChainReason(3), Earlier: []string{parkChainReason(1), parkChainReason(2)},
+	want := ParkChain{
+		Seq: 3, Park: parkChainReason(3), Earlier: []string{parkChainReason(1), parkChainReason(2)}, Bound: true,
 		Actions: []string{
 			"retry epic: the check runs again (taken)",
 			"retry epic: the check runs once more (taken)",
@@ -137,8 +127,8 @@ func TestParkChainParkAtTheBoundWaitsOnThePlannersCall(t *testing.T) {
 			"release steps passed since: none",
 		},
 	}
-	if got := boundChainOf(t, s); !reflect.DeepEqual(got, want) {
-		t.Errorf("bound chain = %+v, want %+v", got, want)
+	if got := epicParkChain(t, s); !reflect.DeepEqual(got, want) {
+		t.Errorf("park chain = %+v, want %+v", got, want)
 	}
 }
 
@@ -347,9 +337,9 @@ func TestParkChainProgressEndsTheStreak(t *testing.T) {
 			if got := questionsOf(t, s); len(got) != 0 {
 				t.Errorf("questions after progress = %+v, want none: progress ends the streak", got)
 			}
-			chain := boundChainOf(t, s)
-			if chain.Seq != 5 || chain.Park != parkChainReason(5) {
-				t.Errorf("bound chain = %+v, want park 5 at the bound", chain)
+			chain := epicParkChain(t, s)
+			if chain.Seq != 5 || chain.Park != parkChainReason(5) || !chain.Bound {
+				t.Errorf("park chain = %+v, want park 5 at the bound", chain)
 			}
 			if want := tc.changed(base); !reflect.DeepEqual(chain.Changes, want) {
 				t.Errorf("changes since the chain's previous park = %q, want %q", chain.Changes, want)
@@ -371,8 +361,11 @@ func TestParkChainOwnerParkEndsTheStreak(t *testing.T) {
 	}
 	parkChainNode(t, s, 6)
 
-	if chain := boundChainOf(t, s); chain.Seq != 6 {
-		t.Errorf("bound chain after the owner's retry = %+v, want park 6 waiting on the planner's call", chain)
+	if chain := epicParkChain(t, s); chain.Seq != 6 || !chain.Bound {
+		t.Errorf(
+			"park chain after the owner's retry = %+v, want park 6 at the bound, waiting on the planner's call",
+			chain,
+		)
 	}
 	if epic := closeRow(t, s, claimEpic); epic.ParkClass != ParkClassNode || epic.Parked != parkChainReason(6) {
 		t.Errorf("park after the owner's retry = %q %q, want %q %q", epic.ParkClass, epic.Parked, ParkClassNode,

@@ -257,9 +257,9 @@ func TestOrchestratorRetryBoundReplacedTaskParkContinuesItsPredecessorCount(t *t
 	const third = "the build of T3 parked"
 	parkTaskBuild(t, s, 3, third)
 
-	chain, err := s.BoundChain(context.Background(), claimEpic)
+	chain, err := s.ParkChain(context.Background(), claimEpic)
 	if err != nil {
-		t.Fatalf("BoundChain: %v", err)
+		t.Fatalf("ParkChain: %v", err)
 	}
 	earlier := []string{"the build of T1 parked", "the build of T2 parked"}
 	actions := []string{
@@ -267,7 +267,7 @@ func TestOrchestratorRetryBoundReplacedTaskParkContinuesItsPredecessorCount(t *t
 		"fail task 2: the build cannot reach the store again (taken)",
 	}
 	if chain.Park != third || !reflect.DeepEqual(chain.Earlier, earlier) || !reflect.DeepEqual(chain.Actions, actions) {
-		t.Errorf("bound chain of the replacing park = %+v, want park %q, earlier %q and actions %q",
+		t.Errorf("park chain of the replacing park = %+v, want park %q, earlier %q and actions %q",
 			chain, third, earlier, actions)
 	}
 	if got := questionsOf(t, s); len(got) != 0 {
