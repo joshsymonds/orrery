@@ -1305,7 +1305,6 @@ type Step struct {
 	LoopOwnerNudge  string
 	LoopNudged      bool
 	LoopHeld        bool
-	LoopJudgeSent   bool
 	LoopSeq         int64
 	GateGrant       string
 	GateHolder      string
@@ -1328,6 +1327,7 @@ type Step struct {
 	Host            string
 	Purpose         string
 	LoopFailures    string
+	LoopJudged      string
 	Unjudged        int64
 	Fault           string
 }

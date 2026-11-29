@@ -77,10 +77,12 @@ func (r *stepRun) watchTick(ctx context.Context) bool {
 
 // monitorDownWake returns the trigger id and cause that wake the step's epic when its monitor could not judge an
 // overtime trip: the step, the model time it has used and the monitor's error, so a model is back in the loop while
-// the monitor is down. The id names the trip's model time in whole minutes, so the retries of one trip wake once.
+// the monitor is down. The id names the model time the overtime trip was due at, which stays as it is until a verdict
+// or a nudge moves it, however much model time the step uses between the retries of the call, so the retries of one
+// trip wake once.
 func (r *stepRun) monitorDownWake(callErr error) (id, cause string) {
-	model := r.watch.modelTime()
-	return fmt.Sprintf("monitor-down:%s:%d", r.id, int64(model/time.Minute)), fmt.Sprintf(
+	model, due := r.watch.modelTime(), r.watch.overtimeDue()
+	return fmt.Sprintf("monitor-down:%s:%d", r.id, int64(due/time.Second)), fmt.Sprintf(
 		"step %s has used %s of model time and its monitor could not judge it at its overtime check: %v. The step "+
 			"runs on, and the monitor is asked again after its wait.",
 		r.id, model.Round(time.Second), callErr)

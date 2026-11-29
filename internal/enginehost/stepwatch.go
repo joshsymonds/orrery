@@ -476,6 +476,14 @@ func (w *stepWatch) modelTime() time.Duration {
 	return w.model
 }
 
+// overtimeDue returns the model time the next overtime trip is due at, or, while one is tripped and no verdict has
+// come, the one it tripped at.
+func (w *stepWatch) overtimeDue() time.Duration {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.overAt
+}
+
 // nudgeIsOpen reports whether a nudge has landed with no verdict since that carried the step on.
 func (w *stepWatch) nudgeIsOpen() bool {
 	w.mu.Lock()

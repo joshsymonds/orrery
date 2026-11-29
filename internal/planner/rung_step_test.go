@@ -26,13 +26,13 @@ func TestRungLineNamesTheStepItsFailureCameFrom(t *testing.T) {
 	}
 }
 
-// TestSummaryNamesTheStepCheckReads: the reading section says a long failure keeps its first line and its end, and
-// names the commands that list a rung's step's checks and read one whole.
+// TestSummaryNamesTheStepCheckReads: the reading section says a long failure keeps its leading lines and the end of the
+// output it quotes, and names the commands that list a rung's step's checks and read one whole.
 func TestSummaryNamesTheStepCheckReads(t *testing.T) {
 	t.Parallel()
 	section := readingSectionOf(t, summaryPartsPrompt(t))
 	for _, want := range []string{
-		"keeps its first line and its end around a `[<n> bytes cut]` line",
+		"keeps its leading lines, up to the output it quotes, and the end of that output around a",
 		"A rung names the step its failure came from",
 		"`orrery step status <step>` lists them",
 		"`orrery step check <step> <check>` reads one",

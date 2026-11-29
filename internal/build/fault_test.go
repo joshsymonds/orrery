@@ -129,6 +129,22 @@ func TestFaultOfImplementComparesItsTree(t *testing.T) {
 	}
 }
 
+// A fault on an implement unit whose tree could not be read is compared by its kind alone, since the unread tree names
+// a step of its own on every rerun: the second such fault parks.
+func TestFaultOfImplementWithAnUnreadTreeComparesItsKind(t *testing.T) {
+	t.Parallel()
+	build := store.TaskBuild{Stage: StageImplement, Base: decideBranch, Attempt: 1, Step: "impl-step"}
+	step := &store.StepRow{ID: "impl-step", End: "failed", Fault: store.StepFaultGrant, Reason: "grant ended"}
+	view := faultView(build, store.TaskFault{})
+	view.Tree = treeUnread + "impl-step-0"
+	first := stepFault(view, step)
+	again := faultView(first.Next, *first.Fault)
+	again.Tree = treeUnread + "impl-step-1"
+	if got := stepFault(again, step); got.Kind != ActPark {
+		t.Errorf("second fault with an unread tree = %+v, want a park", got)
+	}
+}
+
 // A unit the engine's restart ended reruns free at once, and a second restart of the same unit with nothing changed,
 // as an orreryd that runs out of memory on every run of it gives, parks the task for the planner.
 func TestRestartedUnitRerunsAtOnceThenParksWhenItRepeats(t *testing.T) {

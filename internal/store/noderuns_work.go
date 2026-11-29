@@ -427,8 +427,8 @@ func retryableRuns(
 	return rerun, loops, nil
 }
 
-// capNodeOutput returns output cut to NodeOutputMax bytes, keeping its first line and its end (cutKeepingEnd), since
-// the output of a run that failed ends with how it failed.
+// capNodeOutput returns output cut to NodeOutputMax bytes, keeping its head, the lines before the stream it quotes, and
+// its end (cutKeepingEnd), since the output of a run that failed ends with how it failed.
 func capNodeOutput(output string) string {
 	return cutKeepingEnd(output, NodeOutputMax)
 }

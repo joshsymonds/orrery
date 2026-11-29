@@ -163,7 +163,7 @@ func Brief(
 // previousTryLines returns the brief's lines on the failure of the task's previous try: `From your previous try on this
 // task: <failure>`, then, when a climb stored failure as the cause of the rung the task is on and that rung names the
 // step it came from, the line that names the step and the commands that read its checks whole. A failure the climb cut
-// keeps its first line and its end, and the step's checks keep all of its output.
+// keeps its head, the lines before the stream it quotes, and its end, and the step's checks keep all of its output.
 func previousTryLines(task store.EpicTask, failure string) []string {
 	note := "From your previous try on this task: " + failure
 	step := failureStep(task, failure)

@@ -246,12 +246,10 @@ func silentSpend(view View, reason string) Action {
 	if again {
 		return action
 	}
-	commit := "no change to its worktree's tree since, at tree " + view.Tree
-	if view.Tree == "" {
-		commit = "its worktree's tree unread"
-	}
-	return spend(view, fmt.Sprintf("%s implement gave no verdict, ending as %s did, with the same status and %s: %s",
-		taskLabel(view.Task.Seq), earlier, commit, reason))
+	return spend(view, fmt.Sprintf(
+		"%s implement gave no verdict, ending as %s did, with the same status and no change to its worktree's tree "+
+			"since, at tree %s: %s", taskLabel(view.Task.Seq), earlier, view.Tree, reason,
+	))
 }
 
 // implementerNoVerdictKey returns the key of the no verdict the implementer step of view gave: its end, and its status

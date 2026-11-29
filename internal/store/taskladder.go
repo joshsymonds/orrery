@@ -118,8 +118,8 @@ func RungOf(build TaskBuild) int64 {
 
 // ClimbCause returns the cause a climb records for a failure: cause cut to TaskDecisionMax bytes when decided is true,
 // as an orchestrator's decision that failed the task keeps it, and to TurnReasonMax bytes otherwise, as a failure of a
-// unit keeps it. A longer cause keeps its first line and its end around a line that counts the bytes cut
-// (cutKeepingEnd), so a gate's failure keeps the end of its output, where the failing lines are. The rung the climb
+// unit keeps it. A longer cause keeps its head, the lines before the stream it quotes, and its end around a line that
+// counts the bytes cut (cutKeepingEnd), so a gate's failure keeps the end of its output, where the failing lines are. The rung the climb
 // writes names the step the failure came from, whose checks keep the whole output.
 func ClimbCause(cause string, decided bool) string {
 	if decided {

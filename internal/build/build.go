@@ -66,7 +66,8 @@ const (
 // green unit there, both read only when the unit's current run or reproduction exited store.EnvironmentExit, so it
 // is compared with every earlier run of the unit (environmentRepeated, reproEnvironmentRepeated).
 // Returned is the implementer step whose end an orchestrate unit decides. Peers are the epic's tasks as a request reads
-// them, read for an orchestrate unit whose step ended and for a waiting build. NewBase is the commit the next integrate
+// them, read for an orchestrate unit whose step ended and for a waiting build, and Woken the ids of the epic's
+// lost-dependency triggers, in any state, read for a waiting build. NewBase is the commit the next integrate
 // batch composes on, which a waiting build moves onto, and Answered is whether the question a build asked is no longer
 // open. ReproJudges are the judge steps of a test item's reproduction that exited 0 without timing out, in judge
 // order, each one started under the unit's current rerun. RunJudge is the judge step the evidence run of the current
@@ -90,6 +91,7 @@ type View struct {
 	ReproEarlier []store.NodeCheck
 	Returned     *store.StepRow
 	Peers        []Peer
+	Woken        []string
 	NewBase      string
 	Answered     bool
 	ReproJudges  []store.StepRow
@@ -240,6 +242,7 @@ type Store interface {
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, triggers []store.NodeTrigger,
 		at time.Time,
 	) error
+	TriggerIDs(ctx context.Context, epic, prefix string) ([]string, error)
 	ClimbTask(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove,
 		version *store.TaskVersionInput, decision *store.TaskDecision, at time.Time,
