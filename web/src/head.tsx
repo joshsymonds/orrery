@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
 import type { Conversation } from "./conversation";
 import { Icon } from "./glyphs";
 import type { Fold } from "./headfold";
+import type { HeldMove } from "./held";
 import type { Row } from "./rows";
 import { ContextMeter, contextFigure, PaneStrip, type StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
@@ -37,6 +38,9 @@ export interface HeadProps {
   // sheetKey is the key of the thing the phone's sheet holds under this head. Its work link is lit, and a band of its ground
   // runs under the head. Absent, nothing is lit and no band is drawn.
   sheetKey?: string;
+  // sheetMove is the move the sheet under this head carries. While it opens, the band carries it too, and arrives over the
+  // state's time (flows 10a); absent, the band carries none.
+  sheetMove?: HeldMove;
   // usage is the conversation's usage readout, drawn in the title row after the context meter's place and before Find, open
   // or folded, whether or not the meters are shown. Absent, the title row draws none.
   usage?: JSX.Element;
@@ -96,6 +100,7 @@ export function Head({
   menu,
   workLinks,
   sheetKey,
+  sheetMove,
   usage,
 }: HeadProps): JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -179,7 +184,9 @@ export function Head({
         )}
       </TitleRow>
       {band}
-      {sheetKey !== undefined && <div class="head-band" aria-hidden="true" />}
+      {sheetKey !== undefined && (
+        <div class="head-band" data-move={sheetMove === "open" ? "open" : undefined} aria-hidden="true" />
+      )}
     </div>
   );
 }

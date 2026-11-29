@@ -2254,6 +2254,8 @@ export function App({
             }
           : undefined,
       sheetKey: middle && sheetHeld && openThing !== null ? openThing.key : undefined,
+      // The band under the phone's head carries the move the sheet that hangs from it carries (flows 10a).
+      sheetMove: middle && sheetHeld ? drawn.move : undefined,
       note: headNote.key === row.key ? headNote.text : "",
       menu: {
         stripsShown,
@@ -4040,9 +4042,11 @@ const leavingTreeSelector = '[data-held][data-move="leave"]';
 // element but the tab, .convo-block[data-held="tab"].
 const leavingNeckSelector = '[data-held][data-move="leave"]:not(.convo-block[data-held="tab"])';
 // columnMarkSelector is the column that carries a move, and columnFadeSelector the parts of it whose animations run on their own,
-// as style.css draws them: the chat's reader and send box, which move or fade, and the head's crumbs, which fade.
+// as style.css draws them: the chat's reader and send box, which move or fade, and the head's crumbs and machine band, which
+// fade.
 const columnMarkSelector = ".read[data-move]";
-const columnFadeSelector = ".read[data-move] > .reader, .read[data-move] > .send, .read[data-move] .convo-head .crumbs";
+const columnFadeSelector =
+  ".read[data-move] > .reader, .read[data-move] > .send, .read[data-move] .convo-head .crumbs, .read[data-move] .convo-head .machine-band";
 
 // animating says whether an element under root that matches selector runs an animation now, on the element itself or on its
 // ::before or ::after, where a neck draws back. An element's own getAnimations leaves out its pseudo-elements, so the animations

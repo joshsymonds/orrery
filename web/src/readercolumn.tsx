@@ -47,6 +47,7 @@ export type ColumnHead = Pick<
   | "menu"
   | "workLinks"
   | "sheetKey"
+  | "sheetMove"
   | "onProject"
   | "usage"
 >;

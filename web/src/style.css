@@ -2457,9 +2457,10 @@ button.block:hover { --ground: var(--o-surface-raised); }
    width at once. Folding back is the same move backwards, on the neck's beat: the card folds up into its top and the line
    runs down the spine into the row; then the neck draws back into the row. The card's parts are one clip of six points: the spine, the space-8 at its
    left, from --held-aim (the open row's middle, from the card's top) up to the top, then the band across the top that grows
-   down to the foot. A tab's ground fades; a move to another conversation fades the head's title and the chat in where they
-   stand; the phone's sheet unfolds from its top, from a fifth of its height and 48 up, after the same beat, and folds back the
-   same way. Every move is inside the no-preference condition, so with reduced motion each is a plain swap. */
+   down to the foot. A tab's ground fades; a move to another conversation fades the head's title, the machine's band and the
+   chat (its reader and its send box) in where they stand; on the phone the band under the head arrives over the state's time,
+   and the sheet unfolds from its top, from a fifth of its height and 48 up, after the same beat, and folds back the same way.
+   Every move is inside the no-preference condition, so with reduced motion each is a plain swap. */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes held-unfold {
     from { clip-path: polygon(0 var(--held-aim, 0), var(--o-space-8) var(--held-aim, 0), var(--o-space-8) var(--held-aim, 0), var(--o-space-8) var(--held-aim, 0), var(--o-space-8) var(--held-aim, 0), 0 var(--held-aim, 0)); }
@@ -2499,7 +2500,12 @@ button.block:hover { --ground: var(--o-surface-raised); }
      card has folded into its row and the neck begins to draw back. */
   .read.held[data-move="open"] > :is(.reader, .send) { animation: chat-move var(--o-move-press); }
   .read[data-move="close"] > :is(.reader, .send) { animation: chat-move var(--o-move-layout) var(--o-delay-rise) backwards; }
-  .read[data-move="other"] > .reader, .read[data-move="other"] .convo-head .crumbs { animation: move-fade var(--o-move-state); }
+  /* A move to another conversation replaces its head's title, its machine's band and its chat, the reader and the send box,
+     where they stand: each fades in over the state's time, and nothing slides (flows 10a, motion-other). */
+  .read[data-move="other"] > :is(.reader, .send), .read[data-move="other"] .convo-head :is(.crumbs, .machine-band) { animation: move-fade var(--o-move-state); }
+  /* On the phone the band under the head, from which the sheet hangs, arrives over the state's time as the sheet opens, and
+     the sheet unfolds down from it a beat later (flows 10a, motion-open on touch). */
+  .convo-head > .head-band[data-move="open"] { animation: move-fade var(--o-move-state); }
 }
 
 /* A card or sheet folding away takes no press: its controls belong to the thing it was, and it is gone at its animationend. */
