@@ -131,10 +131,16 @@ function bodiesOf(get: ContractsGetResponse): { versions: Body[]; working: Body 
   return { versions, working };
 }
 
-// concerning is the design with only the questions that concern the contract id: the ones that name it, and the ones of
-// the whole design, which name no contract. Each is left until it is answered, as the server counts it.
+// concerning is the design with only the questions that concern the contract id: the ones that name it, and the open
+// ones of the whole design, which name no contract and which the server leaves on every contract until they are answered.
+// A question of the whole design once answered is the design's, and is not drawn on each contract.
 function concerning(design: ContractDesign, id: string): ContractDesign {
-  return { ...design, questions: design.questions.filter((question) => question.contract === id || question.contract === "") };
+  return {
+    ...design,
+    questions: design.questions.filter(
+      (question) => question.contract === id || (question.contract === "" && question.answered === 0n),
+    ),
+  };
 }
 
 // rowIds are the ids of a body's failures, requirements, premises and decisions.
@@ -538,7 +544,12 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
   const epicWords = epicState === undefined ? (epic?.words ?? "") : `${epicState.word}${epicState.word.startsWith("waits") ? "" : provenCount}`;
   const openEpic = hasEpic && onOpenEpic !== undefined ? () => onOpenEpic(id) : undefined;
   const workEpic: ContractWorkEpic | null = hasEpic
-    ? { name, words: epic?.words ?? epicState?.word ?? "", tone: epicState?.tone ?? "", onOpen: openEpic }
+    ? {
+        name,
+        words: epic !== undefined && epic.words !== "" ? epic.words : (epicState?.word ?? ""),
+        tone: epicState?.tone ?? "",
+        onOpen: openEpic,
+      }
     : null;
 
   const byMark = accepted

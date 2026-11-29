@@ -1929,6 +1929,8 @@ article.contract { display: grid; gap: var(--o-space-32); min-width: 0; overflow
 .dline .facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-8) var(--o-space-16); color: var(--o-ink-2); font: var(--o-type-small); }
 .dline .facts.rec .by { display: inline-flex; align-items: baseline; gap: var(--o-space-8); }
 .dline .tbl { margin-top: var(--o-space-8); }
+/* The versions table opens under the decision line, across the document, closer to the line than the sections are. */
+.contract > .tbl.versions { margin-top: calc(-1 * var(--o-space-16)); }
 .contract .intent, .contract .approach { max-width: var(--o-layout-read-measure-ch); color: var(--o-ink-2); font: var(--o-type-body); }
 .contract .exclusions { display: grid; gap: var(--o-space-4); margin: 0; padding-left: var(--o-space-24); list-style: "· "; color: var(--o-ink-1); font: var(--o-type-body); }
 .contract .exclusions li::marker { color: var(--o-prose-marker); }

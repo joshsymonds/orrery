@@ -963,6 +963,21 @@ test("ContractMine: a question of the whole design is carried by each contract, 
   });
 });
 
+test("ContractMine: a question of the whole design once answered is the design's, and is not drawn on the contract", async (t) => {
+  const design: ContractDesign = {
+    ...carried(true),
+    questions: [
+      create(DesignQuestionSchema, { id: 1n, contract: "", text: "What would you mind going wrong?", answer: "As guessed", answered: at("@13:19") }),
+      q3(true),
+    ],
+  };
+  await withRecord(t, { id: officeId, design, script: { get: () => officeGet({ left: [] }) } }, async (rig) => {
+    await drawn(rig);
+    assertNone(rig.container.querySelector('[aria-label="question Q1"]'));
+    assert.ok(rig.container.querySelector('[aria-label="question Q3"]') !== null, "the contract's own question is drawn settled");
+  });
+});
+
 test("ContractMine: no row control is drawn once the conversation has ended, on an older version, or accepted", async (t) => {
   const onAbout = () => undefined;
   await withRecord(t, { script: { get: () => tideProposed }, live: false, onAbout }, async (rig) => {

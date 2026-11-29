@@ -49,78 +49,81 @@ export function IdChip({ id }: { id: string }): JSX.Element {
   );
 }
 
-// DecisionLine draws the line under a contract's title.
+// DecisionLine draws the line under a contract's title, and the versions table after it while it is open, across the
+// document's width rather than the line's reading measure.
 export function DecisionLine(props: DecisionLineProps): JSX.Element {
   const { title, care, careBy, open, length, record, commit = "", by, writer, versions, after, epic } = props;
   const rec = writer !== undefined || versions !== undefined || after !== undefined || epic !== undefined;
   return (
-    <section class="dline">
-      <h2>{title}</h2>
-      <div class="facts">
-        <span class="care">
-          Level of care {care === "" ? <span class="ink-4">not yet rated</span> : <RatingChip rating={care} />}
-          {careBy.length > 0 && (
-            <>
-              {" "}
-              <span class="ink-3">set by</span>{" "}
-              {careBy.map((id) => (
-                <IdChip key={id} id={id} />
-              ))}
-            </>
-          )}
-        </span>
-        <span>
-          Decisions needed: <b class={open > 0 ? "is-attention" : "ink-1"}>{open > 0 ? open : "none"}</b>
-        </span>
-        {length !== undefined && <Meter stat={length.stat} series={5} title={length.title} />}
-      </div>
-      {(record !== "" || by !== undefined) && (
+    <>
+      <section class="dline">
+        <h2>{title}</h2>
         <div class="facts">
-          {record !== "" && <span class="ink-3 record">{record}</span>}
-          {commit !== "" && <CommitMark hash={commit} />}
-          {by !== undefined && <ByMark mark={by} />}
+          <span class="care">
+            Level of care {care === "" ? <span class="ink-4">not yet rated</span> : <RatingChip rating={care} />}
+            {careBy.length > 0 && (
+              <>
+                {" "}
+                <span class="ink-3">set by</span>{" "}
+                {careBy.map((id) => (
+                  <IdChip key={id} id={id} />
+                ))}
+              </>
+            )}
+          </span>
+          <span>
+            Decisions needed: <b class={open > 0 ? "is-attention" : "ink-1"}>{open > 0 ? open : "none"}</b>
+          </span>
+          {length !== undefined && <Meter stat={length.stat} series={5} title={length.title} />}
         </div>
-      )}
-      {rec && (
-        <div class="facts rec">
-          {writer !== undefined && (
-            <span class="by-line">
-              <Icon name="chat" />
-              <span>
-                written by the Director in{" "}
-                {writer.onOpen === undefined ? (
-                  <span class="ink-1">{writer.name}</span>
-                ) : (
-                  <button type="button" class="link" onClick={() => writer.onOpen?.()}>
-                    {writer.name}
-                  </button>
-                )}
+        {(record !== "" || by !== undefined) && (
+          <div class="facts">
+            {record !== "" && <span class="ink-3 record">{record}</span>}
+            {commit !== "" && <CommitMark hash={commit} />}
+            {by !== undefined && <ByMark mark={by} />}
+          </div>
+        )}
+        {rec && (
+          <div class="facts rec">
+            {writer !== undefined && (
+              <span class="by-line">
+                <Icon name="chat" />
+                <span>
+                  written by the Director in{" "}
+                  {writer.onOpen === undefined ? (
+                    <span class="ink-1">{writer.name}</span>
+                  ) : (
+                    <button type="button" class="link" onClick={() => writer.onOpen?.()}>
+                      {writer.name}
+                    </button>
+                  )}
+                </span>
               </span>
-            </span>
-          )}
-          {versions !== undefined && (
-            <button type="button" class="link versions-toggle" aria-expanded={versions.open} onClick={() => versions.onToggle()}>
-              <Icon name={versions.open ? "chevronDown" : "chevronRight"} />
-              {versions.count === 1 ? "1 version" : `${versions.count} versions`}
-            </button>
-          )}
-          {after !== undefined && <AfterChips chips={after} />}
-          {epic !== undefined &&
-            (epic.onOpen === undefined ? (
-              <span class="epic-link">
-                <Icon name="pools" />
-                {`its epic · ${epic.words}`}
-              </span>
-            ) : (
-              <button type="button" class="link epic-link" onClick={() => epic.onOpen?.()}>
-                <Icon name="pools" />
-                {`its epic · ${epic.words}`}
+            )}
+            {versions !== undefined && (
+              <button type="button" class="link versions-toggle" aria-expanded={versions.open} onClick={() => versions.onToggle()}>
+                <Icon name={versions.open ? "chevronDown" : "chevronRight"} />
+                {versions.count === 1 ? "1 version" : `${versions.count} versions`}
               </button>
-            ))}
-        </div>
-      )}
+            )}
+            {after !== undefined && <AfterChips chips={after} />}
+            {epic !== undefined &&
+              (epic.onOpen === undefined ? (
+                <span class="epic-link">
+                  <Icon name="pools" />
+                  {`its epic · ${epic.words}`}
+                </span>
+              ) : (
+                <button type="button" class="link epic-link" onClick={() => epic.onOpen?.()}>
+                  <Icon name="pools" />
+                  {`its epic · ${epic.words}`}
+                </button>
+              ))}
+          </div>
+        )}
+      </section>
       {versions?.open === true && versions.table}
-    </section>
+    </>
   );
 }
 
