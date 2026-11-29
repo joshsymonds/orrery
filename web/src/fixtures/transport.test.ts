@@ -180,19 +180,25 @@ function workEmpty(root: HTMLElement): boolean {
   );
 }
 
-// dockRunning is Page/dock-running: the Sub-agents panel is open beside the buoy session, with a row for each agent.
+// heldRunningTitle is the title of the running thing held open as a card set into the buoy session (round 8, D11), or ""
+// when none is held.
+function heldRunningTitle(root: HTMLElement): string {
+  return root.querySelector('article.held-card[data-kind="running"] .held-title')?.textContent ?? "";
+}
+
+// dockRunning is Page/dock-running: the buoy session's first sub-agent is held open as a card, its line lit.
 function dockRunning(root: HTMLElement): boolean {
   return (
-    root.querySelector("aside.rpanel")?.getAttribute("aria-label") === "Sub-agents" &&
-    root.querySelectorAll(".rpanel .plist li.row.live").length === 2
+    heldRunningTitle(root) === "Explore · Map the buoy feed formats" &&
+    root.querySelector('.activity-line.on[data-type="agent"]') !== null
   );
 }
 
-// dockBackground is Page/dock-background: the Left running panel is open beside the buoy session, with its grey rows.
+// dockBackground is Page/dock-background: the buoy session's shell left running is held open as a card, its line lit.
 function dockBackground(root: HTMLElement): boolean {
   return (
-    root.querySelector("aside.rpanel")?.getAttribute("aria-label") === "Left running" &&
-    root.querySelectorAll(".rpanel .plist li.row.quiet").length === 1
+    heldRunningTitle(root) === "shell · just serve --port 8710" &&
+    root.querySelector('.activity-line.on[data-type="shell"]') !== null
   );
 }
 
@@ -1381,7 +1387,7 @@ test("FixtureTransport: page/work-empty draws pane %13's conversation with no wo
   );
 });
 
-test("FixtureTransport: page/dock-running draws the Sub-agents panel with a row for each agent", (t) => {
+test("FixtureTransport: page/dock-running holds the session's first sub-agent open as a card", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
@@ -1389,12 +1395,12 @@ test("FixtureTransport: page/dock-running draws the Sub-agents panel with a row 
     dockRunning,
     (root) => {
       assertNoFailure(root);
-      assert.ok(dockRunning(root), "the Sub-agents panel has its two rows");
+      assert.ok(dockRunning(root), "the sub-agent's card is held, and its line is lit");
     },
   );
 });
 
-test("FixtureTransport: page/dock-background draws the Left running panel with its grey rows", (t) => {
+test("FixtureTransport: page/dock-background holds the session's shell left running open as a card", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
@@ -1402,7 +1408,7 @@ test("FixtureTransport: page/dock-background draws the Left running panel with i
     dockBackground,
     (root) => {
       assertNoFailure(root);
-      assert.ok(dockBackground(root), "the Left running panel has its one grey row");
+      assert.ok(dockBackground(root), "the shell's card is held, and its line is lit");
     },
   );
 });

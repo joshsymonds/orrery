@@ -199,7 +199,6 @@ function view(epics: Epic[]): EpicsView {
 
 const alpha = epicOf("alpha", "s1");
 const sessionAddress: Address = { view: "inbox", entry: { kind: "session", id: "s1" } };
-const agentsAddress: Address = { view: "inbox", entry: { kind: "session", id: "s1", panel: "agents" } };
 
 // epicAddress is the address of an epic's page.
 function epicAddress(slug: string): Address {
@@ -284,12 +283,6 @@ async function press(element: HTMLElement): Promise<void> {
   });
 }
 
-// pressEscape sends Escape to an element, as a key press inside a focused sheet does.
-async function pressEscape(element: HTMLElement): Promise<void> {
-  await act(() => {
-    element.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  });
-}
 
 // activityLines are the lines the conversation's activity draws above its composer, in order.
 function activityLines(container: HTMLElement): HTMLElement[] {
@@ -454,32 +447,38 @@ test("TileStrip: four epics' +n control opens a menu of the four, and its item p
 // tasks alone. Under 760px a conversation draws only once it is opened, as its address opens it.
 const onListSession: Setup = { rows: [steererRow()], address: sessionAddress };
 
-test("TileStrip: an activity line pushes the list's address and draws the list in a sheet over the conversation", (t) =>
+// runningSheetOf is the held sheet of a running thing under the conversation's head, or null when none is drawn.
+function runningSheetOf(container: HTMLElement): HTMLElement | null {
+  return container.querySelector<HTMLElement>('section.held-sheet[data-kind="running"]:not([data-move="leave"])');
+}
+
+test("TileStrip: an activity line holds its running thing as the sheet under the conversation's head (D9, D11)", (t) =>
   withPhone(t.signal, onListSession, async ({ container, server, reported }) => {
     await feed(t.signal, server, "s1", background);
     await settleLines(t.signal, container);
+    const before = reported.length;
     await press(lineOf(container, "Explore"));
-    assert.deepEqual(lastReport(reported), { address: agentsAddress, mode: "push" }, "the list's address is pushed");
-    const sheet = sheetOf(container);
-    assert.ok(sheet !== null && sheet.getAttribute("aria-label") === "Sub-agents", "the agents are drawn in a sheet");
-    assert.deepEqual(
-      [...sheet.querySelectorAll(".plist .row .title")].map((title) => title.textContent),
-      ["Map the rota", "Check the holds"],
-      "the sheet lists the running agents",
-    );
-    assert.ok(conversationShown(container) !== null, "the conversation stays drawn behind the sheet");
+    assert.deepEqual(reported.slice(before), [], "the running thing has no address of its own: the session's stays");
+    const sheet = runningSheetOf(container);
+    assert.ok(sheet !== null, "the running thing is drawn in the held sheet");
+    assert.equal(sheet.querySelector(".held-title")?.textContent, "Explore · Map the rota");
+    assert.match(sheet.querySelector(".held-state .pill")?.textContent ?? "", /^running · /);
+    assertNone(sheetOf(container), "no list sheet is drawn");
+    assert.ok(conversationShown(container) !== null, "the conversation stays drawn above the sheet");
   }));
 
-test("TileStrip: Escape on a list's sheet returns to the session's address", (t) =>
+test("TileStrip: the running sheet's Close folds it back, and the session's address stays", (t) =>
   withPhone(t.signal, onListSession, async ({ container, server, reported }) => {
     await feed(t.signal, server, "s1", background);
     await settleLines(t.signal, container);
+    const before = reported.length;
     await press(lineOf(container, "Explore"));
-    const sheet = sheetOf(container);
-    assert.ok(sheet !== null, "the sheet is drawn before Escape");
-    await pressEscape(sheet);
-    assert.equal(sheetOf(container), null, "Escape shuts the sheet");
-    assert.deepEqual(lastReport(reported), { address: sessionAddress, mode: "push" }, "the session is pushed");
+    const close = runningSheetOf(container)?.querySelector<HTMLElement>('button[aria-label="Close"]');
+    assert.ok(close !== null && close !== undefined, "the sheet draws its Close");
+    await press(close);
+    assert.equal(runningSheetOf(container), null, "Close folds the sheet back");
+    assert.deepEqual(reported.slice(before), [], "the session's address stays as it was");
+    assert.ok(conversationShown(container) !== null, "the conversation is drawn on its own");
   }));
 
 test("TileStrip: a pinned conversation's column draws no work link or activity line, so a line always acts on the conversation it names", (t) =>

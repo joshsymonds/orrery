@@ -1,7 +1,7 @@
 import { Component, createContext, createElement, Fragment, type ComponentChildren, type JSX } from "preact";
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 
-import { agentFinishedTask, BackgroundRow, TaskLine } from "./backgroundrow";
+import { agentFinishedTask, TaskLine } from "./backgroundrow";
 import { CheckBlock, EventBlock, YouBlock } from "./blocks";
 import { type EpicCalls, EpicWidget } from "./card";
 import { ContractBlock } from "./contractblock";
@@ -12,7 +12,7 @@ import { EventRing, epicEventOf, StepCard, stepEventOf } from "./eventring";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { ConversationItem, EngineText } from "./gen/orrery/v1/orrery_pb";
-import { type CallReveal, EngineFold, NoticeLine, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
+import { EngineFold, NoticeLine, sameCalls, ThinkingLine, ToolLine, ToolRun, useReveal } from "./lines";
 import { type QuestionAnswer, QuestionThread } from "./questionthread";
 import { Reply } from "./reply";
 import { Rule } from "./rules";
@@ -68,8 +68,7 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // hidden. Three or more tool calls in a row fold into one run line that opens to a line per call. A call still running,
 // with nothing but calls and results after it and no question drawn, carries the running rail and mark, and so does a
 // run that holds one. A call that creates an epic is never in a run: once its result is not an error, and the reader is
-// given epic calls, the epic's card draws in its place. A background row's link reveals the Agent call it names: the
-// call's row opens, with its result, and comes into view, and a run that holds the call opens first.
+// given epic calls, the epic's card draws in its place.
 // A prompt draws by its sender, with or without a step (DL-G3). An owner's prompt, and one with no sender, is YOU: a
 // YouBlock with its time. An event prompt is an EventBlock from the engine; an event whose text is an epic's event
 // block draws as the event's ring when the reader holds epic calls, and one whose text is a step's end draws as its
@@ -97,9 +96,10 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // find.matches, is the mark with class current: it is scrolled into view as it arrives, and the fold, call or run that
 // holds it opens. A fold opens when the current match moves into it, and the owner can close it; it opens again only
 // when the current match moves into it once more.
-// After the items and live text, the reader draws a row for each background task the conversation's state holds, in the
-// state's order. A caller event the conversation holds pending is not drawn: it draws as its card once its prompt
-// arrives. The sending entries draw after them, each as a YOU block marked sending in a row of its own. They are not
+// A background task the conversation's state holds draws no row: while it runs it is a line above the composer, and once it
+// ends it is the line the conversation holds where it ended (round 8, D1, section 4). A caller event the conversation holds
+// pending is not drawn: it draws as its card once its prompt arrives. After the items and live text the sending entries
+// draw, each as a YOU block marked sending in a row of its own. They are not
 // items: they keep no key and no place in the scroll place, and a reader at its bottom keeps it as a new row arrives.
 // A reader with nothing to draw says that nothing has been said yet, and then asks for something below, or says its
 // hint in place of that, in place of its rows.
@@ -188,16 +188,6 @@ export function Reader({
     () => (epicCalls === undefined ? undefined : callsAt(latestCalls, epicCalls)),
     [epicCalls?.epics],
   );
-  // A background row's link asks for its Agent call to be revealed. Each click makes a new request, so a click on the same
-  // call again is acted on, and the call's row ends the request once it has acted on it.
-  const [reveal, setReveal] = useState<CallReveal | undefined>(undefined);
-  const openCall = useCallback((toolUseId: string) => {
-    const request: CallReveal = {
-      id: toolUseId,
-      done: () => setReveal((held) => (held === request ? undefined : held)),
-    };
-    setReveal(request);
-  }, []);
   // query is what the reader marks, and focus is the current match, when there is a query and a current one.
   const query = find?.query ?? "";
   const focus = find !== undefined && query !== "" && find.current >= 0 ? find.matches[find.current] : undefined;
@@ -352,7 +342,6 @@ export function Reader({
         result: results.get(index),
         running: running.has(index),
         current: currentAt(index),
-        reveal: revealOf(items[index], reveal),
       }));
       rows.push(<MemoToolRun key={keys[first]} calls={calls} query={query} />);
       return;
@@ -371,7 +360,6 @@ export function Reader({
         current={currentAt(first)}
         epicCalls={rowCalls}
         contractCalls={contractCalls}
-        reveal={revealOf(items[first], reveal)}
       />,
     );
   });
@@ -386,13 +374,9 @@ export function Reader({
       current={currentAt(items.length + conversation.unfinished.indexOf(block))}
     />
   ));
-  const background = (conversation.state?.background ?? []).map((task) => (
-    <BackgroundRow key={task.id} task={task} onOpen={openCall} />
-  ));
   const nothingYet =
     items.length === 0 &&
     liveBlocks.length === 0 &&
-    background.length === 0 &&
     sending.length === 0 &&
     !asking &&
     answered === undefined;
@@ -407,7 +391,6 @@ export function Reader({
       {rows}
       {ask}
       {live}
-      {background}
       {sendingRows}
     </div>
   );
@@ -474,7 +457,6 @@ interface ItemRowProps {
   current: number;
   epicCalls?: EpicCalls;
   contractCalls?: ContractCalls;
-  reveal?: CallReveal;
 }
 
 function ItemRow({
@@ -488,7 +470,6 @@ function ItemRow({
   current,
   epicCalls,
   contractCalls,
-  reveal,
 }: ItemRowProps) {
   // An item whose body draws nothing draws no row at all: no gutter time, and no owner's-turn gap.
   const body = itemBody({
@@ -502,7 +483,6 @@ function ItemRow({
     current,
     epicCalls,
     contractCalls,
-    reveal,
   });
   if (body === null) {
     return null;
@@ -521,9 +501,8 @@ function ItemRow({
 const MemoItemRow = memo(ItemRow, sameItemRow);
 
 // sameItemRow is whether new props draw the row the old ones drew: the same item, result, running and open state and
-// toggle, a step that reads the same, the same find query and current match, the same reveal, and the same epic calls
-// when the row reads them. An item or result is compared by its object, which the held items keep from one delta to the
-// next.
+// toggle, a step that reads the same, the same find query and current match, and the same epic calls when the row reads
+// them. An item or result is compared by its object, which the held items keep from one delta to the next.
 function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
   return (
     previous.item === next.item &&
@@ -533,7 +512,6 @@ function sameItemRow(previous: ItemRowProps, next: ItemRowProps): boolean {
     previous.onToggleOpen === next.onToggleOpen &&
     previous.query === next.query &&
     previous.current === next.current &&
-    previous.reveal === next.reveal &&
     sameStep(previous.step, next.step) &&
     (previous.epicCalls === next.epicCalls || !readsEpicCalls(next.item)) &&
     (previous.contractCalls === next.contractCalls || !readsContractCalls(next.item))
@@ -624,7 +602,6 @@ function itemBody({
   current,
   epicCalls,
   contractCalls,
-  reveal,
 }: {
   item: ConversationItem;
   result: ConversationItem | undefined;
@@ -636,7 +613,6 @@ function itemBody({
   current: number;
   epicCalls?: EpicCalls;
   contractCalls?: ContractCalls;
-  reveal?: CallReveal;
 }): JSX.Element | null {
   switch (item.kind) {
     case "prompt": {
@@ -715,7 +691,7 @@ function itemBody({
         );
       }
       return (
-        <ToolLine item={item} result={result} running={running} query={query} current={current} reveal={reveal} />
+        <ToolLine item={item} result={result} running={running} query={query} current={current} />
       );
     }
     case "notice":
@@ -802,12 +778,6 @@ function designLine(item: ConversationItem): string {
   const breakAt = item.text.indexOf("\n");
   const words = breakAt === -1 ? "" : item.text.slice(breakAt + 1);
   return [item.design?.what ?? "", ...(item.design?.ids ?? []), words].filter((part) => part !== "").join(" · ");
-}
-
-// revealOf is the reveal a row of item is given: the reveal when item is the tool call it names, and none for any other
-// item.
-function revealOf(item: ConversationItem, reveal: CallReveal | undefined): CallReveal | undefined {
-  return reveal !== undefined && item.kind === "tool" && item.id === reveal.id ? reveal : undefined;
 }
 
 // ownersTurn is whether an item is the owner's turn, YOU: a prompt the owner sent, or one stored with no sender. Its row

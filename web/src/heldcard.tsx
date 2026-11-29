@@ -3,7 +3,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { designMark } from "./convorow";
 import { EpicMark } from "./epicmark";
 import { type MarkDetail, markDetailOf } from "./epicrow";
-import { Icon } from "./glyphs";
+import { Icon, StateGlyph } from "./glyphs";
 import type { HeldKind, HeldMove, HeldThing } from "./held";
 
 // HeldParent is the design a held contract or epic belongs to: its title, and the press that holds the design instead.
@@ -23,11 +23,15 @@ export interface HeldCardProps {
   move: HeldMove;
   mark: MarkDetail | null;
   onFoldBack: () => void;
+  // state is the line under the head, its state as a pill; absent, none is drawn. A running thing's is "running · 2:11"
+  // (round 8, section 4).
+  state?: ComponentChildren;
   children?: ComponentChildren;
 }
 
-// heldMark draws the mark a thing's row has in the inbox's tree: a design's mark, a contract's doc, and an epic's EpicMark at
-// 24, which EpicRow draws from the epic's detail. An epic with no detail draws the mark with no requirements.
+// heldMark draws the mark a thing's row has in the inbox's tree: a design's mark, a contract's doc, an epic's EpicMark at
+// 24, which EpicRow draws from the epic's detail, and a running thing's working glyph. An epic with no detail draws the mark
+// with no requirements.
 function heldMark(kind: HeldKind, mark: MarkDetail | null): JSX.Element {
   switch (kind) {
     case "design":
@@ -40,6 +44,8 @@ function heldMark(kind: HeldKind, mark: MarkDetail | null): JSX.Element {
       return <Icon name="doc" />;
     case "epic":
       return <EpicMark detail={mark ?? markDetailOf(undefined)} size={24} />;
+    case "running":
+      return <StateGlyph state="working" />;
   }
 }
 
@@ -49,7 +55,7 @@ function heldMark(kind: HeldKind, mark: MarkDetail | null): JSX.Element {
 // it has one, and its title. Its body is the children, and scrolls on its own. data-move names move, whose motion style.css
 // draws. A press on Fold back calls onFoldBack, and a press on the design's name calls its onGo.
 export function HeldCard(props: HeldCardProps): JSX.Element {
-  const { thing, title, parent, move, mark, onFoldBack, children } = props;
+  const { thing, title, parent, move, mark, onFoldBack, state, children } = props;
   return (
     <article class="held-card" data-kind={thing.kind} data-move={move === "" ? undefined : move} aria-label={title}>
       <span class="held-spine" aria-hidden="true" />
@@ -75,6 +81,7 @@ export function HeldCard(props: HeldCardProps): JSX.Element {
         )}
         <span class="held-title">{title}</span>
       </header>
+      {state !== undefined && <div class="held-state">{state}</div>}
       <div class="held-body">{children}</div>
     </article>
   );
@@ -88,6 +95,8 @@ export interface HeldSheetProps {
   move: HeldMove;
   mark: MarkDetail | null;
   onClose: () => void;
+  // state is the line under the head, as the card's; absent, none is drawn.
+  state?: ComponentChildren;
   children?: ComponentChildren;
 }
 
@@ -96,7 +105,7 @@ export interface HeldSheetProps {
 // Its spine and its foot are the bracket's ground (D5, D6). The sheet has no Fold back, as D15 leaves it unchanged. data-move
 // names move, whose motion style.css draws.
 export function HeldSheet(props: HeldSheetProps): JSX.Element {
-  const { thing, title, move, mark, onClose, children } = props;
+  const { thing, title, move, mark, onClose, state, children } = props;
   return (
     <section class="held-sheet" data-kind={thing.kind} data-move={move === "" ? undefined : move} aria-label={title}>
       <span class="held-sheet-spine" aria-hidden="true" />
@@ -110,6 +119,7 @@ export function HeldSheet(props: HeldSheetProps): JSX.Element {
           <Icon name="close" />
         </button>
       </header>
+      {state !== undefined && <div class="held-state">{state}</div>}
       <div class="held-body">{children}</div>
       <span class="held-sheet-foot" aria-hidden="true" />
     </section>

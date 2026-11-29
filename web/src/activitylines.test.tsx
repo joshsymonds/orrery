@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { ActivityLines } from "./activitylines";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
+import { DesignsGetResponseSchema } from "./gen/orrery/v1/designs_pb";
 import { type BackgroundTask, BackgroundTaskSchema } from "./gen/orrery/v1/orrery_pb";
 import type { Row } from "./rows";
 import type { SeenClock, SeenWindow } from "./seen";
@@ -17,7 +18,7 @@ import { activityOf, type WorkConversation } from "./work";
 
 // Each component test renders ActivityLines on its own, into a container on the document, so a press bubbles to the
 // document as it does in the page. The clock is a fixed now in unix seconds, so the times the lines draw are the ones
-// the fixture makes. The App tests mount the page over a fake transport, and check the lines and the panels it draws.
+// the fixture makes. The App tests mount the page over a fake transport, and check the lines and the cards they hold open.
 
 const now = 1_700_000_000;
 
@@ -108,19 +109,58 @@ test("ActivityLines: one agent's line shows who, what, what it is doing and its 
     assert.equal(one(line, ".clock").textContent, "2:05");
   }));
 
-test("ActivityLines: agents come before shells, each kind in the order it started", () =>
+test("ActivityLines: a design's steps come first, then agents, then shells, each kind in the order it started", () =>
   withDom((container) => {
     const lines = activityOf(
       conversationOf([
         runningTask("shell", "shell", "just dev", 900),
         runningTask("late", "agent", "Review the change", 30, { subagentType: "reviewer" }),
+        runningTask("pass", "step", "discovery · the four drafts", 20),
         runningTask("early", "agent", "Find the caller", 90, { subagentType: "Explore" }),
+        runningTask("scout", "step", "Who is on shift?", 60),
       ]),
     );
     draw(container, <ActivityLines lines={lines} now={now} open={null} onOpen={() => undefined} />);
 
-    assert.deepEqual(textsOf(container, ".who"), ["Explore", "reviewer", "shell"]);
-    assert.deepEqual(textsOf(container, ".what"), ["Find the caller", "Review the change", "just dev"]);
+    assert.deepEqual(textsOf(container, ".activity-line:not(.more) .who"), ["scout", "steelman", "Explore"]);
+    assert.deepEqual(textsOf(container, ".activity-line:not(.more) .what"), [
+      "Who is on shift?",
+      "discovery · the four drafts",
+      "Find the caller",
+    ]);
+    assert.deepEqual(
+      lines.map((line) => line.who),
+      ["scout", "steelman", "Explore", "reviewer", "shell"],
+      "the steps, read from serve's words with no record held, then the agents, then the shell",
+    );
+  }));
+
+test("ActivityLines: a step goes by its kind's word and subject from its design's record, when that is held", () => {
+  const record = create(DesignsGetResponseSchema, {
+    stage: { steps: [{ step: "st1", kind: "reproduce", subject: "go test ./tables -run Stale\nwrites fixtures" }] },
+  });
+  const lines = activityOf(conversationOf([runningTask("st1", "step", "go test ./tables -run Stale", 10)]), new Map([
+    ["work/tide", { get: record }],
+  ]));
+  assert.deepEqual(
+    lines.map((line) => [line.who, line.what]),
+    [["reproduce", "go test ./tables -run Stale"]],
+  );
+});
+
+test("ActivityLines: a shell's what is machine text, and an agent's is words", () =>
+  withDom((container) => {
+    const lines = activityOf(
+      conversationOf([
+        runningTask("agent", "agent", "Find the caller", 90, { subagentType: "Explore" }),
+        runningTask("shell", "shell", "go test ./alerts -count=20", 30),
+      ]),
+    );
+    draw(container, <ActivityLines lines={lines} now={now} open={null} onOpen={() => undefined} />);
+
+    const [agentLine, shellLine] = all(container, ".activity-line");
+    assert.equal(agentLine.querySelector("code.what"), null);
+    assert.equal(shellLine.querySelector("code.what")?.textContent, "go test ./alerts -count=20");
   }));
 
 test("ActivityLines: four running fold to three lines and 'and 1 more running'", () =>
@@ -145,22 +185,21 @@ test("ActivityLines: four running fold to three lines and 'and 1 more running'",
     assert.equal(container.textContent?.includes("sleep 1800 && just warm"), false);
   }));
 
-test("ActivityLines: the more line opens agents when a folded line is an agent, else running", () => {
+test("ActivityLines: the more line opens the first folded thing, and the open thing's line is drawn though it is folded", () => {
   const opened: string[] = [];
   return withDom((container) => {
     const agents = activityOf(
-      conversationOf([1, 2, 3, 4].map((index) => runningTask(`a${index}`, "agent", `Agent ${index}`, index * 10))),
+      conversationOf([1, 2, 3, 4, 5].map((index) => runningTask(`a${index}`, "agent", `Agent ${index}`, 100 - index))),
     );
-    draw(container, <ActivityLines lines={agents} now={now} open={null} onOpen={(kind) => opened.push(kind)} />);
+    draw(container, <ActivityLines lines={agents} now={now} open={null} onOpen={(key) => opened.push(key)} />);
     act(() => one(container, ".activity-line.more").click());
+    assert.deepEqual(opened, ["a4"]);
 
-    const shells = activityOf(
-      conversationOf([1, 2, 3, 4].map((index) => runningTask(`s${index}`, "shell", `Shell ${index}`, index * 10))),
-    );
-    draw(container, <ActivityLines lines={shells} now={now} open={null} onOpen={(kind) => opened.push(kind)} />);
+    draw(container, <ActivityLines lines={agents} now={now} open="a4" onOpen={(key) => opened.push(key)} />);
+    assert.deepEqual(textsOf(container, ".activity-line:not(.more) .what"), ["Agent 1", "Agent 2", "Agent 3", "Agent 4"]);
+    assert.equal(one(container, ".activity-line.more").textContent, "and 1 more running");
     act(() => one(container, ".activity-line.more").click());
-
-    assert.deepEqual(opened, ["agents", "running"]);
+    assert.deepEqual(opened, ["a4", "a5"]);
   });
 });
 
@@ -185,19 +224,22 @@ test("ActivityLines: an ended task has no line", () =>
     assert.equal(container.textContent?.includes("Dead server"), false);
   }));
 
-test("ActivityLines: the line of the open panel's kind is lit, and no other", () =>
+test("ActivityLines: only the line of the thing held open is lit, though another is of its kind", () =>
   withDom((container) => {
     const lines = activityOf(
       conversationOf([
         runningTask("agent", "agent", "Find the caller", 90, { subagentType: "Explore" }),
+        runningTask("other", "agent", "Review the change", 60, { subagentType: "reviewer" }),
         runningTask("shell", "shell", "just dev", 2460),
       ]),
     );
-    draw(container, <ActivityLines lines={lines} now={now} open="running" onOpen={() => undefined} />);
+    draw(container, <ActivityLines lines={lines} now={now} open="other" onOpen={() => undefined} />);
 
-    const [agentLine, shellLine] = all(container, ".activity-line");
-    assert.equal(agentLine.classList.contains("on"), false);
-    assert.equal(shellLine.classList.contains("on"), true);
+    assert.deepEqual(
+      all(container, ".activity-line").map((line) => line.classList.contains("on")),
+      [false, true, false],
+    );
+    assert.equal(one(container, ".activity-line.on").getAttribute("aria-pressed"), "true");
   }));
 
 // untilTurn waits for check to hold, one turn of the event loop at a time, so the wait arms no timer or clock.
@@ -377,27 +419,26 @@ test("ActivityLines: the App draws the running lines directly above the cursor's
     assert.deepEqual(textsOf(group, ".who"), ["Explore", "shell"]);
   }));
 
-test("ActivityLines: pressing a line in the App opens its list panel beside the chat, and lights the line", (t) =>
+test("ActivityLines: pressing a line in the App holds its thing as a card set into the chat, and lights the line", (t) =>
   withApp(t.signal, [sessionRow()], async (container, streams) => {
     await untilTurn(t.signal, () => streams.length === 1, "the session stream");
     emit(streams[0], runningState());
     await untilTurn(t.signal, () => container.querySelector('[aria-label="running now"]') !== null, "the lines");
-    assertNone(container.querySelector('aside[aria-label="Sub-agents"]'), "no panel is open before a press");
+    const card = () => container.querySelector('article.held-card[data-kind="running"]:not([data-move="leave"])');
+    assertNone(card(), "no card is held before a press");
 
     act(() => lineWho(container, "Explore").click());
-    const agents = one(container, 'aside[aria-label="Sub-agents"]');
-    assert.equal(one(agents, ".title").textContent, "Find the caller");
+    assert.equal(card()?.querySelector(".held-title")?.textContent, "Explore · Find the caller");
     assert.equal(lineWho(container, "Explore").classList.contains("on"), true, "the agent's line is lit");
     assert.equal(lineWho(container, "shell").classList.contains("on"), false);
+    assertNone(container.querySelector("aside.rpanel"), "no side panel opens beside the chat");
 
     act(() => lineWho(container, "shell").click());
-    const running = one(container, 'aside[aria-label="Left running"]');
-    assert.equal(one(running, ".title").textContent, "just dev");
-    assertNone(container.querySelector('aside[aria-label="Sub-agents"]'), "the shell's panel replaces the agents'");
+    assert.equal(card()?.querySelector(".held-title")?.textContent, "shell · just dev", "the shell's card replaces the agent's");
     assert.equal(lineWho(container, "shell").classList.contains("on"), true, "the shell's line is lit");
     assert.equal(lineWho(container, "Explore").classList.contains("on"), false);
 
     act(() => lineWho(container, "shell").click());
-    assertNone(container.querySelector('aside[aria-label="Left running"]'), "a press on the lit line shuts its panel");
+    assertNone(card(), "a press on the lit line folds its card back");
     assert.equal(lineWho(container, "shell").classList.contains("on"), false);
   }));

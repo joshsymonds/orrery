@@ -1,31 +1,9 @@
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
-import type { Design } from "./gen/orrery/v1/designs_pb";
-import type { Epic } from "./gen/orrery/v1/epics_pb";
+import type { Design, DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import type { BackgroundTask } from "./gen/orrery/v1/orrery_pb";
 import { contractSlug } from "./contracts";
-import { type EpicItem, type EpicsView } from "./epics";
-import { epicNeeds } from "./needs";
-
-export type ThingTone = "attention" | "live" | "quiet";
-
-// EpicThing is an epic a conversation steers, as the epic panel takes it: its key in the epics list, and the tone its card
-// takes.
-export interface EpicThing {
-  kind: "epic";
-  key: string;
-  tone: ThingTone;
-}
-
-// ListThing is a list of a conversation's running tasks, its sub-agents or its shells left running, with the tone its
-// panel's card takes and the tasks it holds.
-export interface ListThing {
-  kind: "agents" | "running";
-  key: "agents" | "running";
-  tone: ThingTone;
-  tasks: BackgroundTask[];
-}
-
-export type Thing = EpicThing | ListThing;
+import { stepOfRecords, stepWords } from "./designwords";
+import type { EpicsView } from "./epics";
 
 export interface WorkConversation {
   session: string;
@@ -81,93 +59,77 @@ export function workLinksOf(
   return [...designLinks, ...epicLinks, ...contractLinks];
 }
 
-// ActivityLine is one line of a conversation's activity: a background task, an agent or a shell, with who runs it, what it
-// is for, what it is doing, when it started and the list it sits in. key is the BackgroundTask id, started is unix seconds.
+// ActivityLine is one line of a conversation's activity (round 8, D1; section 4): a step of one of its designs' stages (a
+// research scout, a reproduction, a pass of the steelman), a sub-agent, or a shell left running, with who runs it, what it
+// is for, what it is doing, and when it started. key is the BackgroundTask id, which is the step's id for a step; started is
+// unix seconds. mono says what it is for is machine text, as a shell's command is. design is the id of the design a step
+// runs for, and toolUseId the tool use that started an agent or a shell; each is "" when the line has none.
 export interface ActivityLine {
-  key: string;      // the BackgroundTask id
-  type: "agent" | "shell";
+  key: string;
+  type: "step" | "agent" | "shell";
   who: string;
   what: string;
   doing: string;
-  started: number; // unix seconds
-  list: "agents" | "running";
+  started: number;
+  mono: boolean;
+  design: string;
+  toolUseId: string;
 }
 
-// activityOf is the activity lines of a conversation: one per background task that is running, the agents first and
-// then the shells, each kind in the order its tasks started. A pane and a null conversation have none.
-export function activityOf(conversation: WorkConversation | null): ActivityLine[] {
+// The background task type of a step of a design's stage, as serve reports it.
+const stepType = "step";
+
+// activityOf is the activity lines of a conversation: one per background task that is running, the steps of its designs'
+// stages first, then the agents, then the shells, each kind in the order its tasks started. A step goes by its kind's word,
+// read from its design's record among records when that holds the step, and else from the words serve gives it. A pane
+// and a null conversation have none.
+export function activityOf(
+  conversation: WorkConversation | null,
+  records: ReadonlyMap<string, { get: DesignsGetResponse | null }> = new Map(),
+): ActivityLine[] {
   if (conversation === null || conversation.pane) {
     return [];
   }
-  const agents = startedOrder(running(conversation.background, "agent")).map((task) => activityLineOf(task, "agent"));
-  const shells = startedOrder(running(conversation.background, "shell")).map((task) => activityLineOf(task, "shell"));
-  return [...agents, ...shells];
+  const of = (type: ActivityLine["type"]) =>
+    startedOrder(running(conversation.background, type)).map((task) => activityLineOf(task, type, records));
+  return [...of("step"), ...of("agent"), ...of("shell")];
 }
 
-// activityLineOf is the activity line of one running task. An agent is who its sub-agent type names, or agent when it
-// names none; a shell is who shell. A task's list is the list of its kind.
-function activityLineOf(task: BackgroundTask, type: "agent" | "shell"): ActivityLine {
-  return {
+// activityLineOf is the activity line of one running task. A step is who its kind's word names, scout or steelman, with
+// what its record says it looks into; with no record held, a pass reads from the words serve gives it ("discovery · …") and
+// any other step as a scout. An agent is who its sub-agent type names, or agent when it names none; a shell is who shell,
+// with its command as machine text.
+function activityLineOf(
+  task: BackgroundTask,
+  type: ActivityLine["type"],
+  records: ReadonlyMap<string, { get: DesignsGetResponse | null }>,
+): ActivityLine {
+  const line: ActivityLine = {
     key: task.id,
     type,
-    who: type === "agent" ? task.subagentType || "agent" : "shell",
+    who: type === "agent" ? task.subagentType || "agent" : type,
     what: task.description,
     doing: task.activity,
     started: Number(task.started),
-    list: type === "agent" ? "agents" : "running",
+    mono: type === "shell",
+    design: task.design?.design ?? "",
+    toolUseId: type === stepType ? "" : task.toolUseId,
   };
+  if (type !== stepType) {
+    return line;
+  }
+  const held = stepOfRecords(records, task.id);
+  if (held !== null) {
+    return { ...line, ...stepWords(held.step.kind, held.step.subject) };
+  }
+  const pass = /^(discovery|closure) · /.test(task.description);
+  return { ...line, who: pass ? "steelman" : "scout" };
 }
 
 // startedOrder is the tasks in the order they started, the earliest first. Tasks that started together keep their
 // order.
 function startedOrder(tasks: BackgroundTask[]): BackgroundTask[] {
   return [...tasks].sort((a, b) => Number(a.started) - Number(b.started));
-}
-
-// workOf gives the things a conversation's side panels take their tones and tasks from, in order: the epics it steers, in
-// the order the epics list gives them (the blocks, then the just ended), and its running sub-agents and its running
-// shells. An epic is steered when its record names the conversation's session, and a session that is empty steers
-// none. A pane has no lists.
-export function workOf(conversation: WorkConversation | null, epics: EpicsView): Thing[] {
-  if (conversation === null) {
-    return [];
-  }
-  const things: Thing[] = [];
-  const items = [...epics.blocks.map((block) => block.epic), ...epics.justEnded];
-  for (const item of items) {
-    const listed = epics.listed.get(item.id);
-    if (listed !== undefined && conversation.session !== "" && listed.steering === conversation.session) {
-      things.push(epicThingOf(item, listed, epics));
-    }
-  }
-  if (!conversation.pane) {
-    const agents = running(conversation.background, "agent");
-    if (agents.length > 0) {
-      things.push(listThingOf("agents", agents, "live"));
-    }
-    const shells = running(conversation.background, "shell");
-    if (shells.length > 0) {
-      things.push(listThingOf("running", shells, "quiet"));
-    }
-  }
-  return things;
-}
-
-function epicThingOf(item: EpicItem, listed: Epic, epics: EpicsView): EpicThing {
-  const asks = epicNeeds([listed], epics.details).length > 0;
-  return { kind: "epic", key: item.key, tone: toneOf(asks, listed) };
-}
-
-// An epic asks when a need is open, and is live while it has a running step.
-function toneOf(asks: boolean, listed: Epic): ThingTone {
-  if (asks) {
-    return "attention";
-  }
-  return listed.runningSteps.length > 0 ? "live" : "quiet";
-}
-
-function listThingOf(kind: ListThing["kind"], tasks: BackgroundTask[], tone: ThingTone): ListThing {
-  return { kind, key: kind, tone, tasks };
 }
 
 // The tasks of a kind that are running.

@@ -2,20 +2,13 @@
 // line, and three or more calls in a row are one run line that opens to a line per call. A line with something to open is
 // a button, and what it opens follows it in an opened element.
 
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 
 import { useFlash } from "./flash";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon, type IconName } from "./glyphs";
 import { Markdown } from "./markdown";
 import { MarkedText, ReplyText } from "./text";
-
-// CallReveal is a request to bring the tool call with id into view and open it. done ends the request once the call's
-// row has acted on it, so a row that mounts later, as a closed run opens again, does not act on it a second time.
-export interface CallReveal {
-  id: string;
-  done: () => void;
-}
 
 // partCurrent is the offset within a part of an item's searched text where the current match starts, when it starts in
 // that part, and -1 when it does not. The part starts at start in the item's searched text, where findMatches joins the
@@ -49,48 +42,34 @@ const toolIcons = new Map<string, IconName>([
   ["Task", "agent"],
 ]);
 
-// toolIcon is the icon a tool's line draws.
-function toolIcon(tool: string): IconName {
+// toolIcon is the icon a tool's line draws, and a running thing's card draws for the tool it reports.
+export function toolIcon(tool: string): IconName {
   return toolIcons.get(tool) ?? "gear";
 }
 
 // ToolLine draws a tool or question item as one line of its tool's icon, its tool and its input or question. A call with a
 // result is a button: a click shows the result under the line, as an opened element, and a second click folds it again.
 // A failed result marks the line with a cross. A running call's line carries the running class and the running mark. The
-// result opens when the current match moves into it, and then its match is marked. A reveal the reader gives opens the
-// result too, and brings the line into view. A result that counts lines it added or removed draws +N and −M after the
-// input. query and current are as ItemRow's are.
+// result opens when the current match moves into it, and then its match is marked. A result that counts lines it added or
+// removed draws +N and −M after the input. query and current are as ItemRow's are.
 export function ToolLine({
   item,
   result,
   running,
   query,
   current,
-  reveal,
 }: {
   item: ConversationItem;
   result: ConversationItem | undefined;
   running: boolean;
   query: string;
   current: number;
-  reveal?: CallReveal;
 }) {
   const [shown, setShown] = useState(false);
   const [flashing, flash] = useFlash();
-  const element = useRef<HTMLElement>(null);
-  const attach = (node: HTMLElement | null): void => {
-    element.current = node;
-  };
   const called = item.kind === "question" ? item.text : item.input;
   const resultCurrent = result === undefined ? -1 : partCurrent(current, called.length + 1, result.text.length);
   useReveal(resultCurrent >= 0, setShown);
-  useLayoutEffect(() => {
-    if (reveal !== undefined) {
-      setShown(true);
-      element.current?.scrollIntoView({ block: "nearest" });
-      reveal.done();
-    }
-  }, [reveal]);
   const className = `line tool call${running ? " running" : ""}${flashing ? " flash" : ""}`;
   const line = (
     <>
@@ -110,7 +89,7 @@ export function ToolLine({
   );
   if (result === undefined) {
     return (
-      <div class={className} data-shape="line" ref={attach}>
+      <div class={className} data-shape="line">
         {line}
       </div>
     );
@@ -121,7 +100,6 @@ export function ToolLine({
         type="button"
         class={className}
         data-shape="line"
-        ref={attach}
         onClick={() => {
           flash();
           setShown((value) => !value);
@@ -138,15 +116,14 @@ export function ToolLine({
   );
 }
 
-// RunCall is one call of a run: its key, its item, its result when it has one, whether it is running, the current match
-// in its searched text, and the reveal the reader gives it.
+// RunCall is one call of a run: its key, its item, its result when it has one, whether it is running, and the current match
+// in its searched text.
 export type RunCall = {
   key: string;
   item: ConversationItem;
   result: ConversationItem | undefined;
   running: boolean;
   current: number;
-  reveal?: CallReveal;
 };
 
 // ToolRun draws a run of three or more tool calls as one line: its count, the tools with their counts, and a trail of
@@ -161,13 +138,6 @@ export function ToolRun({ calls, query }: { calls: RunCall[]; query: string }) {
     calls.some((call) => call.current >= 0),
     setShown,
   );
-  // A reveal of a call in the run opens the run, so the call's line mounts and brings itself into view.
-  const reveal = calls.find((call) => call.reveal !== undefined)?.reveal;
-  useLayoutEffect(() => {
-    if (reveal !== undefined) {
-      setShown(true);
-    }
-  }, [reveal]);
   return (
     <div class="t">
       <span class="gut" />
@@ -197,7 +167,6 @@ export function ToolRun({ calls, query }: { calls: RunCall[]; query: string }) {
                   running={call.running}
                   query={query}
                   current={call.current}
-                  reveal={call.reveal}
                 />
               ))}
             </div>
@@ -209,8 +178,8 @@ export function ToolRun({ calls, query }: { calls: RunCall[]; query: string }) {
 }
 
 // sameCalls is whether two runs hold the same calls in the same order: each call has the same key, item, result,
-// running state, current match and reveal. A run's calls array is rebuilt on each render, so the calls are what is
-// compared, not the array.
+// running state and current match. A run's calls array is rebuilt on each render, so the calls are what is compared, not
+// the array.
 export function sameCalls(previous: RunCall[], next: RunCall[]): boolean {
   return (
     previous.length === next.length &&
@@ -222,8 +191,7 @@ export function sameCalls(previous: RunCall[], next: RunCall[]): boolean {
         call.item === other.item &&
         call.result === other.result &&
         call.running === other.running &&
-        call.current === other.current &&
-        call.reveal === other.reveal
+        call.current === other.current
       );
     })
   );

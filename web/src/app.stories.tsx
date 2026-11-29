@@ -25,7 +25,7 @@ import {
 } from "./fixtures/slices";
 import { endedSlices, handoverSlices, movedSlices } from "./fixtures/steer";
 import { createFixtureTransport, type FixtureTransport } from "./fixtures/transport";
-import type { Address, ListPanelKind, PageView } from "./router";
+import type { Address, PageView } from "./router";
 
 const rota = "lighthouse/rota-export";
 const tide = "tidepool/tide-alerts";
@@ -58,9 +58,9 @@ function epicAt(id: string, page: PageView): Address {
   return { view: "inbox", entry: { kind: "epic", id, page } };
 }
 
-// sessionAt is the address of a headless session, with the list panel open on it when panel names one.
-function sessionAt(id: string, panel?: ListPanelKind): Address {
-  return { view: "inbox", entry: panel === undefined ? { kind: "session", id } : { kind: "session", id, panel } };
+// sessionAt is the address of a headless session.
+function sessionAt(id: string): Address {
+  return { view: "inbox", entry: { kind: "session", id } };
 }
 
 // paneAt is the address of a terminal pane on halyard.
@@ -542,8 +542,14 @@ export const Page: Stories = {
     <PageStory address={paneAt("%22")} after={(root) => clickWhen(root, ".title-row .wlink-more")} />
   ),
   "work-empty": () => <PageStory address={paneAt("%13")} />,
-  "dock-running": () => <PageStory address={sessionAt(buoySession, "agents")} />,
-  "dock-background": () => <PageStory address={sessionAt(buoySession, "running")} />,
+  // dock-running and dock-background hold the session's first sub-agent, and its first shell, open as a card (round 8, D11,
+  // section 4), from their lines above the composer.
+  "dock-running": () => (
+    <PageStory address={sessionAt(buoySession)} after={(root) => clickWhen(root, '.activity-line[data-type="agent"]')} />
+  ),
+  "dock-background": () => (
+    <PageStory address={sessionAt(buoySession)} after={(root) => clickWhen(root, '.activity-line[data-type="shell"]')} />
+  ),
   "epic-handover": () => (
     <PageStory
       address={epicAt(rota, { kind: "epic" })}

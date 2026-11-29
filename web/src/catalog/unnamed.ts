@@ -116,6 +116,10 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   "run-row/agent": { replacement: "ConvoRow", epic: "F4" },
   "run-row/shell": { replacement: "ConvoRow", epic: "F4" },
   "run-row/step": { replacement: "ConvoRow", epic: "F4" },
+  // RunningCard draws a running thing held open as a card, what it is for and what it is doing, and RunningState the pill
+  // under the card's head (round 8, D11). Round 6 listed running things in ListPanel beside the conversation.
+  "running-card": { replacement: "ListPanel", epic: "F4" },
+  "running-state": { replacement: "ListPanel", epic: "F4" },
   // HostLabel's heading state is its card-heading form, the host a card's rows are grouped under: round 6 names it CardHeading,
   // and this story bears the name heading.
   "host-label/heading": { replacement: "HostLabel", epic: "F2" },

@@ -1,10 +1,11 @@
 // The held layout's shared types: the thing a desk holds open beside its conversation, and the motion between two holds.
 
-// HeldKind is the kind of a thing held open: a design, a contract or an epic.
-export type HeldKind = "design" | "contract" | "epic";
+// HeldKind is the kind of a thing held open: a design, a contract, an epic, or a thing running for a conversation or one of
+// its designs (round 8, D11: a sub-agent, a shell, or a step of a design's stage).
+export type HeldKind = "design" | "contract" | "epic" | "running";
 
-// HeldThing is a thing held open. key is its tree key: design:<id>, contract:<id> or epic:<id>. convo is the tree key of the
-// conversation that holds it, or "" when no conversation holds it.
+// HeldThing is a thing held open. key is its tree key: design:<id>, contract:<id>, epic:<id> or running:<id>. convo is the
+// tree key of the conversation that holds it, or "" when no conversation holds it.
 export interface HeldThing { kind: HeldKind; key: string; convo: string }
 
 // HeldMove is the motion a change of the held thing draws: "" for none, "open" for a thing held where none was, "switch"
