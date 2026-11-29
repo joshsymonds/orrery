@@ -216,8 +216,8 @@ func (r *stepRun) excludeFromGateLimit(spent time.Duration) {
 }
 
 // testRunCheck returns the node check that runs request for the step, in round's path: `sh -c COMMAND` at the root of a
-// fresh worktree at the commit request.Revision names, or at the step's own commit when it names none, within the
-// gate's limit, under one member of the default gate pool, with the id of the first run of the command at that commit
+// fresh worktree at the commit request.Revision names, or at the step's own commit when it names none, which the node
+// checks run in its sandbox (NodeChecks.sandboxOf), within the gate's limit, under one member of the default gate pool, with the id of the first run of the command at that commit
 // (testRunFor numbers the rest). The check belongs to the step alone: it names no epic, so it is no row of the epic's
 // and moves none of the epic's revisions, and the verifiers that read it read it by its step. A revision that does not
 // resolve, or a request with no command, is a check that did not run, with the reason.
@@ -282,7 +282,10 @@ func repeatedTestRuns(runs []testRun) string {
 func testRunsPrompt(runs []testRun) string {
 	lines := []string{
 		"Orrery ran the test runs your return asked for, each as `sh -c COMMAND` at the root of a fresh worktree at " +
-			"its revision. Their output follows.",
+			"its revision, in its sandbox: a systemd user service in which the home directories are read-only, /tmp " +
+			"is its own, and only the worktree, the cache directory and the Gradle home can be written, with orrery's " +
+			"state, ~/.claude and the configuration directory hidden. systemd-run's own lines open and close each " +
+			"run's stderr, and a run whose sandbox could not be set up says so there. Their output follows.",
 	}
 	for i, run := range runs {
 		lines = append(lines, "")

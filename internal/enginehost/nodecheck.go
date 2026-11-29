@@ -35,13 +35,15 @@ type NodeCheckStore interface {
 // NodeChecksConfig configures a NodeChecks. Store records the checks, and Pools, Environ, GateStateDir and GateScope
 // run each check's command as an evidence capture runs its gate. StateDir holds the check worktrees. Hosts resolves the
 // host each check's epic is stored on to the Host its git and worktrees run on, and a nil Hosts is hostexec.LocalHosts.
-// Controller is the name Hosts gives the controller's own host, which a check with OnController runs on. A
-// nil Now is time.Now, and a nil Logger discards. After returns the channel a failed write of a check's end waits on
+// Controller is the name Hosts gives the controller's own host, which a check with OnController runs on. Sandbox is the
+// absolute path of the systemd-run that runs each test run, a check of a step, in its sandbox (testRunSandboxArgv);
+// with none, a test run does not run, and says why. A nil Now is time.Now, and a nil Logger discards. After returns the channel a failed write of a check's end waits on
 // before it is tried again, and nil is time.After.
 type NodeChecksConfig struct {
 	Store        NodeCheckStore
 	Hosts        hostexec.Hosts
 	Controller   string
+	Sandbox      string
 	Pools        PoolCommands
 	Environ      []string
 	StateDir     string
@@ -68,6 +70,7 @@ type NodeChecks struct {
 	after        func(time.Duration) <-chan time.Time
 	hosts        hostexec.Hosts
 	controller   string
+	sandbox      string
 
 	mu      sync.Mutex
 	closed  bool
@@ -108,6 +111,7 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		after:        after,
 		hosts:        hosts,
 		controller:   cfg.Controller,
+		sandbox:      cfg.Sandbox,
 		cancels:      map[string]context.CancelCauseFunc{},
 		ends:         map[string]chan struct{}{},
 	}
@@ -116,7 +120,9 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 // Run stores check, unless its id is stored already, and drives it in the background. It returns the stored check. A repeat
 // under the same id returns the stored check and runs nothing. A check whose NotRun is set is stored ended and runs nothing.
 // Run refuses an id that is not 32 lowercase hex digits, before anything is stored, since the id names the worktree. A
-// check runs in its epic's repository, or, when it names a step, in that step's workspace (see checkRepository).
+// check runs in its epic's repository, or, when it names a step, in that step's workspace (see checkRepository). A
+// check that names a step is a test run, whose command a model wrote, and runs only in its sandbox: with no Sandbox it
+// is stored ended, not run, with errNoTestRunSandbox as its reason.
 func (n *NodeChecks) Run(ctx context.Context, check store.NodeCheck) (store.NodeCheck, error) {
 	defer n.calls.enter()()
 	if err := checkID(check.ID); err != nil {
@@ -133,6 +139,9 @@ func (n *NodeChecks) Run(ctx context.Context, check store.NodeCheck) (store.Node
 		return stored, nil
 	case !errors.Is(err, store.ErrNoNodeCheck):
 		return store.NodeCheck{}, fmt.Errorf("read node check %s: %w", check.ID, err)
+	}
+	if check.Step != "" && check.NotRun == "" && n.sandbox == "" {
+		check.NotRun = errNoTestRunSandbox.Error()
 	}
 	if check.NotRun != "" {
 		return n.add(ctx, check)
@@ -312,7 +321,8 @@ func (n *NodeChecks) record(ctx context.Context, id string, end store.NodeCheckE
 }
 
 // run runs check at repo's revision on host, which is stored as hostName, in a detached worktree, under a grant of its
-// needs, and returns how it ended. The grant and holder are recorded once the grant holds, before the gate launches. It
+// needs, and returns how it ended. A test run, a check of a step, runs its command in its sandbox (sandboxOf,
+// testRunSandboxArgv), and one whose sandbox cannot be made does not start, with why. The grant and holder are recorded once the grant holds, before the gate launches. It
 // returns an error when the gate detaches, and when ctx ends before the gate launched.
 func (n *NodeChecks) run(
 	ctx context.Context, host hostexec.Host, hostName, repo string, check store.NodeCheck,
@@ -325,6 +335,13 @@ func (n *NodeChecks) run(
 	}
 	if err := addStepWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
+	}
+	if check.Step != "" {
+		sandbox, err := n.sandboxOf(ctx, host, worktree, check)
+		if err != nil {
+			return n.notStarted(ctx, host, repo, worktree, check.ID, err)
+		}
+		check.Argv = testRunSandboxArgv(sandbox)
 	}
 	req, err := n.request(ctx, host, hostName, worktree, check)
 	if err != nil {

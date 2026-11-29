@@ -123,8 +123,9 @@ flags:
   --session-shell PATH
                     absolute login shell that starts each session (default $SHELL)
   --holder-scope PATH
-                    systemd-run binary that runs each session's holder in its own user scope
-                    (default: none, the holder starts plainly)
+                    systemd-run binary that runs each session's holder in its own user scope, and each
+                    agent gate's test run in its sandbox (default: none, the holder starts plainly and
+                    no test run runs)
   --metrics-listen ADDR
                     serve /metrics on ADDR, a loopback IP literal with a port (default: none)
   --relay-listen ADDR
@@ -1732,7 +1733,8 @@ func (h *sessionHost) startCaptures(
 }
 
 // newNodeChecks builds the node checks runner over st and the pools, with its check worktrees under stateDir and its
-// gates under stateDir/gates. Its gates run in environ, under the holder scope and its memory cap that opts name. Its
+// gates under stateDir/gates. Its gates run in environ, under the holder scope and its memory cap that opts name, and
+// the systemd-run of the holder scope runs each test run in its sandbox. Its
 // checks run on the hosts of their epics or steps, which hosts resolves, and a check on the controller runs on
 // hostName, the controller's own. It takes up no check: resumeNodeChecks does, once the steps are reconciled. The steps
 // are built over it, so an agent gate step runs its test runs on it.
@@ -1749,6 +1751,7 @@ func (h *sessionHost) newNodeChecks(
 		Store:        st,
 		Hosts:        hosts,
 		Controller:   hostName,
+		Sandbox:      opts.holderScope,
 		Pools:        h.pools,
 		Environ:      environ,
 		StateDir:     stateDir,

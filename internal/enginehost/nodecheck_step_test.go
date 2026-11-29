@@ -28,14 +28,19 @@ func addNodeCheckStep(t *testing.T, st *store.Store, repo string) {
 }
 
 // TestNodeChecksStepCheckRunsInItsStepsWorkspace: a check that names a step and no epic runs in a worktree of the
-// step's workspace at its revision, on the step's host, and Await returns it once it has ended.
+// step's workspace at its revision, on the step's host, in its sandbox, and Await returns it once it has ended.
 func TestNodeChecksStepCheckRunsInItsStepsWorkspace(t *testing.T) {
 	t.Parallel()
-	f := nodeCheckSetup(t)
+	systemdRun, _, _ := fakeSandbox(t, fakeSandboxScript)
+	home := t.TempDir()
+	f := nodeCheckSetupWith(t, func(cfg *NodeChecksConfig) {
+		cfg.Sandbox = systemdRun
+		cfg.Environ = append(cfg.Environ, "HOME="+home)
+	})
 	addNodeCheckStep(t, f.st, f.repo)
 	check := store.NodeCheck{
 		ID: nodeCheckID, Step: nodeCheckStepID, Path: testRunPath(nodeCheckStepID, 1), Revision: f.head,
-		Argv: []string{"/bin/sh", "-c", "git rev-parse HEAD; pwd > ran.txt"}, Limit: 60,
+		Argv: []string{"sh", "-c", "git rev-parse HEAD; pwd > ran.txt"}, Limit: 60,
 	}
 
 	if _, err := f.checks.Run(t.Context(), check); err != nil {
