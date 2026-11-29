@@ -61,7 +61,7 @@ func readoptTurnCheck(
 	if waitErr != nil {
 		return nil, fmt.Errorf("read the standing wait of epic %s: %w", turn.Epic, waitErr)
 	}
-	return returnCheckWaiting(
+	return returnCheck(
 		ctx, epic, review, resolve, priorGapTurns(gapTurns, triggers), chain.Seq != 0, waiting,
 	), nil
 }

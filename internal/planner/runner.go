@@ -346,7 +346,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		ReadOnly:  true,
 		Epic:      row.ID,
 		Purpose:   fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: returnCheckWaiting(
+		ReturnCheck: returnCheck(
 			ctx, row, review, r.resolve, priorGapTurns(gapTurns, triggers), chain.Seq != 0, waiting,
 		),
 	})
@@ -827,20 +827,7 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 	}
 }
 
-// returnCheck returns the check of a planner step's return for epic when no standing wait holds epic. It is
-// returnCheckWaiting with waiting false.
-func returnCheck(
-	ctx context.Context,
-	epic store.EpicRow,
-	review store.Review,
-	resolve Resolver,
-	gapTurns []store.GapTurn,
-	bound bool,
-) func(value json.RawMessage) []string {
-	return returnCheckWaiting(ctx, epic, review, resolve, gapTurns, bound, false)
-}
-
-// returnCheckWaiting returns the check a planner step's return runs for epic. waiting reports whether a standing wait holds
+// returnCheck returns the check a planner step's return runs for epic. waiting reports whether a standing wait holds
 // epic, which keeps its park. A return that does not parse is one line.
 // Any other return gets the refusals of Check, against the epic's Requirement ids and its tasks, whose tasks a depends_on
 // entry may name, and the gates and judges that resolve answers for epic, then those of checkAmendKeeps against the
@@ -855,7 +842,7 @@ func returnCheck(
 // passes; at the bound, checkCall refuses that return instead. A question
 // park is not checked, since its park question answers it. The gate resolves under ctx without its cancellation, so the
 // turn that started the step ending does not refuse its return.
-func returnCheckWaiting(
+func returnCheck(
 	ctx context.Context,
 	epic store.EpicRow,
 	review store.Review,

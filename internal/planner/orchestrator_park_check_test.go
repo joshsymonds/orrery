@@ -26,7 +26,7 @@ func TestOrchestratorParkTurnOfAPlannerParkNeedsAnActionOrQuestion(t *testing.T)
 	want := []string{
 		"actions: the epic is parked (" + reason + "); return an action for the park, a wait, or a catastrophe question",
 	}
-	bareCheck := returnCheck(context.Background(), nodePark, store.Review{}, testResolver{}, nil, false)
+	bareCheck := returnCheck(context.Background(), nodePark, store.Review{}, testResolver{}, nil, false, false)
 	if got := bareCheck(json.RawMessage(bare)); !reflect.DeepEqual(got, want) {
 		t.Errorf("ReturnCheck of a return with no action or question on a planner park = %q, want %q", got, want)
 	}
@@ -36,6 +36,7 @@ func TestOrchestratorParkTurnOfAPlannerParkNeedsAnActionOrQuestion(t *testing.T)
 		store.Review{},
 		testResolver{},
 		nil,
+		false,
 		false,
 	)(
 		json.RawMessage(withRetry),
@@ -50,6 +51,7 @@ func TestOrchestratorParkTurnOfAPlannerParkNeedsAnActionOrQuestion(t *testing.T)
 		store.Review{},
 		testResolver{},
 		nil,
+		false,
 		false,
 	)(
 		json.RawMessage(bare),

@@ -162,7 +162,7 @@ func TestReturnCheckSendsBackAReturnThatForgetsAnOpenQuestion(t *testing.T) {
 	epic := store.EpicRow{Phase: "accepted", Questions: []store.EpicQuestion{
 		{Seq: 1, Turn: 1, State: store.QuestionOpen, Label: "keep-old-tasks"},
 	}}
-	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, nil, false)
+	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, nil, false, false)
 	if got, want := check(
 		callsReturn("complete", ""),
 	), []string{

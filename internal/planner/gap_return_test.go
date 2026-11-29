@@ -147,9 +147,9 @@ func TestRerunReviewOfSpentGapRefusedGapBound(t *testing.T) {
 		{Gap: "reviewer:test_parsimony", Turn: 1, Reason: "the first turn"},
 		{Gap: "reviewer:test_parsimony", Turn: 2, Reason: "the second turn"},
 	}
-	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, turns, false)
+	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, turns, false, false)
 	checkLines(t, check(json.RawMessage(rerunOfTestParsimonyRaw)), line)
 
-	oneTurn := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, turns[:1], false)
+	oneTurn := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, turns[:1], false, false)
 	checkLines(t, oneTurn(json.RawMessage(rerunOfTestParsimonyRaw)))
 }
