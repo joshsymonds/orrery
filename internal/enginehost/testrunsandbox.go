@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -92,7 +91,7 @@ type testRunSandbox struct {
 //     real one holds and a tool that keeps its runtime files there still works;
 //   - BindPaths of the worktree and its git directory, BindReadOnlyPaths of the repository's git directory, and
 //     BindPaths of each writable directory, each `-` prefixed so that a directory the host lacks is skipped;
-//   - CPUWeight of a gate's scope (holder.GateCPUWeight), since the service runs outside its holder's scope and would
+//   - CPUWeight of a gate's scope (hostexec.GateCPUWeight), since the service runs outside its holder's scope and would
 //     otherwise take the CPU from conversations as no other gate does;
 //   - RuntimeMaxSec of the limit and the holder's grace, when there is a limit, so a service whose holder never stopped
 //     it ends no later than the holder would have killed it.
@@ -125,9 +124,9 @@ func testRunSandboxArgv(sandbox testRunSandbox) []string {
 	for _, path := range sandbox.Writable {
 		property("BindPaths=-" + systemdQuoted(path))
 	}
-	property("CPUWeight=" + strconv.Itoa(holder.GateCPUWeight))
+	property("CPUWeight=" + strconv.Itoa(hostexec.GateCPUWeight))
 	if sandbox.Limit > 0 {
-		grace := int64(holder.DefaultGrace.Seconds())
+		grace := int64(hostexec.StopGrace.Seconds())
 		property("RuntimeMaxSec=" + strconv.FormatInt(sandbox.Limit+grace, 10))
 	}
 	return append(argv, "--", testRunShellPath, "-c", testRunGuard, "orrery-test-run", sandbox.Command)
