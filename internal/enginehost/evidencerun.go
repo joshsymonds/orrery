@@ -641,8 +641,9 @@ func (e *Evidence) startJudge(ctx context.Context, repo string, run store.Eviden
 }
 
 // judgeCapture returns the lines judgeCaptureLines gives for run when run has a capture, which it reads from the briefs
-// store, and nil for a run with none, which reads nothing. It returns an error when there is no briefs store to read the
-// capture from, or the capture cannot be read.
+// store, and nil for a run with none, which reads nothing. The other briefs the capture answers are read from the evidence
+// store, and judgeCaptureLines gives the lines of a capture that answers them. It returns an error when there is no briefs
+// store to read the capture from, or the capture or one of its briefs cannot be read.
 func (e *Evidence) judgeCapture(ctx context.Context, run store.EvidenceRun) ([]string, error) {
 	if run.Capture == "" {
 		return nil, nil
@@ -654,7 +655,18 @@ func (e *Evidence) judgeCapture(ctx context.Context, run store.EvidenceRun) ([]s
 	if err != nil {
 		return nil, fmt.Errorf("capture of evidence run %s: %w", run.ID, err)
 	}
-	return judgeCaptureLines(run, capture)
+	var others []store.EvidenceRun
+	for _, id := range capture.Briefs {
+		if id == run.ID {
+			continue
+		}
+		other, otherErr := e.store.EvidenceRun(ctx, id)
+		if otherErr != nil {
+			return nil, fmt.Errorf("brief %s of capture %s: %w", id, capture.ID, otherErr)
+		}
+		others = append(others, other)
+	}
+	return judgeCaptureLines(run, capture, others...)
 }
 
 // judgeTaskLines returns the lines judgeSpecLines gives for run when run is a task's run, which its Item names as T<seq>, and
@@ -767,7 +779,7 @@ func (e *Evidence) recordVerdict(ctx context.Context, run store.EvidenceRun, ver
 	verdictRecord := store.EvidenceVerdict{
 		Verdict: verdict,
 		Reason:  reason,
-		Passed:  evidence.Passed(run.Phase, run.NotCaptured, run.Exit, verdict),
+		Passed:  evidence.Passed(run.Phase, run.NotCaptured, verdict),
 		At:      e.now(),
 	}
 	err := e.retry(ctx, "evidence verdict", run.ID,

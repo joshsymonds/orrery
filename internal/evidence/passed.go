@@ -20,9 +20,10 @@ const (
 
 // Passed reports whether a judged run passes its phase. A run that was not captured passes neither phase whatever its
 // verdict: notCaptured names why the capture could not start, was killed at its limit or was lost, and is empty when
-// the capture ran. Red passes when the judge finds the conclusion fails. Green passes when the judge finds it holds
-// and the capture exited 0. Any other phase or verdict passes nothing.
-func Passed(phase, notCaptured string, exit int, verdict string) bool {
+// the capture ran. Red passes when the judge finds the conclusion fails. Green passes when the judge finds it holds,
+// whatever the capture exited: a capture that answers several briefs exits for all of their tests together, so the
+// verdict alone decides. Any other phase or verdict passes nothing.
+func Passed(phase, notCaptured, verdict string) bool {
 	if notCaptured != "" {
 		return false
 	}
@@ -30,7 +31,7 @@ func Passed(phase, notCaptured string, exit int, verdict string) bool {
 	case PhaseRed:
 		return verdict == VerdictFails
 	case PhaseGreen:
-		return verdict == VerdictHolds && exit == 0
+		return verdict == VerdictHolds
 	}
 	return false
 }

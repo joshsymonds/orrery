@@ -204,7 +204,7 @@ func (w *integrateWorld) endRed() {
 		w.t.Fatalf("RecordEvidenceCapture %s: %v", id, err)
 	}
 	verdict := store.EvidenceVerdict{
-		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", 0, evidence.VerdictFails),
+		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", evidence.VerdictFails),
 		At: runClock(),
 	}
 	if err := w.s.RecordEvidenceVerdict(ctx, id, verdict); err != nil {

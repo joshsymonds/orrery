@@ -102,7 +102,7 @@ func (w *metWorld) judge(id, verdict, step string) {
 		w.t.Fatalf("SetEvidenceJudge %s: %v", id, err)
 	}
 	verdicts := store.EvidenceVerdict{
-		Verdict: verdict, Passed: evidence.Passed(evidence.PhaseRed, "", 0, verdict), At: runClock(),
+		Verdict: verdict, Passed: evidence.Passed(evidence.PhaseRed, "", verdict), At: runClock(),
 	}
 	if err := w.s.RecordEvidenceVerdict(ctx, id, verdicts); err != nil {
 		w.t.Fatalf("RecordEvidenceVerdict %s: %v", id, err)

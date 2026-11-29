@@ -479,7 +479,7 @@ func (w *crashWorld) runEvidence(
 		return wrapErr("record capture of "+id, err)
 	}
 	return wrapErr("record verdict of "+id, w.store.RecordEvidenceVerdict(ctx, id, store.EvidenceVerdict{
-		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(phase, "", exit, verdict), At: at,
+		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(phase, "", verdict), At: at,
 	}))
 }
 
