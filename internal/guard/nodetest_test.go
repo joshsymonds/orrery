@@ -76,6 +76,14 @@ test("a", () => {
 			want: []Test{{Name: "a", Asserts: 2}},
 		},
 		{
+			name: "JSX in a brace after a name is JSX, in an attribute and among children",
+			src: `test("a", () => {
+  render(<Card thing={epic} commands={<button onClick={() => (n += 1)}>Pause</button>}>{epic}{<i>don't</i>}</Card>);
+  assert.ok(n);
+});`,
+			want: []Test{{Name: "a", Asserts: 1}},
+		},
+		{
 			name: "a template with a substitution names its test by its text",
 			src: `describe("d", () => {
   test(` + backtick + `case ${n}` + backtick + `, () => { assert.ok(1); });
