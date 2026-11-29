@@ -128,7 +128,11 @@ func TestCapturesAtCommitListed(t *testing.T) {
 	got := make([]shareView, 0, len(captures))
 	for _, capture := range captures {
 		got = append(got, shareView{
-			ID: capture.ID, State: capture.State, Grant: capture.Grant, Started: capture.Started, Briefs: capture.Briefs,
+			ID:      capture.ID,
+			State:   capture.State,
+			Grant:   capture.Grant,
+			Started: capture.Started,
+			Briefs:  capture.Briefs,
 		})
 	}
 	want := []shareView{
@@ -198,7 +202,8 @@ func TestJoinRunningCapture(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Capture: %v", err)
 		}
-		if capture.State != "running" || !reflect.DeepEqual(capture.Briefs, []string{"a-brief-1", "b-brief-1", "b-brief-2"}) {
+		if capture.State != "running" ||
+			!reflect.DeepEqual(capture.Briefs, []string{"a-brief-1", "b-brief-1", "b-brief-2"}) {
 			t.Fatalf("capture cap-a after the join = state %q briefs %v, want running with all three briefs",
 				capture.State, capture.Briefs)
 		}

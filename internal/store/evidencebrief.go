@@ -551,7 +551,8 @@ func attachRun(
 	if taken != 1 {
 		return EvidenceRun{}, fmt.Errorf("attach capture %s to evidence run %s: %w", capture.ID, id, ErrEvidenceState)
 	}
-	if err = linkBrief(ctx, queries, capture.ID, id); err != nil {
+	err = linkBrief(ctx, queries, capture.ID, id)
+	if err != nil {
 		return EvidenceRun{}, err
 	}
 	notCaptured := attachNotCaptured(capture)
