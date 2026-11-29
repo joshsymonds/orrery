@@ -72,6 +72,27 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // ContractWork draws an accepted contract's work by requirement: the epic's door, then each requirement with its state,
   // its tasks and its proof. Round 6 draws an accepted contract as its document, and no work by requirement.
   "contract-work": { replacement: "contract-accepted", epic: "F4" },
+  // ContractBand draws the band under a held contract's head: its design's pin and a chip for each of the design's
+  // contracts (round 8, contractBand). Round 6 draws an epic's pin over a task's record, and EpicPin stands nearest.
+  "contract-band": { replacement: "EpicPin", epic: "F4" },
+  // ContractFoot draws the foot of a contract's page in each state round 8 draws it (acceptBar): what is left and Accept,
+  // the set-aside form, and what was done. Round 6 draws the contract waiting to be accepted, which stands for it.
+  "contract-foot": { replacement: "contract-to-accept", epic: "F4" },
+  // DecisionLine draws the line under a contract's title: its care, decisions open, length, record, who made it, the
+  // conversation that wrote it, its versions, start order and epic. Round 6 draws it in the contract waiting to be accepted.
+  "decision-line": { replacement: "contract-to-accept", epic: "F4" },
+  // VersionsTable draws a contract's versions with the steelman pass that read each. Round 6 draws the versions alone.
+  "versions-table": { replacement: "contract-versions", epic: "F4" },
+  // AfterChips draws what a contract starts after, as chips met or broken. Round 6 draws no start order; Chip stands nearest.
+  "after-chips": { replacement: "Chip", epic: "F4" },
+  // RatingChip draws a failure's rating, or a contract's level of care, as a chip in its tone. Chip stands for it.
+  "rating-chip": { replacement: "Chip", epic: "F4" },
+  // ByMark draws who made a change of a contract: the owner in the app or in the conversation, or the Director for him.
+  // Round 6 says who accepted a contract in its accepted line.
+  "by-mark": { replacement: "contract-accepted", epic: "F4" },
+  // ContractGlyph draws the contract page's own marks: the design's, the after mark and the steelman's. Icons stands for
+  // them.
+  "contract-glyph": { replacement: "Icons", epic: "F4" },
   // QuestionThread draws one design question with its own thread, its own answer box and Accept, in the conversation and in the
   // design. Round 6 draws the Ask alone, with no thread and no box of its own.
   "question-thread": { replacement: "Ask", epic: "F3" },

@@ -4,8 +4,9 @@ import { useState } from "preact/hooks";
 import { EvidenceRuns, type LoadArtifact } from "./evidence";
 import type { EpicRequirement, EvidenceRun } from "./gen/orrery/v1/epics_pb";
 
-// Proof is one proof cell: its tone, its glyph (empty when the tone has none) and its words.
-type Proof = { tone: "none" | "live" | "ok" | "bad"; glyph: string; word: string };
+// Proof is one proof cell: its tone, its glyph (empty when the tone has none) and its words. The contract's work view
+// draws the same cells.
+export type Proof = { tone: "none" | "live" | "ok" | "bad"; glyph: string; word: string };
 
 function none(word: string): Proof {
   return { tone: "none", glyph: "", word };
@@ -94,7 +95,7 @@ function ProofCell(props: { proof: Proof }): JSX.Element {
 }
 
 // redProofOf is a requirement's red cell, from its newest red run.
-function redProofOf(requirement: EpicRequirement): Proof {
+export function redProofOf(requirement: EpicRequirement): Proof {
   const red = newestRun(requirement.runs, "red");
   if (red === undefined) {
     return none(requirement.kind === "review" ? "by review" : "no test yet");
@@ -106,7 +107,7 @@ function redProofOf(requirement: EpicRequirement): Proof {
 }
 
 // greenProofOf is a requirement's green cell, from its newest green run.
-function greenProofOf(requirement: EpicRequirement): Proof {
+export function greenProofOf(requirement: EpicRequirement): Proof {
   const green = newestRun(requirement.runs, "green");
   if (green === undefined) {
     return none(requirement.kind === "review" ? "by review" : "not yet");

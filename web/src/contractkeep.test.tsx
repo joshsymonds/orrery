@@ -7,7 +7,6 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { ContractRecord, type ContractRecordProps } from "./contractrecord";
-import { readKey } from "./contracts";
 import { at } from "./fixtures/clock";
 import { tideReady } from "./fixtures/contractrecords";
 import {
@@ -22,13 +21,14 @@ import {
 } from "./gen/orrery/v1/contracts_pb";
 import { type RecordMaker, RecordMakerSchema } from "./gen/orrery/v1/designs_pb";
 import { EpicAdditionSchema, EpicContractSchema } from "./gen/orrery/v1/epics_pb";
+import { clock } from "./reader";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn, until } from "./testwait";
 
 const id = "tidepool/tide-alerts";
-const key2 = readKey(id, 2n);
-const struckWaits = "Accept waits for the next version, which leaves the struck addition out.";
+const struckWaits = "The Director is revising v2. Accept opens again when v3 is proposed.";
 const you: RecordMaker = create(RecordMakerSchema, { kind: "owner_serve" });
+const at1450 = clock(at("@14:50"));
 
 // Script is what the fake server answers the calls with. get is given the number of the get, counted from 1. keep and
 // strike are called with the call's addition, and a refusal is a thrown ConnectError.
@@ -93,8 +93,6 @@ async function rendered(
     clients: { contracts },
     writer: (session) => `writer ${session}`,
     hasEpic: false,
-    read: new Set(),
-    onRead: () => undefined,
     live: true,
     ...extra,
   };
@@ -136,6 +134,14 @@ function rowOf(root: ParentNode, rowId: string): HTMLElement {
   const found = root.querySelector<HTMLElement>(`[data-row="${rowId}"]`);
   assert.ok(found !== null, `no row ${rowId}`);
   return found;
+}
+
+// detailOf returns what is drawn under the row that carries the id: its by-line, its notes and its refusal, which must be
+// drawn.
+function detailOf(root: ParentNode, rowId: string): HTMLElement {
+  const next = rowOf(root, rowId).nextElementSibling;
+  assert.ok(next instanceof HTMLElement && next.classList.contains("tr-detail"), `no detail under ${rowId}`);
+  return next;
 }
 
 // buttonTexts are the texts of the buttons under root, in order.
@@ -210,13 +216,14 @@ test("ContractPage: Keep and Strike on an addition each call the served RPC once
     assert.deepEqual(rig.calls.strike, ["A1"]);
   }));
 
-test("ContractPage: a kept addition draws kept with who kept it, in place of its Keep, and keeps its Strike", (t) => {
+test("ContractPage: a kept addition draws a kept chip in place of its buttons, and who kept it under its row", (t) => {
   const get = withRows(twoAdditions, [writeOf({ row: "A1", action: "keep", seq: 1n })]);
   return rendered(t, { get: () => get }, {}, (rig) => {
     const kept = rowOf(rig.container, "A1");
-    assert.equal(one(kept, ".decided.kept").textContent, "kept you, in Orrery");
-    assert.deepEqual(buttonTexts(kept), ["Strike"]);
-    assert.deepEqual(buttonTexts(rowOf(rig.container, "A2")), ["Keep", "Strike"]);
+    assert.equal(one(kept, ".chip.decided.kept").textContent, "kept");
+    assert.deepEqual(buttonTexts(kept).filter((text) => text !== ""), [], "a kept addition offers neither Keep nor Strike");
+    assert.equal(one(detailOf(rig.container, "A1"), ".by").textContent, `Kept by you · ${at1450}`);
+    assert.deepEqual(buttonTexts(rowOf(rig.container, "A2")).filter((text) => text !== ""), ["Keep", "Strike"]);
   });
 });
 
@@ -225,7 +232,7 @@ test("ContractPage: a row write made at an older version is not drawn on the ver
   return rendered(t, { get: () => get }, {}, (rig) => {
     const addition = rowOf(rig.container, "A1");
     assertNone(addition.querySelector(".decided"));
-    assert.deepEqual(buttonTexts(addition), ["Keep", "Strike"]);
+    assert.deepEqual(buttonTexts(addition).filter((text) => text !== ""), ["Keep", "Strike"]);
   });
 });
 
@@ -236,7 +243,7 @@ test("ContractPage: the newest write on an addition decides it: a strike after a
   ]);
   await rendered(t, { get: () => strikeThenKeep }, {}, (rig) => {
     const addition = rowOf(rig.container, "A1");
-    assert.equal(one(addition, ".decided").textContent, "kept you, in Orrery");
+    assert.equal(one(addition, ".decided").textContent, "kept");
     assertNone(addition.querySelector(".decided.struck"));
   });
   const keepThenStrike = withRows(twoAdditions, [
@@ -245,7 +252,8 @@ test("ContractPage: the newest write on an addition decides it: a strike after a
   ]);
   await rendered(t, { get: () => keepThenStrike }, {}, (rig) => {
     const addition = rowOf(rig.container, "A1");
-    assert.equal(one(addition, ".decided").textContent, "struck you, in Orrery “Strike the retry.”");
+    assert.equal(one(addition, ".decided").textContent, "struck");
+    assert.equal(one(detailOf(rig.container, "A1"), ".why").textContent, "“Strike the retry.”");
     assertNone(addition.querySelector(".decided.kept"));
   });
 });
@@ -255,18 +263,23 @@ test("ContractPage: a struck addition draws struck with its words, names the row
     writeOf({ row: "A1", action: "strike", words: "Strike the retry.", seq: 1n }),
     writeOf({ row: "R5", action: "remove", depends: "A1", seq: 2n }),
   ]);
-  await rendered(t, { get: () => tideReady }, { read: new Set([key2]) }, (rig) => {
-    assert.equal(button(rig.container, "Accept").disabled, false, "Accept is open before the strike");
+  await rendered(t, { get: () => tideReady }, {}, (rig) => {
+    assert.equal(button(rig.container, "Accept v2").disabled, false, "Accept is open before the strike");
   });
-  await rendered(t, { get: () => struck }, { read: new Set([key2]) }, (rig) => {
+  await rendered(t, { get: () => struck }, {}, (rig) => {
     const addition = rowOf(rig.container, "A1");
     assert.equal(addition.classList.contains("struck"), true);
-    assert.equal(one(addition, ".decided.struck").textContent, "struck you, in Orrery “Strike the retry.”");
-    assert.deepEqual(buttonTexts(addition), []);
-    assert.equal(one(addition, ".removes").textContent, "R5 goes with it. The Director is removing it as the next version.");
+    assert.equal(one(addition, ".decided.struck").textContent, "struck");
+    assert.equal(one(detailOf(rig.container, "A1"), ".by").textContent, `Struck by you · ${at1450}`);
+    assert.equal(one(detailOf(rig.container, "A1"), ".why").textContent, "“Strike the retry.”");
+    assert.deepEqual(buttonTexts(addition).filter((text) => text !== ""), []);
+    assert.equal(
+      one(detailOf(rig.container, "A1"), ".removes").textContent,
+      "R5 goes with it. The Director is removing it as the next version.",
+    );
     const removed = rowOf(rig.container, "R5");
-    assert.equal(removed.classList.contains("removing"), true);
-    assert.equal(one(removed, ".chip.removing").textContent, "being removed");
+    assert.equal(removed.classList.contains("pending"), true, "the row going with it is on the dashed rail");
+    assert.equal(one(removed, ".chip.live").textContent, "being removed");
     assert.equal(button(rig.container, "Accept").disabled, true);
     assert.equal(hasNote(rig.container, struckWaits), true);
   });
@@ -274,12 +287,12 @@ test("ContractPage: a struck addition draws struck with its words, names the row
 
 test("ContractPage: a struck addition with no row removed says the next version is coming without it", (t) => {
   const struck = withRows(tideReady, [writeOf({ row: "A1", action: "strike", seq: 1n })]);
-  return rendered(t, { get: () => struck }, { read: new Set([key2]) }, (rig) => {
+  return rendered(t, { get: () => struck }, {}, (rig) => {
     assert.equal(
-      one(rowOf(rig.container, "A1"), ".removes").textContent,
+      one(detailOf(rig.container, "A1"), ".removes").textContent,
       "No row goes with it. The next version is coming without it.",
     );
-    assertNone(rig.container.querySelector(".tr.removing"));
+    assertNone(rig.container.querySelector(".tr.pending"));
     assert.equal(button(rig.container, "Accept").disabled, true);
   });
 });
@@ -294,21 +307,21 @@ test("ContractPage: a refused Keep or Strike draws its message in that addition'
     {},
     async (rig) => {
       await press(button(rowOf(rig.container, "A1"), "Keep"));
-      await rig.settle(() => alertIn(rowOf(rig.container, "A1")) !== "", "the Keep's refusal to be drawn");
-      assert.equal(alertIn(rowOf(rig.container, "A1")), "the addition is not held");
-      assert.equal(alertIn(rowOf(rig.container, "A2")), "");
+      await rig.settle(() => alertIn(detailOf(rig.container, "A1")) !== "", "the Keep's refusal to be drawn");
+      assert.equal(alertIn(detailOf(rig.container, "A1")), "the addition is not held");
+      assert.equal(alertIn(detailOf(rig.container, "A2")), "");
       assert.equal(rig.calls.get, 1, "a refused call is not followed by a read");
       await press(button(rowOf(rig.container, "A2"), "Strike"));
-      await rig.settle(() => alertIn(rowOf(rig.container, "A2")) !== "", "the Strike's refusal to be drawn");
-      assert.equal(alertIn(rowOf(rig.container, "A2")), "state: not proposed");
-      assert.equal(alertIn(rowOf(rig.container, "A1")), "");
+      await rig.settle(() => alertIn(detailOf(rig.container, "A2")) !== "", "the Strike's refusal to be drawn");
+      assert.equal(alertIn(detailOf(rig.container, "A2")), "state: not proposed");
+      assert.equal(alertIn(detailOf(rig.container, "A1")), "");
     },
   );
 });
 
 test("ContractPage: the steps that cannot be undone keep their target and undo while an addition is struck", (t) => {
   const struck = withRows(tideReady, [writeOf({ row: "A1", action: "strike", seq: 1n })]);
-  return rendered(t, { get: () => struck }, { read: new Set([key2]) }, (rig) => {
+  return rendered(t, { get: () => struck }, {}, (rig) => {
     const section = one(rig.container, '[aria-label^="What leaves this machine"]');
     // A step's cells are its number, step, target and undo, in that order.
     const steps = all(section, ".tr:not(.head)").map((row) => {
@@ -317,7 +330,7 @@ test("ContractPage: the steps that cannot be undone keep their target and undo w
     });
     assert.deepEqual(steps, [
       ["origin/main", "revert the merge"],
-      ["the office’s endpoint", "none"],
+      ["the office’s endpoint", "none: cannot be undone"],
     ]);
   });
 });
