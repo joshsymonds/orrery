@@ -193,12 +193,18 @@ func (n *NodeChecks) drive(ctx context.Context, repo string, check store.NodeChe
 
 // fetchMissingRevision fetches origin into repo on host when repo there does not hold revision. A check on the
 // controller runs at a revision the epic's host made, which reaches the controller's checkout through origin once a
-// release has pushed it.
+// release has pushed it, and CreateEpic's base may be a commit pushed after the checkout last fetched. The fetch is a
+// remote run, as fetchOriginMain's is: git never prompts for a login, and its process group is killed once ctx ends.
 func fetchMissingRevision(ctx context.Context, host hostexec.Host, repo, revision string) error {
 	if _, err := stepGitResolve(ctx, host, repo, revision); err == nil {
 		return nil
 	}
-	if _, err := stepGit(ctx, host, repo, "fetch", "--quiet", releasestep.Remote); err != nil {
+	if _, err := host.Git(ctx, hostexec.GitCall{
+		Dir:       repo,
+		Args:      []string{"fetch", "--quiet", releasestep.Remote},
+		Remote:    true,
+		WaitDelay: originFetchGrace,
+	}); err != nil {
 		return fmt.Errorf("fetch %s for revision %s: %w", releasestep.Remote, revision, err)
 	}
 	return nil
