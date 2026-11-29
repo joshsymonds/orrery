@@ -125,6 +125,24 @@ func (f *fakeEvidence) AttachEvidence(
 	return connect.NewResponse(&v1.AttachEvidenceResponse{Runs: f.runs}), nil
 }
 
+// ListCaptures implements enginev1connect.EvidenceHandler. The evidence tests do not list captures, so it is
+// unimplemented.
+func (f *fakeEvidence) ListCaptures(
+	_ context.Context,
+	_ *connect.Request[v1.ListCapturesRequest],
+) (*connect.Response[v1.ListCapturesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ListCaptures is not faked"))
+}
+
+// LeaveEvidence implements enginev1connect.EvidenceHandler. The evidence tests do not leave briefs, so it is
+// unimplemented.
+func (f *fakeEvidence) LeaveEvidence(
+	_ context.Context,
+	_ *connect.Request[v1.LeaveEvidenceRequest],
+) (*connect.Response[v1.LeaveEvidenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("LeaveEvidence is not faked"))
+}
+
 // serveEvidence serves fake as Evidence on the session socket beside a daemon socket in a temporary directory. It
 // returns the daemon socket path that `--socket` names. The server is closed at cleanup.
 func serveEvidence(t *testing.T, fake *fakeEvidence) string {

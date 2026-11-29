@@ -37,8 +37,8 @@ const briefGathererLimit = 3
 // answers, and what it left. Argv and Files keep their order. Briefs holds the ids of the runs, which the store returns
 // in id order. Limit is the
 // time limit in seconds. State is running until the capture ends, and Grant and Holder name the pool grant and holder it
-// runs under. Artifacts are the files it kept, in order, and Delivered is set once the step that asked for it has been told
-// it ended.
+// runs under. Started is when that grant was recorded, and is zero until then. Artifacts are the files it kept, in
+// order, and Delivered is set once the step that asked for it has been told it ended.
 // Times are stored at whole seconds, and Ended is zero while the capture runs.
 type Capture struct {
 	ID          string
@@ -65,17 +65,21 @@ type Capture struct {
 	Artifacts   []EvidenceArtifact
 	Delivered   bool
 	Created     time.Time
+	Started     time.Time
 	Ended       time.Time
 }
 
 // EvidenceGatherer is one gatherer step of an epic, numbered by Seq in the order the epic started them. Ended is zero
-// while the gatherer runs, and an epic has at most one running gatherer.
+// while the gatherer runs, and an epic has at most one running gatherer. Progress is set once the gatherer has reported
+// progress, and EndReason is the reason it gave for the briefs it left unattached when it ended.
 type EvidenceGatherer struct {
-	Epic    string
-	Seq     int64
-	Step    string
-	Started time.Time
-	Ended   time.Time
+	Epic      string
+	Seq       int64
+	Step      string
+	Started   time.Time
+	Ended     time.Time
+	Progress  bool
+	EndReason string
 }
 
 // AddCapture stores c as a running capture in one write, with its files and briefs in the order given.
@@ -107,15 +111,15 @@ func (s *Store) AddCapture(ctx context.Context, capture Capture) error {
 	})
 }
 
-// SetCaptureGrant records the pool grant and holder that a running capture runs under. A capture in any other state is
-// ErrEvidenceState, and an unknown capture is ErrNoCapture.
-func (s *Store) SetCaptureGrant(ctx context.Context, id, grant, holder string) error {
+// SetCaptureGrant records the pool grant and holder that a running capture runs under, and at as when it started. A
+// capture in any other state is ErrEvidenceState, and an unknown capture is ErrNoCapture.
+func (s *Store) SetCaptureGrant(ctx context.Context, id, grant, holder string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := requireCaptureState(ctx, queries, id, captureRunning); err != nil {
 			return err
 		}
 		if err := queries.SetEvidenceCaptureGrant(ctx, sqlcgen.SetEvidenceCaptureGrantParams{
-			GrantID: grant, Holder: holder, ID: id,
+			GrantID: grant, Holder: holder, Started: at.Unix(), ID: id,
 		}); err != nil {
 			return fmt.Errorf("set grant of capture %s: %w", id, err)
 		}
@@ -274,6 +278,9 @@ func captureWith(
 		LogHash: stored.LogHash, LogBytes: stored.LogBytes, StderrHash: stored.StderrHash,
 		StderrBytes: stored.StderrBytes, Artifacts: mapInOrder(files, captureArtifactOf),
 		Delivered: stored.Delivered != 0, Created: time.Unix(stored.Created, 0),
+	}
+	if stored.Started != 0 {
+		capture.Started = time.Unix(stored.Started, 0)
 	}
 	if stored.Ended != 0 {
 		capture.Ended = time.Unix(stored.Ended, 0)
@@ -543,6 +550,18 @@ func (s *Store) OpenBriefs(ctx context.Context, epic string) ([]EvidenceRun, err
 	return evidenceRunsOf(stored, artifacts)
 }
 
+// CountOpenBriefsAt returns how many captured runs of repository are waiting or gathering at commit: the briefs a
+// capture of that commit could still answer.
+func (s *Store) CountOpenBriefsAt(ctx context.Context, repository, commit string) (int, error) {
+	count, err := sqlcgen.New(s.read).CountOpenEvidenceBriefsAt(ctx, sqlcgen.CountOpenEvidenceBriefsAtParams{
+		Repository: repository, Commit: commit,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("count open briefs at %s: %w", commit, err)
+	}
+	return int(count), nil
+}
+
 // EpicsWithWaitingBriefs returns the ids of the epics that hold a waiting captured run, ordered by id.
 func (s *Store) EpicsWithWaitingBriefs(ctx context.Context) ([]string, error) {
 	epics, err := sqlcgen.New(s.read).ListEpicsWithWaitingBriefs(ctx)
@@ -623,13 +642,13 @@ func takeBrief(ctx context.Context, queries *sqlcgen.Queries, id, step string) e
 // count reaches briefGathererLimit ends as not captured, with the reason "left unattached by 3 gatherers", so no
 // judge starts for it. The briefs that went back to waiting are returned as stored. A step that is not the running
 // gatherer of epic is ErrGathererNotRunning and changes nothing. leftReason is the reason the gatherer gives for the
-// briefs it leaves unattached; no column keeps it, so the store does not record it.
+// briefs it leaves unattached, and the gatherer keeps it as its end reason.
 func (s *Store) EndEvidenceGatherer(
-	ctx context.Context, epic, step, _ string, at time.Time,
+	ctx context.Context, epic, step, leftReason string, at time.Time,
 ) ([]EvidenceRun, error) {
 	var released []EvidenceRun
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
-		waiting, err := endGathererBriefs(ctx, queries, epic, step, at)
+		waiting, err := endGathererBriefs(ctx, queries, epic, step, leftReason, at)
 		if err != nil {
 			return err
 		}
@@ -646,10 +665,10 @@ func (s *Store) EndEvidenceGatherer(
 // step held that went back to waiting. A brief a running capture answers stays gathering, and a brief that reaches
 // briefGathererLimit gatherers ends not captured.
 func endGathererBriefs(
-	ctx context.Context, queries *sqlcgen.Queries, epic, step string, at time.Time,
+	ctx context.Context, queries *sqlcgen.Queries, epic, step, leftReason string, at time.Time,
 ) ([]string, error) {
 	ended, err := queries.EndEvidenceGatherer(ctx, sqlcgen.EndEvidenceGathererParams{
-		Ended: at.Unix(), Epic: epic, Step: step,
+		Ended: at.Unix(), EndReason: leftReason, Epic: epic, Step: step,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("end gatherer %s of epic %s: %w", step, epic, err)
@@ -742,9 +761,38 @@ func (s *Store) EvidenceGathererOf(ctx context.Context, step string) (EvidenceGa
 func gathererOf(stored sqlcgen.EvidenceGatherer) EvidenceGatherer {
 	gatherer := EvidenceGatherer{
 		Epic: stored.Epic, Seq: stored.Seq, Step: stored.Step, Started: time.Unix(stored.Started, 0),
+		Progress: stored.Progress != 0, EndReason: stored.EndReason,
 	}
 	if stored.Ended != 0 {
 		gatherer.Ended = time.Unix(stored.Ended, 0)
 	}
 	return gatherer
+}
+
+// BriefHistory is what a captured run went through before its current gatherer. Gatherers are the earlier gatherers
+// that held it, in the order they started, and Captures are the captures it was linked to that captured nothing.
+type BriefHistory struct {
+	Gatherers []EvidenceGatherer
+	Captures  []Capture
+}
+
+// LeaveEvidenceBriefs leaves the captured runs of epic that step holds unattached, for reason, as at, and returns the
+// runs as stored. It is not implemented yet, so it returns an error matching errors.ErrUnsupported.
+func (s *Store) LeaveEvidenceBriefs(
+	_ context.Context, _, _, _ string, _ []string, _ time.Time,
+) ([]EvidenceRun, error) {
+	return []EvidenceRun{}, fmt.Errorf("leave evidence briefs: %w", errors.ErrUnsupported)
+}
+
+// MarkEvidenceGathererProgress records that the gatherer step has reported progress. It is not implemented yet, so it
+// returns an error matching errors.ErrUnsupported.
+func (s *Store) MarkEvidenceGathererProgress(_ context.Context, _ string) error {
+	return fmt.Errorf("mark gatherer progress: %w", errors.ErrUnsupported)
+}
+
+// BriefHistory returns the history of the captured run whose id is run. It is not implemented yet, so it returns an
+// error matching errors.ErrUnsupported.
+func (s *Store) BriefHistory(_ context.Context, _ string) (BriefHistory, error) {
+	return BriefHistory{Gatherers: []EvidenceGatherer{}, Captures: []Capture{}},
+		fmt.Errorf("brief history: %w", errors.ErrUnsupported)
 }

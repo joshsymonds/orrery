@@ -1114,7 +1114,7 @@ CREATE TABLE evidence_captures (
     delivered INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-);
+, started INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX evidence_captures_repository_commit ON evidence_captures (repository, commit_sha);
 CREATE TABLE evidence_capture_files (
     capture TEXT NOT NULL,
@@ -1136,7 +1136,7 @@ CREATE TABLE evidence_gatherers (
     seq INTEGER NOT NULL,
     step TEXT NOT NULL,
     started INTEGER NOT NULL,
-    ended INTEGER NOT NULL DEFAULT 0,
+    ended INTEGER NOT NULL DEFAULT 0, progress INTEGER NOT NULL DEFAULT 0, end_reason TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE UNIQUE INDEX evidence_gatherers_step ON evidence_gatherers (step);
@@ -1237,6 +1237,11 @@ CREATE TABLE epic_question_calls (
     reason TEXT NOT NULL,
     PRIMARY KEY (epic, question, turn)
 );
+CREATE TABLE evidence_brief_gatherers (
+    run TEXT NOT NULL,
+    step TEXT NOT NULL,
+    PRIMARY KEY (run, step)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1269,6 +1274,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,128,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

@@ -61,6 +61,22 @@ func (f *fakeCaptureEvidence) received() ([]*v1.CaptureEvidenceRequest, []*v1.At
 	return f.captures, f.attaches
 }
 
+// ListCaptures and LeaveEvidence are the Evidence RPCs these tests do not call, so the fake refuses them as
+// unimplemented.
+func (f *fakeEvidence) ListCaptures(
+	_ context.Context,
+	_ *connect.Request[v1.ListCapturesRequest],
+) (*connect.Response[v1.ListCapturesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ListCaptures is not faked"))
+}
+
+func (f *fakeEvidence) LeaveEvidence(
+	_ context.Context,
+	_ *connect.Request[v1.LeaveEvidenceRequest],
+) (*connect.Response[v1.LeaveEvidenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("LeaveEvidence is not faked"))
+}
+
 // newCaptureFake returns a fake whose captures answer with capture-7 and whose attaches answer with no runs.
 func newCaptureFake() *fakeCaptureEvidence {
 	return &fakeCaptureEvidence{

@@ -85,6 +85,10 @@ const (
 	EvidenceCaptureEvidenceProcedure = "/orrery.engine.v1.Evidence/CaptureEvidence"
 	// EvidenceAttachEvidenceProcedure is the fully-qualified name of the Evidence's AttachEvidence RPC.
 	EvidenceAttachEvidenceProcedure = "/orrery.engine.v1.Evidence/AttachEvidence"
+	// EvidenceListCapturesProcedure is the fully-qualified name of the Evidence's ListCaptures RPC.
+	EvidenceListCapturesProcedure = "/orrery.engine.v1.Evidence/ListCaptures"
+	// EvidenceLeaveEvidenceProcedure is the fully-qualified name of the Evidence's LeaveEvidence RPC.
+	EvidenceLeaveEvidenceProcedure = "/orrery.engine.v1.Evidence/LeaveEvidence"
 )
 
 // EpicsClient is a client for the orrery.engine.v1.Epics service.
@@ -707,6 +711,10 @@ type EvidenceClient interface {
 	CaptureEvidence(context.Context, *connect.Request[v1.CaptureEvidenceRequest]) (*connect.Response[v1.CaptureEvidenceResponse], error)
 	// AttachEvidence attaches a capture to the evidence runs it answers, and returns those runs as stored.
 	AttachEvidence(context.Context, *connect.Request[v1.AttachEvidenceRequest]) (*connect.Response[v1.AttachEvidenceResponse], error)
+	// ListCaptures returns the captures at a commit, one rendered line per capture.
+	ListCaptures(context.Context, *connect.Request[v1.ListCapturesRequest]) (*connect.Response[v1.ListCapturesResponse], error)
+	// LeaveEvidence leaves the evidence runs unattached for the reason given, and returns those runs as stored.
+	LeaveEvidence(context.Context, *connect.Request[v1.LeaveEvidenceRequest]) (*connect.Response[v1.LeaveEvidenceResponse], error)
 }
 
 // NewEvidenceClient constructs a client for the orrery.engine.v1.Evidence service. By default, it
@@ -750,6 +758,18 @@ func NewEvidenceClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 			connect.WithSchema(evidenceMethods.ByName("AttachEvidence")),
 			connect.WithClientOptions(opts...),
 		),
+		listCaptures: connect.NewClient[v1.ListCapturesRequest, v1.ListCapturesResponse](
+			httpClient,
+			baseURL+EvidenceListCapturesProcedure,
+			connect.WithSchema(evidenceMethods.ByName("ListCaptures")),
+			connect.WithClientOptions(opts...),
+		),
+		leaveEvidence: connect.NewClient[v1.LeaveEvidenceRequest, v1.LeaveEvidenceResponse](
+			httpClient,
+			baseURL+EvidenceLeaveEvidenceProcedure,
+			connect.WithSchema(evidenceMethods.ByName("LeaveEvidence")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -760,6 +780,8 @@ type evidenceClient struct {
 	getEvidenceArtifact *connect.Client[v1.GetEvidenceArtifactRequest, v1.GetEvidenceArtifactResponse]
 	captureEvidence     *connect.Client[v1.CaptureEvidenceRequest, v1.CaptureEvidenceResponse]
 	attachEvidence      *connect.Client[v1.AttachEvidenceRequest, v1.AttachEvidenceResponse]
+	listCaptures        *connect.Client[v1.ListCapturesRequest, v1.ListCapturesResponse]
+	leaveEvidence       *connect.Client[v1.LeaveEvidenceRequest, v1.LeaveEvidenceResponse]
 }
 
 // RunEvidence calls orrery.engine.v1.Evidence.RunEvidence.
@@ -787,6 +809,16 @@ func (c *evidenceClient) AttachEvidence(ctx context.Context, req *connect.Reques
 	return c.attachEvidence.CallUnary(ctx, req)
 }
 
+// ListCaptures calls orrery.engine.v1.Evidence.ListCaptures.
+func (c *evidenceClient) ListCaptures(ctx context.Context, req *connect.Request[v1.ListCapturesRequest]) (*connect.Response[v1.ListCapturesResponse], error) {
+	return c.listCaptures.CallUnary(ctx, req)
+}
+
+// LeaveEvidence calls orrery.engine.v1.Evidence.LeaveEvidence.
+func (c *evidenceClient) LeaveEvidence(ctx context.Context, req *connect.Request[v1.LeaveEvidenceRequest]) (*connect.Response[v1.LeaveEvidenceResponse], error) {
+	return c.leaveEvidence.CallUnary(ctx, req)
+}
+
 // EvidenceHandler is an implementation of the orrery.engine.v1.Evidence service.
 type EvidenceHandler interface {
 	// RunEvidence runs an item's evidence at a revision for one phase and returns the run.
@@ -799,6 +831,10 @@ type EvidenceHandler interface {
 	CaptureEvidence(context.Context, *connect.Request[v1.CaptureEvidenceRequest]) (*connect.Response[v1.CaptureEvidenceResponse], error)
 	// AttachEvidence attaches a capture to the evidence runs it answers, and returns those runs as stored.
 	AttachEvidence(context.Context, *connect.Request[v1.AttachEvidenceRequest]) (*connect.Response[v1.AttachEvidenceResponse], error)
+	// ListCaptures returns the captures at a commit, one rendered line per capture.
+	ListCaptures(context.Context, *connect.Request[v1.ListCapturesRequest]) (*connect.Response[v1.ListCapturesResponse], error)
+	// LeaveEvidence leaves the evidence runs unattached for the reason given, and returns those runs as stored.
+	LeaveEvidence(context.Context, *connect.Request[v1.LeaveEvidenceRequest]) (*connect.Response[v1.LeaveEvidenceResponse], error)
 }
 
 // NewEvidenceHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -838,6 +874,18 @@ func NewEvidenceHandler(svc EvidenceHandler, opts ...connect.HandlerOption) (str
 		connect.WithSchema(evidenceMethods.ByName("AttachEvidence")),
 		connect.WithHandlerOptions(opts...),
 	)
+	evidenceListCapturesHandler := connect.NewUnaryHandler(
+		EvidenceListCapturesProcedure,
+		svc.ListCaptures,
+		connect.WithSchema(evidenceMethods.ByName("ListCaptures")),
+		connect.WithHandlerOptions(opts...),
+	)
+	evidenceLeaveEvidenceHandler := connect.NewUnaryHandler(
+		EvidenceLeaveEvidenceProcedure,
+		svc.LeaveEvidence,
+		connect.WithSchema(evidenceMethods.ByName("LeaveEvidence")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.engine.v1.Evidence/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case EvidenceRunEvidenceProcedure:
@@ -850,6 +898,10 @@ func NewEvidenceHandler(svc EvidenceHandler, opts ...connect.HandlerOption) (str
 			evidenceCaptureEvidenceHandler.ServeHTTP(w, r)
 		case EvidenceAttachEvidenceProcedure:
 			evidenceAttachEvidenceHandler.ServeHTTP(w, r)
+		case EvidenceListCapturesProcedure:
+			evidenceListCapturesHandler.ServeHTTP(w, r)
+		case EvidenceLeaveEvidenceProcedure:
+			evidenceLeaveEvidenceHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -877,4 +929,12 @@ func (UnimplementedEvidenceHandler) CaptureEvidence(context.Context, *connect.Re
 
 func (UnimplementedEvidenceHandler) AttachEvidence(context.Context, *connect.Request[v1.AttachEvidenceRequest]) (*connect.Response[v1.AttachEvidenceResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Evidence.AttachEvidence is not implemented"))
+}
+
+func (UnimplementedEvidenceHandler) ListCaptures(context.Context, *connect.Request[v1.ListCapturesRequest]) (*connect.Response[v1.ListCapturesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Evidence.ListCaptures is not implemented"))
+}
+
+func (UnimplementedEvidenceHandler) LeaveEvidence(context.Context, *connect.Request[v1.LeaveEvidenceRequest]) (*connect.Response[v1.LeaveEvidenceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Evidence.LeaveEvidence is not implemented"))
 }

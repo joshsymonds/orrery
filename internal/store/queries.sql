@@ -1485,7 +1485,7 @@ SELECT * FROM evidence_captures WHERE id = ?;
 SELECT state FROM evidence_captures WHERE id = ?;
 
 -- name: SetEvidenceCaptureGrant :exec
-UPDATE evidence_captures SET grant_id = ?, holder = ? WHERE id = ?;
+UPDATE evidence_captures SET grant_id = ?, holder = ?, started = ? WHERE id = ?;
 
 -- name: RecordEvidenceCaptureEnd :exec
 UPDATE evidence_captures SET exit = ?, timed_out = ?, not_captured = ?, log_hash = ?, log_bytes = ?, stderr_hash = ?,
@@ -1557,7 +1557,7 @@ VALUES (sqlc.arg(epic),
 RETURNING *;
 
 -- name: EndEvidenceGatherer :execrows
-UPDATE evidence_gatherers SET ended = sqlc.arg(ended)
+UPDATE evidence_gatherers SET ended = sqlc.arg(ended), end_reason = sqlc.arg(end_reason)
 WHERE epic = sqlc.arg(epic) AND step = sqlc.arg(step) AND ended = 0;
 
 -- name: GetRunningEvidenceGatherer :one
@@ -1568,6 +1568,31 @@ SELECT * FROM evidence_gatherers WHERE ended = 0 ORDER BY epic, seq;
 
 -- name: GetEvidenceGathererOf :one
 SELECT * FROM evidence_gatherers WHERE step = ?;
+
+-- name: InsertEvidenceBriefGatherer :exec
+INSERT INTO evidence_brief_gatherers (run, step) VALUES (?, ?) ON CONFLICT (run, step) DO NOTHING;
+
+-- name: ListEvidenceBriefGatherers :many
+SELECT * FROM evidence_gatherers
+WHERE step IN (SELECT b.step FROM evidence_brief_gatherers b WHERE b.run = ?)
+ORDER BY started, seq;
+
+-- name: MarkEvidenceGathererProgress :exec
+UPDATE evidence_gatherers SET progress = 1 WHERE step = ?;
+
+-- name: CountEvidenceCapturesOfStep :one
+SELECT COUNT(*) FROM evidence_captures WHERE step = ?;
+
+-- name: CountOpenEvidenceBriefsAt :one
+SELECT COUNT(*) FROM evidence_runs
+WHERE source = 'captured' AND state IN ('waiting', 'gathering')
+    AND epic IN (SELECT epics.id FROM epics WHERE epics.repository = sqlc.arg(repository))
+    AND revision = sqlc.arg(commit);
+
+-- name: ListEndedCapturesOfBrief :many
+SELECT * FROM evidence_captures
+WHERE state = 'ended' AND id IN (SELECT b.capture FROM evidence_capture_briefs b WHERE b.run = ?)
+ORDER BY ended, id;
 
 -- name: InsertDueResume :exec
 INSERT INTO due_resumes (id, kind, target, resets, state)
