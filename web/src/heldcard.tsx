@@ -55,12 +55,13 @@ export interface HeldCardProps extends HeldHead {
   children?: ComponentChildren;
 }
 
-// heldMark draws the mark a thing's row has in the inbox's tree: a design's mark; a contract's doc, tinted by tone, or its
-// epic's rim once it has one (round 8, contractMark); and an epic's EpicMark at 24, which EpicRow draws from the epic's
-// detail. An epic with no detail draws the mark with no requirements.
+// heldMark draws the mark a thing's row has in the inbox's tree: a design's mark, which the list of a conversation's designs
+// leads with too; a contract's doc, tinted by tone, or its epic's rim once it has one (round 8, contractMark); and an epic's
+// EpicMark at 24, which EpicRow draws from the epic's detail. An epic with no detail draws the mark with no requirements.
 function heldMark(kind: HeldKind, mark: MarkDetail | null, tone: ContractTone | undefined): JSX.Element {
   switch (kind) {
     case "design":
+    case "designs":
       return (
         <svg class="icon design-mark" viewBox="0 0 16 16" aria-hidden="true">
           <path d={designMark} />

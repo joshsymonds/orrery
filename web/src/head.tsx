@@ -42,10 +42,12 @@ export interface HeadProps {
   usage?: JSX.Element;
 }
 
-// HeadWorkLinks is what the title row's work links draw: the things the conversation works on, and what a link opens.
+// HeadWorkLinks is what the title row's work links draw: the things the conversation works on, what a link opens, and what
+// "+n" calls, which holds the list of all of them.
 export interface HeadWorkLinks {
   items: readonly WorkLinkItem[];
   onOpen: (item: WorkLinkItem) => void;
+  onAll: () => void;
 }
 
 // HeadMenu is what the More menu's items do. openWindow opens the conversation in a window of its own (round 8, D7: it moved
@@ -131,7 +133,7 @@ export function Head({
   // name, so the title keeps its own line and the commands keep their room (round 8, the phone's subject-epic).
   const links =
     workLinks === undefined ? null : (
-      <WorkLink items={workLinks.items} narrow={narrow} lit={sheetKey} onOpen={workLinks.onOpen} />
+      <WorkLink items={workLinks.items} narrow={narrow} lit={sheetKey} onOpen={workLinks.onOpen} onAll={workLinks.onAll} />
     );
   return (
     <div class="convo-head" data-fold={fold}>

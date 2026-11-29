@@ -74,20 +74,23 @@ export function railLineage(project: Project, open: string): LineageConvo[] {
     .filter((convo): convo is LineageConvo => convo !== null);
 }
 
-// lineageConvo is a conversation's lineage at open, or null when it works no design and steers no open designless thing.
+// lineageConvo is a conversation's lineage at open, or null when it works no design, steers no open designless thing and does
+// not hold the list of its designs. open is designs:<convo key> while that list is held, and the conversation is then held,
+// its mark the neck, with no mark of its own open (round 8, subject-many-open).
 function lineageConvo(convo: Convo, open: string): LineageConvo | null {
   const designs = convo.designs ?? [];
   const designed = new Set(designs.flatMap((node) => node.hung.map((hung) => hung.key)));
   const own = [...convo.hung, ...convo.folded]
     .filter((hung) => hung.key === open && !designed.has(hung.key))
     .map((hung) => lineageMark(hung, open));
-  if (designs.length === 0 && own.length === 0) {
+  const holdsList = open === `designs:${convo.key}`;
+  if (designs.length === 0 && own.length === 0 && !holdsList) {
     return null;
   }
   const holdsDesign = designs.some((node) => node.key === open || node.hung.some((hung) => hung.key === open));
   return {
     key: convo.key,
-    held: own.length > 0 || holdsDesign,
+    held: own.length > 0 || holdsDesign || holdsList,
     own,
     designs: designs.map((node) => ({
       key: node.key,

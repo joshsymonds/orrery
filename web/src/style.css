@@ -1193,16 +1193,21 @@ section.page.leave { animation: move-leave var(--o-move-leave); }
 @media (min-width: 760px) {
   .convo-head > .title-row .acts { flex: 1 1 auto; justify-content: flex-end; margin-left: 0; }
 }
-/* The work links: a conversation's things as plain links, each its mark and its name, with no pill, chevron or state. Their
-   icons are the title row's own, reset to the mark's size, and the "+n" control opens its menu under the links. */
-.wlinks { position: relative; display: flex; align-items: center; gap: var(--o-space-4); min-width: 0; margin-right: auto; }
+/* The work links (round 8, D9): a dot after the title, then each thing a conversation works on as a plain link of its face
+   and its name, bold at the body size, with no pill, chevron or state; then "+n" in the plain weight, which holds the list of
+   all of them. Their icons are the title row's own, reset to the mark's size. A contract's doc takes its state's tone. */
+.wlinks { position: relative; display: flex; align-items: center; gap: var(--o-space-12); min-width: 0; margin-right: auto; }
+.wsep { flex: none; color: var(--o-ink-4); }
 .title-row .wlinks .icon { width: var(--o-size-icon); height: var(--o-size-icon); min-height: 0; padding: 0; border: 0; background: none; color: var(--o-ink-3); cursor: default; }
-.wlink { display: inline-flex; align-items: center; gap: var(--o-space-4); min-width: 0; min-height: 0; max-width: calc(var(--o-space-48) * 4); padding: 0 var(--o-space-4); border: 0; background: none; color: var(--o-ink-2); font: var(--o-type-small); white-space: nowrap; cursor: pointer; appearance: none; -webkit-appearance: none; }
+.wlink { display: inline-flex; align-items: center; gap: var(--o-space-4); flex: none; min-width: 0; min-height: 0; max-width: calc(var(--o-space-48) * 4); padding: 0 var(--o-space-4); border: 0; border-radius: var(--o-radius-2); background: none; color: var(--o-ink-1); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); white-space: nowrap; cursor: pointer; appearance: none; -webkit-appearance: none; }
+.wlink > :first-child { flex: none; }
 .wlink .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.wlink:hover, .wlink:hover .icon { color: var(--o-ink-1); }
-.wlink-more { flex: none; min-height: 0; padding: 0 var(--o-space-4); border: 0; background: none; color: var(--o-ink-3); font: var(--o-type-small); white-space: nowrap; cursor: pointer; appearance: none; -webkit-appearance: none; }
-.wlink-more:hover, .wlink-more[aria-expanded="true"] { color: var(--o-ink-1); }
-.wlinks .menu { position: absolute; top: calc(100% + var(--o-space-4)); left: 0; z-index: var(--o-z-menu); }
+.wlink:hover .nm { text-decoration: underline; text-underline-offset: var(--o-space-2); }
+.wlink.all { color: var(--o-ink-2); font-weight: var(--o-font-weight-regular); }
+.wlink-doc { display: grid; place-items: center; }
+.title-row .wlink-doc[data-tone="attention"] .icon { color: var(--o-role-attention); }
+.title-row .wlink-doc[data-tone="ok"] .icon { color: var(--o-role-ok); }
+.title-row .wlink-doc[data-tone="aside"] .icon { color: var(--o-ink-4); }
 /* A design's face (round 8, designFace): a grid of one dot per contract, three to a row, two for up to four and one for one,
    each dot in its contract's tone: attention, live, engine or ok in its role's colour, a quiet one at ink 4, and a draft (set
    aside, stopped, closed) a hollow ring. */
@@ -1272,7 +1277,9 @@ section.page.leave { animation: move-leave var(--o-move-leave); }
   .convo-head > .title-row .crumbs { display: grid; flex: 1 1 0; grid-template-columns: minmax(0, auto) minmax(0, auto); justify-content: start; column-gap: var(--o-space-8); row-gap: 0; }
   .convo-head > .title-row .crumb.here { grid-column: 1 / -1; }
   .convo-head > .title-row .crumb.work { display: flex; min-width: 0; }
-  .convo-head > .title-row .crumb.work .wlinks { min-width: 0; margin-right: 0; overflow: hidden; }
+  .convo-head > .title-row .crumb.work .wlinks { min-width: 0; margin-right: 0; overflow: hidden; gap: var(--o-space-4); }
+  /* On the phone a work link is at the small size, still bold (round 8's touch title row). */
+  .convo-head > .title-row .crumb.work .wlink { font: var(--o-type-small); font-weight: var(--o-font-weight-bold); }
   /* The usage readout keeps its figure and drops its word, as the context drops its name. */
   .convo-head > .title-row .usage-readout-name { display: none; }
   .convo-head > .title-row .sep { display: none; }
@@ -2404,6 +2411,39 @@ button.block:hover { --ground: var(--o-surface-raised); }
 .held-sheet .held-pills { gap: var(--o-space-4); }
 .convo-head > .head-band { height: var(--o-space-8); background: var(--o-surface-raised); }
 .wlink[aria-current="true"] { border-radius: var(--o-radius-2); background: var(--o-surface-raised); }
+
+/* The list of all a conversation works on (round 8, designsPage and holdRows), held as its card or the phone's sheet. A row is
+   a press: its face, its name in bold, and under them where it stands and, in attention, what it asks. A design heads its
+   block as in the inbox (D17, D18): its face and short name are a tab on the well's ground, the word design beside the tab,
+   its line on the page under the tab, then its contracts and epics in the well, each beginning under the design's name
+   (--name-at). What the conversation steers with no design follows, under its word. */
+.designs-list { --name-at: calc(var(--o-space-4) + var(--o-size-gauge) + var(--o-space-8)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-8); padding: var(--o-space-16) var(--o-space-24); }
+.held-sheet .designs-list { padding: var(--o-space-12) var(--o-layout-page-pad-phone) var(--o-space-8) calc(var(--o-space-8) + var(--o-layout-page-pad-phone)); }
+.hgroup { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-2); padding: var(--o-space-4) 0; }
+.hgroup > .rlabel { padding: 0 0 var(--o-space-2); color: var(--o-ink-3); font: var(--o-type-label); }
+.hrow { display: grid; grid-template-columns: var(--o-size-gauge) minmax(0, 1fr); column-gap: var(--o-space-8); align-items: center; width: 100%; min-width: 0; margin: 0; padding: var(--o-space-4) var(--o-space-8) var(--o-space-4) 0; border: 0; border-radius: var(--o-radius-2); background: none; color: var(--o-ink-2); font: var(--o-type-small); text-align: left; cursor: pointer; appearance: none; -webkit-appearance: none; }
+.hrow:hover { background: var(--o-surface-raised); }
+.hrow > :first-child { grid-row: 1 / span 2; justify-self: center; align-self: start; }
+.hrow .nm { min-width: 0; overflow: hidden; color: var(--o-ink-1); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); text-overflow: ellipsis; white-space: nowrap; }
+.hrow .st, .hrow .sub { grid-column: 2; min-width: 0; overflow: hidden; color: var(--o-ink-3); text-overflow: ellipsis; white-space: nowrap; }
+.hrow .sub > .icon { display: inline-block; margin-right: var(--o-space-4); vertical-align: text-bottom; }
+.hrow[data-tone="live"] .st { color: var(--o-role-live); }
+.hrow[data-tone="attention"] .sub { color: var(--o-role-attention); }
+.hrow .hdoc { display: grid; place-items: center; color: var(--o-ink-3); }
+.hgroup.nest { gap: 0; margin: 0; padding: var(--o-space-4); border-radius: var(--o-radius-2); background: var(--o-surface-well); }
+.hgroup.nest > .hrow.design { grid-template-columns: fit-content(60%) minmax(0, 1fr); column-gap: 0; padding: 0; border-radius: 0; }
+.hgroup.nest > .hrow.design:hover { background: none; }
+.hgroup.nest > .hrow.design:hover .nm { text-decoration: underline; text-underline-offset: var(--o-space-2); }
+.hrow.design > .dtab { position: relative; display: flex; grid-row: auto; justify-self: start; align-self: auto; align-items: center; gap: var(--o-space-8); min-width: 0; padding: var(--o-space-4) var(--o-space-12) var(--o-space-4) var(--o-space-4); border-radius: var(--o-radius-2) var(--o-radius-2) 0 0; background: var(--o-surface-side); }
+.hrow.design > .dtab > :first-child { flex: none; min-width: var(--o-size-gauge); justify-content: center; }
+.hrow.design > .rlabel { grid-column: 2; justify-self: end; padding: 0 var(--o-space-8) 0 var(--o-space-12); color: var(--o-ink-3); font: var(--o-type-label); }
+.hrow.design > .st, .hrow.design > .sub { grid-column: 1 / -1; padding: 0 var(--o-space-8) var(--o-space-4) var(--name-at); background: var(--o-surface-side); }
+.hrow.design > .st { padding-top: var(--o-space-2); border-top-right-radius: var(--o-radius-2); }
+.hrow.design > :last-child:not(.dtab, .rlabel) { border-bottom-left-radius: var(--o-radius-2); border-bottom-right-radius: var(--o-radius-2); }
+.hkids { padding: 0 var(--o-space-4) var(--o-space-4) 0; border-radius: 0 0 var(--o-radius-2) var(--o-radius-2); background: var(--o-surface-side); }
+.hgroup.nest > .hrow.design:has(+ .hkids) > :last-child { border-radius: 0; }
+.hkids .hrow { margin-left: calc(var(--name-at) - var(--o-space-8)); padding-left: var(--o-space-8); width: calc(100% - var(--name-at) + var(--o-space-8)); }
+.hkids .hrow .nm { font-weight: var(--o-font-weight-regular); }
 
 /* The held move (D22, the owner's correction of D20). Opening, the chat pushes over while the neck grows out of its row to the
    inbox's edge; then a line runs from the row up the card's spine to its top; then the card folds down from the top, its whole

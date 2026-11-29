@@ -203,7 +203,7 @@ test("ContractTile: under 760px the contract is the title row's one work link, a
     },
     async (container) => {
       await settle(t.signal, () => workLinkNames(container).length === 1, "the contract's work link is drawn");
-      assertNone(container.querySelector(".title-row .wlink-more"), "no +n control is drawn for one link");
+      assertNone(container.querySelector(".title-row .wlink.all"), "no +n control is drawn for one link");
     },
   ));
 

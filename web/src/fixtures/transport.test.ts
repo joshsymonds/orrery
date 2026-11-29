@@ -163,9 +163,10 @@ function workRail(root: HTMLElement): boolean {
   );
 }
 
-// workRailGroup is Page/work-rail-group: pane %22's +n control is pressed, so its menu is open with a row for each of its four things.
+// workRailGroup is Page/work-rail-group: pane %22's +n control is pressed, so the list of its four things is held (round 8's
+// designsPage), titled by how many things it holds.
 function workRailGroup(root: HTMLElement): boolean {
-  return root.querySelectorAll(".title-row .menu [role='menuitem']").length === 4;
+  return root.querySelector(':is(article.held-card, .held-sheet)[data-kind="designs"] .held-title')?.textContent === "4 things";
 }
 
 // orchardTitle is pane %13's line, which its reader draws once the fixture world has loaded.
@@ -1355,7 +1356,7 @@ test("FixtureTransport: page/work-rail names the buoy session's work in its titl
   );
 });
 
-test("FixtureTransport: page/work-rail-group opens pane %22's +n menu, which lists its four things", (t) => {
+test("FixtureTransport: page/work-rail-group holds pane %22's list of its four things, from its +n", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
@@ -1363,7 +1364,7 @@ test("FixtureTransport: page/work-rail-group opens pane %22's +n menu, which lis
     workRailGroup,
     (root) => {
       assertNoFailure(root);
-      assert.ok(workRailGroup(root), "the menu is open with four rows");
+      assert.ok(workRailGroup(root), "the list holds its four things");
     },
   );
 });

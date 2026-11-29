@@ -66,6 +66,10 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // DesignCard draws a design held at the desk: its state, then its contracts in position order, each with its state. Round 6
   // draws a design's contracts as Work cards, and no design's record.
   "design-card": { replacement: "WorkCard", epic: "F4" },
+  // DesignsList draws the list of all a conversation works on, which "+n" in its title holds as a card: each design a block
+  // headed by its tab, its epics in its well, then what it steers with no design. Round 6 draws a conversation's things as
+  // its Work cards.
+  "designs-list": { replacement: "WorkCard", epic: "F4" },
   // DesignFace draws a design's face: a grid of one dot per contract in its tone, or the design's mark with none. Round 6 draws
   // no design, and the rail's tiles, which draw a thing's face, stand nearest.
   "design-face": { replacement: "Tile", epic: "F3" },

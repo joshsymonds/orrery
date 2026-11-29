@@ -120,6 +120,12 @@ function idOf(hung: Hung): string {
   return hung.kind === "epic" ? hung.listed.id : hung.contract.id;
 }
 
+// standIn reports whether design is the stand-in the server makes for a contract proposed with no design: a design of one
+// whose id is its one contract's own. A real design with one contract is a design like any other, and is drawn (round 8).
+export function standIn(design: Design): boolean {
+  return design.ofOne && design.contracts.length === 1 && design.contracts[0].id === design.id;
+}
+
 // byCreated orders designs by when they were created, then by id.
 function byCreated(left: Design, right: Design): number {
   return Number(left.created - right.created) || left.id.localeCompare(right.id);
@@ -224,13 +230,13 @@ export function buildTree(input: TreeInput): Project[] {
     });
   }
 
-  // A design that is not of one is placed where its conversation is drawn: under that row, or in the inbox as a conversation
-  // of its own when no drawn conversation works it but a thing it holds is drawn. Its children are the items its contracts
-  // name, by id or by epic, in position order. A thing one design takes is no other design's child. The Archived view leaves
-  // out a design with no drawn conversation, so its things stay as they are, ungrouped.
+  // A design that is not a stand-in is placed where its conversation is drawn: under that row, or in the inbox as a
+  // conversation of its own when no drawn conversation works it but a thing it holds is drawn. Its children are the items
+  // its contracts name, by id or by epic, in position order. A thing one design takes is no other design's child. The
+  // Archived view leaves out a design with no drawn conversation, so its things stay as they are, ungrouped.
   const claimed = new Set<Item>();
   const placed: DesignPlace[] = [];
-  for (const design of (input.designs ?? []).filter((candidate) => !candidate.ofOne).sort(byCreated)) {
+  for (const design of (input.designs ?? []).filter((candidate) => !standIn(candidate)).sort(byCreated)) {
     const conversation = drawnRow(rowByConvo.get(design.conversation));
     const children = designChildren(design, items, claimed);
     if (conversation === undefined && (!inbox || children.length === 0)) {

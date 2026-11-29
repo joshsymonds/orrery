@@ -540,7 +540,7 @@ export const Page: Stories = {
   ),
   "work-rail": () => <PageStory address={sessionAt(buoySession)} />,
   "work-rail-group": () => (
-    <PageStory address={paneAt("%22")} after={(root) => clickWhen(root, ".title-row .wlink-more")} />
+    <PageStory address={paneAt("%22")} after={(root) => clickWhen(root, ".title-row .wlink.all")} />
   ),
   "work-empty": () => <PageStory address={paneAt("%13")} />,
   "dock-running": () => <PageStory address={sessionAt(buoySession, "agents")} />,
