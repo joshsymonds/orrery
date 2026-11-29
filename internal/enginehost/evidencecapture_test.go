@@ -53,6 +53,7 @@ func evidenceCaptureFor(t *testing.T, pools PoolCommands, extra ...string) evide
 		worktrees:    t.TempDir(),
 		gateStateDir: gateShortStateDir(t),
 		blobs:        evidenceBlobs{dir: filepath.Join(t.TempDir(), "blobs")},
+		turns:        newCaptureTurns(),
 		host:         hostexec.NewLocal(),
 	}
 }
@@ -182,8 +183,9 @@ func TestEvidenceCaptureKeepsStdoutAndStderrLogsApart(t *testing.T) {
 	}
 }
 
-// TestEvidenceCaptureRemovesItsWorktreeAndLeavesTheRepositoryAlone runs the capture and checks that its worktree is gone and
-// the repository's HEAD, status, index, branches and worktree list are as they were.
+// TestEvidenceCaptureRemovesItsWorktreeAndLeavesTheRepositoryAlone runs the capture, which leaves its worktree at its commit for
+// the captures to remove. Removing that worktree, as they do once nothing needs it, leaves the repository's HEAD, status, index,
+// branches and worktree list as they were.
 func TestEvidenceCaptureRemovesItsWorktreeAndLeavesTheRepositoryAlone(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceCaptureRepo(t)
@@ -197,8 +199,12 @@ func TestEvidenceCaptureRemovesItsWorktreeAndLeavesTheRepositoryAlone(t *testing
 		t.Fatalf("capture = %+v, want exit 3 and captured", got)
 	}
 
-	if _, statErr := os.Lstat(filepath.Join(c.worktrees, "clean")); !errors.Is(statErr, fs.ErrNotExist) {
-		t.Fatalf("worktree after the capture: err = %v, want it removed", statErr)
+	worktree := captureWorktreePath(c.worktrees, repo, head)
+	if _, statErr := os.Lstat(worktree); statErr != nil {
+		t.Fatalf("worktree after the capture: %v, want it left for the captures to remove", statErr)
+	}
+	if err = removeStepWorktree(t.Context(), c.hostOf(), repo, worktree); err != nil {
+		t.Fatalf("remove the worktree: %v", err)
 	}
 	if after := evidenceCaptureRepoState(t, repo); after != before {
 		t.Fatalf("repository state changed:\nbefore:\n%s\nafter:\n%s", before, after)
@@ -236,7 +242,7 @@ func TestEvidenceCaptureEndsNotCapturedWhenItsProgramDoesNotStart(t *testing.T) 
 }
 
 // TestEvidenceCaptureNotFinishedWhenItsLogCannotBeKept runs a capture whose blob directory cannot be created, so its log is
-// not kept. The capture reports a could not finish reason, and its worktree is still removed.
+// not kept. The capture reports a could not finish reason, and its worktree is left at its commit for the captures to remove.
 func TestEvidenceCaptureNotFinishedWhenItsLogCannotBeKept(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceCaptureRepo(t)
@@ -253,8 +259,8 @@ func TestEvidenceCaptureNotFinishedWhenItsLogCannotBeKept(t *testing.T) {
 	if !strings.HasPrefix(got.NotCaptured, "could not finish: ") {
 		t.Fatalf("NotCaptured = %q, want it to begin %q", got.NotCaptured, "could not finish: ")
 	}
-	if _, statErr := os.Lstat(filepath.Join(c.worktrees, "unkept")); !errors.Is(statErr, fs.ErrNotExist) {
-		t.Fatalf("worktree after the capture: err = %v, want it removed", statErr)
+	if _, statErr := os.Lstat(captureWorktreePath(c.worktrees, repo, head)); statErr != nil {
+		t.Fatalf("worktree after the capture: %v, want it left for the captures to remove", statErr)
 	}
 }
 
@@ -309,12 +315,13 @@ func TestEvidenceCaptureReadoptReadsTheExitRecordOfAGateThatEndedDetached(t *tes
 	if !errors.Is(runErr, errGateDetach) || !reflect.DeepEqual(got, store.EvidenceCapture{}) {
 		t.Fatalf("run = %+v, %v, want the zero capture and errGateDetach", got, runErr)
 	}
-	// The detached gate still runs in its worktree, so the run leaves the worktree for readopt.
-	worktree := filepath.Join(c.worktrees, "detached")
+	// The detached gate still runs in its worktree at the commit, so the run leaves that worktree in place.
+	worktree := captureWorktreePath(c.worktrees, repo, head)
 	if _, statErr := os.Lstat(worktree); statErr != nil {
-		t.Fatalf("worktree after the detached run: %v, want it left for readopt", statErr)
+		t.Fatalf("worktree after the detached run: %v, want it left in place", statErr)
 	}
-	// A restart that removed the worktree directory leaves git's record of it, which readopt must clear to re-add it.
+	// A restart that removed the directory the gate ran in leaves git's record of it. readopt adds its own worktree at its
+	// own path, so it does not depend on that directory.
 	if err := os.RemoveAll(worktree); err != nil {
 		t.Fatalf("remove the worktree directory: %v", err)
 	}
@@ -404,7 +411,8 @@ func TestEvidenceCaptureReadoptDetachesWhenItsBrokerCloses(t *testing.T) {
 }
 
 // TestEvidenceCaptureEndsNotFinishedWhenItsContextEndsMidRun cancels a capture's context while its gate runs, without a
-// detach. The gate is ended and its holder cleared, the worktree is removed, and the capture reports that it did not finish.
+// detach. The gate is ended and its holder cleared, the worktree is left at its commit for the captures to remove, and the
+// capture reports that it did not finish.
 func TestEvidenceCaptureEndsNotFinishedWhenItsContextEndsMidRun(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceCaptureRepo(t)
@@ -432,8 +440,8 @@ func TestEvidenceCaptureEndsNotFinishedWhenItsContextEndsMidRun(t *testing.T) {
 	if !strings.HasPrefix(got.NotCaptured, "could not finish: ") {
 		t.Fatalf("NotCaptured = %q, want it to begin %q", got.NotCaptured, "could not finish: ")
 	}
-	if _, statErr := os.Lstat(filepath.Join(c.worktrees, "cut")); !errors.Is(statErr, fs.ErrNotExist) {
-		t.Fatalf("worktree after the capture: err = %v, want it removed", statErr)
+	if _, statErr := os.Lstat(captureWorktreePath(c.worktrees, repo, head)); statErr != nil {
+		t.Fatalf("worktree after the capture: %v, want it left for the captures to remove", statErr)
 	}
 	holderDir := filepath.Join(c.gateStateDir, "holders", "evidence-cut")
 	if _, statErr := os.Lstat(holderDir); !errors.Is(statErr, fs.ErrNotExist) {
@@ -474,7 +482,7 @@ func TestEvidenceCaptureReadoptLosesAGateWhoseWorktreeCannotBeMade(t *testing.T)
 		t.Fatalf("run = %+v, %v, want the zero capture and errGateDetach", got, runErr)
 	}
 	grant := <-granted
-	if err := os.RemoveAll(filepath.Join(c.worktrees, "unmade")); err != nil {
+	if err := os.RemoveAll(captureWorktreePath(c.worktrees, repo, head)); err != nil {
 		t.Fatalf("remove the worktree directory: %v", err)
 	}
 
