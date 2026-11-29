@@ -18,9 +18,6 @@ const briefOpenRunID = "brief-1"
 // briefOpenEnded is the state of a run that has ended, as the store names it.
 const briefOpenEnded = "ended"
 
-// briefOpenUnattached is the reason a brief ends not captured once three gatherers have left it unattached.
-const briefOpenUnattached = "left unattached by 3 gatherers"
-
 // briefOpenNow returns the time the brief tests' gatherers are recorded at.
 func briefOpenNow() time.Time {
 	return time.Unix(1700000005, 0)
@@ -117,6 +114,19 @@ func briefOpenAwaitStart(t *testing.T, steps *briefOpenSteps, n int) StepStart {
 	return steps.startedSteps()[n-1]
 }
 
+// briefOpenReportProgress waits until step is the running gatherer of the epic, which the store records after the step
+// starts, then records that the gatherer made progress.
+func briefOpenReportProgress(t *testing.T, st *store.Store, step string) {
+	t.Helper()
+	waittest.Until(t, nil, "gatherer "+step+" is recorded", func() bool {
+		running, found, err := st.RunningEvidenceGatherer(t.Context(), gathererTestEpic)
+		return err == nil && found && running.Step == step
+	})
+	if err := st.MarkEvidenceGathererProgress(t.Context(), step); err != nil {
+		t.Fatalf("MarkEvidenceGathererProgress %s: %v", step, err)
+	}
+}
+
 // briefOpenEnd ends step, a gatherer step, with note as its return. It waits until the loop watches step, then offers
 // the step's end to its subscription.
 func briefOpenEnd(t *testing.T, steps *briefOpenSteps, step, note string) {
@@ -137,14 +147,15 @@ func briefOpenRun(t *testing.T, st *store.Store) store.EvidenceRun {
 	return run
 }
 
-// TestBriefOpenStaysWaitingWhenGathererEnds ends a gatherer that took a brief and left it unattached. The brief is
-// waiting with no gatherer and one gatherer counted against it when the next gatherer starts, and the ended gatherer
-// is recorded as ended.
+// TestBriefOpenStaysWaitingWhenGathererEnds ends a gatherer that made progress and took a brief without attaching it. The
+// brief is waiting with no gatherer and one gatherer counted against it when the next gatherer starts, and the ended
+// gatherer is recorded as ended.
 func TestBriefOpenStaysWaitingWhenGathererEnds(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	g.Wake(t.Context(), gathererTestEpic)
 	first := briefOpenAwaitStart(t, steps, 1)
+	briefOpenReportProgress(t, st, first.ID)
 	briefOpenEnd(t, steps, first.ID, "nothing attached")
 	briefOpenAwaitStart(t, steps, 2)
 
@@ -163,13 +174,14 @@ func TestBriefOpenStaysWaitingWhenGathererEnds(t *testing.T) {
 	}
 }
 
-// TestBriefOpenLaterGathererTakesTheBriefsLeft ends a gatherer that left a brief unattached, then checks the next
-// gatherer takes the brief: it is gathering, held by that gatherer, with one gatherer counted against it.
+// TestBriefOpenLaterGathererTakesTheBriefsLeft ends a gatherer that made progress and left a brief unattached, then checks
+// the next gatherer takes the brief: it is gathering, held by that gatherer, with one gatherer counted against it.
 func TestBriefOpenLaterGathererTakesTheBriefsLeft(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	g.Wake(t.Context(), gathererTestEpic)
 	first := briefOpenAwaitStart(t, steps, 1)
+	briefOpenReportProgress(t, st, first.ID)
 	briefOpenEnd(t, steps, first.ID, "nothing attached")
 	second := briefOpenAwaitStart(t, steps, 2)
 	waittest.Until(t, nil, "the second gatherer takes the brief", func() bool {
@@ -188,35 +200,34 @@ func TestBriefOpenLaterGathererTakesTheBriefsLeft(t *testing.T) {
 	}
 }
 
-// TestBriefOpenThirdGathererLeavesBriefNotCaptured ends three gatherers, each of which leaves the brief unattached. The
-// third ends the brief as not captured, with the reason that three gatherers left it, and no judge starts for it: no
-// fourth gatherer starts, and no step is started for anything else.
-func TestBriefOpenThirdGathererLeavesBriefNotCaptured(t *testing.T) {
+// TestBriefOpenGathererWithoutProgressEndsBriefNotCaptured ends a gatherer that made no progress, having started, attached,
+// joined and left nothing. The brief it held ends not captured with a reason naming that gatherer, so the planner decides
+// what comes of it: no further gatherer starts for it, and no judge starts for it either.
+func TestBriefOpenGathererWithoutProgressEndsBriefNotCaptured(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	g.Wake(t.Context(), gathererTestEpic)
-	for n := 1; n <= 3; n++ {
-		step := briefOpenAwaitStart(t, steps, n)
-		briefOpenEnd(t, steps, step.ID, "nothing attached")
-	}
+	first := briefOpenAwaitStart(t, steps, 1)
+	briefOpenEnd(t, steps, first.ID, "nothing attached")
 	waittest.Until(t, nil, "the brief ends not captured", func() bool {
 		return briefOpenRun(t, st).State == briefOpenEnded
 	})
 	waittest.Until(t, nil, "the gatherer loop ends", g.idle)
 
 	starts := steps.startedSteps()
-	if len(starts) != 3 {
-		t.Fatalf("started %d steps, want the three gatherers and no judge", len(starts))
+	if len(starts) != 1 {
+		t.Fatalf("started %d steps, want the one gatherer and no judge", len(starts))
 	}
-	for _, start := range starts {
-		if start.Task != gathererTask {
-			t.Fatalf("started a step of task %q, want only gatherers", start.Task)
-		}
+	if starts[0].Task != gathererTask {
+		t.Fatalf("started a step of task %q, want only gatherers", starts[0].Task)
 	}
+	reason := fmt.Sprintf(
+		"evidence gatherer %s ended (nothing attached) having started, attached, joined or left no brief", first.ID,
+	)
 	run := briefOpenRun(t, st)
-	if run.NotCaptured != briefOpenUnattached || run.Gatherers != 3 || !run.Ended.Equal(briefOpenNow()) {
-		t.Fatalf("brief = not captured %q, gatherers %d, ended %v; want %q, 3, %v",
-			run.NotCaptured, run.Gatherers, run.Ended, briefOpenUnattached, briefOpenNow())
+	if run.NotCaptured != reason || run.Gatherers != 1 || !run.Ended.Equal(briefOpenNow()) {
+		t.Fatalf("brief = not captured %q, gatherers %d, ended %v; want %q, 1, %v",
+			run.NotCaptured, run.Gatherers, run.Ended, reason, briefOpenNow())
 	}
 	if run.JudgeStep != "" || run.Judges != 0 || run.Gatherer != "" {
 		t.Fatalf("brief has judge step %q, %d judges, gatherer %q; want none",
