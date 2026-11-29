@@ -32,8 +32,8 @@ func (q *Queries) AdoptStepHosts(ctx context.Context, host string) error {
 const answerDesignQuestion = `-- name: AnswerDesignQuestion :execrows
 UPDATE design_questions SET answer = ?1, accepted = ?2, maker = ?3,
     quote = ?4, maker_reason = ?5, delegation = ?6,
-    answerer = ?7, answered = ?8
-WHERE design = ?9 AND seq = ?10 AND answered = 0
+    answerer = ?7, answered = ?8, place = ?9
+WHERE design = ?10 AND seq = ?11 AND answered = 0
 `
 
 type AnswerDesignQuestionParams struct {
@@ -45,6 +45,7 @@ type AnswerDesignQuestionParams struct {
 	Delegation  string
 	Answerer    string
 	Answered    int64
+	Place       string
 	Design      string
 	Seq         int64
 }
@@ -59,6 +60,7 @@ func (q *Queries) AnswerDesignQuestion(ctx context.Context, arg AnswerDesignQues
 		arg.Delegation,
 		arg.Answerer,
 		arg.Answered,
+		arg.Place,
 		arg.Design,
 		arg.Seq,
 	)
@@ -1721,7 +1723,7 @@ func (q *Queries) GetDesignClosureSkip(ctx context.Context, design string) (Desi
 }
 
 const getDesignQuestion = `-- name: GetDesignQuestion :one
-SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered FROM design_questions WHERE design = ? AND seq = ?
+SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place FROM design_questions WHERE design = ? AND seq = ?
 `
 
 type GetDesignQuestionParams struct {
@@ -1749,6 +1751,10 @@ func (q *Queries) GetDesignQuestion(ctx context.Context, arg GetDesignQuestionPa
 		&i.Delegation,
 		&i.Answerer,
 		&i.Answered,
+		&i.Choices,
+		&i.Reason,
+		&i.Concerns,
+		&i.Place,
 	)
 	return i, err
 }
@@ -3508,7 +3514,8 @@ func (q *Queries) InsertDesignEdge(ctx context.Context, arg InsertDesignEdgePara
 }
 
 const insertDesignLogLine = `-- name: InsertDesignLogLine :exec
-INSERT INTO design_log (design, seq, at, maker, session, what, ids, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO design_log (design, seq, at, maker, session, what, ids, words, place)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertDesignLogLineParams struct {
@@ -3520,6 +3527,7 @@ type InsertDesignLogLineParams struct {
 	What    string
 	Ids     string
 	Words   string
+	Place   string
 }
 
 func (q *Queries) InsertDesignLogLine(ctx context.Context, arg InsertDesignLogLineParams) error {
@@ -3532,13 +3540,15 @@ func (q *Queries) InsertDesignLogLine(ctx context.Context, arg InsertDesignLogLi
 		arg.What,
 		arg.Ids,
 		arg.Words,
+		arg.Place,
 	)
 	return err
 }
 
 const insertDesignQuestion = `-- name: InsertDesignQuestion :exec
-INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked, choices, reason,
+                              concerns)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertDesignQuestionParams struct {
@@ -3550,6 +3560,9 @@ type InsertDesignQuestionParams struct {
 	Recommendation string
 	Asker          string
 	Asked          int64
+	Choices        string
+	Reason         string
+	Concerns       string
 }
 
 func (q *Queries) InsertDesignQuestion(ctx context.Context, arg InsertDesignQuestionParams) error {
@@ -3562,6 +3575,9 @@ func (q *Queries) InsertDesignQuestion(ctx context.Context, arg InsertDesignQues
 		arg.Recommendation,
 		arg.Asker,
 		arg.Asked,
+		arg.Choices,
+		arg.Reason,
+		arg.Concerns,
 	)
 	return err
 }
@@ -7127,7 +7143,7 @@ func (q *Queries) ListDesignEdges(ctx context.Context, design string) ([]DesignE
 }
 
 const listDesignLog = `-- name: ListDesignLog :many
-SELECT design, seq, at, maker, session, what, ids, words FROM design_log WHERE design = ? ORDER BY seq
+SELECT design, seq, at, maker, session, what, ids, words, place FROM design_log WHERE design = ? ORDER BY seq
 `
 
 func (q *Queries) ListDesignLog(ctx context.Context, design string) ([]DesignLog, error) {
@@ -7148,6 +7164,7 @@ func (q *Queries) ListDesignLog(ctx context.Context, design string) ([]DesignLog
 			&i.What,
 			&i.Ids,
 			&i.Words,
+			&i.Place,
 		); err != nil {
 			return nil, err
 		}
@@ -7163,7 +7180,7 @@ func (q *Queries) ListDesignLog(ctx context.Context, design string) ([]DesignLog
 }
 
 const listDesignQuestions = `-- name: ListDesignQuestions :many
-SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered FROM design_questions WHERE design = ? ORDER BY seq
+SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place FROM design_questions WHERE design = ? ORDER BY seq
 `
 
 func (q *Queries) ListDesignQuestions(ctx context.Context, design string) ([]DesignQuestion, error) {
@@ -7192,6 +7209,10 @@ func (q *Queries) ListDesignQuestions(ctx context.Context, design string) ([]Des
 			&i.Delegation,
 			&i.Answerer,
 			&i.Answered,
+			&i.Choices,
+			&i.Reason,
+			&i.Concerns,
+			&i.Place,
 		); err != nil {
 			return nil, err
 		}

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -18,6 +19,27 @@ func stageStoreUp(t *testing.T) *Store {
 		t.Fatalf("Up of 00106: %v", err)
 	}
 	return s
+}
+
+// insertQuestion106SQL writes a question with the columns 00106 gave design_questions. Today's InsertDesignQuestion names
+// the columns 00128 adds, which a store at version 106 does not have, so the question is written with this SQL.
+const insertQuestion106SQL = `INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker,
+	asked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+
+// answerQuestion106SQL answers a question with the columns 00106 gave design_questions, for the same reason as
+// insertQuestion106SQL.
+const answerQuestion106SQL = `UPDATE design_questions SET answer = ?, accepted = ?, maker = ?, quote = ?, maker_reason = ?,
+	delegation = ?, answerer = ?, answered = ? WHERE design = ? AND seq = ? AND answered = 0`
+
+// answerQuestion106 answers question 1 of design-one as "sqlite", made by maker, at a store at version 106. It returns the
+// rows the answer changed.
+func answerQuestion106(ctx context.Context, s *Store, maker string) (int64, error) {
+	result, err := s.fixtureExec(ctx, answerQuestion106SQL, "sqlite", 1, maker, "sqlite", "", "", "", 1700000700,
+		"design-one", 1)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 // TestStageSchema checks 00106_contract_stage.sql, which adds the staged column to contracts and the tables the contract
@@ -131,11 +153,10 @@ func TestStageSchema(t *testing.T) {
 	t.Run("design_questions", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		q := stageStoreUp(t).fixtureQueries()
-		if err := q.InsertDesignQuestion(ctx, sqlcgen.InsertDesignQuestionParams{
-			Design: "design-one", Seq: 1, Contract: "", Text: "Which store?", Options: `["sqlite","postgres"]`,
-			Recommendation: "sqlite", Asker: "claude-writer", Asked: 1700000600,
-		}); err != nil {
+		s := stageStoreUp(t)
+		q := s.fixtureQueries()
+		if _, err := s.fixtureExec(ctx, insertQuestion106SQL, "design-one", 1, "", "Which store?",
+			`["sqlite","postgres"]`, "sqlite", "claude-writer", 1700000600); err != nil {
 			t.Fatalf("insert question: %v", err)
 		}
 		next, err := q.NextDesignQuestionSeq(ctx, "design-one")
@@ -145,15 +166,11 @@ func TestStageSchema(t *testing.T) {
 		if next != 2 {
 			t.Fatalf("next question seq after seq 1 = %d, want 2", next)
 		}
-		answer := sqlcgen.AnswerDesignQuestionParams{
-			Answer: "sqlite", Accepted: 1, Maker: StageMakerOwnerServe, Quote: "sqlite", MakerReason: "",
-			Delegation: "", Answerer: "", Answered: 1700000700, Design: "design-one", Seq: 1,
-		}
-		changed, err := q.AnswerDesignQuestion(ctx, answer)
+		changed, err := answerQuestion106(ctx, s, StageMakerOwnerServe)
 		if err != nil {
 			t.Fatalf("answer question: %v", err)
 		}
-		again, err := q.AnswerDesignQuestion(ctx, answer)
+		again, err := answerQuestion106(ctx, s, StageMakerOwnerServe)
 		if err != nil {
 			t.Fatalf("answer answered question: %v", err)
 		}
@@ -161,20 +178,24 @@ func TestStageSchema(t *testing.T) {
 		if changed != 1 || again != 0 {
 			t.Fatalf("answer changed %d then %d rows, want 1 then 0", changed, again)
 		}
-		got, err := q.GetDesignQuestion(ctx, sqlcgen.GetDesignQuestionParams{Design: "design-one", Seq: 1})
-		if err != nil {
+		var answer, maker string
+		var accepted, answered int64
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT answer, accepted, maker, answered FROM design_questions WHERE design = ? AND seq = ?`,
+			"design-one", 1).Scan(&answer, &accepted, &maker, &answered); err != nil {
 			t.Fatalf("read question: %v", err)
 		}
-		if got.Answer != "sqlite" || got.Accepted != 1 || got.Maker != StageMakerOwnerServe ||
-			got.Answered != 1700000700 {
-			t.Fatalf("question after answer = %+v, want answer sqlite, accepted, owner_serve, answered 1700000700", got)
+		if answer != "sqlite" || accepted != 1 || maker != StageMakerOwnerServe || answered != 1700000700 {
+			t.Fatalf("question after answer = answer %q, accepted %d, maker %q, answered %d; want the answer sqlite, "+
+				"accepted, owner_serve, answered 1700000700", answer, accepted, maker, answered)
 		}
-		listed, err := q.ListDesignQuestions(ctx, "design-one")
-		if err != nil {
+		var listed int
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM design_questions WHERE design = ?`, "design-one").Scan(&listed); err != nil {
 			t.Fatalf("list questions: %v", err)
 		}
-		if len(listed) != 1 {
-			t.Fatalf("questions = %v, want one", listed)
+		if listed != 1 {
+			t.Fatalf("questions = %d, want one", listed)
 		}
 	})
 
@@ -232,11 +253,10 @@ func TestStageSchema(t *testing.T) {
 	t.Run("CHECKs", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		q := stageStoreUp(t).fixtureQueries()
-		if err := q.InsertDesignQuestion(ctx, sqlcgen.InsertDesignQuestionParams{
-			Design: "design-one", Seq: 1, Contract: "", Text: "Which store?", Options: "[]", Recommendation: "sqlite",
-			Asker: "claude-writer", Asked: 1700000600,
-		}); err != nil {
+		s := stageStoreUp(t)
+		q := s.fixtureQueries()
+		if _, err := s.fixtureExec(ctx, insertQuestion106SQL, "design-one", 1, "", "Which store?", "[]", "sqlite",
+			"claude-writer", 1700000600); err != nil {
 			t.Fatalf("insert question: %v", err)
 		}
 		refusals := []struct {
@@ -267,9 +287,7 @@ func TestStageSchema(t *testing.T) {
 				})
 			}},
 			{"design_questions maker", func() error {
-				_, err := q.AnswerDesignQuestion(ctx, sqlcgen.AnswerDesignQuestionParams{
-					Answer: "sqlite", Accepted: 1, Maker: "bogus", Answered: 1700000700, Design: "design-one", Seq: 1,
-				})
+				_, err := answerQuestion106(ctx, s, "bogus")
 				return err
 			}},
 		}

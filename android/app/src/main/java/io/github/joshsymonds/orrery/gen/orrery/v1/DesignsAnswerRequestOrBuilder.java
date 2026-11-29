@@ -69,4 +69,24 @@ public interface DesignsAnswerRequestOrBuilder extends
    * @return The accept.
    */
   boolean getAccept();
+
+  /**
+   * <pre>
+   * Where the owner gave the answer: design, contract or phone. Empty when the place is not said.
+   * </pre>
+   *
+   * <code>string place = 5 [json_name = "place"];</code>
+   * @return The place.
+   */
+  java.lang.String getPlace();
+  /**
+   * <pre>
+   * Where the owner gave the answer: design, contract or phone. Empty when the place is not said.
+   * </pre>
+   *
+   * <code>string place = 5 [json_name = "place"];</code>
+   * @return The bytes for place.
+   */
+  com.google.protobuf.ByteString
+      getPlaceBytes();
 }

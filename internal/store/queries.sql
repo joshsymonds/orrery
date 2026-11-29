@@ -2504,8 +2504,9 @@ WHERE steps.end_value = '' AND CAST(COALESCE(
 ORDER BY design_steps.created, design_steps.step;
 
 -- name: InsertDesignQuestion :exec
-INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked, choices, reason,
+                              concerns)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: NextDesignQuestionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_questions WHERE design = ?;
@@ -2513,7 +2514,7 @@ SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_questions WHERE de
 -- name: AnswerDesignQuestion :execrows
 UPDATE design_questions SET answer = sqlc.arg(answer), accepted = sqlc.arg(accepted), maker = sqlc.arg(maker),
     quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason), delegation = sqlc.arg(delegation),
-    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered)
+    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered), place = sqlc.arg(place)
 WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
 
 -- name: GetDesignQuestion :one
@@ -2571,7 +2572,8 @@ SELECT * FROM design_conversations WHERE design = ? ORDER BY seq;
 SELECT * FROM design_conversations WHERE design = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: InsertDesignLogLine :exec
-INSERT INTO design_log (design, seq, at, maker, session, what, ids, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO design_log (design, seq, at, maker, session, what, ids, words, place)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListDesignLog :many
 SELECT * FROM design_log WHERE design = ? ORDER BY seq;

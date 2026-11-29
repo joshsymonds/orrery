@@ -13,6 +13,10 @@ service Designs {
   // Answer gives the owner's answer to a question of a design's stage. serve forwards each call to orreryd.
   rpc Answer(DesignsAnswerRequest) returns (DesignsAnswerResponse);
 
+  // Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+  // and reaches the working conversation. serve forwards each call to orreryd.
+  rpc Say(DesignsSayRequest) returns (DesignsSayResponse);
+
   // Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
   rpc Continue(DesignsContinueRequest) returns (DesignsContinueResponse);
 }
@@ -145,6 +149,10 @@ message DesignLogLine {
 
   // The words the line was logged with.
   string words = 7;
+
+  // Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+  // were given, or when they were given before places were recorded.
+  string place = 8;
 }
 
 // DesignDelegation is the owner's delegation of a design's decisions to the conversation, with the decisions the
@@ -214,6 +222,24 @@ message DesignStep {
   int64 created = 8;
 }
 
+// DesignOption is one option of a question, with what the option means for the design.
+message DesignOption {
+  // The option's label, as the owner picks it.
+  string label = 1;
+
+  // What the option means, in the planner's words; empty when the question gave the option no description.
+  string description = 2;
+}
+
+// DesignRowRef names one row of a contract's body, as a question concerns it.
+message DesignRowRef {
+  // The id of the contract the row belongs to.
+  string contract = 1;
+
+  // The row's id within the contract.
+  string row = 2;
+}
+
 // DesignQuestion is a question a design's stage asks, about one of its contracts, with its answer once one is given.
 message DesignQuestion {
   // The question's id, counted from 1 within its design.
@@ -225,7 +251,8 @@ message DesignQuestion {
   // The question's text.
   string text = 3;
 
-  // The options the owner may choose between.
+  // The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+  // and not choices; choices carries the same options with their descriptions.
   repeated string options = 4;
 
   // The option the planner recommends.
@@ -245,6 +272,20 @@ message DesignQuestion {
 
   // When the question was answered, in unix seconds; zero while the question is open.
   int64 answered = 10;
+
+  // The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+  // and for a question stored before choices were recorded.
+  repeated DesignOption choices = 11;
+
+  // Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+  string reason = 12;
+
+  // The contract rows the question concerns; empty when it concerns none.
+  repeated DesignRowRef concerns = 13;
+
+  // Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+  // before places were recorded.
+  string place = 14;
 }
 
 // DesignLedgerItem is a finding a design's stage raised, with its disposition once one is given.
@@ -375,12 +416,36 @@ message DesignsAnswerRequest {
 
   // True when the owner accepts the question's recommendation as the answer.
   bool accept = 4;
+
+  // Where the owner gave the answer: design, contract or phone. Empty when the place is not said.
+  string place = 5;
 }
 
 // DesignsAnswerResponse carries the answer orreryd stored.
 message DesignsAnswerResponse {
   // The answer's words, as orreryd stored them.
   string answer = 1;
+}
+
+// DesignsSayRequest carries something the owner says in an open question's thread that is not an answer.
+message DesignsSayRequest {
+  // The design the question belongs to.
+  string design = 1;
+
+  // The id of the question, as the stage gave it.
+  int64 question = 2;
+
+  // The owner's words.
+  string words = 3;
+
+  // Where the owner said the words: design, contract or phone.
+  string place = 4;
+}
+
+// DesignsSayResponse carries the line of the question's thread orreryd stored.
+message DesignsSayResponse {
+  // The line orreryd stored.
+  DesignLogLine line = 1;
 }
 
 // DesignsContinueRequest names the design whose stage continues.
