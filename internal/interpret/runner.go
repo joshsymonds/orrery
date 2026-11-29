@@ -116,6 +116,7 @@ type Store interface {
 	StartHeldEpic(ctx context.Context, epic, base, why string, at time.Time) error
 	AskHeldEpic(ctx context.Context, epic string, read store.HeldQuestion, text string, at time.Time) error
 	OvertakeHeldQuestion(ctx context.Context, epic, why string, at time.Time) error
+	TellEpic(ctx context.Context, epic string, tell store.Tell, at time.Time) error
 	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	LatestStall(ctx context.Context, epic string) (store.EpicStall, bool, error)
 	WakeStall(ctx context.Context, epic, cause string, mark store.StallMark, at time.Time) error
@@ -244,6 +245,9 @@ type Runner struct {
 	// clears an epic's mark runs on its own goroutine.
 	heldMu      sync.Mutex
 	heldPending map[string]struct{}
+	// heldFailed is, for each held epic whose start failed since its last start or success, what that failure was and
+	// whether its steering conversation was told it (heldStartFailed). heldMu guards it.
+	heldFailed map[string]heldFailure
 }
 
 // maxSteps is how many structural actions one pass carries out for an epic before the next pass continues from the
@@ -270,6 +274,7 @@ func New(cfg Config) *Runner {
 		signal:      make(chan struct{}, 1),
 		woken:       make(map[string]struct{}),
 		heldPending: make(map[string]struct{}),
+		heldFailed:  make(map[string]heldFailure),
 	}
 	if cfg.Reviewers != nil && cfg.Ending != nil {
 		runner.kinds[reviewNodeKind] = kinds.Review{}

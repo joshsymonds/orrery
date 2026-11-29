@@ -3,6 +3,7 @@ package build
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
@@ -72,11 +73,13 @@ func faultText(stage, kind, detail string) string {
 
 // faultKey returns what a fault of kind on view's build is compared by: the unit's stage and the fault's kind, and for
 // an implement unit the tree its worktree holds when it was read, so work committed between two failures is a change.
+// A tree that could not be read (treeUnread) is left out rather than keyed, since it names the step, which differs on
+// every rerun: a fault on a worktree whose tree is unreadable is compared by its kind alone, so it still settles.
 // The error's text is left out: it names grant ids, process ids, ports and times that differ on every try of one
 // failure.
 func faultKey(view View, kind string) string {
 	key := view.Task.Build.Stage + " " + kind
-	if view.Tree != "" {
+	if view.Tree != "" && !strings.HasPrefix(view.Tree, treeUnread) {
 		key += " tree " + view.Tree
 	}
 	return key

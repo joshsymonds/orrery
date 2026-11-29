@@ -501,7 +501,7 @@ func TestStepLoopResumeFreshDoneAfterJudgeSendBackEndsGoalUnmet(t *testing.T) {
 	t.Parallel()
 	haiku := &judgeLoopHaiku{replies: []judgeLoopReply{judgeLoopVerdict("unmet", "the summary is still missing")}}
 	f := newJudgeLoopFixture(t, haiku, judgeLoopNoConfig)
-	row := f.commit(t, store.StepLoop{ID: stepLoopID, Round: 1, JudgeSent: true})
+	row := f.commit(t, store.StepLoop{ID: stepLoopID, Round: 1, Judged: []string{""}})
 	const output = `{"status":"DONE","note":"second"}`
 	f.resumeFrom(stepRestore{Row: row, Turn: store.StepTurnEnd{Seq: 9, Output: output}, Found: true})
 	_, done := f.start(t)

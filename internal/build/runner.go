@@ -242,7 +242,7 @@ func (r *Runner) view(ctx context.Context, epic store.EpicRow, task store.EpicTa
 		return view, nil
 	}
 	view.Head = r.head(ctx, epic, view.Step.Workspace)
-	view.Tree = r.tree(ctx, epic, view.Step.Workspace)
+	view.Tree = r.tree(ctx, epic, view.Step.Workspace, view.Step.ID)
 	if task.Build.Refs != "" {
 		moves, err := r.refMoves(ctx, epic, task.Build.Refs, task.Build.Base, view.Head)
 		if err != nil {
@@ -303,8 +303,8 @@ func (r *Runner) runJudge(ctx context.Context, view *View) error {
 }
 
 // readRequest sets the parts of view a request reads. An asked build reads whether its question is answered (answered). A
-// waiting build reads the epic's tasks as peers and the base the next integrate batch composes on: the epic's candidate
-// when it has one, and its stored base otherwise. An implement unit whose step ended needs_context reads the peers a
+// waiting build reads the epic's tasks as peers, the base the next integrate batch composes on: the epic's candidate
+// when it has one, and its stored base otherwise, and the ids of the epic's lost-dependency triggers, in any state. An implement unit whose step ended needs_context reads the peers a
 // rule grant of its files is checked against. An orchestrate unit reads what readOrchestrate gives.
 func (r *Runner) readRequest(ctx context.Context, epic store.EpicRow, task store.EpicTask, view *View) error {
 	build := task.Build
@@ -319,7 +319,14 @@ func (r *Runner) readRequest(ctx context.Context, epic store.EpicRow, task store
 		}
 		peers, err := r.peers(ctx, epic)
 		view.Peers = peers
-		return err
+		if err != nil {
+			return err
+		}
+		view.Woken, err = r.store.TriggerIDs(ctx, epic.ID, lostTriggerPrefix)
+		if err != nil {
+			return fmt.Errorf("read lost-dependency triggers of epic %s: %w", epic.ID, err)
+		}
+		return nil
 	case build.Stage == StageImplement:
 		if view.Step == nil || view.Step.End != endReturned || view.Step.Status != statusNeedsContext {
 			return nil
@@ -352,7 +359,7 @@ func (r *Runner) readOrchestrate(ctx context.Context, epic store.EpicRow, build 
 	}
 	if view.Returned != nil {
 		view.Head = r.head(ctx, epic, view.Returned.Workspace)
-		view.Tree = r.tree(ctx, epic, view.Returned.Workspace)
+		view.Tree = r.tree(ctx, epic, view.Returned.Workspace, view.Step.ID)
 	}
 	if view.Step.End != endDone {
 		return nil
@@ -567,8 +574,12 @@ func (r *Runner) head(ctx context.Context, epic store.EpicRow, dir string) strin
 	return head
 }
 
-// tree returns the tree that HEAD of the worktree at dir holds, or "" when it cannot be read, which is logged.
-func (r *Runner) tree(ctx context.Context, epic store.EpicRow, dir string) string {
+// tree returns the tree that HEAD of the worktree at dir holds. A tree that cannot be read is logged and returned as
+// `unread at step <step>`, step being the step whose end the pass decides: each run of a unit has a step id of its own,
+// so an unread tree never matches an earlier key, and two failed reads are never taken for a repeat. A worktree whose
+// tree stays unreadable is gone or broken, so the unit's next start fails, and the infrastructure-failure keys, which
+// compare the fault's kind, settle it (faultRerun).
+func (r *Runner) tree(ctx context.Context, epic store.EpicRow, dir, step string) string {
 	var tree string
 	host, err := r.hostOf(epic)
 	if err == nil {
@@ -576,10 +587,13 @@ func (r *Runner) tree(ctx context.Context, epic store.EpicRow, dir string) strin
 	}
 	if err != nil {
 		r.logger.WarnContext(ctx, "read implementer tree", "dir", dir, "err", err)
-		return ""
+		return treeUnread + step
 	}
 	return tree
 }
+
+// treeUnread opens the Tree of a view whose tree could not be read, before the id of the step whose end it decides.
+const treeUnread = "unread at step "
 
 // refMoves returns the ref moves between the snapshot before and a snapshot of epic's repository now that the implementer
 // made. The implementer's commits are those between base, the commit its step started at, and head, the HEAD of its

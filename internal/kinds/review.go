@@ -46,9 +46,15 @@ type tries struct {
 // A restart is free and a stop is free once the epic is held for it. Any other end without a verdict is costly, and
 // the next try starts after it, unless it ends as an earlier costly try of the part did (StepSignature): then nothing
 // changed between them, and the part is a gap, with a reason that names both ends (repeatGap). Every earlier costly
-// try is compared, so ends that alternate settle too. A free end is passed over in the comparison.
+// try is compared, so ends that alternate settle too. A free end is passed over in the comparison. A restart is free
+// once: a try lost at a restart right after a try lost at a restart at the same revision, with no other end between
+// them, is a gap too (restartGap), since a step that takes orreryd down each time it runs would otherwise restart for
+// ever.
 func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.StepRow) bool) tries {
-	var chain tries
+	var (
+		chain     tries
+		restarted *store.StepRow
+	)
 	earlier := map[string]store.StepRow{}
 	for try := 1; ; try++ {
 		id := reviewTryID(run, part, try)
@@ -67,13 +73,20 @@ func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.S
 			chain.verdict = &step
 			return chain
 		case step.End == reviewEndEngineRestarted:
+			if restarted != nil && restarted.Revision == step.Revision {
+				chain.gap = restartGap(part, *restarted, step)
+				return chain
+			}
+			restarted = &step
 			continue
 		case step.End == reviewEndStopped && !slices.Contains(rows.Review.Holds, id):
 			chain.hold = id
 			return chain
 		case step.End == reviewEndStopped:
+			restarted = nil
 			continue
 		}
+		restarted = nil
 		signature := StepSignature(step)
 		if first, repeated := earlier[signature]; repeated {
 			chain.gap = repeatGap(part, first, step)
@@ -81,6 +94,17 @@ func walkTries(run store.NodeRun, part string, rows Rows, isVerdict func(store.S
 		}
 		earlier[signature] = step
 	}
+}
+
+// restartGap returns the reason a part is a gap when two of its tries in a row were lost at a restart at the same
+// revision: `<part> was lost at a restart on two tries in a row at <revision>, with nothing between them (step
+// <earlier id>, then step <later id>)`. Each restart says orreryd went down while the step ran, so the planner reads
+// the steps and decides whether the step brings orreryd down.
+func restartGap(part string, earlier, later store.StepRow) string {
+	return fmt.Sprintf(
+		"%s was lost at a restart on two tries in a row at %s, with nothing between them (step %s, then step %s)",
+		part, later.Revision, earlier.ID, later.ID,
+	)
 }
 
 // StepSignature returns what a costly end of a step is, as a repeat is read, by a review part's tries and by the rounds

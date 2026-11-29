@@ -90,7 +90,8 @@ func readingLines(id string) []string {
 		"Read one item with `--part task --task T<n>`, `--part question --question Q<n>`, " +
 			"`--part decision --decision <id>` or `--part turn --turn <n>`.",
 		"Page a part with `--offset` and `--limit`: a list part counts items, and a text part counts runes.",
-		"A long failure keeps its first line and its end around a `[<n> bytes cut]` line. A rung names the step its " +
+		"A long failure keeps its leading lines, up to the output it quotes, and the end of that output around a " +
+			"`[<n> bytes cut]` line. A rung names the step its " +
 			"failure came from, whose checks keep the whole output: `orrery step status <step>` lists them, and " +
 			"`orrery step check <step> <check>` reads one, 40 lines at a time from its end; `--before N` pages back " +
 			"and `--match TEXT` keeps only the lines that hold TEXT.",

@@ -75,18 +75,18 @@ func TestSetTaskBuildFaultFromAMovedBuildWritesNothing(t *testing.T) {
 	}
 }
 
-// TestSetTaskBuildWakingAddsEachTriggerUnderAFreeID: the write moves the build and adds each trigger pending with its
-// cause, and a trigger whose id the epic already holds takes the next free id, so a second loss wakes the planner too.
-// A write from a moved build adds no trigger.
-func TestSetTaskBuildWakingAddsEachTriggerUnderAFreeID(t *testing.T) {
+// TestSetTaskBuildWakingAddsEachTriggerOnce: the write moves the build and adds each trigger pending with its cause,
+// and a trigger whose id the epic already holds is left as it is, so a repeat of the write wakes no one; a loss after
+// a task was reopened has an id of its own. A write from a moved build adds no trigger.
+func TestSetTaskBuildWakingAddsEachTriggerOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := plannedBuildEpic(t)
 	at := time.Unix(1700000000, 0)
 	from := buildTaskOf(t, s, 1).Build
 	to := from
-	to.Failure = "T1 lost dependency T2: failed"
-	lost := []NodeTrigger{{ID: "T1-lost-T2", Cause: "T1 lost dependency T2: failed"}}
+	to.Failure = "T1 waits after T2 (after_tasks), which failed"
+	lost := []NodeTrigger{{ID: "lost:one", Cause: "T1 waits after T2 (after_tasks), which failed"}}
 	if err := s.SetTaskBuildWaking(ctx, buildEpic, 1, from, to, lost, at); err != nil {
 		t.Fatalf("SetTaskBuildWaking: %v", err)
 	}
@@ -118,14 +118,14 @@ func TestSetTaskBuildWakingAddsEachTriggerUnderAFreeID(t *testing.T) {
 	}
 	var lostIDs []string
 	for _, trigger := range triggers {
-		if trigger.Cause == "T1 lost dependency T2: failed" && trigger.State == triggerPending {
+		if trigger.Cause == "T1 waits after T2 (after_tasks), which failed" && trigger.State == triggerPending {
 			lostIDs = append(lostIDs, trigger.ID)
 		}
 		if trigger.ID == "moved" {
 			t.Errorf("trigger %q stored by a refused write", trigger.ID)
 		}
 	}
-	if !reflect.DeepEqual(lostIDs, []string{"T1-lost-T2", "T1-lost-T2-2"}) {
-		t.Errorf("pending lost dependency triggers %v, want T1-lost-T2 and T1-lost-T2-2", lostIDs)
+	if !reflect.DeepEqual(lostIDs, []string{"lost:one"}) {
+		t.Errorf("pending lost dependency triggers %v, want lost:one alone", lostIDs)
 	}
 }

@@ -57,6 +57,16 @@ func TestSilentImplementerIsComparedNotCounted(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("an otherwise worded no verdict at the same commit = %+v, want %+v", got, want)
 	}
+	unread := silentView("not json", "c1", withSeen("", "impl-step-0", implementerNoVerdictKey(func() View {
+		v := silentView("not json", "c1", "")
+		v.Tree = treeUnread + "impl-step-0"
+		return v
+	}())))
+	unread.Tree = treeUnread + "impl-step"
+	if got := decideImplement(unread); got.Kind != ActMove {
+		t.Errorf("a no verdict whose tree could not be read, after one whose tree could not be read either, = %v, "+
+			"want a rerun, since an unread tree never matches", got.Kind)
+	}
 	amended := silentView("not json", "c2", earlier)
 	amended.Tree = "tree-c1"
 	if got := decideImplement(amended); got.Kind != ActFail {

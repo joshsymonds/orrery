@@ -11,6 +11,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/kinds"
@@ -24,66 +25,12 @@ const releaseRemote = "origin"
 // a transport it started that outlives it cannot hold its output open.
 const remoteKillGrace = 2 * time.Second
 
-// remoteTries is how many times a git command that reads origin is run while it fails with a transient transport
-// failure (transientGit): the first run and three retries.
-const remoteTries = 4
-
-// remoteBackoff is how long the first retry of a git command that reads origin waits after a transient transport
-// failure. Each later retry waits twice as long as the one before it.
-const remoteBackoff = time.Second
-
-// transientGitFailures returns the texts, lowercased, of git's transport failures that a later run can clear: a
-// protocol stream or pack cut short, a connection dropped, reset or timed out, and a name lookup that failed for now.
-func transientGitFailures() []string {
-	return []string{
-		"expected flush",
-		"early eof",
-		"the remote end hung up unexpectedly",
-		"rpc failed",
-		"connection reset",
-		"connection timed out",
-		"operation timed out",
-		"connection closed by",
-		"unexpected disconnect",
-		"broken pipe",
-		"invalid index-pack output",
-		"temporary failure in name resolution",
-		"http/2 stream",
-		"tls connection was non-properly terminated",
-	}
-}
-
-// lastingGitFailures returns the texts, lowercased, of git's failures that no later run clears: a credential or host
-// key refused, and a remote or ref that does not exist. A failure that names one is never transient, whatever else it
-// names.
-func lastingGitFailures() []string {
-	return []string{
-		"permission denied",
-		"authentication failed",
-		"could not read username",
-		"host key verification failed",
-		"repository not found",
-		"does not appear to be a git repository",
-		"couldn't find remote ref",
-	}
-}
-
-// transientGit reports whether err, the failure of a git command that reads origin, is a transient transport failure
-// that a later run can clear: its text names one of transientGitFailures and none of lastingGitFailures, ignoring case.
-func transientGit(err error) bool {
-	text := strings.ToLower(err.Error())
-	for _, lasting := range lastingGitFailures() {
-		if strings.Contains(text, lasting) {
-			return false
-		}
-	}
-	for _, transient := range transientGitFailures() {
-		if strings.Contains(text, transient) {
-			return true
-		}
-	}
-	return false
-}
+// remoteBackoff is how long the first retry of a git command that reads origin waits after a failure. Each later retry
+// waits twice as long as the one before it, up to remoteBackoffMax.
+const (
+	remoteBackoff    = time.Second
+	remoteBackoffMax = time.Minute
+)
 
 // The exit statuses that answer a question rather than fail. merge-base --is-ancestor exits notAncestor for a commit
 // that is not an ancestor, merge-tree --write-tree exits mergeConflict when the merge conflicts, with the conflicted
@@ -262,25 +209,30 @@ func (r *Runner) fetchBranch(
 // remoteOutput runs git in dir on host as gitOutput does, for a command that reads origin. The run is a Remote one: git
 // never prompts for a username or password, so it fails where it would wait on a prompt, and it runs in a process group
 // of its own, which ctx's end kills whole, so the transport git started is stopped with it. It is waited for at most
-// remoteKillGrace after that. A run that fails with a transient transport failure (transientGit) is run again, after
-// remoteBackoff and then twice as long before each later retry, until it has been run remoteTries times, so a dropped
-// connection does not stop the release that reads origin. The waits are on the Runner's afterFunc. Any other failure is
-// returned at once. The last transient failure is returned with how many times the command ran, as is a transient one
-// once ctx has ended.
+// remoteKillGrace after that. A run that fails is run again, after remoteBackoff and then twice as long before each later
+// retry, up to remoteBackoffMax, for as long as the failures differ: a dropped connection, a stream cut short or a name
+// lookup that failed for now clears or changes on a later run. Once a run fails the same way as every run before it,
+// as failtext.Normalize reads the failure, nothing is changing, and that failure is returned with how many times the
+// command ran, for the release to stop on and the planner to read; a refused key or a missing remote fails the same way
+// on its second run. No count of runs bounds it. The waits are on the Runner's afterFunc, and a failure once ctx has
+// ended is returned at once.
 func (r *Runner) remoteOutput(ctx context.Context, host hostexec.Host, dir string, args ...string) (string, error) {
 	wait := remoteBackoff
+	var failures []string
 	for run := 1; ; run++ {
 		out, err := host.Git(ctx, hostexec.GitCall{Dir: dir, Args: args, Remote: true, WaitDelay: remoteKillGrace})
 		if err == nil {
 			return string(out), nil
 		}
-		if !transientGit(err) {
-			return "", fmt.Errorf("%w", err)
+		failure := failtext.Normalize(err.Error())
+		if len(failures) > 0 && !slices.ContainsFunc(failures, func(had string) bool { return had != failure }) {
+			return "", fmt.Errorf("%w (run %d times, failing the same way each time since the first)", err, run)
 		}
-		if run == remoteTries || !r.waitFor(ctx, wait) {
+		failures = append(failures, failure)
+		if !r.waitFor(ctx, wait) {
 			return "", fmt.Errorf("%w (run %d times)", err, run)
 		}
-		wait *= 2
+		wait = min(wait+wait, remoteBackoffMax)
 	}
 }
 

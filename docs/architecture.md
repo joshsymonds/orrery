@@ -65,16 +65,16 @@ Arrows point the way data moves. The store has one writer in the daemon. The ser
 
 A pane's state is read from `~/.claude/sessions/<pid>.json` and from the session's transcript, which orrery watches under inotify, so no hook event reports state. An entry that reads `busy` after its transcript shows the turn ended is held: Claude Code keeps the entry busy while a background agent, workflow or teammate runs, so the pane stays `working` with `@orrery_held` set and no turn running, until the turn that task's end starts ends (`state.held`). The only hook the user's settings register is `orrery hook cron`, which answers the cron tools (see [Claude Code hook settings](contract.md#claude-code-hook-settings)). Plain `orrery hook` is a no-op kept for one release: it reads its stdin to the end, prints nothing, sends no frame and exits 0.
 
-[`state.ApplyWith`](../internal/state/state.go) maps each hook event to a pane state:
+[`state.ApplyPane`](../internal/state/pane.go) maps each session registry update to a pane state:
 
-| Hook event | Pane state |
+| Registry status | Pane state |
 |---|---|
-| `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure` | `working` |
-| `PermissionRequest`, and `Notification` for a permission prompt, an elicitation dialog or an agent that needs input | `waiting` |
-| `Stop`, `StopFailure` | `done` |
-| `SessionEnd` | unsets the state, changed, seen, question, summary, label, tool and turn-start options. The Claude session id and transcript stay, unless the reason is `clear`. |
+| `busy` | `working` |
+| `waiting` | `waiting` |
+| `idle` or `shell` | `done` for a pane that was `working` or `waiting`; any other pane is left as it is |
+| no entry for the pane | unsets the pane's state options |
 
-A tool event that arrives within five seconds after a turn's `Stop` is a late frame. It leaves the pane `done`. The full rules, including what a `PermissionRequest` stores as the question, are in [Pane state](contract.md#1-pane-state) and [Per-pane tmux options](contract.md#2-per-pane-tmux-options).
+The full rules, including what a pane stores as its question, are in [Pane state](contract.md#1-pane-state) and [Per-pane tmux options](contract.md#2-per-pane-tmux-options).
 
 Commands that read or change tmux go through [`tmuxctl.Client`](../internal/tmuxctl/tmuxctl.go). It runs the `tmux` binary with an argument vector and never through a shell, and `-L` or `-S` selects the server. `orrery mcp` serves the step, epic and evidence tools to a Claude session over MCP on stdin and stdout ([`stepmcp`](../internal/stepmcp/tools.go)).
 
@@ -210,7 +210,7 @@ The order of these steps is a workflow, and a workflow is a file. [`workflow.Loa
 
 A step is an agent loop that ends with a checked status. [`Steps.Start`](../internal/enginehost/step.go) checks the request, resolves the agent the way Claude Code resolves `--agent`, and starts one headless process of kind `step`. A read-only step runs in a detached worktree at its start commit, added by [`addReadOnlyStep`](../internal/enginehost/step.go). A writing step runs in a linked worktree, and the main working tree is never a step's workspace.
 
-While a step runs, a monitor reads its output on a schedule and returns a verdict ([`stepMonitorSchema`](../internal/enginehost/stepmonitor.go)). Backstops in [`stepwatch.go`](../internal/enginehost/stepwatch.go) ask the monitor when a step goes silent, a tool call runs long or the step passes its model limit, and the watch carries out each verdict: the step carries on, is nudged, or, when it is still looping or wedged after a nudge, ends. When the step returns `done`, the mechanical checks run first. Only then does a judge decide whether the return meets the task ([`stepJudgeInstruction`](../internal/enginehost/stepjudge.go)). A step that a usage limit holds keeps its row. The owner's resume prompt, or the due pass once the limit's reset has passed, sends the step its resume prompt.
+While a step runs, a monitor reads its output on a schedule and returns a verdict ([`stepMonitorSchema`](../internal/enginehost/stepmonitor.go)). Backstops in [`stepwatch.go`](../internal/enginehost/stepwatch.go) ask the monitor when a step goes silent, a tool call runs long or the step passes its model limit, and the watch carries out each verdict: the step carries on, is nudged, or, when it is still looping or wedged after a nudge, ends. When the step returns `done`, the mechanical checks run first. Only then does a judge decide whether the return meets the task ([`stepJudgeInstruction`](../internal/enginehost/stepjudge.go)), for a step started through the Steps service; the build starts its implementer steps unjudged, since its own review gates and verifiers judge their work. A step that a usage limit holds keeps its row. The owner's resume prompt, or the due pass once the limit's reset has passed, sends the step its resume prompt.
 
 A gate is a named check. [`gates.Resolve`](../internal/gates/resolve.go) finds the gate a name refers to in the `[gates]` tables of an epic's gates file and of the project file. An argv gate runs under a grant of the pools it needs, in its own holder, and the holder kills it when its limit passes. `orrery gate` runs a gate from the command line through the same path that `orrery run` uses. An agent gate runs only as a read-only step.
 
@@ -329,9 +329,9 @@ Each row gives a decision, its reason, and the code that carries it. A reason is
 
 | Decision | Reason | Code |
 |---|---|---|
-| Pane state lives in tmux options, and the store mirrors them. | tmux owns the panes, so the options outlive the daemon. Every reader reads the same values, and a daemon restart rebuilds the mirror from tmux. | [`state.ApplyWith`](../internal/state/state.go), [`daemon.Mirror`](../internal/daemon/mirror.go) |
-| The hook gives its frame 20 ms and drops it on a slow daemon. | A hook runs inside Claude Code, and a daemon that is slow or absent must not hold up the session. | [`hook.Run`](../internal/hook/hook.go) |
-| The summarizer's own events and headless sessions' hook events are not sent. | The summarizer's `claude` and each orrery-started session carry an environment marker that the hook checks, so neither is applied as a pane's turn. A headless session reports its state through its own stream. | [`hook.Run`](../internal/hook/hook.go) |
+| Pane state lives in tmux options, and the store mirrors them. | tmux owns the panes, so the options outlive the daemon. Every reader reads the same values, and a daemon restart rebuilds the mirror from tmux. | [`state.ApplyPane`](../internal/state/pane.go), [`daemon.Mirror`](../internal/daemon/mirror.go) |
+| The hook gives its frame 20 ms and drops it on a slow daemon. | A hook runs inside Claude Code, and a daemon that is slow or absent must not hold up the session. | [`hook.deliver`](../internal/hook/hook.go) |
+| The summarizer's own events and headless sessions' hook events are not sent. | The summarizer's `claude` and each orrery-started session carry an environment marker that the hook checks, so neither is applied as a pane's turn. A headless session reports its state through its own stream. | [`cmd/orrery.runHook`](../cmd/orrery/main.go) |
 | The store is an ordered change log with a cursor. | A client that drops a stream resumes from its last `seq`, and a server that restarts loses no event the store holds. | [`eventsServer.watch`](../internal/server/events.go), [`store.Reader`](../internal/store/reader.go) |
 | `serve` reads the store and never writes it. | Only the daemon writes, so the rules and the locks for sessions, epics and pools sit in one process. | [`store.NewReader`](../internal/store/reader.go), [`controlServer.Say`](../internal/server/control.go) |
 | One goroutine stores the engine's ops. | Sessions never hold the store's or the pane mirror's locks. | [`enginehost.Writer`](../internal/enginehost/writer.go) |

@@ -166,7 +166,7 @@ func TestIntegratorRoleDecidesWhetherEachEarlierVerdictStands(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
 		"Earlier reviews lists each release reviewer's verdict on the candidate it last read, with what its review " +
-			"returned, when the release made a candidate from this same release tip before origin's main moved past " +
+			"returned, when the release made a candidate from this same release tip before origin's default branch moved past " +
 			"it and git merges origin's commit into the tip without conflict",
 		"Origin since the reviewed candidates gives origin's change since each such candidate",
 		"For each reviewer Earlier reviews lists, decide whether its verdict still stands for the merge you make.",
@@ -230,7 +230,7 @@ func TestIntegratorRoleJudgesAFailedCheck(t *testing.T) {
 		"run the failing test again, alone or a few times, run the same command on origin's commit or on the release tip",
 		"a test that ran past a time limit on a busy machine says little about the code",
 		"A failure the merge did not cause does not stop the merge: a flaky test that neither side's change reaches, a " +
-			"failure of the machine or the network, or a failure origin's main already has",
+			"failure of the machine or the network, or a failure origin's default branch already has",
 		"A failure in code either side changed, or that either side's change reaches, counts against the merge until " +
 			"you show otherwise, and so does a failure you cannot explain.",
 		"say in the check's result and in the evidence what failed, what you did to find out why, and what that " +

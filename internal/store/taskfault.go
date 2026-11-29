@@ -84,9 +84,9 @@ func (s *Store) SetTaskBuildFault(
 }
 
 // SetTaskBuildWaking stores to as the build of task seq of epic and adds each of triggers as a pending trigger of epic,
-// in one compare-and-set write: it writes only when the task is open and its stored build equals from. A trigger takes
-// its id, or the first of id-2, id-3 and so on that no trigger of epic holds (insertClimbTrigger), so each write wakes
-// the planner. A task that is not stored, is not open, or whose build differs from from is ErrTaskMoved and writes
+// in one compare-and-set write: it writes only when the task is open and its stored build equals from. A trigger whose
+// id epic already holds, in any state, is left as it is (insertTriggerOnce), so a repeat of the write wakes no one. A
+// task that is not stored, is not open, or whose build differs from from is ErrTaskMoved and writes
 // nothing.
 func (s *Store) SetTaskBuildWaking(
 	ctx context.Context, epic string, seq int64, from, to TaskBuild, triggers []NodeTrigger, at time.Time,
@@ -96,7 +96,7 @@ func (s *Store) SetTaskBuildWaking(
 			return err
 		}
 		for _, trigger := range triggers {
-			if err := insertClimbTrigger(ctx, queries, epic, trigger.ID, trigger.Cause, at); err != nil {
+			if err := insertTriggerOnce(ctx, queries, epic, trigger.ID, trigger.Cause, at); err != nil {
 				return err
 			}
 		}

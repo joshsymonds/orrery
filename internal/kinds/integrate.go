@@ -182,10 +182,16 @@ type roundsWalk struct {
 // round (sameRound): then nothing changed between them, and the rounds end with the task left out and that repeat as
 // the ending. Every earlier costly round is compared, so rounds that alternate end too. A repeated round whose step
 // never started, as when the engine cannot make its worktree, ends them with no ending, so the task's send_back keeps
-// the reason compose gave it. A round whose step the engine restarted costs nothing: it is passed over in the
-// comparison, and the round after it reads what the round before the restart met. No count ends the rounds.
+// the reason compose gave it. A round whose step the engine restarted costs nothing once: it is passed over in the
+// comparison, and the round after it reads what the round before the restart met. A round lost at a restart right
+// after a round lost at a restart, with no other round between them, ends the rounds too, since every round of a run
+// merges the same task revision into the same candidate, and a step that takes orreryd down each time would otherwise
+// restart for ever. No count ends the rounds.
 func walkRounds(run store.NodeRun, rows Rows, seq int64) roundsWalk {
-	var earlier []store.IntegrateRound
+	var (
+		earlier   []store.IntegrateRound
+		restarted *store.IntegrateRound
+	)
 	previous := ""
 	for round := int64(1); ; round++ {
 		record, recorded := roundRecord(rows.Rounds, run, seq, round)
@@ -201,14 +207,28 @@ func walkRounds(run store.NodeRun, rows Rows, seq int64) roundsWalk {
 			return roundsWalk{round: round, record: record, recorded: true, previous: previous}
 		case record.Verdict == RoundMerged && record.Outcome != outcomeFailed:
 			return roundsWalk{round: round, ended: true}
+		case record.Signature == RoundRestarted && restarted != nil:
+			return roundsWalk{
+				round: round, ended: true,
+				stalled: stalledCause(run, seq, append(earlier, *restarted, record), fmt.Sprintf(
+					"rounds %d and %d were lost at a restart in a row, with nothing between them",
+					restarted.Round, round)),
+				ending: fmt.Sprintf(
+					"task integrator round %d was lost at a restart, as round %d was, with nothing between them",
+					round, restarted.Round),
+			}
 		case record.Signature == RoundRestarted:
+			restarted = &record
 			continue
 		}
+		restarted = nil
 		previous = roundMet(record)
 		if i := slices.IndexFunc(earlier, func(before store.IntegrateRound) bool {
 			return sameRound(before, record)
 		}); i >= 0 {
-			walk := roundsWalk{round: round, ended: true, stalled: stalledCause(run, seq, append(earlier, record))}
+			walk := roundsWalk{round: round, ended: true, stalled: stalledCause(
+				run, seq, append(earlier, record), "the last ending as an earlier one did",
+			)}
 			if stepStarted(record, rows) {
 				walk.ending = fmt.Sprintf(
 					"task integrator round %d ended as round %d did, with no change: %s",
@@ -250,19 +270,18 @@ func roundRecord(rounds []store.IntegrateRound, run store.NodeRun, seq, round in
 }
 
 // stalledCause returns the cause that wakes the planner when the task integrator rounds of task seq of run ended on a
-// round that repeated an earlier one: `T<seq>'s task integrator rounds in <path> made no progress`, then each costly
-// round, the last being the repeat, as `round <n>: <signature>`. The task is sent back to its implementer as well, and
+// round that repeated an earlier one, or on two rounds in a row lost at a restart: `T<seq>'s task integrator rounds in
+// <path> made no progress, `, why, then each costly round, the last being the repeat, as `round <n>: <signature>`. The task is sent back to its implementer as well, and
 // a rebuild that meets the same rounds again would go round for ever, so the planner decides what becomes of it.
-func stalledCause(run store.NodeRun, seq int64, rounds []store.IntegrateRound) string {
+func stalledCause(run store.NodeRun, seq int64, rounds []store.IntegrateRound, why string) string {
 	lines := make([]string, 0, len(rounds))
 	for _, record := range rounds {
 		lines = append(lines, fmt.Sprintf("round %d: %s", record.Round, record.Signature))
 	}
 	return fmt.Sprintf(
-		"T%d's task integrator rounds in %s made no progress, the last ending as an earlier one did: %s. T%d is sent "+
-			"back to its implementer with that history; decide whether a rebuild can land it, or change its approach, "+
-			"fail it or plan other work",
-		seq, run.Path, strings.Join(lines, "; "), seq)
+		"T%d's task integrator rounds in %s made no progress, %s: %s. T%d is sent back to its implementer with that "+
+			"history; decide whether a rebuild can land it, or change its approach, fail it or plan other work",
+		seq, run.Path, why, strings.Join(lines, "; "), seq)
 }
 
 // RoundsStalled returns the cause that wakes the planner when the task integrator rounds of the conflicting task seq

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -213,5 +214,121 @@ func TestDesignHeldEpicStartAnsweredBeforeTheAskStartsIt(t *testing.T) {
 	run.stop()
 	if got := heldStartEpicRow(t, s).Phase; got != runPhase {
 		t.Fatalf("epic phase after the next pass = %q, want %q: started on the start answer", got, runPhase)
+	}
+}
+
+// heldFailingOrigin is an OriginHead that fails with the error it holds, and returns commit once it holds none.
+type heldFailingOrigin struct {
+	mu     sync.Mutex
+	err    error
+	commit string
+}
+
+// set makes the origin fail with err, or answer when err is nil.
+func (o *heldFailingOrigin) set(err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.err = err
+}
+
+// OriginHead returns the error the origin holds, or its commit.
+func (o *heldFailingOrigin) OriginHead(_ context.Context, _ hostexec.Host, _ string) (string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.commit, o.err
+}
+
+// heldStartTells returns the texts of the tells of heldStartEpic that name its failed start.
+func heldStartTells(t *testing.T, s *store.Store) []string {
+	t.Helper()
+	entries, err := s.Attention(context.Background())
+	if err != nil {
+		t.Fatalf("Attention: %v", err)
+	}
+	var texts []string
+	for _, entry := range entries {
+		if entry.Epic != heldStartEpic {
+			continue
+		}
+		for _, tell := range entry.Tells {
+			if strings.Contains(tell.Text, "is ready to start but cannot") {
+				texts = append(texts, tell.Text)
+			}
+		}
+	}
+	return texts
+}
+
+// TestDesignHeldEpicFailingStartToldOncePerFailure asserts that a held epic whose start fails is retried on the
+// runner's timer and told nothing the first time; that a retry failing the same way, with nothing changed, tells its
+// steering conversation once, naming the error and what fixes it; that further identical failures tell nothing more;
+// and that a different failure is told once it repeats. The retries fire on the fake timers, never on the clock.
+func TestDesignHeldEpicFailingStartToldOncePerFailure(t *testing.T) {
+	t.Parallel()
+	s := openRunStore(t)
+	heldStartWorld(t, s, heldStartPredecessor)
+	heldStartRelease(t, s, heldStartPredecessor)
+	origin := &heldFailingOrigin{commit: heldStartCommit}
+	gone := errors.New("git ls-remote origin: exit status 128: repository 'git@example.invalid:gone.git' not found")
+	origin.set(gone)
+	timers := &heldRetryTimers{}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	retry := &heldRun{
+		ticks:  make(chan time.Time),
+		passed: make(chan struct{}),
+		done:   make(chan struct{}),
+		cancel: cancel,
+	}
+	runner := New(Config{
+		Store: s, Planner: &fakePlanner{}, Builder: &fakeBuilder{}, Now: runClock, OriginHead: origin.OriginHead,
+		Ticks: retry.ticks,
+		Passed: func() {
+			select {
+			case retry.passed <- struct{}{}:
+			case <-ctx.Done():
+			}
+		},
+	})
+	runner.afterFunc = timers.afterFunc
+	go func() {
+		runner.Run(ctx)
+		close(retry.done)
+	}()
+	retry.awaitPass()
+	fire := func() {
+		t.Helper()
+		_, funcs := timers.snapshot()
+		funcs[len(funcs)-1]()
+		retry.pass()
+	}
+
+	if told := heldStartTells(t, s); len(told) != 0 {
+		t.Fatalf("tells after the first failure = %q, want none", told)
+	}
+	fire()
+	told := heldStartTells(t, s)
+	if len(told) != 1 || !strings.Contains(told[0], "gone.git' not found") || !strings.Contains(told[0], "epic_close") {
+		t.Fatalf("tells after the same failure again = %q, want one naming the error and what fixes it", told)
+	}
+	fire()
+	fire()
+	if told = heldStartTells(t, s); len(told) != 1 {
+		t.Fatalf("tells after further identical failures = %q, want still one", told)
+	}
+
+	origin.set(errors.New("host b: connection refused"))
+	fire()
+	if told = heldStartTells(t, s); len(told) != 1 {
+		t.Fatalf("tells after a new failure's first try = %q, want still one", told)
+	}
+	fire()
+	if told = heldStartTells(t, s); len(told) != 2 || !strings.Contains(told[1], "connection refused") {
+		t.Fatalf("tells after the new failure repeats = %q, want a second naming it", told)
+	}
+	retry.stop()
+	if got := heldStartEpicRow(t, s).Phase; got != store.PhaseHeld {
+		t.Fatalf("epic phase = %q, want it held while its start fails", got)
 	}
 }

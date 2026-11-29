@@ -34,7 +34,7 @@ func newestSeqOf(t *testing.T, s *Store, id, kind string) int64 {
 func loopStateOf(row StepRow) StepLoop {
 	return StepLoop{
 		ID: row.ID, Round: row.LoopRound, Failures: row.LoopFailures, Nudge: row.LoopNudge,
-		OwnerNudge: row.LoopOwnerNudge, Nudged: row.LoopNudged, Held: row.LoopHeld, JudgeSent: row.LoopJudgeSent,
+		OwnerNudge: row.LoopOwnerNudge, Nudged: row.LoopNudged, Held: row.LoopHeld, Judged: row.LoopJudged,
 	}
 }
 
@@ -52,7 +52,7 @@ func TestStepLoopRoundTripsEveryLoopColumn(t *testing.T) {
 	set := StepLoop{
 		ID: "s1", Round: 4, Nudge: "look again", OwnerNudge: "owner says hi",
 		Failures: []StepLoopFailure{{Round: 2, Key: "example-repeat-key-2"}, {Round: 3, Key: "example-repeat-key-3"}},
-		Nudged:   true, Held: true, JudgeSent: true,
+		Nudged:   true, Held: true, Judged: []string{"tree-a", "tree-b"},
 	}
 	if err := s.ApplyEngine(ctx, []EngineOp{set}, engineNowAt()); err != nil {
 		t.Fatalf("ApplyEngine loop: %v", err)
