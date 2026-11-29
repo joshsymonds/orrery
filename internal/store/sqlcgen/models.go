@@ -575,6 +575,7 @@ type EpicQuestion struct {
 	EscalationMaker   string
 	EscalationSession string
 	EscalationTold    int64
+	OffersOther       int64
 }
 
 type EpicQuestionCall struct {
@@ -907,6 +908,26 @@ type EpicTurnDecision struct {
 	Turn     int64
 	Position int64
 	Text     string
+}
+
+type EpicWait struct {
+	Epic             string
+	Seq              int64
+	Words            string
+	Until            string
+	Decision         string
+	Start            int64
+	CheckEvery       int64
+	MaxWait          int64
+	NextCheck        int64
+	Deadline         int64
+	Checks           int64
+	Wakes            int64
+	Seen             string
+	State            string
+	Ended            int64
+	EndedBy          string
+	DeadlineQuestion int64
 }
 
 type EpicWorkflowNode struct {

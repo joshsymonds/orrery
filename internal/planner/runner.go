@@ -39,6 +39,7 @@ type Store interface {
 	Follows(ctx context.Context) ([]store.LabelFollow, error)
 	GapTurns(ctx context.Context, epic string) ([]store.GapTurn, error)
 	BoundChain(ctx context.Context, epic string) (store.BoundChain, error)
+	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
 	TellEpic(ctx context.Context, epic, text string, at time.Time) error
 }
@@ -323,7 +324,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the park bound of epic %s: %w", epic, err)
 	}
-	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, chain)
+	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, Held{Chain: chain})
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
 	}
@@ -805,7 +806,10 @@ func splitTasksOf(descendants []Descendant) []store.SplitTask {
 func questionInputOf(question Question) store.EpicQuestionInput {
 	choices := make([]store.EpicChoice, 0, len(question.Choices))
 	for _, choice := range question.Choices {
-		choices = append(choices, store.EpicChoice{ID: choice.ID, Does: choice.Does, Closes: closesOf(choice.Closes)})
+		choices = append(choices, store.EpicChoice{
+			ID: choice.ID, Does: choice.Does, Closes: closesOf(choice.Closes), Waits: choice.Waits,
+			Releases: choice.Releases,
+		})
 	}
 	why := question.Why
 	if why != "" {

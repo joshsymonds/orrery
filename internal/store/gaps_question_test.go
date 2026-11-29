@@ -44,6 +44,7 @@ func claimGapsOpen() EpicQuestion {
 		Recommended: "release",
 		Why:         "the open finding is minor and the check that did not run covers docs only",
 		Confidence:  "medium",
+		OffersOther: true,
 	}
 }
 
