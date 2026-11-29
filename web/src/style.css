@@ -750,6 +750,16 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .reader [data-shape="block"] > .head .who { color: var(--o-ink-1); font-weight: var(--o-font-weight-bold); }
 .reader [data-shape="block"] > .head .end { display: inline-flex; align-items: center; gap: var(--o-space-8); flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; }
 .reader [data-shape="block"] > .head .at { flex: none; color: var(--o-ink-3); white-space: nowrap; }
+/* Round 8, section 4: a design's record in the transcript is one line, a DesignBlock: its rail and its mark in its tone, its
+   label, what was done in full ink with more after it in quiet ink, and its link, the design's, a question's or a
+   contract's name in the link colour, with a chevron. */
+.reader .design-record > .body { min-width: 0; color: var(--o-ink-1); }
+.reader .design-record > .body .more { color: var(--o-ink-3); }
+.reader .design-record .design-ref {
+  display: inline-flex; align-items: center; gap: var(--o-space-4); min-height: var(--o-space-24); padding: 0; border: 0;
+  background: none; color: var(--o-role-ref); font: var(--o-type-small); cursor: pointer; appearance: none; -webkit-appearance: none;
+}
+.reader .design-record .design-ref:hover > span { text-decoration: underline; text-underline-offset: var(--o-space-2); }
 /* A prompt's head leads the first line of its words: its YOU sits beside the time (the gutter's at the desk, the head's own
    at phone width) and the words run on after it, so the prompt takes no line for its head. The block flows its children
    and keeps the Block's gap between them as margin. A prompt that opens on anything but a paragraph keeps its head on a

@@ -5,11 +5,14 @@ import { Ask, AskLine } from "./ask";
 import { epicAsk, epicProject } from "./askmodel";
 import { Block } from "./blocks";
 import { type EpicCalls, useEpicReading } from "./card";
+import { stepOfRecords } from "./designwords";
+import { EpicMark } from "./epicmark";
+import { type MarkDetail, markDetailOf } from "./epicrow";
 import type { StepFacts } from "./gen/orrery/v1/orrery_pb";
 import { Icon, type IconName } from "./glyphs";
 import { partCurrent } from "./lines";
 import { Markdown, drawnText } from "./markdown";
-import { clock } from "./reader";
+import { clock, useDesignCalls } from "./reader";
 import { steererQuestionLine } from "./recordwords";
 import { MarkedText } from "./text";
 
@@ -235,6 +238,7 @@ export function EventRing({
         kind="epicevent"
         icon={look.icon}
         label="EPIC"
+        mark={markOf(eventMarkOf(event.epic, calls))}
         end={
           <button type="button" class="epic-link" onClick={() => calls.openEpic(event.epic)}>
             <span class="ring-slug">{slugOf(event.epic)}</span>
@@ -249,6 +253,29 @@ export function EventRing({
       </Block>
     </div>
   );
+}
+
+// eventMarkOf is the mark an epic's event is led by in its icon's place (round 8, section 4): the epic's rim from the detail
+// the poll holds, or, with none, the mark of how it ended once the list says it has ended, and the planned ring while it is
+// live. An epic the poll does not hold has no mark, and its event is led by its kind's icon, as the wireframe leads it.
+function eventMarkOf(epic: string, calls: EpicCalls): MarkDetail | undefined {
+  const detail = calls.epics.details.get(epic);
+  if (detail !== undefined) {
+    return markDetailOf(detail);
+  }
+  const listed = calls.epics.listed.get(epic);
+  if (listed === undefined) {
+    return undefined;
+  }
+  if (listed.live) {
+    return markDetailOf(undefined);
+  }
+  return markDetailOf(undefined, listed.outcome === "released" ? "shipped" : "ended_short");
+}
+
+// markOf draws a mark's detail as the epic's mark at 24, the size a block's lead is drawn at, and nothing with none.
+function markOf(detail: MarkDetail | undefined): JSX.Element | undefined {
+  return detail === undefined ? undefined : <EpicMark detail={detail} size={24} />;
 }
 
 // sentenceOf is the line's sentence: a moved event's words, which name its epic, where it went and who moved it through
@@ -352,7 +379,8 @@ function FactsLine({ facts }: { facts: StepFacts }): JSX.Element {
 }
 
 // StepCard draws a step's end as a StepEndBlock: its tone and icon are its verdict, its label says the step ended, and
-// it names the task the step ran, else the step's id, with the agent beside it when the block names one. Its end is a
+// it names a design's step by its kind and subject, else the task the step ran, else the step's id, with the agent beside
+// it when the block names one. Its end is a
 // chip. Its body is each line of the brief as Markdown, its summary and its reason, each marked with the find's query,
 // then, with epic calls, a return fold closed until it is opened, then the facts line when the event carries facts, and
 // the time when one is given. The first time the fold is opened, the step's full return is read through
@@ -396,6 +424,15 @@ export function StepCard({
   const verdict = endVerdictOf(event.end);
   const chip = <span class={`chip ${verdict.tone}`}>{endWords.get(event.end) ?? event.end}</span>;
   const opens = calls !== undefined && event.epic !== "";
+  // A step of a design's stage is named by its kind and what it looked into, from the design's record when the design calls
+  // hold it (round 8, section 4): "research · How many tables change on a normal day?".
+  const designStep = stepOfRecords(useDesignCalls()?.records ?? new Map(), event.step);
+  const named =
+    designStep === null
+      ? event.task !== ""
+        ? event.task
+        : event.step
+      : [designStep.step.kind, designStep.step.subject.split("\n")[0]].filter((part) => part !== "").join(" · ");
   return (
     <div class="step-card">
       <Block
@@ -403,7 +440,7 @@ export function StepCard({
         kind="stepend"
         icon={verdict.icon}
         label="STEP ENDED"
-        who={event.task !== "" ? event.task : event.step}
+        who={named}
         words={event.agent !== "" ? event.agent : undefined}
         time={time === undefined ? undefined : clock(time)}
         end={

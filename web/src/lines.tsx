@@ -4,6 +4,7 @@
 
 import { useLayoutEffect, useState } from "preact/hooks";
 
+import { designToolLine } from "./designtools";
 import { useFlash } from "./flash";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon, type IconName } from "./glyphs";
@@ -51,7 +52,9 @@ export function toolIcon(tool: string): IconName {
 // result is a button: a click shows the result under the line, as an opened element, and a second click folds it again.
 // A failed result marks the line with a cross. A running call's line carries the running class and the running mark. The
 // result opens when the current match moves into it, and then its match is marked. A result that counts lines it added or
-// removed draws +N and −M after the input. query and current are as ItemRow's are.
+// removed draws +N and −M after the input. query and current are as ItemRow's are. A design's or a contract's tool call is
+// drawn compactly (round 8, section 4): its short name and the words of its input a reader needs, designToolLine's, marked
+// with the query but holding no current match, since its words are not the searched input.
 export function ToolLine({
   item,
   result,
@@ -70,13 +73,18 @@ export function ToolLine({
   const called = item.kind === "question" ? item.text : item.input;
   const resultCurrent = result === undefined ? -1 : partCurrent(current, called.length + 1, result.text.length);
   useReveal(resultCurrent >= 0, setShown);
-  const className = `line tool call${running ? " running" : ""}${flashing ? " flash" : ""}`;
+  const compact = item.kind === "tool" ? designToolLine(item.tool, item.input) : null;
+  const className = `line tool call${compact === null ? "" : " design-tool"}${running ? " running" : ""}${flashing ? " flash" : ""}`;
   const line = (
     <>
       <Icon name={toolIcon(item.tool)} />
-      <b>{item.tool}</b>
+      <b>{compact?.name ?? item.tool}</b>
       <span class="in">
-        <MarkedText text={called} query={query} current={partCurrent(current, 0, called.length)} />
+        {compact === null ? (
+          <MarkedText text={called} query={query} current={partCurrent(current, 0, called.length)} />
+        ) : (
+          <MarkedText text={compact.words} query={query} current={-1} />
+        )}
       </span>
       {result !== undefined && (result.added > 0n || result.removed > 0n) && (
         <span class="more">
@@ -197,11 +205,13 @@ export function sameCalls(previous: RunCall[], next: RunCall[]): boolean {
   );
 }
 
-// toolCounts names each tool of a run once, in first-seen order, with its count when it is more than one.
+// toolCounts names each tool of a run once, in first-seen order, with its count when it is more than one. A design's or a
+// contract's tool goes by its short name, as its line does.
 function toolCounts(calls: RunCall[]): string {
   const counts = new Map<string, number>();
   for (const call of calls) {
-    counts.set(call.item.tool, (counts.get(call.item.tool) ?? 0) + 1);
+    const tool = designToolLine(call.item.tool, "")?.name ?? call.item.tool;
+    counts.set(tool, (counts.get(tool) ?? 0) + 1);
   }
   return [...counts].map(([tool, count]) => (count > 1 ? `${tool} ×${count}` : tool)).join(", ");
 }

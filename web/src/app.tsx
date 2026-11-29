@@ -2842,11 +2842,31 @@ export function App({
     },
     [clients, refetchDesign],
   );
-  // designCalls is what the readers draw a conversation's design items through: the design records and the answer above. It
-  // is made again only when a record changes, so the readers it reaches do not draw again for a render that moves nothing.
+  // A record's link in the transcript holds its design open (round 8, section 4), and one that names a question brings the
+  // question's thread on the design's page into view: questionAnchor is that question's anchor and its design, until the
+  // design is held with its record read, when the anchor is scrolled to if the page draws it. recordOpen is the latest
+  // opener, so openRecordDesign is one function across renders and the design calls stay made.
+  const questionAnchor = useRef<{ design: string; anchor: string } | null>(null);
+  const recordOpen = useRef<(design: string, anchor: string) => void>(() => {});
+  recordOpen.current = (designId, anchor) => {
+    questionAnchor.current = anchor === "" ? null : { design: designId, anchor };
+    navigated(openDesign)(designId);
+  };
+  const openRecordDesign = useCallback((designId: string, anchor: string) => recordOpen.current(designId, anchor), []);
+  useLayoutEffect(() => {
+    const pending = questionAnchor.current;
+    if (pending === null || design?.id !== pending.design || (designRecords.get(pending.design)?.get ?? null) === null) {
+      return;
+    }
+    questionAnchor.current = null;
+    document.getElementById(pending.anchor)?.scrollIntoView({ block: "start" });
+  });
+  // designCalls is what the readers draw a conversation's design items through: the design records, the answer above, and
+  // the opener of a record's link. It is made again only when a record changes, so the readers it reaches do not draw again
+  // for a render that moves nothing.
   const designCalls = useMemo<DesignCalls>(
-    () => ({ records: designRecords, answer: answerDesign }),
-    [designRecords, answerDesign],
+    () => ({ records: designRecords, answer: answerDesign, openDesign: openRecordDesign }),
+    [designRecords, answerDesign, openRecordDesign],
   );
   // contractDesignOf is the design whose contracts include the contract id, as its record holds it: its questions, log,
   // steps and delegations, and the answer its questions take, which is the design page's own. It is absent when no design

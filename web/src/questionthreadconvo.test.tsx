@@ -418,20 +418,25 @@ test("QuestionThread: an asked question whose design read failed draws the error
     assertNone(container.querySelector(`${conversationRoot} section.qthread`), "a question whose read failed draws a thread");
   }));
 
-test("QuestionThread: a design item that is not asked draws its what, its ids and its words as one line", (t) =>
+// Round 8 (section 4) draws a design item that is not asked as a one-line DesignBlock, a label and a sentence with its link,
+// in place of round 7's line of its what, its ids and its words.
+test("QuestionThread: a design item that is not asked draws as a one-line DesignBlock, its label, its sentence and its link", (t) =>
   withApp(t, "record", async ({ container, fake, settle }) => {
     await holdTide(container);
     await settle(() => fake.watchCount() > 0, "the conversation's stream is open");
     fake.emit(transcriptOf([askedItem, answeredItem]));
     await settle(
-      () => container.querySelector(`${conversationRoot} .design-line`) !== null,
-      "the conversation draws the answered line",
+      () => container.querySelector(`${conversationRoot} .design-record`) !== null,
+      "the conversation draws the answered block",
     );
+    const answered = container.querySelector(`${conversationRoot} .design-record`);
+    assert.equal(answered?.querySelector(".label")?.textContent, "Answered", "the answered block is not labelled Answered");
     assert.equal(
-      container.querySelector(`${conversationRoot} .design-line`)?.textContent,
-      "answered · Q1 · Keep the pin",
-      "the answered item does not draw its what, its id and its words",
+      answered?.querySelector(".body")?.textContent,
+      "Q1 settled: Keep the pin.",
+      "the answered block does not say which question it settled and how",
     );
+    assert.equal(answered?.querySelector(".design-ref")?.textContent, "Q1", "the answered block does not link its question");
     assert.equal(
       container.querySelectorAll(`${conversationRoot} section.qthread`).length,
       2,

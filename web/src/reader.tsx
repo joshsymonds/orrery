@@ -6,6 +6,7 @@ import { CheckBlock, EventBlock, YouBlock } from "./blocks";
 import { type EpicCalls, EpicWidget } from "./card";
 import { ContractBlock } from "./contractblock";
 import { type Conversation, shownConversation } from "./conversation";
+import { DesignBlock, type RecordLink, type RecordLook, recordLook, refusedDesignOf, refusedLook } from "./designrecord";
 import type { DesignRecord } from "./designrecords";
 import type { Match } from "./find";
 import { EventRing, epicEventOf, StepCard, stepEventOf } from "./eventring";
@@ -46,14 +47,23 @@ export interface ContractCalls {
 
 // DesignCalls are what a conversation's design items draw through, which App provides to the readers it draws: the record
 // each design's read holds, by the design's id, and the answer a question takes, the same answer DesignPage sends.
+// openDesign holds a design open from a record's link, and brings the anchor of a question on its page into view when it is
+// not "" (round 8, section 4).
 export interface DesignCalls {
   records: ReadonlyMap<string, DesignRecord>;
   answer: (design: string, question: bigint, answer: QuestionAnswer) => Promise<void>;
+  openDesign?: (design: string, anchor: string) => void;
 }
 
 // designCallsContext holds the design calls of the App a reader is drawn in. A reader drawn outside App holds none, so each
 // question it names draws as loading.
 const designCallsContext = createContext<DesignCalls | null>(null);
+
+// useDesignCalls is the design calls of the App the reader is drawn in, or null outside App: a step's end reads the record
+// of the design whose step it was through them.
+export function useDesignCalls(): DesignCalls | null {
+  return useContext(designCallsContext);
+}
 
 // withDesignCalls draws children in the design calls given, which every reader among them reads. It is the one way App gives
 // its readers the calls, so a reader drawn elsewhere holds none.
@@ -79,7 +89,9 @@ export function withDesignCalls(calls: DesignCalls, children: ComponentChildren)
 // An agent_finished item is a TaskLine. An asked design item draws each question it names as a QuestionThread in the
 // conversation, read from its design's record through the design calls withDesignCalls gives, with the record's log lines
 // the thread holds; a question whose record has not loaded draws a loading line, and one whose record failed draws the
-// error. Any other design item draws one line: its what, its ids and its words. A kind the reader does not know draws no row.
+// error. Any other design item draws one line, a DesignBlock: a rail and a mark by its kind, a label, what was done, more
+// after a middot, and a link to its design, its question or its contract (round 8, section 4). A tool call a design refused
+// because another conversation works it is followed by the line that says so. A kind the reader does not know draws no row.
 // The reader is its own scroll container: a conversation that replaces a null one opens at its bottom, pinned there. A
 // reader pinned to its bottom, within nearBottomPixels of it as the owner last scrolled, stays there: after a render
 // that draws items or live text, and whenever its own box or a row's box changes size, as the composer area above or
@@ -529,9 +541,10 @@ function readsEpicCalls(item: ConversationItem): boolean {
 }
 
 // readsContractCalls is whether a row of item draws from the contract calls: a tool call that writes a contract, which
-// draws its contract line in place of its call row when the result is not an error.
+// draws its contract line in place of its call row when the result is not an error, and a design's record, whose link may
+// open a contract the list holds.
 function readsContractCalls(item: ConversationItem): boolean {
-  return item.kind === "tool" && item.contract !== "";
+  return (item.kind === "tool" && item.contract !== "") || item.kind === "design";
 }
 
 // drawsContractLine is whether a tool call draws its contract's line in place of its call row: it writes a contract and
@@ -690,8 +703,17 @@ function itemBody({
           />
         );
       }
-      return (
-        <ToolLine item={item} result={result} running={running} query={query} current={current} />
+      // A write to a design that another conversation works is refused: its line is followed by the line that says so
+      // (round 8, section 4).
+      const refused = refusedDesignOf(result);
+      const line = <ToolLine item={item} result={result} running={running} query={query} current={current} />;
+      return refused === "" ? (
+        line
+      ) : (
+        <>
+          {line}
+          <RecordLine look={refusedLook(refused)} contractCalls={contractCalls} />
+        </>
       );
     }
     case "notice":
@@ -709,8 +731,7 @@ function itemBody({
         const questions = questionIdsOf(item.design.ids);
         return questions.length === 0 ? null : <AskedQuestions design={item.design.design} questions={questions} />;
       }
-      const line = designLine(item);
-      return line === "" ? null : <p class="inote design-line">{line}</p>;
+      return item.design === undefined ? null : <DesignRecordLine item={item} contractCalls={contractCalls} />;
     }
     default:
       return null;
@@ -771,13 +792,31 @@ function questionIdsOf(ids: string[]): bigint[] {
   return questions;
 }
 
-// designLine is the one line a design item that is not asked draws: its what, each id it touched and its words, joined by
-// middots. The server writes an item's text as its what, then its words after a line break, so the words are what follows
-// the first break. It is "" when the item holds none of these.
-function designLine(item: ConversationItem): string {
-  const breakAt = item.text.indexOf("\n");
-  const words = breakAt === -1 ? "" : item.text.slice(breakAt + 1);
-  return [item.design?.what ?? "", ...(item.design?.ids ?? []), words].filter((part) => part !== "").join(" · ");
+// DesignRecordLine draws a design item that is not a question's asking as its DesignBlock (round 8, section 4), read with its
+// design's record when the design calls hold it.
+function DesignRecordLine({ item, contractCalls }: { item: ConversationItem; contractCalls?: ContractCalls }): JSX.Element {
+  const calls = useContext(designCallsContext);
+  const record = calls?.records.get(item.design?.design ?? "")?.get ?? undefined;
+  return <RecordLine look={recordLook(item, record)} contractCalls={contractCalls} />;
+}
+
+// RecordLine draws a record's line, its link opening what it names: a design, through the design calls, with the anchor of
+// a question on its page; and a contract the list holds through the contract calls, or else its design. With neither call
+// held the link opens nothing.
+function RecordLine({ look, contractCalls }: { look: RecordLook; contractCalls?: ContractCalls }): JSX.Element {
+  const calls = useContext(designCallsContext);
+  const openDesign = calls?.openDesign;
+  const open = (link: RecordLink) => {
+    if (link.kind === "contract") {
+      if (contractCalls !== undefined && contractCalls.contracts.some((contract) => contract.id === link.id)) {
+        contractCalls.onOpen(link.id);
+      }
+      return;
+    }
+    openDesign?.(link.design, link.anchor);
+  };
+  const opens = openDesign !== undefined || (look.link.kind === "contract" && contractCalls !== undefined);
+  return <DesignBlock look={look} onOpen={opens ? open : undefined} />;
 }
 
 // ownersTurn is whether an item is the owner's turn, YOU: a prompt the owner sent, or one stored with no sender. Its row
@@ -885,7 +924,8 @@ function resultsByCall(items: ConversationItem[]): Map<number, ConversationItem>
 // calls with only results between them is one row; every other item is a row of its own, and a result is in none. A
 // question or any other item ends a run, and so does the since-you-looked rule, which starts the row at newIndex. A
 // tool call that creates an epic is never in a run: it is a row of its own, and the calls either side of it fold apart.
-// A tool call whose contract line draws, when contracted, is never in a run either.
+// A tool call whose contract line draws, when contracted, is never in a run either, and neither is one a design refused
+// because another conversation works it, which draws the line that says so after it.
 function groupRows(
   items: ConversationItem[],
   newIndex: number,
@@ -904,7 +944,10 @@ function groupRows(
     run = [];
   };
   const foldable = (item: ConversationItem, index: number) =>
-    item.kind === "tool" && item.epic === "" && !(contracted && drawsContractLine(item, results.get(index)));
+    item.kind === "tool" &&
+    item.epic === "" &&
+    !(contracted && drawsContractLine(item, results.get(index))) &&
+    refusedDesignOf(results.get(index)) === "";
   items.forEach((item, index) => {
     // The answered line falls after the item at answeredAt, so the run that holds it ends there, before any result.
     if (index === answeredAt + 1) {

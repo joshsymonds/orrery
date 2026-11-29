@@ -141,6 +141,10 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // under the card's head (round 8, D11). Round 6 listed running things in ListPanel beside the conversation.
   "running-card": { replacement: "ListPanel", epic: "F4" },
   "running-state": { replacement: "ListPanel", epic: "F4" },
+  // DesignBlock draws a design's record in the transcript as one line, by its kind (round 8, section 4): an answer, a
+  // delegation, a steelman pass, a contract proposed or accepted, a refused write. Round 6 has no design, and its contract's
+  // block in the transcript stands nearest.
+  "design-block": { replacement: "ContractBlock", epic: "F3" },
   // HostLabel's heading state is its card-heading form, the host a card's rows are grouped under: round 6 names it CardHeading,
   // and this story bears the name heading.
   "host-label/heading": { replacement: "HostLabel", epic: "F2" },
