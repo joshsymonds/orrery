@@ -40,10 +40,12 @@ type Rows struct {
 	Actions      int
 	// GapTurns holds the planner turns each gap was given, and Unresolvable the gaps the latest succeeded turn declared
 	// it cannot resolve without the owner, as store.EpicFlow reads them. Reruns holds the reruns rerun_review actions
-	// asked for, in turn then position order, as store.EpicFlow reads them.
+	// asked for, in turn then position order, as store.EpicFlow reads them. Mark is the epic's StallMark as the store
+	// reads it now, which conclude compares with the mark each gap was given at.
 	GapTurns     []store.GapTurn
 	Unresolvable []store.GapDeclaration
 	Reruns       []store.ReviewRerun
+	Mark         store.StallMark
 	Review       store.Review
 	Reviewers    []Reviewer
 	Releases     []store.ReleaseRun
@@ -101,8 +103,8 @@ const (
 // and Output the output an end reports. IDs are the ids of the work a start starts and Items the Requirement each of
 // them is for, in the same order. Tasks are the seqs of the tasks a prepare claims for its batch, in seq order. Units
 // are the steps a start of a review or closure run starts, in the order of IDs. Verdicts, Ledger, Round, Closures and
-// Phase are what a review, closure or conclusion ends with. Gaps are the live gaps a conclusion's gap round gives
-// each a planner turn, and Question is the gaps question an ending with gaps opens. Revision, when set, is the revision
+// Phase are what a review, closure or conclusion ends with. Gaps are the due gaps a conclusion's gap round gives each a
+// planner turn, and Question is the gaps question an ending with gaps opens. Revision, when set, is the revision
 // the work runs at in place of the run's own: an integrate run walks the verification choice, the Done gates and the
 // captures of a merge its task integrator committed at that commit, and a release run records the merge its release
 // integrator committed as the candidate there.

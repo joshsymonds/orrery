@@ -41,27 +41,31 @@ func gapBoundCountGapCauses(causes []string) int {
 	return count
 }
 
-// gapBoundWantTurns fails the test unless the gap turns of the test epic are turn 1 and turn 2 of test_parsimony's
-// reviewer, and nothing more.
-func gapBoundWantTurns(t *testing.T, s *store.Store) []store.GapTurn {
+// gapBoundWantTurns fails the test unless the gap turns of the test epic are turns 1 to n of test_parsimony's reviewer,
+// and nothing more.
+func gapBoundWantTurns(t *testing.T, s *store.Store, n int) []store.GapTurn {
 	t.Helper()
 	turns, err := s.GapTurns(context.Background(), runEpic)
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
 	}
 	gap := "reviewer:" + reviewers.TestParsimony
-	if len(turns) != 2 || turns[0].Gap != gap || turns[0].Turn != 1 || turns[1].Gap != gap || turns[1].Turn != 2 {
-		t.Fatalf("gap turns = %+v, want turns 1 and 2 of %s and no other", turns, gap)
+	if len(turns) != n {
+		t.Fatalf("gap turns = %+v, want turns 1 to %d of %s and no other", turns, n, gap)
+	}
+	for i, turn := range turns {
+		if turn.Gap != gap || turn.Turn != int64(i+1) {
+			t.Fatalf("gap turns = %+v, want turns 1 to %d of %s and no other", turns, n, gap)
+		}
 	}
 	return turns
 }
 
-// TestReviewerWithoutVerdictGetsTwoTurnsGapBound: a test_parsimony reviewer that gives no verdict twice reaches the
-// conclusion, which starts G1 with its gap trigger. Turn 1 reruns the review, and the rerun gives no verdict either;
-// the conclusion then starts G2 with the gap's trigger again. Turn 2 reruns the review once more, which gives no
-// verdict, and then no third gap round starts: the epic ends ended_with_gaps, and its one gaps question holds both
-// turns' reasons.
-func TestReviewerWithoutVerdictGetsTwoTurnsGapBound(t *testing.T) {
+// TestReviewerWithoutVerdictGetsTurnsWhileTheyMove: a test_parsimony reviewer that gives no verdict reaches the conclusion,
+// which starts G1 with its gap trigger. Turn 1 reruns the review, and the rerun gives no verdict either, so the epic has
+// moved since that turn and the conclusion starts G2. Turn 2 reruns the review once more, which moves the epic again, and
+// G3 starts. Turn 3 moves nothing, so no fourth round starts: the epic is not ended, and the stall check parks it.
+func TestReviewerWithoutVerdictGetsTurnsWhileTheyMove(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, _ := openNodeStore(t)
@@ -102,30 +106,30 @@ func TestReviewerWithoutVerdictGetsTwoTurnsGapBound(t *testing.T) {
 	if run := runAt(t, s, path2); run.State != store.NodeEnded {
 		t.Fatalf("rerun run after turn 2 = %+v, want it ended", run)
 	}
+	if plan := runAt(t, s, "conclude/G3/fix"); plan.State != store.NodeRunning {
+		t.Fatalf("third gap round plan = %+v, want it running: the second rerun moved the epic", plan)
+	}
+	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+
+	_, causes3 := gapTurnClaim(t, s, store.EpicPlan{
+		Decisions: []string{}, Outline: "nothing to change", Outcome: "complete",
+	})
+	claimed = append(claimed, causes3...)
+	reviewLoopDrive(t, s, runner, nil, gapBoundNoTurn)
 	for _, run := range runsOf(t, s) {
-		if strings.HasPrefix(run.Path, "conclude/G3") {
-			t.Errorf("node run %s started after the gap's second turn", run.Path)
+		if strings.HasPrefix(run.Path, "conclude/G4") {
+			t.Errorf("node run %s started after the gap's third turn moved nothing", run.Path)
 		}
 	}
-	if phase := epicOf(t, s).Phase; phase != phaseEndedWithGaps {
-		t.Errorf("epic phase = %q, want %q", phase, phaseEndedWithGaps)
+	if phase := epicOf(t, s).Phase; phase == phaseEndedWithGaps {
+		t.Errorf("epic phase = %q, want the epic to rest in review", phase)
+	}
+	if park := epicOf(t, s).ParkClass; park != store.ParkClassStall {
+		t.Errorf("park class = %q, want the stall park %q", park, store.ParkClassStall)
 	}
 
-	turns := gapBoundWantTurns(t, s)
-	if got := gapBoundCountGapCauses(claimed); got != 2 {
-		t.Errorf("planner turns claimed with a gap trigger = %d, want 2", got)
-	}
-	questions, err := s.OpenQuestions(ctx, runEpic)
-	if err != nil {
-		t.Fatalf("OpenQuestions: %v", err)
-	}
-	if len(questions) != 1 || questions[0].Label != store.GapsLabel {
-		t.Fatalf("open questions = %+v, want one gaps question", questions)
-	}
-	for _, turn := range turns {
-		want := fmt.Sprintf("turn %d: %s", turn.Turn, turn.Reason)
-		if turn.Reason == "" || !strings.Contains(questions[0].Text, want) {
-			t.Errorf("gaps question %q does not hold %q", questions[0].Text, want)
-		}
+	gapBoundWantTurns(t, s, 3)
+	if got := gapBoundCountGapCauses(claimed); got != 3 {
+		t.Errorf("planner turns claimed with a gap trigger = %d, want 3", got)
 	}
 }

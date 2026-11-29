@@ -2086,10 +2086,14 @@ ORDER BY planner_unresolvable.position;
 SELECT * FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn;
 
 -- name: InsertEpicGapTurn :exec
-INSERT INTO epic_gap_turns (epic, gap, turn, reason, created) VALUES (?, ?, ?, ?, ?);
+INSERT INTO epic_gap_turns (epic, gap, turn, reason, created, tasks, runs, actions)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicGapTurns :many
 SELECT * FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn;
+
+-- name: ListEpicPlannerActions :many
+SELECT * FROM planner_actions WHERE epic = ? ORDER BY turn, position;
 
 -- name: InsertEpicReviewRerun :exec
 INSERT INTO epic_review_reruns (epic, reviewer, turn, position, created) VALUES (?, ?, ?, ?, ?);

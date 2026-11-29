@@ -2,19 +2,16 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// GapTurnBound is the most planner turns a gap is given: RecordGapTurn refuses a gap that has already had this many.
-const GapTurnBound = 2
-
-// ErrGapSpent reports that a gap has had GapTurnBound planner turns, so RecordGapTurn gives it no more.
-var ErrGapSpent = errors.New("gap has spent its planner turns")
+// kickPrefix heads the id of a kick a maker other than the owner made, such as a conversation, as KickEpic records it.
+const kickPrefix = "kick:"
 
 // GapDeclaration is one gap a planner turn declared it cannot resolve without the owner: the gap's id, the reason the
 // planner cannot resolve it, and what the planner recommends the owner do, release or correct.
@@ -30,13 +27,22 @@ type ReviewRerun struct {
 	Created        time.Time
 }
 
-// GapTurn is a turn a gap was given: the gap, the turn, the reason, and when it was recorded. Turn is the conclude gap
-// round the gap was given, 1 or 2, as StartGapRound records it, and not a planner turn seq.
+// GapTurn is a turn a gap was given: the gap, the turn, the reason, when it was recorded, and the StallMark the epic had
+// then. Turn is the conclude gap round the gap was given, counted from 1, as StartGapRound records it, and not a planner
+// turn seq. Mark is the StallMark the store reads as it writes the turn, so a Mark a caller sets on a turn it writes is
+// ignored.
 type GapTurn struct {
 	Gap     string
 	Turn    int64
 	Reason  string
 	Created time.Time
+	Mark    StallMark
+}
+
+// IsKick reports whether the decision is a kick: a decision that is no answer to a question, and whose id is an owner's
+// kick or another maker's, as KickEpic names them. A kick wakes the planner without moving the epic's StallMark.
+func (d EpicDecision) IsKick() bool {
+	return d.Question == 0 && (strings.HasPrefix(d.ID, ownerKickPrefix) || strings.HasPrefix(d.ID, kickPrefix))
 }
 
 // checkGapDeclarations returns an error naming the first declaration whose recommendation is not release or correct.
@@ -125,9 +131,8 @@ func readReviewReruns(ctx context.Context, queries *sqlcgen.Queries, epic string
 	}), nil
 }
 
-// RecordGapTurn records in one write that gap of epic was given to planner turn turn, for reason, at at. Recording a gap
-// and turn that are already recorded changes nothing and returns nil. A gap that already has GapTurnBound turns, and no
-// record of turn, is an error wrapping ErrGapSpent, and writes nothing.
+// RecordGapTurn records in one write that gap of epic was given to planner turn turn, for reason, at at, with the epic's
+// StallMark as the write finds it. Recording a gap and turn that are already recorded changes nothing and returns nil.
 func (s *Store) RecordGapTurn(ctx context.Context, epic, gap string, turn int64, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		return insertGapTurn(ctx, queries, epic, gap, turn, reason, at)
@@ -135,8 +140,8 @@ func (s *Store) RecordGapTurn(ctx context.Context, epic, gap string, turn int64,
 }
 
 // insertGapTurn records in the caller's write that gap of epic was given to turn for reason, at at. A gap and turn that
-// are recorded already change nothing and return nil. A gap that already has GapTurnBound turns, and no record of turn,
-// is an error wrapping ErrGapSpent, and writes nothing.
+// are recorded already change nothing and return nil. The turn is stored with the epic's StallMark as the write reads it,
+// so a mark the write moved first is the one stored.
 func insertGapTurn(
 	ctx context.Context, queries *sqlcgen.Queries, epic, gap string, turn int64, reason string, at time.Time,
 ) error {
@@ -147,15 +152,35 @@ func insertGapTurn(
 	if slices.ContainsFunc(given, func(row sqlcgen.EpicGapTurn) bool { return row.Turn == turn }) {
 		return nil
 	}
-	if len(given) >= GapTurnBound {
-		return fmt.Errorf("gap %s of epic %s has %d turns: %w", gap, epic, len(given), ErrGapSpent)
+	mark, err := stallMarkIn(ctx, queries, epic)
+	if err != nil {
+		return err
 	}
 	if err = queries.InsertEpicGapTurn(ctx, sqlcgen.InsertEpicGapTurnParams{
 		Epic: epic, Gap: gap, Turn: turn, Reason: reason, Created: at.Unix(),
+		Tasks: mark.Tasks, Runs: mark.Runs, Actions: mark.Actions,
 	}); err != nil {
 		return fmt.Errorf("insert turn %d of gap %s of epic %s: %w", turn, gap, epic, err)
 	}
 	return nil
+}
+
+// stallMarkIn returns the StallMark of epic as the caller's write reads it.
+func stallMarkIn(ctx context.Context, queries *sqlcgen.Queries, epic string) (StallMark, error) {
+	counts, err := queries.CountEpicStallMark(ctx, epic)
+	if err != nil {
+		return StallMark{}, fmt.Errorf("count stall mark of epic %s: %w", epic, err)
+	}
+	return StallMark{Tasks: counts.Tasks, Runs: counts.Runs, Actions: counts.Actions}, nil
+}
+
+// EpicPlannerActions returns every planner action of epic, pending or carried out, in turn then position order.
+func (s *Store) EpicPlannerActions(ctx context.Context, epic string) ([]PlannerAction, error) {
+	rows, err := sqlcgen.New(s.read).ListEpicPlannerActions(ctx, epic)
+	if err != nil {
+		return nil, fmt.Errorf("list planner actions of epic %s: %w", epic, err)
+	}
+	return convertInOrder(rows, plannerActionOf)
 }
 
 // GapTurns returns the planner turns each gap of the epic was given, in gap then turn order.
@@ -170,6 +195,9 @@ func readGapTurns(ctx context.Context, queries *sqlcgen.Queries, epic string) ([
 		return nil, fmt.Errorf("list gap turns of epic %s: %w", epic, err)
 	}
 	return mapInOrder(rows, func(row sqlcgen.EpicGapTurn) GapTurn {
-		return GapTurn{Gap: row.Gap, Turn: row.Turn, Reason: row.Reason, Created: time.Unix(row.Created, 0)}
+		return GapTurn{
+			Gap: row.Gap, Turn: row.Turn, Reason: row.Reason, Created: time.Unix(row.Created, 0),
+			Mark: StallMark{Tasks: row.Tasks, Runs: row.Runs, Actions: row.Actions},
+		}
 	}), nil
 }

@@ -436,6 +436,9 @@ type EpicGapTurn struct {
 	Turn    int64
 	Reason  string
 	Created int64
+	Tasks   int64
+	Runs    int64
+	Actions int64
 }
 
 type EpicGate struct {

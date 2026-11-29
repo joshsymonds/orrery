@@ -4002,7 +4002,8 @@ func (q *Queries) InsertEpicFailure(ctx context.Context, arg InsertEpicFailurePa
 }
 
 const insertEpicGapTurn = `-- name: InsertEpicGapTurn :exec
-INSERT INTO epic_gap_turns (epic, gap, turn, reason, created) VALUES (?, ?, ?, ?, ?)
+INSERT INTO epic_gap_turns (epic, gap, turn, reason, created, tasks, runs, actions)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicGapTurnParams struct {
@@ -4011,6 +4012,9 @@ type InsertEpicGapTurnParams struct {
 	Turn    int64
 	Reason  string
 	Created int64
+	Tasks   int64
+	Runs    int64
+	Actions int64
 }
 
 func (q *Queries) InsertEpicGapTurn(ctx context.Context, arg InsertEpicGapTurnParams) error {
@@ -4020,6 +4024,9 @@ func (q *Queries) InsertEpicGapTurn(ctx context.Context, arg InsertEpicGapTurnPa
 		arg.Turn,
 		arg.Reason,
 		arg.Created,
+		arg.Tasks,
+		arg.Runs,
+		arg.Actions,
 	)
 	return err
 }
@@ -7909,7 +7916,7 @@ func (q *Queries) ListEpicFailures(ctx context.Context, epic string) ([]EpicFail
 }
 
 const listEpicGapTurns = `-- name: ListEpicGapTurns :many
-SELECT epic, gap, turn, reason, created FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn
+SELECT epic, gap, turn, reason, created, tasks, runs, actions FROM epic_gap_turns WHERE epic = ? ORDER BY gap, turn
 `
 
 func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapTurn, error) {
@@ -7927,6 +7934,9 @@ func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapT
 			&i.Turn,
 			&i.Reason,
 			&i.Created,
+			&i.Tasks,
+			&i.Runs,
+			&i.Actions,
 		); err != nil {
 			return nil, err
 		}
@@ -7942,7 +7952,7 @@ func (q *Queries) ListEpicGapTurns(ctx context.Context, epic string) ([]EpicGapT
 }
 
 const listEpicGapTurnsOf = `-- name: ListEpicGapTurnsOf :many
-SELECT epic, gap, turn, reason, created FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn
+SELECT epic, gap, turn, reason, created, tasks, runs, actions FROM epic_gap_turns WHERE epic = ? AND gap = ? ORDER BY turn
 `
 
 type ListEpicGapTurnsOfParams struct {
@@ -7965,6 +7975,9 @@ func (q *Queries) ListEpicGapTurnsOf(ctx context.Context, arg ListEpicGapTurnsOf
 			&i.Turn,
 			&i.Reason,
 			&i.Created,
+			&i.Tasks,
+			&i.Runs,
+			&i.Actions,
 		); err != nil {
 			return nil, err
 		}
@@ -8405,6 +8418,53 @@ func (q *Queries) ListEpicPlanStates(ctx context.Context) ([]ListEpicPlanStatesR
 			&i.ParkClass,
 			&i.Running,
 			&i.Pending,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEpicPlannerActions = `-- name: ListEpicPlannerActions :many
+SELECT epic, turn, position, kind, node, task, close_kind, by_epic, reason, state, refusal, park, requirement, item, deliverable, files, remove_files, reviewer, split_tasks FROM planner_actions WHERE epic = ? ORDER BY turn, position
+`
+
+func (q *Queries) ListEpicPlannerActions(ctx context.Context, epic string) ([]PlannerAction, error) {
+	rows, err := q.db.QueryContext(ctx, listEpicPlannerActions, epic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlannerAction
+	for rows.Next() {
+		var i PlannerAction
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Turn,
+			&i.Position,
+			&i.Kind,
+			&i.Node,
+			&i.Task,
+			&i.CloseKind,
+			&i.ByEpic,
+			&i.Reason,
+			&i.State,
+			&i.Refusal,
+			&i.Park,
+			&i.Requirement,
+			&i.Item,
+			&i.Deliverable,
+			&i.Files,
+			&i.RemoveFiles,
+			&i.Reviewer,
+			&i.SplitTasks,
 		); err != nil {
 			return nil, err
 		}

@@ -510,15 +510,20 @@ func (r *Runner) walkFlow(ctx context.Context, epic store.EpicRow, flow workflow
 	return flowWalk{started: true}
 }
 
-// decide reads the rows of epic in one read. It returns the rows as read, whose epic the actions are carried out for,
-// and the actions flow asks for on the rows. The stranded tasks of the epic are read only when one of its tasks waits on
-// dependencies, since only a build that waits on a dependency reads them (awaitsDependencies).
+// decide reads the rows of epic in one read, and then the epic's stall mark, which conclude compares with each gap's last
+// turn. It returns the rows as read, whose epic the actions are carried out for, and the actions flow asks for on the
+// rows. The stranded tasks of the epic are read only when one of its tasks waits on dependencies, since only a build
+// that waits on a dependency reads them (awaitsDependencies).
 func (r *Runner) decide(ctx context.Context, epic string, flow workflow.Workflow) (store.EpicFlow, []Action, error) {
 	read, err := r.store.EpicFlow(ctx, epic)
 	if err != nil {
 		return store.EpicFlow{}, nil, fmt.Errorf("read epic %s: %w", epic, err)
 	}
 	rows := flowRows(read)
+	rows.Mark, err = r.store.StallMark(ctx, epic)
+	if err != nil {
+		return store.EpicFlow{}, nil, fmt.Errorf("read stall mark of epic %s: %w", epic, err)
+	}
 	labeled, err := r.checkRunSteps(ctx, epic, read.Runs)
 	if err != nil {
 		return store.EpicFlow{}, nil, err
