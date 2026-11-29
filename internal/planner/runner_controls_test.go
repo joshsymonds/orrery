@@ -84,6 +84,10 @@ func TestRunnerPauseDuringTurnLetsTurnFinishAndStartsNoStep(t *testing.T) {
 	runner := runRunner(t, runnerConfig(s, steps, agentReturning(runnerAgent, nil, &reads)))
 	waitFor(t, &steps.changeNotice, "a planner step to start", func() bool { return len(steps.started()) == 1 })
 	waitFor(t, &steps.changeNotice, "step-1 recorded on turn 1", func() bool { return stepOneOnTurnOne(t, s) })
+	// The runner checks the turn's stop flag after it records the step, and subscribes to the step only after that check.
+	// A pause written between the record and the check is read as a stop flagged before the step was recorded, which
+	// stops the step, so the pause waits for the subscription.
+	waitFor(t, &steps.changeNotice, "step-1 to be subscribed", func() bool { return steps.subscribed("step-1") })
 	// The trigger stays pending once turn 1 ends, so an unpaused runner would claim it and start a second step.
 	addPendingTrigger(t, path, "answer:D9", &steps.changeNotice)
 
