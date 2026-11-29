@@ -273,7 +273,7 @@ func (s panesServer) Screen(
 	}
 	screen, err := s.tmux.Run(ctx, append(flags, "-t", pane.ID)...)
 	if err != nil {
-		return nil, connectError(internalError())
+		return nil, connectError(internalError(err))
 	}
 	s.reportRead(pane.ID)
 	return connect.NewResponse(&v1.ScreenResponse{Screen: []byte(screen)}), nil
@@ -545,7 +545,7 @@ const noTranscriptMessage = "no transcript"
 func (s panesServer) paneTranscript(ctx context.Context, pane string) (string, error) {
 	path, ok, err := s.tmux.PaneOption(ctx, pane, protocol.OptionTranscript)
 	if err != nil {
-		return "", internalError()
+		return "", internalError(err)
 	}
 	if !ok || path == "" {
 		return "", routeError{status: http.StatusNotFound, message: noTranscriptMessage}
@@ -582,7 +582,7 @@ func markPaneEchoes(items []conversation.Item, start int64, sends sendsFunc, ear
 	case errors.Is(err, store.ErrUnavailable):
 		return nil
 	case err != nil:
-		return internalError()
+		return internalError(err)
 	case len(found) == 0:
 		return nil
 	}

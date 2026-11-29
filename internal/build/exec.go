@@ -94,12 +94,12 @@ func (r *Runner) snapshotRefs(ctx context.Context, epic store.EpicRow, view View
 	seq, from := view.Task.Seq, view.Task.Build
 	host, err := r.hostOf(epic)
 	if err != nil {
-		r.report(ctx, epic.ID, seq, "snapshot refs", err)
+		r.failed(ctx, epic.ID, seq, "snapshot refs", err)
 		return false
 	}
 	snap, tell, err := snapshotOf(ctx, host, r.store, epic)
 	if err != nil {
-		r.report(ctx, epic.ID, seq, "snapshot refs", err)
+		r.failed(ctx, epic.ID, seq, "snapshot refs", err)
 		return false
 	}
 	next := from
@@ -238,7 +238,7 @@ func (r *Runner) carry(
 	}
 	host, err := r.hostOf(epic)
 	if err != nil {
-		r.report(ctx, epic.ID, seq, "carry work", err)
+		r.failed(ctx, epic.ID, seq, "carry work", err)
 		return next, nil, false
 	}
 	path, wip := ImplementWorktree(r.stateDir, epic.ID, view.Task), WipRef(epic.ID, seq)
@@ -250,7 +250,7 @@ func (r *Runner) carry(
 	ref := CarryRef(epic.ID, seq, next.Attempt)
 	commit, keepErr := r.git.KeepWork(ctx, host, path, wip, ref)
 	if keepErr != nil {
-		r.report(ctx, epic.ID, seq, "keep work", keepErr)
+		r.failed(ctx, epic.ID, seq, "keep work", keepErr)
 		return next, nil, false
 	}
 	note := fmt.Sprintf(
@@ -333,7 +333,7 @@ func (r *Runner) accept(ctx context.Context, epic store.EpicRow, view View, acti
 		err = r.git.Pin(ctx, host, epic.Repository, ref, from.Revision)
 	}
 	if err != nil {
-		r.report(ctx, epic.ID, seq, "pin accepted task", err)
+		r.failed(ctx, epic.ID, seq, "pin accepted task", err)
 		return false
 	}
 	err = r.store.AcceptTask(ctx, epic.ID, seq, from, action.Reason)

@@ -66,7 +66,8 @@ func (r *Runner) passEpic(ctx context.Context, id string, seqs func(store.EpicRo
 // passTask carries out the actions Decide gives open task seq of epic at tip, one at a time, up to maxActions. An
 // action that changed anything is followed by a read of the epic, so the next action sees what the last one stored.
 // A failed read of the epic is returned, since the epic may have changed in a way the pass cannot see. A task whose
-// view cannot be read is logged and waits for the next pass.
+// view cannot be read is logged and waits for the next pass. An action that changed nothing is followed by afterAction,
+// which parks a task whose action failed again with nothing changed.
 func (r *Runner) passTask(ctx context.Context, epic store.EpicRow, seq int64, tip string) (store.EpicRow, error) {
 	for range maxActions {
 		task, found := taskOf(epic, seq)
@@ -79,8 +80,10 @@ func (r *Runner) passTask(ctx context.Context, epic store.EpicRow, seq int64, ti
 			return epic, nil
 		}
 		if !r.execute(ctx, epic, view, Decide(view)) {
+			r.afterAction(ctx, epic, view)
 			return epic, nil
 		}
+		r.stuck.forget(epic.ID, seq)
 		if epic, err = r.store.Epic(ctx, epic.ID); err != nil {
 			return epic, fmt.Errorf("read epic %s: %w", epic.ID, err)
 		}

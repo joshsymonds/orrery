@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -258,6 +259,9 @@ type Config struct {
 	Web fs.FS
 	// HandlerOptions apply to every Connect handler New mounts, or are nil for none.
 	HandlerOptions []connect.HandlerOption
+	// Logger receives the cause of each internal error a handler answers with, which the caller sees only as the
+	// internal server error message. Nil discards them.
+	Logger *slog.Logger
 }
 
 // New returns a handler that admits only the configured logins, and never emits CORS headers. A request to
@@ -268,14 +272,8 @@ func New(cfg Config) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	sendTimeout := cfg.EventSendTimeout
-	if sendTimeout == 0 {
-		sendTimeout = defaultEventSendTimeout
-	}
-	conversationKeepalive := cfg.ConversationKeepalive
-	if conversationKeepalive == 0 {
-		conversationKeepalive = defaultConversationKeepalive
-	}
+	cfg = withDefaults(cfg)
+	sendTimeout, conversationKeepalive := cfg.EventSendTimeout, cfg.ConversationKeepalive
 
 	goals := conversation.NewGoals()
 	newest := conversation.NewNewest()
@@ -284,9 +282,6 @@ func New(cfg Config) (http.Handler, error) {
 	seenLocks := &paneLocks{locks: make(map[string]*sync.Mutex)}
 	mux := http.NewServeMux()
 	now := cfg.Now
-	if now == nil {
-		now = time.Now
-	}
 	tokens := &pickerTokens{entries: make(map[string]pickerEntry)}
 	changes := newChangeHub(cfg.Changes, cfg.NewTimer)
 	sessionsPath, sessions := newSessionsHandler(
@@ -431,6 +426,22 @@ func newPageHandler(web fs.FS) http.Handler {
 	})
 }
 
+// withDefaults returns cfg with the defaults Config documents filled in: the event send timeout, the conversation
+// keepalive and the clock, and the internal error log after its handler options (withInternalLog).
+func withDefaults(cfg Config) Config {
+	if cfg.EventSendTimeout == 0 {
+		cfg.EventSendTimeout = defaultEventSendTimeout
+	}
+	if cfg.ConversationKeepalive == 0 {
+		cfg.ConversationKeepalive = defaultConversationKeepalive
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	cfg.HandlerOptions = withInternalLog(cfg)
+	return cfg
+}
+
 // checkConfig refuses a Config New cannot serve. It returns its allowed logins as a set, and its controller's host
 // name: cfg.HostName, or os.Hostname when cfg names none.
 func checkConfig(cfg Config) (map[string]struct{}, string, error) {
@@ -487,22 +498,22 @@ func listPanes(
 ) ([]listedPane, error) {
 	panes, err := listedPanes(ctx, tmux, host)
 	if err != nil {
-		return nil, internalError()
+		return nil, internalError(err)
 	}
 	ended, err := endInterruptedTurns(ctx, tmux, newest, panes)
 	if err != nil {
-		return nil, internalError()
+		return nil, internalError(err)
 	}
 	if ended {
 		panes, err = listedPanes(ctx, tmux, host)
 		if err != nil {
-			return nil, internalError()
+			return nil, internalError(err)
 		}
 	}
 	ends := turnEnds(ctx, reader)
 	for _, pane := range panes {
 		if err = addPaneFields(newest, ends, pane); err != nil {
-			return nil, internalError()
+			return nil, internalError(err)
 		}
 	}
 	return panes, nil
@@ -678,7 +689,7 @@ func hostAnswer(ctx context.Context, runner *hoststatus.Runner) (hostResponse, e
 	}
 	host, err := os.Hostname()
 	if err != nil {
-		return hostResponse{}, internalError()
+		return hostResponse{}, internalError(err)
 	}
 	return hostResponse{Host: host, Stats: stats}, nil
 }
@@ -730,7 +741,7 @@ func conversationAnswer(
 	}
 	path, ok, err := tmux.PaneOption(ctx, pane.ID, protocol.OptionTranscript)
 	if err != nil {
-		return conversation.Conversation{}, internalError()
+		return conversation.Conversation{}, internalError(err)
 	}
 	if !ok || path == "" {
 		return conversation.Conversation{}, routeError{status: http.StatusNotFound, message: "no transcript"}
@@ -746,7 +757,7 @@ func conversationAnswer(
 	case errors.Is(err, fs.ErrNotExist):
 		return conversation.Conversation{}, routeError{status: http.StatusNotFound, message: "transcript not found"}
 	case err != nil:
-		return conversation.Conversation{}, internalError()
+		return conversation.Conversation{}, internalError(err)
 	}
 	return conv, nil
 }
@@ -814,7 +825,7 @@ func sendText(ctx context.Context, tmux *tmuxctl.Client, locks *paneLocks, id, t
 	case errors.Is(err, cli.ErrClaudeGone):
 		return claudeGoneError()
 	case err != nil:
-		return internalError()
+		return internalError(err)
 	}
 	return nil
 }
@@ -845,7 +856,7 @@ func sendKeys(ctx context.Context, tmux *tmuxctl.Client, id string, keys []strin
 	case errors.Is(err, cli.ErrClaudeGone):
 		return claudeGoneError()
 	case err != nil:
-		return internalError()
+		return internalError(err)
 	}
 	return nil
 }
@@ -875,7 +886,7 @@ func markPaneSeen(
 	}
 	mu.Unlock()
 	if err != nil {
-		return internalError()
+		return internalError(err)
 	}
 	return nil
 }
@@ -924,7 +935,7 @@ func paneRouteError(err error) routeError {
 	case errors.Is(err, errPaneNotFound):
 		return routeError{status: http.StatusNotFound, message: "pane not found"}
 	default:
-		return internalError()
+		return internalError(err)
 	}
 }
 
@@ -940,7 +951,7 @@ func registerSubscription(store *push.Store, sub push.Subscription) error {
 	case errors.Is(err, push.ErrEndpointNotAllowed):
 		return routeError{status: http.StatusUnprocessableEntity, message: "endpoint not allowed"}
 	default:
-		return internalError()
+		return internalError(err)
 	}
 }
 
@@ -954,7 +965,7 @@ func unregisterSubscription(store *push.Store, endpoint string) error {
 	case errors.Is(err, push.ErrNotRegistered):
 		return routeError{status: http.StatusNotFound, message: "endpoint not registered"}
 	default:
-		return internalError()
+		return internalError(err)
 	}
 }
 
@@ -995,6 +1006,9 @@ func validPaneID(id string) bool {
 type routeError struct {
 	status  int
 	message string
+	// cause is the error behind an internal failure, which its message does not show. serve logs it (see
+	// internalLogger), and the caller sees only the message.
+	cause error
 }
 
 // Error returns the message of the failure.
@@ -1002,19 +1016,26 @@ func (e routeError) Error() string {
 	return e.message
 }
 
-// internalError returns the routeError of a failure no caller can act on: 500 with the internal server error message.
-func internalError() routeError {
-	return routeError{status: http.StatusInternalServerError, message: "internal server error"}
+// Unwrap returns the error behind the failure, nil for one with none.
+func (e routeError) Unwrap() error {
+	return e.cause
+}
+
+// internalError returns the routeError of a failure no caller can act on, cause: 500 with the internal server error
+// message, which is all the caller sees. cause is kept for serve's log.
+func internalError(cause error) routeError {
+	return routeError{status: http.StatusInternalServerError, message: "internal server error", cause: cause}
 }
 
 // connectError returns the Connect error of err, carrying err's message. The code follows the routeError's status
 // by the Phone API table of docs/contract.md: 400 and 422 are invalid_argument, 404 is not_found, 409 is aborted,
 // 410 is failed_precondition, 500 is internal, and 502 is unavailable. The status alone decides the code, so every
-// 409 is aborted. An error that is not a routeError is internal.
+// 409 is aborted. An error that is not a routeError is internal, with err as its cause. The Connect error carries the
+// routeError itself, so its message is the routeError's and its cause stays behind it for serve's log.
 func connectError(err error) *connect.Error {
 	var route routeError
 	if !errors.As(err, &route) {
-		route = internalError()
+		route = internalError(err)
 	}
 	var code connect.Code
 	switch route.status {
@@ -1031,7 +1052,7 @@ func connectError(err error) *connect.Error {
 	default:
 		code = connect.CodeInternal
 	}
-	return connect.NewError(code, errors.New(route.message))
+	return connect.NewError(code, route)
 }
 
 // guardAdmits reports whether the guard passes r past the login check. A request to a path under one of

@@ -41,14 +41,14 @@ func (r *Runner) guardCommit(ctx context.Context, epic store.EpicRow, view View,
 	seq, from := view.Task.Seq, view.Task.Build
 	host, err := r.hostOf(epic)
 	if err != nil {
-		r.report(ctx, epic.ID, seq, "guard implementer commit", err)
+		r.failed(ctx, epic.ID, seq, "guard implementer commit", err)
 		return false
 	}
 	judgments, err := guard.Check(
 		ctx, host, epic.Repository, from.Base, action.Next.Revision, guardSpec(epic, view.Task),
 	)
 	if err != nil {
-		r.report(ctx, epic.ID, seq, "guard implementer commit", err)
+		r.failed(ctx, epic.ID, seq, "guard implementer commit", err)
 		return false
 	}
 	refusals := guard.Refusals(judgments)

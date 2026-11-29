@@ -12,7 +12,7 @@ devenv shell
 
 The shell provides the Go 1.26 toolchain, golangci-lint, buf, sqlc, goose, just, tmux, rsync, the protoc plugins for Go and Connect, and the web tools (node, esbuild, typescript).
 
-- Go's module and build caches live under `$HOME/.cache/orrery`, shared by every checkout on the machine.
+- Go's module and build caches live under `$HOME/.cache/orrery`, shared by every checkout on the machine. `GOFLAGS` carries `-trimpath`, so a package compiled in one checkout is reused by every other at the same source. Without it Go keys each compiled package by its checkout's directory, and each new worktree rebuilds the module. File paths in stack traces and test output are module paths, such as `github.com/joshsymonds/orrery/internal/store/store.go`.
 - golangci-lint's cache is `.golangci-cache/` inside the checkout. Its results are keyed by import path, so a shared cache would replay one checkout's results in another.
 - The shell sets `SHELL` to bash. Tests that attach tmux clients through script(1) run their command with `$SHELL`.
 

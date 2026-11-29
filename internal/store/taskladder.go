@@ -125,7 +125,7 @@ func ClimbCause(cause string, decided bool) string {
 	if decided {
 		return cutKeepingEnd(cause, TaskDecisionMax)
 	}
-	return capTurnText(cause)
+	return CapTurnText(cause)
 }
 
 // RungKind returns the kind of rung: RungAttempt for the rungs before OrchestratorRung, RungOrchestrator for

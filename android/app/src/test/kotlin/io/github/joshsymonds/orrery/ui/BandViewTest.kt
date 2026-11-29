@@ -1,6 +1,8 @@
 package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -8,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.TextLayoutResult
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -15,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 private const val BAND_TAG = "band"
 private const val BAND_GOAL_TAG = "band-goal"
@@ -39,6 +43,28 @@ class BandViewTest {
         composeRule.setContent {
             MaterialTheme { Band(goal = goal, lines = lines, onOpen = onOpen, onHide = onHide) }
         }
+    }
+
+    /** How many lines the text node draws, from its text layout in the semantics tree. */
+    private fun SemanticsNodeInteraction.lineCount(): Int {
+        val layouts = mutableListOf<TextLayoutResult>()
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        return layouts.single().lineCount
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longAsksAndALongGoalStayAFewLinesTall() {
+        val long = "synthetic question that runs on and on ".repeat(60)
+        val lines = (1..5).map { AskLine(epicId = "epic-$it", slug = "slug-$it", text = "asks: $long$it", way = AskWay.ANSWER) }
+        setBand("synthetic goal $long", lines)
+
+        lines.take(3).forEach { line ->
+            assertEquals(2, composeRule.onNodeWithText(line.text, useUnmergedTree = true).lineCount())
+        }
+        assertEquals(1, composeRule.onNodeWithText("slug-4, slug-5", useUnmergedTree = true).lineCount())
+        assertEquals(2, composeRule.onNodeWithText("synthetic goal $long", useUnmergedTree = true).lineCount())
     }
 
     @Test

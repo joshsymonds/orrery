@@ -377,6 +377,7 @@ type Runner struct {
 	logger    *slog.Logger
 	wake      func(epics []string)
 	afterFunc func(time.Duration, func())
+	stuck     stuckBook
 
 	waitMu sync.Mutex
 	waking map[string]bool

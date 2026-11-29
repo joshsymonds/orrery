@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 
@@ -41,12 +42,18 @@ private sealed interface BandAsk {
 
 private const val ASK_LINES_SHOWN = 3
 
+// The most lines the goal and each ask line wrap to on the phone, and the line naming the rest holds one, so the band
+// stays a few lines tall however long a question, a park reason or the goal runs, and the conversation and the dock
+// below it keep their room.
+private const val WRAPPED_LINES = 2
+
 /**
- * What the conversation is for and what waits on the reader: the goal on one line with the control that hides the
- * header when [onHide] is given (the strip of tiles under the band carries it when it has tiles), then up to three ask
- * lines, the waiting [contracts] first and then the epic [lines], then "and N more ask" with the rest's names. A contract
- * line opens it through [onOpenContract], except the contract open on the right ([hereContract]), which says so instead.
- * Nothing is drawn with neither a goal nor a line.
+ * What the conversation is for and what waits on the reader: the goal in at most two lines, with the control that hides
+ * the header when [onHide] is given (the strip of tiles under the band carries it when it has tiles), then up to three
+ * ask lines, the waiting [contracts] first and then the epic [lines], then "and N more ask" with the rest's names. Each
+ * ask line wraps to at most two lines and the names line holds one, cut with an ellipsis; the epic or contract a line
+ * opens shows all of it. A contract line opens it through [onOpenContract], except the contract open on the right
+ * ([hereContract]), which says so instead. Nothing is drawn with neither a goal nor a line.
  */
 @Composable
 fun Band(
@@ -99,6 +106,8 @@ private fun BandGoal(goal: String, onHide: (() -> Unit)?) {
             modifier = Modifier.weight(1f),
             color = OrreryTokens.Ink.two,
             style = OrreryTokens.Type.small,
+            maxLines = WRAPPED_LINES,
+            overflow = TextOverflow.Ellipsis,
         )
         if (onHide != null) HideHeader(onHide)
     }
@@ -140,6 +149,8 @@ private fun BandLine(line: AskLine, onOpen: (String) -> Unit) {
             modifier = Modifier.weight(1f),
             color = OrreryTokens.Ink.two,
             style = OrreryTokens.Type.small,
+            maxLines = WRAPPED_LINES,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = line.way.word + " ›",
@@ -171,6 +182,8 @@ private fun BandContractLine(line: ContractBandLine, here: Boolean, onOpen: (Str
             modifier = Modifier.weight(1f),
             color = OrreryTokens.Ink.two,
             style = OrreryTokens.Type.small,
+            maxLines = WRAPPED_LINES,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = if (here) "open on the right ›" else "Read and decide ›",
@@ -199,6 +212,8 @@ private fun BandMore(rest: List<BandAsk>) {
             modifier = Modifier.weight(1f),
             color = OrreryTokens.Ink.three,
             style = OrreryTokens.Type.small,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
