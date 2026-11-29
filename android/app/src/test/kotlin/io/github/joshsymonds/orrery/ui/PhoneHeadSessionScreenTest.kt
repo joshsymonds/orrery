@@ -47,6 +47,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 private const val SESSION_ID = "0123456789abcdef0123456789abcdef"
 private const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
@@ -119,8 +120,8 @@ class PhoneHeadSessionScreenTest {
         }
     }
 
-    /** One steered epic, rota-export, whose one open question asks; the session id steers it. */
-    private fun serveAskingEpic(server: FakeOrreryServer) {
+    /** One steered epic, rota-export, whose one open question [question] asks; the session id steers it. */
+    private fun serveAskingEpic(server: FakeOrreryServer, question: String = "Bump the embedded tz database?") {
         val epic = Epic.newBuilder()
             .setId("example-repo/rota-export")
             .setRepository("example-repo")
@@ -132,7 +133,7 @@ class PhoneHeadSessionScreenTest {
             EPICS_GET_PATH,
             EpicsGetResponse.newBuilder()
                 .setEpic(epic)
-                .addQuestions(EpicQuestionProto.newBuilder().setId("Q1").setText("Bump the embedded tz database?"))
+                .addQuestions(EpicQuestionProto.newBuilder().setId("Q1").setText(question))
                 .build(),
         )
     }
@@ -238,6 +239,21 @@ class PhoneHeadSessionScreenTest {
             scrollToNewest()
 
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
+        }
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aSteeredEpicsLongQuestionLeavesTheComposerOnScreen() {
+        FakeOrreryServer().use { server ->
+            serveAskingEpic(server, question = "Which of these should the export keep? ".repeat(200))
+            serveStreams(server, streamOf(fullDelta(state = "waiting", goal = SYNTHETIC_GOAL)))
+            setScreen(server)
+            composeRule.awaitExactlyOne(hasTestTag(BAND_LINE_TAG))
+
+            composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
+            composeRule.onNodeWithTag(COMPOSER_TAG).assertIsDisplayed()
         }
     }
 
