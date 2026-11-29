@@ -48,9 +48,10 @@ func TestTitleWrittenOncePane(t *testing.T) {
 	}
 }
 
-// TestTitleWrittenOnceFreshSummarizer checks that a summarizer that has run nothing, over a pane whose label is already
-// set, asks for no label and leaves the label as it is.
-func TestTitleWrittenOnceFreshSummarizer(t *testing.T) {
+// TestTitleWrittenOnceFreshSummarizerKeepsRenameConversation checks that a summarizer that has run nothing, over a pane
+// whose label is already set, asks for no label and leaves the label as it is. An owner's rename is a stored label, so
+// the same check shows that a fresh summarizer leaves a renamed title alone.
+func TestTitleWrittenOnceFreshSummarizerKeepsRenameConversation(t *testing.T) {
 	r := newRig(t, nil, 0)
 	r.setOption(t, protocol.OptionLabel, previousLabel)
 	r.place(t, "reply", "summary: fresh summary\nlabel: other label\n")
