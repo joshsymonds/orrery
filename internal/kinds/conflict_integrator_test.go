@@ -212,7 +212,8 @@ func signedRound(record store.IntegrateRound, signature string) store.IntegrateR
 // signature is that of any earlier costly round, whatever the text of its failure or explanation. The task is then left
 // out and the batch goes on at its candidate, where its Done gate starts. A round that gave no verdict starts the next
 // with why, rounds that each fail differently go on past the third, since no count ends them, and a round whose step
-// the engine restarted is passed over, the round after it reading what the round before the restart met.
+// the engine restarted is passed over, the round after it reading what the round before the restart met. A restart is
+// free once: two rounds in a row lost at a restart end the rounds, and restarts another round separates do not.
 func TestConflictIntegratorRoundsEndOnClashOrNoProgress(t *testing.T) {
 	t.Parallel()
 	gateAtCandidate := Action{Kind: ActStart, IDs: []string{workID("done 1")}, Items: []string{"just check"}}
@@ -260,9 +261,14 @@ func TestConflictIntegratorRoundsEndOnClashOrNoProgress(t *testing.T) {
 		{"the round after a restart reads what the round before the restart met", node,
 			rows(failed(1, "lint failed at m1", "gate lint exit 1"), restarted),
 			next(3, "lint failed at m1")},
-		{"two restarted rounds start a third", node,
+		{"two rounds in a row lost at a restart end the rounds", node,
 			rows(ended(1, "the task integrator ended engine_restarted", RoundRestarted), restarted),
-			next(3, "")},
+			gateAtCandidate},
+		{"restarts that a failed round separates start the next round", node,
+			rows(ended(1, "the task integrator ended engine_restarted", RoundRestarted),
+				failed(2, "lint failed at m2", "gate lint exit 1"),
+				ended(3, "the task integrator ended engine_restarted", RoundRestarted)),
+			next(4, "lint failed at m2")},
 		{"rounds with no signature never repeat", node,
 			rows(failed(1, "lint", ""), failed(2, "lint", "")), next(3, "lint")},
 	}

@@ -105,3 +105,43 @@ func TestTaskRoundNotStartedSignature(t *testing.T) {
 		}
 	}
 }
+
+// TestTaskRoundsLostAtARestartTwiceWakeThePlanner: a round whose step the engine restarted costs nothing, so the next
+// round starts; a second round in a row lost at a restart, with nothing between them, ends the rounds, the task is
+// sent back once the batch goes on, and the planner is woken with the rounds' history, since a step that takes orreryd
+// down each time it runs would otherwise restart for ever.
+func TestTaskRoundsLostAtARestartTwiceWakeThePlanner(t *testing.T) {
+	t.Parallel()
+	w := newRoundWorld(t)
+	w.roundStart(1)
+	endTaskStep(t, w.s, w.roundID(1), "engine_restarted", "", nil)
+	w.pass()
+	if got := w.roundRecord(1); got.Signature != kinds.RoundRestarted {
+		t.Fatalf("round 1 = %+v, want the signature of a restarted round", got)
+	}
+	w.roundStart(2)
+	endTaskStep(t, w.s, w.roundID(2), "engine_restarted", "", nil)
+	w.pass()
+	if n := len(w.roundStarts()); n != 2 {
+		t.Fatalf("task integrator steps = %d, want two: a second restart in a row ends the rounds", n)
+	}
+	w.endGate(integrateBatch, 0, "")
+	w.pass()
+	w.endCapture(integrateBatch)
+	w.pass()
+	if status := taskStatus(t, w.s, 2); status != taskOpen {
+		t.Errorf("task 2 status = %q, want open: sent back", status)
+	}
+	pending, err := w.s.TurnTriggers(t.Context(), runEpic, 0)
+	if err != nil {
+		t.Fatalf("TurnTriggers: %v", err)
+	}
+	want := "rounds 1 and 2 were lost at a restart in a row, with nothing between them"
+	found := false
+	for _, trigger := range pending {
+		found = found || (strings.HasPrefix(trigger.ID, roundsTriggerPrefix) && strings.Contains(trigger.Cause, want))
+	}
+	if !found {
+		t.Errorf("pending triggers = %+v, want one under %q that says %q", pending, roundsTriggerPrefix, want)
+	}
+}

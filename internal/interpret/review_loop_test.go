@@ -201,8 +201,9 @@ func reviewLoopCostlyScript() []reviewLoopEnd {
 func reviewLoopRestartScript() []reviewLoopEnd {
 	return []reviewLoopEnd{
 		{path: reviewLoopReview, part: "reviewer 1", end: "engine_restarted"},
-		{path: reviewLoopReview, part: "reviewer 1 try 2", end: "engine_restarted"},
-		{path: reviewLoopReview, part: "reviewer 1 try 3", end: "done", status: "done"},
+		{path: reviewLoopReview, part: "reviewer 1 try 2", end: "failed", status: "failed", reason: "exit 2"},
+		{path: reviewLoopReview, part: "reviewer 1 try 3", end: "engine_restarted"},
+		{path: reviewLoopReview, part: "reviewer 1 try 4", end: "done", status: "done"},
 		{path: reviewLoopReview, part: "reviewer 2", end: "done", status: "done"},
 	}
 }
@@ -566,15 +567,16 @@ func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
 		kinds.EndingBody("ended_with_gaps", []string{"reviewer security: " + reason}, nil))
 }
 
-// TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean: a reviewer step the engine restarts reruns without a cost. Two
-// restarts and then a holding third try still end the review with the reviewer holding, so the epic ends clean.
+// TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean: a reviewer step the engine restarts reruns without a cost. A
+// restart, a costly end, a second restart, which another end separates from the first, and then a holding fourth try
+// still end the review with the reviewer holding, so the epic ends clean.
 func TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopRestartScript())
 
 	want := []store.ReviewVerdict{
 		{
-			Position: 1, Reviewer: "security", Step: workID(t, got.s, reviewLoopReview, "reviewer 1 try 3"),
+			Position: 1, Reviewer: "security", Step: workID(t, got.s, reviewLoopReview, "reviewer 1 try 4"),
 			Verdict: "holds",
 		},
 		{Position: 2, Reviewer: "tests", Step: workID(t, got.s, reviewLoopReview, "reviewer 2"), Verdict: "holds"},
@@ -582,7 +584,7 @@ func TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean(t *testing.T) {
 	if !reflect.DeepEqual(got.review.Verdicts, want) {
 		t.Errorf("verdicts = %+v, want %+v", got.review.Verdicts, want)
 	}
-	reviewLoopWantStarts(t, got, []string{"security", "security", "security", "tests"})
+	reviewLoopWantStarts(t, got, []string{"security", "security", "security", "security", "tests"})
 	if got.review.Clean != runBase {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}

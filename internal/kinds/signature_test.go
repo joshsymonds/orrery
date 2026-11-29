@@ -88,9 +88,9 @@ func TestGapSignatureHasNoFreeText(t *testing.T) {
 	}
 }
 
-// TestRoundsStalledWakesThePlannerWithTheRoundHistory: rounds that end on a round repeating an earlier one give the
-// planner a cause naming the task, the run and each costly round's signature; rounds that end on a clash, or that go
-// on, give none.
+// TestRoundsStalledWakesThePlannerWithTheRoundHistory: rounds that end on a round repeating an earlier one, or on two
+// rounds in a row lost at a restart, give the planner a cause naming the task, the run, why and each costly round's
+// signature; rounds that end on a clash, or that go on, as after a single restart, give none.
 func TestRoundsStalledWakesThePlannerWithTheRoundHistory(t *testing.T) {
 	t.Parallel()
 	run := batchNode("cand-1", conflictLeftOut(), true).Run
@@ -106,6 +106,20 @@ func TestRoundsStalledWakesThePlannerWithTheRoundHistory(t *testing.T) {
 		"did: round 1: gate lint exit 1 [TestA]; round 2: gate lint exit 1 [TestB]; round 3: gate lint exit 1 [TestA]."
 	if !strings.HasPrefix(got, want) {
 		t.Errorf("RoundsStalled = %q, want it to start %q", got, want)
+	}
+	restart := func(round int64) store.IntegrateRound {
+		return signedRound(endedRound(round, "the task integrator ended engine_restarted"), RoundRestarted)
+	}
+	lost := Rows{Rounds: []store.IntegrateRound{failed(1, "gate lint exit 1 [TestA]"), restart(2), restart(3)}}
+	wantLost := "T2's task integrator rounds in " + run.Path + " made no progress, rounds 2 and 3 were lost at a " +
+		"restart in a row, with nothing between them: round 1: gate lint exit 1 [TestA]; round 2: end " +
+		"engine_restarted; round 3: end engine_restarted."
+	if got := RoundsStalled(lost, run, 2); !strings.HasPrefix(got, wantLost) {
+		t.Errorf("RoundsStalled after two restarts = %q, want it to start %q", got, wantLost)
+	}
+	if got := TaskEnding(lost, run, 2); got != "task integrator round 3 was lost at a restart, as round 2 was, "+
+		"with nothing between them" {
+		t.Errorf("TaskEnding after two restarts = %q", got)
 	}
 	for name, rows := range map[string]Rows{
 		"a clash":   {Rounds: []store.IntegrateRound{recordedRound(1, RoundClash, "", "", "")}},
