@@ -78,6 +78,9 @@ interface ContractBodyProps {
   attending?: boolean;
   // frozen is whether the contract is accepted or set aside, so an addition no one decided reads "not decided".
   frozen?: boolean;
+  // drafting is whether no version of the contract is stored yet, so the body is the Director's first draft: a section
+  // with nothing written in it yet is not drawn.
+  drafting?: boolean;
   // aboutId is the name of the row the dock's About names. That row's control is drawn lit.
   aboutId?: string;
   // onAbout, when given, gives each row a control that talks about it.
@@ -175,6 +178,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
     irreversibleRef,
     design,
     frozen = false,
+    drafting = false,
   } = props;
   const attending = props.attending ?? true;
   const marks = props.marks ?? noMarks;
@@ -252,12 +256,12 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
       {line}
       {props.work}
 
-      <Section name={intentName}>
+      <Section name={intentName} unwritten={drafting && contract.intent === ""}>
         <p class="intent">{contract.intent}</p>
         {sectionRefusals(intentName)}
       </Section>
 
-      <Section name={failuresName} n={count(contract.failures.length)}>
+      <Section name={failuresName} n={count(contract.failures.length)} unwritten={drafting && contract.failures.length === 0}>
         <Table head={["", "if this happened", "how bad", "what we do"]} kind="failures">
           {contract.failures.map((failure) => (
             <Fragment key={failure.id}>
@@ -296,6 +300,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
       </Section>
 
       <Section
+        unwritten={drafting && contract.additions.length === 0}
         name={additionsName}
         n={count(contract.additions.length)}
         attention={attending && !frozen && undecided > 0}
@@ -397,7 +402,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
         {sectionRefusals(additionsName)}
       </Section>
 
-      <Section name={requirementsName} n={count(requirements.length)}>
+      <Section name={requirementsName} n={count(requirements.length)} unwritten={drafting && requirements.length === 0}>
         <Table head={["", "must be true", "how we’ll know"]} kind="requirements">
           {requirements.map((requirement) => (
             <Fragment key={requirement.id}>
@@ -420,7 +425,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
         {sectionRefusals(requirementsName)}
       </Section>
 
-      <Section name={premisesName} n={count(contract.premises.length)}>
+      <Section name={premisesName} n={count(contract.premises.length)} unwritten={drafting && contract.premises.length === 0}>
         <Table head={["", "assumption", "if wrong"]} kind="premises">
           {contract.premises.map((premise) => (
             <Fragment key={premise.id}>
@@ -442,7 +447,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
         {sectionRefusals(premisesName)}
       </Section>
 
-      <Section name={exclusionsName}>
+      <Section name={exclusionsName} unwritten={drafting && contract.exclusions.length === 0}>
         <ul class="exclusions">
           {contract.exclusions.map((exclusion, index) => (
             <li key={index} class="row">
@@ -453,7 +458,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
         {sectionRefusals(exclusionsName)}
       </Section>
 
-      <Section name={approachName}>
+      <Section name={approachName} unwritten={drafting && contract.approach === "" && contract.alternatives.length === 0}>
         <p class="approach">{contract.approach}</p>
         {contract.alternatives.length > 0 && (
           <Table head={["alternative", "why not", "reconsider when"]} kind="alternatives">
@@ -470,6 +475,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
       </Section>
 
       <Section
+        unwritten={drafting && contract.releaseSteps.length === 0}
         name={releaseName}
         n={stepsCount}
         attention={unread}
@@ -517,7 +523,12 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
         {sectionRefusals(releaseName)}
       </Section>
 
-      <Section name={decisionsName} attention={open > 0} n={open > 0 ? String(open) : undefined}>
+      <Section
+        name={decisionsName}
+        attention={open > 0}
+        n={open > 0 ? String(open) : undefined}
+        unwritten={drafting && decisions.length === 0 && carried.length === 0}
+      >
         {attending &&
           pending.map((decision) => <DecisionThread key={decision.id} decision={decision} attention />)}
         {attending &&
@@ -559,7 +570,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
         {sectionRefusals(decisionsName)}
       </Section>
 
-      <Section name={checksName}>
+      <Section name={checksName} unwritten={drafting && contract.checks === ""}>
         <div class="checks-list">
           {checksLines(contract.checks) !== "" && (
             <>
@@ -669,16 +680,21 @@ function DecisionThread({ decision, attention }: { decision: ContractDecision; a
 }
 
 // Section draws one of the document's sections: its icon and name in its hue, its count, what it says at its end, and
-// its body. A section with something left to settle takes the attention hue.
+// its body. A section with something left to settle takes the attention hue. A section of a first draft with nothing
+// written in it yet is unwritten, and draws nothing.
 function Section(props: {
   name: string;
   n?: string;
   attention?: boolean;
   rest?: ComponentChildren;
   sectionRef?: Ref<HTMLElement>;
+  unwritten?: boolean;
   children: ComponentChildren;
-}): JSX.Element {
-  const { name, n, attention = false, rest, sectionRef, children } = props;
+}): JSX.Element | null {
+  const { name, n, attention = false, rest, sectionRef, unwritten = false, children } = props;
+  if (unwritten) {
+    return null;
+  }
   const [icon, hue] = looks[name];
   return (
     <section aria-label={name} ref={sectionRef}>

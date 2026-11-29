@@ -610,6 +610,20 @@ test("ContractRefused: a row the checks refused is on the bad rail with the reas
   });
 });
 
+test("ContractDraft: a first draft draws only the sections written so far", () =>
+  withDoc(
+    officeProps({
+      drafting: true,
+      contract: officeBody({ premises: [], exclusions: [], approach: "", alternatives: [], releaseSteps: [], releaseThen: "", checks: "", additions: [] }),
+    }),
+    (container) => {
+      assert.deepEqual(
+        all(container, "article.contract > section[aria-label]").map((section) => section.getAttribute("aria-label")),
+        [sectionNames[0], sectionNames[1], sectionNames[3]],
+      );
+    },
+  ));
+
 test("ContractMine: a body that is not attending draws no attention and says Decisions needed none, with a decision open", () =>
   withDoc(propsOf(tideProposed, { attending: false, marks: marksOf(tideProposed, true) }), (container) => {
     assert.equal(container.querySelectorAll(".attention").length, 0);

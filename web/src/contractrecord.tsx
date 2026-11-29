@@ -671,6 +671,7 @@ export function ContractRecord(props: ContractRecordProps): JSX.Element {
         marks={marks}
         attending={attending}
         frozen={!proposed}
+        drafting={newest === undefined}
         aboutId={aboutId}
         onAbout={talking}
         irreversibleRef={irreversibleRef}
