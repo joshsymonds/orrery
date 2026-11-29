@@ -1450,9 +1450,12 @@ func (h *sessionHost) serveConfig(
 	if h.captures != nil {
 		cfg.Captures = h.captures
 	}
-	// A nil *Evidence in the interface would not refuse AttachEvidence as unavailable, so it stays unset without a store.
+	// A nil *Evidence in the interface would not refuse AttachEvidence, ListCaptures or LeaveEvidence as unavailable, so
+	// they stay unset without a store.
 	if h.evidence != nil {
 		cfg.Attacher = h.evidence
+		cfg.Lister = h.evidence
+		cfg.Leaver = h.evidence
 	}
 	return cfg
 }

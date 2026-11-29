@@ -56,7 +56,7 @@ type CaptureArgs struct {
 // CaptureStore is the store a capture records captures in and reads its briefs with. *store.Store satisfies it.
 type CaptureStore interface {
 	AddCapture(ctx context.Context, capture store.Capture) error
-	SetCaptureGrant(ctx context.Context, id, grant, holder string) error
+	SetCaptureGrant(ctx context.Context, id, grant, holder string, at time.Time) error
 	RecordCaptureEnd(ctx context.Context, id string, end store.EvidenceCapture) error
 	MarkCaptureDelivered(ctx context.Context, id string) error
 	Capture(ctx context.Context, id string) (store.Capture, error)
@@ -440,7 +440,7 @@ func (c *Captures) runFresh(
 	launched := false
 	started := func(startCtx context.Context, grant, holder string) error {
 		if err := c.retry(startCtx, "capture grant", capture.ID, func(storeCtx context.Context) error {
-			return c.store.SetCaptureGrant(storeCtx, capture.ID, grant, holder)
+			return c.store.SetCaptureGrant(storeCtx, capture.ID, grant, holder, c.now())
 		}); err != nil {
 			return fmt.Errorf("record grant of capture %s: %w", capture.ID, err)
 		}

@@ -937,6 +937,11 @@ type EvidenceArtifact struct {
 	Size     int64
 }
 
+type EvidenceBriefGatherer struct {
+	Run  string
+	Step string
+}
+
 type EvidenceCapture struct {
 	ID           string
 	Epic         string
@@ -961,6 +966,7 @@ type EvidenceCapture struct {
 	Delivered    int64
 	Created      int64
 	Ended        int64
+	Started      int64
 }
 
 type EvidenceCaptureBrief struct {
@@ -979,11 +985,13 @@ type EvidenceCaptureFile struct {
 }
 
 type EvidenceGatherer struct {
-	Epic    string
-	Seq     int64
-	Step    string
-	Started int64
-	Ended   int64
+	Epic      string
+	Seq       int64
+	Step      string
+	Started   int64
+	Ended     int64
+	Progress  int64
+	EndReason string
 }
 
 type EvidenceRun struct {
