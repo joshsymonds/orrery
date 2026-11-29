@@ -75,9 +75,11 @@ func testRunRequestsOf(value json.RawMessage) []testRunRequest {
 // commit came before it, so the gate may ask for a run again, to recheck a flaky test, and it runs again; once two runs
 // of a command at a commit showed the same output (testRunRepeats), asking again runs nothing and the latest run
 // stands. A return whose every run is such a run has nothing new to show the gate, whose output it has already been
-// sent: it ends by its verdict, and a gate_failed end states that its runs were not run again. Any other return's runs run, and once each has ended the session is sent their output to
-// judge again (testRunsPrompt). A step with no node checks runs none and ends by its verdict, which says so. It reports
-// whether the run goes on.
+// sent: it ends by its verdict, and a gate_failed end states that its runs were not run again. Any other return's runs
+// run, and once each has ended the session is sent their output to judge again (testRunsPrompt). Words the owner sent
+// while the runs ran were queued, as during a gate, and follow the output in the same prompt, which is then the
+// owner's. A step with no node checks runs none and ends by its verdict, which says so. It reports whether the run goes
+// on.
 func (r *stepRun) gateReturned(
 	ctx context.Context, round int, value json.RawMessage, status string, verdict verdictReturn,
 ) bool {
@@ -102,9 +104,11 @@ func (r *stepRun) gateReturned(
 		r.endVerdict(ctx, status, verdict, repeatedTestRuns(runs))
 		return false
 	}
-	return r.continueWith(ctx, StepPrompt{
-		Text: testRunsPrompt(runs), Sender: store.PromptSenderEngine, Round: round,
-	})
+	prompt := StepPrompt{Text: testRunsPrompt(runs), Sender: store.PromptSenderEngine, Round: round}
+	if words := r.takeAfterRound(); words != "" {
+		prompt.Text, prompt.Sender = prompt.Text+"\n\n"+words, store.PromptSenderOwner
+	}
+	return r.continueWith(ctx, prompt)
 }
 
 // runTestRuns runs the test runs of round, each requests' entry as a node check of the step (testRunFor), and returns

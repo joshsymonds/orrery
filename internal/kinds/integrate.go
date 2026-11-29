@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -19,10 +20,6 @@ const (
 	kindIntegrate  = "integrate"
 	kindLegacySync = "sync"
 )
-
-// taskIntegratorRounds is how many rounds the task integrator of one conflicting task runs: the first, and one more for
-// each of the two times a round fails. A round that fails the last of them leaves the task out.
-const taskIntegratorRounds = 3
 
 // The modes of an ActTaskIntegrator action, its first item. TaskStart starts a round's step, TaskRecord records the round
 // once its step ends, TaskCompose composes the round's merged commit into the candidate, and TaskFail fails the round,
@@ -35,12 +32,26 @@ const (
 )
 
 // The verdicts a task integrator round is recorded with: merged when its step committed the task's revision merged into
-// the candidate, clash when its step found that both sides cannot hold, and ended when its step ended without a done
-// return or its return was refused.
+// the candidate, clash when its step found that both sides cannot hold, and ended when the round gave no verdict: its
+// step did not start, ended without a done return, or its return was refused.
 const (
 	RoundMerged = "merged"
 	RoundClash  = "clash"
 	RoundEnded  = "ended"
+)
+
+// The signatures of a round that gave no verdict, other than a step's end (StepSignature): RoundRestarted, the
+// signature of a round whose step the engine restarted, costs the rounds nothing; RoundNotStarted is a round whose step
+// did not start; RoundUndecodable a return that does not decode; RoundClashRefused a clash return the engine refused;
+// RoundBadVerdict a return whose verdict is neither merged nor clash; and RoundCommitRefused, followed by the names of
+// the refused checks, a merged return whose commit the engine refused.
+const (
+	RoundRestarted     = "end " + reviewEndEngineRestarted
+	RoundNotStarted    = "not started"
+	RoundUndecodable   = "return does not decode"
+	RoundClashRefused  = "clash refused"
+	RoundBadVerdict    = "verdict neither merged nor clash"
+	RoundCommitRefused = "commit refused:"
 )
 
 // Integrate is the integrate kind. Its run composes a batch of accepted tasks on the stored base into a candidate, has
@@ -133,30 +144,102 @@ func conflictRounds(run store.NodeRun, rows Rows, result integrateResult) (Actio
 	return Action{}, true
 }
 
-// taskRounds decides the rounds of the task integrator of the conflicting task seq. Round 1 starts first, and each later
-// round starts only once the round before it failed, with that failure as its Output. A round recorded clash or ended
-// ends the task's rounds, and so does a failed round when it is the last. It returns settled true once they have ended
-// with the task left out, and otherwise the action the round it is on asks for, with settled false.
+// taskRounds decides the rounds of the task integrator of the conflicting task seq, as walkRounds walks them. Round 1
+// starts first, and each later round starts once the round before it failed or gave no verdict, with what it met as
+// its Output. The rounds end once one composes the task, once one clashes, and once one ends as the round before it did
+// with no change (sameRound). It returns settled true once they have ended, and otherwise the action the round it is on
+// asks for, with settled false.
 func taskRounds(run store.NodeRun, rows Rows, seq int64) (Action, bool) {
-	previous := ""
-	for round := int64(1); round <= taskIntegratorRounds; round++ {
-		record, recorded := roundRecord(rows.Rounds, run, seq, round)
-		if !recorded {
-			return roundStep(run, rows, seq, round, previous)
-		}
-		if record.Verdict != RoundMerged {
-			return Action{}, true
-		}
-		switch record.Outcome {
-		case "":
-			return roundChecks(run, rows, seq, round, record)
-		case outcomeFailed:
-			previous = record.Failure
-		default:
-			return Action{}, true
-		}
+	walk := walkRounds(run, rows, seq)
+	switch {
+	case walk.ended:
+		return Action{}, true
+	case walk.recorded:
+		return roundChecks(run, rows, seq, walk.round, walk.record)
 	}
-	return Action{}, true
+	return roundStep(run, rows, seq, walk.round, walk.previous)
+}
+
+// roundsWalk is where the task integrator rounds of one conflicting task stand. round is the round to decide, with its
+// record when recorded, which is then a merged round whose checks have not settled, and previous is what the round
+// before it met, which round reads. ended reports that the rounds have ended, and ending is why they ended with the
+// task left out: "" while they go on, and once a round composed the task.
+type roundsWalk struct {
+	round    int64
+	record   store.IntegrateRound
+	recorded bool
+	previous string
+	ended    bool
+	ending   string
+	// stalled is the planner's cause when the rounds ended on a round that repeated an earlier one (RoundsStalled).
+	stalled string
+}
+
+// walkRounds walks the recorded rounds of the task integrator of the conflicting task seq of run in order. A round that
+// clashed ends the rounds with its explanation, a merged round that composed the task ends them with no ending, and a
+// merged round whose checks have not settled is the round to decide. A round that gave no verdict and a merged round
+// that failed lead to the next round, which reads what it met, unless its signature is that of an earlier costly
+// round (sameRound): then nothing changed between them, and the rounds end with the task left out and that repeat as
+// the ending. Every earlier costly round is compared, so rounds that alternate end too. A repeated round whose step
+// never started, as when the engine cannot make its worktree, ends them with no ending, so the task's send_back keeps
+// the reason compose gave it. A round whose step the engine restarted costs nothing: it is passed over in the
+// comparison, and the round after it reads what the round before the restart met. No count ends the rounds.
+func walkRounds(run store.NodeRun, rows Rows, seq int64) roundsWalk {
+	var earlier []store.IntegrateRound
+	previous := ""
+	for round := int64(1); ; round++ {
+		record, recorded := roundRecord(rows.Rounds, run, seq, round)
+		switch {
+		case !recorded:
+			return roundsWalk{round: round, previous: previous}
+		case record.Verdict == RoundClash:
+			return roundsWalk{
+				round: round, ended: true,
+				ending: fmt.Sprintf("task integrator round %d clashed: %s", round, record.Explanation),
+			}
+		case record.Verdict == RoundMerged && record.Outcome == "":
+			return roundsWalk{round: round, record: record, recorded: true, previous: previous}
+		case record.Verdict == RoundMerged && record.Outcome != outcomeFailed:
+			return roundsWalk{round: round, ended: true}
+		case record.Signature == RoundRestarted:
+			continue
+		}
+		previous = roundMet(record)
+		if i := slices.IndexFunc(earlier, func(before store.IntegrateRound) bool {
+			return sameRound(before, record)
+		}); i >= 0 {
+			walk := roundsWalk{round: round, ended: true, stalled: stalledCause(run, seq, append(earlier, record))}
+			if stepStarted(record, rows) {
+				walk.ending = fmt.Sprintf(
+					"task integrator round %d ended as round %d did, with no change: %s",
+					round, earlier[i].Round, previous,
+				)
+			}
+			return walk
+		}
+		earlier = append(earlier, record)
+	}
+}
+
+// roundMet returns what a round that gave no verdict or failed met, as the round after it reads it: `round <n> gave no
+// verdict: <explanation>` for the first, and the failure its checks recorded for the second.
+func roundMet(record store.IntegrateRound) string {
+	if record.Verdict == RoundEnded {
+		return fmt.Sprintf("round %d gave no verdict: %s", record.Round, record.Explanation)
+	}
+	return record.Failure
+}
+
+// stepStarted reports whether the step of record, a recorded round, started: rows hold it.
+func stepStarted(record store.IntegrateRound, rows Rows) bool {
+	return slices.ContainsFunc(rows.Steps, func(row store.StepRow) bool { return row.ID == record.Step })
+}
+
+// sameRound reports whether two costly rounds ended the same way with no change between them: they have the same
+// signature, which names what failed or why the round gave no verdict and holds no free text. A round with no signature,
+// one recorded before rounds had them, is like no other.
+func sameRound(earlier, later store.IntegrateRound) bool {
+	return earlier.Signature != "" && earlier.Signature == later.Signature
 }
 
 // roundRecord returns the recorded round at round of the task seq of run, and whether one is recorded.
@@ -166,33 +249,35 @@ func roundRecord(rounds []store.IntegrateRound, run store.NodeRun, seq, round in
 	})
 }
 
-// TaskEnding returns how the task integrator rounds of the conflicting task seq of run ended without composing it, which is
-// what its send_back says: the explanation of the round that clashed, the explanation of the round whose step ended
-// without a done return, or the failure of the third round when it failed. It returns "" when the rounds did not end that
-// way: a round is not recorded or is still undecided, the task was composed, or a round's step never started, since such a
-// round leaves its task out as it was before.
-func TaskEnding(rows Rows, run store.NodeRun, seq int64) string {
-	failure := ""
-	for round := int64(1); round <= taskIntegratorRounds; round++ {
-		record, recorded := roundRecord(rows.Rounds, run, seq, round)
-		if !recorded {
-			return ""
-		}
-		started := slices.ContainsFunc(rows.Steps, func(row store.StepRow) bool { return row.ID == record.Step })
-		if !started {
-			return ""
-		}
-		switch {
-		case record.Verdict == RoundClash:
-			return fmt.Sprintf("task integrator round %d clashed: %s", round, record.Explanation)
-		case record.Verdict == RoundEnded:
-			return fmt.Sprintf("task integrator round %d ended: %s", round, record.Explanation)
-		case record.Verdict != RoundMerged || record.Outcome != outcomeFailed:
-			return ""
-		}
-		failure = fmt.Sprintf("task integrator round %d failed: %s", round, record.Failure)
+// stalledCause returns the cause that wakes the planner when the task integrator rounds of task seq of run ended on a
+// round that repeated an earlier one: `T<seq>'s task integrator rounds in <path> made no progress`, then each costly
+// round, the last being the repeat, as `round <n>: <signature>`. The task is sent back to its implementer as well, and
+// a rebuild that meets the same rounds again would go round for ever, so the planner decides what becomes of it.
+func stalledCause(run store.NodeRun, seq int64, rounds []store.IntegrateRound) string {
+	lines := make([]string, 0, len(rounds))
+	for _, record := range rounds {
+		lines = append(lines, fmt.Sprintf("round %d: %s", record.Round, record.Signature))
 	}
-	return failure
+	return fmt.Sprintf(
+		"T%d's task integrator rounds in %s made no progress, the last ending as an earlier one did: %s. T%d is sent "+
+			"back to its implementer with that history; decide whether a rebuild can land it, or change its approach, "+
+			"fail it or plan other work",
+		seq, run.Path, strings.Join(lines, "; "), seq)
+}
+
+// RoundsStalled returns the cause that wakes the planner when the task integrator rounds of the conflicting task seq
+// of run ended on a round that repeated an earlier costly round (walkRounds, stalledCause), and "" when they did not.
+func RoundsStalled(rows Rows, run store.NodeRun, seq int64) string {
+	return walkRounds(run, rows, seq).stalled
+}
+
+// TaskEnding returns why the task integrator rounds of the conflicting task seq of run ended without composing it,
+// which is what its send_back says: the explanation of the round that clashed, or the round that ended as the round
+// before it did with no change and what it met (walkRounds). It returns "" while the rounds go on, once a round
+// composed the task, and when the repeated round's step never started, since such a round leaves its task out as it
+// was before.
+func TaskEnding(rows Rows, run store.NodeRun, seq int64) string {
+	return walkRounds(run, rows, seq).ending
 }
 
 // roundStep decides round of the task integrator of the conflicting task seq, which has no record. A round with no step
@@ -224,8 +309,9 @@ func roundStep(run store.NodeRun, rows Rows, seq, round int64, previous string) 
 // roundChecks decides the verification choice of a merged round's commit, its record's head (roundVerification), and
 // then the Done gates it runs and the captures of the round's floor (roundRequirements), of every Requirement that
 // names an evidence item when the choice fell back, and of the Requirements it adds, each under an id of the round's
-// own (roundRun). A failure ends the round as TaskFail, its detail and the choice's lines as the Output the next round
-// reads. Once they all pass, the round composes its task (TaskCompose).
+// own (roundRun). A failure ends the round as TaskFail, with the failure's signature as its third item, and its detail
+// and the choice's lines as the Output the next round reads. Once they all pass, the round composes its task
+// (TaskCompose).
 func roundChecks(run store.NodeRun, rows Rows, seq, round int64, record store.IntegrateRound) (Action, bool) {
 	verified, act, settled := roundVerification(run, rows, seq, round)
 	if !settled {
@@ -237,15 +323,16 @@ func roundChecks(run store.NodeRun, rows Rows, seq, round int64, record store.In
 	)
 	checked := roundRun(run, seq, round)
 	checked.Revision = record.Head
-	failure, previous, act, settled := mergedChecks(checked, rows, verified, requirements)
+	failed, act, settled := mergedChecks(checked, rows, verified, requirements)
 	switch {
 	case !settled:
 		act.Revision = record.Head
 		return act, false
-	case failure != "":
+	case failed.failure != "":
 		return Action{
-			Kind: ActTaskIntegrator, Items: []string{TaskFail, roundItem(round)}, Tasks: []int64{seq},
-			Output: outputOf([]string{previous}, VerificationLines(verified)),
+			Kind: ActTaskIntegrator, Items: []string{TaskFail, roundItem(round), failed.signature},
+			Tasks:  []int64{seq},
+			Output: outputOf([]string{failed.previous}, VerificationLines(verified)),
 		}, false
 	}
 	return Action{
@@ -263,33 +350,86 @@ func roundRun(run store.NodeRun, seq, round int64) store.NodeRun {
 
 // mergedChecks walks the epic's Done gates that chosen runs and then the captures of requirements at the revision of
 // checked, the commit a round of the task integrator made, under checked's id. Until they settle it returns the action
-// the first one that is not decided asks for. Once they settle, failure is "" when every gate that ran passed and no
-// capture failed. Otherwise it is the reason of the first gate that failed, or of the captures that failed, and
-// previous is what that failure was, with the gate's exit, its triage's line and output tails, or each capture's
-// verdict, as the next round of the task integrator reads it. A gate is triaged before it fails, under checked's id
+// the first one that is not decided asks for. Once they settle, the roundFailure is zero when every gate that ran
+// passed and no capture failed. Otherwise its failure is the reason of the first gate that failed, or of the captures
+// that failed, its previous is what that failure was, with the gate's exit, its triage's line and output tails, or each
+// capture's verdict, as the next round of the task integrator reads it, and its signature is gateSignature's or
+// captureSignature's. A gate is triaged before it fails, under checked's id
 // (gateCheck). A capture fails as an integrate run's does (captureCauses): it was not captured or not judged, or its
 // Requirement was green at the base the batch composed on and its capture does not pass at the commit.
 func mergedChecks(
 	checked store.NodeRun, rows Rows, chosen Verification, requirements []store.EpicRequirement,
-) (string, string, Action, bool) {
+) (roundFailure, Action, bool) {
 	gate, act, settled := doneGates(checked, rows, chosen)
 	if !settled {
-		return "", "", act, false
+		return roundFailure{}, act, false
 	}
 	if gate.name != "" {
-		failure := fmt.Sprintf("done gate %s did not pass at %s", gate.name, checked.Revision)
-		return failure, gateFailure(checked.Revision, gate, rows.Triages), Action{}, true
+		return roundFailure{
+			failure:   fmt.Sprintf("done gate %s did not pass at %s", gate.name, checked.Revision),
+			previous:  gateFailure(checked.Revision, gate, rows.Triages),
+			signature: gateSignature(gate),
+		}, Action{}, true
 	}
 	captured, act, settled := captures(checked, rows, requirements)
 	if !settled {
-		return "", "", act, false
+		return roundFailure{}, act, false
 	}
-	causes := captureCauses(checked, rows, captured)
-	if len(causes) == 0 {
-		return "", "", Action{}, true
+	failed := captureFailuresOf(checked, rows, captured)
+	if len(failed) == 0 {
+		return roundFailure{}, Action{}, true
 	}
-	failure := fmt.Sprintf("%s at %s", strings.Join(causes, "; "), checked.Revision)
-	return failure, captureFailures(checked, rows, captured), Action{}, true
+	return roundFailure{
+		failure: fmt.Sprintf(
+			"%s at %s",
+			strings.Join(captureCauses(checked, rows, captured), "; "),
+			checked.Revision,
+		),
+		previous:  captureFailures(checked, rows, captured),
+		signature: captureSignature(failed),
+	}, Action{}, true
+}
+
+// roundFailure is what failed at the commit of a round of the task integrator, as mergedChecks finds it: failure, its
+// one line, previous, what the next round reads, and signature, what failed with no free text in it, as later rounds
+// compare it (sameRound). A zero roundFailure is a commit whose checks passed.
+type roundFailure struct {
+	failure, previous, signature string
+}
+
+// gateSignature returns what gate's failure is, as rounds compare it: `gate <name> ` and how it ended, `not run`,
+// `timed out` or `exit <n>`, then, in brackets, the failures its output names (failtext.FailingNames). Its output's
+// other lines, timings and ids, the triage's wording and the commit are not part of it, so a round that fixed one
+// failing test and met another in the same gate is not read as a repeat.
+func gateSignature(gate failedGate) string {
+	var how string
+	switch {
+	case gate.check.NotRun != "":
+		how = "not run"
+	case gate.check.TimedOut:
+		how = "timed out"
+	default:
+		how = fmt.Sprintf("exit %d", gate.check.Exit)
+	}
+	names := failtext.FailingNames(gate.check.Stdout + "\n" + gate.check.Stderr)
+	if len(names) == 0 {
+		return fmt.Sprintf("gate %s %s", gate.name, how)
+	}
+	return fmt.Sprintf("gate %s %s [%s]", gate.name, how, strings.Join(names, ", "))
+}
+
+// captureSignature returns what failed captures are, as rounds compare them: `captures ` and, for each, its Requirement
+// id and `failed` or `regressed`, joined with `, `, in contract order.
+func captureSignature(failed []captureFailure) string {
+	parts := make([]string, 0, len(failed))
+	for _, capture := range failed {
+		kind := "failed"
+		if capture.regressed {
+			kind = "regressed"
+		}
+		parts = append(parts, capture.id+" "+kind)
+	}
+	return "captures " + strings.Join(parts, ", ")
 }
 
 // gateFailure returns what gate, the first Done gate that did not pass at revision, the commit of a round of the task
@@ -664,12 +804,12 @@ func reproCheck(checks []store.NodeCheck, run store.NodeRun, id string) (store.N
 	}
 }
 
-// captureFailure returns why capture, an ended run that did not pass, failed, as a cause or an evidence node's line
+// captureWhy returns why capture, an ended run that did not pass, failed, as a cause or an evidence node's line
 // names it: `not captured: <reason>`, which for a brief its gatherer left on purpose is the gatherer's note and for a
 // capture that exited store.EnvironmentExit holds the newest lines of its stderr; `not judged` for a run its judges
 // gave no verdict; or `judged <verdict>` for one they judged, such as undetermined. Either of the last two ends with `:
 // <judge reason>` when the judge left one.
-func captureFailure(capture store.EvidenceRun) string {
+func captureWhy(capture store.EvidenceRun) string {
 	if capture.NotCaptured != "" {
 		return "not captured: " + capture.NotCaptured
 	}
@@ -685,35 +825,58 @@ func captureFailure(capture store.EvidenceRun) string {
 
 // captureCauses returns a line for each capture that did not run or was not judged, and for each Requirement that was
 // green at the base run composed its batch on and whose capture was judged and does not pass now. A capture that did
-// not run or was not judged names why (captureFailure), then why it was not run again when it stalled
+// not run or was not judged names why (captureWhy), then why it was not run again when it stalled
 // (chainEnd.stalled), so the planner reads it. A capture with no verdict is a cause only as one that failed: it shows
 // nothing about whether its Requirement still holds, so it is no regression. A capture its judge found undetermined was
 // judged, and is no cause: it is carried when its Requirement was green at that base, and otherwise its Requirement is
 // not yet green. A regression also names the capture's exit, verdict and the judge's reason when the capture has a
 // reason. A carried capture is no cause (see carried), and neither is a Requirement captured holds no capture of.
 func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []string {
+	causes := make([]string, 0, len(captured))
+	for _, failed := range captureFailuresOf(run, rows, captured) {
+		if failed.regressed {
+			causes = append(causes, fmt.Sprintf(
+				"%s regressed from green at %s%s", failed.id, baseText(rows, failed.base), judged(failed.capture),
+			))
+			continue
+		}
+		why := captureWhy(failed.capture)
+		if _, end := evidenceChain(run, rows.Evidence, captureWork(failed.id)); end.stalled != "" {
+			why += "; " + end.stalled
+		}
+		causes = append(causes, failed.id+" capture failed: "+why)
+	}
+	return causes
+}
+
+// captureFailure is one cause captureCauses gives: the Requirement id, whether its capture regressed from green at base
+// or did not run or was not judged, and the capture.
+type captureFailure struct {
+	id        string
+	regressed bool
+	base      string
+	capture   store.EvidenceRun
+}
+
+// captureFailuresOf returns the causes captureCauses words, in contract order, a Requirement whose capture both failed and
+// regressed giving both.
+func captureFailuresOf(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []captureFailure {
 	base := composedBase(run, rows)
 	green := GreenAt(rows, base)
-	var causes []string
+	var failed []captureFailure
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
 		capture, ok := captured[requirement.ID]
 		if !ok || carried(capture, green[requirement.ID]) {
 			continue
 		}
 		if capture.NotCaptured != "" || capture.Verdict == "" {
-			why := captureFailure(capture)
-			if _, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID)); end.stalled != "" {
-				why += "; " + end.stalled
-			}
-			causes = append(causes, requirement.ID+" capture failed: "+why)
+			failed = append(failed, captureFailure{id: requirement.ID, base: base, capture: capture})
 		}
 		if green[requirement.ID] && capture.Verdict != "" && !capture.Passed {
-			causes = append(causes, fmt.Sprintf(
-				"%s regressed from green at %s%s", requirement.ID, baseText(rows, base), judged(capture),
-			))
+			failed = append(failed, captureFailure{id: requirement.ID, regressed: true, base: base, capture: capture})
 		}
 	}
-	return causes
+	return failed
 }
 
 // judged returns what the judge found of capture, for a line that names its Requirement: `: its capture exited <exit>
@@ -957,8 +1120,8 @@ func Unbuilt(rows Rows) []string {
 
 // Recapture returns, in contract order, the Requirements whose items the epic captures once more at its stored base
 // before its plan parks it as not built. Those are the ones Unbuilt names as not green at the stored base that no
-// recapture has captured there yet: a Requirement that names an item, is not held by a gap, was not dropped as met at
-// the base, and has no recapture at the stored base (store.Recaptured) that is capturing or applied. A plan keeps
+// recapture has captured there yet: a Requirement that names an item, is not held by a gap, and has no recapture at the
+// stored base (store.Recaptured) that is capturing or applied. A plan keeps
 // running while a recapture is capturing, as it does for any amendment under way (amending), so the plan that ends
 // reads each recapture applied. It returns none while the stored base is the epic's base, where no batch has passed
 // and a recapture would capture nothing (the next integrate captures there).
@@ -970,7 +1133,7 @@ func Recapture(rows Rows) []string {
 	green := GreenAt(rows, stored)
 	var ids []string
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		skip := green[requirement.ID] || gapHeld(rows.Epic.Tasks, requirement.ID) || droppedAsMet(requirement)
+		skip := green[requirement.ID] || gapHeld(rows.Epic.Tasks, requirement.ID)
 		if skip || recapturedAt(rows, requirement.ID, stored) {
 			continue
 		}
@@ -1043,14 +1206,10 @@ func baseReproductions(rows Rows, id string) []store.NodeCheck {
 // MetAtBase returns the Requirements that an evidence node at base found met at the epic's base: each whose red run at
 // the attempt of the node run was judged holding, in contract order. The node's other red runs must have passed, so a
 // node that failed for any other reason returns none. That red run is the one the rerun chain decides on, as
-// Evidence.Decide reads it. A Requirement dropped as already met has no red run to judge, so it is never named and does
-// not count.
+// Evidence.Decide reads it.
 func MetAtBase(node Node, rows Rows) []string {
 	var met []string
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		if droppedAsMet(requirement) {
-			continue
-		}
 		red, end := evidenceChain(node.Run, rows.Evidence, requirement.ID)
 		if end.outcome != chainEnded || red.Phase != evidence.PhaseRed {
 			return nil
@@ -1069,12 +1228,6 @@ func MetAtBase(node Node, rows Rows) []string {
 // hasItem reports whether a Requirement names an evidence item.
 func hasItem(requirement store.EpicRequirement) bool {
 	return !reflect.ValueOf(requirement.Item).IsZero()
-}
-
-// droppedAsMet reports whether the owner dropped a Requirement as already met at the epic's base: its DroppedBy is the
-// seq of that decision.
-func droppedAsMet(requirement store.EpicRequirement) bool {
-	return requirement.DroppedBy != 0
 }
 
 // gapHeld reports whether a task whose status is taskGap claims Requirement id among tasks.

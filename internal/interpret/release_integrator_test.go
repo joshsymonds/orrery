@@ -77,7 +77,7 @@ func integratorRoles(t *testing.T) func(string) string {
 // generation of its candidate. It is the id a store that ran up to three rounds a generation gave the first of them.
 func (w *releaseWorld) integratorID() string {
 	w.t.Helper()
-	return workID(w.t, w.s, releaseNodePath, "integrator 1")
+	return workID(w.t, w.s, releaseNodePath, "integrator")
 }
 
 // integratorDir returns the directory the release integrator's worktree is under, named by the run and its attempt.
@@ -914,6 +914,24 @@ func TestReleaseCleanMergeReadoptCheck(t *testing.T) {
 	row.Revision = w.origin
 	if other, otherErr := readopt(t.Context(), row); other != nil || otherErr == nil {
 		t.Errorf("ReadoptCheck of a row at another revision = %v, %v, want it refused", other != nil, otherErr)
+	}
+}
+
+// TestReleaseIntegratorReadoptRefusesARowUnderAnotherID: a running integrator row whose id is not the id its round has
+// now, as a step an orreryd before the work part's rename started under "integrator 1", is refused, so it is not
+// re-adopted and ends engine_restarted, and the round the release starts under its own id has the worktree to itself.
+func TestReleaseIntegratorReadoptRefusesARowUnderAnotherID(t *testing.T) {
+	t.Parallel()
+	w := newCleanWorld(t)
+	w.pass()
+	row, err := w.runner.storedStep(t.Context(), runEpic, w.integratorID())
+	if err != nil {
+		t.Fatalf("stored integrator step: %v", err)
+	}
+	row.ID = w.generationID("integrator 1")
+	check, err := ReadoptCheck(w.s, hostexec.LocalHosts(), w.runner.getenv)(t.Context(), row)
+	if check != nil || err == nil || !strings.Contains(err.Error(), "is not the release integrator round") {
+		t.Errorf("ReadoptCheck of a row under the old work part = %v, %v, want it refused", check != nil, err)
 	}
 }
 

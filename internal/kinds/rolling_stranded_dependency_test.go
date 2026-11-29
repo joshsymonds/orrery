@@ -32,13 +32,10 @@ func TestRollingIntegrateStrandedDependency(t *testing.T) {
 	stranded.Stranded = []int64{1}
 	cases := []decideCase{
 		{
-			"dependency composed by a failed batch the base does not hold gaps the build",
+			"dependency composed by a failed batch the base does not hold wakes the planner",
 			rollingNode(2),
 			stranded,
-			Action{
-				Kind:   ActGap,
-				Reason: "dependency T1 was composed by a failed batch whose work the base does not hold",
-			},
+			lostWake(2, 1, "a failed batch composed it, and the base a fresh task starts on does not hold its work"),
 		},
 		{
 			"dependency composed by a failed batch with nothing stranded runs",

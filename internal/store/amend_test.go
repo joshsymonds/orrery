@@ -275,18 +275,6 @@ func TestAmendEvidenceRefusals(t *testing.T) {
 			want:    "R1 has an amendment that is not settled yet",
 		},
 		{
-			name:  "a Requirement dropped as met at the base",
-			amend: Amendment{Requirement: "R1", Item: newAmendItem()},
-			prepare: func(t *testing.T, s *Store) {
-				t.Helper()
-				if _, err := s.fixtureExec(context.Background(),
-					`UPDATE epic_requirements SET dropped_by = 2 WHERE epic = ? AND id = 'R1'`, amendEpic); err != nil {
-					t.Fatalf("drop R1: %v", err)
-				}
-			},
-			want: "R1 was dropped as already met at the epic's base by decision 2",
-		},
-		{
 			name:  "an epic in an ended phase",
 			amend: Amendment{Requirement: "R1", Item: newAmendItem()},
 			prepare: func(t *testing.T, s *Store) {

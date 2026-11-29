@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -54,22 +55,22 @@ const (
 	ReviewReviewed   = "reviewed"
 )
 
-// noVerdictLimit is the count of units in a row that gave no verdict at which the unit decides what that means. The
-// first no verdict reruns the unit; no unit parks on one.
-const noVerdictLimit = 2
-
 // View is what Decide reads of one open task: the epic and whether it is paused or parked, its review gates, whether
 // the reviewer at its gate position has verify off, the task, its branch, the epic's candidate, the step and evidence
-// run of its current unit when they exist, the reproduction check of a test item's green unit when it exists, the
-// primary checkout's HEAD, and the ref moves the implementer's step made. Earlier are the evidence runs of a red or
-// green unit at each rerun before its current one, at the same attempt, that are stored and current, and ReproEarlier
-// the reproductions of a test item's green unit there, both read only when the unit's current run or reproduction
-// exited store.EnvironmentExit, so it is compared with every earlier run of the unit (runRepeated, reproRepeated).
+// run of its current unit when they exist, the reproduction check of a test item's green unit when it exists, the HEAD
+// of the worktree an ended implementer step ran in (read for an implement unit whose step ended, and for an
+// orchestrate unit whose step ended done) and Tree, the tree that HEAD holds, which the no-progress keys compare, since
+// a commit that changes no file (an amend, an empty commit, a revert to the same tree) is no progress, and the ref
+// moves the implementer's step made. Earlier are the evidence runs of a red or green unit at each rerun before its
+// current one, at the same attempt, that are stored and current, and ReproEarlier the reproductions of a test item's
+// green unit there, both read only when the unit's current run or reproduction exited store.EnvironmentExit, so it
+// is compared with every earlier run of the unit (environmentRepeated, reproEnvironmentRepeated).
 // Returned is the implementer step whose end an orchestrate unit decides. Peers are the epic's tasks as a request reads
 // them, read for an orchestrate unit whose step ended and for a waiting build. NewBase is the commit the next integrate
 // batch composes on, which a waiting build moves onto, and Answered is whether the question a build asked is no longer
-// open. ReproJudges are the judge steps of a test item's reproduction that exited 0 without
-// timing out, in judge order, each one started under the unit's current rerun.
+// open. ReproJudges are the judge steps of a test item's reproduction that exited 0 without timing out, in judge
+// order, each one started under the unit's current rerun. RunJudge is the judge step the evidence run of the current
+// unit names, read when the run ended with no verdict and names one. Now is the Runner's clock when the view was read.
 type View struct {
 	Epic         string
 	Paused       bool
@@ -83,6 +84,7 @@ type View struct {
 	Run          *store.EvidenceRun
 	Repro        *store.NodeCheck
 	Head         string
+	Tree         string
 	RefMoves     []RefMove
 	Earlier      []store.EvidenceRun
 	ReproEarlier []store.NodeCheck
@@ -91,6 +93,8 @@ type View struct {
 	NewBase      string
 	Answered     bool
 	ReproJudges  []store.StepRow
+	RunJudge     *store.StepRow
+	Now          time.Time
 }
 
 // ActionKind is what a pass does for a task.
@@ -105,7 +109,9 @@ type ActionKind string
 // files it asked for. ActDecide carries out an
 // orchestrator's rerun or grant, and ActAsk its question to the owner. ActResume moves a waiting build's worktree onto
 // Revision, the new base, before Next is stored. ActSettleVersion applies the checking version a red run judged, with
-// Settle, and moves the build to implement as Next.
+// Settle, and moves the build to implement as Next. ActFault stores Next, a free rerun of a unit an infrastructure
+// failure kept from its work, with Fault as the task's fault. ActBackoff waits, as ActNone does, while that rerun waits
+// out Wait, and arms a wake of the epic for when the wait ends.
 const (
 	ActNone          ActionKind = "none"
 	ActMove          ActionKind = "move"
@@ -126,6 +132,8 @@ const (
 	ActAsk           ActionKind = "ask"
 	ActResume        ActionKind = "resume"
 	ActSettleVersion ActionKind = "settle_version"
+	ActFault         ActionKind = "fault"
+	ActBackoff       ActionKind = "backoff"
 )
 
 // Action is one thing a pass does for a task. Next is the build the task moves to. Reason is what a fail or a park
@@ -137,11 +145,12 @@ const (
 // review or finding action stores, and Tells are the texts the owner is told. Decision is the epic decision that
 // records an orchestrator's decision, written with the action. Version is the task spec version a decided rerun or
 // grant stores with its decision: the files it adds to the task and the fields it changes. Question is the owner
-// question an ask opens, with Reason as the tell that carries it. Fallback is what an ask does instead when the store
-// refuses its question. Settle is how an ActSettleVersion settles the task's checking version, applied, with the red
-// run that judged it. GateChanges is the whole list of gate-needed changes an ActGuard stores with its build when the guard
-// passes the commit, nil when the return declares nothing new. Notes is the whole list of notes the task holds after a
-// move that records one, nil when the move records none; Tells is the text of each note the move adds.
+// question an ask opens, with Reason as the tell that carries it. Settle is how an ActSettleVersion settles the task's
+// checking version, applied, with the red run that judged it. GateChanges is the whole list of gate-needed changes an
+// ActGuard stores with its build when the guard passes the commit, nil when the return declares nothing new. Notes is
+// the whole list of notes the task holds after a move that records one, nil when the move records none; Tells is the
+// text of each note the move adds. Triggers are the planner triggers a move adds in its write, nil for none. Fault is
+// the task's fault an ActFault stores, and Wait the rest of the wait an ActBackoff waits out.
 type Action struct {
 	Kind        ActionKind
 	Next        store.TaskBuild
@@ -157,11 +166,13 @@ type Action struct {
 	Decision    *store.TaskDecision
 	Version     store.TaskVersionInput
 	Question    *store.EpicQuestionInput
-	Fallback    *Action
 	Settle      *store.TaskVersionSettle
 	Move        store.RungMove
 	GateChanges []store.GateChange
 	Notes       []string
+	Triggers    []store.NodeTrigger
+	Fault       *store.TaskFault
+	Wait        time.Duration
 }
 
 // spend returns the action for a unit of the build that failed with failure. On every rung the failure climbs the task
@@ -169,19 +180,6 @@ type Action struct {
 // to the next rung.
 func spend(_ View, failure string) Action {
 	return Action{Kind: ActFail, Reason: failure}
-}
-
-// silentRerun returns the action that reruns a unit whose judge, review, verifier or implementer gave no verdict, when
-// that is its first no verdict in a row, and reports false when it is the second. The unit then decides what a second
-// no verdict does: no unit parks on one.
-func silentRerun(view View) (Action, bool) {
-	next := view.Task.Build
-	next.NoVerdict++
-	if next.NoVerdict >= noVerdictLimit {
-		return Action{}, false
-	}
-	next.Rerun++
-	return Action{Kind: ActMove, Next: next}, true
 }
 
 // noted returns the action that moves the build to next and adds note to the task's notes, which the owner is told of
@@ -230,10 +228,17 @@ type Store interface {
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, changes []store.GateChange,
 	) error
 	SetTaskBuildTelling(
-		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []string, at time.Time,
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, tells []store.Tell, at time.Time,
 	) error
 	SetTaskBuildNotes(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, notes, tells []string, at time.Time,
+	) error
+	SetTaskBuildFault(
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, fault store.TaskFault,
+	) error
+	SetTaskBuildWaking(
+		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, triggers []store.NodeTrigger,
+		at time.Time,
 	) error
 	ClimbTask(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, move store.RungMove,
@@ -261,7 +266,7 @@ type Store interface {
 	StopTask(ctx context.Context, epic string, seq int64, from, to store.TaskBuild) error
 	ParkTask(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, class store.ParkClass, reason string,
-		at time.Time, tells ...string,
+		at time.Time, tells ...store.Tell,
 	) error
 	ParkEpic(ctx context.Context, epic string, class store.ParkClass, reason string, at time.Time) error
 	SetEpicBranch(ctx context.Context, epic, state string) error
@@ -339,7 +344,9 @@ func (packageGit) RemoveWorktrees(ctx context.Context, host hostexec.Host, repo,
 // StateDir is the directory the task worktrees live under. A nil Git makes the repository writes through the package's
 // own functions. Checks runs the reproductions of test items, and a test item whose green unit needs one has no
 // reproduction without it. Hosts resolves each epic's Host, which is the host the epic's repository writes and reads
-// run on; a nil Hosts is hostexec.LocalHosts.
+// run on; a nil Hosts is hostexec.LocalHosts. Wake, when set, is called with an epic whose task's unit waited out the
+// wait of a free rerun, once that wait has passed, so the epic's flow passes the task again; with none, the wait ends at
+// the next pass the flow makes for any other reason.
 type Config struct {
 	Store    Store
 	Steps    Steps
@@ -351,27 +358,37 @@ type Config struct {
 	Hosts    hostexec.Hosts
 	Now      func() time.Time
 	Logger   *slog.Logger
+	Wake     func(epics []string)
 }
 
-// Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks.
+// Runner moves the builds of the tasks of accepted epics, one pass each time the epic flow calls PassTasks. afterFunc
+// runs a function once a duration has passed, on a goroutine of its own; New makes it time.AfterFunc. waitMu guards
+// waking, the tasks, keyed by epic and seq, whose wake afterFunc holds and has not run.
 type Runner struct {
-	store    Store
-	steps    Steps
-	evidence Evidence
-	checks   Checks
-	getenv   func(string) string
-	stateDir string
-	git      Git
-	hosts    hostexec.Hosts
-	now      func() time.Time
-	logger   *slog.Logger
+	store     Store
+	steps     Steps
+	evidence  Evidence
+	checks    Checks
+	getenv    func(string) string
+	stateDir  string
+	git       Git
+	hosts     hostexec.Hosts
+	now       func() time.Time
+	logger    *slog.Logger
+	wake      func(epics []string)
+	afterFunc func(time.Duration, func())
+
+	waitMu sync.Mutex
+	waking map[string]bool
 }
 
 // New returns a Runner for cfg, with the defaults Config documents filled in.
 func New(cfg Config) *Runner {
 	runner := &Runner{
 		store: cfg.Store, steps: cfg.Steps, evidence: cfg.Evidence, checks: cfg.Checks, getenv: cfg.Getenv,
-		stateDir: cfg.StateDir, git: cfg.Git, hosts: cfg.Hosts, now: cfg.Now, logger: cfg.Logger,
+		stateDir: cfg.StateDir, git: cfg.Git, hosts: cfg.Hosts, now: cfg.Now, logger: cfg.Logger, wake: cfg.Wake,
+		afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) },
+		waking:    map[string]bool{},
 	}
 	if runner.git == nil {
 		runner.git = packageGit{}

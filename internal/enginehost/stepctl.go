@@ -159,6 +159,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		start:      row.Revision,
 		owned:      row.Owned,
 		unowned:    row.Unowned,
+		unjudged:   row.Unjudged,
 		gate:       row.Gate,
 		gateLimit:  row.GateLimit,
 		gateName:   row.GateName,
@@ -198,7 +199,7 @@ func (s *Steps) readoptRun(ctx context.Context, row store.StepRow) (*stepRun, er
 		return nil, fmt.Errorf("read recent blocks of step %s: %w", row.ID, err)
 	}
 	run := newStepRun(cfg)
-	run.watch.seed(blocks)
+	run.watch.seed(blocks, row.Verdicts)
 	if agent != nil {
 		// An agent gate's limit counts wall time from the step's start, which the row stores, so the run keeps it.
 		run.started = row.Started

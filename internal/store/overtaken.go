@@ -20,7 +20,7 @@ func overtakenDecisionID(seq int64) string {
 	return fmt.Sprintf("%sQ%d", overtakenDecisionPrefix, seq)
 }
 
-// FinalPhase reports whether phase is one an epic ends in for good: met_at_base, released, done, or a closed phase
+// FinalPhase reports whether phase is one an epic ends in for good: released, done, or a closed phase
 // (IsClosedPhase). No planner turn runs for an epic in a final phase (checkClaimable), so an answer recorded there has no
 // turn to take it and writes no trigger (recordQuestionAnswer), an epic that moves into one overtakes its open
 // questions, and a write that sets one consumes its pending triggers (setEpicPhase). The other ended phases (EndedPhase)
@@ -28,7 +28,7 @@ func overtakenDecisionID(seq int64) string {
 // or a replan from stopped, and a planner turn may then take an answer.
 func FinalPhase(phase string) bool {
 	switch phase {
-	case phaseMetAtBase, phaseReleased, phaseDone:
+	case phaseReleased, phaseDone:
 		return true
 	}
 	return IsClosedPhase(phase)
@@ -114,7 +114,7 @@ func consumeAtFinalPhase(ctx context.Context, queries *sqlcgen.Queries, epic, ph
 // overtakeAtFinalPhase overtakes each open question of epic in the caller's write when phase is a final phase
 // (FinalPhase) that epic is not in yet, since the epic ends there for good without their answers (endedForGood). Any
 // other phase overtakes nothing, and so does the final phase epic is in already, so a question opened once the epic is
-// there, such as the final park question of an epic in met_at_base, stays open. An unknown epic is ErrNoEpic.
+// there stays open. An unknown epic is ErrNoEpic.
 func overtakeAtFinalPhase(ctx context.Context, queries *sqlcgen.Queries, epic, phase string, at time.Time) error {
 	if !FinalPhase(phase) {
 		return nil

@@ -1,7 +1,7 @@
 -- +goose Up
 -- A node check may belong to a step: each test run an agent gate's return asks for runs as a node check of the gate's
--- step, in the step's workspace on the step's host, and its epic is the step's epic, '' for a step with none. step is the
--- id of that step, and '' for every other check, which runs in its epic's repository on its epic's host.
+-- step, in the step's workspace on the step's host, and names no epic, so it is no row of any epic's. step is the id of
+-- that step, and '' for every other check, which runs in its epic's repository on its epic's host.
 ALTER TABLE epic_node_checks ADD COLUMN step TEXT NOT NULL DEFAULT '';
 CREATE INDEX epic_node_checks_step ON epic_node_checks (step) WHERE step != '';
 

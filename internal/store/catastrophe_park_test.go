@@ -26,25 +26,6 @@ func startRelease(t *testing.T, s *Store, steps []EpicReleaseStep) {
 	}
 }
 
-// releaseUndoNoneStops stops the release of claimEpic at its second release step, which has undo none and failed.
-func releaseUndoNoneStops(t *testing.T, s *Store, park string) {
-	t.Helper()
-	ctx := context.Background()
-	startRelease(t, s, []EpicReleaseStep{
-		{Step: "push tag", Target: "origin", Undo: "delete tag"},
-		{Step: "publish", Target: "registry", Undo: "none"},
-	})
-	if err := s.RecordRelease(ctx, claimEpic, ReleaseRun{
-		Part: ReleasePartStep, Position: 2, Attempt: 1, Step: "publish", Evidence: "run-publish",
-		Reason: "rejected", At: claimedAt(),
-	}); err != nil {
-		t.Fatalf("RecordRelease: %v", err)
-	}
-	if err := s.StopRelease(ctx, claimEpic, "release", 1, park, claimedAt()); err != nil {
-		t.Fatalf("StopRelease: %v", err)
-	}
-}
-
 // releaseOwnerStops stops the release of claimEpic as an owner stop leaves it. ClaimTurn then claims no turn for the
 // epic, so the park wakes no planner turn.
 func releaseOwnerStops(t *testing.T, s *Store, park string) {
@@ -63,14 +44,6 @@ func releaseOwnerStops(t *testing.T, s *Store, park string) {
 	if _, err := s.ClaimTurn(ctx, claimEpic, claimedAt()); !errors.Is(err, ErrNotClaimable) {
 		t.Errorf("ClaimTurn of an epic whose release the owner stopped err = %v, want ErrNotClaimable", err)
 	}
-}
-
-// metAtBaseParks parks the red run of a new claimEpic, which has had no planner turn, as an evidence run that judged its
-// Requirement met at the base does.
-func metAtBaseParks(t *testing.T, s *Store, _ string) {
-	t.Helper()
-	createEpic(t, s, fullEpic(claimEpic))
-	parkRedMetAtBase(t, s)
 }
 
 // refMoveParks parks task T1 of a new claimEpic, planned by its one turn, when its implementer's refs check finds a move
@@ -117,15 +90,6 @@ func TestCatastropheParkOpensItsParkQuestionAndTellsIt(t *testing.T) {
 		drive     func(t *testing.T, s *Store, park string)
 		turnEnded bool
 	}{
-		{
-			name: "release_undo_none", class: ParkClassReleaseUndoNone,
-			park: "publish failed and its undo is none", drive: releaseUndoNoneStops,
-		},
-		{
-			name: "release_owner_stop", class: ParkClassReleaseOwnerStop,
-			park: "the owner stopped the release", drive: releaseOwnerStops,
-		},
-		{name: "met_at_base", class: ParkClassMetAtBase, park: metAtBaseParkReason, drive: metAtBaseParks},
 		{
 			name: "ref_move", class: ParkClassRefMove,
 			park: "T1 implementer moved refs/heads/main (aaa to bbb)", drive: refMoveParks,

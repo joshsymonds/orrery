@@ -1,6 +1,7 @@
 package kinds
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -74,7 +75,8 @@ func (Closure) Decide(node Node, rows Rows) Action {
 }
 
 // OpenFindings returns the ledger findings a closure round checks, in ledger order: each finding a verifier confirmed
-// that no closure in a round below round closed or left undetermined.
+// that no closure in a round below round closed. A finding an earlier closure left open or undetermined is checked
+// again, at the round's revision.
 func OpenFindings(review store.Review, round int64) []store.LedgerFinding {
 	var open []store.LedgerFinding
 	for _, finding := range review.Ledger {
@@ -85,12 +87,19 @@ func OpenFindings(review store.Review, round int64) []store.LedgerFinding {
 	return open
 }
 
-// closureSettled reports whether a closure in a round below round closed or left undetermined finding.
+// closureSettled reports whether a closure in a round below round closed finding.
 func closureSettled(finding store.LedgerFinding, round int64) bool {
 	return slices.ContainsFunc(finding.Closures, func(closure store.Closure) bool {
-		return closure.Round < round &&
-			(closure.Result == closureResultClosed || closure.Result == reviewResultUndetermined)
+		return closure.Round < round && closure.Result == closureResultClosed
 	})
+}
+
+// latestClosure returns the closure of finding in its highest round, and false when it has none.
+func latestClosure(finding store.LedgerFinding) (store.Closure, bool) {
+	if len(finding.Closures) == 0 {
+		return store.Closure{}, false
+	}
+	return slices.MaxFunc(finding.Closures, func(a, b store.Closure) int { return cmp.Compare(a.Round, b.Round) }), true
 }
 
 // decisionClosure returns the closure the owner's answer gives the finding with id finding in round, and true, when the

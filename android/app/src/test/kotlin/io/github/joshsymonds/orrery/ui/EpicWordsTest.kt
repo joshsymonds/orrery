@@ -267,7 +267,6 @@ class EpicWordsTest {
             detail(epic = epic(outcome = "stopped")) to Pill("stopped", WordTone.BAD),
             detail(epic = epic(outcome = "released")) to Pill("released", WordTone.OK),
             detail(epic = epic(outcome = "done")) to Pill("done", WordTone.OK),
-            detail(epic = epic(outcome = "met_at_base")) to Pill("already met", WordTone.QUIET),
             detail(epic = epic(outcome = "ended_with_gaps")) to Pill("ended with gaps", WordTone.ATTENTION),
             detail(epic = epic(outcome = "closed_superseded")) to Pill("superseded", WordTone.QUIET),
             detail(epic = epic(outcome = "closed_shipped")) to Pill("shipped outside orrery", WordTone.OK),
@@ -603,7 +602,7 @@ class EpicWordsTest {
             detail(
                 epic = epic(outcome = "stopped"),
                 releaseProof = listOf(releaseStep(1L, "passed"), releaseStep(2L, "failed", undo = "none")),
-            ) to "The release stopped at step 2, and that step has no undo. It waits on you.",
+            ) to "The release stopped at step 2.",
             detail(
                 epic = epic(outcome = "stopped"),
                 releaseProof = listOf(releaseStep(1L, "passed"), releaseStep(2L, "failed", undo = "git revert")),
@@ -623,12 +622,12 @@ class EpicWordsTest {
     }
 
     @Test
-    fun theBlockerPillNamesAStoppedStepWithNoUndoAndAnEndedWithGapsEpicsTwoWaysOn() {
+    fun theBlockerPillNamesNoStoppedReleaseAndAnEndedWithGapsEpicTwoWaysOn() {
         val cases = listOf(
             detail(
                 epic = epic(outcome = "stopped"),
                 releaseProof = listOf(releaseStep(1L, "passed"), releaseStep(2L, "failed", undo = "none")),
-            ) to Pill("step 2 failed and cannot be undone", WordTone.ATTENTION),
+            ) to null,
             detail(
                 epic = epic(outcome = "stopped"),
                 releaseProof = listOf(releaseStep(1L, "passed"), releaseStep(2L, "failed", undo = "git revert")),

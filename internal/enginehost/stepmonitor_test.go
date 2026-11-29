@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 func TestStepMonitorSchemaIsFourVerdictObject(t *testing.T) {
@@ -49,28 +51,56 @@ func TestStepMonitorSchemaIsFourVerdictObject(t *testing.T) {
 	}
 }
 
-func TestStepMonitorInputDefinesVerdictsAndCarriesWhyAndRecent(t *testing.T) {
+// The rounds part lists each round sent back since the step last passed its checks with the lines it was compared by,
+// and says so when there is none.
+func TestStepMonitorRoundsListsTheRoundsSentBack(t *testing.T) {
+	t.Parallel()
+	if got := stepMonitorRounds(nil); got != "No round has been sent back since the step last passed its checks." {
+		t.Errorf("rounds of none = %q", got)
+	}
+	got := stepMonitorRounds([]store.StepLoopFailure{
+		{Round: 1, Key: "a", Lines: []string{"gate: gate exited 1", "--- FAIL: TestOne (#)"}},
+		{Round: 2, Key: "b", Lines: []string{"owned: changed paths outside owned"}},
+	})
+	want := "round 1 failed: gate: gate exited 1; --- FAIL: TestOne (#)\nround 2 failed: owned: changed paths outside owned"
+	if got != want {
+		t.Errorf("rounds = %q, want %q", got, want)
+	}
+}
+
+func TestStepMonitorInputDefinesVerdictsAndCarriesWhyNudgesAndRecent(t *testing.T) {
 	t.Parallel()
 	why := "The step has produced no event for ten minutes of model time."
-	got := stepMonitorInput(why, "10:02 bash: go test ./...")
+	nudges := "12m0s ago: a periodic trip judged looping."
+	verdicts := "2 verdicts on this step: 2 long_command."
+	rounds := "round 1 failed: gate: gate exited 1"
+	got := stepMonitorInput(why, nudges, verdicts, rounds, "10:02 bash: go test ./...")
 	for _, want := range []string{
-		watchVerdictProgressing + ": real progress",
+		watchVerdictProgressing + ": real progress since the last check. The step carries on.",
 		watchVerdictLongCommand + ": waiting on one long command still plausibly working",
+		"asked about again after 30 more minutes",
 		watchVerdictLooping + ": repeating actions without progress",
 		watchVerdictWedged + ": stuck, no sign of recovery",
+		"A looping or wedged verdict nudges the step",
+		"a looping or wedged verdict ends the step instead",
 		"one line under 100 characters",
 		"doing",
-		"The step has produced no event for ten minutes of model time.",
+		"<why>\nThe step has produced no event for ten minutes of model time.\n</why>",
+		"<earlier_nudges>\n12m0s ago: a periodic trip judged looping.\n</earlier_nudges>",
+		"<earlier_verdicts>\n2 verdicts on this step: 2 long_command.\n</earlier_verdicts>",
+		"<rounds>\nround 1 failed: gate: gate exited 1\n</rounds>",
+		"rounds that fail alike, however many commits they made, are no progress",
 		"<recent_events>\n10:02 bash: go test ./...\n</recent_events>",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("input is missing %q:\n%s", want, got)
 		}
 	}
-	whyAt := strings.Index(got, "The step has produced")
+	whyAt := strings.Index(got, "<why>")
+	nudgesAt := strings.Index(got, "<earlier_nudges>")
 	recentAt := strings.Index(got, "<recent_events>")
-	if whyAt < 0 || recentAt < 0 || whyAt > recentAt {
-		t.Fatalf("why must come before the recent events:\n%s", got)
+	if whyAt < 0 || nudgesAt < whyAt || recentAt < nudgesAt {
+		t.Fatalf("why must come first, then the earlier nudges, then the recent events:\n%s", got)
 	}
 }
 

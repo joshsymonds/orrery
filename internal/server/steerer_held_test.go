@@ -12,8 +12,8 @@ import (
 // first: each opens a park question.
 func steererHeldClasses() []store.ParkClass {
 	return []store.ParkClass{
-		store.ParkClassReleaseUndoNone, store.ParkClassReleaseOwnerStop, store.ParkClassBranch, store.ParkClassRefMove,
-		store.ParkClassMetAtBase, store.ParkClassOrchestrator, store.ParkClassRetryBound,
+		store.ParkClassBranch, store.ParkClassRefMove,
+		store.ParkClassOrchestrator,
 	}
 }
 

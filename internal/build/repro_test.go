@@ -322,11 +322,10 @@ func TestGreenReproductionJudgeThatDoesNotStartIsANote(t *testing.T) {
 	}
 }
 
-// TestGreenReproductionJudgeStopsWhenNoVerdictRepeats: a judge with no verdict starts the next under its own id, and
-// the reproduction does not run again, with no count of judges: a second judge that ends another way than the first
-// starts a third. A judge that ends as an earlier judge did made no progress, so it is a note with its reason, and the
-// green run starts.
-func TestGreenReproductionJudgeStopsWhenNoVerdictRepeats(t *testing.T) {
+// TestGreenReproductionJudgeRepeatsANoVerdict: a first judge with no verdict starts a second under its own id, and
+// the reproduction does not run again. A second that ends otherwise starts a third, and a third that ends as the first
+// did is a note that names the first, with its reason, and the green run starts.
+func TestGreenReproductionJudgeRepeatsANoVerdict(t *testing.T) {
 	t.Parallel()
 	f, checks := newReproFixture(t)
 	toReproGreen(f)
@@ -349,10 +348,11 @@ func TestGreenReproductionJudgeStopsWhenNoVerdictRepeats(t *testing.T) {
 		t.Fatalf("reproductions %d, notes %q, green runs %d after two silent judges; want 1, none, none",
 			len(checks.runs), f.task().Notes, guardGreenRuns(f))
 	}
-	f.setStep(third, "failed", "")
+	f.setStep(third, "overtime", "")
 	f.pass()
 	note := "T1 attempt 1 reproduction: exited 0 on the base with the commit's test files; the judge gave no " +
-		"verdict, and ended failed as an earlier judge did: failed"
+		"verdict, ending overtime as judge " + reproJudgeID(passEpic, 1, build, 0) + " did on the same reproduction: " +
+		"overtime"
 	if got := f.task().Notes; !reflect.DeepEqual(got, []string{note}) {
 		t.Errorf("notes = %q, want the one note %q", got, note)
 	}

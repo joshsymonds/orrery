@@ -66,11 +66,11 @@ The predecessors of contract C are the contracts A with an edge "C starts after 
 
 | State | When |
 |---|---|
-| shipped | its contract's epic (the epic with the same id) has phase `released`, `done` or `closed_shipped` |
-| will not ship | its contract is `set_aside`, its epic is closed unshipped (phase `closed_superseded` or `closed_abandoned`), or its epic ended with gaps (phase `ended_with_gaps`) |
-| not yet | anything else: no epic yet, the contract proposed or accepted, or its epic in any other phase. A `clean` epic has not shipped until it is released. |
+| shipped | its contract's epic (the epic with the same id) has phase `released`, `done` or `closed_shipped` (`store.ShippedPhase`, the one definition of shipped that the hold at creation, the start and the state phrase read) |
+| under way | not shipped, its contract is not `set_aside`, and its epic is live or held: the engine works it on with no call. A live phase is any phase but a closed one, `held`, `ended_with_gaps`, `done`, `released` or `stopped`, so a `clean` epic is under way, since its release begins at once (`store.LivePhase`). A held predecessor waits on its own predecessors, and its own steering conversation hears about them. |
+| stopped short | anything else: its contract is `set_aside`, it has no epic (its contract proposed or accepted), or its epic is in `ended_with_gaps`, `stopped`, `closed_superseded` or `closed_abandoned` (`store.PredecessorStoppedShort`). |
 
-A predecessor that will not ship can ship later, for example when an epic that ended with gaps is released. The state is read again at each check.
+Stopped short says only that the predecessor needs a call before it can ship. It is not a judgement that it will not ship: an epic that ended with gaps can be released, a stopped release resumed, a contract with no epic given one. Whether the held epic waits, starts or closes is the steering conversation's call (4.3). An epic an owner had ended in `met_at_base` reads as `closed_shipped` since migration `00155_drop_met_at_base_park.sql`, so it is shipped. The state is read again at each check.
 
 ### 4.2 Epic creation
 
@@ -81,30 +81,36 @@ A predecessor that will not ship can ship later, for example when an epic that e
   - stores no base. Its base is set when it starts (4.4).
   - settles its steerer as `CreateEpic` settles it.
   - keeps its created trigger pending. No planner turn runs on it, and no build runs, since a build needs a base.
-  - gets the question of 4.3 at once when a predecessor will not ship.
+  - gets the question of 4.3 at the first check when a predecessor has stopped short.
 
 ### 4.3 The held question
 
-When a held epic has a predecessor that will not ship, its steering conversation gets one question, with label `held` and two choices:
+While a held epic has a predecessor that has stopped short, its steering conversation gets a question, with label `held` and two choices (`interpret.Runner.tellHeld`):
 
 - `start` starts the epic now (4.4), whether or not its predecessors have shipped.
 - `close` closes the epic abandoned, as `CloseEpic` with kind `abandoned` closes it (`closed_abandoned`), with an empty `by`.
 
-The question is asked once per epic. It is asked when the epic first has a predecessor that will not ship, at creation or at a later check. A later check that finds the same state asks nothing more. When the epic leaves `held` by any other write, its open held question is closed unanswered, as `overtaken`, with orreryd's decision `overtaken:Q<n>` and a tell to the steering conversation that it takes no answer: a start once its predecessors shipped overtakes it in the start's write, and a `CloseEpic` overtakes it as a close overtakes every open question. An answer to it after is refused.
+The question's text names the epic and every predecessor: its contract, its contract state and when that state was written, and its epic's phase and when the epic entered it, or that it has no epic. Before that list it has one sentence, `Stopped short: ...`, that names the stopped-short predecessors alone in the same way (`interpret.stoppedShortNow`). It says what each choice does, and that while the question is open the epic stays held, starts on its own once every predecessor ships, and gets a new question when a predecessor stops short anew (`interpret.heldQuestionText`).
+
+Each check that finds a predecessor stopped short decides on the stopped-short predecessors alone. It asks when the epic has no held question, when that question was overtaken, or when that question does not carry the `Stopped short:` sentence the check would write now. Since the sentence names when each state was entered, a check that reads the same state again asks nothing, a predecessor under way that moves between live phases asks nothing, and a predecessor that stops short anew, even in a state it was in before, is asked about, whether the last question is open, answered or overtaken. The ask names the newest held question it was decided on, its seq and state, and stores nothing when that question has moved since, as an answer of `start` written between the check's read and its write moves it, so such an answer is never replaced (`store.ErrHeldQuestionMoved`); the next check reads it. No count and no once-per-epic rule limits the questions. An epic has at most one open held question: a new held question overtakes the open one in the write that opens it, with the why `held question Q<n> replaces it` (`store.Store.AskHeldEpic`). A check that finds no predecessor stopped short asks nothing, and overtakes an open held question, whose premise no longer holds, with the why `no predecessor has stopped short of shipping now: <predecessors>` (`store.Store.OvertakeHeldQuestion`). An answer of `other` is recorded as any answer is and keeps the epic held.
+
+When the epic leaves `held` by any other write, its open held question is closed unanswered, as `overtaken`, with orreryd's decision `overtaken:Q<n>` and a tell to the steering conversation that it takes no answer: a start once its predecessors shipped overtakes it in the start's write, and a `CloseEpic` overtakes it as a close overtakes every open question. An answer to an overtaken question is refused.
+
+No call removes a starts-after edge (section 3), so a held epic whose predecessor never ships leaves `held` only through a `start` or `close` answer, or a `CloseEpic`. Both choices are carried out: `close` closes the epic in the answer's write (`store.answerHeldQuestion`), and `start` starts it at the next check (4.4).
 
 ### 4.4 Start
 
 A held epic starts, moving from `held` to `accepted`, in any of these cases:
 
 - Its last predecessor ships. The shipping write runs a check, and the check starts the epic.
-- Its held question is answered `start`.
+- Its newest held question is answered `start`.
 - A check at orreryd's start finds that every predecessor has shipped, which happens when a predecessor shipped while orreryd was down.
 
-To start, orreryd fetches origin main, so the epic's base is the newest origin main: the commit that origin main points to when the start runs. The base, the phase `accepted` and `phase_at` are written in one write, and the created trigger then runs its planner turn as it does for any epic that has a base. A `start` answer and an automatic start use the same fetch. If the fetch fails, nothing is written. The epic stays held, and a `start` answer that could not start it is kept and tried again at the next check.
+To start, orreryd reads origin's default branch, the branch origin's `HEAD` names, with `git ls-remote --symref origin HEAD` as the release reads it, and fetches it on the host the epic lives on, so the epic's base is the newest commit of that branch when the start runs (`enginehost.FetchOriginHeadOn`). The fetch also records the branch in the checkout's `refs/remotes/origin/HEAD`. The `held-start` decision names the base and why the epic started: its last predecessor shipped, or the `start` answer to its held question. The base, the phase `accepted` and `phase_at` are written in one write, and the created trigger then runs its planner turn as it does for any epic that has a base. A `start` answer and an automatic start use the same fetch. If the fetch fails, nothing is written. The epic stays held, and a `start` answer that could not start it is kept and tried again at the next check.
 
 ### 4.5 Survival
 
-The hold, its held question and each start are stored. An orreryd restart leaves a held epic held, with its question open if it is open. At orreryd's start, each held epic gets a check, so a held epic whose predecessors all shipped while orreryd was down starts, and a held epic with a will-not-ship predecessor and no question yet gets its question. A started epic stays started.
+The hold, its held question and each start are stored. An orreryd restart leaves a held epic held, with its question open if it is open. At orreryd's start, each held epic gets a check, so a held epic whose predecessors all shipped while orreryd was down starts, and a held epic with a predecessor that stopped short gets a question when its predecessors changed since its newest held question, or it has none (4.3). A started epic stays started.
 
 ### 4.6 Epics with no predecessor
 
@@ -112,13 +118,13 @@ An epic with no predecessor starts exactly as before. The held phase, the check 
 
 ## 5. The state phrase
 
-Each design has one phrase, which serve gives. The phrase reads the design's **live** contracts: those whose state is `proposed` or `accepted`, not `set_aside`. A contract's epic is the epic with its id. An epic is **ended** when its phase is one of `met_at_base`, `clean`, `ended_with_gaps`, `released`, `done`, `stopped`, `closed_superseded`, `closed_shipped` or `closed_abandoned`.
+Each design has one phrase, which serve gives. The phrase reads the design's **live** contracts: those whose state is `proposed` or `accepted`, not `set_aside`. A contract's epic is the epic with its id. An epic is **ended** when its phase is one of `clean`, `ended_with_gaps`, `released`, `done`, `stopped`, `closed_superseded`, `closed_shipped` or `closed_abandoned`.
 
 The counts are:
 
 - N: the live contracts.
 - A: the live contracts whose state is `accepted`.
-- R: the live contracts whose epic is shipped (4.1).
+- R: the live contracts whose epic is shipped (4.1, `store.ShippedPhase`).
 - H: the live contracts whose epic is held.
 - E: the live contracts that have an epic.
 
@@ -128,7 +134,7 @@ The phrase is the first row that applies, checked in this order:
 |---|---|---|
 | 1 | `no contracts yet` | the design has no contracts |
 | 2 | `set aside` | every contract is `set_aside` |
-| 3 | `held: a predecessor will not ship` | some live contract's epic is held and has a predecessor that will not ship |
+| 3 | `held: a predecessor stopped short` | some live contract's epic is held and has a predecessor that has stopped short (4.1) |
 | 4 | `drafting: A of N accepted` | some live contract is `proposed` |
 | 5 | `released` | every live contract's epic is shipped |
 | 6 | `building: R of N released` | some live contract's epic exists and is neither held nor ended |

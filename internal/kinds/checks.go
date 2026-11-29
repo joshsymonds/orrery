@@ -324,22 +324,15 @@ func prepare(rows Rows) Action {
 	return Action{Kind: ActPrepare}
 }
 
-// Decide decides an evidence run. It ends passed with a note when no Requirement names an evidence item, and when every
-// such Requirement was dropped as already met at the base. Otherwise it prepares the run's revision, starts a run for
-// each Requirement that has none and was not dropped, and starts the rerun of a capture lost at a restart or that
-// exited store.EnvironmentExit, unless that exit repeated an earlier run of its Requirement (evidenceOutcome).
-// Otherwise it waits until every run has ended, checks the run's refs, and ends passed when every run passed.
+// Decide decides an evidence run. It ends passed with a note when no Requirement names an evidence item. Otherwise it
+// prepares the run's revision, starts a run for each Requirement that has none, and starts the rerun of a capture lost
+// at a restart or that exited store.EnvironmentExit, unless it repeated an earlier run of its Requirement
+// (evidenceOutcome). Otherwise it waits until every run has ended, checks the run's refs, and ends passed when every
+// run passed.
 func (Evidence) Decide(node Node, rows Rows) Action {
-	named := itemRequirements(rows.Epic.Requirements)
-	if len(named) == 0 {
-		return Action{Kind: ActEnd, Outcome: outcomePassed, Output: "no Requirement names an evidence item"}
-	}
-	items := slices.DeleteFunc(named, droppedAsMet)
+	items := itemRequirements(rows.Epic.Requirements)
 	if len(items) == 0 {
-		return Action{
-			Kind: ActEnd, Outcome: outcomePassed,
-			Output: "every Requirement that names an evidence item was dropped as already met",
-		}
+		return Action{Kind: ActEnd, Outcome: outcomePassed, Output: "no Requirement names an evidence item"}
 	}
 	if node.Run.Revision == "" {
 		return prepare(rows)
@@ -385,7 +378,7 @@ func itemRequirements(requirements []store.EpicRequirement) []store.EpicRequirem
 }
 
 // evidenceEnd ends passed when every run passed, failed otherwise. Its output has one line per Requirement in items
-// order, naming the run's phase and whether it passed, then for a run that did not pass why (captureFailure): the
+// order, naming the run's phase and whether it passed, then for a run that did not pass why (captureWhy): the
 // reason it captured nothing, which for a brief its gatherer left is the gatherer's note, or its verdict and its
 // judge's reason, so the planner reads it. Then, for a run that was not rerun because it repeated an earlier run, why:
 // stalled holds that reason for each run, "" for one that did not stall.
@@ -395,7 +388,7 @@ func evidenceEnd(items []store.EpicRequirement, runs []store.EvidenceRun, stalle
 	for i, run := range runs {
 		verdict := outcomePassed
 		if !run.Passed {
-			verdict, outcome = outcomeFailed+": "+captureFailure(run), outcomeFailed
+			verdict, outcome = outcomeFailed+": "+captureWhy(run), outcomeFailed
 		}
 		line := fmt.Sprintf("%s %s: %s", items[i].ID, run.Phase, verdict)
 		if stalled[i] != "" {

@@ -12,6 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/gates"
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/releasestep"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -33,12 +34,14 @@ type NodeCheckStore interface {
 
 // NodeChecksConfig configures a NodeChecks. Store records the checks, and Pools, Environ, GateStateDir and GateScope
 // run each check's command as an evidence capture runs its gate. StateDir holds the check worktrees. Hosts resolves the
-// host each check's epic is stored on to the Host its git and worktrees run on, and a nil Hosts is hostexec.LocalHosts. A
+// host each check's epic is stored on to the Host its git and worktrees run on, and a nil Hosts is hostexec.LocalHosts.
+// Controller is the name Hosts gives the controller's own host, which a check with OnController runs on. A
 // nil Now is time.Now, and a nil Logger discards. After returns the channel a failed write of a check's end waits on
 // before it is tried again, and nil is time.After.
 type NodeChecksConfig struct {
 	Store        NodeCheckStore
 	Hosts        hostexec.Hosts
+	Controller   string
 	Pools        PoolCommands
 	Environ      []string
 	StateDir     string
@@ -64,6 +67,7 @@ type NodeChecks struct {
 	logger       *slog.Logger
 	after        func(time.Duration) <-chan time.Time
 	hosts        hostexec.Hosts
+	controller   string
 
 	mu      sync.Mutex
 	closed  bool
@@ -103,6 +107,7 @@ func NewNodeChecks(cfg NodeChecksConfig) *NodeChecks {
 		logger:       logger,
 		after:        after,
 		hosts:        hosts,
+		controller:   cfg.Controller,
 		cancels:      map[string]context.CancelCauseFunc{},
 		ends:         map[string]chan struct{}{},
 	}
@@ -201,17 +206,21 @@ func (n *NodeChecks) checkRepository(ctx context.Context, check store.NodeCheck)
 	return row.Repository, nil
 }
 
-// checkHost returns the host check runs on and the name it is stored under: its step's host when it names a step, and
-// its epic's host otherwise. A name hosts does not resolve is an error.
+// checkHost returns the host check runs on and the name it is stored under: its step's host when it names a step, the
+// controller's own host for a check with OnController, and its epic's host otherwise. A name hosts does not resolve is
+// an error.
 func (n *NodeChecks) checkHost(ctx context.Context, check store.NodeCheck) (hostexec.Host, string, error) {
 	var name string
-	if check.Step != "" {
+	switch {
+	case check.Step != "":
 		row, err := n.store.Step(ctx, check.Step)
 		if err != nil {
 			return nil, "", fmt.Errorf("host of step %s: %w", check.Step, err)
 		}
 		name = row.Host
-	} else {
+	case check.OnController:
+		name = n.controller
+	default:
 		var err error
 		if name, err = n.store.EpicHost(ctx, check.Epic); err != nil {
 			return nil, "", fmt.Errorf("host of epic %s: %w", check.Epic, err)
@@ -276,6 +285,19 @@ func (n *NodeChecks) drive(ctx context.Context, repo string, check store.NodeChe
 	n.record(ctx, check.ID, end)
 }
 
+// fetchMissingRevision fetches origin into repo on host when repo there does not hold revision. A check on the
+// controller runs at a revision the epic's host made, which reaches the controller's checkout through origin once a
+// release has pushed it.
+func fetchMissingRevision(ctx context.Context, host hostexec.Host, repo, revision string) error {
+	if _, err := stepGitResolve(ctx, host, repo, revision); err == nil {
+		return nil
+	}
+	if _, err := stepGit(ctx, host, repo, "fetch", "--quiet", releasestep.Remote); err != nil {
+		return fmt.Errorf("fetch %s for revision %s: %w", releasestep.Remote, revision, err)
+	}
+	return nil
+}
+
 // record stores end as the end of the check with id, retrying a write the store refuses until it lands (see
 // retryStore), since nothing drives a check the store keeps running. Only the end of ctx, which Close cancels, stops the
 // retries. A check whose end is still unstored then stays running for a restart's Resume, which ends it lost at a
@@ -296,6 +318,11 @@ func (n *NodeChecks) run(
 	ctx context.Context, host hostexec.Host, hostName, repo string, check store.NodeCheck,
 ) (store.NodeCheckEnd, error) {
 	worktree := filepath.Join(n.worktrees, check.ID)
+	if check.OnController {
+		if err := fetchMissingRevision(ctx, host, repo, check.Revision); err != nil {
+			return n.notStarted(ctx, host, repo, worktree, check.ID, err)
+		}
+	}
 	if err := addStepWorktree(ctx, host, repo, worktree, check.Revision); err != nil {
 		return n.notStarted(ctx, host, repo, worktree, check.ID, err)
 	}

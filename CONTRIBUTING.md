@@ -22,7 +22,7 @@ The shell provides the Go 1.26 toolchain, golangci-lint, buf, sqlc, goose, just,
 scripts/in-devenv -c "go test ./internal/store/..."
 ```
 
-The script regenerates that snapshot with `devenv print-dev-env` when the snapshot is missing or older than `devenv.yaml`, `devenv.lock` or a top-level `*.nix` file. `scripts/in-devenv --refresh` and `just refresh-env` regenerate it unconditionally. The justfile sets `scripts/in-devenv` as its shell, so every recipe runs in the devenv environment. `just check` therefore works without an entered shell, as long as `just` and `devenv` are on `PATH`.
+The script regenerates that snapshot with `devenv print-dev-env` when the snapshot is missing or older than `devenv.yaml`, `devenv.lock`, a top-level `*.nix` file or `web/package-lock.json`, whose packages the snapshot links into `web/node_modules`. `scripts/in-devenv --refresh` and `just refresh-env` regenerate it unconditionally. The justfile sets `scripts/in-devenv` as its shell, so every recipe runs in the devenv environment. `just check` therefore works without an entered shell, as long as `just` and `devenv` are on `PATH`.
 
 The flake's only dev shell is `.#android`, for `x86_64-linux`. It holds the Android SDK (platform 37.0, build-tools 36.0.0, platform-tools 37.0.1), Gradle 9 and JDK 17. `just android-test` and `just android-install` enter it themselves. Use `nix develop .#android` to work in it directly.
 
@@ -32,7 +32,7 @@ The nixpkgs revision is written as a literal in both `devenv.yaml` and `flake.ni
 
 ### Gate
 
-- `just check` is the full gate. It runs, in order: `reap-test-tmux`, `pin-check`, `doc-cites`, `lint`, `proto-lint`, `proto-breaking`, `cover`, `sqlc-diff`, `gen-diff`, `web-check`, `web-page`, `alert-check`, `gate-remote-test`, `box-cache-test`, `test-deadline-test` and `test-budget-test`. Run it when you want the whole gate; nothing runs it on push. CI runs it.
+- `just check` is the full gate. It runs, in order: `reap-test-tmux`, `reap-test-holders`, `pin-check`, `doc-cites`, `lint`, `proto-lint`, `proto-breaking`, `cover`, `sqlc-diff`, `gen-diff`, `web-check`, `web-page`, `alert-check`, `gate-remote-test`, `box-cache-test`, `test-deadline-test` and `test-budget-test`. Run it when you want the whole gate; nothing runs it on push. CI runs it.
 - `just check-changed [BASE]` is the fast gate for work in progress. It runs only what the changes since `BASE` can affect. `BASE` defaults to the merge base of `HEAD` and `origin/main`. Go lint and race tests run on the packages that changed and on every package that imports them, through its own code or its tests'. A changed file that is not Go, such as an embedded role text or a testdata fixture, selects the package of the nearest directory above it that holds Go files. A selected `cmd/orrery` or `cmd/orreryd` also selects `internal/integration`, and `cmd/orrery` selects `internal/tmuxconf`, whose tests build and run those binaries. A change to `go.mod`, `go.sum`, `sqlc.yaml`, `internal/store` SQL or `proto/` selects every package. The repo-wide scans, the tests that read files the import graph does not reach, such as `TestHostSeam`'s scan of the engine packages' sources and the scans of `web/`, `android/`, `docs/` and `.orrery/project.toml`, run when what they read changed and their package is not selected; `scripts/check-changed.sh` lists them. The run has no wall-clock budget of its own, and each tested package's CPU time is checked against its baseline, advisorily. See [Test time budgets](#test-time-budgets). `doc-cites` (when `docs/` changed), `sqlc-diff`, the proto checks, `gen-diff`, the web checks, `alert-check`, `android-test` (when `android/` changed) and the four script self-tests run when their inputs changed. `pin-check` always runs. It does not measure coverage. An epic's integration and release run the Done gates its verification choice picks, every Done gate when the choice falls back, and a gate declared `always` on every run.
 - `just lint` runs `golangci-lint run` on the whole tree. See [Lint and coverage](#lint-and-coverage).
 - `just cover` runs the tests with the race detector and fails below 80% total coverage. See [Lint and coverage](#lint-and-coverage).
@@ -42,11 +42,12 @@ The nixpkgs revision is written as a literal in both `devenv.yaml` and `flake.ni
 - `just gen-diff` regenerates everything, then fails when the output differs from what is committed. See [Generated code](#generated-code).
 - `just pin-check` fails when `devenv.lock` and `flake.lock` resolve nixpkgs to different revisions.
 - `just doc-cites` fails when `docs/` cites code by `file:line`. Cite the enclosing symbol instead.
-- `just web-check` typechecks `web/` with `tsc`, bundles every `*.test.ts` and `*.test.tsx` under `web/src` with esbuild, and runs the bundles with `node --test`. Each test has a 120-second hang limit, and the whole run none. See [Test time budgets](#test-time-budgets). It runs offline, using the `web/node_modules` that the shell links from nix.
+- `just web-check` typechecks `web/` with `tsc`, bundles every `*.test.ts` and `*.test.tsx` under `web/src` with esbuild, and runs the bundles with `node --test`. Among them, `web/src/domassert.test.ts` parses every test file under `web/src` with `@babel/parser` and fails, naming each file and line, on an `assert.equal`, `strictEqual`, `notEqual`, `notStrictEqual`, `deepEqual` or `deepStrictEqual` call whose actual or expected value is `document.activeElement` or a `.querySelector(…)` or `.closest(…)` result: node:assert formats a failing call's values in full, and a happy-dom node formatted that way walks its whole window until memory runs out. Compare a node with `assertNone` or `assertSame` from `web/src/testdom.ts`, or compare a boolean such as `el === null`. The lint runs at the gate, after a test has run, so `installTestDom` also wraps node:assert's equal family (`guardNodeAsserts`): a call handed a DOM node, or an array or plain object holding one, is decided there, two nodes deep-equal when `isEqualNode` says so, and a failing one prints a short message naming each node by the start of its `outerHTML`, so no failing node assert takes the machine's memory, whatever runs it. A failure's stack starts at the test's call, not in the wrapper. Each test has a 120-second hang limit, and the whole run none. See [Test time budgets](#test-time-budgets). It runs offline, using the `web/node_modules` that the shell links from nix.
 - `just web-page` bundles the web page into `web/build/page`, the directory the flake package embeds. `scripts/build-web.sh` holds the bundle command, and the flake calls it too.
 - `just alert-check` runs `promtool test rules` on `observability/orrery-rules.test.yml`.
 - `just gate-remote-test` tests `scripts/gate-remote.sh` against a fake box, with no AWS and no network. `just box-cache-test` tests `scripts/box-cache.sh` against a fixture checkout with stub `go`, `nix` and `nix-store`, and no Nix store. `just test-deadline-test` tests `scripts/test-deadline.sh`, and `just test-budget-test` tests `scripts/test-budget.sh` with synthetic numbers.
 - `just reap-test-tmux` stops tmux servers that tests started and outlived. `check` and `check-changed` run it first. See [Test conventions](#test-conventions).
+- `just reap-test-holders` kills the `orrery holder` processes that tests started and whose test binaries are gone. `check` and `check-changed` run it first. See [Test conventions](#test-conventions).
 
 ### Generation and setup
 
@@ -176,6 +177,20 @@ The proto files carry no `go_package` option. Managed mode in `proto/buf.gen.yam
 
 After changing `proto/`, run `just generate`, then `just proto-lint`, `just proto-breaking` and `just check`.
 
+### Commands that rewrite tracked files
+
+A read-only step, such as a verifier or a judge, must not run these, because each one writes files that git tracks:
+
+- `just generate`, and every recipe that runs it: `just gen-diff`, `just check` (through `gen-diff`) and `just check-changed` when `proto/` changed (it runs `gen-diff` then). `generate` writes the generated code the table above lists and `internal/store/schema.sql`.
+- `just tokens`, which writes `web/visual/system/tokens.css`, `web/src/tokens.css`, `web/src/tokens/rules.ts` and `OrreryTokens.kt` from `web/visual/system/tokens.json`.
+- `just test-budget-update` and `just remote-test-budget-update`, which rewrite `testdata/test-budget.json`.
+- `just bump-nix`, which rewrites `devenv.yaml`, `flake.nix`, `devenv.lock` and `flake.lock`.
+- `just android-font`, which rewrites the fonts under `android/app/src/main/res/font/`.
+- `just round6-names`, which rewrites `web/src/catalog/round6.json`, and `just tui-shots`, which rewrites `docs/img/tree.png`.
+- `golangci-lint fmt`, which rewrites Go files with the configured formatters, and `golangci-lint run --fix`, which applies the linters' fixes. `just lint` runs neither.
+
+`just web-check`, `scripts/gen-stories.sh` and the catalog recipes write only ignored files: `web/build/` and `web/src/catalog/*.gen.ts`.
+
 ## The remote gate box
 
 `scripts/gate-remote.sh` runs a gate command on an `orrery-gate` EC2 box, so heavy checks leave your machine's cores alone. `just remote` is its entry point. It runs the command with `scripts/in-devenv` on the box, through a systemd user scope, and streams the output back.
@@ -201,6 +216,7 @@ These conventions are enforced by the lint configuration, the recipes, or a test
 - The `cover` and `check-changed` recipes run the tests with `TMUX` and `TMUX_PANE` unset.
 - The `cover`, `check-changed` and `test-budget-update` recipes run the tests with `TMPDIR=/tmp`, as CI does. A `t.TempDir()` path carries the test name, and a unix socket made in it must fit in sun_path's 108 bytes; a dev shell such as `nix develop` sets a longer `TMPDIR` (`/tmp/nix-shell.XXXXXX`), which pushed the sockets of long-named tests past that limit.
 - A test that starts a tmux `-L` server stops it with `tmuxtest.Stop`, which kills the server and removes its socket. A test that leaves a socket behind fails `cover`.
+- A test that starts a session or a step under `orrery holder` stops every holder it starts before it ends, with `holder.Clear` on the holder's directory or a stop of its session. A manager's `Close` detaches a session under a holder scope or on another host and leaves its holder running, so such a test stops those holders after the `Close`, as `stopHolders` and `holderRoot` in `internal/enginehost` do. A holder detaches from the test binary and would run on until its idle timeout. The `TestMain` of each package that runs holders is `holdertest.Main`, which fails the run when a holder from its build of `orrery` is still running once the tests end, names each one, and kills it. A test binary that is killed or times out runs no leak check, and `just reap-test-holders` kills its holders: Main builds `orrery` into `orrery-holder-bin-<pid>-<digits>` under the temporary directory, and a holder run from such a build, under `/tmp`, where the recipes run tests, or the reaper's own `TMPDIR`, whose test binary `<pid>` is gone is an orphan (`holdertest.Reaper`). The leak check and the reaper open a pidfd for a holder and read its command line again before they kill it, so a pid reused meanwhile is never signaled.
 - `just reap-test-tmux` stops the servers of test binaries that were killed or timed out. It recognises a server by its `-L` name, `orrery-<word>(-<word>)*-<pid>-<hex>`, such as `orrery-test-<pid>-<hex>`, and stops it only when the test binary `<pid>` is gone. Name a test's server in that form so an orphan can be recognised.
 - Tests that start processes write their logs under `t.ArtifactDir()`. `cover` and `check-changed` pass `-artifacts -outputdir test-artifacts`, so the logs survive a failed run.
 - `thelper`, `tparallel` and `usetesting` apply to tests. Helpers call `t.Helper()`, and tests use `t.TempDir()` rather than `os.TempDir()`.

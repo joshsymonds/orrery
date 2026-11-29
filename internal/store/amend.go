@@ -292,8 +292,7 @@ func epicRequirement(ctx context.Context, queries *sqlcgen.Queries, epic, id str
 	return EpicRequirement{}, RefusalError(fmt.Sprintf("epic %s has no Requirement %q", epic, id))
 }
 
-// amendmentRefusal returns why start may not amend requirement of epic, or "" when it may: a Requirement dropped as
-// already met at the base, an item evidence.Check refuses, with each of its lines, an item the Requirement already holds,
+// amendmentRefusal returns why start may not amend requirement of epic, or "" when it may: an item evidence.Check refuses, with each of its lines, an item the Requirement already holds,
 // whatever empty lists it gives as null or [], unless start is orreryd's recapture of it, an amendment by the planner or orreryd that changes the conclusion or the
 // kind, which only the owner and the conversation that steers the epic may change, a Requirement with an amendment that is
 // checking or capturing, and an amendment that keeps the conclusion and kind while evidence work of the epic is under way.
@@ -304,10 +303,6 @@ func amendmentRefusal(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, requirement EpicRequirement, start amendStart,
 ) (string, error) {
 	id := requirement.ID
-	if requirement.DroppedBy != 0 {
-		return fmt.Sprintf("%s was dropped as already met at the epic's base by decision %d", id,
-			requirement.DroppedBy), nil
-	}
 	if lines := evidence.Check(start.Item); len(lines) > 0 {
 		return "item: " + strings.Join(lines, "; "), nil
 	}
@@ -383,9 +378,8 @@ const unchangedProof = " It keeps the conclusion and kind, so it needs no red ru
 // starts one, by the planner, keeping the action's turn and position on it. The same write links the action to the park
 // it answers, as any action is linked when it is carried out, and then applies the amendment when it keeps the conclusion
 // and kind, which a planner's amendment must (see applyUnchanged), so the action is taken in that write. A planner
-// amendment that would change them is refused, and so is one on an epic whose park waits on the planner's call
-// (refuseUncalled). An action whose amendment is stored already changes nothing. A refusal is recorded as CarryOutAction
-// records any refusal of an action, and the amendment is not stored.
+// amendment that would change them is refused. An action whose amendment is stored already changes nothing. A refusal
+// is recorded as CarryOutAction records any refusal of an action, and the amendment is not stored.
 func (s *Store) startPlannedAmendment(ctx context.Context, action PlannerAction, at time.Time) error {
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		_, err := queries.GetActionAmendment(ctx, sqlcgen.GetActionAmendmentParams{
@@ -405,9 +399,6 @@ func (s *Store) startPlannedAmendment(ctx context.Context, action PlannerAction,
 		park, err := actionPark(ctx, queries, action, head)
 		if err != nil {
 			return err
-		}
-		if refusal := refuseUncalled(ctx, queries, action, head); refusal != nil {
-			return refusal
 		}
 		amended, err := startAmendment(ctx, queries, action.Epic, amendStart{
 			amender: AmenderPlanner, turn: action.Turn, position: action.Position,

@@ -8,6 +8,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -61,11 +62,11 @@ func strandedRead(t *testing.T, repo, base, candidate, composed string) ([]int64
 
 // TestRollingIntegrateStrandedDependencyRead: T1 is done and claimed by a failed integrate run that composed it at a
 // commit the repository holds, and T2 is open and depends on it. When neither the epic's candidate nor its branch tip
-// holds that commit, startStranded reads T1 as stranded, and T2 is given a gap naming it. When the candidate holds it,
+// holds that commit, startStranded reads T1 as stranded, and T2 wakes the planner naming it. When the candidate holds it,
 // nothing is stranded, and T2 runs.
 func TestRollingIntegrateStrandedDependencyRead(t *testing.T) {
 	t.Parallel()
-	const reason = "dependency T1 was composed by a failed batch whose work the base does not hold"
+	const why = "a failed batch composed it, and the base a fresh task starts on does not hold its work"
 	t.Run("neither the candidate nor the branch tip holds the work", func(t *testing.T) {
 		t.Parallel()
 		repo, base, composed := strandedRepo(t)
@@ -74,15 +75,14 @@ func TestRollingIntegrateStrandedDependencyRead(t *testing.T) {
 		if !reflect.DeepEqual(stranded, []int64{1}) {
 			t.Fatalf("startStranded = %v, want [1]", stranded)
 		}
-		want := Action{Kind: ActGapTask, Path: "plan/build/T2", Task: 2, Reason: reason}
-		var gaps []Action
-		for _, act := range acts {
-			if act.Kind == ActGapTask {
-				gaps = append(gaps, act)
-			}
+		dependent := openTask(2, 1)
+		dependent.DependsOn = []int64{1}
+		id, cause := kinds.LostTrigger(decideEpic, dependent, claimed(1, rollingBatchPath), why)
+		want := Action{
+			Kind: ActWake, Path: "plan/build/T2", Task: 2, Trigger: &store.NodeTrigger{ID: id, Cause: cause},
 		}
-		if !reflect.DeepEqual(gaps, []Action{want}) {
-			t.Errorf("gap tasks = %+v, want %+v", gaps, want)
+		if wakes := wakesOf(acts); !reflect.DeepEqual(wakes, []Action{want}) {
+			t.Errorf("wakes = %+v, want %+v", wakes, want)
 		}
 		if hasRunAt(acts, "plan/build/T2") {
 			t.Errorf("Decide = %+v, want no run for T2, whose dependency is stranded", acts)

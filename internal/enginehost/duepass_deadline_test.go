@@ -68,6 +68,16 @@ func (s *dueDeadlineSteps) AutoResume(ctx context.Context, id string, resets tim
 	return s.err
 }
 
+// ProbeResume sends the call on calls, with since as its resets and probe set, unless ctx ends first, and returns the
+// scripted error.
+func (s *dueDeadlineSteps) ProbeResume(ctx context.Context, id string, since time.Time) error {
+	select {
+	case s.calls <- dueStepCall{id: id, resets: since.Unix(), probe: true}:
+	case <-ctx.Done():
+	}
+	return s.err
+}
+
 // dueDeadlineRig is a DuePass that its Run drives on its own goroutine, over a fake clock and fake timers.
 type dueDeadlineRig struct {
 	pass   *DuePass

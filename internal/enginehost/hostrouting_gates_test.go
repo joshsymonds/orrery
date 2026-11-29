@@ -114,7 +114,7 @@ func hostRoutingGatesStep(t *testing.T, hosts hostexec.Hosts) *stepLoopFixture {
 	cfg.newTimer = timers.newTimer
 	f.run = newStepRun(cfg)
 	_, done := f.start(t)
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(commit))
 	}
 	waitRunEnd(t, done)

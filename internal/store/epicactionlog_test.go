@@ -131,7 +131,7 @@ func actionLogCases() []actionLogCase {
 		},
 		{
 			name: "retry node refused", epic: claimEpic,
-			refusal: "node plan/S9/check of epic " + claimEpic + " is not parked",
+			refusal: "node plan/S9/check of epic " + claimEpic + " is not parked" + retryNothing,
 			setup:   actionLogCreate,
 			call: func(s *Store) error {
 				return s.RetryNode(context.Background(), claimEpic, "plan/S9/check", owner, actionLogAt())
@@ -178,14 +178,14 @@ func actionLogCases() []actionLogCase {
 		{
 			name: "release accepted", epic: claimEpic, kind: ActionRelease, setup: actionLogEndedWithGaps,
 			call: func(s *Store) error {
-				return s.ReleaseEpic(context.Background(), claimEpic, nil, owner, actionLogAt())
+				return s.ReleaseEpic(context.Background(), claimEpic, owner, actionLogAt())
 			},
 		},
 		{
 			name: "release refused", epic: claimEpic, refusal: "epic " + claimEpic + " is not stopped",
 			setup: actionLogCreate,
 			call: func(s *Store) error {
-				return s.ReleaseEpic(context.Background(), claimEpic, nil, owner, actionLogAt())
+				return s.ReleaseEpic(context.Background(), claimEpic, owner, actionLogAt())
 			},
 		},
 	}
@@ -315,7 +315,7 @@ func TestEpicActionLogEndedWithGapsReleaseKeepsItsDecision(t *testing.T) {
 	s := openEpicStore(t)
 	actionLogEndedWithGaps(t, s)
 
-	if err := s.ReleaseEpic(ctx, claimEpic, nil, Maker{By: MakerOwner}, actionLogAt()); err != nil {
+	if err := s.ReleaseEpic(ctx, claimEpic, Maker{By: MakerOwner}, actionLogAt()); err != nil {
 		t.Fatalf("ReleaseEpic: %v", err)
 	}
 	decisions := closeRow(t, s, claimEpic).Decisions

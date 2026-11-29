@@ -73,11 +73,9 @@ type epicKickArgs struct {
 	Text string `json:"text" jsonschema:"the caller's words, which the planner reads at the epic's next plan run"`
 }
 
-// epicReleaseArgs is the arguments of epic_release, described for its input schema. UndoNone names the 1-based positions
-// of the undo-none release steps to run again; omitted, none runs again.
+// epicReleaseArgs is the arguments of epic_release, described for its input schema.
 type epicReleaseArgs struct {
-	ID       string `json:"id"`
-	UndoNone []int  `json:"undoNone,omitempty" jsonschema:"the 1-based positions of the undo-none release steps to run again; omit to name none"`
+	ID string `json:"id"`
 }
 
 // epicCloseArgs is the arguments of epic_close, described for its input schema. By names the epic that replaces the
@@ -176,8 +174,7 @@ func epicRecordTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 				"host the epic runs on: omitted, hosts.toml's default, else the controller; an unknown or " +
 				"unreachable host is refused. Returns a short " +
 				"acknowledgement, not the stored epic: the epic id, its phase and one line naming what changed. " +
-				"Lint findings come back as warnings: a warning line for each, naming its field and reason, and the " +
-				"epic is still stored. A refusal names the field that failed.",
+				"A refusal names the field that failed.",
 			InputSchema: in.create,
 			Handler:     epicCreateHandler(epics),
 		},
@@ -223,6 +220,14 @@ func epicRecordTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 	}
 }
 
+// epicKickDescription is the description of epic_kick.
+const epicKickDescription = "Kick an epic by id: record text as a decision made by the caller and wake the epic's " +
+	"planner with it at the epic's next plan run. An epic parked for its planner takes the kick, which its next turn " +
+	"reads with the park. Refused for a paused epic, for an epic parked on a question the planner does not answer " +
+	"(epic_answer answers the park question, or epic_retry ends the park, before a kick), and for an epic in an " +
+	"ended phase, which takes no kick. Returns a short acknowledgement, not the stored epic: the epic id, its phase " +
+	"and one line naming what changed."
+
 // epicControlTools returns the epic tools that pause, resume, stop, retry, kick, release, close and amend epics, each
 // calling epics with its input schema from in.
 func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
@@ -266,20 +271,17 @@ func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 			Handler:     epicRetryHandler(epics),
 		},
 		{
-			Name: "epic_kick",
-			Description: "Kick an epic by id: record text as a decision made by the caller and wake the epic's planner with it " +
-				"at the epic's next plan run. Refused for a paused epic, for a parked epic (epic_retry ends the park " +
-				"first), and for an epic in an ended phase, which takes no kick. Returns a short acknowledgement, " +
-				"not the stored epic: the epic id, its phase and one line naming what changed.",
+			Name:        "epic_kick",
+			Description: epicKickDescription,
 			InputSchema: in.kick,
 			Handler:     epicKickHandler(epics),
 		},
 		{
 			Name: "epic_release",
-			Description: "Release an epic by id. A stopped release resumes at its first unfinished step, and undoNone names the 1-based positions of undo-none release steps to run again. " +
-				"An epic that ended with gaps is released on the caller's word, logged as a decision made by the caller, so undoNone must be empty for it. " +
+			Description: "Release an epic by id. A stopped release resumes at its first unfinished step. " +
+				"An epic that ended with gaps is released on the caller's word, logged as a decision made by the caller. " +
 				"Returns a short acknowledgement, not the stored epic: the epic id, its phase and one line naming " +
-				"what changed. Refused unless the release is stopped or the epic ended with gaps, and each position is undo-none.",
+				"what changed. Refused unless the release is stopped or the epic ended with gaps.",
 			InputSchema: in.release,
 			Handler:     epicReleaseHandler(epics),
 		},
@@ -377,7 +379,7 @@ func epicCreateHandler(epics enginev1connect.EpicsClient) ToolHandler {
 			return toolFailure(err), nil
 		}
 		epic := created.Msg.GetEpic()
-		return epicAck(epic, req.GetId(), createChange(epic), created.Msg.GetWarnings()...), nil
+		return epicAck(epic, req.GetId(), createChange(epic)), nil
 	}
 }
 
@@ -593,7 +595,7 @@ func epicReleaseHandler(epics enginev1connect.EpicsClient) ToolHandler {
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		change := releaseChange(req.GetUndoNone())
+		change := releaseChange()
 		return epicAck(released.Msg.GetEpic(), req.GetId(), change), nil
 	}
 }

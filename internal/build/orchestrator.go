@@ -2,7 +2,9 @@ package build
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -28,14 +30,9 @@ const (
 	rolePlanner      = "planner"
 )
 
-// decisionLimit is how many orchestrator decisions orreryd carries out on one task. A request past it is settled as it
-// was before the orchestrator: the task climbs a rung off the request's failure.
-const decisionLimit = 3
-
 // The decisions an orchestrator's return makes. A cannot_meet decision confirms that the task's spec cannot be met as
 // written, and climbs the task straight to the recarve, as carry gives it; a fail climbs the task off its failure. A
-// re_brief decision reruns the task's rung with a version that may add and remove files, once per failure, and spends
-// no attempt.
+// re_brief decision reruns the task's rung with a version that may add and remove files, and spends no attempt.
 const (
 	decisionRerun      = "rerun"
 	decisionGrant      = "grant"
@@ -694,14 +691,8 @@ func emptyFields(decision string, fields ...field) []string {
 // task holds being granted at once; a file of version.remove that is not one of the task's; and a test change that is
 // none of the files the task has once the version removes and adds its files. Any other decision has none. With
 // integrated set, an after_tasks entry a batch has integrated since the step started is not refused, since the wait
-// for it is already over. An ask is refused as the
-// task's last decision, since the orchestrator that would read the answer could not run.
+// for it is already over.
 func stateRefusals(ret orchestratorReturn, task store.EpicTask, peers []Peer, integrated bool) []string {
-	if ret.Decision == decisionAsk && task.Build.Decisions+1 >= decisionLimit {
-		return []string{
-			"decision: an ask is the task's last decision, and no decision would be left to act on the answer",
-		}
-	}
 	if !slices.Contains([]string{decisionRerun, decisionGrant, decisionReBrief}, ret.Decision) {
 		return nil
 	}
@@ -778,17 +769,14 @@ func grantRefusal(file string, task store.EpicTask, before []string) string {
 	return ""
 }
 
-// request returns the action for an implementer step that ended in a request orreryd cannot settle by rule. With
-// orchestrator decisions left, the build moves to orchestrate, keeping the implementer's step as its step so the
-// orchestrator decides that step's end. Without, fallback, what the build did before the orchestrator, is taken.
-func request(view View, fallback Action) Action {
+// request returns the action for an implementer step that ended in a request orreryd cannot settle by rule: the build
+// moves to orchestrate, keeping the implementer's step as its step so the orchestrator decides that step's end, however
+// many decisions the task has had.
+func request(view View) Action {
 	build := view.Task.Build
-	if build.Decisions >= decisionLimit {
-		return fallback
-	}
 	build.Stage = StageOrchestrate
 	build.Step = view.Step.ID
-	build.NoVerdict = 0
+	build.NoVerdicts = ""
 	return Action{Kind: ActMove, Next: build}
 }
 
@@ -817,9 +805,10 @@ func onlyOwnedFailed(step *store.StepRow) bool {
 	return len(failed) == 1 && failed[0] == checkOwned
 }
 
-// requestFallback returns what the build does with the implementer step an orchestrate unit decides when no decision
-// of the orchestrator is carried out: a returned end climbs the task as returnedFail gives, and a checks_failed end
-// spends the attempt. A step that is not read climbs the task.
+// requestFallback returns the failure the implementer step an orchestrate unit decides carries: a returned end climbs
+// the task as returnedFail gives, and a checks_failed end spends the attempt. A decision's record, its refused files and
+// an orchestrator park name the request by it (requestText, requestRefusals). It is carried out only for a step that is
+// not read, which climbs the task, since no orchestrator can decide a request it cannot read.
 func requestFallback(view View) Action {
 	step := view.Returned
 	if step == nil {
@@ -836,17 +825,16 @@ func requestFallback(view View) Action {
 }
 
 // decideOrchestrate returns the action for the orchestrate unit. Without a step, its orchestrator starts under the
-// derived id of the unit, which counts the decisions made, once the epic is running, unless the task has had
-// decisionLimit decisions, when requestFallback settles it. A stopped step holds the build, and a step the engine ended
-// on a restart reruns. A done return with status done is carried out (carry). Any other end, a blocked return, and a
-// return that does not decode are settled by requestFallback.
+// derived id of the unit, which counts the decisions made, once the epic is running. A stopped step holds the build, a
+// step the engine ended on a restart reruns, and a step the engine ended failed for a fault it names reruns free
+// (stepFault). A done return with status done is carried out (carry), and a blocked return hands the request to the
+// planner (blockedPark). Any other end, a return that does not decode among them, decided nothing, which spends no
+// rung: the orchestrator runs again, or the task parks for the planner when the end repeats (orchestratorRerun). A
+// request whose implementer step is not stored is settled by requestFallback.
 func decideOrchestrate(view View) Action {
 	build := view.Task.Build
 	step := view.Step
 	if step == nil {
-		if build.Decisions >= decisionLimit {
-			return requestFallback(view)
-		}
 		if view.Paused || view.Parked {
 			return Action{Kind: ActNone}
 		}
@@ -863,41 +851,230 @@ func decideOrchestrate(view View) Action {
 			),
 		}
 	}
-	switch step.End {
-	case "":
-		return Action{Kind: ActNone}
-	case endStopped:
-		return holdStopped(build)
-	case endEngineRestarted:
-		return restartUnit(build)
-	case endDone:
-		if ret, ok := parseOrchestratorReturn(step.Result); ok && ret.Status == statusDone {
+	if action, settled := commonEnd(view, step); settled {
+		return action
+	}
+	if view.Returned == nil {
+		return requestFallback(view)
+	}
+	if step.End == endDone || step.End == endReturned {
+		ret, ok := parseOrchestratorReturn(step.Result)
+		switch {
+		case ok && ret.Status == statusDone && step.End == endDone:
 			return carry(view, ret, requestFallback(view))
+		case ok && ret.Status == statusBlocked:
+			return blockedPark(view, ret)
 		}
 	}
-	return requestFallback(view)
+	return orchestratorRerun(view, step.End, nil, nil)
+}
+
+// orchestratorRefused is the end an orchestrator's no-decision key names for a decision orreryd refused when it carried
+// it out.
+const orchestratorRefused = "refused"
+
+// orchestratorRerun returns the action for the orchestrator step of view, which decided nothing orreryd can carry out:
+// it ended end with no decision to act on, or its decision was refused when it was carried out, with refusals: the
+// state changed while it ran, or the store refused its question. The request stays undecided and no rung is spent: the
+// orchestrator runs again under the unit's next rerun, with the state as it is then in its prompt (noVerdictRerun). One
+// that ends as an orchestrator of the same request did before it, on the same state, by its key
+// (orchestratorNoDecisionKey), is no progress: the task parks for the planner with that fact (noDecisionPark). classes
+// are what the key holds of the refusals: the refusals themselves when orreryd wrote them from the state, and the
+// refusal's class when its text may quote the orchestrator, as a refused question's does.
+func orchestratorRerun(view View, end string, refusals, classes []string) Action {
+	action, earlier, again := noVerdictRerun(view, view.Step.ID, orchestratorNoDecisionKey(view, end, classes))
+	if again {
+		return action
+	}
+	return noDecisionPark(view, earlier, end, refusals)
+}
+
+// orchestratorNoDecisionKey returns the key of an orchestrator end of view that decided nothing (noVerdictKey): what
+// the orchestrator decided on, the request (requestOf) and the tree the HEAD of the implementer's worktree holds, with the
+// classes of a refused decision's refusals (see orchestratorRerun), and how it ended, the step's end or
+// orchestratorRefused. The step's reason is left out: for a watchdog's end, as for a model's return, it is wording that
+// differs on every try.
+func orchestratorNoDecisionKey(view View, end string, refusals []string) string {
+	if len(refusals) > 0 {
+		end = orchestratorRefused
+	}
+	return noVerdictKey(view, StageOrchestrate, struct {
+		Request  requestFacts `json:"request"`
+		Tree     string       `json:"tree"`
+		Refusals []string     `json:"refusals"`
+	}{Request: requestOf(view), Tree: view.Tree, Refusals: refusals}, end)
+}
+
+// noDecisionPark returns the action for the orchestrator step of view that decided nothing, ending end or with its
+// decision refused for refusals, as earlier, an orchestrator step of the same request, did on the same state: the build
+// holds parked and the epic parks for the planner, with that fact and the request. No rung is spent. The park's release
+// clears the unit's no verdicts, so the planner's retry_epic runs the orchestrator again.
+func noDecisionPark(view View, earlier, end string, refusals []string) Action {
+	next := view.Task.Build
+	next.Held = HeldParked
+	what := fmt.Sprintf("ended %s with no decision to carry out", end)
+	if reason := strings.TrimSpace(view.Step.Reason); reason != "" {
+		what += " (" + reason + ")"
+	}
+	if len(refusals) > 0 {
+		what = "returned a decision orreryd refused when it carried it out: " + strings.Join(refusals, "; ")
+	}
+	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
+		"%s orchestrator %s %s, as %s did on the same request and state, so the request is undecided, orreryd does "+
+			"not run the orchestrator again until the park is retried, and no rung was spent; retry_epic runs the "+
+			"orchestrator again, and fail_task climbs the task. The request: %s",
+		taskLabel(view.Task.Seq), view.Step.ID, what, earlier, requestText(view),
+	)}
+}
+
+// blockedPark returns the action for an orchestrator's blocked return, ret, which reached no decision because its prompt
+// lacks something a decision needs: the build holds parked and the epic parks for the planner, with what the
+// orchestrator lacks and the request it could not decide. No rung is spent. The planner answers in its decisions, which
+// the orchestrator's next prompt holds: its retry_epic ends the hold and the orchestrator runs again, and its fail_task
+// climbs the task. The park's release clears the decisions carried out, so the planner's answer counts as a change.
+func blockedPark(view View, ret orchestratorReturn) Action {
+	next := view.Task.Build
+	next.Held = HeldParked
+	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
+		"%s orchestrator %s returned blocked, so the implementer's request is undecided and no rung was spent; "+
+			"retry_epic runs the orchestrator again with this turn's decisions in its prompt, and fail_task climbs "+
+			"the task. It lacks: %s. The request: %s",
+		taskLabel(view.Task.Seq), view.Step.ID, strings.TrimSpace(ret.Evidence), requestText(view),
+	)}
+}
+
+// repeatPark returns the action for a rerun, grant or re-brief, ret, whose key is the key of earlier, a decision orreryd
+// carried out on the task since the build last parked, asked or climbed (decisionKey, TaskBuild.Decided): carried out,
+// it would send the implementer back under the same spec at the same commit, after the same request, as that decision
+// did. It is not carried out: the build holds parked and the epic parks for the planner, with that fact. No rung is
+// spent and no decision is counted. The park's release clears the decisions carried out, so once the planner's
+// retry_epic runs the orchestrator again, its decision is carried out even when it repeats.
+func repeatPark(view View, ret orchestratorReturn, earlier string) Action {
+	next := view.Task.Build
+	next.Held = HeldParked
+	commit := "the same tree " + view.Tree
+	if view.Tree == "" {
+		commit = "the same worktree, whose tree could not be read"
+	}
+	return Action{Kind: ActPark, Next: next, Reason: fmt.Sprintf(
+		"%s orchestrator %s returned %s on the same state as %s, the %s orreryd carried out since the task last "+
+			"parked, so it was not carried out: the implementer would run again under the same spec, at %s, after "+
+			"the same request. retry_epic runs the orchestrator again with this turn's decisions in its prompt and "+
+			"carries out its decision even when it repeats, and fail_task climbs the task. The request: %s",
+		taskLabel(view.Task.Seq), view.Step.ID, ret.Decision, earlier, ret.Decision, commit, requestText(view),
+	)}
+}
+
+// requestText returns the request an orchestrate unit decides, as its fallback gives it as a failure.
+func requestText(view View) string {
+	return fallbackText(requestFallback(view))
+}
+
+// decisionKey returns the key of a rerun, grant or re-brief, ret, carried out on the task of view: the sha256, in hex, of
+// the decision, the spec the implementer runs under once ret's version is applied (its deliverable, files, test changes,
+// gate and evidence item), the tasks it waits for, the build's attempt, the tree the implementer's worktree's HEAD holds, and
+// the request it answers (requestOf). Two decisions with one key send the implementer back exactly alike.
+func decisionKey(view View, ret orchestratorReturn) string {
+	task, version := view.Task, ret.Version
+	spec := struct {
+		Decision    string        `json:"decision"`
+		Deliverable string        `json:"deliverable"`
+		Files       []string      `json:"files"`
+		TestChanges []string      `json:"testChanges"`
+		Gate        string        `json:"gate"`
+		Evidence    evidence.Item `json:"evidence"`
+		After       []int64       `json:"after"`
+		Attempt     int64         `json:"attempt"`
+		Tree        string        `json:"tree"`
+		Request     requestFacts  `json:"request"`
+	}{
+		Decision: ret.Decision, Deliverable: task.Deliverable, Files: slices.Concat(filesLeft(task, version.Remove),
+			version.Files), TestChanges: task.TestChanges, Gate: task.Gate, Evidence: task.Evidence,
+		After: ret.AfterTasks, Attempt: task.Build.Attempt, Tree: view.Tree, Request: requestOf(view),
+	}
+	if slices.Contains(version.Changed, "deliverable") {
+		spec.Deliverable = version.Deliverable
+	}
+	if slices.Contains(version.Changed, "test_changes") {
+		spec.TestChanges = version.TestChanges
+	}
+	if slices.Contains(version.Changed, "gate") {
+		spec.Gate = version.Gate
+	}
+	if slices.Contains(version.Changed, "evidence") {
+		spec.Evidence = version.Evidence
+	}
+	return keyOf(spec)
+}
+
+// requestFacts is what a key holds of the request an orchestrate unit decides: the implementer step's end and status,
+// the files its return asks for, and the name of each check that failed in its last round. A check's detail is left
+// out: a gate's names the pool members it held and a schema or return check's quotes values the model chose, and the
+// tree in the key already says whether the work changed. The step's reason is left out: for a checks_failed end it numbers the rounds, which differ between two runs
+// that end alike, and the return's summary is the implementer's wording.
+type requestFacts struct {
+	End    string   `json:"end"`
+	Status string   `json:"status"`
+	Asked  []string `json:"asked"`
+	Failed []string `json:"failed"`
+}
+
+// requestOf returns the facts of the request of view's orchestrate unit, none when its implementer step is not read.
+func requestOf(view View) requestFacts {
+	step := view.Returned
+	if step == nil {
+		return requestFacts{}
+	}
+	implementer, _ := parseImplementerReturn(step.Result)
+	last := -1
+	for _, check := range step.Checks {
+		last = max(last, check.Round)
+	}
+	var failed []string
+	for _, check := range step.Checks {
+		if check.Round == last && !check.OK {
+			failed = append(failed, check.Name)
+		}
+	}
+	return requestFacts{End: step.End, Status: step.Status, Asked: implementer.NeedsFiles, Failed: failed}
+}
+
+// keyOf returns the sha256, in hex, of value encoded as JSON. A value that does not encode keys as its Go syntax.
+func keyOf(value any) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		data = fmt.Appendf(nil, "%#v", value)
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // carry returns the action that carries out ret, an orchestrator's done return, on the task of view. The state its
-// rerun, grant or re_brief names is checked again against the peers now, and a refusal settles the request as fallback
-// does, with the refusal added to its reason. Every decision counts one more decision on the build and records an epic
-// decision (decisionText). A rerun, grant or re_brief moves the build to implement at its next rerun, with no step and
-// the failure fallbackText gives, which on a needs_context request also says what the version granted (grantedText),
-// held waiting when it names tasks to wait for, and stores the version it returns (versionInput). A rerun, grant or
-// fail of a needs_context request refuses the files it named that the task does not own and the version does not add
-// (requestRefusals), and the decision records them. A rerun that changes the evidence moves the build to red at that
-// rerun instead, so the new evidence is judged at the base before the implementer runs again, and keeps its attempt. A
-// fail climbs the task off its failure and needs_files, moved by a fail decision. A cannot_meet climbs it the same way,
-// moved by a cannot_meet decision, to the recarve when the task is below it and one rung up otherwise. An ask holds the
-// build until the owner answers its question. A re_brief spends no attempt, as a rerun does, and records the first line
-// of the failure it answers, so a re_brief on a first line the task already answered is refused.
+// rerun, grant or re_brief names is checked again against the peers now, and a refusal decides nothing: the
+// orchestrator runs again on the state as it is, or the task parks when the refusal repeats (orchestratorRerun). A
+// rerun, grant or re_brief whose key is the key of any decision orreryd carried out on the task since the build last
+// parked, asked or climbed (TaskBuild.Decided) is not carried out: it would send the implementer back as that one did,
+// so the request goes to the planner (repeatPark), whichever earlier decision it repeats. Every decision carried out counts one more decision on the
+// build and records an epic decision (decisionText). A rerun, grant or re_brief moves the build to implement at its next
+// rerun, with no step, its key added to the decisions carried out and the failure fallbackText gives, which on a needs_context request
+// also says what the version granted (grantedText), held waiting when it names tasks to wait for, and stores the
+// version it returns (versionInput). A rerun, grant or fail of a needs_context request refuses the files it named that
+// the task does not own and the version does not add (requestRefusals), and the decision records them. A rerun that
+// changes the evidence moves the build to red at that rerun instead, so the new evidence is judged at the base before
+// the implementer runs again, and keeps its attempt. A fail climbs the task off its failure and needs_files, moved by a
+// fail decision. A cannot_meet climbs it the same way, moved by a cannot_meet decision, to the recarve when the task is
+// below it and one rung up otherwise. An ask holds the build until the owner answers its question, with the decisions
+// carried out cleared, since the answer is a change. A re_brief spends no attempt, as a rerun does.
 func carry(view View, ret orchestratorReturn, fallback Action) Action {
 	if refusals := stateRefusals(ret, view.Task, view.Peers, true); len(refusals) > 0 {
-		return refused(fallback, ret.Decision, refusals)
+		return orchestratorRerun(view, view.Step.End, refusals, refusals)
 	}
-	line := rebriefLine(fallbackText(fallback))
-	if ret.Decision == decisionReBrief && view.Task.Build.ReBriefed(line) {
-		return refused(fallback, ret.Decision, []string{"already re-briefed on this failure"})
+	var key string
+	if slices.Contains([]string{decisionRerun, decisionGrant, decisionReBrief}, ret.Decision) {
+		key = decisionKey(view, ret)
+		if earlier, repeated := repeatOf(view.Task.Build.Decided, key); repeated {
+			return repeatPark(view, ret, earlier)
+		}
 	}
 	seq := view.Task.Seq
 	next := view.Task.Build
@@ -923,10 +1100,11 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		}
 	case decisionAsk:
 		next.Held = HeldAsked
+		next.Decided = ""
 		question := ret.Question
 		text := fmt.Sprintf("%s (%s): %s", taskLabel(seq), question.Catastrophe, question.Text)
 		return Action{
-			Kind: ActAsk, Next: next, Reason: text, Decision: decision, Fallback: &fallback,
+			Kind: ActAsk, Next: next, Reason: text, Decision: decision,
 			Question: &store.EpicQuestionInput{
 				Label: question.Label, Text: text, Choices: question.Choices, Recommended: question.Recommended,
 				Why: question.Why, Confidence: question.Confidence,
@@ -938,12 +1116,10 @@ func carry(view View, ret orchestratorReturn, fallback Action) Action {
 		next.Stage = StageRed
 	}
 	next.Rerun++
-	next.NoVerdict = 0
+	next.NoVerdicts = ""
 	next.Step = ""
 	next.Failure = fallbackText(fallback)
-	if ret.Decision == decisionReBrief {
-		next = next.WithReBrief(line)
-	}
+	next.Decided = withSeen(next.Decided, decision.ID, key)
 	if requestsContext(view) {
 		next.Failure += "; " + grantedText(ret.Version.Files)
 	}
@@ -962,12 +1138,6 @@ func fallbackText(fallback Action) string {
 		return fallback.Next.Failure
 	}
 	return fallback.Reason
-}
-
-// rebriefLine returns the first line of failure, the failure a re_brief answers, as TaskBuild.ReBriefed reads it.
-func rebriefLine(failure string) string {
-	line, _, _ := strings.Cut(failure, "\n")
-	return line
 }
 
 // requestsContext reports whether the implementer step an orchestrate unit decides ended returned with needs_context,
@@ -1025,27 +1195,6 @@ func versionInput(view View, ret orchestratorReturn) store.TaskVersionInput {
 	return in
 }
 
-// refused returns fallback with the refusal of the orchestrator's decision added to what it records (withNote).
-func refused(fallback Action, decision string, refusals []string) Action {
-	return withNote(
-		fallback,
-		fmt.Sprintf("orreryd refused the orchestrator's %s: %s", decision, strings.Join(refusals, "; ")),
-	)
-}
-
-// withNote returns fallback with text added to what it records: to the reason of a fail, and to the failure of a spent
-// attempt.
-func withNote(fallback Action, text string) Action {
-	switch fallback.Kind {
-	case ActFail:
-		fallback.Reason += "; " + text
-	case ActMove:
-		fallback.Next.Failure += "; " + text
-	default:
-	}
-	return fallback
-}
-
 // decisionText returns the epic decision that records ret on task seq: `T<seq> <decision>`, with the files a grant's
 // version adds, the catastrophe of an ask and the tasks a rerun or grant waits for, then `: ` and the reason.
 func decisionText(seq int64, ret orchestratorReturn) string {
@@ -1066,35 +1215,80 @@ func decisionText(seq int64, ret orchestratorReturn) string {
 	return head + ": " + ret.Reason
 }
 
-// decideWait returns the action for a build held waiting. It waits while the epic is paused or parked, or while a task
-// it waits for is pending. A task it waits for that is lost, or is not a task of the epic, climbs it. Once each is
-// integrated, the build resumes on NewBase: its worktree moves there, and the build is stored with that base and no
-// hold. Its After stays, the record that it waited, which a late walk of the plan reads.
+// decideWait returns the action for a build held waiting. It waits while the epic is paused or parked. A task it waits
+// for, as its orchestrator's after_tasks named, that is lost, or is not a task of the epic, will never be integrated
+// as it stands. The build keeps waiting, and the planner, whose judgement it is, is woken with the loss once: it can
+// reopen or retry that task, after which the build waits on it again, or fail the waiting task. In one move the
+// build's failure gains the loss, `T<seq> waits after T<n> (after_tasks), which <why>`, so its next implementer and any
+// orchestrator it asks read it, and a trigger with that cause wakes the planner (afterLost). A loss the failure
+// already records has woken the planner, so it moves nothing. The build waits while a task it waits for is pending or
+// lost. Once every one is integrated, the build resumes on NewBase: its worktree moves there, and the build is stored
+// with that base and no hold. Its After stays, the record of the tasks it waited for.
 func decideWait(view View) Action {
 	if view.Paused || view.Parked {
 		return Action{Kind: ActNone}
 	}
 	build := view.Task.Build
-	label := taskLabel(view.Task.Seq)
+	var woken []store.NodeTrigger
+	waiting := false
 	for _, seq := range AfterSeqs(build.After) {
 		peer, ok := peerOf(view.Peers, seq)
 		switch {
 		case !ok:
-			return Action{Kind: ActFail, Reason: fmt.Sprintf(
-				"%s waited on %s, which is not a task of the epic", label, taskLabel(seq))}
+			woken = append(woken, afterLost(view, store.EpicTask{Seq: seq}, "is not a task of the epic"))
+			waiting = true
 		case peer.State == Lost:
-			return Action{
-				Kind:   ActFail,
-				Reason: fmt.Sprintf("%s waited on %s, which %s", label, taskLabel(seq), peer.Why),
-			}
-		case peer.State == Pending:
-			return Action{Kind: ActNone}
+			woken = append(woken, afterLost(view, peer.Task, peer.Why))
+			waiting = true
+		default:
+			waiting = waiting || peer.State == Pending
 		}
 	}
 	next := build
+	var triggers []store.NodeTrigger
+	for _, loss := range woken {
+		if !strings.Contains(build.Failure, loss.Cause) {
+			next.Failure = joinFailure(next.Failure, loss.Cause)
+			triggers = append(triggers, loss)
+		}
+	}
+	if len(triggers) > 0 {
+		return Action{Kind: ActMove, Next: next, Triggers: triggers}
+	}
+	if waiting {
+		return Action{Kind: ActNone}
+	}
 	next.Held = ""
 	next.Base = view.NewBase
 	return Action{Kind: ActResume, Next: next, Revision: view.NewBase}
+}
+
+// afterLost returns the trigger that tells the planner the task of view waits, after its orchestrator's after_tasks,
+// on dep, which will not be integrated as it stands, for why. Its cause is `T<seq> waits after T<n> (after_tasks),
+// which <why>`, worded apart from a depends_on loss's `T<seq> lost dependency T<n>: <why>`, since the two are different
+// waits. Its id is the planner's lost-dependency trigger scheme: the prefix `lost:` and a hash of the epic, the task and
+// its generation, and dep's generation with the cause, so the same loss wakes the planner once, and a loss after either
+// task was reopened, or for another reason, wakes it again.
+func afterLost(view View, dep store.EpicTask, why string) store.NodeTrigger {
+	cause := fmt.Sprintf("%s waits after %s (after_tasks), which %s", taskLabel(view.Task.Seq), taskLabel(dep.Seq), why)
+	return store.NodeTrigger{
+		ID: lostTriggerPrefix + store.NodeRunID(
+			view.Epic, taskLabel(view.Task.Seq), view.Task.Generation, fmt.Sprintf("%d %s", dep.Generation, cause),
+		),
+		Cause: cause,
+	}
+}
+
+// lostTriggerPrefix is the prefix of the id of a trigger that wakes the planner for a task that waits on a task that
+// will not be integrated, the one the depends_on waits of the epic's flow use too.
+const lostTriggerPrefix = "lost:"
+
+// joinFailure returns failure with text added after it, joined with `; `, or text alone when failure is empty.
+func joinFailure(failure, text string) string {
+	if failure == "" {
+		return text
+	}
+	return failure + "; " + text
 }
 
 // decideAsked returns the action for a build held on its question to the owner: once the question is no longer open,

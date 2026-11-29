@@ -381,12 +381,13 @@ func (r *Runner) checkRefs(ctx context.Context, epic store.EpicRow, act Action, 
 	if err != nil {
 		return fmt.Errorf("scope refs of node %s: %w", act.Path, err)
 	}
-	tells := make([]string, 0, len(moves))
+	// A move's tell is for no one: it is kept in the epic's tells and routed to no surface.
+	tells := make([]store.Tell, 0, len(moves))
 	for _, move := range moves {
-		tells = append(
-			tells,
-			fmt.Sprintf("workflow node %s moved %s (%s to %s)", act.Path, move.Ref, move.From, move.To),
-		)
+		tells = append(tells, store.Tell{
+			Text:     fmt.Sprintf("workflow node %s moved %s (%s to %s)", act.Path, move.Ref, move.From, move.To),
+			Audience: store.TellNone,
+		})
 	}
 	if err = r.store.CheckNodeRefs(ctx, epic.ID, act.Path, act.Run.Attempt, tells, at); err != nil {
 		return fmt.Errorf("check refs of node %s: %w", act.Path, err)

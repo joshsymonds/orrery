@@ -1,8 +1,10 @@
 // Package failtext reads the text of a failure for the no-progress backstops that compare one run's failure with the
-// runs before it. Two runs of the same failure print different numbers, durations, addresses, host names, ids, hashes
-// and temporary paths, in a different order, so raw text never repeats. Signature reads only what says how a run
-// failed, with all of that taken out, as a set, so the same failure reads the same. Tail keeps the newest lines of a
-// stream, the part a hand-off quotes.
+// runs before it, and is the one place that text is normalized. Two runs of the same failure print different numbers,
+// durations, addresses, host names, ids, hashes and temporary paths, in a different order, so raw text never repeats.
+// Normalize takes all of that out, NormalizeKeepingExits does too but keeps the exits a text states, FailureSet reads
+// the failure lines of an output as a set, Signature reads only what says how a run failed, and FailingNames reads the
+// tests, packages, files and tasks a failure names, so the same failure reads the same. FailureLines gives the failure
+// lines as they came, for a prompt to quote, and Tail keeps the newest lines of a stream, the part a hand-off quotes.
 package failtext
 
 import (
@@ -34,10 +36,20 @@ var (
 	// tempPath matches a path under a temporary directory, up to the white space, quote, bracket or separator that ends
 	// it: a test's or a gate's scratch directory is new on every run, whatever its name holds.
 	tempPath = regexp.MustCompile(`(?:/private)?(?:/tmp|/var/folders|/var/tmp)/[^\s:'"()\[\]{},;]*`)
-	// word matches a word as Normalize reads it: a run of anything but white space, brackets, quotes and the
-	// separators that set a value off, so an address such as 0xc0001a2b40, a host such as orrery@ip-10-0-12-123, a
-	// duration such as 1m2.5s and a file position such as main.go:12:3 are each one word.
-	word = regexp.MustCompile(`[^\s()\[\]{}<>,;"'=` + "`" + `]+`)
+	// word matches a word as Normalize reads it: a run of anything but white space, brackets, quotes, colons, slashes
+	// and the separators that set a value off. An address such as 0xc0001a2b40, a host such as orrery@ip-10-0-12-123
+	// and a duration such as 1m2.5s are each one word, while a file position such as main.go:12:3, a subtest such as
+	// TestParse/case_2 and a module path such as example.com/x/v2 keep the words that hold no digit, which name what
+	// failed.
+	word = regexp.MustCompile(`[^\s()\[\]{}<>,;:/"'=` + "`" + `]+`)
+	// exitStated matches an exit a text states, `exit <n>` or `exited <n>`, which NormalizeKeepingExits keeps: an exit
+	// is a structured fact, and an exit of 1 and one of 137 are two failures.
+	exitStated = regexp.MustCompile(`\bexit(?:ed)? -?\d+\b`)
+	// failingName matches the name a failure line (keylines.Failure) gives, in one of its groups: a failing Go test, a
+	// failing Go package, the file of a compiler's or linter's finding, or a failed Gradle task.
+	failingName = regexp.MustCompile(
+		`^\s*--- FAIL: (\S+)|^FAIL\s+(\S+)|^(\S+\.\w+):\d+:\d+: |Execution failed for task '([^']+)'`,
+	)
 )
 
 // hexMin is the shortest word of hex letters alone that Normalize reads as a hash or an id: a git short hash has
@@ -50,9 +62,28 @@ const hexMin = 7
 // (0.03s), a load line such as `load 3.12 2.80 2.11 nproc 64`, an address, a host name with its address in it, a
 // request id, a commit hash and a test's scratch directory all read the same on every run.
 func Normalize(text string) string {
+	return strings.Join(strings.Fields(mask(text)), " ")
+}
+
+// NormalizeKeepingExits returns text normalized as Normalize normalizes it, except that each exit text states, `exit
+// <n>` or `exited <n>`, is kept as it is, for a key that compares the exit as a fact.
+func NormalizeKeepingExits(text string) string {
+	var out strings.Builder
+	last := 0
+	for _, match := range exitStated.FindAllStringIndex(text, -1) {
+		out.WriteString(mask(text[last:match[0]]))
+		out.WriteString(text[match[0]:match[1]])
+		last = match[1]
+	}
+	out.WriteString(mask(text[last:]))
+	return strings.Join(strings.Fields(out.String()), " ")
+}
+
+// mask returns text with each path under a temporary directory and each word maskWord masks replaced by Placeholder,
+// and its white space as it is.
+func mask(text string) string {
 	text = tempPath.ReplaceAllString(text, Placeholder)
-	text = word.ReplaceAllStringFunc(text, maskWord)
-	return strings.Join(strings.Fields(text), " ")
+	return word.ReplaceAllStringFunc(text, maskWord)
 }
 
 // maskWord returns Placeholder for w when it holds a digit or is hexMin or more hex letters, and w as it is otherwise.
@@ -63,33 +94,78 @@ func maskWord(w string) string {
 	return w
 }
 
-// Signature returns what says how a run that ended with exit failed, read from text, its output, as a set that two
-// runs of the same failure share: each line of text is read as keylines reads it, a carriage return ending a line
-// too. A line that states the exit itself, ending `(exit <exit>)` as a wrapper such as a remote gate prints its reason,
-// is a reason line, and any other failure line keylines.Failure finds is a failure line. The signature is the reason
-// lines when text has any, since they say why the run ended as it did, and its failure lines otherwise: each read as
-// Normalize reads it and then cut to LineMax bytes, sorted, with each kept once, joined by newlines. The order the
-// output came in, how often a line came, and what each line's numbers and ids were do not change it. Text with neither
-// has the empty signature, so two such runs read the same: nothing in them tells them apart.
-func Signature(text string, exit int) string {
-	suffix := "(exit " + strconv.Itoa(exit) + ")"
-	var reasons, failures []string
+// lines returns the lines of text as keylines reads them: with its terminal escapes taken out (keylines.Plain), and each
+// part a newline or a carriage return ends read as a line of its own, as a terminal shows it.
+func lines(text string) []string {
+	var out []string
 	for line := range strings.SplitSeq(keylines.Plain(text), "\n") {
-		for part := range strings.SplitSeq(line, "\r") {
-			switch {
-			case strings.HasSuffix(strings.TrimSpace(part), suffix):
-				reasons = append(reasons, cutLine(Normalize(part)))
-			case keylines.Failure(part):
-				failures = append(failures, cutLine(Normalize(part)))
+		out = append(out, strings.Split(line, "\r")...)
+	}
+	return out
+}
+
+// FailureLines returns the failure lines of text, the lines keylines.Failure finds, read as lines reads them and
+// trimmed, in the order they came, with nothing masked: what a prompt quotes of a failure.
+func FailureLines(text string) []string {
+	var out []string
+	for _, line := range lines(text) {
+		if keylines.Failure(line) {
+			out = append(out, strings.TrimSpace(line))
+		}
+	}
+	return out
+}
+
+// FailureSet returns the failure lines of text (FailureLines) as a set that two runs of the same failure share: each
+// read as Normalize reads it and then cut to LineMax bytes, sorted, with each kept once. The order the output came in,
+// how often a line came, and what each line's numbers and ids were do not change it.
+func FailureSet(text string) []string {
+	var set []string
+	for _, line := range FailureLines(text) {
+		set = append(set, cutLine(Normalize(line)))
+	}
+	slices.Sort(set)
+	return slices.Compact(set)
+}
+
+// FailingNames returns the names the failure lines of text (FailureLines) give, sorted and each once: a failing Go
+// test, a failing Go package, the file of a compiler's or linter's finding, or a failed Gradle task. keylines decides
+// which lines say a gate failed; failingName only reads the name out of one, and a failure line that names nothing,
+// such as a failure message, gives no name. The names are not masked: a test's or a file's name is the same on every
+// run of one failure, and the digits in it tell two failures apart.
+func FailingNames(text string) []string {
+	var names []string
+	for _, line := range FailureLines(text) {
+		match := failingName.FindStringSubmatch(line)
+		for _, name := range match[min(1, len(match)):] {
+			if name != "" {
+				names = append(names, name)
 			}
 		}
 	}
-	lines := failures
-	if len(reasons) > 0 {
-		lines = reasons
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// Signature returns what says how a run that ended with exit failed, read from text, its output, as a set that two
+// runs of the same failure share. A line that states the exit itself, ending `(exit <exit>)` as a wrapper such as a
+// remote gate prints its reason, is a reason line, read as lines reads it. The signature is the reason lines when text
+// has any, since they say why the run ended as it did, each read as Normalize reads it and then cut to LineMax bytes,
+// sorted, with each kept once, and its failure lines as FailureSet reads them otherwise, joined by newlines. Text with
+// neither has the empty signature, so two such runs read the same: nothing in them tells them apart.
+func Signature(text string, exit int) string {
+	suffix := "(exit " + strconv.Itoa(exit) + ")"
+	var reasons []string
+	for _, line := range lines(text) {
+		if strings.HasSuffix(strings.TrimSpace(line), suffix) {
+			reasons = append(reasons, cutLine(Normalize(line)))
+		}
 	}
-	slices.Sort(lines)
-	return strings.Join(slices.Compact(lines), "\n")
+	if len(reasons) == 0 {
+		return strings.Join(FailureSet(text), "\n")
+	}
+	slices.Sort(reasons)
+	return strings.Join(slices.Compact(reasons), "\n")
 }
 
 // Tail returns the newest lines of text, as a hand-off quotes a stream: its last TailLines lines that are not blank,

@@ -17,8 +17,7 @@ const (
 )
 
 // TestDecideGreenReproduction table-drives Decide for the green unit of a task whose item is a test item: the build
-// asks for the reproduction at the commit, waits for it, reruns one lost at a restart unless the rerun before it was
-// lost too, notes one that did not run,
+// asks for the reproduction at the commit, waits for it, reruns one lost at a restart, notes one that did not run,
 // starts the judge of one that exited 0, and starts the green run when its exit is what red predicts. A task of
 // another kind starts the green run with no reproduction.
 func TestDecideGreenReproduction(t *testing.T) {
@@ -39,8 +38,6 @@ func TestDecideGreenReproduction(t *testing.T) {
 		}
 	}
 	reproTask := store.EpicTask{Seq: 3, Build: build, Evidence: reproTestItem}
-	const lostTwice = "T3 attempt 1 reproduction: did not run: it was lost at a restart as the reproduction of the " +
-		"rerun before it was, at the same commit, so it may be what takes orreryd down and it was not run again"
 	startGreen := Action{
 		Kind: ActStartRun, Phase: StageGreen, ID: RunID(decideEpic, 3, StageGreen, 1, 2), Revision: reproRevision,
 	}
@@ -82,31 +79,7 @@ func TestDecideGreenReproduction(t *testing.T) {
 			view: View{
 				Epic: decideEpic, Repro: ended(0, false, store.LostAtRestart), Task: reproTask,
 			},
-			want: Action{Kind: ActMove, Next: lostRerun},
-		},
-		{
-			name: "reproduction lost again after a rerun whose reproduction ran reruns the unit",
-			view: View{
-				Epic: decideEpic, Repro: ended(0, false, store.LostAtRestart), Task: reproTask,
-				ReproEarlier: []store.NodeCheck{{
-					ID: RunID(decideEpic, 3, unitRepro, 1, 1), State: store.NodeEnded, Exit: store.EnvironmentExit,
-				}},
-			},
-			want: Action{Kind: ActMove, Next: lostRerun},
-		},
-		{
-			name: "reproduction lost at a restart just as the rerun before it was is a note",
-			view: View{
-				Epic: decideEpic, Repro: ended(0, false, store.LostAtRestart), Task: reproTask,
-				ReproEarlier: []store.NodeCheck{{
-					ID: RunID(decideEpic, 3, unitRepro, 1, 1), State: store.NodeEnded, NotRun: store.LostAtRestart,
-				}},
-			},
-			want: Action{
-				Kind: ActMove, Next: build,
-				Notes: []string{lostTwice},
-				Tells: []string{lostTwice},
-			},
+			want: restartedRerun(lostRerun),
 		},
 		{
 			name: "reproduction not run is a note on the first attempt",
@@ -203,9 +176,10 @@ func reproJudgeReturn(result, evidenceText, claim string) string {
 // TestDecideGreenReproductionJudge table-drives Decide for the judge of a test item's reproduction that exited 0: the
 // judge's ruling, never the exit, is the note, and it gates nothing. A judge that rules either way, or finds it cannot
 // tell, is a note with its ruling and reason, and the green run starts once the note is kept. A judge with no verdict
-// starts the next under the same rerun, so the reproduction does not run again, however many came before, until one
-// ends as an earlier judge did, the one before it or one before that, which is a note with its reason. A judge still
-// running waits, a stopped one holds the build, and one ended at a restart reruns the unit.
+// starts the next under the same rerun, so the reproduction does not run again, however many came before, while it
+// ends otherwise than every judge before it, and one that ends as an earlier one did is a note that names that judge,
+// with its reason. A judge still running waits, a stopped one holds the build, and one ended at a restart reruns the
+// unit.
 func TestDecideGreenReproductionJudge(t *testing.T) {
 	t.Parallel()
 	build := store.TaskBuild{
@@ -218,7 +192,8 @@ func TestDecideGreenReproductionJudge(t *testing.T) {
 	const prefix = "T3 attempt 1 reproduction: exited 0 on the base with the commit's test files; "
 	doesNot := prefix + "the judge ruled that it does not contradict red: the task renames the test"
 	contradicts := prefix + "the judge ruled that it contradicts red: TestName passes on the base: it asserts nothing new"
-	silent := prefix + "the judge gave no verdict, and ended overtime as an earlier judge did: overtime: limit reached"
+	silent := prefix + "the judge gave no verdict, ending overtime as judge " + first + " did on the same " +
+		"reproduction: overtime: limit reached"
 	cannotTell := prefix + "the judge could not tell whether it contradicts red: the log shows no test; " +
 		"missing evidence: the output of TestName"
 	noted := func(note string) Action {
@@ -313,7 +288,7 @@ func TestDecideGreenReproductionJudge(t *testing.T) {
 		{
 			name:   "a judge ended at a restart reruns the unit",
 			judges: []store.StepRow{{ID: first, End: endEngineRestarted}},
-			want:   Action{Kind: ActMove, Next: restarted},
+			want:   restartedRerun(restarted),
 		},
 	}
 	for _, tc := range tests {

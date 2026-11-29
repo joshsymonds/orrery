@@ -275,11 +275,18 @@ type DesignStepRead struct {
 }
 
 type DueResume struct {
-	ID     string
-	Kind   string
-	Target string
-	Resets int64
-	State  string
+	ID      string
+	Kind    string
+	Target  string
+	Resets  int64
+	State   string
+	Probe   int64
+	Since   int64
+	Attempt int64
+	Blind   int64
+	Stuck   int64
+	Told    int64
+	Account string
 }
 
 type EnginePromptFailed struct {
@@ -431,11 +438,13 @@ type EpicFailure struct {
 }
 
 type EpicGapTurn struct {
-	Epic    string
-	Gap     string
-	Turn    int64
-	Reason  string
-	Created int64
+	Epic      string
+	Gap       string
+	Turn      int64
+	Reason    string
+	Created   int64
+	Base      string
+	Signature string
 }
 
 type EpicGate struct {
@@ -476,14 +485,6 @@ type EpicLedger struct {
 	Reason     string
 }
 
-type EpicMetAtBase struct {
-	Epic         string
-	Question     int64
-	Path         string
-	Attempt      int64
-	Requirements string
-}
-
 type EpicNodeCheck struct {
 	ID           string
 	Epic         string
@@ -503,6 +504,7 @@ type EpicNodeCheck struct {
 	Created      int64
 	Ended        int64
 	KeyLines     string
+	OnController int64
 	Step         string
 }
 
@@ -537,7 +539,6 @@ type EpicPark struct {
 	Chain      int64
 	Reason     string
 	Created    int64
-	State      string
 	StoredBase string
 	Candidate  string
 }
@@ -612,14 +613,13 @@ type EpicReleaseStep struct {
 }
 
 type EpicRequirement struct {
-	Epic      string
-	Position  int64
-	ID        string
-	Text      string
-	Evidence  string
-	Kind      string
-	Item      string
-	DroppedBy int64
+	Epic     string
+	Position int64
+	ID       string
+	Text     string
+	Evidence string
+	Kind     string
+	Item     string
 }
 
 type EpicReview struct {
@@ -716,7 +716,6 @@ type EpicTask struct {
 	Base        string
 	Attempt     int64
 	Rerun       int64
-	NoVerdict   int64
 	Held        string
 	Step        string
 	RedRun      string
@@ -734,13 +733,15 @@ type EpicTask struct {
 	AfterTasks  string
 	Question    int64
 	GateChanges string
-	Rebriefs    string
+	Decided     string
 	Notes       string
 	Generation  int64
 	DependsOn   string
 	Kind        string
 	Revises     int64
 	SplitFrom   int64
+	NoVerdicts  string
+	Fault       string
 }
 
 type EpicTaskContribute struct {
@@ -862,6 +863,7 @@ type EpicTell struct {
 	Told             int64
 	Question         int64
 	SteererDelivered int64
+	Audience         string
 }
 
 type EpicTrigger struct {
@@ -1058,6 +1060,7 @@ type IntegrateRound struct {
 	Outcome     string
 	Failure     string
 	Created     int64
+	Signature   string
 }
 
 type LlmAccount struct {
@@ -1127,7 +1130,6 @@ type PlannerAction struct {
 	Task        int64
 	CloseKind   string
 	ByEpic      string
-	UndoNone    string
 	Reason      string
 	State       string
 	Refusal     string
@@ -1299,7 +1301,6 @@ type Step struct {
 	GateSource      string
 	GateNeeds       string
 	LoopRound       int64
-	LoopContinues   int64
 	LoopNudge       string
 	LoopOwnerNudge  string
 	LoopNudged      bool
@@ -1326,6 +1327,9 @@ type Step struct {
 	LinesRemoved    int64
 	Host            string
 	Purpose         string
+	LoopFailures    string
+	Unjudged        int64
+	Fault           string
 }
 
 type StepListing struct {
@@ -1356,9 +1360,4 @@ type StepListing struct {
 	Caller          string
 	Summary         string
 	Host            string
-}
-
-type ToldLimitStep struct {
-	LimitKey string
-	Step     string
 }

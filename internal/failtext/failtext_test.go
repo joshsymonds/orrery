@@ -1,6 +1,7 @@
 package failtext
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -49,6 +50,9 @@ func TestNormalizeKeepsDifferentFailuresApart(t *testing.T) {
 		{"another test", "--- FAIL: TestRace (0.03s)", "--- FAIL: TestOther (0.03s)"},
 		{"another cause", "gate-remote: box-1 went away", "gate-remote: no slot on box-1"},
 		{"a short word", "added a bad face", "added a cafe"},
+		{"another file at a position", "a.go:12:3: undefined: x", "b.go:12:3: undefined: x"},
+		{"another subtest's parent", "--- FAIL: TestParse/case_2 (0.01s)", "--- FAIL: TestPrint/case_2 (0.01s)"},
+		{"another module path", "FAIL\texample.com/a/v2\t0.1s", "FAIL\texample.com/b/v2\t0.1s"},
 	}
 	for _, tc := range cases {
 		if a, b := Normalize(tc.a), Normalize(tc.b); a == b {
@@ -59,6 +63,101 @@ func TestNormalizeKeepsDifferentFailuresApart(t *testing.T) {
 		"load 3.12 on i-0abc1234def at 0xc0001a2b40 (deadbeefcafe)",
 	), "load # on # at # (#)"; got != want {
 		t.Errorf("Normalize = %q, want %q", got, want)
+	}
+	if got, want := Normalize("  one_test.go:12: got 3, want 4 in example.com/x/v2 at 10:00:01"),
+		"one_test.go:#: got #, want # in example.com/x/# at #:#:#"; got != want {
+		t.Errorf("Normalize = %q, want %q: a colon and a slash end a word, so the words beside a number stay", got, want)
+	}
+}
+
+// TestNormalizeKeepingExits: the exits a text states are kept, so two exits are two texts, while every other word
+// that holds a digit is masked as Normalize masks it.
+func TestNormalizeKeepingExits(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ text, want string }{
+		{"gate exited 137 after 12s", "gate exited 137 after #"},
+		{"  gate  exited -1 ", "gate exited -1"},
+		{"lost orrery@ip-10-0-12-123 (exit 75) at /tmp/x1/y", "lost # (exit 75) at #"},
+		{"exited 1; exit 2 on box-3", "exited 1; exit 2 on #"},
+		{"exit137 and exited 1s", "# and exited #"},
+	}
+	for _, tc := range cases {
+		if got := NormalizeKeepingExits(tc.text); got != tc.want {
+			t.Errorf("NormalizeKeepingExits(%q) = %q, want %q", tc.text, got, tc.want)
+		}
+	}
+	if NormalizeKeepingExits("gate exited 1") == NormalizeKeepingExits("gate exited 137") {
+		t.Error("two exits normalize alike, want them apart")
+	}
+}
+
+// TestFailureLines: the failure lines of a text are those keylines.Failure finds, with terminal escapes taken out, a
+// carriage return ending a line, each trimmed and nothing masked, in the order they came.
+func TestFailureLines(t *testing.T) {
+	t.Parallel()
+	text := "ok  \texample.test/a\t0.1s\n\x1b[31m--- FAIL: TestB (0.20s)\x1b[0m\n" +
+		"progress 10%\r    b_test.go:7: got 1\nFAIL\texample.test/b\t0.3s\n--- FAIL: TestB (0.20s)\n"
+	want := []string{
+		"--- FAIL: TestB (0.20s)", "b_test.go:7: got 1", "FAIL\texample.test/b\t0.3s", "--- FAIL: TestB (0.20s)",
+	}
+	if got := FailureLines(text); !slices.Equal(got, want) {
+		t.Errorf("FailureLines = %q, want %q", got, want)
+	}
+	if got := FailureLines("ok\nall good\n"); got != nil {
+		t.Errorf("FailureLines of a text with no failure line = %q, want none", got)
+	}
+}
+
+// TestFailureSet: the failure lines of two runs of one failure, printed in another order, with repeats and other
+// numbers, read as one set, sorted and each once; another failing test reads apart; a long line is cut only once it
+// is normalized.
+func TestFailureSet(t *testing.T) {
+	t.Parallel()
+	first := "--- FAIL: TestOne (0.01s)\n    one_test.go:12: got 3, want 4\n--- FAIL: TestTwo (1.50s)\n" +
+		"FAIL\texample.test/b\t2.345s\nok  \texample.test/a\t0.12s\n"
+	second := "--- FAIL: TestTwo (1.71s)\nok  \texample.test/a\t0.15s\n--- FAIL: TestOne (0.02s)\n" +
+		"    one_test.go:12: got 3, want 4\nFAIL\texample.test/b\t2.9s\n--- FAIL: TestTwo (1.71s)\n"
+	want := []string{
+		"--- FAIL: TestOne (#)", "--- FAIL: TestTwo (#)", "FAIL example.test/b #", "one_test.go:#: got #, want #",
+	}
+	if got := FailureSet(first); !slices.Equal(got, want) {
+		t.Errorf("FailureSet = %q, want %q", got, want)
+	}
+	if a, b := FailureSet(first), FailureSet(second); !slices.Equal(a, b) {
+		t.Errorf("two runs of one failure read %q and %q, want one set", a, b)
+	}
+	if a, b := FailureSet(first), FailureSet(strings.ReplaceAll(first, "TestTwo", "TestThree")); slices.Equal(a, b) {
+		t.Errorf("another failing test reads %q as the first did, want it apart", b)
+	}
+	long := func(n int) string {
+		return "--- FAIL: TestLong (" + strconv.Itoa(n) + "s) " + strings.Repeat("x", LineMax)
+	}
+	if a, b := FailureSet(long(1)), FailureSet(long(123456)); !slices.Equal(a, b) {
+		t.Errorf("a long line whose number changes its width reads %q and %q, want one set", a, b)
+	}
+}
+
+// TestFailingNames: the tests, packages, files and Gradle tasks the failure lines name, sorted and each once, with
+// nothing masked; a failure message and a line that is no failure line name nothing.
+func TestFailingNames(t *testing.T) {
+	t.Parallel()
+	text := strings.Join([]string{
+		"=== RUN   TestParse/case_2",
+		"    --- FAIL: TestParse/case_2 (0.01s)",
+		"        x_test.go:12: got 3, want 4",
+		"FAIL\texample.com/x/v2\t0.4s",
+		"pkg/a.go:3:7: undefined: y",
+		"> Task :app:test FAILED",
+		"Execution failed for task ':app:test'.",
+		"--- FAIL: TestParse/case_2 (0.02s)",
+		"ok  \texample.com/x/other\t0.1s",
+	}, "\n")
+	want := []string{":app:test", "TestParse/case_2", "example.com/x/v2", "pkg/a.go"}
+	if got := FailingNames(text); !slices.Equal(got, want) {
+		t.Errorf("FailingNames = %q, want %q", got, want)
+	}
+	if got := FailingNames("ok\n    x_test.go:12: got 3"); got != nil {
+		t.Errorf("FailingNames of lines that name nothing = %q, want none", got)
 	}
 }
 

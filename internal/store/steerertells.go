@@ -9,13 +9,14 @@ import (
 )
 
 // SteererTell is a tell of an epic that its steerer has not been sent: the epic and its title, the tell's seq, its text,
-// when it was stored, and the question it is about, 0 for none.
+// when it was stored, the question it is about, 0 for none, and who it is for.
 type SteererTell struct {
 	Epic, Title string
 	Seq         int64
 	Text        string
 	At          time.Time
 	Question    int64
+	Audience    TellAudience
 }
 
 // UndeliveredTells returns the tells no steerer has been sent, in epic then seq order.
@@ -28,7 +29,7 @@ func (s *Store) UndeliveredTells(ctx context.Context) ([]SteererTell, error) {
 	for _, row := range rows {
 		tells = append(tells, SteererTell{
 			Epic: row.Epic, Title: row.Title, Seq: row.Seq, Text: row.Text, At: time.Unix(row.At, 0),
-			Question: row.Question,
+			Question: row.Question, Audience: TellAudience(row.Audience),
 		})
 	}
 	return tells, nil

@@ -12,6 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/build"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/hostexec"
+	"github.com/joshsymonds/orrery/internal/hostrepo"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -218,19 +219,16 @@ func (r *Runner) fetchOrigin(
 }
 
 // lsRemoteHead reads origin of repo on host with git ls-remote --symref origin HEAD (remoteOutput), and returns origin's
-// default branch, the one its HEAD names, and the commit its HEAD names. It fetches nothing.
+// default branch, the one its HEAD names, and the commit its HEAD names, as hostrepo.ParseRemoteHead reads them. It
+// fetches nothing.
 func (r *Runner) lsRemoteHead(ctx context.Context, host hostexec.Host, repo string) (string, string, error) {
-	listing, err := r.remoteOutput(ctx, host, repo, "ls-remote", "--symref", releaseRemote, "HEAD")
+	listing, err := r.remoteOutput(ctx, host, repo, hostrepo.LsRemoteHeadArgs(releaseRemote)...)
 	if err != nil {
 		return "", "", err
 	}
-	branch, err := defaultBranch(listing)
+	branch, commit, err := hostrepo.ParseRemoteHead(releaseRemote, listing)
 	if err != nil {
-		return "", "", err
-	}
-	commit, err := headCommit(listing)
-	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("%w", err)
 	}
 	return branch, commit, nil
 }
@@ -311,29 +309,6 @@ func (r *Runner) candidateContainsOrigin(
 		return false, err
 	}
 	return isAncestor(ctx, host, epic.Repository, origin, candidate)
-}
-
-// defaultBranch returns the branch that origin's HEAD names, read from the output of ls-remote --symref.
-func defaultBranch(listing string) (string, error) {
-	for _, line := range strings.Split(listing, "\n") {
-		if target, ok := strings.CutPrefix(line, "ref: "); ok {
-			branch, _, _ := strings.Cut(target, "\t")
-			return branch, nil
-		}
-	}
-	return "", fmt.Errorf("git ls-remote --symref %s HEAD names no default branch", releaseRemote)
-}
-
-// headCommit returns the commit that origin's HEAD names, read from the output of ls-remote --symref: the line that
-// names HEAD and is not the line of its symref.
-func headCommit(listing string) (string, error) {
-	for _, line := range strings.Split(listing, "\n") {
-		commit, name, found := strings.Cut(line, "\t")
-		if found && name == "HEAD" && !strings.HasPrefix(commit, "ref: ") && commit != "" {
-			return commit, nil
-		}
-	}
-	return "", fmt.Errorf("git ls-remote --symref %s HEAD names no commit", releaseRemote)
 }
 
 // isAncestor reports whether ancestor is an ancestor of descendant in repo on host. A commit that is not one is an

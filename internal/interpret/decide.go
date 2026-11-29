@@ -22,8 +22,8 @@ type ActionKind string
 // ActGapRound starts the gap round of a conclusion run, which gives each live gap a planner turn. ActRerun ends a rerun
 // of a conclusion run's review, the run that runs a reviewer again, with the verdict and findings it settled.
 // ActRebuild starts the ended build run of an open task again, as a send_back that reopens a done task needs.
-// ActGapTask ends an open task as a gap, as its build kind does when a dependency of the task is lost, so the task
-// never starts. ActRecapture captures the items of the Requirements it names once more at the epic's stored base, as a
+// ActWake adds its Trigger once, which wakes the planner, as a build kind does for a task that waits on a lost
+// dependency. ActRecapture captures the items of the Requirements it names once more at the epic's stored base, as a
 // plan whose epic is not built does before it parks the epic.
 const (
 	ActStart     ActionKind = "start"
@@ -42,7 +42,7 @@ const (
 	ActWork      ActionKind = "work"
 	ActRun       ActionKind = "run"
 	ActRebuild   ActionKind = "rebuild"
-	ActGapTask   ActionKind = "gap_task"
+	ActWake      ActionKind = "wake"
 	ActRecapture ActionKind = "recapture"
 )
 
@@ -818,8 +818,8 @@ func (p pass) causeOf(task store.EpicTask) string {
 }
 
 // decideChildren decides each running child run under prefix with the build kind. A child that runs gives a run for
-// it, a child whose task its kind gives a gap for gives a gap task of that task, and the children that end give one end
-// with no outcome. A child whose kind is not registered waits.
+// it, a child whose task waits on a lost dependency gives the wake its kind asks for, and the children that end give
+// one end with no outcome. A child whose kind is not registered waits.
 func (p pass) decideChildren(build workflow.Node, prefix string) []Action {
 	kind, ok := p.reg[build.Kind]
 	if !ok {
@@ -835,9 +835,10 @@ func (p pass) decideChildren(build workflow.Node, prefix string) []Action {
 		if act.Kind == kinds.ActRun {
 			acts = append(acts, Action{Kind: ActRun, Path: child.Path, NodeKind: build.Kind, Task: child.Task})
 		}
-		if act.Kind == kinds.ActGap {
+		if act.Kind == kinds.ActWake {
 			acts = append(acts, Action{
-				Kind: ActGapTask, Path: child.Path, Task: child.Task, Build: p.buildOf(child.Task), Reason: act.Reason,
+				Kind: ActWake, Path: child.Path, Task: child.Task,
+				Trigger: &store.NodeTrigger{ID: act.IDs[0], Cause: act.Reason},
 			})
 		}
 		if act.Kind == kinds.ActEnd {
@@ -848,13 +849,4 @@ func (p pass) decideChildren(build workflow.Node, prefix string) []Action {
 		acts = append(acts, Action{Kind: ActEnd, Ends: ends})
 	}
 	return acts
-}
-
-// buildOf returns the stored build of the task with seq among the epic's tasks, and the empty build when there is none.
-func (p pass) buildOf(seq int64) store.TaskBuild {
-	i := slices.IndexFunc(p.rows.Epic.Tasks, func(task store.EpicTask) bool { return task.Seq == seq })
-	if i < 0 {
-		return store.TaskBuild{}
-	}
-	return p.rows.Epic.Tasks[i].Build
 }

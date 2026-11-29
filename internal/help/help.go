@@ -1,5 +1,5 @@
 // Package help renders the one-screen help card and the static help page. The tmux and tree rows come from the
-// keymap table; the p and kitty rows are written here, and the tmux prefix in the tmux heading is read from the tmux
+// keymap table; the p and terminal rows are written here, and the tmux prefix in the tmux heading is read from the tmux
 // server.
 package help
 
@@ -84,9 +84,9 @@ func content(prefix string) document {
 			},
 			tmux,
 			{
-				Heading: "kitty",
+				Heading: "terminal",
 				Rows: []row{
-					{Label: "kitty_mod+p", Text: "run p; nix-config's kitty binding, not set by orrery"},
+					{Label: "your key", Text: "run p from a key your terminal config binds; orrery binds none"},
 				},
 			},
 			tree,

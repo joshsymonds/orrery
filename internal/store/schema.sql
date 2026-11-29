@@ -65,7 +65,7 @@ CREATE TABLE steps (
     end_value TEXT NOT NULL,
     reason TEXT NOT NULL,
     ended INTEGER NOT NULL
-, model_limit INTEGER NOT NULL DEFAULT 0, doing TEXT NOT NULL DEFAULT '', verdicts TEXT NOT NULL DEFAULT '[]', epic TEXT NOT NULL DEFAULT '', task TEXT NOT NULL DEFAULT '', gate_name TEXT NOT NULL DEFAULT '', gate_source TEXT NOT NULL DEFAULT '', gate_needs TEXT NOT NULL DEFAULT '[]', loop_round INTEGER NOT NULL DEFAULT 0, loop_continues INTEGER NOT NULL DEFAULT 0, loop_nudge TEXT NOT NULL DEFAULT '', loop_owner_nudge TEXT NOT NULL DEFAULT '', loop_nudged BOOLEAN NOT NULL DEFAULT 0, loop_held BOOLEAN NOT NULL DEFAULT 0, loop_judge_sent BOOLEAN NOT NULL DEFAULT 0, loop_seq INTEGER NOT NULL DEFAULT 0, gate_grant TEXT NOT NULL DEFAULT '', gate_holder TEXT NOT NULL DEFAULT '', gate_round INTEGER NOT NULL DEFAULT 0, loop_limited BOOLEAN NOT NULL DEFAULT 0, loop_limit_kind TEXT NOT NULL DEFAULT '', loop_limit_resets INTEGER NOT NULL DEFAULT 0, loop_gate_from INTEGER NOT NULL DEFAULT 0, checkout_head TEXT NOT NULL DEFAULT '', checkout_hash TEXT NOT NULL DEFAULT '', loop_stage TEXT NOT NULL DEFAULT '', loop_stage_from INTEGER NOT NULL DEFAULT 0, agents TEXT NOT NULL DEFAULT '', unowned INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', lines_counted INTEGER NOT NULL DEFAULT 0, lines_files INTEGER NOT NULL DEFAULT 0, lines_added INTEGER NOT NULL DEFAULT 0, lines_removed INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '');
+, model_limit INTEGER NOT NULL DEFAULT 0, doing TEXT NOT NULL DEFAULT '', verdicts TEXT NOT NULL DEFAULT '[]', epic TEXT NOT NULL DEFAULT '', task TEXT NOT NULL DEFAULT '', gate_name TEXT NOT NULL DEFAULT '', gate_source TEXT NOT NULL DEFAULT '', gate_needs TEXT NOT NULL DEFAULT '[]', loop_round INTEGER NOT NULL DEFAULT 0, loop_nudge TEXT NOT NULL DEFAULT '', loop_owner_nudge TEXT NOT NULL DEFAULT '', loop_nudged BOOLEAN NOT NULL DEFAULT 0, loop_held BOOLEAN NOT NULL DEFAULT 0, loop_judge_sent BOOLEAN NOT NULL DEFAULT 0, loop_seq INTEGER NOT NULL DEFAULT 0, gate_grant TEXT NOT NULL DEFAULT '', gate_holder TEXT NOT NULL DEFAULT '', gate_round INTEGER NOT NULL DEFAULT 0, loop_limited BOOLEAN NOT NULL DEFAULT 0, loop_limit_kind TEXT NOT NULL DEFAULT '', loop_limit_resets INTEGER NOT NULL DEFAULT 0, loop_gate_from INTEGER NOT NULL DEFAULT 0, checkout_head TEXT NOT NULL DEFAULT '', checkout_hash TEXT NOT NULL DEFAULT '', loop_stage TEXT NOT NULL DEFAULT '', loop_stage_from INTEGER NOT NULL DEFAULT 0, agents TEXT NOT NULL DEFAULT '', unowned INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', lines_counted INTEGER NOT NULL DEFAULT 0, lines_files INTEGER NOT NULL DEFAULT 0, lines_added INTEGER NOT NULL DEFAULT 0, lines_removed INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', loop_failures TEXT NOT NULL DEFAULT '[]', unjudged INTEGER NOT NULL DEFAULT 0, fault TEXT NOT NULL DEFAULT '');
 CREATE TABLE grants (
     id TEXT PRIMARY KEY,
     project TEXT NOT NULL,
@@ -139,7 +139,7 @@ CREATE TABLE epic_requirements (
     id TEXT NOT NULL,
     text TEXT NOT NULL,
     evidence TEXT NOT NULL,
-    kind TEXT NOT NULL, item TEXT NOT NULL DEFAULT '', dropped_by INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL, item TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_premises (
@@ -290,7 +290,7 @@ CREATE TABLE epic_tells (
     seq INTEGER NOT NULL,
     text TEXT NOT NULL,
     at INTEGER NOT NULL,
-    told INTEGER NOT NULL DEFAULT 0, question INTEGER NOT NULL DEFAULT 0, steerer_delivered INTEGER NOT NULL DEFAULT 0,
+    told INTEGER NOT NULL DEFAULT 0, question INTEGER NOT NULL DEFAULT 0, steerer_delivered INTEGER NOT NULL DEFAULT 0, audience TEXT NOT NULL DEFAULT 'owner' CHECK (audience IN ('owner', 'steerer', 'none')),
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE epic_workflow_nodes (
@@ -309,14 +309,9 @@ CREATE TABLE due_resumes (
     target TEXT NOT NULL,
     resets INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('due', 'done'))
-);
+, probe INTEGER NOT NULL DEFAULT 0 CHECK (probe IN (0, 1)), since INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 0, blind INTEGER NOT NULL DEFAULT 0 CHECK (blind IN (0, 1)), stuck INTEGER NOT NULL DEFAULT 0 CHECK (stuck IN (0, 1)), told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1)), account TEXT NOT NULL DEFAULT '');
 CREATE INDEX due_resumes_target ON due_resumes (kind, target, resets);
 CREATE INDEX due_resumes_due ON due_resumes (resets, id) WHERE state = 'due';
-CREATE TABLE told_limit_steps (
-    limit_key TEXT NOT NULL,
-    step TEXT NOT NULL,
-    PRIMARY KEY (limit_key, step)
-);
 CREATE TABLE epic_node_runs (
     epic TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -353,7 +348,7 @@ CREATE TABLE epic_node_checks (
     stderr TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, key_lines TEXT NOT NULL DEFAULT '[]', step TEXT NOT NULL DEFAULT '');
+, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '');
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
     alert TEXT PRIMARY KEY,
@@ -471,14 +466,6 @@ CREATE TABLE epic_seen (
     epic TEXT NOT NULL PRIMARY KEY,
     at INTEGER NOT NULL
 );
-CREATE TABLE epic_met_at_base (
-    epic TEXT NOT NULL,
-    question INTEGER NOT NULL,
-    path TEXT NOT NULL,
-    attempt INTEGER NOT NULL,
-    requirements TEXT NOT NULL,
-    PRIMARY KEY (epic, question)
-);
 CREATE TABLE planner_actions (
     epic TEXT NOT NULL,
     turn INTEGER NOT NULL,
@@ -488,7 +475,6 @@ CREATE TABLE planner_actions (
     task INTEGER NOT NULL DEFAULT 0,
     close_kind TEXT NOT NULL DEFAULT '',
     by_epic TEXT NOT NULL DEFAULT '',
-    undo_none TEXT NOT NULL DEFAULT '[]',
     reason TEXT NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('pending', 'taken', 'refused')),
     refusal TEXT NOT NULL DEFAULT '', park INTEGER NOT NULL DEFAULT 0, requirement TEXT NOT NULL DEFAULT '', item TEXT NOT NULL DEFAULT '', deliverable TEXT NOT NULL DEFAULT '', files TEXT NOT NULL DEFAULT '[]', remove_files TEXT NOT NULL DEFAULT '[]', reviewer TEXT NOT NULL DEFAULT '', split_tasks TEXT NOT NULL DEFAULT '[]',
@@ -502,7 +488,7 @@ CREATE TABLE epic_parks (
     subject TEXT NOT NULL,
     chain INTEGER NOT NULL,
     reason TEXT NOT NULL,
-    created INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'planner' CHECK (state IN ('planner', 'bound', 'owner')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL, stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE archived_rows (
@@ -616,7 +602,7 @@ CREATE TABLE epic_gap_turns (
     gap TEXT NOT NULL,
     turn INTEGER NOT NULL,
     reason TEXT NOT NULL,
-    created INTEGER NOT NULL,
+    created INTEGER NOT NULL, base TEXT NOT NULL DEFAULT '', signature TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, gap, turn)
 );
 CREATE TABLE epic_review_reruns (
@@ -779,7 +765,6 @@ CREATE TABLE epic_tasks (
     base TEXT NOT NULL DEFAULT '',
     attempt INTEGER NOT NULL DEFAULT 0,
     rerun INTEGER NOT NULL DEFAULT 0,
-    no_verdict INTEGER NOT NULL DEFAULT 0,
     held TEXT NOT NULL DEFAULT '' CHECK (held IN ('', 'stopped', 'parked', 'waiting', 'asked')),
     step TEXT NOT NULL DEFAULT '',
     red_run TEXT NOT NULL DEFAULT '',
@@ -797,12 +782,12 @@ CREATE TABLE epic_tasks (
     after_tasks TEXT NOT NULL DEFAULT '',
     question INTEGER NOT NULL DEFAULT 0,
     gate_changes TEXT NOT NULL DEFAULT '[]',
-    rebriefs TEXT NOT NULL DEFAULT '',
+    decided TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '[]',
     generation INTEGER NOT NULL DEFAULT 0,
     depends_on TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'design')),
-    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0,
+    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, no_verdicts TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE llm_accounts (
@@ -862,7 +847,7 @@ CREATE TABLE integrate_rounds (
     explanation TEXT NOT NULL DEFAULT '',
     outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('', 'composed', 'failed', 'passed', 'skipped')),
     failure TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
+    created INTEGER NOT NULL, signature TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, path, attempt, task, round)
 );
 CREATE TABLE designs (
@@ -1263,12 +1248,25 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (122,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (123,122,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,123,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,140,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,142,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,143,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,144,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,130,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,131,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (130,132,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (131,133,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (132,134,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (133,135,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (134,137,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (135,138,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (136,140,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (137,142,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (138,143,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (139,144,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (140,145,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (141,146,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (142,155,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);

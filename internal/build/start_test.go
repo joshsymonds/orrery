@@ -179,6 +179,9 @@ func TestStartImplementerCarriesDerivedIDRoleAgentFilesAndGate(t *testing.T) {
 	if start.DoneValue != "done" {
 		t.Errorf("start DoneValue = %q, want done", start.DoneValue)
 	}
+	if !start.Unjudged {
+		t.Error("start Unjudged = false, want an unjudged step, since green and the review gates judge its work")
+	}
 	if start.Epic != setup.epic.ID || start.Task != "T3" {
 		t.Errorf("start Epic, Task = %s, %s, want %s, T3", start.Epic, start.Task, setup.epic.ID)
 	}

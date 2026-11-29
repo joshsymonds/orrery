@@ -165,15 +165,13 @@ type EpicAddition struct {
 }
 
 // EpicRequirement is one thing that will be true when the epic is done, and the evidence item that shows it. The
-// item is the zero Item when the Requirement names none. DroppedBy is the seq of the owner's decision that dropped the
-// Requirement as already met at the epic's base, and 0 while it is not dropped.
+// item is the zero Item when the Requirement names none.
 type EpicRequirement struct {
-	ID        string
-	Text      string
-	Evidence  string
-	Kind      string
-	Item      evidence.Item
-	DroppedBy int64
+	ID       string
+	Text     string
+	Evidence string
+	Kind     string
+	Item     evidence.Item
 }
 
 // EpicGate is one named gate of an epic: a command it runs, or an agent it asks, and what each must and must not do.
@@ -256,7 +254,7 @@ func (s *Store) CreateContractEpic(ctx context.Context, row EpicRow, version int
 			return err
 		}
 		if listing.State != ContractAccepted {
-			return fmt.Errorf("contract %s is %s: %w", row.ID, listing.State, ErrContractState)
+			return &ContractStateError{Contract: row.ID, State: listing.State}
 		}
 		if listing.Version != version {
 			return fmt.Errorf(
@@ -925,8 +923,7 @@ func (s *Store) AnswerEpic(
 // other with blank text is ErrOtherNeedsText, and so is correct with blank text to a gaps question. Each refusal
 // writes nothing. Otherwise the question becomes answered with choice, a pending trigger `answer:<id>` is added unless
 // the epic is in a final phase, the decision is appended with its question, and the epic's changed moves to at. An
-// answer to a park question that is not final also ends the park, as RetryEpic does; a final park offers only other and
-// stays parked. An answer to a gaps question carries out its choice in the same write, as answerGapsQuestion gives.
+// answer to a park question also ends the park, as RetryEpic does. An answer to a gaps question carries out its choice in the same write, as answerGapsQuestion gives.
 func (s *Store) AnswerQuestion(
 	ctx context.Context,
 	epic, id, text string,
@@ -959,9 +956,8 @@ func (s *Store) AnswerQuestion(
 
 // recordQuestionAnswer answers the open question with seq question as decision id with text and choice: the question
 // becomes answered with choice, a pending trigger `answer:<id>` is added unless the epic is in a final phase
-// (insertTrigger), and the decision is appended tied to the question. An answer to a park question for a red run
-// judged holding at base carries out its choice, as answerMetAtBase gives. An answered park question that is not final
-// ends the park in the same write. An answer to a gaps question carries out its choice in the same write, after the
+// (insertTrigger), and the decision is appended tied to the question. An answered park question ends the park in the
+// same write. An answer to a gaps question carries out its choice in the same write, after the
 // decision is appended, as answerGapsQuestion gives. An answer to a held question carries out its choice in the same
 // write too, as answerHeldQuestion gives.
 func recordQuestionAnswer(
@@ -994,10 +990,6 @@ func recordQuestionAnswer(
 	if err != nil {
 		return EpicDecision{}, err
 	}
-	err = answerMetAtBase(ctx, queries, epic, question, choice, decision.Seq, at)
-	if err != nil {
-		return EpicDecision{}, err
-	}
 	err = endParkByAnswer(ctx, queries, epic, answered, choice)
 	if err != nil {
 		return EpicDecision{}, err
@@ -1013,64 +1005,9 @@ func recordQuestionAnswer(
 	return decision, nil
 }
 
-// answerMetAtBase carries out choice, answered to the park question with seq question as decision seq, in the caller's
-// write, when the question is the park of an evidence run that judged Requirements holding at base. retry reruns the
-// parked run at its next attempt. drop marks each Requirement the park found met as dropped by the decision, then reruns
-// the run. end sets the phase of epic to met_at_base and leaves the park in place, so the epic stays parked. Any other
-// question, and any other choice, changes nothing here.
-func answerMetAtBase(
-	ctx context.Context,
-	queries *sqlcgen.Queries,
-	epic string,
-	question int64,
-	choice string,
-	decision int64,
-	at time.Time,
-) error {
-	met, err := queries.GetEpicMetAtBase(ctx, sqlcgen.GetEpicMetAtBaseParams{Epic: epic, Question: question})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read park question %d of epic %s: %w", question, epic, err)
-	}
-	switch choice {
-	case ChoiceRetry:
-		_, err = rerunParkedRun(ctx, queries, epic, met.Path)
-		return err
-	case ChoiceDrop:
-		return dropMetAtBase(ctx, queries, epic, met, decision)
-	case ChoiceEnd:
-		return setEpicPhase(ctx, queries, epic, phaseMetAtBase, at)
-	default:
-		return nil
-	}
-}
-
-// dropMetAtBase marks each Requirement that met names as dropped by the decision with seq decision, then reruns the
-// parked run met names at its next attempt, in the caller's write.
-func dropMetAtBase(
-	ctx context.Context, queries *sqlcgen.Queries, epic string, met sqlcgen.EpicMetAtBase, decision int64,
-) error {
-	ids, err := decodeList[string](met.Requirements)
-	if err != nil {
-		return fmt.Errorf("requirements of park question %d of epic %s: %w", met.Question, epic, err)
-	}
-	for _, id := range ids {
-		if err = queries.DropEpicRequirement(ctx, sqlcgen.DropEpicRequirementParams{
-			Decision: decision, Epic: epic, ID: id,
-		}); err != nil {
-			return fmt.Errorf("drop requirement %s of epic %s: %w", id, epic, err)
-		}
-	}
-	_, err = rerunParkedRun(ctx, queries, epic, met.Path)
-	return err
-}
-
 // endParkByAnswer ends the park of epic in the caller's write when answered, the question an answer has just closed, is
-// a park question and epic is not met_at_base. A retry answer first reruns the parked node run that the question names,
-// when it names one, and an answer of any other choice reruns nothing. An epic in met_at_base is left parked, as an end
-// leaves it.
+// a park question. A retry answer first reruns the parked node run that the question names, when it names one, and an
+// answer of any other choice reruns nothing.
 func endParkByAnswer(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, answered sqlcgen.EpicQuestion, choice string,
 ) error {
@@ -1081,13 +1018,6 @@ func endParkByAnswer(
 		if err := rerunParkQuestionRun(ctx, queries, epic, answered.Seq); err != nil {
 			return err
 		}
-	}
-	head, err := epicHead(ctx, queries, epic)
-	if err != nil {
-		return err
-	}
-	if head.Phase == phaseMetAtBase {
-		return nil
 	}
 	return endPark(ctx, queries, epic)
 }
@@ -1344,7 +1274,6 @@ func requirementOf(stored sqlcgen.EpicRequirement) (EpicRequirement, error) {
 	}
 	return EpicRequirement{
 		ID: stored.ID, Text: stored.Text, Evidence: stored.Evidence, Kind: stored.Kind, Item: item,
-		DroppedBy: stored.DroppedBy,
 	}, nil
 }
 

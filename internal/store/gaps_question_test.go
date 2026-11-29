@@ -198,6 +198,35 @@ func TestCorrectAnswerReturnsToCorrectingGapQuestion(t *testing.T) {
 	}
 }
 
+// TestOtherAnswerReturnsToCorrectingGapQuestion checks that other, which orrery offers on every question, is carried
+// out on a gaps question as correct is: the epic returns to correcting, and the pending trigger gaps:<id> gives the
+// planner the owner's words as the correction, so its turn has a plan to build.
+func TestOtherAnswerReturnsToCorrectingGapQuestion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createEpic(t, s, fullEpic(claimEpic))
+	endClaimEpicWithGaps(t, s)
+
+	at := claimedAt().Add(time.Minute)
+	_, err := s.AnswerQuestion(ctx, claimEpic, "owner-other", "Rename the flag first", 1, ChoiceOther,
+		Maker{By: MakerOwner}, at)
+	if err != nil {
+		t.Fatalf("AnswerQuestion other: %v", err)
+	}
+	row := storedEpicRow(t, s)
+	if row.Phase != "correcting" {
+		t.Errorf("phase after other = %q, want correcting", row.Phase)
+	}
+	want := sqlcgen.EpicTrigger{
+		Epic: claimEpic, ID: "gaps:owner-other", Cause: "owner correction of the gaps: Rename the flag first",
+		State: "pending", Created: at.Unix(),
+	}
+	if got := triggersOf(t, s); !slices.Contains(got, want) {
+		t.Errorf("triggers after other = %+v, want %+v among them", got, want)
+	}
+}
+
 // TestCloseAnswerAbandonsGapQuestion checks that answering close to the gaps question closes the epic abandoned.
 func TestCloseAnswerAbandonsGapQuestion(t *testing.T) {
 	t.Parallel()
@@ -229,7 +258,7 @@ func TestEpicReleaseAnswersOpenGapQuestion(t *testing.T) {
 	createEpic(t, s, fullEpic(claimEpic))
 	endClaimEpicWithGaps(t, s)
 
-	if err := s.ReleaseEpic(ctx, claimEpic, nil, Maker{}, claimedAt()); err != nil {
+	if err := s.ReleaseEpic(ctx, claimEpic, Maker{}, claimedAt()); err != nil {
 		t.Fatalf("ReleaseEpic: %v", err)
 	}
 	open, err := s.OpenQuestions(ctx, claimEpic)

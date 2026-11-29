@@ -7,7 +7,9 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -98,8 +100,7 @@ func (r *Runner) requestTaskLines(
 		gate,
 		"Evidence item: "+string(item),
 		"Base: "+task.Build.Base,
-		fmt.Sprintf("Attempt %d, rerun %d, decisions %d of %d", task.Build.Attempt, task.Build.Rerun,
-			task.Build.Decisions, decisionLimit),
+		fmt.Sprintf("Attempt %d, rerun %d, decisions %d", task.Build.Attempt, task.Build.Rerun, task.Build.Decisions),
 	)
 	for _, turn := range epic.Turns {
 		if turn.Seq == task.Turn {
@@ -283,8 +284,10 @@ func labelsOf(seqs []int64) string {
 	return strings.Join(labels, ", ")
 }
 
-// returnLines returns the Return section: how the implementer's step ended, its whole kept return, then every
-// send-back it had before that end: each failed check and each judge verdict that sent it back, by round.
+// returnLines returns the Return section: how the implementer's step ended, its whole kept return, then every failed
+// check of its rounds, by round. A check of the last round is given whole, with its tails. A check of an earlier round
+// is given by its name and its distinct failure lines (earlierFailureLines), so the section stays the size of one round
+// however many rounds the step had.
 func returnLines(step *store.StepRow) []string {
 	if step == nil {
 		return nil
@@ -293,29 +296,64 @@ func returnLines(step *store.StepRow) []string {
 	if step.Reason != "" {
 		end += ": " + step.Reason
 	}
+	last := 0
+	for _, check := range step.Checks {
+		last = max(last, check.Round)
+	}
 	var sent []string
 	for _, check := range step.Checks {
-		if check.OK {
-			continue
-		}
-		sent = append(sent, fmt.Sprintf("- round %d, check %s: %s", check.Round, check.Name, check.Detail))
-		sent = appendTail(sent, "stdout", check.Stdout)
-		sent = appendTail(sent, "stderr", check.Stderr)
-	}
-	for _, verdict := range step.Verdicts {
-		if verdict.Kind == judgeKind && verdict.Action == judgeContinue {
-			sent = append(sent, fmt.Sprintf("- round %d, judge %s: %s", verdict.Round, verdict.Verdict, verdict.Detail))
+		switch {
+		case check.OK:
+		case check.Round == last:
+			sent = append(sent, fmt.Sprintf("- round %d, check %s: %s", check.Round, check.Name, check.Detail))
+			sent = appendTail(sent, "stdout", check.Stdout)
+			sent = appendTail(sent, "stderr", check.Stderr)
+		default:
+			sent = append(sent, fmt.Sprintf("- round %d, check %s:", check.Round, check.Name))
+			for _, line := range earlierFailureLines(check) {
+				sent = append(sent, "    "+line)
+			}
 		}
 	}
 	return append([]string{end, "Status: " + step.Status, "Kept return: " + step.Result},
 		planner.ListLines("Send-backs", sent)...)
 }
 
-// The kind of a judge verdict on a step, and the action of one that sent the step back.
-const (
-	judgeKind     = "judge"
-	judgeContinue = "continue"
-)
+// earlierLineLimit is the most bytes of one failure line an earlier round's check gives.
+const earlierLineLimit = 300
+
+// earlierFailureLines returns the distinct failure lines of a check of an earlier round, in the order they first came:
+// the failure lines of its tails (failtext.FailureLines), or, for a check with no such line, the "; "-separated
+// failures of its detail. Each is trimmed and cut to earlierLineLimit bytes.
+func earlierFailureLines(check store.StepCheck) []string {
+	lines := failtext.FailureLines(check.Stdout + "\n" + check.Stderr)
+	if len(lines) == 0 {
+		lines = strings.Split(check.Detail, "; ")
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, line := range lines {
+		line = cutBytes(strings.TrimSpace(line), earlierLineLimit)
+		if line == "" || seen[line] {
+			continue
+		}
+		seen[line] = true
+		out = append(out, line)
+	}
+	return out
+}
+
+// cutBytes returns text cut to at most limit bytes on a rune boundary.
+func cutBytes(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
+}
 
 // appendTail appends a tail of a check's stream to lines under label, when it has one.
 func appendTail(lines []string, label, tail string) []string {
@@ -387,8 +425,9 @@ func (r *Runner) historyLines(ctx context.Context, epic string, task store.EpicT
 
 // historyOf returns the History section of task from rows, its steps in the order they started: each earlier
 // orchestrator step that ended, with its decision, the fields its version changes or its question, and its reason, and
-// how the implementer's next run ended, or that it reached no decision; then how many decisions are left before orreryd
-// settles the request without one.
+// how the implementer's next run ended, or, for a rerun, grant or re_brief that another orchestrator step followed
+// before any implementer ran, that orreryd did not carry it out; a blocked one with what it lacked; or that it reached
+// no decision.
 func historyOf(rows []store.StepRow, task store.EpicTask) []string {
 	var lines []string
 	for i, row := range rows {
@@ -396,21 +435,26 @@ func historyOf(rows []store.StepRow, task store.EpicTask) []string {
 			continue
 		}
 		ret, ok := parseOrchestratorReturn(row.Result)
-		if !ok || ret.Status != statusDone {
+		switch {
+		case ok && ret.Status == statusBlocked:
+			lines = append(lines, fmt.Sprintf("- %s: blocked, lacking: %s", row.ID, ret.Evidence))
+			continue
+		case !ok || ret.Status != statusDone:
 			lines = append(lines, fmt.Sprintf("- %s: no decision (%s)", row.ID, row.End))
 			continue
 		}
 		lines = append(lines, "- "+decisionText(task.Seq, ret))
+		reruns := false
 		switch ret.Decision {
-		case decisionRerun, decisionGrant:
+		case decisionRerun, decisionGrant, decisionReBrief:
 			lines = append(lines, "  version: "+changesText(ret.Version.Changed))
+			reruns = true
 		case decisionAsk:
 			lines = append(lines, "  question: "+ret.Question.Text)
 		}
-		lines = append(lines, "  then: "+nextRun(rows[i+1:]))
+		lines = append(lines, "  then: "+nextRun(rows[i+1:], reruns))
 	}
-	return append(lines, fmt.Sprintf("Decisions left before orreryd settles the request without one: %d",
-		max(decisionLimit-task.Build.Decisions, 0)))
+	return lines
 }
 
 // changesText returns the fields a version changes, comma-separated, or `changes nothing` when it changes none.
@@ -421,9 +465,14 @@ func changesText(changed []string) string {
 	return "changes " + strings.Join(changed, ", ")
 }
 
-// nextRun returns how the first implementer step among rows ended, or that none has run.
-func nextRun(rows []store.StepRow) string {
+// nextRun returns how the first implementer step among rows ended, or that none has run. For a decision that reruns
+// the implementer, an orchestrator step before any implementer step means orreryd did not carry the decision out: it
+// refused it on the state then, or handed it to the planner as a repeat.
+func nextRun(rows []store.StepRow, reruns bool) string {
 	for _, row := range rows {
+		if reruns && row.Schema == OrchestratorSchema {
+			return "orreryd did not carry it out, and " + row.ID + " decided the request again"
+		}
 		if row.Schema != ImplementerSchema {
 			continue
 		}
