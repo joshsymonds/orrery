@@ -2684,8 +2684,10 @@ type EpicQuestion struct {
 	EscalationBy string `protobuf:"bytes,13,opt,name=escalation_by,json=escalationBy,proto3" json:"escalation_by,omitempty"`
 	// The session that escalated the question when a conversation did. Empty otherwise.
 	EscalationSession string `protobuf:"bytes,14,opt,name=escalation_session,json=escalationSession,proto3" json:"escalation_session,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+	OffersOther   bool `protobuf:"varint,15,opt,name=offers_other,json=offersOther,proto3" json:"offers_other,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EpicQuestion) Reset() {
@@ -2814,6 +2816,13 @@ func (x *EpicQuestion) GetEscalationSession() string {
 		return x.EscalationSession
 	}
 	return ""
+}
+
+func (x *EpicQuestion) GetOffersOther() bool {
+	if x != nil {
+		return x.OffersOther
+	}
+	return false
 }
 
 // EpicQuestionChoice is one choice a planner question declares.
@@ -5187,7 +5196,13 @@ type AnswerEpicRequest struct {
 	// The question, Q<n>, the answer names; empty for a note.
 	Question string `protobuf:"bytes,4,opt,name=question,proto3" json:"question,omitempty"`
 	// The choice the answer gives to the question: a declared choice's id, or other. Empty for a note.
-	Choice        string `protobuf:"bytes,5,opt,name=choice,proto3" json:"choice,omitempty"`
+	Choice string `protobuf:"bytes,5,opt,name=choice,proto3" json:"choice,omitempty"`
+	// How long the choice waits before it is carried out, as a Go duration such as 30m or 8h. Applies only to a choice
+	// that waits; empty for none.
+	Check string `protobuf:"bytes,6,opt,name=check,proto3" json:"check,omitempty"`
+	// The longest the choice waits, as a Go duration such as 30m or 8h. Applies only to a choice that waits; empty for
+	// none.
+	Max           string `protobuf:"bytes,7,opt,name=max,proto3" json:"max,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5253,6 +5268,20 @@ func (x *AnswerEpicRequest) GetQuestion() string {
 func (x *AnswerEpicRequest) GetChoice() string {
 	if x != nil {
 		return x.Choice
+	}
+	return ""
+}
+
+func (x *AnswerEpicRequest) GetCheck() string {
+	if x != nil {
+		return x.Check
+	}
+	return ""
+}
+
+func (x *AnswerEpicRequest) GetMax() string {
+	if x != nil {
+		return x.Max
 	}
 	return ""
 }
@@ -7874,7 +7903,7 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x1e\n" +
 	"\n" +
 	"unverified\x18\a \x01(\bR\n" +
-	"unverified\"\xf4\x03\n" +
+	"unverified\"\x97\x04\n" +
 	"\fEpicQuestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04turn\x18\x02 \x01(\x03R\x04turn\x12\x12\n" +
@@ -7891,7 +7920,8 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\tescalated\x18\v \x01(\x03R\tescalated\x12+\n" +
 	"\x11escalation_reason\x18\f \x01(\tR\x10escalationReason\x12#\n" +
 	"\rescalation_by\x18\r \x01(\tR\fescalationBy\x12-\n" +
-	"\x12escalation_session\x18\x0e \x01(\tR\x11escalationSession\"8\n" +
+	"\x12escalation_session\x18\x0e \x01(\tR\x11escalationSession\x12!\n" +
+	"\foffers_other\x18\x0f \x01(\bR\voffersOther\"8\n" +
 	"\x12EpicQuestionChoice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04does\x18\x02 \x01(\tR\x04does\"^\n" +
@@ -8096,13 +8126,15 @@ const file_orrery_engine_v1_epic_proto_rawDesc = "" +
 	"\x04epic\x18\x01 \x01(\v2\x1c.orrery.engine.v1.StoredEpicR\x04epic\"\x12\n" +
 	"\x10ListEpicsRequest\"H\n" +
 	"\x11ListEpicsResponse\x123\n" +
-	"\x05epics\x18\x01 \x03(\v2\x1d.orrery.engine.v1.EpicSummaryR\x05epics\"\x84\x01\n" +
+	"\x05epics\x18\x01 \x03(\v2\x1d.orrery.engine.v1.EpicSummaryR\x05epics\"\xac\x01\n" +
 	"\x11AnswerEpicRequest\x12\x17\n" +
 	"\aepic_id\x18\x01 \x01(\tR\x06epicId\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1a\n" +
 	"\bquestion\x18\x04 \x01(\tR\bquestion\x12\x16\n" +
-	"\x06choice\x18\x05 \x01(\tR\x06choice\"j\n" +
+	"\x06choice\x18\x05 \x01(\tR\x06choice\x12\x14\n" +
+	"\x05check\x18\x06 \x01(\tR\x05check\x12\x10\n" +
+	"\x03max\x18\a \x01(\tR\x03max\"j\n" +
 	"\x12AnswerEpicResponse\x12:\n" +
 	"\bdecision\x18\x01 \x01(\v2\x1e.orrery.engine.v1.EpicDecisionR\bdecision\x12\x18\n" +
 	"\awarning\x18\x02 \x01(\tR\awarning\";\n" +
