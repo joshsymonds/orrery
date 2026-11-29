@@ -103,6 +103,16 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // ConvoRow draws a conversation that holds what it opened, its block the tab and its row and the open row necks: round 6
   // draws a conversation's row and what it steers, and no held thing.
   "convo-row/held": { replacement: "ConvoRow", epic: "F4" },
+  // ConvoRow draws round 8's design blocks (section 4): what a design asks with its running steps before its contracts, its
+  // epics after acceptance with what the start order holds them for, and a design that owns nothing. Round 6 has no design.
+  "convo-row/design-asks": { replacement: "ConvoRow", epic: "F4" },
+  "convo-row/design-epics": { replacement: "ConvoRow", epic: "F4" },
+  "convo-row/design-owns-nothing": { replacement: "ConvoRow", epic: "F4" },
+  // RunRow draws a thing running for a conversation or a design as a small row in the tree (round 8, D11, D13): round 6 drew
+  // running things as a rail's tiles and its list panel, which round 8 replaced.
+  "run-row/agent": { replacement: "ConvoRow", epic: "F4" },
+  "run-row/shell": { replacement: "ConvoRow", epic: "F4" },
+  "run-row/step": { replacement: "ConvoRow", epic: "F4" },
   // HostLabel's heading state is its card-heading form, the host a card's rows are grouped under: round 6 names it CardHeading,
   // and this story bears the name heading.
   "host-label/heading": { replacement: "HostLabel", epic: "F2" },

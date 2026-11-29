@@ -472,6 +472,18 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .inbox .steers .row.step .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .inbox .row.step > .host-line { grid-column: 2 / -1; }
 
+/* Round 8, section 4: what a design asks, and what runs for a design or a conversation. Under a design's summary is what it
+   asks of the owner, in attention and led by the question mark, on up to two lines; a design that owns nothing says its
+   state there instead, its questions for the owner in attention. A running thing is a small row in the tree (D11, D13): its
+   glyph, who it is and what it is for, on one line. A design's steps come first in its well, each beginning under the
+   design's name, and a conversation's sub-agents and shells first in its block. */
+.inbox .design-asks { display: flex; align-items: flex-start; gap: var(--o-space-4); margin: 0; padding: 0 0 var(--o-space-4); color: var(--o-role-attention); font: var(--o-type-small); }
+.inbox .design-asks > .icon { flex: none; margin-top: var(--o-space-2); }
+.inbox .design-asks > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
+.inbox .design-state .asks { color: var(--o-role-attention); }
+.inbox .steers .row.step.run, .inbox .design-well .row.step.run { grid-template-columns: var(--o-size-glyph) minmax(0, max-content) minmax(0, 1fr); margin-left: 0; }
+.inbox .row.step.run .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
 /* The held layout (round 8, D11c to D14). The inbox has no edge of its own while a thing is held: its last space-8 is the
    conversation's ground, so a row can run into it, since nothing can be drawn outside the inbox, which scrolls. The
    conversation that holds what it opened is its block, the tab, on the bracket's ground, up to that strip. Two rows are

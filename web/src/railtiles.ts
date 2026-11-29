@@ -1,3 +1,5 @@
+import { designName } from "./convorow";
+import { designAsks } from "./designwords";
 import { epicRowWords, hungName } from "./epicrow";
 import type { Row } from "./rows";
 import { changedOf, countsOf, freshConvos, projectWaiting, waitOrder } from "./treefilter";
@@ -163,6 +165,11 @@ function flyoutRow(convos: readonly Convo[], key: string, now: number): FlyoutRo
     const hung = convo.hung.find((candidate) => candidate.key === key);
     if (hung !== undefined) {
       return { kind: "hung", key, name: hungName(hung), ask: epicRowWords(hung, now).blocker, changed: changedOf(hung) };
+    }
+    const node = (convo.designs ?? []).find((candidate) => candidate.key === key);
+    if (node !== undefined) {
+      const name = designName(node.design.id);
+      return { kind: "hung", key, name, ask: designAsks(node.design, node.record), changed: Number(node.design.created) };
     }
   }
   throw new Error(`waitOrder named ${key}, which its project does not hold`);

@@ -1,5 +1,6 @@
 import type { JSX } from "preact";
 
+import { leftWords } from "./designwords";
 import { EpicMark } from "./epicmark";
 import { blockerLine } from "./epicpage";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
@@ -15,8 +16,10 @@ import { durationText } from "./phases";
 import { blockerOf, trackPart } from "./status";
 import type { EpicNode, Hung } from "./tree";
 
-// The outcome an ended epic reads as shipped, and the contract state that waits to be read and accepted.
+// The outcome an ended epic reads as shipped, the outcome of one that ended with requirements left unproven, and the
+// contract state that waits to be read and accepted.
 const releasedOutcome = "released";
+const gapsOutcome = "ended_with_gaps";
 const proposedState = "proposed";
 // The state of a release step that did not pass.
 const failedStep = "failed";
@@ -29,6 +32,15 @@ export type MarkDetail = Pick<EpicsGetResponse, "requirements" | "centre">;
 // planned ring.
 export function markDetailOf(detail: EpicsGetResponse | undefined, ended: "" | "shipped" | "ended_short" = ""): MarkDetail {
   return detail ?? { requirements: [], centre: ended };
+}
+
+// unreachedMark is the mark of an epic its design's start order holds: the same requirements and centre, with no
+// requirement reached, so its rim is grey until it starts.
+export function unreachedMark(detail: MarkDetail): MarkDetail {
+  return {
+    requirements: detail.requirements.map((requirement) => ({ ...requirement, state: "not_reached" })),
+    centre: detail.centre,
+  };
 }
 
 // nodeMarkDetail is the detail an epic node's mark reads: its detail, or, with none, the mark of how it ended once it has
@@ -67,10 +79,11 @@ export function hungName(hung: Hung): string {
 }
 
 // epicRowWords reads what a row says at now, in unix seconds, as round 8 draws it. A contract reads its version, then
-// "contract", its state and its level of care, and, while it is proposed, what it asks: its open decisions, or that it is
-// ready to accept. An epic reads its state word with the time since its phase began and its count, its blocker, and its
-// newest sentence.
-export function epicRowWords(hung: Hung, now: number): EpicRowWords {
+// "contract", its state and its level of care, and, while it is proposed, what it leaves for its owner: its open decisions
+// and the open questions of its design that concern it (questions, which only a design's row knows), or that it is ready to
+// accept. An epic reads its state word with the time since its phase began and its count, its blocker, and its newest
+// sentence.
+export function epicRowWords(hung: Hung, now: number, questions = 0): EpicRowWords {
   const contract = contractOf(hung);
   if (contract !== null) {
     const care = contract.care === "" ? "" : `${contract.care} care`;
@@ -78,7 +91,7 @@ export function epicRowWords(hung: Hung, now: number): EpicRowWords {
       version: `v${contract.version}`,
       count: "",
       words: ["contract", contractStateWord(contract.state), care].filter((part) => part !== "").join(" · "),
-      blocker: contract.state === proposedState ? contractAsk(Number(contract.openDecisions)) : "",
+      blocker: contract.state === proposedState ? leftWords(Number(contract.openDecisions), questions) : "",
       newest: "",
     };
   }
@@ -91,14 +104,6 @@ export function epicRowWords(hung: Hung, now: number): EpicRowWords {
 // contractStateWord is a contract's state as a row says it: set_aside reads "set aside".
 function contractStateWord(state: string): string {
   return state === "set_aside" ? "set aside" : state;
-}
-
-// contractAsk is what a proposed contract asks of its owner: its open decisions, or, with none, to be read and accepted.
-function contractAsk(decisions: number): string {
-  if (decisions === 0) {
-    return "ready for you to read and accept";
-  }
-  return decisions === 1 ? "1 decision is yours" : `${decisions} decisions are yours`;
 }
 
 // sinceText is the time since an epic's phase began, or a contract's change: "49 min" while the epic is live, and
@@ -128,10 +133,14 @@ export function epicWords(node: EpicNode, now: number): EpicRowWords {
   };
 }
 
-// stateWordOf is an epic's state word: shipped or ended short once it has ended; paused by you or on a usage limit,
-// then parked; and then its track part from its detail. An epic with no detail has none.
+// stateWordOf is an epic's state word: ended with gaps once its outcome says so, live or not; shipped or ended short once
+// it has ended; paused by you or on a usage limit, then parked; and then its track part from its detail. An epic with no
+// detail has none.
 function stateWordOf(node: EpicNode): string {
   const listed = node.listed;
+  if (listed.outcome === gapsOutcome) {
+    return "ended with gaps";
+  }
   if (!listed.live) {
     return listed.outcome === releasedOutcome ? "shipped" : "ended short";
   }
@@ -193,6 +202,11 @@ function stepState(step: StepItem): string {
 // on a step with the step's key. currentStep is the key of the step the cursor is on. held is whether this row's thing is
 // the one held open, which the row marks open, and move is the motion of the change that holds it, which a held row
 // carries as data-move. The row draws no command.
+// Under a design (round 8, section 4) a row reads two things more of its design. orderWait is what the design's start order
+// holds its epic for, "waits for office-alerts and pilot-push" or "cannot start: pilot-push ended with gaps", which the
+// row's second line says in place of its state, its time and its count; the row is marked ordered, and its mark draws the
+// requirements none of which is reached yet. questions is how many of its design's open questions concern its contract,
+// which its blocker names with its decisions.
 export function EpicRow({
   hung,
   now,
@@ -201,6 +215,8 @@ export function EpicRow({
   cardHost,
   held = false,
   move = "",
+  orderWait = "",
+  questions = 0,
   onSelect,
 }: {
   hung: Hung;
@@ -211,9 +227,11 @@ export function EpicRow({
   cardHost?: string;
   held?: boolean;
   move?: HeldMove;
+  orderWait?: string;
+  questions?: number;
   onSelect: (key: string) => void;
 }): JSX.Element {
-  const words = epicRowWords(hung, now);
+  const words = epicRowWords(hung, now, questions);
   const contract = contractOf(hung);
   const epic = hung.kind === "epic" && contract === null ? hung : null;
   const ended = hung.kind === "epic" && !hung.listed.live;
@@ -221,11 +239,13 @@ export function EpicRow({
   const reach = hung.kind === "epic" ? hung.reach : undefined;
   const down = reach !== undefined && hostDown(reach, host);
   const shownHost = down || host !== cardHost ? host : "";
-  const line = [words.words, words.count].filter((part) => part !== "").join(" · ");
+  const ordered = epic !== null && orderWait !== "";
+  const line = ordered ? orderWait : [words.words, words.count].filter((part) => part !== "").join(" · ");
   const name = hungName(hung);
   const classes = ["row", "epic"];
   if (contract !== null) classes.push("contract");
   if (contract?.state === proposedState) classes.push("waits");
+  if (ordered) classes.push("ordered");
   if (ended) classes.push("ended");
   if (current) classes.push("cur");
   return (
@@ -244,7 +264,7 @@ export function EpicRow({
             <Icon name="doc" />
           </span>
         ) : (
-          epic !== null && <EpicMark detail={nodeMarkDetail(epic)} size={32} />
+          epic !== null && <EpicMark detail={ordered ? unreachedMark(nodeMarkDetail(epic)) : nodeMarkDetail(epic)} size={32} />
         )}
         <span class="title">{name}</span>
         {words.version !== "" && <span class="age">{words.version}</span>}

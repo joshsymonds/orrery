@@ -1,4 +1,3 @@
-import { toJsonString } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -19,7 +18,14 @@ import { endedLead, EndedBar, unsteeredLead } from "./endedbar";
 import { type Conversation, shownConversation } from "./conversation";
 import { ConvoRow } from "./convorow";
 import { DesignPage } from "./designpage";
-import { designCountsOf, type DesignRecord, designRefetch } from "./designrecords";
+import {
+  designCountsOf,
+  designReadKey,
+  designReadKeys,
+  type DesignRecord,
+  designRefetch,
+  recordsHeld,
+} from "./designrecords";
 import { type EpicCommands, EpicPage, type Landing, type SessionTarget, type SteerSheet } from "./epicpage";
 import { type MarkDetail, markDetailOf } from "./epicrow";
 import { type EpicItem, type EpicsView, epicsView, noEpics, type StepItem } from "./epics";
@@ -27,7 +33,7 @@ import { findMatches } from "./find";
 import { type Followed, follow } from "./follow";
 import type { RouteRegistry } from "./gen/orrery/v1/accounts_pb";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
-import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
+import type { Design } from "./gen/orrery/v1/designs_pb";
 import type { Epic, EpicHistoryEntry, EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { InAppNotice, NoticeKey } from "./gen/orrery/v1/notice_pb";
 import type { HostStatusResponse } from "./gen/orrery/v1/orrery_pb";
@@ -636,7 +642,8 @@ export function App({
     return archived === epic.archived ? epic : { ...epic, archived };
   });
   // The tree of the view before the chips and the search narrow it: each project's conversations, with the epics and
-  // contracts that hang under them.
+  // contracts that hang under them, and each design with the record the app holds of it (round 8, section 4).
+  const heldRecords = useMemo(() => recordsHeld(designRecords), [designRecords]);
   const treeOf = (shown: View) =>
     buildTree({
       rows: shownRows,
@@ -644,10 +651,33 @@ export function App({
       details: epics.details,
       contracts,
       designs,
+      records: heldRecords,
       host: host?.host ?? "",
       reach,
       view: shown,
     });
+  // Each design that is not finished is read once, and again when its listing or its conversation's row changes, which is
+  // when a step of its stage starts or ends or it asks or is answered: the tree's design blocks draw its running steps and
+  // its open questions from its record. A released or set aside design runs and asks nothing, so it is not read for the tree.
+  // designReadAt is the key each design was last read at, by whichever read: the held design's and the open contract's
+  // design's reads take a design the tree already read at the same key as read, so one change reads a design once, unless
+  // the record it holds is an error. readDesignAt reads the design unless it was read at key; force reads it regardless.
+  const designReadAt = useRef(new Map<string, string>());
+  const readDesignAt = (id: string, key: string, force = false) => {
+    if (!force && designReadAt.current.get(id) === key && (designRecords.get(id)?.error ?? "") === "") {
+      return;
+    }
+    designReadAt.current.set(id, key);
+    void refetchDesign(id);
+  };
+  const treeDesignKeys = designReadKeys(designs, rows);
+  useEffect(() => {
+    for (const [id, key] of treeDesignKeys) {
+      if (designReadAt.current.get(id) !== key) {
+        readDesignAt(id, key, true);
+      }
+    }
+  }, [treeDesignKeys.join("\n"), refetchDesign]);
   const tree = treeOf(view);
   // The rail's tiles come from the inbox's tree whatever view the list shows, so a project keeps its tile and count
   // in the Archived view.
@@ -2755,15 +2785,16 @@ export function App({
       setTalking(true);
     }
   };
-  // The held design's record is read when its card is held, and again when its listed entry changes. Until a read answers,
-  // the page draws the record the design held before, or the loading line.
+  // The held design's record is read when its card is held, and again when its listed entry changes, unless the tree's read
+  // already read it at the same key (readDesignAt). Until a read answers, the page draws the record the design held before,
+  // or the loading line.
   const heldDesignId = design?.id ?? "";
-  const heldDesignListing = design === undefined ? "" : toJsonString(DesignSchema, design);
+  const heldDesignKey = design === undefined ? "" : designReadKey(design, rows);
   useEffect(() => {
     if (heldDesignId !== "") {
-      void refetchDesign(heldDesignId);
+      readDesignAt(heldDesignId, heldDesignKey);
     }
-  }, [heldDesignId, heldDesignListing, refetchDesign]);
+  }, [heldDesignId, heldDesignKey, refetchDesign]);
   // answerDesign sends the owner's answer to a question of a design, from the design's page or from a conversation's thread:
   // Accept sends accept, and the question's box its words. A refused answer rejects, so the question's thread shows the
   // refusal. An answer that lands reads the design again.
@@ -2806,12 +2837,12 @@ export function App({
       ? undefined
       : designs.find((candidate) => candidate.contracts.some((listed) => listed.id === contract.id));
   const contractDesignId = contractDesign?.id ?? "";
-  const contractDesignListing = contractDesign === undefined ? "" : toJsonString(DesignSchema, contractDesign);
+  const contractDesignKey = contractDesign === undefined ? "" : designReadKey(contractDesign, rows);
   useEffect(() => {
     if (contractDesignId !== "") {
-      void refetchDesign(contractDesignId);
+      readDesignAt(contractDesignId, contractDesignKey);
     }
-  }, [contractDesignId, contractDesignListing, refetchDesign]);
+  }, [contractDesignId, contractDesignKey, refetchDesign]);
   // designPage draws the design the card holds: its record's stage strip, steelman, questions, research and log, and its
   // contracts in position order. A press on a contract holds that contract instead, when the contracts the list holds
   // include it.
@@ -3144,12 +3175,14 @@ export function App({
     () => designCountsOf([readerRow === null ? null : cursorConversation, pinnedConversation]),
     [readerRow, cursorConversation, pinnedConversation],
   );
+  // A read here is taken as the read at the design's key, so the tree does not read it again for the same change.
   const readDesigns = useRef(new Map<string, number>());
   useEffect(() => {
     for (const [id, count] of drawnDesigns) {
       if (readDesigns.current.get(id) !== count) {
         readDesigns.current.set(id, count);
-        void refetchDesign(id);
+        const listed = designs.find((candidate) => candidate.id === id);
+        readDesignAt(id, listed === undefined ? "" : designReadKey(listed, rows), true);
       }
     }
   }, [drawnDesigns, refetchDesign]);

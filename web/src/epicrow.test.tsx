@@ -184,8 +184,12 @@ test("InboxTree EpicRow contract row reads its version, contract · proposed wit
 test("InboxTree EpicRow contract row asks for its open decisions, and an accepted or set-aside one asks nothing", () => {
   const base = contracts.contracts[0];
   const item = (contract: Contract): ContractItem => ({ kind: "contract", key: `contract:${contract.id}`, contract });
-  assert.equal(epicRowWords(item({ ...base, openDecisions: 1n }), now).blocker, "1 decision is yours");
-  assert.equal(epicRowWords(item({ ...base, openDecisions: 6n }), now).blocker, "6 decisions are yours");
+  // Round 8, section 4: a contract's blocker names what is left as a list, "1 decision · 1 added row · …", so its decisions
+  // read "1 decision" and "6 decisions", joined with its design's questions about it when its design's row gives them.
+  assert.equal(epicRowWords(item({ ...base, openDecisions: 1n }), now).blocker, "1 decision");
+  assert.equal(epicRowWords(item({ ...base, openDecisions: 6n }), now).blocker, "6 decisions");
+  assert.equal(epicRowWords(item({ ...base, openDecisions: 1n }), now, 2).blocker, "1 decision · 2 questions");
+  assert.equal(epicRowWords(item({ ...base, openDecisions: 0n }), now, 1).blocker, "1 question");
   const accepted = epicRowWords(item({ ...base, state: "accepted" }), now);
   assert.equal(accepted.words, "contract · accepted · serious care");
   assert.equal(accepted.blocker, "");

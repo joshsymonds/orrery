@@ -146,10 +146,14 @@ test("InboxTree a design draws its state in its well only while it owns nothing,
   await draw(withChild, (container) => {
     assertNone(container.querySelector(".design-state"), "a design with a child draws no state line");
   });
+  // Round 8, section 4: a design that owns nothing says where it stands in the client's words, read from its record (started,
+  // researching, its questions for the owner), and no longer in the server's state phrase. With no record held, it says when
+  // it started.
   const designs = withChild.designs ?? [];
-  const bare: Convo = { ...withChild, designs: designs.map((node) => ({ ...node, hung: [] })) };
+  const started = (node: DesignNode): DesignNode => ({ ...node, design: { ...node.design, created: BigInt(now - 30) } });
+  const bare: Convo = { ...withChild, designs: designs.map((node) => ({ ...started(node), hung: [] })) };
   await draw(bare, (container) => {
-    assert.equal(container.querySelector(".design-well .design-state")?.textContent, "1 building", "a design that owns nothing says its state");
+    assert.equal(container.querySelector(".design-well .design-state")?.textContent, "started just now", "a design that owns nothing says its state");
   });
 });
 
