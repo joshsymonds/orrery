@@ -60,6 +60,7 @@ type GathererStore interface {
 	EvidenceGathererOf(ctx context.Context, step string) (store.EvidenceGatherer, bool, error)
 	CapturesAt(ctx context.Context, repository, commit string) ([]store.Capture, error)
 	Capture(ctx context.Context, id string) (store.Capture, error)
+	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	EvidenceRuns(ctx context.Context, epic string) ([]store.EvidenceRun, error)
 	EpicHost(ctx context.Context, epic string) (string, error)
 }
@@ -517,12 +518,16 @@ func (g *Gatherers) briefText(ctx context.Context, row store.EpicRow, run store.
 	return g.block(ctx, row, run, judged)
 }
 
-// block returns the block a gatherer is told of run, as briefBlock gives it: the brief, the ended captures at its
-// commit in the repository of row, and the runs of judged that earlierJudged gives for it.
+// block returns the block a gatherer is told of run, as briefBlock gives it: the brief, every capture at its commit in the
+// repository of row from every epic, and the runs of judged that earlierJudged gives for it.
 func (g *Gatherers) block(
 	ctx context.Context, row store.EpicRow, run store.EvidenceRun, judged []store.EvidenceRun,
 ) (string, error) {
-	captures, err := g.endedCapturesAt(ctx, row.Repository, run.Revision)
+	captures, err := g.cfg.Store.CapturesAt(ctx, row.Repository, run.Revision)
+	if err != nil {
+		return "", fmt.Errorf("captures at %s: %w", run.Revision, err)
+	}
+	lines, err := renderCaptureLines(ctx, g.cfg.Store, captures)
 	if err != nil {
 		return "", err
 	}
@@ -530,7 +535,7 @@ func (g *Gatherers) block(
 	if err != nil {
 		return "", err
 	}
-	return strings.Join(briefBlock(run, captures, earlier), "\n"), nil
+	return strings.Join(briefBlock(run, lines, earlier), "\n"), nil
 }
 
 // judgedRun is an earlier judged run of a brief's item, as the brief's block lists it: the run, and the argv its
@@ -578,15 +583,6 @@ func (g *Gatherers) earlierJudged(
 	return earlier, nil
 }
 
-// endedCapturesAt returns the ended captures of repository at commit, in the order CapturesAt gives them.
-func (g *Gatherers) endedCapturesAt(ctx context.Context, repository, commit string) ([]store.Capture, error) {
-	captures, err := g.cfg.Store.CapturesAt(ctx, repository, commit)
-	if err != nil {
-		return nil, fmt.Errorf("captures at %s: %w", commit, err)
-	}
-	return slices.DeleteFunc(captures, func(capture store.Capture) bool { return capture.Ended.IsZero() }), nil
-}
-
 // prompt returns the prompt of the gatherer of the epic row describes, which holds the block of each brief of open, as
 // block gives it, and the runners the project names at the epic's base, read on the host the epic lives on.
 func (g *Gatherers) prompt(ctx context.Context, row store.EpicRow, open []store.EvidenceRun) (string, error) {
@@ -615,11 +611,11 @@ func (g *Gatherers) prompt(ctx context.Context, row store.EpicRow, open []store.
 }
 
 // briefBlock returns the lines that tell a gatherer of run: its run id, item, phase, commit, capture argv, limit,
-// artifacts and conclusion, then each capture of its commit that has ended, with its id, argv, runner, exit, whether it
-// timed out and its end, or a line that there is none, then each run of earlier, with its id, revision, phase, the argv
+// artifacts and conclusion, then each line of captures, which renderCaptureLines gives for every capture at its commit from
+// every epic, oldest first, or a line that there is none, then each run of earlier, with its id, revision, phase, the argv
 // its capture ran (its brief's capture argv when it names no capture), exit, verdict and judge reason, or a line that
 // there is none. A judge reason's later lines are indented under its run's line.
-func briefBlock(run store.EvidenceRun, captures []store.Capture, earlier []judgedRun) []string {
+func briefBlock(run store.EvidenceRun, captures []string, earlier []judgedRun) []string {
 	lines := []string{
 		"Brief " + run.ID + ":",
 		"  item: " + run.Item,
@@ -629,17 +625,13 @@ func briefBlock(run store.EvidenceRun, captures []store.Capture, earlier []judge
 		fmt.Sprintf("  limit: %d seconds", run.Spec.Limit),
 		"  artifacts: " + listOrNone(run.Spec.Artifacts),
 		"  conclusion: " + run.Spec.Conclusion,
-		"  ended captures at " + run.Revision + ":",
+		"  captures at " + run.Revision + ", oldest first:",
 	}
 	if len(captures) == 0 {
 		lines = append(lines, "    none")
 	}
 	for _, capture := range captures {
-		lines = append(lines, fmt.Sprintf(
-			"    %s: argv %s, runner %s, exit %d, timed out %t, ended %s",
-			capture.ID, argvText(capture.Argv), capture.Runner, capture.Exit, capture.TimedOut,
-			capture.Ended.UTC().Format(time.RFC3339),
-		))
+		lines = append(lines, "    "+capture)
 	}
 	lines = append(lines, "  earlier judged runs of "+run.Item+", oldest first:")
 	if len(earlier) == 0 {
@@ -711,9 +703,8 @@ func gathererPrompt(epic string, runners []ProjectRunner, blocks []string) strin
 		"  Briefs at one commit whose tests can run in one command may share one capture, such as `-run 'A|B'` over "+
 			"their packages, since each brief is judged on its own tests. Such a capture must keep every brief's "+
 			"results within the limit below.",
-		"  Before starting a capture, look at the captures at the commit (the brief block lists the ended ones, and "+
-			"`orrery evidence captures` lists every state) and attach to one that shows the brief, queued or running, "+
-			"rather than start the same build again.",
+		"  Before starting a capture, look at the captures at the commit (the brief block lists every one with its state) "+
+			"and attach to one that shows the brief, queued or running, rather than start the same build again.",
 		"  Captures at one commit take turns in one worktree.",
 		"  A capture keeps only the newest 1 MiB of its stdout and of its stderr, so a shared command must keep every "+
 			"brief's results within that. A brief whose item names artifacts needs a capture that keeps them, with --file.",

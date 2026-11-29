@@ -14,8 +14,10 @@ import (
 var ErrAttachRefused = errors.New("evidence attach is refused")
 
 // Attach attaches the capture with id capture to the briefs, the evidence runs by id, that it answers, for the caller
-// session. It returns the runs it attached the capture to, as stored. A refused request matches ErrAttachRefused and
-// attaches nothing. A run the capture ends not captured is not judged, and each other run is judged in the background.
+// session. The capture may be queued or running as well as ended: a capture that has not ended is joined to the briefs,
+// which keep their state until it ends (see Settle). It returns the runs it attached the capture to, as stored. A refused
+// request matches ErrAttachRefused and attaches nothing. A run the capture ends not captured is not judged, and each other
+// run is judged in the background.
 func (e *Evidence) Attach(ctx context.Context, caller, capture string, briefs []string) ([]store.EvidenceRun, error) {
 	defer e.calls.enter()()
 	if e.briefs == nil {
@@ -47,10 +49,10 @@ func (e *Evidence) Attach(ctx context.Context, caller, capture string, briefs []
 	return attached, nil
 }
 
-// Settle settles the briefs that the ended capture was started for (see store.SettleCaptureBriefs), so a capture reaches
-// its briefs whether or not the step that asked for it still runs. Each run the capture is attached to is judged in the
-// background, and the gatherers are woken for the capture's epic when a brief went back to waiting. Settling a capture
-// again moves nothing.
+// Settle settles the briefs that the ended capture was started for (see store.SettleCaptureBriefs), whatever their epics, so a
+// capture reaches its briefs whether or not the step that asked for it still runs. Each run the capture is attached to is
+// judged in the background, and the gatherer of each epic with a brief that went back to waiting is woken. Settling a
+// capture again moves nothing.
 func (e *Evidence) Settle(ctx context.Context, capture store.Capture) error {
 	defer e.calls.enter()()
 	if e.briefs == nil {
@@ -63,12 +65,23 @@ func (e *Evidence) Settle(ctx context.Context, capture store.Capture) error {
 	if judgeErr := e.judgeAttached(ctx, capture.Repository, moved); judgeErr != nil {
 		return judgeErr
 	}
-	if e.gatherers != nil && slices.ContainsFunc(moved, func(run store.EvidenceRun) bool {
-		return run.State == store.RunWaiting
-	}) {
-		e.gatherers.Wake(ctx, capture.Epic)
+	if e.gatherers != nil {
+		for _, epic := range waitingEpics(moved) {
+			e.gatherers.Wake(ctx, epic)
+		}
 	}
 	return nil
+}
+
+// waitingEpics returns the epics of the runs in moved that went back to waiting, each once, in the order they moved.
+func waitingEpics(moved []store.EvidenceRun) []string {
+	var epics []string
+	for _, run := range moved {
+		if run.State == store.RunWaiting && !slices.Contains(epics, run.Epic) {
+			epics = append(epics, run.Epic)
+		}
+	}
+	return epics
 }
 
 // attachRuns returns the stored runs briefs names, in the order given. It refuses a brief that names no stored run, a brief
@@ -97,8 +110,8 @@ func (e *Evidence) attachRuns(ctx context.Context, briefs []string) ([]store.Evi
 }
 
 // attachCheck refuses an attach of capture to runs, which belong to one epic, unless the caller is that epic's running
-// gatherer and the capture is one that answers them: ended, of the epic's repository, and at the commit each run is at. It
-// returns the repository of the epic.
+// gatherer and the capture is one that answers them: of the epic's repository, and at the commit each run is at. The
+// capture may be ended or still running. It returns the repository of the epic.
 func (e *Evidence) attachCheck(
 	ctx context.Context, caller, capture string, runs []store.EvidenceRun,
 ) (string, error) {
@@ -120,8 +133,6 @@ func (e *Evidence) attachCheck(
 		return "", attachRefused(fmt.Sprintf("capture %s does not exist", capture))
 	case err != nil:
 		return "", fmt.Errorf("attach evidence: capture %s: %w", capture, err)
-	case stored.Ended.IsZero():
-		return "", attachRefused(fmt.Sprintf("capture %s is still running", capture))
 	case stored.Repository != row.Repository:
 		return "", attachRefused(fmt.Sprintf("capture %s belongs to another repository than epic %s", capture, epic))
 	}

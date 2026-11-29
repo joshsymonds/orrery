@@ -313,6 +313,7 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 			t.Fatalf("AddCapture %s: %v", capture.ID, err)
 		}
 	}
+	endedAt := time.Unix(1700000002, 0).UTC().Format(time.RFC3339)
 	if err := st.RecordCaptureEnd(
 		ctx,
 		"ended-capture",
@@ -332,10 +333,13 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 		"  limit: 60 seconds\n",
 		"  artifacts: marker\n",
 		"  conclusion: the marker says head\n",
-		"  ended captures at " + head + ":\n    ended-capture: argv " +
-			"[\"/bin/sh\",\"-c\",\"echo earlier\"], runner local, exit 0,",
+		"  captures at " + head + ", oldest first:\n" +
+			"    ended-capture: epic " + gathererTestEpic + ", argv [\"/bin/sh\",\"-c\",\"echo earlier\"], runner local, " +
+			"files none, ended at " + endedAt + ", exit 0, timed out false, answers none\n" +
+			"    running-capture: epic " + gathererTestEpic + ", argv [\"/bin/sh\",\"-c\",\"echo running\"], runner local, " +
+			"files none, waiting for a gate member, answers none\n",
 		"Brief brief-2:\n  item: R1\n  phase: red\n  commit: " + base + "\n",
-		"  ended captures at " + base + ":\n    none\n  earlier judged runs of R1, oldest first:\n    none\n",
+		"  captures at " + base + ", oldest first:\n    none\n  earlier judged runs of R1, oldest first:\n    none\n",
 		"local: always available, with no prefix.",
 		"fake: argv prefix [\"/bin/sh\",\"runner.sh\"]; note: Echoes a line, then runs the argv it is given.",
 		"Before starting a capture, look at the captures at the commit",
@@ -358,8 +362,5 @@ func TestGathererPromptHoldsBriefsEarlierCapturesRunnersAndRules(t *testing.T) {
 		if strings.Contains(prompt, tool) {
 			t.Errorf("prompt names the MCP tool %q, which a step does not have:\n%s", tool, prompt)
 		}
-	}
-	if strings.Contains(prompt, "running-capture") {
-		t.Errorf("prompt lists the capture that has not ended:\n%s", prompt)
 	}
 }
