@@ -345,6 +345,12 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 /* Toast: on touch, one line saying what a control just did, at the foot of the screen. */
 .toast { position: fixed; left: var(--o-space-16); right: var(--o-space-16); bottom: var(--o-space-16); z-index: var(--o-z-notices); display: flex; align-items: center; gap: var(--o-space-8); padding: var(--o-space-12) var(--o-space-16); border-radius: var(--o-radius-2); background: var(--o-surface-pressed); box-shadow: var(--o-elevation-overlay); color: var(--o-ink-1); font: var(--o-type-small); }
 .toast .grow { flex: 1 1 auto; min-width: 0; }
+/* The Rename field: a small card at the top of the page, its title in a field with Save and Cancel, and a refusal's line under
+   them. It is raised over the list and holds no scrim, so the list stays in view behind it. */
+.rename-field { position: fixed; top: var(--o-space-16); left: 50%; transform: translateX(-50%); z-index: var(--o-z-panel); display: grid; gap: var(--o-space-8); width: min(56ch, calc(100% - var(--o-space-32))); padding: var(--o-space-12); border-radius: var(--o-radius-3); background: var(--o-surface-overlay); box-shadow: inset 0 0 0 var(--o-size-hairline) var(--o-line-firm), var(--o-elevation-overlay); }
+.rename-row { display: flex; align-items: center; gap: var(--o-space-8); min-width: 0; }
+.rename-row .field { flex: 1 1 auto; }
+.rename-note { margin: 0; font: var(--o-type-small); color: var(--o-role-bad); overflow-wrap: anywhere; }
 
 /* Dir: a directory and what is in it: its sessions, then its epics, then what has ended. */
 .dir { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: var(--o-space-8); border-radius: var(--o-radius-3); background: var(--o-surface-well); }
