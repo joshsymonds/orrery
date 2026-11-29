@@ -176,8 +176,8 @@ func epicTableColumns() map[string][]string {
 		// The gaps a planner turn declared it cannot resolve without the owner, from 00079_gap_reconcile.sql.
 		"planner_unresolvable": {"epic", "turn", "position", "gap", "reason", "recommended"},
 		// The planner turns each gap was given, and the reruns of the review a rerun_review action asked for, from
-		// 00079_gap_reconcile.sql.
-		"epic_gap_turns":     {"epic", "gap", "turn", "reason", "created"},
+		// 00079_gap_reconcile.sql. Each turn's stall mark, its tasks, runs and actions, is from 00128_gap_turn_marks.sql.
+		"epic_gap_turns":     {"epic", "gap", "turn", "reason", "created", "tasks", "runs", "actions"},
 		"epic_review_reruns": {"epic", "reviewer", "turn", "position", "created"},
 		// The amendments of the epics' Requirement evidence items, from 00052_evidence_amendments.sql.
 		"epic_amendments": {

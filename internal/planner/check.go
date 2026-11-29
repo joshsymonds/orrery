@@ -378,32 +378,6 @@ func calledQuestionReason(
 	return ""
 }
 
-// checkSpentGaps returns one refusal for each rerun_review action of ret that names a reviewer whose gap, "reviewer:" and
-// the reviewer's name, has had store.GapTurnBound planner turns in turns, the planner turns each gap of the epic was
-// given before the checked turn. Such a gap goes to the owner, so the planner declares it in unresolvable instead. An
-// action that names no reviewer gets none; checkNeededFields refuses it.
-func checkSpentGaps(ret Return, turns []store.GapTurn) []string {
-	var refusals []string
-	for i, action := range ret.Actions {
-		if action.Kind != store.ActionRerunReview || action.Reviewer == "" {
-			continue
-		}
-		gap := "reviewer:" + action.Reviewer
-		given := 0
-		for _, turn := range turns {
-			if turn.Gap == gap {
-				given++
-			}
-		}
-		if given >= store.GapTurnBound {
-			refusals = append(refusals, fmt.Sprintf(
-				`actions[%d] "%s" %s: gap %s has had its %d planner turns; declare it in unresolvable instead`,
-				i, action.Kind, argReviewer, gap, store.GapTurnBound))
-		}
-	}
-	return refusals
-}
-
 // gapTriggerPrefix is the prefix of the id of each trigger a gap round writes for a live gap.
 const gapTriggerPrefix = "gap:"
 

@@ -88,7 +88,7 @@ func TestParkBoundCheckCall(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			check := returnCheck(context.Background(), parked, store.Review{}, testResolver{}, nil, tc.bound)
+			check := returnCheck(context.Background(), parked, store.Review{}, testResolver{}, tc.bound)
 			if got := check(json.RawMessage(tc.ret)); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("returnCheck() = %q, want %q", got, tc.want)
 			}

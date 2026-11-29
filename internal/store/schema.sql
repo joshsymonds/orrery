@@ -615,7 +615,7 @@ CREATE TABLE epic_gap_turns (
     gap TEXT NOT NULL,
     turn INTEGER NOT NULL,
     reason TEXT NOT NULL,
-    created INTEGER NOT NULL,
+    created INTEGER NOT NULL, tasks INTEGER NOT NULL DEFAULT 0, runs INTEGER NOT NULL DEFAULT 0, actions INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (epic, gap, turn)
 );
 CREATE TABLE epic_review_reruns (
@@ -1291,6 +1291,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,127,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,128,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

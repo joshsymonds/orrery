@@ -38,6 +38,9 @@ type Store interface {
 	RateLimit(ctx context.Context, session string) (store.RateLimit, bool, error)
 	Follows(ctx context.Context) ([]store.LabelFollow, error)
 	GapTurns(ctx context.Context, epic string) ([]store.GapTurn, error)
+	EpicPlannerActions(ctx context.Context, epic string) ([]store.PlannerAction, error)
+	NodeRuns(ctx context.Context, epic string) ([]store.NodeRun, error)
+	StallMark(ctx context.Context, epic string) (store.StallMark, error)
 	BoundChain(ctx context.Context, epic string) (store.BoundChain, error)
 	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
 	MoveEpicBase(ctx context.Context, epic, from, to string, at time.Time) (bool, error)
@@ -316,15 +319,15 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the spent lines of turn %d of epic %s: %w", turn.Seq, epic, err)
 	}
-	gapTurns, err := r.store.GapTurns(ctx, epic)
+	gaps, err := GapHistory(ctx, r.store, row, triggers)
 	if err != nil {
-		return "", fmt.Errorf("read the gap turns of epic %s: %w", epic, err)
+		return "", fmt.Errorf("read the gap history of turn %d of epic %s: %w", turn.Seq, epic, err)
 	}
 	chain, err := r.store.BoundChain(ctx, epic)
 	if err != nil {
 		return "", fmt.Errorf("read the park bound of epic %s: %w", epic, err)
 	}
-	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, Held{Chain: chain})
+	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, Held{Chain: chain, Gaps: gaps})
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
 	}
@@ -342,7 +345,7 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 		ReadOnly:    true,
 		Epic:        row.ID,
 		Purpose:     fmt.Sprintf("Plan turn %d of %s.", turn.Seq, epicSlug(row.ID)),
-		ReturnCheck: returnCheck(ctx, row, review, r.resolve, priorGapTurns(gapTurns, triggers), chain.Seq != 0),
+		ReturnCheck: returnCheck(ctx, row, review, r.resolve, chain.Seq != 0),
 	})
 	if id != "" {
 		if setErr := r.recordStep(ctx, epic, turn.Seq, id); setErr != nil {
@@ -825,21 +828,18 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 // Any other return gets the refusals of Check, against the epic's Requirement ids and its tasks, whose tasks a depends_on
 // entry may name, and the gates and judges that resolve answers for epic, then those of checkAmendKeeps against the
 // epic's Requirements, then those of checkClosureTasks against the epic's phase, then those of checkCloses against the
-// epic's phase and the findings of review that the next closure round checks, then those of checkSpentGaps against
-// gapTurns, the planner turns each gap of the epic was given before the checked turn, for the rerun_review actions that
-// name a reviewer whose gap has spent its turns, then those of checkCall, by bound, whether the park epic holds is at
-// the bound of its chain and waits on the planner's call, then those of checkQuestionCalls against the epic's questions,
-// so each open question a planner turn asked takes its call. Coverage and the spent lines are not refusals: the prompt names
-// them. When epic holds a planner-class park that is not at the bound, a return with no action and no question gets one
-// more line from checkPark, which names the park reason; at the bound, checkCall refuses that return instead. A question
-// park is not checked, since its park question answers it. The gate resolves under ctx without its cancellation, so the
-// turn that started the step ending does not refuse its return.
+// epic's phase and the findings of review that the next closure round checks, then those of checkCall, by bound, whether
+// the park epic holds is at the bound of its chain and waits on the planner's call, then those of checkQuestionCalls
+// against the epic's questions, so each open question a planner turn asked takes its call. Coverage and the spent lines
+// are not refusals: the prompt names them. When epic holds a planner-class park that is not at the bound, a return with
+// no action and no question gets one more line from checkPark, which names the park reason; at the bound, checkCall
+// refuses that return instead. A question park is not checked, since its park question answers it. The gate resolves
+// under ctx without its cancellation, so the turn that started the step ending does not refuse its return.
 func returnCheck(
 	ctx context.Context,
 	epic store.EpicRow,
 	review store.Review,
 	resolve Resolver,
-	gapTurns []store.GapTurn,
 	bound bool,
 ) func(value json.RawMessage) []string {
 	requirements := make([]string, 0, len(epic.Requirements))
@@ -867,7 +867,6 @@ func returnCheck(
 		refusals = append(refusals, checkAmendKeeps(ret, epic.Requirements)...)
 		refusals = append(refusals, checkClosureTasks(ret, epic.Phase)...)
 		refusals = append(refusals, checkCloses(ret, epic.Phase, open)...)
-		refusals = append(refusals, checkSpentGaps(ret, gapTurns)...)
 		refusals = append(refusals, checkCall(ret, bound)...)
 		refusals = append(refusals, checkQuestionCalls(ret, epic.Questions)...)
 		if bound {

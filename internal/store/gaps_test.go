@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -202,38 +201,9 @@ func TestCompleteTurnRefusesUnknownRecommendation(t *testing.T) {
 	}
 }
 
-// TestGapTurnsStopAtTwo checks that a gap takes two planner turns, that a third is refused with ErrGapSpent, and that
-// GapTurns holds exactly the two.
-func TestGapTurnsStopAtTwo(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openIntegrateStore(t)
-	const gap = "gap-a"
-	if err := s.RecordGapTurn(ctx, integrateEpic, gap, 1, "first turn", gapsAt()); err != nil {
-		t.Fatalf("RecordGapTurn of turn 1: %v", err)
-	}
-	if err := s.RecordGapTurn(ctx, integrateEpic, gap, 2, "second turn", gapsAt()); err != nil {
-		t.Fatalf("RecordGapTurn of turn 2: %v", err)
-	}
-	if err := s.RecordGapTurn(ctx, integrateEpic, gap, 3, "third turn", gapsAt()); !errors.Is(err, ErrGapSpent) {
-		t.Fatalf("RecordGapTurn of turn 3 = %v, want an error matching %v", err, ErrGapSpent)
-	}
-
-	got, err := s.GapTurns(ctx, integrateEpic)
-	if err != nil {
-		t.Fatalf("GapTurns: %v", err)
-	}
-	want := []GapTurn{
-		{Gap: gap, Turn: 1, Reason: "first turn", Created: gapsAt()},
-		{Gap: gap, Turn: 2, Reason: "second turn", Created: gapsAt()},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("GapTurns = %+v, want %+v", got, want)
-	}
-}
-
-// TestRecordGapTurnRepeatChangesNothing checks that recording a gap and turn already recorded returns nil, keeps the
-// first record's reason, and spends none of the gap's turns, so the gap still takes its second turn after the repeat.
+// TestRecordGapTurnRepeatChangesNothing checks that recording a gap and turn already recorded returns nil and keeps the
+// first record's reason, so the gap still takes its second turn after the repeat, and that each record holds the epic's
+// StallMark.
 func TestRecordGapTurnRepeatChangesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -249,13 +219,17 @@ func TestRecordGapTurnRepeatChangesNothing(t *testing.T) {
 		t.Fatalf("RecordGapTurn of turn 2 after the repeat: %v", err)
 	}
 
+	mark, err := s.StallMark(ctx, integrateEpic)
+	if err != nil {
+		t.Fatalf("StallMark: %v", err)
+	}
 	got, err := s.GapTurns(ctx, integrateEpic)
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
 	}
 	want := []GapTurn{
-		{Gap: gap, Turn: 1, Reason: "first", Created: gapsAt()},
-		{Gap: gap, Turn: 2, Reason: "second", Created: gapsAt()},
+		{Gap: gap, Turn: 1, Reason: "first", Created: gapsAt(), Mark: mark},
+		{Gap: gap, Turn: 2, Reason: "second", Created: gapsAt(), Mark: mark},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("GapTurns = %+v, want %+v", got, want)

@@ -3,6 +3,7 @@ package kinds
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -30,22 +31,22 @@ func TestConcludeStartsGapRoundForLiveGaps(t *testing.T) {
 	}
 }
 
-// TestConcludeLeavesDeclaredAndSpentGapsOutOfGapRound: a gap the latest turn declared and a gap given two planner turns
-// are not live, so the round gives a turn to the third gap alone.
-func TestConcludeLeavesDeclaredAndSpentGapsOutOfGapRound(t *testing.T) {
+// TestConcludeLeavesDeclaredAndUnmovedGapsOutOfGapRound: a gap the latest turn declared is not live, and a gap given a
+// planner turn that the epic has not moved since is live but not due, so the round gives a turn to the third gap alone.
+func TestConcludeLeavesDeclaredAndUnmovedGapsOutOfGapRound(t *testing.T) {
 	t.Parallel()
 	review := store.Review{Frozen: testRev, Verdicts: []store.ReviewVerdict{
 		{Position: 1, Reviewer: "declared", Verdict: "gap", Reason: "declared reason"},
-		{Position: 2, Reviewer: "spent", Verdict: "gap", Reason: "spent reason"},
+		{Position: 2, Reviewer: "unmoved", Verdict: "gap", Reason: "unmoved reason"},
 		{Position: 3, Reviewer: "live", Verdict: "gap", Reason: "live reason"},
 	}}
 	rows := concludeRows(review)
+	rows.Mark = store.StallMark{Tasks: 1, Runs: 4, Actions: 2}
 	rows.Unresolvable = []store.GapDeclaration{{
 		Gap: "reviewer:declared", Reason: "declared reason", Recommended: store.ChoiceRelease,
 	}}
 	rows.GapTurns = []store.GapTurn{
-		{Gap: "reviewer:spent", Turn: 1, Reason: "first turn"},
-		{Gap: "reviewer:spent", Turn: 2, Reason: "second turn"},
+		{Gap: "reviewer:unmoved", Turn: 1, Reason: "first turn", Mark: rows.Mark},
 	}
 	got := Conclude{}.Decide(nodeWith(testRev, false), rows)
 	want := Action{Kind: ActGapRound, Gaps: []Gap{{Key: "reviewer:live", Reason: "reviewer live: live reason"}}}
@@ -54,14 +55,75 @@ func TestConcludeLeavesDeclaredAndSpentGapsOutOfGapRound(t *testing.T) {
 	}
 }
 
-// TestConcludeEndsWithGapsOnceNoGapIsLive: once the gap has had its two planner turns, the conclusion ends with gaps,
-// with the body and a question that lists each turn's reason and recommends correct. A gap declared with release gets
-// the question that recommends release.
+// TestConcludeGapRoundWhenTheEpicMovedOrWasKicked: a gap whose last turn moved nothing is due a round once the epic's
+// StallMark has moved since that turn, or once a kick came after it, since a kick moves no count. A kick before the turn,
+// a decision that is no kick, and an answer to a question give the gap no round.
+func TestConcludeGapRoundWhenTheEpicMovedOrWasKicked(t *testing.T) {
+	t.Parallel()
+	turned := time.Unix(1000, 0)
+	turnMark := store.StallMark{Tasks: 1, Runs: 4, Actions: 2}
+	after := turned.Add(time.Second)
+	before := turned.Add(-time.Second)
+	want := Action{Kind: ActGapRound, Gaps: []Gap{{
+		Key: "reviewer:test_parsimony", Reason: "reviewer test_parsimony: " + parsimonyGapReason,
+	}}}
+	none := Action{Kind: ActNone}
+	tests := []struct {
+		name      string
+		mark      store.StallMark
+		decisions []store.EpicDecision
+		want      Action
+	}{
+		{name: "the mark moved since the turn", mark: store.StallMark{Tasks: 1, Runs: 5, Actions: 2}, want: want},
+		{
+			name: "an owner kick after the turn", mark: turnMark, want: want,
+			decisions: []store.EpicDecision{{ID: "owner-kick:2", Time: after}},
+		},
+		{
+			name: "a kick by another maker after the turn", mark: turnMark, want: want,
+			decisions: []store.EpicDecision{{ID: "kick:2", Time: after}},
+		},
+		{
+			name: "a kick before the turn", mark: turnMark, want: none,
+			decisions: []store.EpicDecision{{ID: "owner-kick:2", Time: before}},
+		},
+		{
+			name: "a decision after the turn that is no kick", mark: turnMark, want: none,
+			decisions: []store.EpicDecision{{ID: "decision:3", Time: after}},
+		},
+		{
+			name: "an answer to a question after the turn", mark: turnMark, want: none,
+			decisions: []store.EpicDecision{{ID: "owner-kick:2", Question: 4, Time: after}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rows := concludeRows(parsimonyReview())
+			rows.Mark = tc.mark
+			rows.Epic.Decisions = tc.decisions
+			rows.GapTurns = []store.GapTurn{{
+				Gap: "reviewer:test_parsimony", Turn: 1, Reason: "first turn", Created: turned, Mark: turnMark,
+			}}
+			got := Conclude{}.Decide(nodeWith(testRev, false), rows)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Decide() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestConcludeEndsWithGapsOnceNoGapIsLive: once every gap is declared, the conclusion ends with gaps, with the body and a
+// question that lists each gap's declaration and each turn's reason. A gap declared with correct gets the question that
+// recommends correct, and a gap declared with release gets the question that recommends release.
 func TestConcludeEndsWithGapsOnceNoGapIsLive(t *testing.T) {
 	t.Parallel()
 	body := EndingBody(phaseEndedWithGaps, []string{"reviewer test_parsimony: " + parsimonyGapReason}, nil)
-	spent := concludeRows(parsimonyReview())
-	spent.GapTurns = []store.GapTurn{
+	correct := concludeRows(parsimonyReview())
+	correct.Unresolvable = []store.GapDeclaration{{
+		Gap: "reviewer:test_parsimony", Reason: "the planner cannot tell", Recommended: store.ChoiceCorrect,
+	}}
+	correct.GapTurns = []store.GapTurn{
 		{Gap: "reviewer:test_parsimony", Turn: 1, Reason: "first answer"},
 		{Gap: "reviewer:test_parsimony", Turn: 2, Reason: "second answer"},
 	}
@@ -75,11 +137,11 @@ func TestConcludeEndsWithGapsOnceNoGapIsLive(t *testing.T) {
 		want store.GapsQuestion
 	}{
 		{
-			name: "spent gap asks correct with each turn's reason",
-			rows: spent,
+			name: "gap declared with correct asks correct with the declaration and each turn's reason",
+			rows: correct,
 			want: store.GapsQuestion{
 				Gaps: []string{"reviewer test_parsimony: " + parsimonyGapReason +
-					" (turn 1: first answer; turn 2: second answer)"},
+					" (planner: the planner cannot tell; turn 1: first answer; turn 2: second answer)"},
 				Recommended: store.ChoiceCorrect,
 				Why:         "correct for: reviewer:test_parsimony",
 			},

@@ -109,10 +109,10 @@ func TestGapRoundStartsPlanWithTriggersAndTurns(t *testing.T) {
 	}
 }
 
-// TestGapRoundSecondRoundThenEndsAskingOwner: once the first round's plan ends with the gap still there, the
-// conclusion starts a second round, which gives the gap its second turn. Once that plan ends, the epic ends
-// ended_with_gaps with no third round, and asks the owner one question that holds both turns' reasons.
-func TestGapRoundSecondRoundThenEndsAskingOwner(t *testing.T) {
+// TestGapRoundUnmovedTurnGetsNoSecondRound: a gap round whose planner turn moves nothing gives the gap no second round.
+// Once that turn is completed, the conclusion starts no round and the epic is not ended: it asks the owner no question
+// and rests in review, where the stall check judges it.
+func TestGapRoundUnmovedTurnGetsNoSecondRound(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openRunStore(t)
@@ -121,36 +121,25 @@ func TestGapRoundSecondRoundThenEndsAskingOwner(t *testing.T) {
 
 	completeTurn(t, s, gapRoundPlanned())
 	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
-	if run := runAt(t, s, "conclude/G2/fix"); run.State != store.NodeRunning {
-		t.Fatalf("second gap round plan = %+v, want it running", run)
-	}
 	turns, err := s.GapTurns(ctx, runEpic)
 	if err != nil {
 		t.Fatalf("GapTurns: %v", err)
 	}
-	if len(turns) != 2 || turns[1].Turn != 2 {
-		t.Fatalf("gap turns = %+v, want turns 1 and 2 of the gap", turns)
+	if len(turns) != 1 || turns[0].Turn != 1 {
+		t.Fatalf("gap turns = %+v, want turn 1 of %s alone", turns, gapRoundGap)
 	}
-
-	completeTurn(t, s, gapRoundPlanned())
-	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
-	if phase := epicOf(t, s).Phase; phase != "ended_with_gaps" {
-		t.Errorf("epic phase = %q, want ended_with_gaps", phase)
-	}
-	if paths, want := gapRoundPaths(t, s), []string{"conclude/G1/fix", "conclude/G2/fix"}; !slices.Equal(paths, want) {
+	if paths, want := gapRoundPaths(t, s), []string{"conclude/G1/fix"}; !slices.Equal(paths, want) {
 		t.Errorf("gap round plans = %q, want %q", paths, want)
+	}
+	if phase := epicOf(t, s).Phase; phase == "ended_with_gaps" {
+		t.Errorf("epic phase = %q, want the epic to rest in review", phase)
 	}
 	questions, err := s.OpenQuestions(ctx, runEpic)
 	if err != nil {
 		t.Fatalf("OpenQuestions: %v", err)
 	}
-	if len(questions) != 1 || questions[0].Label != store.GapsLabel {
-		t.Fatalf("open questions = %+v, want one gaps question", questions)
-	}
-	for _, turn := range []string{"turn 1: " + gapRoundFullReason, "turn 2: " + gapRoundFullReason} {
-		if !strings.Contains(questions[0].Text, turn) {
-			t.Errorf("gaps question %q does not hold %q", questions[0].Text, turn)
-		}
+	if len(questions) != 0 {
+		t.Errorf("open questions = %+v, want none while the epic rests", questions)
 	}
 }
 

@@ -73,6 +73,10 @@ const (
 	reviewLoopOpenGapCause = "gap open:security-1: security-1: open after 2 rounds\nverdicts:\n- security: fails\n" +
 		"- tests: holds\nledger:\n- security-1 (security): confirmed: claim: the claim; reason: a reason\n" +
 		"  closure round 1: open: checked\n  closure round 2: open: checked"
+	// reviewLoopStallPark is the stall park's reason of an epic that rests in review after its gap round's turn moved
+	// nothing: the epic is correcting with no open task, its conclusion still runs, and no plan run is running.
+	reviewLoopStallPark = "no progress since the last pass; phase correcting; open tasks: none; running node runs: conclude; " +
+		"no plan run was running"
 )
 
 // The returns the test steps keep: a reviewer's gate return with one finding, a verifier's return confirming it, and a
@@ -372,6 +376,15 @@ func reviewLoopWantEnd(t *testing.T, got reviewLoopOutcome, phase, body string) 
 	}
 }
 
+// reviewLoopWantStallPark fails the test unless the epic of got is parked with the stall park, which the stall check gives
+// an epic at rest that no plan run is working on.
+func reviewLoopWantStallPark(t *testing.T, got reviewLoopOutcome) {
+	t.Helper()
+	if park := epicOf(t, got.s).ParkClass; park != store.ParkClassStall {
+		t.Errorf("park class = %q, want the stall park %q", park, store.ParkClassStall)
+	}
+}
+
 // reviewLoopWantClean fails the test unless the epic of got is clean. A clean ending adds no tell (store.Store.EndEpic),
 // so there is no body to look for.
 func reviewLoopWantClean(t *testing.T, got reviewLoopOutcome) {
@@ -478,10 +491,10 @@ func TestReviewLoopClosedFindingEndsCleanInRoundOne(t *testing.T) {
 	reviewLoopWantClean(t, got)
 }
 
-// TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps: a confirmed finding that its closure leaves open in both rounds
-// wakes a fix plan in each round. Once the rounds run out, the finding's gap gets a gap round of its own in each of two
-// rounds, and the epic ends ended_with_gaps, naming the finding.
-func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
+// TestReviewLoopFindingOpenAfterTwoRoundsParksAfterUnmovedGapRound: a confirmed finding that its closure leaves open in
+// both rounds wakes a fix plan in each round. Once the rounds run out, the finding's gap gets one gap round, whose planner
+// turn moves nothing, so no second round starts. The epic is not ended: it rests in review, and the stall check parks it.
+func TestReviewLoopFindingOpenAfterTwoRoundsParksAfterUnmovedGapRound(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopFindingScript("open", "open"))
 
@@ -504,16 +517,16 @@ func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
 	}
 	reviewLoopWantCauses(t, got, []string{
 		reviewLoopCreatedCause, reviewLoopRoundOneCause, reviewLoopRoundTwoCause, reviewLoopOpenGapCause,
-		reviewLoopOpenGapCause,
 	})
-	reviewLoopWantEnd(t, got, "ended_with_gaps",
-		kinds.EndingBody("ended_with_gaps", []string{"security-1: open after 2 rounds"}, nil))
+	reviewLoopWantEnd(t, got, "correcting", reviewLoopStallPark)
+	reviewLoopWantStallPark(t, got)
 }
 
-// TestReviewLoopCostlyReviewerEndsWithGap: a reviewer whose two tries both end costly gives a gap, which the review keeps
-// as its verdict. The reviewer is started once more than the others, its second try is the last, and the gap gets two
-// gap rounds, after which the epic ends ended_with_gaps naming the reviewer.
-func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
+// TestReviewLoopCostlyReviewerParksAfterUnmovedGapRound: a reviewer whose two tries both end costly gives a gap, which the
+// review keeps as its verdict. The reviewer is started once more than the others, its second try is the last, and the
+// gap gets one gap round, whose planner turn moves nothing. No second round starts, so the epic is not ended: it rests in
+// review, and the stall check parks it.
+func TestReviewLoopCostlyReviewerParksAfterUnmovedGapRound(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopCostlyScript())
 
@@ -530,10 +543,10 @@ func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
 	}
 	reviewLoopWantStarts(t, got, []string{"security", "security", "tests"})
 	reviewLoopWantCauses(t, got, []string{
-		reviewLoopCreatedCause, reviewLoopGapCause, reviewLoopGapRoundCause, reviewLoopGapRoundCause,
+		reviewLoopCreatedCause, reviewLoopGapCause, reviewLoopGapRoundCause,
 	})
-	reviewLoopWantEnd(t, got, "ended_with_gaps",
-		kinds.EndingBody("ended_with_gaps", []string{"reviewer security: " + reason}, nil))
+	reviewLoopWantEnd(t, got, "correcting", reviewLoopStallPark)
+	reviewLoopWantStallPark(t, got)
 }
 
 // TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean: a reviewer step the engine restarts reruns without a cost. Two
