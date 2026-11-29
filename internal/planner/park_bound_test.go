@@ -96,12 +96,12 @@ func TestParkBoundCheckCall(t *testing.T) {
 	}
 }
 
-// TestParkBoundPromptShowsTheChain checks that the prompt of a turn whose epic holds a park at the bound of its chain has
-// the Park bound section between Triggers and Spent lines, with the park, its chain's earlier parks, the actions on it
-// and what changed since its previous park, and that a turn with no such park has no Park bound section.
-func TestParkBoundPromptShowsTheChain(t *testing.T) {
+// TestChainOnEveryParkPromptShowsTheChain checks that the prompt of a turn whose epic holds a planner park has the Park
+// chain section between Triggers and Spent lines, with the park, its chain's earlier parks, the actions on it and what
+// changed since its previous park, and that a turn with no planner park has no Park chain section.
+func TestChainOnEveryParkPromptShowsTheChain(t *testing.T) {
 	t.Parallel()
-	chain := store.BoundChain{
+	chain := store.ParkChain{
 		Seq: 3, Park: "release step 1 failed: blocked",
 		Earlier: []string{"merge of origin's commit c1 conflicts", "release step 1 failed: blocked"},
 		Actions: []string{"resume release: the restart cut the step short (taken)"},
@@ -111,7 +111,7 @@ func TestParkBoundPromptShowsTheChain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
-	const section = "\n## Park bound\n" +
+	const section = "\n## Park chain\n" +
 		"Park: release step 1 failed: blocked\n" +
 		"Earlier parks on this chain:\n" +
 		"- merge of origin's commit c1 conflicts\n" +
@@ -127,8 +127,8 @@ func TestParkBoundPromptShowsTheChain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Prompt with no bound chain: %v", err)
 	}
-	if strings.Contains(plain, "## Park bound") {
-		t.Errorf("prompt with no park at the bound has a Park bound section:\n%s", plain)
+	if strings.Contains(plain, "## Park chain") {
+		t.Errorf("prompt with no planner park has a Park chain section:\n%s", plain)
 	}
 }
 
@@ -184,7 +184,7 @@ func parkRunnerEpicAndRetry(t *testing.T, s *store.Store, n int) {
 }
 
 // TestParkBoundRunnerTurnCallsTheParkAtTheBound checks a planner turn on an epic whose third node park came to a chain
-// holding two taken retries: the turn's prompt shows the chain in its Park bound section, its return check refuses a
+// holding two taken retries: the turn's prompt shows the chain in its Park chain section, its return check refuses a
 // return that makes no call, and the turn's park_new and retry_epic, carried out by the next pass, end the park.
 func TestParkBoundRunnerTurnCallsTheParkAtTheBound(t *testing.T) {
 	t.Parallel()
@@ -208,7 +208,7 @@ func TestParkBoundRunnerTurnCallsTheParkAtTheBound(t *testing.T) {
 		t.Fatalf("steps started = %d, want 1", len(starts))
 	}
 	inOrder(t, starts[0].Prompt,
-		"## Park bound\nPark: "+boundParkReason(3)+"\n",
+		"## Park chain\nPark: "+boundParkReason(3)+"\n",
 		"Earlier parks on this chain:\n- "+boundParkReason(1)+"\n- "+boundParkReason(2)+"\n",
 		"Planner actions on this chain:\n- retry epic: the check runs again (taken)\n"+
 			"- retry epic: the check runs again (taken)\n",

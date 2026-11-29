@@ -52,9 +52,9 @@ func readoptTurnCheck(
 	if gapTurnsErr != nil {
 		return nil, fmt.Errorf("read the gap turns of epic %s: %w", turn.Epic, gapTurnsErr)
 	}
-	chain, chainErr := st.BoundChain(ctx, turn.Epic)
+	chain, chainErr := st.ParkChain(ctx, turn.Epic)
 	if chainErr != nil {
-		return nil, fmt.Errorf("read the park bound of epic %s: %w", turn.Epic, chainErr)
+		return nil, fmt.Errorf("read the park chain of epic %s: %w", turn.Epic, chainErr)
 	}
-	return returnCheck(ctx, epic, review, resolve, priorGapTurns(gapTurns, triggers), chain.Seq != 0), nil
+	return returnCheck(ctx, epic, review, resolve, priorGapTurns(gapTurns, triggers), chain.Bound), nil
 }

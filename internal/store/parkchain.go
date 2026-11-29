@@ -8,36 +8,39 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// BoundChain is the chain of the planner park an epic holds at the bound of its chain, which waits on the planner's call:
-// whether the park is the same problem as an earlier park of the chain, back with no progress, or a new one. Seq and Park
-// are the seq and reason of the held park. Earlier holds the reason of each earlier park of the chain, in park order.
-// Actions holds one line for each planner action taken or refused on the chain, as actionLines gives it. Changes holds
-// what moved in the epic since the chain's previous park, as changeLines gives it. The zero BoundChain is no such park.
-type BoundChain struct {
+// ParkChain is the chain of the planner park an epic holds, whatever state the park's row is in: whether the park is
+// the same problem as an earlier park of the chain, back with no progress, or a new one. Seq and Park are the seq and
+// reason of the held park. Earlier holds the reason of each earlier park of the chain, in park order. Actions holds one
+// line for each planner action taken or refused on the chain, as actionLines gives it. Changes holds what moved in the
+// epic since the chain's previous park, as changeLines gives it, and is empty when the chain has no earlier park. Bound
+// reports whether the park is at the bound of its chain and waits on the planner's call. The zero ParkChain is no
+// planner park.
+type ParkChain struct {
 	Seq     int64
 	Park    string
 	Earlier []string
 	Actions []string
 	Changes []string
+	Bound   bool
 }
 
-// BoundChain returns the chain of the park epic holds at the bound of its chain and waiting on the planner's call, or the
-// zero BoundChain when it holds none. An unknown epic is ErrNoEpic.
-func (s *Store) BoundChain(ctx context.Context, epic string) (BoundChain, error) {
+// ParkChain returns the chain of the planner park epic holds, or the zero ParkChain when it holds none. An unknown epic
+// is ErrNoEpic.
+func (s *Store) ParkChain(ctx context.Context, epic string) (ParkChain, error) {
 	queries := sqlcgen.New(s.read)
 	head, err := epicHead(ctx, queries, epic)
 	if err != nil {
-		return BoundChain{}, err
+		return ParkChain{}, err
 	}
-	held, found, err := heldBoundPark(ctx, queries, epic, head)
+	held, found, err := heldPlannerPark(ctx, queries, epic, head)
 	if err != nil || !found {
-		return BoundChain{}, err
+		return ParkChain{}, err
 	}
 	parks, err := queries.ListEpicChainParks(ctx, sqlcgen.ListEpicChainParksParams{Epic: epic, Chain: held.Chain})
 	if err != nil {
-		return BoundChain{}, fmt.Errorf("list parks of chain %d of epic %s: %w", held.Chain, epic, err)
+		return ParkChain{}, fmt.Errorf("list parks of chain %d of epic %s: %w", held.Chain, epic, err)
 	}
-	chain := BoundChain{Seq: held.Seq, Park: held.Reason}
+	chain := ParkChain{Seq: held.Seq, Park: held.Reason, Bound: held.State == parkStateBound}
 	var previous sqlcgen.EpicPark
 	for _, park := range parks {
 		if park.Seq < held.Seq {
@@ -47,14 +50,14 @@ func (s *Store) BoundChain(ctx context.Context, epic string) (BoundChain, error)
 	}
 	actions, err := chainActions(ctx, queries, epic, held.Chain)
 	if err != nil {
-		return BoundChain{}, err
+		return ParkChain{}, err
 	}
 	if chain.Actions, err = actionLines(actions); err != nil {
-		return BoundChain{}, err
+		return ParkChain{}, err
 	}
 	if previous.Seq != 0 {
 		if chain.Changes, err = changeLines(ctx, queries, epic, previous, held); err != nil {
-			return BoundChain{}, err
+			return ParkChain{}, err
 		}
 	}
 	return chain, nil

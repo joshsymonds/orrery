@@ -415,16 +415,28 @@ func boundHeldPark(
 	return true, nil
 }
 
-// heldBoundPark returns the row of the planner park epic holds when that park is at the bound of its chain and waits on
-// the planner's call, and whether epic holds such a park. A release_step park is never at the bound, so it is never
-// returned, whatever state a row of it holds. head is the epic's head row.
-func heldBoundPark(
+// heldPlannerPark returns the row of the planner park epic holds, whatever state the row is in, and whether epic holds
+// one. head is the epic's head row.
+func heldPlannerPark(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, head sqlcgen.Epic,
 ) (sqlcgen.EpicPark, bool, error) {
 	if !plannerParked(head.Parked, head.ParkClass) {
 		return sqlcgen.EpicPark{}, false, nil
 	}
 	held, found, err := latestEpicPark(ctx, queries, epic)
+	if err != nil || !found {
+		return sqlcgen.EpicPark{}, false, err
+	}
+	return held, true, nil
+}
+
+// heldBoundPark returns the row of the planner park epic holds when that park is at the bound of its chain and waits on
+// the planner's call, and whether epic holds such a park. A release_step park is never at the bound, so it is never
+// returned, whatever state a row of it holds. head is the epic's head row.
+func heldBoundPark(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, head sqlcgen.Epic,
+) (sqlcgen.EpicPark, bool, error) {
+	held, found, err := heldPlannerPark(ctx, queries, epic, head)
 	if err != nil || !found || held.State != parkStateBound || boundless(held.Class) {
 		return sqlcgen.EpicPark{}, false, err
 	}

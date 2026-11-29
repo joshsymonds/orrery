@@ -70,8 +70,8 @@ func requireReleasePark(t *testing.T, s *Store, reason string) {
 	if !slices.Contains(pendingCauses(t, s), reason) {
 		t.Errorf("pending triggers = %v, want one that wakes the planner with %q", pendingCauses(t, s), reason)
 	}
-	if chain := boundChainOf(t, s); chain.Seq != 0 {
-		t.Errorf("bound chain = %+v, want none: a release stop is outside the park bound", chain)
+	if chain := epicParkChain(t, s); chain.Bound {
+		t.Errorf("park chain = %+v, want not at the bound: a release stop is outside the park bound", chain)
 	}
 }
 
@@ -154,7 +154,7 @@ func TestReplanRerunsStepsParkRefusalsNotBound(t *testing.T) {
 	if got := pendingCauses(t, s); !reflect.DeepEqual(got, want) {
 		t.Errorf("pending triggers after two refusals = %v, want %v", got, want)
 	}
-	if chain := boundChainOf(t, s); chain.Seq != 0 {
-		t.Errorf("bound chain after two refusals = %+v, want none: a release stop is outside the park bound", chain)
+	if chain := epicParkChain(t, s); chain.Bound {
+		t.Errorf("park chain after two refusals = %+v, want not at the bound: a release stop is outside the park bound", chain)
 	}
 }
