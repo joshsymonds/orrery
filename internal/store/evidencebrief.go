@@ -306,35 +306,103 @@ func (s *Store) CapturesAt(ctx context.Context, repository, commit string) ([]Ca
 	return capturesOf(ctx, queries, stored)
 }
 
-// AttachCapture attaches the ended capture to each of runs, in one write, and returns the runs as stored, in the order
-// given. Each run that is waiting or gathering takes the capture's id, its exit, timeout and logs, and the artifacts its
-// item names: the capture's file of each path, or a missing file when the capture kept none. A run whose capture timed out
-// or exited EnvironmentExit ends not captured, and a run whose capture has another reason ends with that reason (see
-// attachNotCaptured). Any other run moves to judging. A capture that is not ended is ErrEvidenceState, and one that does
-// not exist ErrNoCapture. A run that names no stored run is ErrNoEvidenceRun, and one that is not waiting or gathering
-// ErrEvidenceState. Any refusal changes nothing. at is when the capture was attached, and the time each run it ends not
-// captured ends.
+// AttachCapture attaches the capture to each of runs, in one write, and returns the runs as stored, in the order given.
+// A capture that is still running is joined to each run that is waiting or gathering: the capture is linked to the run,
+// so Capture.Briefs names it, and the run keeps its state. Its gatherer keeps it gathering while the capture runs, and
+// SettleCaptureBriefs attaches the capture to it once the capture ends. A joined run is returned with no capture id,
+// exit or logs. An ended capture is attached to each run that is waiting or gathering, and linked to it: the run takes
+// the capture's id, its exit, timeout and logs, and the artifacts its item names, which are the capture's file of each
+// path or a missing file when the capture kept none. A run whose capture timed out or exited EnvironmentExit ends not
+// captured, and a run whose capture has another reason ends with that reason (see attachNotCaptured). Any other run
+// moves to judging. A capture that does not exist is ErrNoCapture. A run that names no stored run is ErrNoEvidenceRun,
+// and one that is not waiting or gathering ErrEvidenceState. Any refusal changes nothing. at is when the ended capture
+// was attached, and the time each run it ends not captured ends.
 func (s *Store) AttachCapture(ctx context.Context, capture string, runs []string, at time.Time) ([]EvidenceRun, error) {
 	var attached []EvidenceRun
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		state, err := captureState(ctx, queries, capture)
+		if err != nil {
+			return err
+		}
+		if state == captureRunning {
+			attached, err = joinRuns(ctx, queries, capture, runs)
+			return err
+		}
 		ended, err := endedCapture(ctx, queries, capture)
 		if err != nil {
 			return err
 		}
-		attached = make([]EvidenceRun, 0, len(runs))
-		for _, id := range runs {
-			run, attachErr := attachRun(ctx, queries, ended, id, at)
-			if attachErr != nil {
-				return attachErr
-			}
-			attached = append(attached, run)
-		}
-		return nil
+		attached, err = attachEndedRuns(ctx, queries, ended, runs, at)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return attached, nil
+}
+
+// joinRuns joins the running capture to each of runs, in order, as AttachCapture describes, and returns the runs as
+// stored.
+func joinRuns(ctx context.Context, queries *sqlcgen.Queries, capture string, runs []string) ([]EvidenceRun, error) {
+	joined := make([]EvidenceRun, 0, len(runs))
+	for _, id := range runs {
+		run, err := joinRun(ctx, queries, capture, id)
+		if err != nil {
+			return nil, err
+		}
+		joined = append(joined, run)
+	}
+	return joined, nil
+}
+
+// joinRun links the running capture to the run with id, as AttachCapture describes, and returns the run as stored. The
+// run keeps its state. A run that is not waiting or gathering is ErrEvidenceState, and one that names no stored run
+// ErrNoEvidenceRun.
+func joinRun(ctx context.Context, queries *sqlcgen.Queries, capture, id string) (EvidenceRun, error) {
+	if err := requireBriefOpen(ctx, queries, id); err != nil {
+		return EvidenceRun{}, err
+	}
+	if err := linkBrief(ctx, queries, capture, id); err != nil {
+		return EvidenceRun{}, err
+	}
+	row, err := queries.GetEvidenceRun(ctx, id)
+	if err != nil {
+		return EvidenceRun{}, fmt.Errorf("get evidence run %s: %w", id, err)
+	}
+	return evidenceRunOf(ctx, queries, row)
+}
+
+// attachEndedRuns attaches the ended capture to each of runs, in order, as AttachCapture describes, and returns the runs
+// as stored.
+func attachEndedRuns(
+	ctx context.Context, queries *sqlcgen.Queries, capture Capture, runs []string, at time.Time,
+) ([]EvidenceRun, error) {
+	attached := make([]EvidenceRun, 0, len(runs))
+	for _, id := range runs {
+		run, err := attachRun(ctx, queries, capture, id, at)
+		if err != nil {
+			return nil, err
+		}
+		attached = append(attached, run)
+	}
+	return attached, nil
+}
+
+// linkBrief records that the capture with id answers the run with id, unless its links already name the run.
+func linkBrief(ctx context.Context, queries *sqlcgen.Queries, capture, id string) error {
+	linked, err := queries.ListEvidenceCaptureBriefs(ctx, capture)
+	if err != nil {
+		return fmt.Errorf("list briefs of capture %s: %w", capture, err)
+	}
+	if slices.Contains(linked, id) {
+		return nil
+	}
+	if err = queries.InsertEvidenceCaptureBrief(ctx, sqlcgen.InsertEvidenceCaptureBriefParams{
+		Capture: capture, Run: id,
+	}); err != nil {
+		return fmt.Errorf("brief %s of capture %s: %w", id, capture, err)
+	}
+	return nil
 }
 
 // SettleCaptureBriefs settles, in one write, the briefs the ended capture was started for that are still waiting or
@@ -440,25 +508,30 @@ func endedCapture(ctx context.Context, queries *sqlcgen.Queries, id string) (Cap
 	return captureOf(ctx, queries, stored)
 }
 
-// attachRun attaches the ended capture to the run with id, as AttachCapture describes, and returns the run as stored. A run
-// that is not waiting or gathering is ErrEvidenceState, and an unknown run is ErrNoEvidenceRun.
+// requireBriefOpen returns an error matching ErrNoEvidenceRun when no run has id, and one matching ErrEvidenceState when
+// the run is not waiting or gathering.
+func requireBriefOpen(ctx context.Context, queries *sqlcgen.Queries, id string) error {
+	state, err := queries.GetEvidenceRunState(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("evidence run %s: %w", id, ErrNoEvidenceRun)
+	}
+	if err != nil {
+		return fmt.Errorf("read state of evidence run %s: %w", id, err)
+	}
+	if state != RunWaiting && state != RunGathering {
+		return fmt.Errorf("evidence run %s is %s, not waiting or gathering: %w", id, state, ErrEvidenceState)
+	}
+	return nil
+}
+
+// attachRun attaches the ended capture to the run with id, as AttachCapture describes, links the capture to the run, and
+// returns the run as stored. A run that is not waiting or gathering is ErrEvidenceState, and an unknown run is
+// ErrNoEvidenceRun.
 func attachRun(
 	ctx context.Context, queries *sqlcgen.Queries, capture Capture, id string, at time.Time,
 ) (EvidenceRun, error) {
-	state, err := queries.GetEvidenceRunState(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return EvidenceRun{}, fmt.Errorf("evidence run %s: %w", id, ErrNoEvidenceRun)
-	}
-	if err != nil {
-		return EvidenceRun{}, fmt.Errorf("read state of evidence run %s: %w", id, err)
-	}
-	if state != RunWaiting && state != RunGathering {
-		return EvidenceRun{}, fmt.Errorf(
-			"evidence run %s is %s, not waiting or gathering: %w",
-			id,
-			state,
-			ErrEvidenceState,
-		)
+	if err := requireBriefOpen(ctx, queries, id); err != nil {
+		return EvidenceRun{}, err
 	}
 	row, err := queries.GetEvidenceRun(ctx, id)
 	if err != nil {
@@ -477,6 +550,10 @@ func attachRun(
 	}
 	if taken != 1 {
 		return EvidenceRun{}, fmt.Errorf("attach capture %s to evidence run %s: %w", capture.ID, id, ErrEvidenceState)
+	}
+	err = linkBrief(ctx, queries, capture.ID, id)
+	if err != nil {
+		return EvidenceRun{}, err
 	}
 	notCaptured := attachNotCaptured(capture)
 	next, ended := runJudging, int64(0)
