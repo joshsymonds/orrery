@@ -56,20 +56,21 @@ func turnsTimer(time.Duration) (<-chan time.Time, func() bool) {
 }
 
 // turnsScript returns the argv of capture n of the turns test. It logs its start and what it finds in its worktree, then
-// changes a tracked file, leaves an untracked file, writes the artifact kept.txt and the ignored build/out.o, and reads from
-// the fifo at release before it logs its end. Reading the fifo waits on no clock: the gate blocks until the test releases it.
+// changes a tracked file, leaves an untracked file, writes the artifact build/kept.txt and the ignored build/out.o, and reads
+// from the fifo at release before it logs its end. The artifact is ignored, so only its removal before a capture starts clears
+// it. Reading the fifo waits on no clock: the gate blocks until the test releases it.
 func turnsScript(log, release, n string) []string {
 	return []string{"/bin/sh", "-c", strings.Join([]string{
 		"echo start-" + n + " >> " + log,
 		"seen=$(cat marker)",
 		"[ -e untracked.txt ] && seen=\"$seen untracked\"",
-		"[ -e kept.txt ] && seen=\"$seen kept\"",
+		"[ -e build/kept.txt ] && seen=\"$seen kept\"",
 		"[ -e build/out.o ] && seen=\"$seen ignored\"",
 		"echo seen-" + n + " $seen >> " + log,
 		"echo changed > marker",
 		"echo left > untracked.txt",
-		"echo kept-" + n + " > kept.txt",
-		"mkdir -p build && echo ignored > build/out.o",
+		"mkdir -p build && echo kept-" + n + " > build/kept.txt",
+		"echo ignored > build/out.o",
 		"read _ < " + release,
 		"echo end-" + n + " >> " + log,
 	}, "\n")}
@@ -189,7 +190,7 @@ func TestCaptureWorktreePerCommit(t *testing.T) {
 	// The first capture starts. It logs what it found in the worktree, then waits for its release.
 	rel1 := fifoFor("1")
 	capture1, err := c.Capture(t.Context(), captureTestStep, CaptureArgs{
-		Commit: first, Argv: turnsScript(log, rel1, "1"), Files: []string{"kept.txt"}, Briefs: briefs[:1],
+		Commit: first, Argv: turnsScript(log, rel1, "1"), Files: []string{"build/kept.txt"}, Briefs: briefs[:1],
 	})
 	if err != nil {
 		t.Fatalf("Capture 1: %v", err)
@@ -201,7 +202,7 @@ func TestCaptureWorktreePerCommit(t *testing.T) {
 	// The second and third captures queue behind the first, and hold no gate pool member while they wait.
 	rel2 := fifoFor("2")
 	capture2, err := c.Capture(t.Context(), captureTestStep, CaptureArgs{
-		Commit: first, Argv: turnsScript(log, rel2, "2"), Files: []string{"kept.txt"}, Briefs: briefs[1:2],
+		Commit: first, Argv: turnsScript(log, rel2, "2"), Files: []string{"build/kept.txt"}, Briefs: briefs[1:2],
 	})
 	if err != nil {
 		t.Fatalf("Capture 2: %v", err)
@@ -211,7 +212,7 @@ func TestCaptureWorktreePerCommit(t *testing.T) {
 	})
 	rel3 := fifoFor("3")
 	capture3, err := c.Capture(t.Context(), captureTestStep, CaptureArgs{
-		Commit: first, Argv: turnsScript(log, rel3, "3"), Files: []string{"kept.txt"}, Briefs: briefs[2:3],
+		Commit: first, Argv: turnsScript(log, rel3, "3"), Files: []string{"build/kept.txt"}, Briefs: briefs[2:3],
 	})
 	if err != nil {
 		t.Fatalf("Capture 3: %v", err)
