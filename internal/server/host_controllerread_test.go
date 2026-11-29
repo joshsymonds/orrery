@@ -42,7 +42,7 @@ func controllerProc(loadavg, meminfo string) fstest.MapFS {
 func controllerReadEntries(t *testing.T, fsys fstest.MapFS) []*orreryv1.HostEntry {
 	t.Helper()
 	addrB := startStatusAgent(t, statusHostB, node.Load{LoadPercent: statusBLoad, MemoryPercent: statusBMemory})
-	file := loadHostsFile(t, routingController, []hosts.Host{{Name: statusHostB, Address: addrB}})
+	file := hosts.File{Name: routingController, Hosts: []hosts.Host{{Name: statusHostB, Address: addrB}}}
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
@@ -81,7 +81,12 @@ func TestHostStatusControllerReadMemoryFails(t *testing.T) {
 func TestHostStatusControllerReadWorks(t *testing.T) {
 	t.Parallel()
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, LoadPercent: controllerReadLoad, MemoryPercent: controllerReadMemory, Reachable: true},
+		{
+			Name:          routingController,
+			LoadPercent:   controllerReadLoad,
+			MemoryPercent: controllerReadMemory,
+			Reachable:     true,
+		},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Reachable: true},
 	}, controllerReadEntries(t, controllerProc(controllerReadLoadavg, controllerReadMeminfo)))
 }
