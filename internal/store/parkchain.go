@@ -13,8 +13,8 @@ import (
 // reason of the held park. Earlier holds the reason of each earlier park of the chain, in park order. Actions holds one
 // line for each planner action taken or refused on the chain, as actionLines gives it. Changes holds what moved in the
 // epic since the chain's previous park, as changeLines gives it, and is empty when the chain has no earlier park. Bound
-// reports whether the park is at the bound of its chain and waits on the planner's call. The zero ParkChain is no
-// planner park.
+// reports whether the park is at the bound of its chain and waits on the planner's call (waitsAtBound). The zero
+// ParkChain is no planner park.
 type ParkChain struct {
 	Seq     int64
 	Park    string
@@ -40,7 +40,7 @@ func (s *Store) ParkChain(ctx context.Context, epic string) (ParkChain, error) {
 	if err != nil {
 		return ParkChain{}, fmt.Errorf("list parks of chain %d of epic %s: %w", held.Chain, epic, err)
 	}
-	chain := ParkChain{Seq: held.Seq, Park: held.Reason, Bound: held.State == parkStateBound}
+	chain := ParkChain{Seq: held.Seq, Park: held.Reason, Bound: waitsAtBound(held)}
 	var previous sqlcgen.EpicPark
 	for _, park := range parks {
 		if park.Seq < held.Seq {

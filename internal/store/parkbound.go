@@ -437,10 +437,16 @@ func heldBoundPark(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, head sqlcgen.Epic,
 ) (sqlcgen.EpicPark, bool, error) {
 	held, found, err := heldPlannerPark(ctx, queries, epic, head)
-	if err != nil || !found || held.State != parkStateBound || boundless(held.Class) {
+	if err != nil || !found || !waitsAtBound(held) {
 		return sqlcgen.EpicPark{}, false, err
 	}
 	return held, true, nil
+}
+
+// waitsAtBound reports whether park is at the bound of its chain and waits on the planner's call: its row is stored bound
+// and it is not outside the bound (boundless). A release_step park never waits at the bound, whatever state its row holds.
+func waitsAtBound(park sqlcgen.EpicPark) bool {
+	return park.State == parkStateBound && !boundless(park.Class)
 }
 
 // noCallRefusal is the RefusalError of a park_recurs or park_new action on epic, which holds no park that waits on the
