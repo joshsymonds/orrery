@@ -66,7 +66,11 @@ func TestNormalizeKeepsDifferentFailuresApart(t *testing.T) {
 	}
 	if got, want := Normalize("  one_test.go:12: got 3, want 4 in example.com/x/v2 at 10:00:01"),
 		"one_test.go:#: got #, want # in example.com/x/# at #:#:#"; got != want {
-		t.Errorf("Normalize = %q, want %q: a colon and a slash end a word, so the words beside a number stay", got, want)
+		t.Errorf(
+			"Normalize = %q, want %q: a colon and a slash end a word, so the words beside a number stay",
+			got,
+			want,
+		)
 	}
 }
 

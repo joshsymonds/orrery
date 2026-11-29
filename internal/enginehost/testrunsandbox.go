@@ -191,25 +191,22 @@ func (n *NodeChecks) sandboxOf(
 	sandbox := testRunSandbox{
 		SystemdRun: n.sandbox, Unit: testRunUnitPrefix + check.ID, Worktree: worktree,
 		GitDir: gitDir, CommonDir: strings.TrimSpace(commonDir), StateDir: filepath.Dir(n.worktrees),
-		Limit: check.Limit, Command: testRunCommand(check.Argv),
+		Limit: check.Limit, Command: testRunCommand(check.Argv), Environ: sandboxEnviron(n.environ),
 	}
-	for _, path := range []string{filepath.Join(home, ".claude"), orHome("XDG_CONFIG_HOME", ".config")} {
-		if held, statErr := hostHolds(ctx, host, path); statErr != nil {
-			return testRunSandbox{}, statErr
-		} else if held {
-			sandbox.Hidden = append(sandbox.Hidden, path)
-		}
+	if sandbox.Hidden, err = hostHeld(ctx, host, filepath.Join(home, ".claude"),
+		orHome("XDG_CONFIG_HOME", ".config")); err != nil {
+		return testRunSandbox{}, err
 	}
 	if runtime := getenv("XDG_RUNTIME_DIR"); runtime != "" {
-		held, statErr := hostHolds(ctx, host, runtime)
-		if statErr != nil {
-			return testRunSandbox{}, statErr
+		held, heldErr := hostHeld(ctx, host, runtime)
+		if heldErr != nil {
+			return testRunSandbox{}, heldErr
 		}
-		if held {
+		if len(held) > 0 {
 			sandbox.Runtime = runtime
 		}
 	}
-	sandbox.Writable = append(sandbox.Writable, orHome("XDG_CACHE_HOME", ".cache"))
+	sandbox.Writable = []string{orHome("XDG_CACHE_HOME", ".cache")}
 	if gradle := getenv(gradleHomeVar); gradle != "" {
 		shared, sharedErr := gradleSharedTargets(ctx, host, gradle)
 		if sharedErr != nil {
@@ -217,21 +214,53 @@ func (n *NodeChecks) sandboxOf(
 		}
 		sandbox.Writable = append(append(sandbox.Writable, gradle), shared...)
 	}
-	for _, entry := range gateEnviron(n.environ) {
-		if name, _, _ := strings.Cut(entry, "="); envName.MatchString(name) && !slices.Contains(sandbox.Environ, name) {
-			sandbox.Environ = append(sandbox.Environ, name)
+	if refused := sandboxPathsRefused(sandbox); refused != nil {
+		return testRunSandbox{}, refused
+	}
+	return sandbox, nil
+}
+
+// sandboxEnviron returns the names of the variables of environ, as a gate holds it (gateEnviron), that the service
+// takes: each name systemd can set (envName), once, in the order environ first names it.
+func sandboxEnviron(environ []string) []string {
+	var names []string
+	for _, entry := range gateEnviron(environ) {
+		if name, _, _ := strings.Cut(entry, "="); envName.MatchString(name) && !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
-	paths := append([]string{sandbox.Worktree, sandbox.GitDir, sandbox.CommonDir, sandbox.StateDir}, sandbox.Hidden...)
+	return names
+}
+
+// sandboxPathsRefused returns an error saying why, when a path sandbox names cannot be named in its properties
+// (sandboxPathRefused), and nil when each can.
+func sandboxPathsRefused(sandbox testRunSandbox) error {
+	paths := []string{sandbox.Worktree, sandbox.GitDir, sandbox.CommonDir, sandbox.StateDir}
 	if sandbox.Runtime != "" {
 		paths = append(paths, sandbox.Runtime)
 	}
-	for _, path := range append(paths, sandbox.Writable...) {
+	paths = append(append(paths, sandbox.Hidden...), sandbox.Writable...)
+	for _, path := range paths {
 		if why := sandboxPathRefused(path); why != "" {
-			return testRunSandbox{}, fmt.Errorf("the test run's sandbox cannot be made: %s", why)
+			return fmt.Errorf("the test run's sandbox cannot be made: %s", why)
 		}
 	}
-	return sandbox, nil
+	return nil
+}
+
+// hostHeld returns those of paths host holds (hostHolds), in order.
+func hostHeld(ctx context.Context, host hostexec.Host, paths ...string) ([]string, error) {
+	var held []string
+	for _, path := range paths {
+		holds, err := hostHolds(ctx, host, path)
+		if err != nil {
+			return nil, err
+		}
+		if holds {
+			held = append(held, path)
+		}
+	}
+	return held, nil
 }
 
 // gradleSharedTargets returns where the entries of the Gradle home at gradle that GradleEnviron links to the user's own

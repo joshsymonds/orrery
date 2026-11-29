@@ -120,8 +120,9 @@ func FailureLines(text string) []string {
 // read as Normalize reads it and then cut to LineMax bytes, sorted, with each kept once. The order the output came in,
 // how often a line came, and what each line's numbers and ids were do not change it.
 func FailureSet(text string) []string {
-	var set []string
-	for _, line := range FailureLines(text) {
+	failures := FailureLines(text)
+	set := make([]string, 0, len(failures))
+	for _, line := range failures {
 		set = append(set, cutLine(Normalize(line)))
 	}
 	slices.Sort(set)

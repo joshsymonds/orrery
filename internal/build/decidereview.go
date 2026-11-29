@@ -89,7 +89,12 @@ func decideGreen(view View) Action {
 		return Action{Kind: ActNone}
 	}
 	if store.EnvironmentExited(run.Exit, run.TimedOut) {
-		return environmentRerun(view, StageGreen+" capture", view.environmentRepeated(), "not captured: "+run.NotCaptured)
+		return environmentRerun(
+			view,
+			StageGreen+" capture",
+			view.environmentRepeated(),
+			"not captured: "+run.NotCaptured,
+		)
 	}
 	if run.NotCaptured != "" {
 		return spend(view, "green not captured: "+run.NotCaptured)

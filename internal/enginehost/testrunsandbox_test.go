@@ -145,7 +145,12 @@ func TestNodeChecksSandboxOfReadsTheEnvironmentAndTheHost(t *testing.T) {
 		"PATH=/bin", "HOME=" + home, "XDG_RUNTIME_DIR=" + runtime, "GRADLE_USER_HOME=" + gradle, "TMUX=/tmp/t",
 		"PATH=/usr/bin", "BASH_FUNC_f%%=() { true; }", "1X=y",
 	}
-	check := store.NodeCheck{ID: nodeCheckID, Step: nodeCheckStepID, Argv: []string{"sh", "-c", "go test ./x"}, Limit: 30}
+	check := store.NodeCheck{
+		ID:    nodeCheckID,
+		Step:  nodeCheckStepID,
+		Argv:  []string{"sh", "-c", "go test ./x"},
+		Limit: 30,
+	}
 	got, err := sandboxChecks(stateDir, "/sw/bin/systemd-run", environ).
 		sandboxOf(t.Context(), hostexec.NewLocal(), worktree, check)
 	if err != nil {
@@ -168,8 +173,12 @@ func TestNodeChecksSandboxOfReadsTheEnvironmentAndTheHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sandboxOf with a bare home: %v", err)
 	}
-	if len(got.Hidden) != 0 || got.Runtime != "" || !slices.Equal(got.Writable, []string{filepath.Join(bare, ".cache")}) {
-		t.Errorf("sandbox over a bare home = %+v, want nothing hidden, no runtime directory and its .cache writable", got)
+	if len(got.Hidden) != 0 || got.Runtime != "" ||
+		!slices.Equal(got.Writable, []string{filepath.Join(bare, ".cache")}) {
+		t.Errorf(
+			"sandbox over a bare home = %+v, want nothing hidden, no runtime directory and its .cache writable",
+			got,
+		)
 	}
 	for _, dir := range []string{".claude", ".config"} {
 		if _, statErr := os.Lstat(filepath.Join(bare, dir)); !errors.Is(statErr, os.ErrNotExist) {
