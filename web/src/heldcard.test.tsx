@@ -4,11 +4,10 @@ import { test } from "node:test";
 import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 
-import { designMark } from "./convorow";
 import { EpicMark } from "./epicmark";
 import type { MarkDetail } from "./epicrow";
 import { EpicRequirementSchema } from "./gen/orrery/v1/epics_pb";
-import { Icon } from "./glyphs";
+import { Icon, iconPath } from "./glyphs";
 import type { HeldThing } from "./held";
 import { HeldCard, HeldSheet } from "./heldcard";
 import { assertNone, assertSame, installTestDom, removeTestDom } from "./testdom";
@@ -116,7 +115,7 @@ test("HeldCard FoldBack: the card draws the kind word and the mark of a design, 
   withDom((container) => {
     card(container, design);
     assert.equal(one(container, ".held-kind").textContent, "design");
-    assert.equal(one(container, ".held-mark svg.design-mark path").getAttribute("d"), designMark);
+    assert.equal(one(container, ".held-mark svg.design-mark path").getAttribute("d"), iconPath("design"));
 
     card(container, contract);
     assert.equal(one(container, ".held-kind").textContent, "contract");

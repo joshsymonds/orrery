@@ -7,7 +7,6 @@ import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 
 import type { createClients } from "./client";
-import { ContractGlyph } from "./contractglyphs";
 import { byPosition, type ChipState, chipStateOf, contractSlug, designWordsOf } from "./contracts";
 import { EpicMark } from "./epicmark";
 import type { MarkDetail } from "./epicrow";
@@ -68,7 +67,7 @@ export function ContractBand(props: ContractBandProps): JSX.Element {
   return (
     <div class="contract-band">
       <button type="button" class="epic-pin" onClick={() => onOpenDesign()}>
-        <ContractGlyph name="design" />
+        <Icon name="design" />
         <span class="slug">{contractSlug(design.id)}</span>
         {words !== "" && <span class="words">{words}</span>}
         {blocker !== "" && <span class="blocker">{blocker}</span>}

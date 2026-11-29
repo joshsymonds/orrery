@@ -68,13 +68,19 @@ const ICONS = defineIcons({
 // IconName is the name of an icon in ICONS.
 export type IconName = keyof typeof ICONS;
 
-// Icon draws a named icon at the icon size. label, when given, is its accessible name; without one it is hidden.
-export function Icon({ name, label }: { name: IconName; label?: string }): JSX.Element {
+// iconPath is a named icon's path data.
+export function iconPath(name: IconName): string {
+  return ICONS[name].d;
+}
+
+// Icon draws a named icon at the icon size. label, when given, is its accessible name; without one it is hidden. mark, when
+// given, is a class the icon also takes, as a design's mark takes design-mark.
+export function Icon({ name, label, mark }: { name: IconName; label?: string; mark?: string }): JSX.Element {
   const path: IconPath = ICONS[name];
   const named = label !== undefined;
   return (
     <svg
-      class="icon"
+      class={mark === undefined ? "icon" : `icon ${mark}`}
       viewBox="0 0 16 16"
       role={named ? "img" : undefined}
       aria-label={label}

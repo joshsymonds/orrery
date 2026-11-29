@@ -100,9 +100,6 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // ByMark draws who made a change of a contract: the owner in the app or in the conversation, or the Director for him.
   // Round 6 says who accepted a contract in its accepted line.
   "by-mark": { replacement: "contract-accepted", epic: "F4" },
-  // ContractGlyph draws the contract page's own marks: the design's, the after mark and the steelman's. Icons stands for
-  // them.
-  "contract-glyph": { replacement: "Icons", epic: "F4" },
   // QuestionThread draws one design question with its own thread, its own answer box and Accept, in the conversation and in the
   // design. Round 6 draws the Ask alone, with no thread and no box of its own.
   "question-thread": { replacement: "Ask", epic: "F3" },

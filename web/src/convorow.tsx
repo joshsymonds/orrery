@@ -77,11 +77,6 @@ export interface ConvoRowProps {
   running?: readonly RunItem[];
 }
 
-// designMark is a design's mark: round 8's design icon, drawn on the 16 grid as glyphs draws its icons. The held card's head
-// draws the same mark.
-export const designMark =
-  "M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 4h1.5c2 0 2 4 4.5 4M5 12h1.5c2 0 2-4 4.5-4";
-
 // designName is a design's short name, its id past its last slash: "orrery-0668c87/hosts-cutover" is "hosts-cutover".
 export function designName(id: string): string {
   return id.slice(id.lastIndexOf("/") + 1);
@@ -129,9 +124,7 @@ function DesignBlock({
         data-move={held && move !== "" ? move : undefined}
         onClick={() => onSelect(node.key)}
       >
-        <svg class="icon design-mark" viewBox="0 0 16 16" aria-hidden="true">
-          <path d={designMark} />
-        </svg>
+        <Icon name="design" mark="design-mark" />
         <span class="design-name">{designName(node.design.id)}</span>
         <Icon name="chevronRight" />
       </div>

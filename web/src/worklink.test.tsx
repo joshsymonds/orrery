@@ -15,7 +15,7 @@ import { Head } from "./head";
 import type { Address } from "./router";
 import type { Row } from "./rows";
 import type { SeenClock, SeenWindow } from "./seen";
-import { designMark } from "./convorow";
+import { iconPath } from "./glyphs";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { styleDeclaration } from "./teststyle";
 import { turn, until } from "./testwait";
@@ -231,7 +231,7 @@ test("WorkLink: a design's face is one dot per contract in its tone, the design'
       ["ok", "live", "attention"],
       "released, building and proposed, in position order",
     );
-    assert.equal(withMark.querySelector("svg.design-mark path")?.getAttribute("d"), designMark, "a design with no contract is its mark");
+    assert.equal(withMark.querySelector("svg.design-mark path")?.getAttribute("d"), iconPath("design"), "a design with no contract is its mark");
   });
 });
 

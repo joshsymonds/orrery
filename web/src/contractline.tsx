@@ -7,7 +7,6 @@ import type { ComponentChildren, JSX } from "preact";
 
 import { ByMark } from "./bymark";
 import { CommitMark } from "./commitmark";
-import { ContractGlyph } from "./contractglyphs";
 import { type AfterChip, type ByMark as Mark, type Pass, passWords, ratingTone } from "./contracts";
 import { Icon } from "./glyphs";
 import { Meter, type MeterStat } from "./meter";
@@ -146,7 +145,7 @@ export function AfterChips({ chips }: { chips: readonly AfterChip[] }): JSX.Elem
           class={chip.met ? "chip after ok" : chip.broken ? "chip after attention" : "chip after"}
           data-after={chip.id}
         >
-          {chip.met ? <Icon name="check" /> : <ContractGlyph name="after" />}
+          {chip.met ? <Icon name="check" /> : <Icon name="after" />}
           {chip.name}
         </span>
       ))}
@@ -202,7 +201,7 @@ export function VersionsTable({ rows, onPick }: { rows: readonly VersionRow[]; o
           </span>
           <span class="end full">
             <span class={row.pass === "" ? "chip pass none" : "chip pass"}>
-              {row.pass === "" ? <Icon name="warn" /> : <ContractGlyph name="steel" />}
+              {row.pass === "" ? <Icon name="warn" /> : <Icon name="steel" />}
               {passWords(row.pass)}
             </span>
           </span>

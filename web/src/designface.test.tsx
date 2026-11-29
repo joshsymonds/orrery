@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { render } from "preact";
 
-import { designMark } from "./convorow";
+import { iconPath } from "./glyphs";
 import { DesignFace } from "./designface";
 import type { DotTone } from "./heldhead";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
@@ -50,7 +50,7 @@ test("DesignFace: the grid is one column for one dot, two for up to four, and th
 test("DesignFace: a design with no contract yet is its mark", () =>
   withFace([], (container) => {
     assertNone(container.querySelector(".dotgrid"), "a design with no contract draws no dots");
-    assert.equal(container.querySelector("svg.design-mark path")?.getAttribute("d"), designMark);
+    assert.equal(container.querySelector("svg.design-mark path")?.getAttribute("d"), iconPath("design"));
   }));
 
 test("DesignFace: each tone is its role's colour, a quiet dot ink 4 and a draft dot a hollow ring", () => {

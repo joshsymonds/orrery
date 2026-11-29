@@ -1,6 +1,5 @@
 import type { ComponentChildren, JSX } from "preact";
 
-import { designMark } from "./convorow";
 import { DesignFace } from "./designface";
 import { EpicMark } from "./epicmark";
 import { type MarkDetail, markDetailOf } from "./epicrow";
@@ -64,9 +63,7 @@ function heldMark(kind: HeldKind, mark: MarkDetail | null, tone: ContractTone | 
     case "design":
     case "designs":
       return (
-        <svg class="icon design-mark" viewBox="0 0 16 16" aria-hidden="true">
-          <path d={designMark} />
-        </svg>
+        <Icon name="design" mark="design-mark" />
       );
     case "contract":
       return mark === null ? (

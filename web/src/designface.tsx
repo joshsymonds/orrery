@@ -5,7 +5,7 @@
 
 import type { JSX } from "preact";
 
-import { designMark } from "./convorow";
+import { Icon } from "./glyphs";
 import type { DotTone } from "./heldhead";
 
 // faceDots is how many dots a face draws at most: three rows of three.
@@ -25,9 +25,7 @@ function columnsOf(count: number): 1 | 2 | 3 {
 export function DesignFace({ dots }: { dots: readonly DotTone[] }): JSX.Element {
   if (dots.length === 0) {
     return (
-      <svg class="icon design-mark" viewBox="0 0 16 16" aria-hidden="true">
-        <path d={designMark} />
-      </svg>
+      <Icon name="design" mark="design-mark" />
     );
   }
   return (

@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 
-import { designMark, designName } from "./convorow";
+import { designName } from "./convorow";
 import {
   type ChildTone,
   childState,
@@ -264,9 +264,7 @@ export function DesignWorkCard({ card, onOpen }: { card: DesignWorkCardModel; on
       <div class="dfile">
         <div class="top">
           <span class="dtab">
-            <svg class="icon design-mark" viewBox="0 0 16 16" aria-hidden="true">
-              <path d={designMark} />
-            </svg>
+            <Icon name="design" mark="design-mark" />
             <span class="slug">{card.name}</span>
           </span>
           <span class={`end pill tone-${pillTone}`}>{card.state}</span>
