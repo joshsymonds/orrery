@@ -79,7 +79,8 @@ type EpicTurn struct {
 // its build holds, in the order they were recorded. Refused are the paths
 // an orchestrator decision refused on the task, which no rule grant gives the task again until a decision adds them.
 // Kind is the task's kind, "" for an ordinary task or TaskKindDesign. Revises is the seq of the design task the task
-// revises, 0 for none. SplitFrom is the seq of the task this task was split from, 0 for none.
+// revises, 0 for none. SplitFrom is the seq of the task this task was split from, 0 for none. Fault is the
+// infrastructure failure its build last reran its unit for, free, the zero TaskFault for none.
 type EpicTask struct {
 	Seq          int64
 	Turn         int64
@@ -116,6 +117,7 @@ type EpicTask struct {
 	Kind      string
 	Revises   int64
 	SplitFrom int64
+	Fault     TaskFault
 }
 
 // EpicQuestion is one question a planner turn asked, with its state. Turn is the seq of the turn that asked it. Label,
@@ -412,6 +414,10 @@ func taskOf(
 	if err != nil {
 		return EpicTask{}, fmt.Errorf("task %d notes: %w", stored.Seq, err)
 	}
+	fault, err := decodeTaskFault(stored.Fault)
+	if err != nil {
+		return EpicTask{}, fmt.Errorf("task %d: %w", stored.Seq, err)
+	}
 	task := EpicTask{
 		Seq: stored.Seq, Turn: stored.Turn, Title: stored.Title, Deliverable: stored.Deliverable,
 		Files: files, Requirements: requirements, Contributes: contributes, TestChanges: testChanges,
@@ -419,7 +425,7 @@ func taskOf(
 		Status: stored.Status, Build: buildOf(stored), Reviews: reviews, Batch: stored.Batch,
 		NeedsFiles: needsFiles, GateChanges: gateChanges, Notes: notes,
 		Refused: refused, Version: 1, Versions: versions, Generation: stored.Generation, DependsOn: dependsOn,
-		Kind: stored.Kind, Revises: stored.Revises, SplitFrom: stored.SplitFrom,
+		Kind: stored.Kind, Revises: stored.Revises, SplitFrom: stored.SplitFrom, Fault: fault,
 	}
 	overlayVersions(&task)
 	if task.Build.RedRun != "" {
@@ -985,7 +991,8 @@ func (s *Store) SetTurnStep(ctx context.Context, epic string, turn int64, step s
 	})
 }
 
-// TurnReasonMax is the most bytes a turn's reason and an epic's park reason keep.
+// TurnReasonMax is the most bytes a turn's reason and an epic's park reason keep. A longer text keeps its first line and
+// its end, as cutKeepingEnd cuts it, since a failure's text ends with how it failed.
 const TurnReasonMax = 1024
 
 // parkTriggerPrefix starts the id of each pending trigger a planner park adds.
@@ -1285,7 +1292,7 @@ func insertParkTrigger(ctx context.Context, queries *sqlcgen.Queries, epic, reas
 	return insertTriggerOnce(ctx, queries, epic, fmt.Sprintf("%s%d", parkTriggerPrefix, stored+1), reason, at)
 }
 
-// capTurnText cuts text to at most TurnReasonMax bytes at a UTF-8 rune start.
+// capTurnText cuts text to at most TurnReasonMax bytes, keeping its first line and its end (cutKeepingEnd).
 func capTurnText(text string) string {
-	return capText(text, TurnReasonMax)
+	return cutKeepingEnd(text, TurnReasonMax)
 }

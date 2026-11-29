@@ -327,8 +327,9 @@ SELECT reason FROM engine_prompt_failed WHERE session_id = ? AND prompt_id = ?;
 INSERT INTO steps (id, agent, prompt, output_schema, workspace, revision, worktree, checkout_head, checkout_hash,
                    done_value, read_only, owned, unowned, gate, gate_name, gate_source, gate_needs, gate_limit,
                    model_limit, started, checks, result, status, end_value, reason, ended, doing, verdicts, epic, task,
-                   loop_stage, loop_stage_from, agents, caller, host, purpose)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '', '', 0, '', '[]', ?, ?, ?, ?, ?, ?, ?, ?);
+                   loop_stage, loop_stage_from, agents, caller, host, purpose, unjudged)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '', '', 0, '', '[]', ?, ?, ?, ?, ?, ?, ?, ?,
+        ?);
 
 -- name: GetStep :one
 SELECT * FROM steps WHERE id = ?;
@@ -416,7 +417,7 @@ WHERE id = ?;
 
 -- name: UpdateStepLoop :exec
 UPDATE steps
-SET loop_round = ?, loop_continues = ?, loop_nudge = ?, loop_owner_nudge = ?, loop_nudged = ?, loop_held = ?,
+SET loop_round = ?, loop_failures = ?, loop_nudge = ?, loop_owner_nudge = ?, loop_nudged = ?, loop_held = ?,
     loop_judge_sent = ?, loop_limited = ?, loop_limit_kind = ?, loop_limit_resets = ?, loop_gate_from = ?,
     loop_stage = ?, loop_stage_from = ?
 WHERE id = ?;
@@ -448,7 +449,7 @@ LIMIT sqlc.arg(count);
 UPDATE steps SET verdicts = ?, doing = ? WHERE id = ?;
 
 -- name: UpdateStepEnd :exec
-UPDATE steps SET end_value = ?, status = ?, reason = ?, ended = ? WHERE id = ?;
+UPDATE steps SET end_value = ?, status = ?, reason = ?, fault = ?, ended = ? WHERE id = ?;
 
 -- name: SetStepPurpose :exec
 UPDATE steps SET purpose = ? WHERE id = ? AND purpose = '';
@@ -1025,21 +1026,21 @@ INSERT INTO epic_task_test_changes (epic, task, position, path) VALUES (?, ?, ?,
 -- name: SetEpicTaskBuild :execrows
 UPDATE epic_tasks
 SET stage = sqlc.arg(to_stage), base = sqlc.arg(to_base), attempt = sqlc.arg(to_attempt),
-    rerun = sqlc.arg(to_rerun), no_verdict = sqlc.arg(to_no_verdict), held = sqlc.arg(to_held),
+    rerun = sqlc.arg(to_rerun), no_verdicts = sqlc.arg(to_no_verdicts), held = sqlc.arg(to_held),
     step = sqlc.arg(to_step), red_run = sqlc.arg(to_red_run), green_run = sqlc.arg(to_green_run),
     revision = sqlc.arg(to_revision), failure = sqlc.arg(to_failure), review = sqlc.arg(to_review),
     refs = sqlc.arg(to_refs), gate_pos = sqlc.arg(to_gate_pos), finding_pos = sqlc.arg(to_finding_pos),
     guard = sqlc.arg(to_guard), decisions = sqlc.arg(to_decisions), after_tasks = sqlc.arg(to_after_tasks),
-    question = sqlc.arg(to_question), rebriefs = sqlc.arg(to_rebriefs)
+    question = sqlc.arg(to_question), decided = sqlc.arg(to_decided)
 WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND status = 'open'
   AND stage = sqlc.arg(from_stage) AND base = sqlc.arg(from_base) AND attempt = sqlc.arg(from_attempt)
-  AND rerun = sqlc.arg(from_rerun) AND no_verdict = sqlc.arg(from_no_verdict) AND held = sqlc.arg(from_held)
+  AND rerun = sqlc.arg(from_rerun) AND no_verdicts = sqlc.arg(from_no_verdicts) AND held = sqlc.arg(from_held)
   AND step = sqlc.arg(from_step) AND red_run = sqlc.arg(from_red_run) AND green_run = sqlc.arg(from_green_run)
   AND revision = sqlc.arg(from_revision) AND failure = sqlc.arg(from_failure) AND review = sqlc.arg(from_review)
   AND refs = sqlc.arg(from_refs) AND gate_pos = sqlc.arg(from_gate_pos) AND finding_pos = sqlc.arg(from_finding_pos)
   AND guard = sqlc.arg(from_guard) AND decisions = sqlc.arg(from_decisions)
   AND after_tasks = sqlc.arg(from_after_tasks) AND question = sqlc.arg(from_question)
-  AND rebriefs = sqlc.arg(from_rebriefs);
+  AND decided = sqlc.arg(from_decided);
 
 -- name: SetEpicTaskStatus :exec
 UPDATE epic_tasks SET status = sqlc.arg(status) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
@@ -1049,6 +1050,9 @@ UPDATE epic_tasks SET needs_files = sqlc.arg(needs_files) WHERE epic = sqlc.arg(
 
 -- name: SetEpicTaskGateChanges :exec
 UPDATE epic_tasks SET gate_changes = sqlc.arg(gate_changes) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
+
+-- name: SetEpicTaskFault :exec
+UPDATE epic_tasks SET fault = sqlc.arg(fault) WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 
 -- name: ClaimEpicTaskBatch :exec
 UPDATE epic_tasks SET batch = sqlc.arg(batch)

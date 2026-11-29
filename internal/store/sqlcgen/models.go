@@ -715,7 +715,6 @@ type EpicTask struct {
 	Base        string
 	Attempt     int64
 	Rerun       int64
-	NoVerdict   int64
 	Held        string
 	Step        string
 	RedRun      string
@@ -733,13 +732,15 @@ type EpicTask struct {
 	AfterTasks  string
 	Question    int64
 	GateChanges string
-	Rebriefs    string
+	Decided     string
 	Notes       string
 	Generation  int64
 	DependsOn   string
 	Kind        string
 	Revises     int64
 	SplitFrom   int64
+	NoVerdicts  string
+	Fault       string
 }
 
 type EpicTaskContribute struct {
@@ -1305,7 +1306,6 @@ type Step struct {
 	GateSource      string
 	GateNeeds       string
 	LoopRound       int64
-	LoopContinues   int64
 	LoopNudge       string
 	LoopOwnerNudge  string
 	LoopNudged      bool
@@ -1332,6 +1332,9 @@ type Step struct {
 	LinesRemoved    int64
 	Host            string
 	Purpose         string
+	LoopFailures    string
+	Unjudged        int64
+	Fault           string
 }
 
 type StepListing struct {

@@ -66,12 +66,13 @@ func epicTableColumns() map[string][]string {
 		"epic_turn_decisions": {"epic", "turn", "position", "text"},
 		"epic_tasks": {
 			"epic", "seq", "turn", "title", "deliverable", "status", "gate", "evidence", "stage", "base", "attempt",
-			"rerun", "no_verdict", "held", "step", "red_run", "green_run", "revision", "failure", "review", "refs",
+			"rerun", "held", "step", "red_run", "green_run", "revision", "failure", "review", "refs",
 			"gate_pos", "finding_pos", "batch", "guard", "needs_files", "decisions", "after_tasks", "question",
 			// The declared gate-needed changes, from 00065_task_gate_changes.sql.
 			"gate_changes",
-			// The first line of each failure a re-brief answered, from 00077_gambit_ladder.sql.
-			"rebriefs",
+			// The key of the last orchestrator decision carried out, from 00137_task_build_repeats.sql, which renames
+			// the rebriefs column of 00077_gambit_ladder.sql.
+			"decided",
 			// The notes a task's build holds, a JSON list, from 00078_task_review_undetermined.sql.
 			"notes",
 			// The task's reopen generation, from 00087_task_generation.sql.
@@ -83,6 +84,11 @@ func epicTableColumns() map[string][]string {
 			"revises",
 			// The seq of the task this task was split from, from 00104_task_split_test_runs.sql.
 			"split_from",
+			// The no verdicts of the build's current unit, from 00137_task_build_repeats.sql, which drops the no_verdict
+			// count of 00021_task_build.sql.
+			"no_verdicts",
+			// The infrastructure failure the task's build last reran its unit for, from 00138_step_ends.sql.
+			"fault",
 		},
 		"epic_task_files":        {"epic", "task", "position", "path"},
 		"epic_task_requirements": {"epic", "task", "position", "requirement"},

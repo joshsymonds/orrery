@@ -335,8 +335,8 @@ type Keeper struct {
 	err  error
 }
 
-// Keep attaches to the live holder serving dir as a controller that reads nothing back, so the holder keeps a controller
-// and does not idle-stop. The attach is at the end of the holder's spool. The keeper reads each out frame and discards it,
+// Keep attaches to the live holder serving dir as a controller that reads nothing back, so that whoever stops the holder's
+// scope once its child ends is attached while no other controller is. The attach is at the end of the holder's spool. The keeper reads each out frame and discards it,
 // and never acks, so the spool keeps every byte above the last ack that a controller sent. When the holder's child ends,
 // the keeper waits for the holder's lock to be free and then stops the holder's scope, as a launched Process does. Keep
 // returns ErrGone when no holder holds the session in dir, and the error AttachError gives when the attach fails. ctx ends

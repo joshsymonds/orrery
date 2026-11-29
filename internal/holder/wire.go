@@ -44,8 +44,6 @@ const (
 	ReasonExited = "exited"
 	// ReasonStopped means a controller's stop, or a signal to the holder, stopped the child.
 	ReasonStopped = "stopped"
-	// ReasonIdle means no controller was attached for the idle timeout, so the holder stopped the child.
-	ReasonIdle = "idle"
 	// ReasonLimit means a gate child ran past its gate limit, so the holder stopped it.
 	ReasonLimit = "limit"
 )

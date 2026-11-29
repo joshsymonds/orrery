@@ -52,7 +52,8 @@ const reviewDeclaredHeading = "Gate-needed changes the implementer declared (eac
 // earlier tries declared, when they declared any, its evidence with the line on how the evidence judge reads it, the
 // Requirements it covers, the epic's Must Not Ship entries, the rules the epic's task-stage
 // reviewers judge by, the red run's exit and verdict with the end of its stdout log and, when redStderr is not empty,
-// the end of its stderr log, the note from the previous try when failure is set, and the closing instructions:
+// the end of its stderr log, the note from the previous try when failure is set, with the step it came from when a
+// climb stored it (previousTryLines), and the closing instructions:
 // continue from the worktree's earlier work, finish every command before returning, run the Capture, commit on top of
 // the start commit, and what each return status means. The brief names no epic, turn or owner decision: the
 // Deliverable carries every decision the implementer must follow.
@@ -135,7 +136,7 @@ func Brief(
 		}
 	}
 	if failure != "" {
-		lines = append(lines, "From your previous try on this task: "+failure)
+		lines = append(lines, previousTryLines(task, failure)...)
 	}
 	lines = append(lines,
 		fmt.Sprintf("This worktree keeps any earlier work on this task. Read `git status` and "+
@@ -157,6 +158,33 @@ func Brief(
 			"name each one in needs_files.",
 	)
 	return strings.Join(lines, "\n")
+}
+
+// previousTryLines returns the brief's lines on the failure of the task's previous try: `From your previous try on this
+// task: <failure>`, then, when a climb stored failure as the cause of the rung the task is on and that rung names the
+// step it came from, the line that names the step and the commands that read its checks whole. A failure the climb cut
+// keeps its first line and its end, and the step's checks keep all of its output.
+func previousTryLines(task store.EpicTask, failure string) []string {
+	note := "From your previous try on this task: " + failure
+	step := failureStep(task, failure)
+	if step == "" {
+		return []string{note}
+	}
+	return []string{note, fmt.Sprintf("That failure came from step %s, whose checks keep its whole output: "+
+		"`orrery step status %s` lists them, and `orrery step check %s <check>` reads one, 40 lines at a time from "+
+		"its end; `--before N` pages back and `--match TEXT` keeps only the lines that hold TEXT.", step, step, step)}
+}
+
+// failureStep returns the step the rung the task is on names, when that rung's cause is failure: the step whose
+// failure climbed the task onto it. It returns "" when no such rung names a step, as for a failure no climb stored.
+func failureStep(task store.EpicTask, failure string) string {
+	rung := store.RungOf(task.Build)
+	for _, stored := range task.Rungs {
+		if stored.Rung == rung && stored.Cause == failure {
+			return stored.Step
+		}
+	}
+	return ""
 }
 
 // reviewerRules returns the must and must-not rules of the epic's enabled task-stage reviewers, each as

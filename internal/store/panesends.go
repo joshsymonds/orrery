@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -85,4 +86,17 @@ func readPaneSends(ctx context.Context, db *sql.DB, pane string, from, to int64)
 		sends = append(sends, PaneSend{Text: row.Text, Client: row.Client, At: row.At})
 	}
 	return sends, nil
+}
+
+// capText cuts text to at most limit bytes at a UTF-8 rune start. A send is a typed text, not a failure, so its start is
+// what it keeps.
+func capText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
 }

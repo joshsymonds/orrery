@@ -79,8 +79,9 @@ func Prompt(
 }
 
 // readingLines returns the Reading the epic section of the epic with id: that the prompt is a summary of the epic, the
-// read command with the epic's id and what it reads, the parts it names, the item each item part reads, and the paging
-// flags.
+// read command with the epic's id and what it reads, the parts it names, the item each item part reads, the paging
+// flags, and the commands that read the whole output of the step a rung's failure came from, which a cut failure keeps
+// only the first line and the end of.
 func readingLines(id string) []string {
 	return []string{
 		"This prompt is a summary of the epic. The planner may run `orrery epic get " + id + " --part <part>` to read",
@@ -89,6 +90,10 @@ func readingLines(id string) []string {
 		"Read one item with `--part task --task T<n>`, `--part question --question Q<n>`, " +
 			"`--part decision --decision <id>` or `--part turn --turn <n>`.",
 		"Page a part with `--offset` and `--limit`: a list part counts items, and a text part counts runes.",
+		"A long failure keeps its first line and its end around a `[<n> bytes cut]` line. A rung names the step its " +
+			"failure came from, whose checks keep the whole output: `orrery step status <step>` lists them, and " +
+			"`orrery step check <step> <check>` reads one, 40 lines at a time from its end; `--before N` pages back " +
+			"and `--match TEXT` keeps only the lines that hold TEXT.",
 	}
 }
 
@@ -597,13 +602,17 @@ func triggerTokens(triggers []store.EpicTrigger) map[string]bool {
 	return tokens
 }
 
-// rungLine returns rung as `  rung n kind`, then ` moved by moved_by: cause` when a failure moved the task onto it,
-// then ` (gate gate: assertion)` when it has a gate, then ` -> outcome` when it has an outcome and `: reason` when it
-// has a reason.
+// rungLine returns rung as `  rung n kind`, then ` moved by moved_by: cause` when a failure moved the task onto it, with
+// ` from step <step>` after moved_by when the rung names the step the failure came from, then ` (gate gate: assertion)`
+// when it has a gate, then ` -> outcome` when it has an outcome and `: reason` when it has a reason.
 func rungLine(rung store.TaskRung) string {
 	line := fmt.Sprintf("  rung %d %s", rung.Rung, rung.Kind)
 	if rung.MovedBy != "" {
-		line += fmt.Sprintf(" moved by %s: %s", rung.MovedBy, rung.Cause)
+		from := ""
+		if rung.Step != "" {
+			from = " from step " + rung.Step
+		}
+		line += fmt.Sprintf(" moved by %s%s: %s", rung.MovedBy, from, rung.Cause)
 	}
 	if rung.Gate != "" {
 		line += fmt.Sprintf(" (gate %s: %s)", rung.Gate, rung.Assertion)

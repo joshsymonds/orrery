@@ -65,24 +65,33 @@ func watchLoopFailure() watchLoopReply {
 	return watchLoopReply{err: errors.New("haiku: claude run failed")}
 }
 
-// watchLoopHaiku answers each call with the next canned reply and records each call's schema. A call past its replies
-// fails.
+// watchLoopHaiku answers each call with the next canned reply and records each call's schema and input. A call past its
+// replies fails.
 type watchLoopHaiku struct {
 	mu      sync.Mutex
 	replies []watchLoopReply
 	schemas []string
+	inputs  []string
 }
 
-func (h *watchLoopHaiku) Call(_ context.Context, schema, _ string) (json.RawMessage, error) {
+func (h *watchLoopHaiku) Call(_ context.Context, schema, input string) (json.RawMessage, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.schemas = append(h.schemas, schema)
+	h.inputs = append(h.inputs, input)
 	if len(h.replies) == 0 {
 		return nil, errors.New("watchLoopHaiku: no canned reply left")
 	}
 	reply := h.replies[0]
 	h.replies = h.replies[1:]
 	return reply.raw, reply.err
+}
+
+// recordedInputs returns a copy of the inputs the calls were made with.
+func (h *watchLoopHaiku) recordedInputs() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.inputs...)
 }
 
 // recorded returns a copy of the schemas the calls were made with.
@@ -108,12 +117,20 @@ type watchLoopFixture struct {
 func newWatchLoopFixture(t *testing.T, caller haikuCaller, sessions *stepLoopSessions,
 	modelLimit time.Duration) *watchLoopFixture {
 	t.Helper()
+	return newWatchLoopFixtureOf(t, caller, sessions, modelLimit, "")
+}
+
+// newWatchLoopFixtureOf returns the fixture newWatchLoopFixture returns, with its step row stored under epic, none
+// when it is empty.
+func newWatchLoopFixtureOf(t *testing.T, caller haikuCaller, sessions *stepLoopSessions,
+	modelLimit time.Duration, epic string) *watchLoopFixture {
+	t.Helper()
 	s, _ := openStore(t)
 	if err := s.ApplyEngine(t.Context(), []store.EngineOp{
 		store.EngineAdd{ID: stepLoopID, Dir: "/work", State: "working", Kind: store.KindStep},
 		store.StepAdd{
 			ID: stepLoopID, Agent: "implementer", Prompt: "do it", Schema: stepLoopSchema, Workspace: "/ws",
-			Revision: "abc123", Worktree: "/wt", DoneValue: stepLoopDone,
+			Revision: "abc123", Worktree: "/wt", DoneValue: stepLoopDone, Epic: epic,
 		},
 	}, time.Unix(1, 0)); err != nil {
 		t.Fatalf("add step row: %v", err)
@@ -257,7 +274,13 @@ func TestWatchLoopLoopingNudgesThenEndsLooping(t *testing.T) {
 
 	f.turnEnd(5*time.Minute, session.TurnEnded{IsError: true, Subtype: "error_during_execution"})
 	text := f.waitContinue(t)
-	watchLoopWantContains(t, text, "periodic", watchLoopDoing)
+	watchLoopWantContains(
+		t,
+		text,
+		"periodic",
+		watchLoopDoing,
+		"If the watch's next verdict still finds the step looping",
+	)
 	if row := f.row(t); row.Result != "" || len(row.Checks) != 0 {
 		t.Fatalf("interrupted turn end was judged: result %q, checks %+v", row.Result, row.Checks)
 	}
@@ -287,13 +310,19 @@ func TestWatchLoopLoopingNudgesThenEndsLooping(t *testing.T) {
 			t.Fatalf("monitor call %d used schema %q, want the monitor schema", i, schema)
 		}
 	}
+	inputs := haiku.recordedInputs()
+	watchLoopWantContains(t, inputs[0], "<earlier_nudges>\nThe step has not been nudged.")
+	// The second call is told of the first nudge: when it landed, what called for it and what it said, and that a
+	// looping verdict now ends the step.
+	watchLoopWantContains(t, inputs[1], "<earlier_nudges>\n5m0s ago: a periodic trip judged looping",
+		`"`+watchLoopDoing+`"`, "A looping or wedged verdict ends it.")
 }
 
 func TestWatchLoopNonErrorTurnEndAfterNudgeIsARound(t *testing.T) {
 	t.Parallel()
 	haiku := &watchLoopHaiku{replies: []watchLoopReply{
 		watchLoopVerdict(watchVerdictProgressing, "reading the diff"),
-		watchLoopVerdict(watchVerdictProgressing, "thinking"),
+		watchLoopVerdict(watchVerdictWedged, "thinking"),
 	}}
 	sessions := &stepLoopSessions{}
 	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
@@ -305,7 +334,7 @@ func TestWatchLoopNonErrorTurnEndAfterNudgeIsARound(t *testing.T) {
 
 	f.tick(t, 10*time.Minute)
 	verdicts = f.waitVerdicts(t, 2)
-	watchLoopWantVerdict(t, verdicts[1], watchTripSilent, watchVerdictProgressing, "thinking", false, "nudge")
+	watchLoopWantVerdict(t, verdicts[1], watchTripSilent, watchVerdictWedged, "thinking", false, "nudge")
 
 	f.turnEnd(10*time.Minute, session.TurnEnded{
 		Subtype: "success", StructuredOutput: json.RawMessage(`{"status":"DONE"}`),
@@ -325,10 +354,13 @@ func TestWatchLoopNonErrorTurnEndAfterNudgeIsARound(t *testing.T) {
 	}
 }
 
-func TestWatchLoopSilentNudgesThenEndsSilent(t *testing.T) {
+// A progressing verdict on a silent trip leaves the step running: nothing interrupts it, and the next silent trip, ten
+// more minutes of silence on, asks the monitor again.
+func TestWatchLoopSilentProgressingKeepsStepRunning(t *testing.T) {
 	t.Parallel()
 	haiku := &watchLoopHaiku{replies: []watchLoopReply{
 		watchLoopVerdict(watchVerdictProgressing, "thinking"),
+		watchLoopVerdict(watchVerdictProgressing, "reading"),
 		watchLoopVerdict(watchVerdictProgressing, "still thinking"),
 	}}
 	sessions := &stepLoopSessions{}
@@ -337,30 +369,33 @@ func TestWatchLoopSilentNudgesThenEndsSilent(t *testing.T) {
 
 	f.tick(t, 10*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
-	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictProgressing, "thinking", false, "nudge")
+	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictProgressing, "thinking", false, "none")
+	stepDeadlineWantOpen(t, f)
+	// The periodic check is next, five minutes after the verdict, and the silent trip ten minutes after it.
+	stepDeadlineWantArmed(t, f.run, f.timers, watchPeriod)
+	f.tick(t, 15*time.Minute)
+	verdicts = f.waitVerdicts(t, 2)
+	watchLoopWantVerdict(t, verdicts[1], watchTripPeriodic, watchVerdictProgressing, "reading", false, "none")
 
-	f.turnEnd(10*time.Minute, session.TurnEnded{IsError: true, Subtype: "error_during_execution"})
-	text := f.waitContinue(t)
-	watchLoopWantContains(t, text, "silent", "thinking")
-
-	f.event(10*time.Minute, session.Started{})
 	f.tick(t, 20*time.Minute)
-	row := f.waitEnd(t)
-	watchLoopWantVerdict(t, row.Verdicts[1], watchTripSilent, watchVerdictProgressing, "still thinking", false, "end")
-	if row.End != "silent" {
-		t.Fatalf("end = %q, want silent", row.End)
+	verdicts = f.waitVerdicts(t, 3)
+	watchLoopWantVerdict(t, verdicts[2], watchTripSilent, watchVerdictProgressing, "still thinking", false, "none")
+	stepDeadlineWantOpen(t, f)
+	if got := sessions.interruptedIDs(); len(got) != 0 {
+		t.Fatalf("interrupts = %d, want none for progressing verdicts", len(got))
 	}
-	watchLoopWantContains(t, row.Reason, "silent")
-	if got := sessions.interruptedIDs(); len(got) != 1 {
-		t.Fatalf("interrupts = %d, want 1", len(got))
+	if got := sessions.continuedTexts(); len(got) != 0 {
+		t.Fatalf("continues = %q, want none", got)
 	}
 }
 
-func TestWatchLoopLongCommandExtendsThenEndsToolStuck(t *testing.T) {
+// A long_command verdict extends a stuck call on each of its trips: a second long_command trip, thirty minutes after the
+// first verdict, extends it again, and the step runs on with nothing sent.
+func TestWatchLoopLongCommandExtendsOnEachTrip(t *testing.T) {
 	t.Parallel()
 	haiku := &watchLoopHaiku{replies: []watchLoopReply{
 		watchLoopVerdict(watchVerdictLongCommand, "running the test suite"),
-		watchLoopVerdict(watchVerdictProgressing, "waiting on the tests"),
+		watchLoopVerdict(watchVerdictLongCommand, "still running the test suite"),
 	}}
 	sessions := &stepLoopSessions{}
 	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
@@ -373,62 +408,112 @@ func TestWatchLoopLongCommandExtendsThenEndsToolStuck(t *testing.T) {
 		false, "extend")
 
 	f.tick(t, 60*time.Minute)
-	row := f.waitEnd(t)
-	watchLoopWantVerdict(t, row.Verdicts[1], watchTripToolStuck, watchVerdictProgressing, "waiting on the tests",
-		false, "end")
-	if row.End != "tool_stuck" {
-		t.Fatalf("end = %q, want tool_stuck after the extension ran out", row.End)
-	}
+	verdicts = f.waitVerdicts(t, 2)
+	watchLoopWantVerdict(t, verdicts[1], watchTripToolStuck, watchVerdictLongCommand, "still running the test suite",
+		false, "extend")
+	stepDeadlineWantOpen(t, f)
 	if got := sessions.interruptedIDs(); len(got) != 0 {
 		t.Fatalf("interrupts = %d, want none for an extension", len(got))
 	}
 	if got := sessions.continuedTexts(); len(got) != 0 {
 		t.Fatalf("continues = %q, want none for an extension", got)
 	}
+	watchLoopWantContains(t, haiku.recordedInputs()[1],
+		"<earlier_verdicts>\n1 verdicts on this step: 1 long_command.\n")
+	watchLoopWantContains(t, haiku.recordedInputs()[1], "a tool_stuck trip judged long_command.")
 }
 
-func TestWatchLoopOvertimeEndsStep(t *testing.T) {
-	t.Parallel()
-	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictProgressing, "still going")}}
-	sessions := &stepLoopSessions{}
-	f := newWatchLoopFixture(t, haiku, sessions, 20*time.Minute)
-	f.event(0, session.Started{})
-
-	f.tick(t, 20*time.Minute)
-	row := f.waitEnd(t)
-	watchLoopWantVerdict(t, row.Verdicts[0], watchTripOvertime, watchVerdictProgressing, "still going", false, "end")
-	if row.End != "overtime" {
-		t.Fatalf("end = %q, want overtime", row.End)
-	}
-	if got := sessions.interruptedIDs(); len(got) != 0 {
-		t.Fatalf("interrupts = %d, want none at overtime", len(got))
-	}
-}
-
-func TestWatchLoopFailedCallActsMechanically(t *testing.T) {
+// An overtime trip whose monitor call fails wakes the step's epic with the step, the model time it has used and the
+// monitor's error, so a model is back in the loop while the monitor is down. The retry of that trip, which fails too,
+// wakes nothing more.
+func TestWatchLoopOvertimeWithTheMonitorDownWakesTheEpic(t *testing.T) {
 	t.Parallel()
 	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopFailure(), watchLoopFailure()}}
+	sessions := &stepLoopSessions{}
+	f := newWatchLoopFixtureOf(t, haiku, sessions, 4*time.Minute, "acme-epic")
+	f.event(0, session.Started{})
+
+	f.tick(t, 4*time.Minute)
+	verdicts := f.waitVerdicts(t, 1)
+	watchLoopWantVerdict(t, verdicts[0], watchTripOvertime, "", "", true, "retry")
+	f.tick(t, 4*time.Minute+watchRetryFirst)
+	f.waitVerdicts(t, 2)
+	stepDeadlineWantOpen(t, f)
+
+	triggers, err := f.store.TurnTriggers(t.Context(), "acme-epic", 0)
+	if err != nil {
+		t.Fatalf("TurnTriggers: %v", err)
+	}
+	if len(triggers) != 1 || triggers[0].ID != "monitor-down:"+stepLoopID+":4" {
+		t.Fatalf("triggers = %+v, want one monitor-down trigger for the trip", triggers)
+	}
+	watchLoopWantContains(t, triggers[0].Cause, "step "+stepLoopID+" has used 4m0s of model time and its monitor "+
+		"could not judge it at its overtime check: ")
+}
+
+// Overtime asks the monitor at the model-time limit, and a progressing verdict keeps the step running: the next overtime
+// trip is one more limit of model time on, and asks again.
+func TestWatchLoopOvertimeAsksTheMonitor(t *testing.T) {
+	t.Parallel()
+	haiku := &watchLoopHaiku{replies: []watchLoopReply{
+		watchLoopVerdict(watchVerdictProgressing, "still going"),
+		watchLoopVerdict(watchVerdictProgressing, "nearly done"),
+	}}
+	sessions := &stepLoopSessions{}
+	f := newWatchLoopFixture(t, haiku, sessions, 4*time.Minute)
+	f.event(0, session.Started{})
+
+	f.tick(t, 4*time.Minute)
+	verdicts := f.waitVerdicts(t, 1)
+	watchLoopWantVerdict(t, verdicts[0], watchTripOvertime, watchVerdictProgressing, "still going", false, "none")
+	stepDeadlineWantOpen(t, f)
+	stepDeadlineWantArmed(t, f.run, f.timers, 4*time.Minute)
+
+	f.event(7*time.Minute, session.Block{Kind: session.BlockText, Role: "assistant", Text: "working"})
+	f.tick(t, 8*time.Minute)
+	verdicts = f.waitVerdicts(t, 2)
+	watchLoopWantVerdict(t, verdicts[1], watchTripOvertime, watchVerdictProgressing, "nearly done", false, "none")
+	watchLoopWantContains(t, haiku.recordedInputs()[1], "8m0s of model time")
+	stepDeadlineWantOpen(t, f)
+	if got := sessions.interruptedIDs(); len(got) != 0 {
+		t.Fatalf("interrupts = %d, want none for progressing verdicts", len(got))
+	}
+}
+
+// A failed monitor call is stored with its error and the action retry, and leaves the step running. The run's deadline
+// is the end of the wait, thirty seconds on, and the call there asks the monitor again, whose verdict is carried out.
+func TestWatchLoopFailedCallIsAskedAgainAfterItsWait(t *testing.T) {
+	t.Parallel()
+	haiku := &watchLoopHaiku{replies: []watchLoopReply{
+		watchLoopFailure(), watchLoopFailure(), watchLoopVerdict(watchVerdictProgressing, "thinking"),
+	}}
 	sessions := &stepLoopSessions{}
 	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
 	f.event(0, session.Started{})
 
 	f.tick(t, 10*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
-	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, "", "", true, "nudge")
-	f.turnEnd(10*time.Minute, session.TurnEnded{IsError: true, Subtype: "error_during_execution"})
-	text := f.waitContinue(t)
-	watchLoopWantContains(t, text, "silent")
+	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, "", "", true, "retry")
+	stepDeadlineWantOpen(t, f)
+	stepDeadlineWantArmed(t, f.run, f.timers, watchRetryFirst)
 
-	f.event(10*time.Minute, session.Started{})
-	f.tick(t, 20*time.Minute)
-	row := f.waitEnd(t)
-	watchLoopWantVerdict(t, row.Verdicts[1], watchTripSilent, "", "", true, "end")
-	if row.End != "silent" {
-		t.Fatalf("end = %q, want silent", row.End)
+	f.tick(t, 10*time.Minute+watchRetryFirst)
+	verdicts = f.waitVerdicts(t, 2)
+	watchLoopWantVerdict(t, verdicts[1], watchTripSilent, "", "", true, "retry")
+	stepDeadlineWantArmed(t, f.run, f.timers, 2*watchRetryFirst)
+
+	f.tick(t, 10*time.Minute+3*watchRetryFirst)
+	verdicts = f.waitVerdicts(t, 3)
+	watchLoopWantVerdict(t, verdicts[2], watchTripSilent, watchVerdictProgressing, "thinking", false, "none")
+	stepDeadlineWantOpen(t, f)
+	if got := sessions.interruptedIDs(); len(got) != 0 {
+		t.Fatalf("interrupts = %d, want none", len(got))
 	}
 }
 
-func TestWatchLoopNilCallerEndsToolStuckMechanically(t *testing.T) {
+// A run with no Haiku caller has no monitor to ask: its trip is stored with the caller's error and the action retry, and
+// the step runs on, asked again after the wait.
+func TestWatchLoopNilCallerRetriesTheMonitor(t *testing.T) {
 	t.Parallel()
 	sessions := &stepLoopSessions{}
 	f := newWatchLoopFixture(t, nil, sessions, watchLoopModelLimit)
@@ -436,26 +521,23 @@ func TestWatchLoopNilCallerEndsToolStuckMechanically(t *testing.T) {
 	f.event(0, session.ToolCallStarted{ToolUseID: watchToolID, Name: "Bash"})
 
 	f.tick(t, 30*time.Minute)
-	row := f.waitEnd(t)
-	if len(row.Verdicts) != 1 {
-		t.Fatalf("verdicts = %d, want 1", len(row.Verdicts))
-	}
-	watchLoopWantVerdict(t, row.Verdicts[0], watchTripToolStuck, "", "", true, "end")
-	if row.End != "tool_stuck" {
-		t.Fatalf("end = %q, want tool_stuck", row.End)
-	}
+	verdicts := f.waitVerdicts(t, 1)
+	watchLoopWantVerdict(t, verdicts[0], watchTripToolStuck, "", "", true, "retry")
+	watchLoopWantContains(t, verdicts[0].Error, "no Haiku caller")
+	stepDeadlineWantOpen(t, f)
+	stepDeadlineWantArmed(t, f.run, f.timers, watchRetryFirst)
 }
 
 func TestWatchLoopFailedInterruptDropsNudge(t *testing.T) {
 	t.Parallel()
-	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictProgressing, "thinking")}}
+	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictWedged, "thinking")}}
 	sessions := &stepLoopSessions{interruptErr: errors.New("interrupt refused")}
 	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
 	f.event(0, session.Started{})
 
 	f.tick(t, 10*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
-	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictProgressing, "thinking", false, "none")
+	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictWedged, "thinking", false, "none")
 	if got := sessions.interruptedIDs(); len(got) != 1 {
 		t.Fatalf("interrupt attempts = %d, want 1", len(got))
 	}
@@ -477,7 +559,7 @@ func TestWatchLoopFailedInterruptDropsNudge(t *testing.T) {
 
 func TestWatchLoopFailedNudgeContinueEndsFailed(t *testing.T) {
 	t.Parallel()
-	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictProgressing, "thinking")}}
+	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictWedged, "thinking")}}
 	sessions := &stepLoopSessions{continueErr: errors.New("continue refused")}
 	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
 	f.event(0, session.Started{})
@@ -553,14 +635,14 @@ func TestWatchLoopInterruptedTurnEndIsNoRound(t *testing.T) {
 // for its checks, never continued with the nudge.
 func TestWatchLoopNonErrorTurnEndDropsTheNudge(t *testing.T) {
 	t.Parallel()
-	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictProgressing, "thinking")}}
+	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictLooping, "thinking")}}
 	sessions := &stepLoopSessions{}
 	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
 	f.event(0, session.Started{})
 
 	f.tick(t, 10*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
-	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictProgressing, "thinking", false, "nudge")
+	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictLooping, "thinking", false, "nudge")
 
 	f.turnEnd(10*time.Minute, session.TurnEnded{
 		Subtype: "success", StructuredOutput: json.RawMessage(`{"status":1}`),
@@ -580,13 +662,13 @@ func TestWatchLoopNonErrorTurnEndDropsTheNudge(t *testing.T) {
 	})
 }
 
-// A nudge whose interrupt fails leaves the step its nudge and the watch awake: the next silent trip in the same turn
-// tries the nudge again.
+// A nudge whose interrupt fails records no nudge and leaves the watch awake: the next silent trip in the same turn is
+// judged as before, and its looping verdict tries the nudge again rather than ending the step.
 func TestWatchLoopFailedInterruptKeepsWatching(t *testing.T) {
 	t.Parallel()
 	haiku := &watchLoopHaiku{replies: []watchLoopReply{
-		watchLoopVerdict(watchVerdictProgressing, "thinking"),
-		watchLoopVerdict(watchVerdictProgressing, "still thinking"),
+		watchLoopVerdict(watchVerdictLooping, "thinking"),
+		watchLoopVerdict(watchVerdictLooping, "still thinking"),
 	}}
 	sessions := &stepLoopSessions{interruptErr: errors.New("interrupt refused")}
 	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
@@ -596,18 +678,20 @@ func TestWatchLoopFailedInterruptKeepsWatching(t *testing.T) {
 	f.waitVerdicts(t, 1)
 	f.tick(t, 20*time.Minute)
 	verdicts := f.waitVerdicts(t, 2)
-	watchLoopWantVerdict(t, verdicts[1], watchTripSilent, watchVerdictProgressing, "still thinking", false, "none")
+	watchLoopWantVerdict(t, verdicts[1], watchTripSilent, watchVerdictLooping, "still thinking", false, "none")
 	if got := sessions.interruptedIDs(); len(got) != 2 {
 		t.Fatalf("interrupt attempts = %d, want 2", len(got))
 	}
+	stepDeadlineWantOpen(t, f)
 }
 
-// A landed silent nudge whose turn never ends still ends silent: the silence count runs from the nudge.
-func TestWatchLoopNudgedTurnEndsSilentWithoutTurnEnd(t *testing.T) {
+// A landed silent nudge whose turn never ends is asked about again ten minutes of silence after the nudge, and a looping
+// verdict then, with the nudge still open, ends the step looping.
+func TestWatchLoopNudgedTurnSilentAgainEndsWithTheVerdict(t *testing.T) {
 	t.Parallel()
 	haiku := &watchLoopHaiku{replies: []watchLoopReply{
-		watchLoopVerdict(watchVerdictProgressing, "thinking"),
-		watchLoopVerdict(watchVerdictProgressing, "still thinking"),
+		watchLoopVerdict(watchVerdictLooping, "thinking"),
+		watchLoopVerdict(watchVerdictLooping, "still thinking"),
 	}}
 	sessions := &stepLoopSessions{}
 	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
@@ -615,26 +699,26 @@ func TestWatchLoopNudgedTurnEndsSilentWithoutTurnEnd(t *testing.T) {
 
 	f.tick(t, 10*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
-	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictProgressing, "thinking", false, "nudge")
+	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictLooping, "thinking", false, "nudge")
 
 	f.tick(t, 20*time.Minute)
 	row := f.waitEnd(t)
-	watchLoopWantVerdict(t, row.Verdicts[1], watchTripSilent, watchVerdictProgressing, "still thinking", false, "end")
-	if row.End != "silent" {
-		t.Fatalf("end = %q, want silent", row.End)
+	watchLoopWantVerdict(t, row.Verdicts[1], watchTripSilent, watchVerdictLooping, "still thinking", false, "end")
+	if row.End != watchVerdictLooping {
+		t.Fatalf("end = %q, want looping", row.End)
 	}
 	if got := sessions.interruptedIDs(); len(got) != 1 {
 		t.Fatalf("interrupts = %d, want 1", len(got))
 	}
 }
 
-// A landed nudge on a stuck tool call whose turn never ends still ends tool_stuck: the call's clock restarts at the
-// nudge, so the call trips again thirty minutes after it.
-func TestWatchLoopNudgedToolCallEndsToolStuckWithoutTurnEnd(t *testing.T) {
+// A landed nudge on a stuck tool call whose turn never ends restarts the call's clock at the nudge, so the call trips
+// again thirty minutes after it. A progressing verdict then extends the call and keeps the step running.
+func TestWatchLoopNudgedToolCallTripsAgainFromTheNudge(t *testing.T) {
 	t.Parallel()
 	haiku := &watchLoopHaiku{replies: []watchLoopReply{
 		watchLoopVerdict(watchVerdictWedged, "stuck on the grep"),
-		watchLoopVerdict(watchVerdictProgressing, "still stuck"),
+		watchLoopVerdict(watchVerdictProgressing, "the grep is producing output"),
 	}}
 	sessions := &stepLoopSessions{}
 	f := newWatchLoopFixture(t, haiku, sessions, watchLoopModelLimit)
@@ -647,21 +731,21 @@ func TestWatchLoopNudgedToolCallEndsToolStuckWithoutTurnEnd(t *testing.T) {
 
 	f.event(31*time.Minute, session.Block{Kind: session.BlockText, Role: "assistant", Text: "still waiting"})
 	f.tick(t, 60*time.Minute)
-	row := f.waitEnd(t)
-	watchLoopWantVerdict(t, row.Verdicts[1], watchTripToolStuck, watchVerdictProgressing, "still stuck", false, "end")
-	if row.End != "tool_stuck" {
-		t.Fatalf("end = %q, want tool_stuck", row.End)
-	}
+	verdicts = f.waitVerdicts(t, 2)
+	watchLoopWantVerdict(t, verdicts[1], watchTripToolStuck, watchVerdictProgressing, "the grep is producing output",
+		false, "extend")
+	stepDeadlineWantOpen(t, f)
 	if got := sessions.interruptedIDs(); len(got) != 1 {
 		t.Fatalf("interrupts = %d, want 1", len(got))
 	}
 }
 
-// A landed nudge whose turn never ends still ends overtime at the model-time limit.
-func TestWatchLoopNudgedTurnEndsOvertimeWithoutTurnEnd(t *testing.T) {
+// A landed nudge whose turn never ends leaves overtime running: at the model-time limit the monitor is asked, and its
+// progressing verdict keeps the step running and closes the nudge.
+func TestWatchLoopNudgedTurnOvertimeAsksTheMonitor(t *testing.T) {
 	t.Parallel()
 	haiku := &watchLoopHaiku{replies: []watchLoopReply{
-		watchLoopVerdict(watchVerdictProgressing, "thinking"),
+		watchLoopVerdict(watchVerdictLooping, "thinking"),
 		watchLoopVerdict(watchVerdictProgressing, "still going"),
 	}}
 	sessions := &stepLoopSessions{}
@@ -670,14 +754,15 @@ func TestWatchLoopNudgedTurnEndsOvertimeWithoutTurnEnd(t *testing.T) {
 
 	f.tick(t, 10*time.Minute)
 	verdicts := f.waitVerdicts(t, 1)
-	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictProgressing, "thinking", false, "nudge")
+	watchLoopWantVerdict(t, verdicts[0], watchTripSilent, watchVerdictLooping, "thinking", false, "nudge")
 
 	f.event(15*time.Minute, session.Block{Kind: session.BlockText, Role: "assistant", Text: "still thinking"})
 	f.tick(t, 20*time.Minute)
-	row := f.waitEnd(t)
-	watchLoopWantVerdict(t, row.Verdicts[1], watchTripOvertime, watchVerdictProgressing, "still going", false, "end")
-	if row.End != "overtime" {
-		t.Fatalf("end = %q, want overtime", row.End)
+	verdicts = f.waitVerdicts(t, 2)
+	watchLoopWantVerdict(t, verdicts[1], watchTripOvertime, watchVerdictProgressing, "still going", false, "none")
+	stepDeadlineWantOpen(t, f)
+	if f.run.watch.nudgeIsOpen() {
+		t.Fatal("the nudge is still open after a progressing verdict")
 	}
 	if got := sessions.interruptedIDs(); len(got) != 1 {
 		t.Fatalf("interrupts = %d, want 1", len(got))

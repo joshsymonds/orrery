@@ -70,7 +70,8 @@ func (r *Runner) startStep(ctx context.Context, epic store.EpicRow, view View, a
 		return "", err
 	}
 	// The engine's start runs to its end under a context a shutdown cannot cancel. A start cut short after its row is
-	// committed ends the row failed under the derived id, and a restart then spends the attempt.
+	// committed ends the row failed under the derived id with the start fault, so a restart reruns the unit free
+	// (stepFault) and spends no attempt.
 	id, err := r.steps.Start(context.WithoutCancel(ctx), start)
 	if err != nil {
 		return "", fmt.Errorf("start step %s: %w", start.ID, err)
@@ -82,7 +83,9 @@ func (r *Runner) startStep(ctx context.Context, epic store.EpicRow, view View, a
 // implementer agent in the task's implement worktree (ImplementWorktree), added on a new task branch (TaskBranchRef) at
 // the task's base when it does not exist and kept as it is when it does, so a later attempt or rerun continues from the
 // earlier work on its branch. The step is checked from the task's base, with the brief, the task's files, and the
-// command gate the epic names for the task. A gate that is an agent gate is an error. Rung 3 (store.OrchestratorRung)
+// command gate the epic names for the task. A gate that is an agent gate is an error. The step is unjudged: its done
+// return is judged by the build's own units, green and the review gates, which read the whole change, so no Haiku judge
+// reads it first. Rung 3 (store.OrchestratorRung)
 // is the orchestrator's own writing attempt under the task's files, gate and reviews, so it runs the attempt agent, or
 // the implementer's when the role file has no attempt key; it never runs the orchestrator's or the planner's agent. No
 // other rung changes the agent.
@@ -127,6 +130,7 @@ func (r *Runner) implementerStart(
 		Revision:    task.Build.Base,
 		Owned:       task.Files,
 		CommandGate: &gate,
+		Unjudged:    true,
 		DoneValue:   "done",
 		Epic:        epic.ID,
 		Task:        taskLabel(task.Seq),
@@ -265,8 +269,9 @@ func (r *Runner) readBaseCost(ctx context.Context, epic string) map[string]float
 
 // testRunStart returns the start of the test run step id that runs run's command at run's revision, for task of epic.
 // The step is the test runner role's step (testrunner.Start): read-only and scratch in the epic's repository, so its
-// writes never reach the task's branch or implement worktree. The role's agent is the only thing that can fail the
-// start, so any error it gives is a RoleError.
+// writes never reach the task's branch or implement worktree. It is unjudged: its output goes to the verifiers of the
+// review's findings, which judge what it shows. The role's agent is the only thing that can fail the start, so any
+// error it gives is a RoleError.
 func (r *Runner) testRunStart(
 	epic store.EpicRow, task store.EpicTask, run store.TaskTestRun, id string,
 ) (enginehost.StepStart, error) {
@@ -275,6 +280,7 @@ func (r *Runner) testRunStart(
 	if err != nil {
 		return enginehost.StepStart{}, RoleError{Err: err}
 	}
+	start.Unjudged = true
 	return start, nil
 }
 

@@ -13,17 +13,24 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// ErrStepNoTurn reports a hold of a step whose session has no turn running.
-var ErrStepNoTurn = errors.New("step has no turn running")
+// ErrStepNoTurn reports a hold of a step whose session has no turn running, so there is nothing to interrupt.
+var ErrStepNoTurn = errors.New(
+	"step has no turn running to hold; nudge it, and the words reach its next turn, or stop it",
+)
 
 // ErrStepHeld reports a hold of a step that is already held.
-var ErrStepHeld = errors.New("step is held")
+var ErrStepHeld = errors.New("step is already held; nudge it to resume it with your words, or stop it")
 
-// ErrStepNotRunning reports an owner action on a step that has ended.
-var ErrStepNotRunning = errors.New("step is not running")
+// ErrStepNotRunning reports an owner action on a step that has ended, or that no loop runs.
+var ErrStepNotRunning = errors.New(
+	"step is not running: it has ended or no loop runs it, so nothing reaches it; read its end with its status, " +
+		"or start a new step")
 
-// ErrStepGating reports an owner action on a step that is running its gate.
-var ErrStepGating = errors.New("step is running its gate")
+// ErrStepGating reports a hold or a resume of a step that is running its gate, and tells a caller that delivers into
+// the step to deliver later.
+var ErrStepGating = errors.New(
+	"step is running its gate and takes no hold or resume until the gate ends; a nudge waits for it, and a stop ends it",
+)
 
 // ErrStepNotLimited reports a resume of a step that no usage limit holds.
 var ErrStepNotLimited = errors.New("step is not limited")
@@ -96,37 +103,132 @@ func (r *stepRun) hold(ctx context.Context) error {
 	return nil
 }
 
-// nudgeOwner sends text to the run as the owner's message. It runs in the loop goroutine. A held run resumes with text:
-// at once when its held turn has already ended, and at that turn end otherwise, where the end is no round. A running turn
-// is interrupted and its end is continued with text, in place of a round. A run with no turn running and not held
-// refuses with ErrStepNoTurn. Text sent while a nudge is already pending joins it. An interrupt error is returned and
-// leaves nothing pending. A failed continue ends the step failed and is returned. Each landed change stores the loop
-// state: a pending text when it is set, and the held state when a held run resumes, in the write of its prompt.
-func (r *stepRun) nudgeOwner(ctx context.Context, text string) error {
-	if r.held.Load() {
-		if !r.heldEnded {
-			r.ownerNudge = joinNudges(r.ownerNudge, text)
-			r.saveLoop(ctx)
+// deliverOwner sends text to the run as the owner's message. While the run's loop runs its gate, the words are queued
+// beside it (queueOwner); otherwise the loop takes them (nudgeOwner). A gate that begins while the call waits for the loop
+// queues them beside it. Nothing is refused for the state the step is in: only an ended step refuses, with
+// ErrStepNotRunning.
+func (r *stepRun) deliverOwner(ctx context.Context, text string) error {
+	for {
+		if r.queueOwner(ctx, text) {
 			return nil
 		}
+		err := r.do(ctx, func(ctx context.Context) error { return r.nudgeOwner(ctx, text) })
+		if !errors.Is(err, ErrStepGating) {
+			return err
+		}
+	}
+}
+
+// nudgeOwner sends text to the run as the owner's message. It runs in the loop goroutine. A held run whose held turn has
+// ended resumes with text at once. The words wait for the next turn, joined to any pending, when that turn is already
+// coming: a held run's turn end, a limited run's resume, a turn end already pending with owner words, or a turn end
+// handed to the run and not yet taken; each continues the step with them, the turn end in place of a round. A running
+// turn is interrupted and its end is continued with text, in place of a round. A run with no turn running and none
+// coming, such as one waiting for the steps it started, is continued with text at once, which starts its next turn. An
+// interrupt error is returned and leaves nothing pending. A failed continue ends the step failed and is returned. Each
+// landed change stores the loop state: a pending text when it is set, and the held state when a held run resumes, in the
+// write of its prompt.
+func (r *stepRun) nudgeOwner(ctx context.Context, text string) error {
+	held := r.held.Load()
+	switch {
+	case held && r.heldEnded:
 		r.held.Store(false)
 		r.heldEnded = false
 		return r.continueStep(ctx, StepPrompt{Text: text, Sender: store.PromptSenderOwner})
-	}
-	if !r.watch.turnRunning() {
-		return ErrStepNoTurn
-	}
-	if r.ownerNudge != "" {
+	case held, r.limited, r.ownerNudge != "", len(r.returns) > 0:
 		r.ownerNudge = joinNudges(r.ownerNudge, text)
 		r.saveLoop(ctx)
 		return nil
+	case r.watch.turnRunning():
+		if err := r.sessions.Interrupt(ctx, r.id); err != nil {
+			return fmt.Errorf("interrupt step %s: %w", r.id, err)
+		}
+		r.ownerNudge = text
+		r.saveLoop(ctx)
+		return nil
 	}
-	if err := r.sessions.Interrupt(ctx, r.id); err != nil {
-		return fmt.Errorf("interrupt step %s: %w", r.id, err)
+	return r.continueStep(ctx, StepPrompt{Text: text, Sender: store.PromptSenderOwner})
+}
+
+// queueOwner queues text, the owner's words, beside a run whose loop is running its gate, and reports whether it did. The
+// loop takes no call during a gate, so the words wait for the round the gate checks: once that round's return is stored,
+// the step is continued with them in place of the round's outcome (see continueOwner). The loop state is stored with the
+// words at once, so a restart during the gate keeps them (see restoreOwnerWords). It reads the loop state under gateMu,
+// which orders it after every change the loop made before the gate began; the gate's own stage change is made under
+// gateMu too (see commitGateStart). A run with no gate running queues nothing.
+func (r *stepRun) queueOwner(ctx context.Context, text string) bool {
+	r.gateMu.Lock()
+	defer r.gateMu.Unlock()
+	if !r.gating {
+		return false
 	}
-	r.ownerNudge = text
-	r.saveLoop(ctx)
+	r.afterRound = joinNudges(r.afterRound, text)
+	r.putLoopLocked(ctx)
+	return true
+}
+
+// putLoopLocked queues the loop state with Put, as saveLoop does, with gateMu held.
+func (r *stepRun) putLoopLocked(ctx context.Context) {
+	if err := r.writer.Put(ctx, r.id, r.loopStateLocked()); err != nil {
+		r.logger.ErrorContext(ctx, "save loop state of step", "step", r.id, "err", err)
+	}
+}
+
+// commitGateStart moves the loop into the gate stage and stores gate with the loop state, which a gate's Started does
+// before the gate launches. The stage moves under gateMu, since queueOwner reads the loop state from the owner's
+// goroutine while the gate runs. Words queued after the loop state was read and before this write was queued are stored
+// ahead of it and overwritten by it, so the loop state is stored again after it whenever words are queued.
+func (r *stepRun) commitGateStart(ctx context.Context, gate store.StepGate) error {
+	r.gateMu.Lock()
+	r.setStage(store.StepStageGate)
+	loop := r.loopStateLocked()
+	r.gateMu.Unlock()
+	if err := r.writer.Commit(ctx, r.id, gate, loop); err != nil {
+		return err
+	}
+	r.gateMu.Lock()
+	defer r.gateMu.Unlock()
+	if r.afterRound != "" {
+		r.putLoopLocked(ctx)
+	}
 	return nil
+}
+
+// takeAfterRound returns the owner's words queued while the run's gate ran, and clears them. The write that continues
+// the step with them stores the clear.
+func (r *stepRun) takeAfterRound() string {
+	r.gateMu.Lock()
+	defer r.gateMu.Unlock()
+	words := r.afterRound
+	r.afterRound = ""
+	return words
+}
+
+// restoreOwnerWords restores the owner's words a re-adopted row stores. Words stored while the loop was in checks or its
+// gate were queued while the gate ran, and wait for that round's outcome (see continueOwner); the words of any other stage
+// are the next turn end's, as a nudge left them.
+func (r *stepRun) restoreOwnerWords(row store.StepRow) {
+	r.gateMu.Lock()
+	defer r.gateMu.Unlock()
+	if row.LoopStage == store.StepStageChecks || row.LoopStage == store.StepStageGate {
+		r.afterRound = row.LoopOwnerNudge
+		return
+	}
+	r.ownerNudge = row.LoopOwnerNudge
+}
+
+// continueOwner continues the step with words, the owner's words that waited for round, the round its gate checked, once
+// its return is stored. They take the place of the round's outcome, so no judge, send-back or end comes before the step
+// hears them. A round with failed checks names them ahead of the words, so the step still learns what to fix. The words
+// are new information, so the send clears the rounds sent back (see ownerSpoke) and adds none: the round is not compared
+// with those before it, and the rounds after it are compared only with each other. It reports whether the run goes on.
+func (r *stepRun) continueOwner(ctx context.Context, round int, checks []store.StepCheck, words string) bool {
+	prompt := StepPrompt{Text: words, Sender: store.PromptSenderOwner}
+	if failures := stepLoopFailures(checks); len(failures) > 0 {
+		prompt.Text = joinNudges("Your return failed these checks:\n- "+strings.Join(failures, "\n- "), words)
+		prompt.Round = round
+	}
+	return r.continueWith(ctx, prompt)
 }
 
 // resumeLimited sends the owner's resume prompt to a limited run, which respawns its released process in its session. It
@@ -163,16 +265,23 @@ func (r *stepRun) probeResumeLimited(ctx context.Context, since time.Time) error
 }
 
 // resumeWith sends prompt to a limited run, which respawns its released process in its session. It runs in the loop
-// goroutine. A failed Continue ends the step failed. A
+// goroutine. Owner words queued while the run was limited follow the prompt's text in the same prompt, which is then the
+// owner's, and the resume clears them and the rounds sent back (see ownerSpoke). A failed Continue ends the step failed, naming the continue fault. A
 // sent resume clears the limit, moves the loop into turn, restarts an agent gate step's limit from now, so the wait for the
 // reset never ends it overtime, and stores the loop state with the step's stored rate limit deleted and its due rows closed
 // in one write. A resume that is stored wakes the caller events (see wakeCaller).
 func (r *stepRun) resumeWith(ctx context.Context, prompt StepPrompt) error {
+	if r.ownerNudge != "" {
+		prompt.Text = joinNudges(prompt.Text, r.ownerNudge)
+		prompt.Sender = store.PromptSenderOwner
+	}
 	if err := r.sessions.Continue(ctx, r.id, prompt); err != nil {
 		err = fmt.Errorf("continue step %s: %w", r.id, err)
-		r.finish(ctx, stepLoopEndFailed, "", err.Error())
+		r.finishFault(ctx, store.StepFaultContinue, err.Error())
 		return err
 	}
+	r.ownerSpoke(prompt)
+	r.ownerNudge = ""
 	r.limited = false
 	r.limitKind, r.limitResets = "", time.Time{}
 	r.setStage(store.StepStageTurn)
@@ -225,29 +334,24 @@ func (s *Steps) Held(id string) bool {
 	return run != nil && run.held.Load()
 }
 
-// Nudge sends text to the step with id as the owner's message. A held step resumes with it. A running turn is
-// interrupted and its end is continued with text in place of a round, and it is refused with ErrStepNoTurn when no turn
-// is running. A step running its gate refuses with ErrStepGating at once. Nudge does not spend the watchdog's one nudge
-// or replace its pending text; a pending watchdog text is continued ahead of the owner's. Nudge returns ErrEmptyPrompt for
-// empty text, an error matching store.ErrNoStep for an id with no row, and ErrStepNotRunning when the step has ended or
-// has no loop. An interrupt or continue error is returned.
+// Nudge sends text to the step with id as the owner's message, whatever state the step is in. A held step resumes with
+// it. A running turn is interrupted and its end is continued with text in place of a round. A step with no turn running
+// gets it with its next turn: the one already coming, a limited step's resume, or, when none is coming, a turn it starts
+// at once. A step running its gate gets it once the gate's round is stored, in place of that round's outcome (see
+// stepRun.deliverOwner). Nudge is no watchdog nudge, so the monitor's nudges are left as they are, and it does not replace
+// the watchdog's pending text, which is continued ahead of the owner's. Nudge returns ErrEmptyPrompt for empty text, an
+// error matching store.ErrNoStep for an id with no row, and ErrStepNotRunning when the step has ended or has no loop. An
+// interrupt or continue error is returned.
 func (s *Steps) Nudge(ctx context.Context, id, text string) error {
 	defer s.calls.enter()()
 	if text == "" {
 		return ErrEmptyPrompt
 	}
-	s.mu.Lock()
-	run := s.runs[id]
-	s.mu.Unlock()
-	if run == nil {
-		if _, err := s.Status(ctx, id); err != nil {
-			return err
-		}
-		return ErrStepNotRunning
+	run, err := s.runOf(ctx, id)
+	if err != nil {
+		return err
 	}
-	return run.do(ctx, func(ctx context.Context) error {
-		return run.nudgeOwner(ctx, text)
-	})
+	return run.deliverOwner(ctx, text)
 }
 
 // Resume resumes the limited step with id: it sends the owner's prompt that the usage limit has reset, which respawns the

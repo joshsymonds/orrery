@@ -1079,20 +1079,3 @@ func TestPassRoleErrorParksTaskHeldParked(t *testing.T) {
 		t.Errorf("Start calls = %d, want none", got)
 	}
 }
-
-// TestPassRefusedRedStartClimbsTask: an evidence run the evidence refuses climbs a red unit with the refusal. The
-// refusal repeats on each rung the pass reaches, so the task climbs rung by rung within the pass to the recarve rung,
-// where it waits for the planner's change of approach, with the refusal as its failure.
-func TestPassRefusedRedStartClimbsTask(t *testing.T) {
-	t.Parallel()
-	f := newPassFixture(t)
-	f.evidence.err = fmt.Errorf("refused: %w", enginehost.ErrEvidenceRefused)
-	ladderClimbBefore(f, 0)
-	f.writeRoles("planner = \"claude-planner\"\n")
-	f.pass()
-	want := "red not captured: " + f.evidence.err.Error()
-	if task := f.task(); task.Build.Failure != want {
-		t.Errorf("task failure %q, want %q", task.Build.Failure, want)
-	}
-	ladderClimbCheck(f, store.OrchestratorRung, store.MovedByUnit)
-}

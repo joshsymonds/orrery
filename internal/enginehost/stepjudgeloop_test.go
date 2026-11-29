@@ -289,7 +289,7 @@ func TestJudgeLoopFailingCheckIsNeverJudged(t *testing.T) {
 	f := newJudgeLoopFixture(t, haiku, stepDoneWriting(dir, start, nil, time.Minute, &fakeGatePools{}))
 	_, done := f.start(t)
 
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(commit))
 	}
 	waitRunEnd(t, done)
