@@ -85,18 +85,15 @@ func (r *Runner) stallOf(ctx context.Context, flow store.EpicFlow) error {
 	if err != nil {
 		return fmt.Errorf("read stall mark of epic %s: %w", epic, err)
 	}
-	if !hasRunningPlan(flow.Runs) && flow.Epic.Parked == "" {
+	if flow.Epic.Parked != "" {
+		return r.parkedStall(ctx, flow, mark)
+	}
+	if !hasRunningPlan(flow.Runs) {
 		return r.parkStall(ctx, epic, flow, mark, "no plan run was running")
 	}
 	latest, stalled, err := r.store.LatestStall(ctx, epic)
 	if err != nil {
 		return fmt.Errorf("read latest stall of epic %s: %w", epic, err)
-	}
-	if stalled && latest.Mark == mark && latest.Parked && flow.Epic.Parked != "" {
-		// The epic holds the planner park the last stall left, and nothing came since it: no task, node run or planner
-		// action. The planner was told nothing changed and took no action on it, so waking it again would change
-		// nothing either.
-		return nil
 	}
 	if stalled && latest.Mark == mark {
 		return r.parkStall(ctx, epic, flow, mark, fmt.Sprintf(
@@ -111,6 +108,61 @@ func (r *Runner) stallOf(ctx context.Context, flow store.EpicFlow) error {
 		return fmt.Errorf("wake epic %s with a stall: %w", epic, err)
 	}
 	return nil
+}
+
+// parkedStall judges the idle epic whose rows are flow, which holds a planner park nothing wakes, by its structure
+// (store.StallMark.SameStructure): its tasks, node runs, park and stored base, compared with every earlier stall of the
+// park it holds, since a planner action, taken or refused, moves none of them. A structure no earlier stall of the park
+// had gets a stall trigger, which wakes the planner with the cause. One an earlier stall of the park had is no progress
+// since the planner was woken for it, so waking it again would change nothing: the stall is recorded halted, and the
+// steerer is told what moves the epic, once for the structure, since a halted stall of it stops the check there.
+func (r *Runner) parkedStall(ctx context.Context, flow store.EpicFlow, mark store.StallMark) error {
+	epic := flow.Epic.ID
+	stalls, err := r.store.StallsOfPark(ctx, epic, mark.Park)
+	if err != nil {
+		return fmt.Errorf("read stalls of epic %s: %w", epic, err)
+	}
+	var earlier *store.EpicStall
+	for i := range stalls {
+		if !stalls[i].Mark.SameStructure(mark) {
+			continue
+		}
+		if stalls[i].Halted {
+			return nil
+		}
+		if earlier == nil {
+			earlier = &stalls[i]
+		}
+	}
+	if earlier == nil {
+		cause, causeErr := r.stallCause(ctx, flow, "")
+		if causeErr != nil {
+			return causeErr
+		}
+		if err = r.store.WakeStall(ctx, epic, cause, mark, r.now()); err != nil {
+			return fmt.Errorf("wake epic %s with a stall: %w", epic, err)
+		}
+		return nil
+	}
+	if err = r.store.HaltStall(ctx, epic, haltText(flow.Epic, *earlier), mark, r.now()); err != nil {
+		return fmt.Errorf("halt the stall of epic %s: %w", epic, err)
+	}
+	return nil
+}
+
+// haltText is the steerer's tell of a halted stall of epic, whose structure earlier, a stall of the same park, already
+// had: the park, that nothing structural came since the planner was woken for that stall, that nothing wakes the
+// planner again until something moves, and the calls that move the epic.
+func haltText(epic store.EpicRow, earlier store.EpicStall) string {
+	return fmt.Sprintf(
+		"epic %s holds its %s park and is idle with nothing changed since stall %d woke its planner: no "+
+			"task, node run, stored base or park came since, so the stall check wakes it no more. epic_kick wakes the "+
+			"planner with your words, orrery epic retry ends the park, and epic_close closes the epic. The park: %s",
+		epic.ID,
+		epic.ParkClass,
+		earlier.Seq,
+		firstLine(epic.Parked),
+	)
 }
 
 // parkStall parks epic with a stall park whose reason is the stall cause of flow with why, the reason the epic is
@@ -212,7 +264,11 @@ func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string
 			"took an action that did not end it; the park: %s", flow.Epic.ParkClass, firstLine(flow.Epic.Parked))
 	}
 	if !hasRunningPlan(flow.Runs) {
-		cause.WriteString("\n" + planStartText(flow))
+		start, err := r.planStartText(ctx, flow)
+		if err != nil {
+			return "", err
+		}
+		cause.WriteString("\n" + start)
 	}
 	var tasks []string
 	for _, task := range flow.Epic.Tasks {
@@ -238,10 +294,11 @@ func (r *Runner) stallCause(ctx context.Context, flow store.EpicFlow, why string
 
 // planStartText says, for the epic whose rows are flow and which has no running plan run, what starts one: a plan run
 // starts only when the walk of the workflow reaches a plan node, so the line names where the walk waits, each node run
-// of no task that is running, parked or ended failed, and the actions that move it on. An action that starts no run,
-// such as a send_back of a task no plan run builds, leaves the epic where it is, and it stalls again. With no such run,
-// every node run has ended without failing, and the walk is at the workflow's end.
-func planStartText(flow store.EpicFlow) string {
+// of no task that is running, parked or ended failed, then the actions the engine carries out that move it, read from
+// the store as a retry's refusal names them (store.Store.RetryableRuns): the runs retry_node reruns by path, and the
+// parked loops retry_epic grants a round. A run neither moves is named for where the walk waits, with no action. With no
+// such run, every node run has ended without failing, and the walk is at the workflow's end.
+func (r *Runner) planStartText(ctx context.Context, flow store.EpicFlow) (string, error) {
 	var waits []string
 	for _, run := range flow.Runs {
 		failed := run.State == store.NodeEnded && run.Outcome == outcomeFailed
@@ -256,11 +313,24 @@ func planStartText(flow store.EpicFlow) string {
 	}
 	if len(waits) == 0 {
 		return "no plan run is running, and none starts: every node run has ended without failing, so the walk is at " +
-			"the workflow's end"
+			"the workflow's end", nil
+	}
+	rerun, loops, err := r.store.RetryableRuns(ctx, flow.Epic.ID)
+	if err != nil {
+		return "", fmt.Errorf("read the retryable runs of epic %s: %w", flow.Epic.ID, err)
+	}
+	var moves []string
+	if len(rerun) != 0 {
+		moves = append(moves, "retry_node of one of these paths reruns it: "+strings.Join(rerun, ", "))
+	}
+	if len(loops) != 0 {
+		moves = append(moves, "retry_epic grants one more round to the parked loop "+strings.Join(loops, ", "))
+	}
+	if len(moves) == 0 {
+		moves = append(moves, "no run there is one a retry reruns, so no retry moves the walk")
 	}
 	return "no plan run is running, and one starts only when the walk reaches a plan node; the walk waits at: " +
-		strings.Join(waits, ", ") + ". retry_node of a failed or parked run there reruns it so the walk goes on, and " +
-		"retry_epic grants a parked loop one more round; an action that starts no run leaves the walk where it is"
+		strings.Join(waits, ", ") + "; " + strings.Join(moves, "; "), nil
 }
 
 // idleTask returns the line of a stall cause for task, an open task of the epic whose rows are flow: T<seq> with its

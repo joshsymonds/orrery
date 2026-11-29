@@ -69,6 +69,13 @@ const (
 	reviewLoopCleanStallCause = "no progress since the last pass; phase clean; running node runs: none; " +
 		"no plan run was running\nno plan run is running, and none starts: every node run has ended without " +
 		"failing, so the walk is at the workflow's end\nopen tasks: none"
+	// reviewLoopCleanStallWakeCause is the cause of the one stall that wakes the planner holding that stall park, which
+	// nothing else wakes; the stall after it finds nothing changed and wakes it no more.
+	reviewLoopCleanStallWakeCause = "no progress since the last pass; phase clean; running node runs: none\nthe epic " +
+		"holds its stall park, which no pending trigger wakes: the turn that answered it took an action that did not " +
+		"end it; the park: no progress since the last pass; phase clean; running node runs: none; no plan run was " +
+		"running\nno plan run is running, and none starts: every node run has ended without failing, so the walk is " +
+		"at the workflow's end\nopen tasks: none"
 	reviewLoopOpenGapCause = "gap open:security-1: security-1: open after 2 rounds\nverdicts:\n- security: fails\n" +
 		"- tests: holds\nledger:\n- security-1 (security): confirmed: claim: the claim; reason: a reason\n" +
 		"  closure round 1: open: checked\n  closure round 2: open: checked"
@@ -449,7 +456,16 @@ func TestReviewLoopAllHoldsEndsCleanAfterOneRound(t *testing.T) {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}
 	reviewLoopWantStarts(t, got, []string{"security", "tests"})
-	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopEmptyCause, reviewLoopCleanStallCause})
+	reviewLoopWantCauses(
+		t,
+		got,
+		[]string{
+			reviewLoopCreatedCause,
+			reviewLoopEmptyCause,
+			reviewLoopCleanStallCause,
+			reviewLoopCleanStallWakeCause,
+		},
+	)
 	reviewLoopWantClean(t, got)
 }
 
@@ -498,7 +514,7 @@ func TestReviewLoopClosedFindingEndsCleanInRoundOne(t *testing.T) {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}
 	reviewLoopWantCauses(t, got, []string{
-		reviewLoopCreatedCause, reviewLoopRoundOneCause, reviewLoopCleanStallCause,
+		reviewLoopCreatedCause, reviewLoopRoundOneCause, reviewLoopCleanStallCause, reviewLoopCleanStallWakeCause,
 	})
 	reviewLoopWantClean(t, got)
 }
@@ -586,6 +602,15 @@ func TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean(t *testing.T) {
 	if got.review.Clean != runBase {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}
-	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopEmptyCause, reviewLoopCleanStallCause})
+	reviewLoopWantCauses(
+		t,
+		got,
+		[]string{
+			reviewLoopCreatedCause,
+			reviewLoopEmptyCause,
+			reviewLoopCleanStallCause,
+			reviewLoopCleanStallWakeCause,
+		},
+	)
 	reviewLoopWantClean(t, got)
 }

@@ -34,6 +34,7 @@ const (
 	needLimit     attentionNeed = "limit"
 	needQuestions attentionNeed = "questions"
 	needTell      attentionNeed = "tell"
+	needStuck     attentionNeed = "stuck"
 )
 
 // The blocks an epic notice opens on, as the desk and push name them.
@@ -60,6 +61,9 @@ type epicNotice struct {
 	Block    string `json:"block,omitempty"`
 	BlockRef string `json:"blockRef,omitempty"`
 	Park     bool   `json:"park,omitempty"`
+	// Session, when not empty, keys the notice by that session in place of the epic: the stuck limit of a step held
+	// under no epic, which is the step's own notice.
+	Session string `json:"session,omitempty"`
 }
 
 // parkedPrefix heads the reason line of a park's notice body.
@@ -77,6 +81,7 @@ type AttentionStore interface {
 	MarkTellTold(ctx context.Context, epic string, seq int64) error
 	MarkEscalationTold(ctx context.Context, epic string, question int64) error
 	MarkDueResumeTold(ctx context.Context, id string) error
+	StuckStepLimits(ctx context.Context) ([]store.DueResume, error)
 }
 
 // Router routes notices to the owner. *route.Router satisfies it.
@@ -155,7 +160,7 @@ func (a *Attention) pass(ctx context.Context) {
 		a.logger.ErrorContext(ctx, "list attention", "err", err)
 		return
 	}
-	stored, err := a.storedIDs(ctx)
+	stored, sessions, err := a.storedIDs(ctx)
 	if err != nil {
 		a.logger.ErrorContext(ctx, "read stored notices", "err", err)
 		return
@@ -164,16 +169,61 @@ func (a *Attention) pass(ctx context.Context) {
 	for _, entry := range entries {
 		a.attend(ctx, entry, now, stored)
 	}
+	a.stuckSteps(ctx, now, stored, sessions)
 }
 
-// storedIDs returns the ids of the epic notices whose rows are stored now. A row whose data does not decode is logged
-// and skipped, as the Router does not restore it either.
-func (a *Attention) storedIDs(ctx context.Context) (map[string]bool, error) {
+// stuckSteps routes the notice of each stuck due row of a step held under no epic that is not told, which no epic's
+// attention reads, as the step's own notice keyed by its session, and marks it told (see stuckLimit). A step whose
+// stuck notice is stored and that holds no stuck row any more, since its limit cleared or it was resumed, has the notice
+// seen, so it ends. sessions holds the steps whose stuck notice is stored. A failed read is logged.
+func (a *Attention) stuckSteps(ctx context.Context, now time.Time, stored map[string]bool, sessions map[string]bool) {
+	rows, err := a.store.StuckStepLimits(ctx)
+	if err != nil {
+		a.logger.ErrorContext(ctx, "list stuck limits of steps with no epic", "err", err)
+		return
+	}
+	held := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		held[row.Target] = true
+		if row.Told {
+			continue
+		}
+		id := stuckLimitNoticeID("step "+row.Target, row.ID)
+		if !stored[id] {
+			stuck := epicNotice{
+				ID: id, Title: "step " + row.Target, Body: stuckLimitBody("", row), Session: row.Target,
+			}
+			incoming := attentionNotice(stuck)
+			incoming.Told = &store.ToldMark{Due: row.ID}
+			data, marshalErr := json.Marshal(stuck)
+			if marshalErr != nil {
+				a.logger.ErrorContext(ctx, "marshal step notice", "step", row.Target, "err", marshalErr)
+			} else {
+				incoming.Source = route.Source{Kind: EpicSource, Data: data}
+			}
+			a.router.Notify(ctx, incoming)
+		}
+		if err = a.store.MarkDueResumeTold(ctx, row.ID); err != nil {
+			a.logger.ErrorContext(ctx, "mark stuck limit told", "step", row.Target, "row", row.ID, "err", err)
+		}
+	}
+	for step := range sessions {
+		if !held[step] {
+			a.router.Seen(ctx, notice.Key{Session: step}, now.Unix())
+		}
+	}
+}
+
+// storedIDs returns the ids of the epic notices whose rows are stored now, and the sessions those keyed by a session
+// name, the steps whose stuck limit notice is stored. A row whose data does not decode is logged and skipped, as the
+// Router does not restore it either.
+func (a *Attention) storedIDs(ctx context.Context) (map[string]bool, map[string]bool, error) {
 	rows, err := a.store.Notices(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list notices: %w", err)
+		return nil, nil, fmt.Errorf("list notices: %w", err)
 	}
 	ids := make(map[string]bool)
+	sessions := make(map[string]bool)
 	for _, row := range rows {
 		if row.SourceKind != EpicSource {
 			continue
@@ -184,8 +234,11 @@ func (a *Attention) storedIDs(ctx context.Context) (map[string]bool, error) {
 			continue
 		}
 		ids[stored.ID] = true
+		if stored.Session != "" {
+			sessions[stored.Session] = true
+		}
 	}
-	return ids, nil
+	return ids, sessions, nil
 }
 
 // attend passes over one epic. An epic that needs nothing has its notice cleared. Each untold tell is then routed as
@@ -295,8 +348,8 @@ func (a *Attention) stuckLimit(
 	}
 }
 
-// stuckOnSecond is the attempt of the first probe row that can be stuck, the row after one blind resume, which its
-// notice names as its last resume; a later attempt names how many resumes came before it.
+// stuckOnSecond is the chain length of the first probe row that can be stuck, the row after one blind resume, which its
+// notice names as its last resume; a longer chain names how many blind resumes came before it.
 const stuckOnSecond = 2
 
 // stuckLimitNoticeID is the id of the notice of the stuck due row row of epic.
@@ -317,8 +370,8 @@ func stuckLimitBody(epic string, row store.DueResume) string {
 		held = fmt.Sprintf("step %s is held; orrery step resume %s resumes it", row.Target, row.Target)
 	}
 	resumes := "its last resume"
-	if row.Attempt > stuckOnSecond {
-		resumes = fmt.Sprintf("each of its last %d resumes", row.Attempt-1)
+	if row.Chain > stuckOnSecond {
+		resumes = fmt.Sprintf("each of its last %d resumes", row.Chain-1)
 	}
 	return fmt.Sprintf("usage limit on %s with no known reset: %s met it again with no reading showing the account "+
 		"usable, so waiting does not clear it; %s once the account is usable", account, resumes, held)
@@ -370,16 +423,20 @@ func RestoreNotice(_ context.Context, data []byte, _ int64) (route.Notice, error
 	return attentionNotice(stored), nil
 }
 
-// attentionNotice is the waiting notice of stored, keyed by its epic, with the desk notice and push that show its body
-// and the block it opens on. A park notice's desk notice is titled by the epic's title, and any other by its id. Notify
-// and RestoreNotice both build it.
+// attentionNotice is the waiting notice of stored, keyed by its epic, or by its session when it names one, with the desk
+// notice and push that show its body and the block it opens on. A park notice's desk notice is titled by the epic's
+// title, a session's by its title, and any other by its id. Notify and RestoreNotice both build it.
 func attentionNotice(stored epicNotice) route.Notice {
 	deskTitle := stored.Epic
+	key := notice.Key{Epic: stored.Epic}
 	if stored.Park {
 		deskTitle = stored.Title
 	}
+	if stored.Session != "" {
+		deskTitle, key = stored.Title, notice.Key{Session: stored.Session}
+	}
 	return route.Notice{
-		Key:   notice.Key{Epic: stored.Epic},
+		Key:   key,
 		State: string(protocol.StateWaiting),
 		Desk: func(context.Context) (deskstream.Notice, error) {
 			return deskstream.Notice{
@@ -398,8 +455,9 @@ func attentionNotice(stored epicNotice) route.Notice {
 
 // needOf returns what entry needs from its owner: a park that waits on the owner first (see ownerParked), then a usage
 // limit that freed the epic, then open questions that wait on the owner (see ownerQuestion), then a latest tell that is
-// newer than the latest ended turn, or than any turn when none has ended. A park or question its steerer holds is no
-// need of the owner's.
+// newer than the latest ended turn, or than any turn when none has ended, then a stuck limit of the epic or of one of
+// its steps that is still due, which its own notice tells (see stuckLimit), so the epic's notice is not seen while it
+// holds. A park or question its steerer holds is no need of the owner's.
 func needOf(entry store.EpicAttention) attentionNeed {
 	switch {
 	case ownerParked(entry):
@@ -410,6 +468,8 @@ func needOf(entry store.EpicAttention) attentionNeed {
 		return needQuestions
 	case !entry.LatestTell.IsZero() && (entry.Latest.Seq == 0 || entry.LatestTell.After(entry.Latest.Ended)):
 		return needTell
+	case len(entry.Stuck) > 0:
+		return needStuck
 	default:
 		return needNone
 	}
@@ -544,7 +604,7 @@ func turnBlockOf(need attentionNeed, entry store.EpicAttention) epicBlock {
 			return questionBlock(question.Seq)
 		}
 		return epicBlock{}
-	case needNone, needLimit, needTell:
+	case needNone, needLimit, needTell, needStuck:
 		return epicBlock{}
 	}
 	return epicBlock{}

@@ -7,10 +7,10 @@ import type { Row } from "./rows";
 import { lastPathElement } from "./titleparts";
 import type { EpicNode, Project } from "./tree";
 
-// noticeKey names a notice's key as one string over all five fields in order, so a key that sets a different field is a
+// noticeKey names a notice's key as one string over all four fields in order, so a key that sets a different field is a
 // different notice. It is the same string web/src/notices.tsx names a key by.
 export function noticeKey(key: NoticeKey | undefined): string {
-  return JSON.stringify([key?.pane ?? "", key?.session ?? "", key?.epic ?? "", key?.limit ?? "", key?.alert ?? ""]);
+  return JSON.stringify([key?.pane ?? "", key?.session ?? "", key?.epic ?? "", key?.alert ?? ""]);
 }
 
 // NoticeFields is what a notice says: what it is about, its state, its server title and the block of its epic it opens on.
@@ -22,7 +22,7 @@ export interface NoticeFields {
 }
 
 // NoticeLead is what a notice's first line is led by: an epic's mark, a pane's or session's state glyph, or an icon.
-export type NoticeLead = { kind: "mark"; detail: MarkDetail } | { kind: "glyph"; state: string } | { kind: "icon"; icon: "bell" | "clock" };
+export type NoticeLead = { kind: "mark"; detail: MarkDetail } | { kind: "glyph"; state: string } | { kind: "icon"; icon: "bell" };
 
 // NoticeHead is a notice's first line: its lead, its directory or slug, and what in words.
 export interface NoticeHead {
@@ -40,8 +40,8 @@ const blockWords: Record<string, string> = {
 };
 const waitsOnYou = "waits on you";
 
-// The notice's subject: the epic it is about, a pane or session row, a usage limit, or otherwise an alert.
-type NoticeSubject = "epic" | "row" | "limit" | "alert";
+// The notice's subject: the epic it is about, a pane or session row, or otherwise an alert.
+type NoticeSubject = "epic" | "row" | "alert";
 
 // subjectOf is the subject a notice's key names. A key that names none of the others is an alert.
 function subjectOf(key: NoticeKey | undefined): NoticeSubject {
@@ -51,7 +51,7 @@ function subjectOf(key: NoticeKey | undefined): NoticeSubject {
   if (key?.pane || key?.session) {
     return "row";
   }
-  return key?.limit ? "limit" : "alert";
+  return "alert";
 }
 
 // epicNodeOf finds the listed epic whose id is id, among the conversations in the tree, with the ended epics folded under
@@ -92,8 +92,7 @@ function epicLead(node: EpicNode): NoticeLead {
 // noticeHead writes a notice's first line. An epic's line is led by its mark and named by its slug, or by a bell and the
 // text after the last slash of its id when no listed project holds it; its words are its block's. A pane's or session's
 // is led by its state glyph and its state's word, and names the directory its listed row runs in, or the title before
-// its separator when no listed row names one. A limit is led by a clock and an alert by a bell, and each reads its
-// title. A session's id never appears.
+// its separator when no listed row names one. An alert is led by a bell and reads its title. A session's id never appears.
 export function noticeHead(notice: NoticeFields, projects: readonly Project[], rows: readonly Row[]): NoticeHead {
   const key = notice.key;
   switch (subjectOf(key)) {
@@ -118,8 +117,6 @@ export function noticeHead(notice: NoticeFields, projects: readonly Project[], r
         what: quiet !== undefined ? quietWordsOf(quiet) : stateWord(notice.state),
       };
     }
-    case "limit":
-      return { lead: { kind: "icon", icon: "clock" }, dir: "", what: notice.title };
     case "alert":
       return { lead: { kind: "icon", icon: "bell" }, dir: "", what: notice.title };
   }
@@ -130,14 +127,13 @@ export type NoticeAct = "Answer" | "Open" | null;
 
 // noticeAct is the control a notice draws. An epic whose block is a question, and a pane or session waiting on you, are
 // answered; a pane or session whose listed row is waiting but does not wait on you (quietRow) is opened, as the inbox
-// draws that row quiet. A limit and an alert have none. Anything else is opened.
+// draws that row quiet. An alert has none. Anything else is opened.
 export function noticeAct(notice: NoticeFields, rows: readonly Row[]): NoticeAct {
   switch (subjectOf(notice.key)) {
     case "epic":
       return notice.block?.kind === "question" ? "Answer" : "Open";
     case "row":
       return notice.state === stateWaiting && quietRowOf(notice, rows) === undefined ? "Answer" : "Open";
-    case "limit":
     case "alert":
       return null;
   }

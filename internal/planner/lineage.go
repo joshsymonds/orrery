@@ -14,8 +14,8 @@ import (
 // replaced it, which failed too. A spent line is information in the prompt, and the planner judges its next try.
 const lineLimit = 2
 
-// SpentLine is a line of failed tasks a turn may not try again: the failed task whose trigger the turn claimed, and the
-// failed tasks it replaced, followed back. Failed holds their seqs, oldest first, so its last element is the task the
+// SpentLine is a line of failed tasks whose next try is the planner's judgment: the failed task whose trigger the turn
+// claimed, and the failed tasks it replaced, followed back. Failed holds their seqs, oldest first, so its last element is the task the
 // trigger names.
 type SpentLine struct {
 	Failed []int64

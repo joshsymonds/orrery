@@ -489,12 +489,12 @@ DELETE FROM holds WHERE member = ?;
 SELECT * FROM holds ORDER BY member;
 
 -- name: UpsertPendingNotice :exec
-INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, limit_key, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session, state = excluded.state,
     time = excluded.time, phase = excluded.phase, due = excluded.due, delay_served = excluded.delay_served,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
-    silent = excluded.silent, epic = excluded.epic, limit_key = excluded.limit_key, host = excluded.host;
+    silent = excluded.silent, epic = excluded.epic, host = excluded.host;
 
 -- name: NameUnhostedPaneNotices :execrows
 UPDATE pending_notices SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -539,16 +539,6 @@ DELETE FROM pushed_epic_notices WHERE epic = ?;
 -- name: ListPushedEpicNotices :many
 SELECT * FROM pushed_epic_notices ORDER BY epic;
 
--- name: UpsertPushedLimitNotice :exec
-INSERT INTO pushed_limit_notices (limit_key, time) VALUES (?, ?)
-ON CONFLICT (limit_key) DO UPDATE SET time = excluded.time;
-
--- name: DeletePushedLimitNotice :exec
-DELETE FROM pushed_limit_notices WHERE limit_key = ?;
-
--- name: ListPushedLimitNotices :many
-SELECT * FROM pushed_limit_notices ORDER BY limit_key;
-
 -- name: UpsertPushedAlertNotice :exec
 INSERT INTO pushed_alert_notices (alert, time) VALUES (?, ?)
 ON CONFLICT (alert) DO UPDATE SET time = excluded.time;
@@ -563,22 +553,22 @@ SELECT * FROM pushed_alert_notices ORDER BY alert;
 UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?
 WHERE id = (
     SELECT newest.id FROM notice_history AS newest
-    WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ? AND newest.limit_key = ?
+    WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ?
         AND newest.alert = ?
     ORDER BY newest.id DESC LIMIT 1
 ) AND read = 0;
 
 -- name: InsertNoticeHistory :exec
-INSERT INTO notice_history (host, pane, session, epic, limit_key, alert, state, title, body, block, block_ref, time)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO notice_history (host, pane, session, epic, alert, state, title, body, block, block_ref, time)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: MarkNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND time <= ?;
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND time <= ?;
 
 -- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND read = 0;
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND read = 0;
 
 -- name: NameUnhostedPaneHistory :execrows
 UPDATE notice_history SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -590,8 +580,8 @@ UPDATE notice_history SET read = 1;
 SELECT * FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC;
 
 -- name: ListUnreadNoticeHistoryKeys :many
-SELECT DISTINCT host, pane, session, epic, limit_key, alert FROM notice_history
-WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert;
+SELECT DISTINCT host, pane, session, epic, alert FROM notice_history
+WHERE read = 0 ORDER BY host, pane, session, epic, alert;
 
 -- name: InsertEpic :exec
 INSERT INTO epics (id, repository, base, stored_base, title, approved, intent, care, approach, release_then, checks,
@@ -1281,7 +1271,11 @@ INSERT INTO epic_tells (epic, seq, text, at, told, steerer_delivered) VALUES (?,
 SELECT * FROM epic_stalls WHERE epic = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: InsertEpicStall :exec
-INSERT INTO epic_stalls (epic, seq, at, tasks, runs, actions, parked) VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO epic_stalls (epic, seq, at, tasks, runs, actions, parked, park, base, halted)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListEpicStallsOfPark :many
+SELECT * FROM epic_stalls WHERE epic = ? AND park = ? ORDER BY seq;
 
 -- name: CountEpicStallMark :one
 SELECT
@@ -1289,7 +1283,10 @@ SELECT
     CAST((SELECT COUNT(*) + COALESCE(SUM(epic_node_runs.attempt), 0) FROM epic_node_runs
         WHERE epic_node_runs.epic = sqlc.arg(epic)) AS INTEGER) AS runs,
     CAST((SELECT COUNT(*) FROM planner_actions WHERE planner_actions.epic = sqlc.arg(epic))
-        + (SELECT COUNT(*) FROM epic_actions WHERE epic_actions.epic = sqlc.arg(epic)) AS INTEGER) AS actions;
+        + (SELECT COUNT(*) FROM epic_actions WHERE epic_actions.epic = sqlc.arg(epic)) AS INTEGER) AS actions,
+    CAST((SELECT COALESCE(MAX(epic_parks.seq), 0) FROM epic_parks WHERE epic_parks.epic = sqlc.arg(epic)) AS INTEGER)
+        AS park,
+    CAST((SELECT epics.stored_base FROM epics WHERE epics.id = sqlc.arg(epic)) AS TEXT) AS base;
 
 -- name: ListEpicQuestions :many
 SELECT * FROM epic_questions WHERE epic = ? ORDER BY seq;
@@ -1551,9 +1548,9 @@ WHERE NOT EXISTS (
 SELECT COUNT(*) FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1;
 
 -- name: InsertProbeDueResume :exec
-INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account)
+INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account, chain)
 SELECT sqlc.arg(id), sqlc.arg(kind), sqlc.arg(target), 0, 'due', 1, sqlc.arg(since), sqlc.arg(attempt),
-    sqlc.arg(stuck), sqlc.arg(told), sqlc.arg(account)
+    sqlc.arg(stuck), sqlc.arg(told), sqlc.arg(account), sqlc.arg(chain)
 WHERE NOT EXISTS (
     SELECT 1 FROM due_resumes
     WHERE due_resumes.kind = sqlc.arg(kind) AND due_resumes.target = sqlc.arg(target) AND due_resumes.state = 'due'
@@ -1564,6 +1561,15 @@ SELECT * FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1 ORDER BY a
 
 -- name: MarkProbeDueResumeBlind :exec
 UPDATE due_resumes SET blind = 1, account = ? WHERE id = ? AND probe = 1;
+
+-- name: ClearProbeDueResumeBlind :exec
+UPDATE due_resumes SET blind = 0 WHERE kind = ? AND target = ? AND probe = 1 AND blind = 1;
+
+-- name: ListStuckStepDueResumesWithoutEpic :many
+SELECT due_resumes.* FROM due_resumes
+WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step'
+  AND due_resumes.target IN (SELECT steps.id FROM steps WHERE steps.epic = '')
+ORDER BY due_resumes.target;
 
 -- name: MarkDueResumeTold :exec
 UPDATE due_resumes SET told = 1 WHERE id = ?;

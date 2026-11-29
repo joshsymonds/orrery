@@ -119,7 +119,7 @@ func TestEpicStallParksAfterAnUnchangedStall(t *testing.T) {
 	parkTurnWaits(t, rig)
 	rig.runner.Pass(ctx)
 
-	want := store.EpicStall{Seq: 2, At: runClock(), Mark: store.StallMark{Runs: 1}, Parked: true}
+	want := store.EpicStall{Seq: 2, At: runClock(), Mark: store.StallMark{Runs: 1, Base: runBase}, Parked: true}
 	if latest := parkStallOf(t, rig.store, 2); !reflect.DeepEqual(latest, want) {
 		t.Errorf("LatestStall = %+v, want %+v", latest, want)
 	}
@@ -237,7 +237,7 @@ func TestEpicStallParksChangeWakesAgain(t *testing.T) {
 	rig.runner.Pass(ctx)
 
 	latest := parkStallOf(t, rig.store, 2)
-	want := store.EpicStall{Seq: 2, At: runClock(), Mark: store.StallMark{Runs: 1, Actions: 2}}
+	want := store.EpicStall{Seq: 2, At: runClock(), Mark: store.StallMark{Runs: 1, Actions: 2, Base: runBase}}
 	if !reflect.DeepEqual(latest, want) {
 		t.Errorf("LatestStall = %+v, want the wake %+v", latest, want)
 	}
@@ -298,9 +298,8 @@ func TestEpicStallParksIdleWithNoPlanRunParksAtOnce(t *testing.T) {
 			}
 			want := "no progress since the last pass; phase " + tc.phase + "; running node runs: " + running +
 				"; no plan run was running\nno plan run is running, and one starts only when the walk reaches a plan " +
-				"node; the walk waits at: " + tc.node + " (" + tc.kind + ", " + state + "). retry_node of a failed " +
-				"or parked run there reruns it so the walk goes on, and retry_epic grants a parked loop one more " +
-				"round; an action that starts no run leaves the walk where it is\nopen tasks: none"
+				"node; the walk waits at: " + tc.node + " (" + tc.kind + ", " + state + "); no run there is one a " +
+				"retry reruns, so no retry moves the walk\nopen tasks: none"
 			row := epicOf(t, s)
 			if row.Parked != want {
 				t.Errorf("park reason = %q, want %q", row.Parked, want)
@@ -315,9 +314,10 @@ func TestEpicStallParksIdleWithNoPlanRunParksAtOnce(t *testing.T) {
 }
 
 // TestEpicStallWakesAPlannerParkNothingWakes checks the path where an epic would go quiet: it holds a planner park
-// whose trigger the planner claimed, and the turn took no action that ended it. The stall check reads it, wakes the
-// planner with a cause that names the park nothing wakes, parks it with the fact when the next stall finds nothing
-// changed, and then, with the planner holding that park and still nothing changed, wakes it no more.
+// whose trigger the planner claimed, and the turn took no action that ended it. The stall check reads it and wakes the
+// planner once with a cause that names the park nothing wakes. The planner's refused action after that moves none of
+// the epic's structure, its tasks, node runs, park or base, so the next stall finds the structure the first had: it is
+// halted, adds no trigger, and tells the steerer what moves the epic, once, and a later idle pass adds nothing.
 func TestEpicStallWakesAPlannerParkNothingWakes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -336,23 +336,59 @@ func TestEpicStallWakesAPlannerParkNothingWakes(t *testing.T) {
 		t.Fatalf("stall causes = %q, want one that says %q", causes, want)
 	}
 
+	refuseAnAction(ctx, t, rig)
 	parkTurnWaits(t, rig)
 	rig.runner.Pass(ctx)
-	latest := parkStallOf(t, rig.store, 2)
-	if row := epicOf(t, rig.store); !latest.Parked || row.ParkClass != store.ParkClassStall ||
-		!strings.Contains(row.Parked, "changed nothing") {
-		t.Fatalf("park after an unchanged stall = %q (%s), want a stall park saying nothing changed", row.Parked,
-			row.ParkClass)
+	halted := parkStallOf(t, rig.store, 2)
+	if !halted.Halted || len(stallCausesOf(t, rig.store)) != 1 {
+		t.Fatalf("stall 2 = %+v with causes %q, want it halted with no second stall trigger", halted,
+			stallCausesOf(t, rig.store))
+	}
+	if row := epicOf(t, rig.store); row.Parked != park || row.ParkClass != store.ParkClassNode {
+		t.Errorf("park after the halted stall = %q (%s), want the node park kept", row.Parked, row.ParkClass)
+	}
+	history, err := rig.store.EpicHistory(ctx, runEpic)
+	if err != nil {
+		t.Fatalf("EpicHistory: %v", err)
+	}
+	var told []store.EpicTell
+	for _, tell := range history.Tells {
+		if strings.Contains(tell.Text, "the stall check wakes it no more") {
+			told = append(told, tell)
+		}
+	}
+	if len(told) != 1 || told[0].Audience != store.TellSteerer ||
+		!strings.Contains(told[0].Text, "epic_kick wakes the planner") ||
+		!strings.Contains(told[0].Text, "orrery epic retry ends the park") {
+		t.Fatalf("halt tells = %+v, want one for the steerer naming epic_kick and orrery epic retry", told)
 	}
 
-	parkTurnWaits(t, rig)
 	rig.runner.Pass(ctx)
 	parkStallOf(t, rig.store, 2)
-	if turns, err := rig.store.RunningTurns(ctx); err != nil || len(turns) != 0 {
-		t.Errorf(
-			"running turns = %v, %v; want none: nothing changed since the stall park the planner holds",
-			turns,
-			err,
-		)
+}
+
+// refuseAnAction gives the planner of rig one turn whose plan holds a retry of a node the epic does not have, and
+// carries it out, so it is refused and its refusal's trigger is pending, as a planner action that moves nothing.
+func refuseAnAction(ctx context.Context, t *testing.T, rig stallRig) {
+	t.Helper()
+	rig.planner.claims = true
+	rig.runner.Pass(ctx)
+	rig.planner.claims = false
+	turns, err := rig.store.RunningTurns(ctx)
+	if err != nil || len(turns) != 1 {
+		t.Fatalf("running turns = %v, %v; want one", turns, err)
+	}
+	plan := store.EpicPlan{Outcome: "wait", Outline: "wait", Actions: []store.EpicActionInput{
+		{Kind: store.ActionRetryNode, Node: "missing", Reason: "rerun a node that is not there"},
+	}}
+	if err = rig.store.CompleteTurn(ctx, runEpic, turns[0].Seq, plan, runClock()); err != nil {
+		t.Fatalf("CompleteTurn: %v", err)
+	}
+	pending, err := rig.store.PendingActions(ctx)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending actions = %+v, %v; want the retry", pending, err)
+	}
+	if _, err = rig.store.CarryOutAction(ctx, pending[0], runClock()); err != nil {
+		t.Fatalf("CarryOutAction: %v", err)
 	}
 }

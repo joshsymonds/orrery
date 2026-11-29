@@ -21,7 +21,7 @@ const narrowWidth = 700;
 const webTime = 1_800_000_000;
 // now is the page's instant in unix seconds, a minute after the newest notice.
 const now = webTime + 60;
-const limitKey = "five-hour@1800000000";
+const diskAlertKey = "disk-full";
 const alertKey = "backup";
 
 // ListedRow is a row of the notice log as Notices.List answers it, with the read mark the server keeps for it.
@@ -108,11 +108,11 @@ function readOnly(): ListedRow[] {
   return [listedMessage({ pane: "b" }, "web finished", webTime, true)];
 }
 
-// The notice log the centre lists: an unread pane notice, an unread limit, and a read pane notice.
+// The notice log the centre lists: an unread pane notice, an unread alert, and a read pane notice.
 function listed(): ListedRow[] {
   return [
     listedMessage({ pane: "b" }, "web finished", webTime, false),
-    listedMessage({ limit: limitKey }, "five-hour limit", webTime - 120, false),
+    listedMessage({ alert: diskAlertKey }, "disk nearly full", webTime - 120, false),
     listedMessage({ pane: "c" }, "docs failed", webTime - 300, true),
   ];
 }
@@ -350,12 +350,12 @@ function stackMore(container: HTMLElement): HTMLElement {
   return one(container, "button.notices-more");
 }
 
-// stackedNotices are the notices the page's stack holds, one per pane and one for the limit.
+// stackedNotices are the notices the page's stack holds, one per pane and one for the alert.
 function stackedNotices(): InAppNotice[] {
   return [
     stackNotice({ pane: "b" }, "web finished"),
     stackNotice({ pane: "c" }, "docs failed"),
-    stackNotice({ limit: limitKey }, "five-hour limit"),
+    stackNotice({ alert: diskAlertKey }, "disk nearly full"),
     stackNotice({ pane: "a" }, "api needs you"),
   ];
 }
@@ -603,7 +603,7 @@ test("NoticeCentre: its rows are the notice log's rows, each drawn with its body
     await until(t.signal, () => centreRows(container).length === 3, "the centre's three rows");
     assert.deepEqual(
       centreRows(container).map((element) => element.querySelector(".b")?.textContent),
-      ["web finished body", "five-hour limit body", "docs failed body"],
+      ["web finished body", "disk nearly full body", "docs failed body"],
     );
   }));
 
@@ -615,18 +615,6 @@ test("NoticeCentre: a click on a row sends Seen for its key, lands on it, and cl
     await until(t.signal, () => server.seen.length === 1, "the Seen the row sent");
     assert.deepEqual(server.seen, [{ pane: "b" }]);
     await until(t.signal, () => cursored(container) === "b", "the cursor on the row's pane");
-    assert.equal(centreDrawn(container), false, "the centre closes once its row is opened");
-  }));
-
-test("NoticeCentre: a limit row sends Seen, lands nowhere, and closes the centre", (t) =>
-  withDesk(t.signal, { width: wideWidth }, async (container, server) => {
-    await openCentre(container);
-    await until(t.signal, () => centreRows(container).length === 3, "the centre's three rows");
-    const before = cursored(container);
-    await press(centreRowOf(container, "five-hour limit body"));
-    await until(t.signal, () => server.seen.length === 1, "the Seen the limit row sent");
-    assert.deepEqual(server.seen, [{ limit: limitKey }]);
-    assert.equal(cursored(container), before, "the limit row moves the cursor nowhere");
     assert.equal(centreDrawn(container), false, "the centre closes once its row is opened");
   }));
 

@@ -1144,8 +1144,8 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 // runs, so no judge starts beside a step already re-adopted. The node checks are built over the store and the pools
 // before the steps, which run agent gates' test runs on them, and take up the open checks before the flow starts. The
 // flow then runs over the store until stop, with the planner and the build runner as its planner and builder, and its
-// attention loop routes its epic notices through router when router is not nil. The limit notices tell router which
-// steps a usage limit holds, at start and on each stored hold or resume until stop; the due pass resumes each due row
+// attention loop routes its epic notices through router when router is not nil, among them the notice of a stuck
+// usage limit of a step with no epic; the due pass resumes each due row
 // whose reset has passed, at its start, on each wake and at each row's moment, until stop (startDue); with opts.gateway
 // set, the limit prober probes each idle account through that gateway, at start and as its timer fires, until stop
 // (startProbes); the session titles write each headless session's missing title through haiku, at start and on each
@@ -2417,8 +2417,8 @@ func (h *sessionHost) abortStart(err error) error {
 }
 
 // shutdown stops the broker, stops the idle check, stops the flow and waits for it to return, which waits for the
-// planner's turns, stops the limit notices and waits for the attention loop, the limit loop, the due pass, the limit
-// prober when one runs, the epic summaries, the session titles, the session headlines, the session closures and the
+// planner's turns, and waits for the attention loop, the due pass, the limit prober when one runs, the cron fires, the
+// epic summaries, the session titles, the session headlines, the session closures and the
 // epic reports to return, stops the caller-event delivery and waits for it to return, closes the captures and waits for
 // their drives, closes the node checks, the evidence runner and the gatherers and waits for their drives, ends every
 // step loop, stops every live session, and ends the writer after its last flush. The notices the sessions started are

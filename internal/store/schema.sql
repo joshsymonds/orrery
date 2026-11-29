@@ -96,7 +96,7 @@ CREATE TABLE pending_notices (
     watch_logged BOOLEAN NOT NULL,
     source_kind TEXT NOT NULL,
     source BLOB
-, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', limit_key TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
+, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
 CREATE TABLE pending_notice_ids (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     high INTEGER NOT NULL
@@ -248,10 +248,6 @@ CREATE TABLE engine_rate_limits (
     resets_at INTEGER NOT NULL,
     at INTEGER NOT NULL
 );
-CREATE TABLE pushed_limit_notices (
-    limit_key TEXT PRIMARY KEY,
-    time INTEGER NOT NULL
-);
 CREATE TABLE pushed_epic_notices (
     epic TEXT PRIMARY KEY,
     time INTEGER NOT NULL
@@ -309,7 +305,7 @@ CREATE TABLE due_resumes (
     target TEXT NOT NULL,
     resets INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('due', 'done'))
-, probe INTEGER NOT NULL DEFAULT 0 CHECK (probe IN (0, 1)), since INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 0, blind INTEGER NOT NULL DEFAULT 0 CHECK (blind IN (0, 1)), stuck INTEGER NOT NULL DEFAULT 0 CHECK (stuck IN (0, 1)), told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1)), account TEXT NOT NULL DEFAULT '');
+, probe INTEGER NOT NULL DEFAULT 0 CHECK (probe IN (0, 1)), since INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 0, blind INTEGER NOT NULL DEFAULT 0 CHECK (blind IN (0, 1)), stuck INTEGER NOT NULL DEFAULT 0 CHECK (stuck IN (0, 1)), told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1)), account TEXT NOT NULL DEFAULT '', chain INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX due_resumes_target ON due_resumes (kind, target, resets);
 CREATE INDEX due_resumes_due ON due_resumes (resets, id) WHERE state = 'due';
 CREATE TABLE epic_node_runs (
@@ -577,7 +573,6 @@ CREATE TABLE notice_history (
     pane TEXT NOT NULL DEFAULT '',
     session TEXT NOT NULL DEFAULT '',
     epic TEXT NOT NULL DEFAULT '',
-    limit_key TEXT NOT NULL DEFAULT '',
     alert TEXT NOT NULL DEFAULT '',
     state TEXT NOT NULL,
     title TEXT NOT NULL,
@@ -1051,7 +1046,6 @@ CREATE TABLE pushed_notices (
     host TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (host, pane, session)
 );
-CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, limit_key, alert, id);
 CREATE TABLE epic_stalls (
     epic TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -1059,7 +1053,7 @@ CREATE TABLE epic_stalls (
     tasks INTEGER NOT NULL,
     runs INTEGER NOT NULL,
     actions INTEGER NOT NULL,
-    parked INTEGER NOT NULL DEFAULT 0,
+    parked INTEGER NOT NULL DEFAULT 0, park INTEGER NOT NULL DEFAULT 0, base TEXT NOT NULL DEFAULT '', halted INTEGER NOT NULL DEFAULT 0 CHECK (halted IN (0, 1)),
     PRIMARY KEY (epic, seq)
 );
 CREATE INDEX steps_epic_open ON steps (epic, started, id) WHERE end_value = '';
@@ -1170,6 +1164,7 @@ CREATE TABLE epic_question_calls (
     reason TEXT NOT NULL,
     PRIMARY KEY (epic, question, turn)
 );
+CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, alert, id);
 CREATE TABLE evidence_brief_gatherers (
     run TEXT NOT NULL,
     step TEXT NOT NULL,

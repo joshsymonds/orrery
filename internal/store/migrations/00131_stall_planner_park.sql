@@ -1,4 +1,14 @@
 -- +goose Up
+-- A stall of an epic that holds a planner park is compared with the earlier stalls of that park by the epic's
+-- structure: its tasks, its node runs with their attempts, its park and its stored base, since a planner action, taken
+-- or refused, moves none of them by itself. park is the seq of the epic's latest park row when the stall was found, 0
+-- for none, base the stored base, and halted is 1 on the stall that found that structure unchanged since an earlier
+-- stall of the park and stopped waking the planner, telling the steerer what moves the epic instead. A stall stored
+-- before this migration reads park 0, base '' and halted 0.
+ALTER TABLE epic_stalls ADD COLUMN park INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE epic_stalls ADD COLUMN base TEXT NOT NULL DEFAULT '';
+ALTER TABLE epic_stalls ADD COLUMN halted INTEGER NOT NULL DEFAULT 0 CHECK (halted IN (0, 1));
+
 -- A stall park is a planner park now: the planner settles it with the stall cause, which says why each idle task is
 -- idle, in front of it, and no question asks the owner. An epic parked stall when this migration runs holds the park
 -- question the stall class opened, so it goes to the planner. Each open park question of it is closed as overtaken, since
@@ -63,5 +73,8 @@ WHERE held.park_class = 'stall'
 UPDATE epics SET changed = CAST(strftime('%s', 'now') AS INTEGER) WHERE park_class = 'stall';
 
 -- +goose Down
--- The schema does not change. An epic this migration handed to the planner stays the planner's, with its park row and
--- trigger, and its overtaken question stays overtaken: the Down changes nothing.
+-- The stall columns go. An epic this migration handed to the planner stays the planner's, with its park row and
+-- trigger, and its overtaken question stays overtaken.
+ALTER TABLE epic_stalls DROP COLUMN halted;
+ALTER TABLE epic_stalls DROP COLUMN base;
+ALTER TABLE epic_stalls DROP COLUMN park;

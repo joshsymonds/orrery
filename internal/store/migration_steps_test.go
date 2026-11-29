@@ -127,6 +127,8 @@ func migrationChecks() map[int64]migrationCheck {
 		126: nodeCheckOnControllerDownAndUp(),
 		130: dropParkBoundDownAndUp(),
 		131: stallPlannerParkDownAndUp(),
+		132: {columnsAtEnd: "pending_notices"},
+		133: {columnsAtEnd: "notice_history"},
 		135: stepLoopFailureDownAndUp(),
 		137: taskBuildRepeatsDownAndUp(),
 		155: metAtBaseParkDownAndUp(),

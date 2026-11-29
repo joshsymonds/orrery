@@ -1,6 +1,7 @@
 package planner
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -616,9 +618,10 @@ func endedRow(rows []store.StepRow) (store.StepRow, bool) {
 }
 
 // refuse settles turn seq of epic whose planner step did not start, by the error of its start. An agent that does not
-// resolve, or is not a valid agent name, frees the turn and parks the epic with the error text. A start that fails as the
-// turn before it failed, other than for a host that does not answer, frees the turn and parks the epic for the owner
-// with that error, since the planner cannot run to decide anything (see failedAlike). A host that does not answer is
+// resolve, or is not a valid agent name, frees the turn and parks the epic with the error text. A start that fails as a
+// turn of the run of failed turns before it failed, compared normalized, other than for a host that does not answer,
+// frees the turn and parks the epic for the owner with that error, since the planner cannot run to decide anything (see
+// failedAlike). A host that does not answer is
 // left to come back. Any other error fails the turn with its text.
 func (r *Runner) refuse(ctx context.Context, epic string, seq int64, err error) {
 	switch {
@@ -632,19 +635,74 @@ func (r *Runner) refuse(ctx context.Context, epic string, seq int64, err error) 
 	}
 }
 
-// failedAlike reports whether the turn of epic before turn seq failed with reason, as the store keeps a turn's reason.
-// A second start that fails as the first did makes no progress, and failing it would hand its triggers straight to a
-// third turn that fails the same way. An epic that cannot be read is logged and reports false.
+// failedAlike reports whether a turn of epic in the run of failed turns just before turn seq, back to the last turn that
+// did not fail, failed with reason, compared as failtext.Normalize leaves both, so a step id, a timing or a path in the
+// text does not make the same failure read as a new one. A turn freed in between does not end the run. A failure that
+// repeats one of the run makes no progress, and failing it would hand its triggers straight to a turn that fails the same
+// way. An epic that cannot be read is logged and reports false.
 func (r *Runner) failedAlike(ctx context.Context, epic string, seq int64, reason string) bool {
 	row, err := r.store.Epic(ctx, epic)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "read epic for its last failed turn", "epic", epic, "err", err)
 		return false
 	}
-	stored := store.CapTurnText(reason)
-	return slices.ContainsFunc(row.Turns, func(turn store.EpicTurn) bool {
-		return turn.Seq == seq-1 && turn.State == turnFailed && turn.Reason == stored
+	want := failtext.Normalize(store.CapTurnText(reason))
+	return slices.ContainsFunc(failedRun(row.Turns, seq), func(turn store.EpicTurn) bool {
+		return failtext.Normalize(turn.Reason) == want
 	})
+}
+
+// failedRun returns the turns of turns before turn seq that failed in a row, newest last, back to the last turn before
+// them that neither failed nor was freed, as failureLines reads them.
+func failedRun(turns []store.EpicTurn, seq int64) []store.EpicTurn {
+	before := make([]store.EpicTurn, 0, len(turns))
+	for _, turn := range turns {
+		if turn.Seq < seq && turn.State != turnFree {
+			before = append(before, turn)
+		}
+	}
+	slices.SortFunc(before, func(a, b store.EpicTurn) int { return cmp.Compare(a.Seq, b.Seq) })
+	start := len(before)
+	for start > 0 && before[start-1].State == turnFailed {
+		start--
+	}
+	return before[start:]
+}
+
+// nothingNew reports whether turn seq of epic claimed no trigger stored since the last turn of the run of failed turns
+// before it started: no answer, kick, node end or park came since that turn, so a failure that repeats the run has
+// nothing new to try. A failed turn hands its triggers back, so the triggers are compared by when they were stored. A
+// read that fails is logged and reports false.
+func (r *Runner) nothingNew(ctx context.Context, epic string, seq int64) bool {
+	row, err := r.store.Epic(ctx, epic)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read epic for its failed turns", "epic", epic, "err", err)
+		return false
+	}
+	run := failedRun(row.Turns, seq)
+	if len(run) == 0 {
+		return false
+	}
+	since := run[len(run)-1].Started
+	current, err := r.store.TurnTriggers(ctx, epic, seq)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read triggers of a turn", "epic", epic, "turn", seq, "err", err)
+		return false
+	}
+	return !slices.ContainsFunc(current, func(trigger store.EpicTrigger) bool { return !trigger.Created.Before(since) })
+}
+
+// failOrHandOff fails turn seq of epic with reason, unless the failure repeats one of the run of failed turns before it,
+// compared as failedAlike compares it, and the turn claimed nothing new (nothingNew): the planner's step ends the same
+// way on the same triggers, so failing it would only hand them to another turn that fails alike. Then the turn is freed
+// and the epic parked with the failure for the planner's orchestrator class, as a start that fails alike is, since no
+// turn of this planner gets past it.
+func (r *Runner) failOrHandOff(ctx context.Context, epic string, seq int64, reason string) error {
+	if r.failedAlike(ctx, epic, seq, reason) && r.nothingNew(ctx, epic, seq) {
+		park := "the planner's turn failed again as the turns before it did, on the same triggers: " + reason
+		return r.freeTurn(ctx, epic, seq, store.TurnFree{Reason: park, Park: park})
+	}
+	return r.failTurn(ctx, epic, seq, reason)
 }
 
 // settle settles turn seq of epic, whose step id ended as ended. A kept rejected rate limit of the step frees the turn
@@ -684,7 +742,7 @@ func (r *Runner) settle(ctx context.Context, epic string, seq int64, id string, 
 	case stepRestarted:
 		return r.freeTurn(ctx, epic, seq, store.TurnFree{Reason: stepRestarted})
 	default:
-		return r.failTurn(ctx, epic, seq, ended.End+": "+ended.Reason)
+		return r.failOrHandOff(ctx, epic, seq, ended.End+": "+ended.Reason)
 	}
 }
 
