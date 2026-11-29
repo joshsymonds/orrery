@@ -244,7 +244,14 @@ test("SteerMoved: a move answered and read back as the taker puts the taker's co
       await act(() => {
         container.querySelector<HTMLButtonElement>('.steer-menu [data-session="sess-new"]')?.dispatchEvent(new Event("click"));
       });
-      await waitFor(probe, t.signal, () => probe.followed.includes("sess-new"), "the taker's stream");
+      // The taker sorts first from the start, so its stream opens before the move as well. The wait is for the read back
+      // after the move, and for the taker's stream to follow last.
+      await waitFor(
+        probe,
+        t.signal,
+        () => callsTo(probe, getPath).length === 1 && probe.followed.at(-1) === "sess-new",
+        "the taker's stream after the read back",
+      );
       assert.deepEqual(callsTo(probe, movePath).map((call) => call.body), [{ id: `${repository}/first`, session: "sess-new" }], "one move, to the chosen session");
       assert.equal(callsTo(probe, getPath).length, 1, "the epic is read once after the move");
       assert.equal(container.querySelector(".steer-menu"), null, "the menu closes once it steers");

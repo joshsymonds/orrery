@@ -56,7 +56,7 @@ type Client struct {
 const listFieldSeparator = "\x1f"
 
 // listFieldCount is the number of fields in listFormat: one per Pane member other than Host, then the three Listed options.
-const listFieldCount = 20
+const listFieldCount = 21
 
 // listFormat is the list-panes format: one field per Pane member in declaration order, then the Listed options.
 const listFormat = "#{pane_id}" + listFieldSeparator +
@@ -76,6 +76,7 @@ const listFormat = "#{pane_id}" + listFieldSeparator +
 	"#{session_activity}" + listFieldSeparator +
 	"#{" + protocol.OptionTool + "}" + listFieldSeparator +
 	"#{" + protocol.OptionHeld + "}" + listFieldSeparator +
+	"#{" + protocol.OptionConversationSummary + "}" + listFieldSeparator +
 	"#{" + protocol.OptionID + "}" + listFieldSeparator +
 	"#{" + protocol.OptionTranscript + "}" + listFieldSeparator +
 	"#{" + protocol.OptionTurnStart + "}"
@@ -335,33 +336,34 @@ func parseListed(line string) (Listed, error) {
 	if err != nil {
 		return Listed{}, err
 	}
-	turnStart, err := parseTimestamp(fields[0], protocol.OptionTurnStart, fields[19])
+	turnStart, err := parseTimestamp(fields[0], protocol.OptionTurnStart, fields[20])
 	if err != nil {
 		return Listed{}, err
 	}
 
 	return Listed{
 		Pane: protocol.Pane{
-			ID:            fields[0],
-			Session:       fields[1],
-			WindowIndex:   windowIndex,
-			PaneIndex:     paneIndex,
-			Cwd:           fields[4],
-			Command:       fields[5],
-			State:         state,
-			Summary:       fields[7],
-			Label:         fields[8],
-			Changed:       changed,
-			Seen:          seen,
-			Question:      fields[11],
-			Context:       fields[12],
-			ClaudeSession: fields[13],
-			Activity:      activity,
-			Tool:          fields[15],
-			Held:          fields[16] != "",
+			ID:                  fields[0],
+			Session:             fields[1],
+			WindowIndex:         windowIndex,
+			PaneIndex:           paneIndex,
+			Cwd:                 fields[4],
+			Command:             fields[5],
+			State:               state,
+			Summary:             fields[7],
+			Label:               fields[8],
+			Changed:             changed,
+			Seen:                seen,
+			Question:            fields[11],
+			Context:             fields[12],
+			ClaudeSession:       fields[13],
+			Activity:            activity,
+			Tool:                fields[15],
+			Held:                fields[16] != "",
+			ConversationSummary: fields[17],
 		},
-		OrreryID:   fields[17],
-		Transcript: fields[18],
+		OrreryID:   fields[18],
+		Transcript: fields[19],
 		TurnStart:  turnStart,
 	}, nil
 }

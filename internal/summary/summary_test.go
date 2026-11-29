@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/exectest"
+	"github.com/joshsymonds/orrery/internal/haikuprompt"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/summary"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
@@ -43,9 +44,11 @@ const (
 		"Keep the summary terse: a short fragment, not a full sentence. "
 	exampleForm = "Summarize the coding session excerpt. " +
 		"Reply with one line in the form\nsummary: <what the session is doing, in 10 words or fewer>\n"
+	exampleConversation = "Then reply with a line in the form\nconversation: <" +
+		haikuprompt.ConversationSummaryInstruction + ">\n"
 	exampleLabel    = "Then reply with a second line in the form\nlabel: <3 to 4 words naming the task>\n"
-	exampleSystem   = exampleRole + exampleForm
-	exampleLabelSys = exampleRole + exampleForm + exampleLabel
+	exampleSystem   = exampleRole + exampleForm + exampleConversation
+	exampleLabelSys = exampleRole + exampleForm + exampleConversation + exampleLabel
 )
 
 // exampleHome is the HOME every rig runs under, and exampleMemory the user CLAUDE.md a run from it excludes: the
@@ -79,9 +82,12 @@ func argvFor(model, settings, system string) string {
 	return strings.Join(args, "\n") + "\n"
 }
 
-// exampleStdin is the stdin of a run whose excerpt is input and whose reply form is form.
+// exampleStdin is the stdin of a run whose excerpt is input, whose pane has no title and no previous conversation
+// summary, and whose reply form is form.
 func exampleStdin(input, form string) string {
-	return "Session excerpt:\n<excerpt>\n" + input + "\n</excerpt>\n\n" + form
+	return "Pane title:\n<title>\n\n</title>\n\n" +
+		"Previous conversation summary:\n<previous_summary>\n\n</previous_summary>\n\n" +
+		"Session excerpt:\n<excerpt>\n" + input + "\n</excerpt>\n\n" + form
 }
 
 // call is what one fake claude run recorded.
@@ -388,8 +394,8 @@ func TestSummarizerFlags(t *testing.T) {
 		system    string
 		form      string
 	}{
-		{"label wanted", true, exampleLabelSys, exampleForm + exampleLabel},
-		{"no label wanted", false, exampleSystem, exampleForm},
+		{"label wanted", true, exampleLabelSys, exampleForm + exampleConversation + exampleLabel},
+		{"no label wanted", false, exampleSystem, exampleForm + exampleConversation},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -629,7 +635,8 @@ func TestSummarizerStamp(t *testing.T) {
 func TestSummarizerWritesOptions(t *testing.T) {
 	t.Run("multi-line reply yields single-line values", func(t *testing.T) {
 		r := newRig(t, nil, 0)
-		r.setPrevious(t)
+		// The pane has no label yet, so the run's label is written.
+		r.setOption(t, protocol.OptionSummary, previousSummary)
 		r.place(t, "reply", "preamble line\n"+
 			"summary:\t Example   session \tdoing  work\n"+
 			"label:  alpha beta\tgamma   delta epsilon\n"+
@@ -647,7 +654,8 @@ func TestSummarizerWritesOptions(t *testing.T) {
 
 	t.Run("summary cut to 100 runes and label to 4 words", func(t *testing.T) {
 		r := newRig(t, nil, 0)
-		r.setPrevious(t)
+		// The pane has no label yet, so the run's label is written.
+		r.setOption(t, protocol.OptionSummary, previousSummary)
 		long := strings.Repeat("é", 150)
 		r.place(t, "reply", "summary: "+long+"\nlabel: one two three four five\n")
 		if err := r.s.Summarize(t.Context(), r.job(true)); err != nil {
@@ -958,7 +966,7 @@ func TestSummarizerInput(t *testing.T) {
 	r.s.Request(t.Context(), exampleRequest(r.pane, true, transcript, last))
 	waitIdle(t, r.s)
 	got := onlyCall(t, r.bin).stdin
-	if want := exampleStdin(excerpt.Text, exampleForm+exampleLabel); got != want {
+	if want := exampleStdin(excerpt.Text, exampleForm+exampleConversation+exampleLabel); got != want {
 		t.Fatalf("stdin = %q, want %q", got, want)
 	}
 	for _, want := range []string{"User: Example prompt 1", "Assistant: Example reply 2", "Assistant: " + last} {
@@ -968,16 +976,19 @@ func TestSummarizerInput(t *testing.T) {
 	}
 }
 
+// TestSummarizerLabelCadence checks that a pane is labeled once: the first run asks for a label and writes it, and a
+// later run, whatever its exchange count, asks for none and leaves the label as it is.
 func TestSummarizerLabelCadence(t *testing.T) {
 	r := newRig(t, nil, 0)
-	r.place(t, "reply", validReply)
 
-	// Exchange counts 1, 2, 4 and 5 are requested in order; labels are wanted for 1 and 5 only.
+	// Exchange counts 1, 2, 4 and 5 are requested in order; each reply names a different label. A label is wanted for 1
+	// only.
 	cadence := []struct {
 		exchanges int
 		wantLabel bool
-	}{{1, true}, {2, false}, {4, false}, {5, true}}
+	}{{1, true}, {2, false}, {4, false}, {5, false}}
 	for _, step := range cadence {
+		r.place(t, "reply", fmt.Sprintf("summary: example session summary\nlabel: label %d\n", step.exchanges))
 		last := fmt.Sprintf("Example message %d", step.exchanges)
 		r.s.Request(t.Context(), exampleRequest(r.pane, true, exampleTranscript(t, step.exchanges), last))
 		waitIdle(t, r.s)
@@ -999,6 +1010,9 @@ func TestSummarizerLabelCadence(t *testing.T) {
 			t.Errorf("%d exchanges: label instruction present = %t, want %t", step.exchanges, got, step.wantLabel)
 		}
 	}
+	if got, want := r.option(t, protocol.OptionLabel), "label 1"; got != want {
+		t.Errorf("%s = %q, want the first run's %q", protocol.OptionLabel, got, want)
+	}
 }
 
 // callWith returns the one call whose stdin holds text, failing the test unless exactly one does.
@@ -1016,11 +1030,16 @@ func callWith(t *testing.T, calls []call, text string) call {
 	return matched[0]
 }
 
+// TestSummarizerForgetRestartsLabelCadence checks that Forget unsets a pane's label, so the pane's next run asks for a
+// label again.
 func TestSummarizerForgetRestartsLabelCadence(t *testing.T) {
 	r := newRig(t, nil, 0)
-	r.place(t, "reply", validReply)
+	r.place(t, "reply", "summary: example session summary\nlabel: first label\n")
 	r.s.Request(t.Context(), exampleRequest(r.pane, true, exampleTranscript(t, 9), "Example message first"))
 	waitIdle(t, r.s)
+	if got, want := r.option(t, protocol.OptionLabel), "first label"; got != want {
+		t.Fatalf("%s before Forget = %q, want %q", protocol.OptionLabel, got, want)
+	}
 
 	r.s.Forget(r.pane)
 	r.s.Request(t.Context(), exampleRequest(r.pane, true, exampleTranscript(t, 1), "Example message second"))

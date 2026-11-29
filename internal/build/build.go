@@ -369,6 +369,7 @@ type Runner struct {
 	hosts    hostexec.Hosts
 	now      func() time.Time
 	logger   *slog.Logger
+	stuck    stuckBook
 }
 
 // New returns a Runner for cfg, with the defaults Config documents filled in.

@@ -1,0 +1,114 @@
+package build
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// errStuckOverlay is the error the no-progress tests fail an action with, as a host that refuses a path fails it.
+var errStuckOverlay = errors.New("create temporary index directory: node: path lies outside the agent's roots")
+
+// TestStuckBookFindsOnlyARepeatWithNothingChanged: a failure is a repeat only when the task's previous failed action was
+// the same action, with the same error, over the same build. A first failure, another error, another action, a moved
+// build and a task forgotten after progress are not, and an action that noted no failure keeps the previous one.
+func TestStuckBookFindsOnlyARepeatWithNothingChanged(t *testing.T) {
+	t.Parallel()
+	build := store.TaskBuild{Stage: StageGreen, Attempt: 1}
+	moved := store.TaskBuild{Stage: StageGreen, Attempt: 2}
+	fail := func(b *stuckBook, action string, err error, at store.TaskBuild) bool {
+		b.note("e", 1, action, err)
+		_, stuck := b.settle("e", 1, at)
+		return stuck
+	}
+	other := errors.New("another error")
+	for _, tc := range []struct {
+		name string
+		run  func(*stuckBook) bool
+		want bool
+	}{
+		{"first failure", func(b *stuckBook) bool { return fail(b, "overlay", errStuckOverlay, build) }, false},
+		{"same failure again", func(b *stuckBook) bool {
+			fail(b, "overlay", errStuckOverlay, build)
+			return fail(b, "overlay", errStuckOverlay, build)
+		}, true},
+		{"another error", func(b *stuckBook) bool {
+			fail(b, "overlay", errStuckOverlay, build)
+			return fail(b, "overlay", other, build)
+		}, false},
+		{"another action", func(b *stuckBook) bool {
+			fail(b, "overlay", errStuckOverlay, build)
+			return fail(b, "pin", errStuckOverlay, build)
+		}, false},
+		{"moved build", func(b *stuckBook) bool {
+			fail(b, "overlay", errStuckOverlay, build)
+			return fail(b, "overlay", errStuckOverlay, moved)
+		}, false},
+		{"forgotten after progress", func(b *stuckBook) bool {
+			fail(b, "overlay", errStuckOverlay, build)
+			b.forget("e", 1)
+			return fail(b, "overlay", errStuckOverlay, build)
+		}, false},
+		{"an action between that noted nothing", func(b *stuckBook) bool {
+			fail(b, "overlay", errStuckOverlay, build)
+			if _, stuck := b.settle("e", 1, build); stuck {
+				return true
+			}
+			return fail(b, "overlay", errStuckOverlay, build)
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tc.run(&stuckBook{}); got != tc.want {
+				t.Errorf("stuck = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestTaskWhoseActionFailsAgainUnchangedParksForThePlanner: an action of task 1 that fails, and then fails again with the
+// same error while the task's build is as it was, parks the task held parked with a planner park whose reason names the
+// action and its error, so the planner is woken. The first failure parks nothing.
+func TestTaskWhoseActionFailsAgainUnchangedParksForThePlanner(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	r := f.runner
+	view := func() View { return View{Task: f.task()} }
+
+	r.failed(f.ctx, passEpic, 1, "make reproduction overlay", errStuckOverlay)
+	r.afterAction(f.ctx, f.epic(), view())
+	if epic := f.epic(); epic.Parked != "" {
+		t.Fatalf("after one failure the epic is parked %q, want it waiting for the next pass", epic.Parked)
+	}
+
+	r.failed(f.ctx, passEpic, 1, "make reproduction overlay", errStuckOverlay)
+	r.afterAction(f.ctx, f.epic(), view())
+	epic := f.epic()
+	want := fmt.Sprintf("T1 makes no progress: make reproduction overlay failed again with its build unchanged: %s",
+		errStuckOverlay)
+	if epic.Parked != want || epic.ParkClass != store.ParkClassTask {
+		t.Fatalf("epic parked %q as %q, want %q as %q", epic.Parked, epic.ParkClass, want, store.ParkClassTask)
+	}
+	if held := f.task().Build.Held; held != HeldParked {
+		t.Errorf("task build held %q, want %q", held, HeldParked)
+	}
+}
+
+// TestFailedNotesNoUnreachableHost: a failure because the epic's host does not answer is logged but not noted, so a host
+// that is down for a while parks none of the tasks on it.
+func TestFailedNotesNoUnreachableHost(t *testing.T) {
+	t.Parallel()
+	f := newPassFixture(t)
+	r := f.runner
+	down := fmt.Errorf("snapshot refs: %w", holderhost.ErrUnreachable)
+	for range 3 {
+		r.failed(f.ctx, passEpic, 1, "snapshot refs", down)
+		r.afterAction(f.ctx, f.epic(), View{Task: f.task()})
+	}
+	if epic := f.epic(); epic.Parked != "" {
+		t.Fatalf("epic parked %q, want no park for a host that does not answer", epic.Parked)
+	}
+}

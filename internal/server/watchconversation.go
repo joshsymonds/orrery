@@ -441,5 +441,5 @@ func transcriptError(err error) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return routeError{status: http.StatusNotFound, message: "transcript not found"}
 	}
-	return internalError()
+	return internalError(err)
 }

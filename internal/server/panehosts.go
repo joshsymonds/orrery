@@ -146,6 +146,14 @@ func (r panesRouter) PullQueued(
 	return forwardUnary(ctx, r, req.Msg.GetHost(), req, r.local.PullQueued, orreryv1connect.PanesClient.PullQueued)
 }
 
+// Rename answers Panes.Rename, as the router serves the host the request names.
+func (r panesRouter) Rename(
+	ctx context.Context,
+	req *connect.Request[v1.PanesRenameRequest],
+) (*connect.Response[v1.PanesRenameResponse], error) {
+	return forwardUnary(ctx, r, req.Msg.GetHost(), req, r.local.Rename, orreryv1connect.PanesClient.Rename)
+}
+
 // Older answers Panes.Older, as the router serves the host the request names. A forwarded call goes to the agent's
 // Older procedure over the agent's own HTTP client, the same connection and path that the agent's Panes client uses.
 func (r panesRouter) Older(

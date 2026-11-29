@@ -65,7 +65,7 @@ internal data class Convo(
 internal val Convo.allHung: List<Hung> get() = hung + designs.flatMap { it.kids }
 
 /**
- * A card of the tree: [convos] in the tree, ranked, and [ended] behind its ended line, newest first. [dir] is the
+ * A card of the tree: [convos] in the tree's order, and [ended] behind its ended line, newest ended first. [dir] is the
  * absolute directory, empty for a repository card and the No directory card; [path] is the directory with home as ~.
  * [reachable] is whether [host] answers in the host status; a card on a host that does not answer draws it unreachable.
  */
@@ -88,15 +88,10 @@ internal fun Pane.unread(): Boolean = newestReply > seen
 
 private const val SHELL_SESSION_PREFIX = "_orrery-shell-"
 private const val STATE_WAITING = "waiting"
-private const val STATE_WORKING = "working"
 private const val CONTRACT_PROPOSED = "proposed"
 private const val CONTRACT_ACCEPTED = "accepted"
 private const val NO_DIRECTORY_KEY = "nodir"
 private const val NO_DIRECTORY_NAME = "No directory"
-private const val RANK_WAITING = 0
-private const val RANK_UNSEEN = 1
-private const val RANK_WORKING = 2
-private const val RANK_REST = 3
 private val HOME_PARENTS = setOf("home", "Users")
 private val WORKTREE_SUFFIXES = listOf(".worktrees", "-worktrees")
 private val HEX_SUFFIX = Regex("-[0-9a-f]{7}$")
@@ -138,7 +133,8 @@ private class Slot(
     fun toConvo(): Convo = Convo(key, pane, hung.toList(), folded.sortedByDescending { it.epic.changed }, designs.toList())
 }
 
-private class Ranked(val project: Project, val best: Int, val newest: Long, val noDirectory: Boolean)
+/** A card of a tree with the mark that sorts the No directory card last. */
+private class Card(val project: Project, val noDirectory: Boolean)
 
 /** The rows of a tree, keyed by the card they sit in, whether they are ended, and their key. */
 private class Slots {
@@ -162,21 +158,18 @@ private class Slots {
     fun projects(): List<Project> {
         val cards = rows.values.groupBy { it.place.key }.values.map { slots ->
             val place = slots.first().place
-            val convos = slots.filterNot { it.ended }.map { it.toConvo() }
-                .sortedWith(compareBy<Convo> { rankOf(it) }.thenByDescending { changedOf(it) })
-            val ended = slots.filter { it.ended }.map { it.toConvo() }.sortedByDescending { changedOf(it) }
-            Ranked(
-                Project(place.key, place.dir, place.name, place.path, place.host, convos, ended),
-                convos.minOfOrNull { rankOf(it) } ?: (RANK_REST + 1),
-                (convos + ended).maxOfOrNull { changedOf(it) } ?: 0L,
-                place.noDirectory,
-            )
+            val convos = treeOrder(slots.filterNot { it.ended }.map { it.toConvo() })
+            val ended = slots.filter { it.ended }.map { it.toConvo() }
+                .sortedWith(compareByDescending<Convo> { endedAtOf(it) }.thenBy { it.key })
+            Card(Project(place.key, place.dir, place.name, place.path, place.host, convos, ended), place.noDirectory)
         }
         return cards
             .sortedWith(
-                compareBy<Ranked> { it.noDirectory }
-                    .thenBy { it.best }
-                    .thenByDescending { it.newest },
+                compareBy<Card> { it.noDirectory }
+                    .thenBy { it.project.name.lowercase() }
+                    .thenBy { it.project.path }
+                    .thenBy { it.project.host }
+                    .thenBy { it.project.key },
             )
             .map { it.project }
     }
@@ -401,8 +394,8 @@ private fun placeDesigns(slots: Slots, planned: List<PlannedDesign>, behind: Set
 /**
  * Places the archived view or the inbox, and returns the tree the view draws from the rows, epics, contracts and designs:
  * conversations grouped by project, with what steers each hung under it, each design a block under the conversation
- * that works it, the ended line behind each project, and both ranked. [hosts] is the host status the tree reads reach
- * from: a card, a headless session, an epic and a step on a host that does not answer draw unreachable.
+ * that works it, the ended line behind each project, and both in the tree's order. [hosts] is the host status the tree
+ * reads reach from: a card, a headless session, an epic and a step on a host that does not answer draw unreachable.
  */
 internal fun inboxTree(
     panes: List<Pane>,
@@ -468,21 +461,29 @@ internal fun waitsOnYou(pane: Pane): Boolean = pane.state == STATE_WAITING && !p
 internal fun convoWaits(convo: Convo): Boolean =
     convo.pane?.let { waitsOnYou(it) } == true || convo.allHung.any { waits(it) }
 
-private fun rankOf(convo: Convo): Int = when {
-    convoWaits(convo) -> RANK_WAITING
-    convo.pane?.unread() == true -> RANK_UNSEEN
-    convo.pane?.state == STATE_WORKING -> RANK_WORKING
-    else -> RANK_REST
+/**
+ * The order of a project's rows in the tree. No state a conversation takes moves its row: conversations come by when they
+ * started, newest first, a conversation with no start after every one that has one, ties by key; then the stand-ins, the
+ * rows with no conversation, oldest first by the earliest thing each holds, ties by key.
+ */
+private fun treeOrder(rows: List<Convo>): List<Convo> {
+    val (conversations, standIns) = rows.partition { it.pane != null }
+    return conversations.sortedWith(compareByDescending<Convo> { it.pane?.started ?: 0L }.thenBy { it.key }) +
+        standIns.sortedWith(compareBy<Convo> { createdOf(it) }.thenBy { it.key })
 }
 
-/** A row's change: its pane's, or for a row with no pane its newest thing under it, design kids included. */
-private fun changedOf(convo: Convo): Long =
-    convo.pane?.changed ?: convo.allHung.maxOfOrNull { changedOfHung(it) } ?: 0L
+/** When a stand-in was first made: the earliest epic, contract or design it holds, a design's kids included. */
+private fun createdOf(convo: Convo): Long =
+    (convo.allHung.map { createdOfHung(it) } + convo.designs.map { it.design.created }).minOrNull() ?: 0L
 
-private fun changedOfHung(hung: Hung): Long = when (hung) {
-    is EpicNode -> hung.epic.changed
-    is ContractNode -> hung.contract.changed
+private fun createdOfHung(hung: Hung): Long = when (hung) {
+    is EpicNode -> hung.epic.created
+    is ContractNode -> hung.contract.created
 }
+
+/** A row's ended-line time: its conversation's ended time, or a stand-in's newest phase among its ended epics. */
+private fun endedAtOf(convo: Convo): Long =
+    convo.pane?.endedAt ?: convo.allHung.filterIsInstance<EpicNode>().maxOfOrNull { it.epic.phaseAt } ?: 0L
 
 /**
  * The card a conversation sits in: its directory on its host, or the No directory card on its host when it has none. A

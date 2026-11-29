@@ -207,6 +207,7 @@ func wantMirrorRow(id, server, pane string) sqlcgen.Session {
 		Tool:          mirrorValues()[protocol.OptionTool],
 		ClaudeSession: mirrorValues()[protocol.OptionClaudeSession],
 		Transcript:    mirrorValues()[protocol.OptionTranscript],
+		Started:       mirrorNow().Unix(),
 	}
 }
 

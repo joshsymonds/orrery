@@ -362,7 +362,7 @@ func reopenTask(
 	at time.Time,
 ) error {
 	from := buildOf(task)
-	cause := capTurnText(reason)
+	cause := CapTurnText(reason)
 	if err := setTaskStatus(ctx, queries, epic, task.Seq, taskOpen); err != nil {
 		return err
 	}
@@ -576,7 +576,7 @@ func failPlannedTask(
 		return nil, RefusalError(fmt.Sprintf("task %d of epic %s is not open", action.Task, action.Epic))
 	}
 	from := buildOf(task)
-	cause := capTurnText(action.Reason)
+	cause := CapTurnText(action.Reason)
 	to := ClimbedBuild(from, min(RungOf(from)+1, GapRung), cause)
 	move := RungMove{MovedBy: MovedByFailTask, Cause: cause, Step: from.Step}
 	err = checkClimb(action.Epic, action.Task, from, to, move)

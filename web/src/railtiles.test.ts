@@ -70,7 +70,7 @@ test("InboxRail keeps the tree's project order, one tile per project", () => {
   const projects = buildTree(inputOf(rows));
   assert.deepEqual(
     railTiles(projects, "").map((tile) => tile.key),
-    ["|/srv/zeta", "|/srv/alpha", "|/srv/mid"],
+    ["|/srv/alpha", "|/srv/mid", "|/srv/zeta"],
   );
 });
 
@@ -133,9 +133,9 @@ test("InboxRail is live for a project whose conversation works or whose epic has
   assert.deepEqual(
     tiles.map((tile) => [tile.key, tile.live]),
     [
-      ["|/srv/working", true],
-      ["|/srv/steps", true],
       ["|/srv/rest", false],
+      ["|/srv/steps", true],
+      ["|/srv/working", true],
     ],
   );
 });

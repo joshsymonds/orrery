@@ -4,6 +4,7 @@ import type { JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { AccountsPage } from "./accountspage";
+import { couldNotTell, nothingChanged, runWrite } from "./accountswrite";
 import * as actions from "./actions";
 import type { Clients } from "./actions";
 import { ActivityLines } from "./activitylines";
@@ -96,6 +97,7 @@ import {
   ReaderColumn,
   stepCalls,
 } from "./readercolumn";
+import { RenameField } from "./renamefield";
 import { Sheet } from "./sheet";
 import { Starter } from "./starter";
 import { RunningCard, runningPill, runningThingOf, runningTitle } from "./runningcard";
@@ -499,6 +501,10 @@ export function App({
   // the list's own archived field until the next list answer, which carries that field.
   const [rowMarks, setRowMarks] = useState<Map<string, boolean>>(() => new Map());
   const [epicMarks, setEpicMarks] = useState<Map<string, boolean>>(() => new Map());
+  // The Rename field, open on a row, with the note its last call left and whether a call is in flight. Null while it is shut.
+  const [renaming, setRenaming] = useState<Renaming | null>(null);
+  // The titles landed renames gave rows, by row key. Each shows in place of the row's own label until a list answer carries it.
+  const [renamed, setRenamed] = useState<ReadonlyMap<string, string>>(() => new Map());
   // The moved rows a list answer left a mark on, by row key, each with its move. A mark clears moveMs after its answer, on
   // the App's clock, and reduced motion draws none. moveTimers holds each mark's clearing timer by row key, so a row that
   // moves again restarts its own.
@@ -653,7 +659,10 @@ export function App({
   // reads it as unarchived and not ended, in its old place; the Archived view lists it as the answer says.
   const keptKey = heldOpenKey(drawnOpen.current, cursor.key, view, rows, epics, rowMarks, epicMarks);
   const shownRows = rows.map((row) =>
-    readAsSeen(withRowMark(row.key === keptKey ? { ...row, archived: false, ended: false } : row, rowMarks), seenWritten),
+    readAsSeen(
+      withRenamed(withRowMark(row.key === keptKey ? { ...row, archived: false, ended: false } : row, rowMarks), renamed),
+      seenWritten,
+    ),
   );
   // The epics as the local archive marks leave them, which the views draw in place of the list's.
   const marked = withEpicMarks(epics, epicMarks);
@@ -966,6 +975,12 @@ export function App({
   useEffect(() => {
     setEpicMarks((previous) => (previous.size === 0 ? previous : new Map()));
   }, [epics]);
+
+  // A landed rename's title holds on its row until a list answer carries it, so an answer read before the rename landed
+  // does not bring the old title back.
+  useEffect(() => {
+    setRenamed((previous) => keepRenamed(previous, rows));
+  }, [rows]);
 
   // The pinned row is followed while it stays pinned: its close, or an unmount, stops the stream.
   const pinnedKey = pinned?.key ?? "";
@@ -1398,10 +1413,33 @@ export function App({
       setArchive(middleRow, true, (reason) => setAskNote({ key, text: reason }));
     },
   };
+  // renameRow makes the Rename call the field names for a row: Panes.Rename for a pane, Control.Rename for a headless
+  // session. A landed call draws the new title on the row at once, shuts the field, and re-lists the rows. A refusal keeps
+  // the field open with the reason the server gave. A call with no answer keeps it open with the could-not-tell line and
+  // re-lists, so the row shows what stands.
+  const renameRow = async (row: Row, title: string) => {
+    setRenaming((previous) => (previous?.row.key === row.key ? { ...previous, note: "", saving: true } : previous));
+    const outcome = await runWrite<unknown>(() =>
+      row.kind === "pane"
+        ? clients.panes.rename({ pane: row.id, host: row.host, title })
+        : clients.control.rename({ id: row.id, title }),
+    );
+    if (outcome.kind === "done") {
+      setRenamed((previous) => new Map(previous).set(row.key, title));
+      setRenaming((previous) => (previous?.row.key === row.key ? null : previous));
+      onRetry?.();
+      return;
+    }
+    const note = outcome.kind === "refused" ? `Not renamed: ${outcome.reason} ${nothingChanged}` : couldNotTell;
+    setRenaming((previous) => (previous?.row.key === row.key ? { ...previous, note, saving: false } : previous));
+    if (outcome.kind === "unknown") {
+      onRetry?.();
+    }
+  };
   // The More menu of a list row: its items, each acting on that row alone. Mark seen is drawn while the row is unseen, and
-  // Archive, or Unarchive in the Archived view, while the row can be archived. Open in a new window opens the row's
-  // address in a new window, in the view the page shows. Under 760px the menu is a sheet, under the row's title the line
-  // of its project, state in words and age.
+  // Rename while the row is renameable. Archive, or Unarchive in the Archived view, is drawn while the row can be archived.
+  // Open in a new window opens the row's address in a new window, in the view the page shows. Under 760px the menu is a
+  // sheet, under the row's title the line of its project, state in words and age.
   const rowMore = (row: Row): RowMore => ({
     open: openMenu === row.key,
     toggle: () => setMenuKey((current) => (current === row.key ? null : row.key)),
@@ -1421,6 +1459,9 @@ export function App({
       },
       ...(row.unseen
         ? [{ label: "Mark seen", icon: "check" as const, kbd: "x", onSelect: () => void writeSeen(row) }]
+        : []),
+      ...(renameable(row)
+        ? [{ label: "Rename", icon: "edit" as const, onSelect: () => setRenaming({ row, note: "", saving: false }) }]
         : []),
       ...(row.archiveKind === "none"
         ? []
@@ -4072,6 +4113,16 @@ export function App({
           }
         />
       )}
+      {renaming !== null && (
+        <RenameField
+          key={renaming.row.key}
+          title={renaming.row.label}
+          note={renaming.note}
+          saving={renaming.saving}
+          onSave={(title) => void renameRow(renaming.row, title)}
+          onCancel={() => setRenaming(null)}
+        />
+      )}
       {pickerOpen && (
         <NewPanel
           clients={clients}
@@ -4297,6 +4348,36 @@ function spotsOfAnswer(
 function withRowMark(row: Row, marks: Map<string, boolean>): Row {
   const mark = marks.get(row.key);
   return mark === undefined ? row : { ...row, archived: mark };
+}
+
+// Renaming is the Rename field's state: the row it is open on, the note its last call left, and whether a call is in flight.
+interface Renaming {
+  row: Row;
+  note: string;
+  saving: boolean;
+}
+
+// renameable is whether a row's More menu offers Rename: a pane with an orrery_id, which renames as its pane, and a headless
+// session, which renames as its session. A pane with no orrery_id, and a Sessions.List row, offer none.
+function renameable(row: Row): boolean {
+  return row.kind === "pane" ? row.archiveKind === "session" : row.archiveKind === "headless";
+}
+
+// withRenamed applies the title a landed rename gave a row. A row with no title held is returned as it is.
+function withRenamed(row: Row, titles: ReadonlyMap<string, string>): Row {
+  const title = titles.get(row.key);
+  return title === undefined ? row : { ...row, label: title };
+}
+
+// keepRenamed drops each held title that the rows answer carries, or whose row the answer no longer lists, and keeps the
+// rest. It returns previous as it is when it drops none.
+function keepRenamed(previous: ReadonlyMap<string, string>, rows: readonly Row[]): ReadonlyMap<string, string> {
+  const listed = new Map(rows.map((row) => [row.key, row.label]));
+  const kept = [...previous].filter(([key, title]) => {
+    const label = listed.get(key);
+    return label !== undefined && label !== title;
+  });
+  return kept.length === previous.size ? previous : new Map(kept);
 }
 
 // withEpicMarks applies the archive marks the landed calls left to an epics view. A marked epic moves into archived,

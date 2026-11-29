@@ -123,7 +123,7 @@ func replanInWrite(
 	if triggerErr := insertTriggerOnce(ctx, queries, epic, trigger.ID, trigger.Cause, at); triggerErr != nil {
 		return false, triggerErr
 	}
-	if tellErr := insertTell(ctx, queries, epic, capTurnText(tell), at); tellErr != nil {
+	if tellErr := insertTell(ctx, queries, epic, CapTurnText(tell), at); tellErr != nil {
 		return false, tellErr
 	}
 	return true, nil

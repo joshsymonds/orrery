@@ -37,6 +37,8 @@ type Fields struct {
 	Tool          string `json:"tool"`
 	ClaudeSession string `json:"claudeSession"`
 	Transcript    string `json:"transcript"`
+	// ConversationSummary is the pane's @orrery_conversation_summary option.
+	ConversationSummary string `json:"conversationSummary"`
 }
 
 // Pane is one tmux pane's snapshot. Host is the orrery name of the host the pane runs on, and ID is the row id (the
@@ -60,31 +62,33 @@ type changedPayload struct {
 // named returns each field under its store name.
 func (f Fields) named() map[string]string {
 	return map[string]string{
-		"state":          f.State,
-		"changed":        f.Changed,
-		"seen":           f.Seen,
-		"question":       f.Question,
-		"summary":        f.Summary,
-		"label":          f.Label,
-		"context":        f.Context,
-		"tool":           f.Tool,
-		"claude_session": f.ClaudeSession,
-		"transcript":     f.Transcript,
+		"state":                f.State,
+		"changed":              f.Changed,
+		"seen":                 f.Seen,
+		"question":             f.Question,
+		"summary":              f.Summary,
+		"label":                f.Label,
+		"context":              f.Context,
+		"tool":                 f.Tool,
+		"claude_session":       f.ClaudeSession,
+		"transcript":           f.Transcript,
+		"conversation_summary": f.ConversationSummary,
 	}
 }
 
 func fieldsOf(row sqlcgen.Session) Fields {
 	return Fields{
-		State:         row.State,
-		Changed:       row.Changed,
-		Seen:          row.Seen,
-		Question:      row.Question,
-		Summary:       row.Summary,
-		Label:         row.Label,
-		Context:       row.Context,
-		Tool:          row.Tool,
-		ClaudeSession: row.ClaudeSession,
-		Transcript:    row.Transcript,
+		State:               row.State,
+		Changed:             row.Changed,
+		Seen:                row.Seen,
+		Question:            row.Question,
+		Summary:             row.Summary,
+		Label:               row.Label,
+		Context:             row.Context,
+		Tool:                row.Tool,
+		ClaudeSession:       row.ClaudeSession,
+		Transcript:          row.Transcript,
+		ConversationSummary: row.ConversationSummary,
 	}
 }
 
@@ -174,7 +178,8 @@ func pruneRetention(ctx context.Context, queries *sqlcgen.Queries, now time.Time
 
 // syncPane upserts one pane's row and appends its events. A new row appends session_added, then one
 // session_changed when it has any non-empty field. An existing row whose fields differ appends one
-// session_changed with only the differing fields.
+// session_changed with only the differing fields. A new row starts now, and so does a row whose Claude session changes
+// to a non-empty id other than the one it holds: a new Claude session in a pane is a new conversation.
 func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane Pane, now time.Time) error {
 	current := Fields{}
 	exists := true
@@ -190,7 +195,7 @@ func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane
 
 	if !exists {
 		if err = queries.InsertSession(ctx, sqlcgen.InsertSessionParams{
-			ID: pane.ID, Server: server, Pane: pane.Pane, Host: pane.Host,
+			ID: pane.ID, Server: server, Pane: pane.Pane, Host: pane.Host, Started: now.Unix(),
 		}); err != nil {
 			return fmt.Errorf("insert session %s: %w", pane.ID, err)
 		}
@@ -209,19 +214,27 @@ func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane
 		return nil
 	}
 	if err = queries.UpdateSessionFields(ctx, sqlcgen.UpdateSessionFieldsParams{
-		State:         pane.Fields.State,
-		Changed:       pane.Fields.Changed,
-		Seen:          pane.Fields.Seen,
-		Question:      pane.Fields.Question,
-		Summary:       pane.Fields.Summary,
-		Label:         pane.Fields.Label,
-		Context:       pane.Fields.Context,
-		Tool:          pane.Fields.Tool,
-		ClaudeSession: pane.Fields.ClaudeSession,
-		Transcript:    pane.Fields.Transcript,
-		ID:            pane.ID,
+		State:               pane.Fields.State,
+		Changed:             pane.Fields.Changed,
+		Seen:                pane.Fields.Seen,
+		Question:            pane.Fields.Question,
+		Summary:             pane.Fields.Summary,
+		Label:               pane.Fields.Label,
+		Context:             pane.Fields.Context,
+		Tool:                pane.Fields.Tool,
+		ClaudeSession:       pane.Fields.ClaudeSession,
+		Transcript:          pane.Fields.Transcript,
+		ConversationSummary: pane.Fields.ConversationSummary,
+		ID:                  pane.ID,
 	}); err != nil {
 		return fmt.Errorf("update session %s: %w", pane.ID, err)
+	}
+	if pane.Fields.ClaudeSession != "" && pane.Fields.ClaudeSession != current.ClaudeSession {
+		if err = queries.SetSessionStarted(ctx, sqlcgen.SetSessionStartedParams{
+			Started: now.Unix(), ID: pane.ID,
+		}); err != nil {
+			return fmt.Errorf("start session %s: %w", pane.ID, err)
+		}
 	}
 	payload, err := json.Marshal(changedPayload{Fields: changed})
 	if err != nil {

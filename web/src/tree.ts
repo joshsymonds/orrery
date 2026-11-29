@@ -44,8 +44,8 @@ export interface Project {
   name: string;       // last path element ("~" for the home itself); repositoryName(repository); "No directory"
   path: string;       // the shown path: the whole directory with home as ~ (e.g. "~/code/lighthouse"); "" for repo:/nodir
   host: string;       // the host the rows run on, the serving host included; "" for repo: and nodir cards
-  convos: Convo[];    // in the tree, ranked
-  ended: Convo[];     // behind the project's ended line, ranked newest first
+  convos: Convo[];    // in the tree: conversations newest started first, then stand-ins oldest made first
+  ended: Convo[];     // behind the project's ended line, newest ended first
 }
 
 export type View = "inbox" | "archived";
@@ -65,13 +65,6 @@ const homeParents = ["home", "Users"];
 const worktreeSuffixes = [".worktrees", "-worktrees"];
 const noDirectoryKey = "nodir";
 const noDirectoryName = "No directory";
-
-// Rank of a conversation, smallest first: waiting (its row waits on you, or a hung thing that waits), unseen, working, then
-// the rest.
-const rankWaiting = 0;
-const rankUnseen = 1;
-const rankWorking = 2;
-const rankRest = 3;
 
 type Place = ReturnType<typeof projectOf>;
 
@@ -189,7 +182,7 @@ function placeOf(path: string, repository: string, serving: string): Place {
 
 // buildTree places what the view draws: each drawn conversation's row with the epics and contracts that hang under it,
 // each thing with no drawn conversation as a row of its own, and the ended lines; then it groups them into projects and
-// ranks them.
+// orders them. Nothing moves for a state change: only starting, ending, archiving and unarchiving place a row.
 export function buildTree(input: TreeInput): Project[] {
   const inbox = input.view === "inbox";
   const serving = input.host;
@@ -370,15 +363,68 @@ export function buildTree(input: TreeInput): Project[] {
   }
 
   for (const project of projects.values()) {
-    project.convos.sort((left, right) => rankOf(left) - rankOf(right) || changedOf(right) - changedOf(left));
-    project.ended.sort((left, right) => changedOf(right) - changedOf(left));
+    project.convos.sort(byStarted);
+    project.ended.sort(byEndedAt);
   }
-  return [...projects.values()].sort(
-    (left, right) =>
-      Number(left.key === noDirectoryKey) - Number(right.key === noDirectoryKey) ||
-      bestOf(left) - bestOf(right) ||
-      newestOf(right) - newestOf(left),
+  return [...projects.values()].sort(byProjectName);
+}
+
+// compareText orders two strings by their code units.
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+// byStarted orders a project's conversations: the rows newest started first, ties by key, where a row with no start (0)
+// comes after every row with one, since no start is the smallest; then the stand-ins, oldest made first, ties by key.
+function byStarted(left: Convo, right: Convo): number {
+  if (left.row !== null && right.row !== null) {
+    return (right.row.started ?? 0) - (left.row.started ?? 0) || compareText(left.key, right.key);
+  }
+  if (left.row !== null || right.row !== null) {
+    return left.row !== null ? -1 : 1;
+  }
+  return madeOf(left) - madeOf(right) || compareText(left.key, right.key);
+}
+
+// byEndedAt orders a project's ended line newest ended first, ties by key.
+function byEndedAt(left: Convo, right: Convo): number {
+  return endedOf(right) - endedOf(left) || compareText(left.key, right.key);
+}
+
+// byProjectName orders projects by name, lowercased, then path, host and key, with No directory last.
+function byProjectName(left: Project, right: Project): number {
+  return (
+    Number(left.key === noDirectoryKey) - Number(right.key === noDirectoryKey) ||
+    compareText(left.name.toLowerCase(), right.name.toLowerCase()) ||
+    compareText(left.path, right.path) ||
+    compareText(left.host, right.host) ||
+    compareText(left.key, right.key)
   );
+}
+
+// madeOf is when a stand-in's first thing was made: the earliest created of its epics and contracts, and of its designs.
+function madeOf(convo: Convo): number {
+  const made = (convo.designs ?? []).map((node) => Number(node.design.created));
+  for (const hung of convo.hung) {
+    made.push(createdOf(hung));
+    if (hung.kind === "epic" && hung.contract !== null) {
+      made.push(Number(hung.contract.created));
+    }
+  }
+  return Math.min(...made);
+}
+
+// createdOf is when a hung thing was created: its epic's, or its contract's.
+function createdOf(hung: Hung): number {
+  return Number(hung.kind === "epic" ? hung.listed.created : hung.contract.created);
+}
+
+// endedOf is when a conversation ended: its row's endedAt, or for a stand-in, the newest phaseAt of its epics.
+function endedOf(convo: Convo): number {
+  if (convo.row !== null) {
+    return convo.row.endedAt ?? 0;
+  }
+  return Math.max(0, ...convo.hung.flatMap((hung) => (hung.kind === "epic" ? [Number(hung.listed.phaseAt)] : [])));
 }
 
 // waits says whether a hung thing waits on you (R4, DL27): a proposed contract, or a live, unarchived epic that raises a
@@ -438,19 +484,6 @@ export function convoWaits(convo: Convo): boolean {
   );
 }
 
-function rankOf(convo: Convo): number {
-  if (convoWaits(convo)) {
-    return rankWaiting;
-  }
-  if (convo.row?.unseen) {
-    return rankUnseen;
-  }
-  if (convo.row?.state === "working") {
-    return rankWorking;
-  }
-  return rankRest;
-}
-
 // changedOf is when a conversation last changed: its row's, or for a row-less one the newest of its hung things', or, for a
 // design that holds none, when the design was created.
 export function changedOf(convo: Convo): number {
@@ -466,13 +499,4 @@ export function changedOf(convo: Convo): number {
 // changedThing is when a hung thing last changed: its epic's listed change, or its contract's.
 function changedThing(hung: Hung): number {
   return Number(hung.kind === "epic" ? hung.listed.changed : hung.contract.changed);
-}
-
-// bestOf is a project's best conversation's rank, after every rank when it has none in the tree.
-function bestOf(project: Project): number {
-  return Math.min(rankRest + 1, ...project.convos.map((convo) => rankOf(convo)));
-}
-
-function newestOf(project: Project): number {
-  return Math.max(...[...project.convos, ...project.ended].map((convo) => changedOf(convo)));
 }

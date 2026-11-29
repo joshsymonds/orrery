@@ -93,7 +93,9 @@ func (f *storeFixture) paneRow(t *testing.T, db *sql.DB, pane string) (got, want
 	if err != nil {
 		t.Fatalf("read row %s: %v", id, err)
 	}
+	// Started is the daemon's clock, which the test cannot predict; the final replay check holds it to the events.
 	want = sqlcgen.Session{
+		Started:       got.Started,
 		ID:            id,
 		Host:          f.host,
 		Server:        "-L " + f.server,
@@ -182,7 +184,9 @@ func replayEvents(t *testing.T, events []sqlcgen.Event) map[string]sqlcgen.Sessi
 			if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
 				t.Fatalf("decode %s payload %q: %v", event.Kind, event.Payload, err)
 			}
-			rebuilt[event.SessionID] = sqlcgen.Session{ID: event.SessionID, Server: payload.Server, Pane: payload.Pane}
+			rebuilt[event.SessionID] = sqlcgen.Session{
+				ID: event.SessionID, Server: payload.Server, Pane: payload.Pane, Started: event.At,
+			}
 		case store.EventSessionChanged:
 			row, ok := rebuilt[event.SessionID]
 			if !ok {
@@ -193,6 +197,10 @@ func replayEvents(t *testing.T, events []sqlcgen.Event) map[string]sqlcgen.Sessi
 			}
 			if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
 				t.Fatalf("decode %s payload %q: %v", event.Kind, event.Payload, err)
+			}
+			// A new non-empty Claude session in a pane starts a new conversation at the change's time.
+			if claude := payload.Fields["claude_session"]; claude != "" && claude != row.ClaudeSession {
+				row.Started = event.At
 			}
 			for name, value := range payload.Fields {
 				field := sessionField(&row, name)
