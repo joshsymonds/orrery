@@ -48,7 +48,7 @@ var (
 	// failingName matches the name a failure line (keylines.Failure) gives, in one of its groups: a failing Go test, a
 	// failing Go package, the file of a compiler's or linter's finding, or a failed Gradle task.
 	failingName = regexp.MustCompile(
-		`^\s*--- FAIL: (\S+)|^FAIL\s+(\S+)|^(\S+\.\w+):\d+:\d+: |Execution failed for task '([^']+)'`,
+		`^\s*--- FAIL:\s+(\S+)|^FAIL\s+(\S+)|^(\S+\.\w+):\d+:\d+: |Execution failed for task '([^']+)'`,
 	)
 )
 
@@ -116,14 +116,23 @@ func FailureLines(text string) []string {
 	return out
 }
 
+// NamePrefix opens each name FailureSet adds to the failure lines it reads.
+const NamePrefix = "name: "
+
 // FailureSet returns the failure lines of text (FailureLines) as a set that two runs of the same failure share: each
-// read as Normalize reads it and then cut to LineMax bytes, sorted, with each kept once. The order the output came in,
-// how often a line came, and what each line's numbers and ids were do not change it.
+// read as Normalize reads it and then cut to LineMax bytes, and then each name the lines give (FailingNames) after
+// NamePrefix, cut alike, sorted, with each kept once. The order the output came in, how often a line came, and what
+// each line's numbers and ids were do not change it, while the names keep the digits that tell TestParse2 from
+// TestParse3 or one migration file from another apart, which Normalize masks.
 func FailureSet(text string) []string {
 	failures := FailureLines(text)
-	set := make([]string, 0, len(failures))
+	names := FailingNames(text)
+	set := make([]string, 0, len(failures)+len(names))
 	for _, line := range failures {
 		set = append(set, cutLine(Normalize(line)))
+	}
+	for _, name := range names {
+		set = append(set, cutLine(NamePrefix+name))
 	}
 	slices.Sort(set)
 	return slices.Compact(set)
@@ -132,20 +141,38 @@ func FailureSet(text string) []string {
 // FailingNames returns the names the failure lines of text (FailureLines) give, sorted and each once: a failing Go
 // test, a failing Go package, the file of a compiler's or linter's finding, or a failed Gradle task. keylines decides
 // which lines say a gate failed; failingName only reads the name out of one, and a failure line that names nothing,
-// such as a failure message, gives no name. The names are not masked: a test's or a file's name is the same on every
-// run of one failure, and the digits in it tell two failures apart.
+// such as a failure message, gives no name. A relative name is not masked: a test's, a package's or a file's name in
+// its repository is the same on every run of one failure, and the digits in it tell two failures apart. An absolute
+// path is read as maskedPath reads it, since its directories, a remote box's work directory or a scratch directory,
+// differ from run to run.
 func FailingNames(text string) []string {
 	var names []string
 	for _, line := range FailureLines(text) {
 		match := failingName.FindStringSubmatch(line)
 		for _, name := range match[min(1, len(match)):] {
 			if name != "" {
-				names = append(names, name)
+				names = append(names, maskedPath(name))
 			}
 		}
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
+}
+
+// maskedPath returns name, a failing name, with its directories masked when it is an absolute path: a path under a
+// temporary directory becomes Placeholder, and each part of any other that maskWord masks, one that holds a digit or is
+// a hash, becomes Placeholder, so /home/u/gate/run-17/internal/a.go reads /home/u/gate/#/internal/a.go on every run. A
+// relative name is returned as it is.
+func maskedPath(name string) string {
+	if !strings.HasPrefix(name, "/") {
+		return name
+	}
+	name = tempPath.ReplaceAllString(name, Placeholder)
+	parts := strings.Split(name, "/")
+	for i, part := range parts[:len(parts)-1] {
+		parts[i] = maskWord(part)
+	}
+	return strings.Join(parts, "/")
 }
 
 // Signature returns what says how a run that ended with exit failed, read from text, its output, as a set that two

@@ -113,8 +113,8 @@ func TestFailureLines(t *testing.T) {
 }
 
 // TestFailureSet: the failure lines of two runs of one failure, printed in another order, with repeats and other
-// numbers, read as one set, sorted and each once; another failing test reads apart; a long line is cut only once it
-// is normalized.
+// numbers, read as one set, sorted and each once, with the names they give; another failing test reads apart, and so
+// do names that differ only in their digits; a long line is cut only once it is normalized.
 func TestFailureSet(t *testing.T) {
 	t.Parallel()
 	first := "--- FAIL: TestOne (0.01s)\n    one_test.go:12: got 3, want 4\n--- FAIL: TestTwo (1.50s)\n" +
@@ -122,7 +122,8 @@ func TestFailureSet(t *testing.T) {
 	second := "--- FAIL: TestTwo (1.71s)\nok  \texample.test/a\t0.15s\n--- FAIL: TestOne (0.02s)\n" +
 		"    one_test.go:12: got 3, want 4\nFAIL\texample.test/b\t2.9s\n--- FAIL: TestTwo (1.71s)\n"
 	want := []string{
-		"--- FAIL: TestOne (#)", "--- FAIL: TestTwo (#)", "FAIL example.test/b #", "one_test.go:#: got #, want #",
+		"--- FAIL: TestOne (#)", "--- FAIL: TestTwo (#)", "FAIL example.test/b #",
+		NamePrefix + "TestOne", NamePrefix + "TestTwo", NamePrefix + "example.test/b", "one_test.go:#: got #, want #",
 	}
 	if got := FailureSet(first); !slices.Equal(got, want) {
 		t.Errorf("FailureSet = %q, want %q", got, want)
@@ -133,6 +134,16 @@ func TestFailureSet(t *testing.T) {
 	if a, b := FailureSet(first), FailureSet(strings.ReplaceAll(first, "TestTwo", "TestThree")); slices.Equal(a, b) {
 		t.Errorf("another failing test reads %q as the first did, want it apart", b)
 	}
+	for _, pair := range [][2]string{
+		{"--- FAIL: TestParse2 (0.01s)", "--- FAIL: TestParse3 (0.01s)"},
+		{"--- FAIL: TestParse/case_2 (0.01s)", "--- FAIL: TestParse/case_3 (0.01s)"},
+		{"migrations/00144_x.sql:1:1: syntax error", "migrations/00155_y.sql:1:1: syntax error"},
+	} {
+		if a, b := FailureSet(pair[0]), FailureSet(pair[1]); slices.Equal(a, b) {
+			t.Errorf("failures that name %q and %q read as one set %q, want the names with digits apart", pair[0],
+				pair[1], a)
+		}
+	}
 	long := func(n int) string {
 		return "--- FAIL: TestLong (" + strconv.Itoa(n) + "s) " + strings.Repeat("x", LineMax)
 	}
@@ -142,12 +153,13 @@ func TestFailureSet(t *testing.T) {
 }
 
 // TestFailingNames: the tests, packages, files and Gradle tasks the failure lines name, sorted and each once, with
-// nothing masked; a failure message and a line that is no failure line name nothing.
+// nothing masked in a relative name; a failure message and a line that is no failure line name nothing; an absolute
+// path has the directories a run makes for itself masked, so one failure under two runs' directories reads the same.
 func TestFailingNames(t *testing.T) {
 	t.Parallel()
 	text := strings.Join([]string{
 		"=== RUN   TestParse/case_2",
-		"    --- FAIL: TestParse/case_2 (0.01s)",
+		"    --- FAIL:   TestParse/case_2 (0.01s)",
 		"        x_test.go:12: got 3, want 4",
 		"FAIL\texample.com/x/v2\t0.4s",
 		"pkg/a.go:3:7: undefined: y",
@@ -162,6 +174,17 @@ func TestFailingNames(t *testing.T) {
 	}
 	if got := FailingNames("ok\n    x_test.go:12: got 3"); got != nil {
 		t.Errorf("FailingNames of lines that name nothing = %q, want none", got)
+	}
+	remote := func(run string) string {
+		return "/home/ubuntu/gate/ip-10-0-1-2/" + run + "/internal/a/b.go:3:7: undefined: y\n" +
+			"/tmp/go-build" + run + "/c.go:1:1: bad"
+	}
+	first, again := FailingNames(remote("run-17")), FailingNames(remote("run-9a3f"))
+	if want := []string{"#", "/home/ubuntu/gate/#/#/internal/a/b.go"}; !slices.Equal(first, want) {
+		t.Errorf("FailingNames of absolute paths = %q, want %q: a run's own directories masked", first, want)
+	}
+	if !slices.Equal(first, again) {
+		t.Errorf("one failure under two runs' directories names %q and %q, want one set", first, again)
 	}
 }
 
@@ -258,7 +281,8 @@ func TestSignatureKeepsDifferentFailuresApart(t *testing.T) {
 			t.Errorf("%s: both read %q, want them apart", tc.name, a)
 		}
 	}
-	if got, want := Signature("FAIL\texample.test/a\nno slot (exit 75)", 1), "FAIL example.test/a"; got != want {
+	if got, want := Signature("FAIL\texample.test/a\nno slot (exit 75)", 1),
+		"FAIL example.test/a\n"+NamePrefix+"example.test/a"; got != want {
 		t.Errorf("Signature for exit 1 = %q, want %q: a line naming exit 75 is no reason for exit 1", got, want)
 	}
 }
