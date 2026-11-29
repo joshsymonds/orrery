@@ -1099,3 +1099,37 @@ So a conversation row's second line wraps to at most two lines, on the desk and 
 A row that waits on him, failed or runs a tool keeps the one line it draws today. This changes the height of a
 conversation row from round 8's; nothing else in the row changes. The same contract keeps rows in place (newest
 started first, projects by name), writes a title once and lets him rename it.
+
+## D22. The open row runs into its card as one band, the card unfolds along a line, and the inbox's rows say less
+
+Owner, on the built web client (2026-11-26): "The connection is still wrong. It should look seamless and animate
+seamlessly … the animation kind of sucks. It should probably push over, a line should come out of the epic to the top,
+and then it should fold down from there. Fast though I think." And: "The epics will need two lines of summaries, one line
+is just not enough to see what it's doing or why." And: "It's unclear you can or should click on the design itself at the
+top (the thing that says '7 contracts' next to it). The number is unhelpful as you can see the contracts there anyway.
+Building: 4 of 6 released is also unhelpful since it's obvious."
+
+- **The seam is D11c's, exactly.** While a thing is held the inbox has no edge of its own: its last `space-8` is the
+  conversation's ground. The tab ends at that strip. The open row and the conversation's row are each one band of their
+  row's height from the row to the inbox's edge, with square right corners and no focus ring, and a small curve above
+  and below where the band opens into the strip. The card begins at the inbox's edge, so the band runs into its spine.
+- **The move replaces D16's rise and D20's bolder rise.** Opening: the chat pushes over while the neck grows out of its
+  row (`move-press`); then a line runs from the row up the card's spine to its top, and the card folds down from the top,
+  its whole width at once (`move-state`, after `delay-rise`), about a third of a second in all. Folding back is the same
+  move backwards: the card folds up into its top, the line runs down the spine into its row, the neck draws back. The
+  phone's sheet is unchanged.
+- **An epic's row has two lines of summary**, as a conversation's has since D21: what blocks it, else what it is doing,
+  wraps to two lines before it is cut.
+- **A design's head says less and opens.** No count of contracts beside the tab, and no state line on its page while it
+  owns contracts or epics (their rows say where it stands; a design that owns nothing still says its state). The tab
+  ends in a chevron, as a door does, and may take the row's width.
+- **Then (same day):** "The design header still does not have enough detail to make it clear it is clickable. It should
+  have a summary row underneath indicating what the design is building and it should be more obvious it is clickable."
+  The tab now holds the design's short name (its id past the last slash) in the link colour, with the chevron; the first
+  line of its page is the summary, the design's title (what it is building), on up to two lines, across the well's
+  width. Tab and summary are one head: a press on either opens the design, and the pointer over either lifts both onto
+  the page's ground and underlines the name. Held, the whole head is the open band and runs into the card as one neck.
+- **Then (the build, 2026-11-29).** Three things the build draws past the wireframe, which the owner kept: a notice's quiet
+  action is **Dismiss**, as round 8 draws it, not "Mark read" ("Yes, and dismiss."); the design page's "Decided for you"
+  lists every kind of decision handed to the Director, so an approach it chose and a steelman closure it skipped are rows
+  there too, each with its why; and a reproduction's report shows its root cause as a field of its own.
