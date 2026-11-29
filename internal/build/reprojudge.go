@@ -26,13 +26,13 @@ func reproJudgeID(scope string, seq int64, build store.TaskBuild, judge int64) s
 // out. Whether that contradicts red is the judge's ruling, never the exit's: a refactor, rename or removal task's tests
 // are meant to pass on base code. With no judge started, the first starts under its derived id (reproJudgeID). A judge
 // still running waits, a stopped one holds the build, one the engine ended at a restart reruns the unit, and one the
-// engine ended failed for a fault it names reruns the unit free (stepFault). A judge
-// that ruled, holds for a reproduction that does not contradict red and fails for one that does, is a note with its
-// ruling and reason (reproNoted), so the ruling gates nothing. A judge that gave no verdict is no count: every judge
-// of the unit's rerun judged the same reproduction, so it is compared with the judges before it by how it ended. One
-// that ended otherwise than each of them starts the next judge, and one that ended as one of them did is no progress,
-// so it is a note that says so, with its reason (reproJudgeRepeat). It reports false once the note is kept, so the
-// green run starts.
+// engine ended failed for a fault it names reruns the unit free (stepFault). A judge that answered is a note with its
+// ruling and reason (reproNoted), so the ruling gates nothing: holds for a reproduction that does not contradict red,
+// fails for one that does, and undetermined for one it could not tell. A judge that gave no verdict is no count: every
+// judge of the unit's rerun judged the same reproduction, so it is compared with the judges before it by how it ended.
+// One that ended otherwise than each of them starts the next judge, and one that ended as one of them did is no
+// progress, so it is a note that says so, with its reason (reproJudgeRepeat). It reports false once the note is kept,
+// so the green run starts.
 func decideReproJudge(view View) (Action, bool) {
 	build := view.Task.Build
 	judges := view.ReproJudges
@@ -55,6 +55,8 @@ func decideReproJudge(view View) (Action, bool) {
 			return reproNoted(view, reproRuling("the judge ruled that it does not contradict red", reason))
 		case evidence.VerdictFails:
 			return reproNoted(view, reproRuling("the judge ruled that it contradicts red", reason))
+		case evidence.VerdictUndetermined:
+			return reproNoted(view, reproRuling("the judge could not tell whether it contradicts red", reason))
 		}
 		if earlier, repeated := reproJudgeRepeat(judges); repeated {
 			return reproNoted(view, reproRuling(fmt.Sprintf(

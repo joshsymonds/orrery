@@ -313,7 +313,7 @@ func loadPlanSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRo
 }
 
 // storedTaskReviews returns the reviews of each task of epic, keyed by task seq, from the rows stored under epic: each
-// review with its findings and test runs, as taskReviewsOf gives them.
+// review with its findings, as taskReviewsOf gives them.
 func storedTaskReviews(ctx context.Context, queries *sqlcgen.Queries, epic string) (map[int64][]TaskReview, error) {
 	reviews, err := queries.ListEpicTaskReviews(ctx, epic)
 	if err != nil {
@@ -323,11 +323,7 @@ func storedTaskReviews(ctx context.Context, queries *sqlcgen.Queries, epic strin
 	if err != nil {
 		return nil, fmt.Errorf("list task findings: %w", err)
 	}
-	testRuns, err := queries.ListEpicTaskTestRuns(ctx, epic)
-	if err != nil {
-		return nil, fmt.Errorf("list task test runs: %w", err)
-	}
-	return taskReviewsOf(reviews, findings, testRuns), nil
+	return taskReviewsOf(reviews, findings), nil
 }
 
 // taskLadderOf returns the rungs each task of epic holds, and the files orchestrator decisions refused on each, keyed

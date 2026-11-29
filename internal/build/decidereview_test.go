@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/reviewers"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -175,6 +176,15 @@ func TestDecideGreen(t *testing.T) {
 			name: "a no verdict on a capture like an earlier one's moves on to review with a note",
 			view: View{Epic: decideEpic, Run: silentRun("green-run", 1), Task: store.EpicTask{Seq: 3, Build: build}},
 			want: Action{Kind: ActMove, Next: reviewed, Notes: []string{repeated}, Tells: []string{repeated}},
+		},
+		{
+			name: "green its judge found undetermined spends the attempt with what was missing, and is not rerun",
+			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
+				ID: "green-run", Ended: ended, Verdict: evidence.VerdictUndetermined,
+				JudgeReason: "the log shows no test; missing evidence: the output of TestMarker",
+			}, Task: store.EpicTask{Seq: 3, Build: noVerdictOnce}},
+			want: Action{Kind: ActFail, Reason: "green not met: exit 0, verdict undetermined: the log shows no test; " +
+				"missing evidence: the output of TestMarker"},
 		},
 		{
 			name: "passed without review gates keeps the green run and moves to review",

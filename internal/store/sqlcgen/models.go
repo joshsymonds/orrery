@@ -505,6 +505,7 @@ type EpicNodeCheck struct {
 	Ended        int64
 	KeyLines     string
 	OnController int64
+	Step         string
 }
 
 type EpicNodeRun struct {
@@ -834,19 +835,6 @@ type EpicTaskTestChange struct {
 	Path     string
 }
 
-type EpicTaskTestRun struct {
-	Epic       string
-	Task       int64
-	Generation int64
-	Attempt    int64
-	Review     int64
-	Position   int64
-	Command    string
-	Revision   string
-	Step       string
-	Output     string
-}
-
 type EpicTaskVersion struct {
 	Epic        string
 	Task        int64
@@ -938,6 +926,12 @@ type EvidenceArtifact struct {
 	Size     int64
 }
 
+type EvidenceBriefGatherer struct {
+	Run      string
+	Step     string
+	CrashEnd string
+}
+
 type EvidenceCapture struct {
 	ID           string
 	Epic         string
@@ -1014,7 +1008,7 @@ type EvidenceRun struct {
 	StderrBytes int64
 	Capture     string
 	Gatherer    string
-	Gatherers   int64
+	Retried     int64
 }
 
 type GateTriage struct {
@@ -1202,6 +1196,7 @@ type ReproRuling struct {
 	Verdict    string
 	Reason     string
 	Created    int64
+	StepEnd    string
 }
 
 type RouteBinding struct {

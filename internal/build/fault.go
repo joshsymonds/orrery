@@ -138,8 +138,7 @@ func faultWaiting(view View) (Action, bool) {
 	if fault.Position != buildPosition(view.Task, view.Task.Build) {
 		return Action{}, false
 	}
-	if view.Step != nil || view.Run != nil || view.Repro != nil || view.TestRunStep != nil ||
-		len(view.ReproJudges) > 0 {
+	if view.Step != nil || view.Run != nil || view.Repro != nil || len(view.ReproJudges) > 0 {
 		return Action{}, false
 	}
 	due := fault.At.Add(fault.Wait)

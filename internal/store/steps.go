@@ -157,7 +157,8 @@ const (
 // landed, and no monitor verdict since has carried the step on), whether it is held, whether its judge has sent it
 // back, and its usage-limit hold:
 // whether it is limited, the kind of limit and the time it resets, zero when the reset is unknown, and the time an
-// agent gate step's limit counts from after a resume from a usage limit, zero when it counts from the step's start. It
+// agent gate step's limit counts from after a resume from a usage limit or its test runs, zero when it counts from the
+// step's start. It
 // also sets the stage the step's loop is in and the time that stage started, zero when the start is unknown. It sets
 // every loop column, so a field left at its zero value is stored as zero. A limit with a known reset also stores
 // the step's due row in the same write, unless the step has ended or already has a due row for that reset or a later
@@ -208,10 +209,10 @@ type StepBlock struct {
 }
 
 // StepRow is a step row. Ended is zero while End is empty, LoopLimitResets is zero when the limit's reset is unknown,
-// LoopGateFrom is zero unless an agent gate step was resumed from a usage limit, and LoopStageFrom is zero when the
-// stage was stored with no start. Caller is the id of the sessions row that started the step, "" when none resolved.
-// Lines is the step's line counts, zero when no count was taken. Unjudged is whether the step was started unjudged, and
-// Fault the StepFault value its failed end names, "" for none.
+// LoopGateFrom is zero unless an agent gate step was resumed from a usage limit or ran test runs, and LoopStageFrom is
+// zero when the stage was stored with no start. Caller is the id of the sessions row that started the step, "" when
+// none resolved. Lines is the step's line counts, zero when no count was taken. Unjudged is whether the step was started
+// unjudged, and Fault the StepFault value its failed end names, "" for none.
 type StepRow struct {
 	ID              string
 	Agent           string

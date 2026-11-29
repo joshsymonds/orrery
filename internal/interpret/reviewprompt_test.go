@@ -65,7 +65,7 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := epicVerifierStart(tt.epic, "base111", "frozen222", rpFinding(), "step-7", "verifier")
+			got := epicVerifierStart(tt.epic, "base111", "frozen222", rpFinding(), nil, "step-7", "verifier")
 			finding := store.TaskFinding{
 				Position: 2, ID: "correctness-2", Claim: "the brief drops a Requirement", Citation: "R2",
 				Location: "internal/build/brief.go:42", Evidence: "requirementLines skips R2",
@@ -73,7 +73,15 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 				Reason: "brief.go:42 drops R2",
 			}
 			want := build.VerifierStart(
-				build.Subject{Epic: tt.epic, Base: "base111", Revision: "frozen222"}, finding, "step-7", "verifier",
+				build.Subject{
+					Epic:     tt.epic,
+					Base:     "base111",
+					Revision: "frozen222",
+				},
+				finding,
+				nil,
+				"step-7",
+				"verifier",
 			)
 			want.Purpose = "Verify finding correctness-2 of epic-x's review."
 			if got.ReturnCheck == nil {
@@ -98,7 +106,7 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 
 func TestEpicVerifierPromptNamesTheEpicRangeAndEveryFindingField(t *testing.T) {
 	t.Parallel()
-	got := epicVerifierStart(rpEpic(), "base111", "frozen222", rpFinding(), "step-7", "verifier").Prompt
+	got := epicVerifierStart(rpEpic(), "base111", "frozen222", rpFinding(), nil, "step-7", "verifier").Prompt
 	want := strings.Join([]string{
 		build.VerifierRole(),
 		"Epic repo/epic-x (Review the epic)",
@@ -268,7 +276,7 @@ func TestVerifierPromptsTightened(t *testing.T) {
 		finding := store.TaskFinding{
 			ID: "F7", Claim: "c", Citation: "R1", Location: "brief.go:42", Evidence: "e", VerifyBy: "v",
 		}
-		verifierPrompt := build.VerifierPrompt(rpEpic(), task, "base111", "rev222", finding)
+		verifierPrompt := build.VerifierPrompt(rpEpic(), task, "base111", "rev222", finding, nil)
 		if !strings.Contains(verifierPrompt, build.VerifierCommon) {
 			t.Error("the finding verifier prompt lacks build.VerifierCommon")
 		}

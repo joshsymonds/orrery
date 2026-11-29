@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/hostexec"
-	"github.com/joshsymonds/orrery/internal/keylines"
 	"github.com/joshsymonds/orrery/internal/planner"
 	"github.com/joshsymonds/orrery/internal/store"
 	"github.com/joshsymonds/orrery/internal/taskspec"
@@ -323,17 +323,10 @@ func returnLines(step *store.StepRow) []string {
 const earlierLineLimit = 300
 
 // earlierFailureLines returns the distinct failure lines of a check of an earlier round, in the order they first came:
-// the failure lines of its tails (keylines.Failure), or, for a check with no such line, the "; "-separated failures
-// of its detail. Each is trimmed and cut to earlierLineLimit bytes.
+// the failure lines of its tails (failtext.FailureLines), or, for a check with no such line, the "; "-separated
+// failures of its detail. Each is trimmed and cut to earlierLineLimit bytes.
 func earlierFailureLines(check store.StepCheck) []string {
-	var lines []string
-	for _, tail := range []string{check.Stdout, check.Stderr} {
-		for line := range strings.SplitSeq(tail, "\n") {
-			if keylines.Failure(line) {
-				lines = append(lines, strings.TrimSpace(keylines.Plain(line)))
-			}
-		}
-	}
+	lines := failtext.FailureLines(check.Stdout + "\n" + check.Stderr)
 	if len(lines) == 0 {
 		lines = strings.Split(check.Detail, "; ")
 	}

@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// VerdictSchema is the schema an agent gate's return must match: the gate-reviewer return of an earlier tool, copied
-// byte for byte into verdict.json.
+// VerdictSchema is the schema an agent gate's return must match, from verdict.json. Each result is read as the
+// assertion at its position, so its assertion text and kind are optional: the engine fills them in.
 //
 //go:embed verdict.json
 var VerdictSchema string
@@ -23,14 +23,14 @@ Read each assertion for what it is meant to prove, and judge whether the revisio
 
 The gate's limit, in seconds, bounds the review. When it runs out, end judging and mark each unjudged assertion undetermined, naming in its evidence what was not reached.
 
-Give each declared assertion exactly one entry in results, in declaration order. Copy the assertion's text exactly into assertion, and set kind to the assertion's kind, must or must not. Set result to one of:
+Give each declared assertion exactly one entry in results, in declaration order. Each entry is read as the assertion at its position, and the engine fills in its assertion text and kind, so you may leave them out. Set result to one of:
 - holds: the revision satisfies the assertion. Put the observed evidence in evidence.
-- fails: the revision violates the assertion. Also add one entry to findings for it, with citation set to the assertion's text, and id, claim, location as file:line, evidence as the observed behavior, and verify_by as a concrete check that would confirm or disprove the claim. For an introduced security or data-loss claim, fill precondition and consequence.
+- fails: the revision violates the assertion. Also add one entry to findings for it, with citation set to the assertion's text or its number, and id, claim, location as file:line, evidence as the observed behavior, and verify_by as a concrete check that would confirm or disprove the claim. For an introduced security or data-loss claim, fill precondition and consequence.
 - undetermined: the revision does not supply the evidence needed to judge the assertion, or the limit ran out first. Name what is missing in evidence, and list it in missing_evidence.
 
 Only a fails result becomes a finding. An empty findings array means no assertion failed. Anything else you notice, including preferences and opportunities beyond the assertions, goes in observations with its location and the reason it is not a finding.
 
-Commands needing writable scratch state go in test_runner_requests, each with its command and revision.
+To see what a command does, such as a test that needs writable scratch state, put it in test_runner_requests with its command and the revision to run it at, or an empty revision for the revision under review. The engine runs each request with sh -c at the root of a fresh worktree at that revision, for at most the gate's limit, in a sandbox: the machine's home directories are read-only, /tmp is the run's own, and the run may write only its worktree, the cache directory and the Gradle home, with orrery's state, ~/.claude and the configuration directory hidden. It then sends you each one's exit and output. Judge again with them and return your whole verdict again. The time the runs take does not count toward your limit. To recheck a result you think flaky, make the same request again: it runs again, until two of its runs at the same revision show the same output, their numbers, timings and ids aside. After that it is not run again, since its output would not change, and a return whose every request is such a one is taken as your verdict.
 
 Return one JSON object matching the step's schema. Set status to done when the review finished with a result for every declared assertion, undetermined results included. Set it to blocked when required input was missing or the review needed a forbidden action, and name which in missing_evidence. Do not invent evidence.`
 

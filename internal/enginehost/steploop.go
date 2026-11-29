@@ -123,26 +123,25 @@ const apiErrorRateLimit = "rate_limit"
 
 // stepRunConfig is what a stepRun is built from. A writing step may change its worktree: its done return is checked
 // with commitChecks against start and owned in dir on host, without its owned check when unowned, and with gate when
-// every commit check passes and gate is set. gate
-// runs holding the members of grant that pools grants, and its check records gateName and gateSource; a nil pools fails
-// the gate. countLines counts the lines a done return's commit changes from start in dir, and newStepRun makes it
-// stepGitLines on host when nil. stateDir and scope are the state directory and the systemd-run scope the gate's
-// holder runs under. A read-only
-// step runs in dir too, and each of its returns is compared with checkout, the state its checkout was in at its start; a
-// moved checkout fails the return, which is sent back to restore it. A read-only step's done return passes on its
-// schema check alone. A nil cleanup has nothing to run. The watch reads now as its clock, time.Now when now is nil, and
-// asks the monitor about overtime at each modelLimit of model time. The run's deadline timer is armed with newTimer,
-// and when it fires the loop checks the watch and the agent gate's limit; a nil newTimer arms none. A nil haiku makes
-// no monitor or judge calls: each watch trip waits and asks again.
-// prompt is the step's first prompt, which the judge is given with each done return. agentGate is the agent gate a step
-// runs, nil for any other step: each schema-valid return is checked against its assertions, and never judged. A check at
-// or past the limit of wall time from the run's start ends an agent gate step overtime. returnCheck, when set, checks
-// every schema-valid return: its failure lines are stored as the return check and sent back, and a step with one is
-// never judged. An unjudged step is never judged either: its done return that passes its checks ends done, since its
-// caller's own gates judge its work. publish is called with the step's id once the run's end or hold is stored, and a
-// nil publish, which newStepRun makes a no-op, reports nothing. wake is called after each prompt the run sends its
-// session and after each
-// resume of a limited run, so a caller event that waited on the step is offered again, and a nil wake does nothing.
+// every commit check passes and gate is set. gate runs holding the members of grant that pools grants, and its check
+// records gateName and gateSource; a nil pools fails the gate. countLines counts the lines a done return's commit
+// changes from start in dir, and newStepRun makes it stepGitLines on host when nil. stateDir and scope are the state
+// directory and the systemd-run scope the gate's holder runs under. A read-only step runs in dir too, and each of its
+// returns is compared with checkout, the state its checkout was in at its start; a moved checkout fails the return,
+// which is sent back to restore it. A read-only step's done return passes on its schema check alone. A nil cleanup has
+// nothing to run. The watch reads now as its clock, time.Now when now is nil, and asks the monitor about overtime at
+// each modelLimit of model time. The run's deadline timer is armed with newTimer, and when it fires the loop checks the
+// watch and the agent gate's limit; a nil newTimer arms none. A nil haiku makes no monitor or judge calls: each watch
+// trip waits and asks again. prompt is the step's first prompt, which the judge is given with each done return.
+// agentGate is the agent gate a step runs, nil for any other step: each schema-valid return is checked against its
+// assertions, and never judged. A check at or past the limit of wall time from the run's start ends an agent gate step
+// overtime. checks runs the test runs an agent gate's return asks for, as node checks of the step; a nil checks runs
+// none. returnCheck, when set, checks every schema-valid return: its failure lines are stored as the return check and
+// sent back, and a step with one is never judged. An unjudged step is never judged either: its done return that passes
+// its checks ends done, since its caller's own gates judge its work. publish is called with the step's id once the
+// run's end or hold is stored, and a nil publish, which newStepRun makes a no-op, reports nothing. wake is called after
+// each prompt the run sends its session and after each resume of a limited run, so a caller event that waited on the
+// step is offered again, and a nil wake does nothing.
 type stepRunConfig struct {
 	id          string
 	schema      string
@@ -158,6 +157,7 @@ type stepRunConfig struct {
 	haiku       haikuCaller
 	newTimer    func(time.Duration) (<-chan time.Time, func() bool)
 	agentGate   *gates.Gate
+	checks      stepTestRuns
 	returnCheck func(value json.RawMessage) []string
 	unjudged    bool
 	publish     func(ctx context.Context, id string)
@@ -207,8 +207,9 @@ type stepRun struct {
 	// started is the clock reading the run was built at. An agent gate step's limit counts its wall time from it, or
 	// from gateFrom once set.
 	started time.Time
-	// gateFrom is the clock reading an agent gate step was last resumed from a usage limit at, zero before any resume.
-	// Its limit counts its wall time from it, so the wait for a limit's reset never ends the step overtime.
+	// gateFrom is the clock reading an agent gate step was last resumed from a usage limit at, moved on by the time its
+	// test runs took, zero before either. Its limit counts its wall time from it, so neither the wait for a limit's
+	// reset nor the engine's test runs end the step overtime.
 	gateFrom time.Time
 	returns  chan session.TurnEnded
 	exits    chan string
@@ -814,13 +815,13 @@ func joinNudges(first, second string) string {
 }
 
 // judge checks the return of round and stores it with its checks and the loop state, in one commit. A read-only step whose
-// checkout moved has its failed checkout check among the round's checks, so the round is sent back to restore it and
-// is never judged. An agent gate step's schema-valid return is also checked against the gate's assertions, and it ends
-// done or gate_failed without a judge call. A schema-valid return of a step with a return check is checked by it. A
-// done return whose checks all passed is judged, unless the step has a return check, which ends it done without a
-// judge call. Any other return ends the step, or its failed checks are sent back (see retry). Owner words queued while
-// the round's gate ran take the place of all that once the return is stored (see continueOwner). It reports whether
-// the run goes on.
+// checkout moved has its failed checkout check among the round's checks, so the round is sent back to restore it and is
+// never judged. An agent gate step's schema-valid return is also checked against the gate's assertions, and once it
+// passes, the test runs it asks for run and their output is sent back, or it ends done or gate_failed, without a judge
+// call (gateReturned). A schema-valid return of a step with a return check is checked by it. A done return whose checks
+// all passed is judged, unless the step has a return check, which ends it done without a judge call. Any other return
+// ends the step, or its failed checks are sent back (see retry). Owner words queued while the round's gate ran take the
+// place of all that once the return is stored (see continueOwner). It reports whether the run goes on.
 func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) bool {
 	if !r.enterChecks(ctx) {
 		return false
@@ -856,7 +857,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		}
 	}
 	if schemaErr == nil {
-		checks, verdict = r.valueChecks(round, value, checks)
+		checks, verdict, value = r.valueChecks(round, value, checks)
 	}
 	ret := store.StepReturn{ID: r.id, Result: string(value), Checks: checks, Lines: lines}
 	if err := r.commitReturn(ctx, round, ret); err != nil {
@@ -871,8 +872,7 @@ func (r *stepRun) judge(ctx context.Context, round int, value json.RawMessage) b
 		return r.retry(ctx, round, checks)
 	}
 	if r.agentGate != nil {
-		r.endVerdict(ctx, head.Status, verdict)
-		return false
+		return r.gateReturned(ctx, round, value, head.Status, verdict)
 	}
 	if head.Status == r.doneValue {
 		return r.endDoneReturn(ctx, round, value, commit, head.Status, checks)
@@ -955,19 +955,20 @@ func stepLoopCheckoutFailure(checks []store.StepCheck) (store.StepCheck, bool) {
 }
 
 // valueChecks appends the checks a schema-valid return of round runs on its value to checks: an agent gate step's
-// assertions, whose verdict it returns, and a step's return check.
+// assertions, whose verdict it returns, and a step's return check. It returns the value the step keeps: an agent gate's
+// with each result's assertion and kind filled in from the gate (see assertionsCheck), and any other step's as given.
 func (r *stepRun) valueChecks(round int, value json.RawMessage,
-	checks []store.StepCheck) ([]store.StepCheck, verdictReturn) {
+	checks []store.StepCheck) ([]store.StepCheck, verdictReturn, json.RawMessage) {
 	var verdict verdictReturn
 	if r.agentGate != nil {
 		var check store.StepCheck
-		check, verdict = r.assertionsCheck(round, value)
+		check, verdict, value = r.assertionsCheck(round, value)
 		checks = append(checks, check)
 	}
 	if r.returnCheck != nil {
 		checks = append(checks, stepLoopReturnRecord(round, r.returnCheck(value)))
 	}
-	return checks, verdict
+	return checks, verdict, value
 }
 
 // endDoneReturn ends a done return whose checks all passed. A step with a return check, and an unjudged step, ends done
@@ -1017,8 +1018,7 @@ func (r *stepRun) doneChecks(ctx context.Context, round int, commit string,
 	result, err := r.runDoneGate(ctx, round)
 	r.endGate()
 	if err != nil {
-		// A failed run returns the zero gateResult, except a gate that exited store.EnvironmentExit on its last run, whose
-		// holder is cleared with the step's end.
+		// A failed run returns the zero gateResult, so there is no holder to clear.
 		return checks, result.Holder, fmt.Errorf("run gate of step %s: %w", r.id, err)
 	}
 	// The gate has ended, so the return's checks are what runs next, and the stage moves back to checks.
@@ -1096,59 +1096,21 @@ func (r *stepRun) writingChecks(ctx context.Context, round int, commit string,
 	return checks, gateDir, true
 }
 
-// runDoneGate runs the gate of round. A gate that exits store.EnvironmentExit without timing out runs again, up to
-// store.EnvironmentReruns times, and a gate that exits so on its last run returns its result with an error that names it.
-// Each attempt runs under its own session (see stepGateSession), so the holder a restored row stores says which attempt
-// it is, and a restart carries on from there. A gate the restored row stores as running in round is re-adopted from its
-// grant and holder, and its exit is the result, so that gate is not run again.
+// runDoneGate runs the gate of round once, under the step's gate session (stepGateSession). A gate the restored row
+// stores as running in round is re-adopted from its grant and the holder the row names, and its exit is the result, so
+// that gate is not run again. A gate that exits store.EnvironmentExit is not run again here: its check fails as a
+// failed gate's does, with what that exit says in its detail (stepLoopGateCheck), and the session that owns the return
+// decides whether to return again, which runs the gate again. A gate that is not re-adopted runs under a new grant, and
+// its Started stores that grant, holder and the gate stage before the gate launches.
 func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error) {
-	attempt, err := r.gateAttemptOf(round)
-	if err != nil {
-		return gateResult{}, err
-	}
-	prev := ""
-	for {
-		result, runErr := r.runGateAttempt(ctx, round, attempt, prev)
-		if runErr != nil || !store.EnvironmentExited(result.Exit, result.TimedOut) {
-			return result, runErr
-		}
-		if attempt == store.EnvironmentReruns {
-			return result, fmt.Errorf("gate %s exited %d on its last run: an environment result, not a verdict",
-				r.gateName, store.EnvironmentExit)
-		}
-		attempt++
-		prev = result.Holder
-	}
-}
-
-// gateAttemptOf returns the attempt of the gate of round that the restored row stores as running, from the session of its
-// holder. It is 0 when no gate of round is stored as running, so the first attempt runs.
-func (r *stepRun) gateAttemptOf(round int) (int, error) {
-	restored := r.resumeGate
-	if restored.Holder == "" || restored.Round != round {
-		return 0, nil
-	}
-	session := filepath.Base(restored.Holder)
-	for attempt := 0; attempt <= store.EnvironmentReruns; attempt++ {
-		if stepGateSession(r.id, attempt) == session {
-			return attempt, nil
-		}
-	}
-	return 0, fmt.Errorf("gate holder %s of step %s is not a session its gate runs under", session, r.id)
-}
-
-// runGateAttempt runs attempt of the gate of round. A restored gate that is stored as running in this round is re-adopted
-// as the attempt its holder names. Any other attempt runs under a new grant, and its Started stores that grant, holder and
-// the gate stage before the gate launches. The holder of the attempt before it, prev, is cleared once that is stored, so
-// the row never names a holder that is gone.
-func (r *stepRun) runGateAttempt(ctx context.Context, round, attempt int, prev string) (gateResult, error) {
 	run := gateRun{
 		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Host: r.host,
-		Name: stepGateSession(r.id, attempt), StateDir: r.stateDir, Scope: r.scope,
+		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope,
 		Tail: stepGateLogTail,
 	}
 	if restored := r.resumeGate; restored.Holder != "" && restored.Round == round {
 		r.resumeGate = store.StepGate{}
+		run.Name = filepath.Base(restored.Holder)
 		// A holder an older orreryd launched keeps the default tail, and its exit record does not say which it kept, so
 		// a re-adopted gate's tails are redacted as cut from the default size: at worst a long tail loses its first line.
 		run.Tail = gateTailDefault
@@ -1156,21 +1118,14 @@ func (r *stepRun) runGateAttempt(ctx context.Context, round, attempt int, prev s
 	}
 	run.Started = func(ctx context.Context, grantID, dir string) error {
 		gate := store.StepGate{ID: r.id, Grant: grantID, Holder: dir, Round: round}
-		if err := r.commitGateStart(ctx, gate); err != nil {
-			return err
-		}
-		return gateClear(ctx, r.host, prev)
+		return r.commitGateStart(ctx, gate)
 	}
 	return runGrantedGate(ctx, r.pools, r.grant, run)
 }
 
-// stepGateSession returns the session the gate of the step with id runs under on attempt. The first attempt's session is
-// the id with "-gate" added, as it always was, and each rerun's adds its attempt number.
-func stepGateSession(id string, attempt int) string {
-	if attempt == 0 {
-		return id + "-gate"
-	}
-	return fmt.Sprintf("%s-gate-%d", id, attempt)
+// stepGateSession returns the session the gate of the step with id runs under: the id with "-gate" added.
+func stepGateSession(id string) string {
+	return id + "-gate"
 }
 
 // stepGateRecord returns the record a granted gate's check detail opens with: the gate's name and the file it resolved
@@ -1235,8 +1190,10 @@ func stepLoopRecord(round int, c stepCheck) store.StepCheck {
 
 // stepLoopGateCheck returns the gate check of round for result. It passes when the gate exits 0 without passing limit.
 // Its detail gives the exit status, or the limit when the gate was killed for it, and then the processes its scope's
-// memory cap killed, when it killed any. Its Stdout and Stderr keep the newest
-// stepGateCheckTail bytes of the gate's two streams apart (see stepCheckTail).
+// memory cap killed, when it killed any. An exit of store.EnvironmentExit says what that exit means by convention, so
+// the session reads that the gate blamed its environment rather than the change, and that returning again runs it
+// again. Its Stdout and Stderr keep the newest stepGateCheckTail bytes of the gate's two streams apart (see
+// stepCheckTail).
 func stepLoopGateCheck(round int, result gateResult, limit time.Duration) store.StepCheck {
 	check := store.StepCheck{
 		Round:  round,
@@ -1245,9 +1202,14 @@ func stepLoopGateCheck(round int, result gateResult, limit time.Duration) store.
 		Stdout: stepCheckTail(result.Stdout),
 		Stderr: stepCheckTail(result.Stderr),
 	}
-	if result.TimedOut {
+	switch {
+	case result.TimedOut:
 		check.Detail = fmt.Sprintf("gate ran past its limit of %s and was killed", limit)
-	} else {
+	case store.EnvironmentExited(result.Exit, result.TimedOut):
+		check.Detail = fmt.Sprintf("gate exited %d, its word by convention that its environment failed it, not the "+
+			"change: its box went away, its run was killed or it found no slot, as its stderr says; returning again "+
+			"runs it again", result.Exit)
+	default:
 		check.Detail = fmt.Sprintf("gate exited %d", result.Exit)
 	}
 	if result.MemoryKills > 0 {

@@ -348,7 +348,7 @@ CREATE TABLE epic_node_checks (
     stderr TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0);
+, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '');
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
     alert TEXT PRIMARY KEY,
@@ -850,19 +850,6 @@ CREATE TABLE integrate_rounds (
     created INTEGER NOT NULL, signature TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, path, attempt, task, round)
 );
-CREATE TABLE epic_task_test_runs (
-    epic TEXT NOT NULL,
-    task INTEGER NOT NULL,
-    generation INTEGER NOT NULL,
-    attempt INTEGER NOT NULL,
-    review INTEGER NOT NULL,
-    position INTEGER NOT NULL,
-    command TEXT NOT NULL,
-    revision TEXT NOT NULL,
-    step TEXT NOT NULL DEFAULT '',
-    output TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (epic, task, generation, attempt, review, position)
-);
 CREATE TABLE designs (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -1127,36 +1114,6 @@ CREATE TABLE evidence_gatherers (
 );
 CREATE UNIQUE INDEX evidence_gatherers_step ON evidence_gatherers (step);
 CREATE UNIQUE INDEX evidence_gatherers_running ON evidence_gatherers (epic) WHERE ended = 0;
-CREATE TABLE evidence_runs (
-    id TEXT PRIMARY KEY,
-    epic TEXT NOT NULL,
-    item TEXT NOT NULL,
-    revision TEXT NOT NULL,
-    phase TEXT NOT NULL CHECK (phase IN ('red', 'green')),
-    source TEXT NOT NULL CHECK (source IN ('captured', 'supplied')),
-    state TEXT NOT NULL CHECK (state IN ('waiting', 'gathering', 'judging', 'ended')),
-    spec TEXT NOT NULL,
-    grant_id TEXT NOT NULL DEFAULT '',
-    holder TEXT NOT NULL DEFAULT '',
-    exit INTEGER NOT NULL DEFAULT 0,
-    timed_out INTEGER NOT NULL DEFAULT 0,
-    not_captured TEXT NOT NULL DEFAULT '',
-    log_hash TEXT NOT NULL DEFAULT '',
-    log_bytes INTEGER NOT NULL DEFAULT 0,
-    judge_step TEXT NOT NULL DEFAULT '',
-    judges INTEGER NOT NULL DEFAULT 0,
-    verdict TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('', 'holds', 'fails')),
-    judge_reason TEXT NOT NULL DEFAULT '',
-    passed INTEGER NOT NULL DEFAULT 0,
-    created INTEGER NOT NULL,
-    ended INTEGER NOT NULL DEFAULT 0,
-    stderr_hash TEXT NOT NULL DEFAULT '',
-    stderr_bytes INTEGER NOT NULL DEFAULT 0,
-    capture TEXT NOT NULL DEFAULT '',
-    gatherer TEXT NOT NULL DEFAULT '',
-    gatherers INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX evidence_runs_epic_created ON evidence_runs (epic, created);
 CREATE VIEW step_listings AS
 SELECT
     steps.id,
@@ -1193,16 +1150,6 @@ SELECT
     ), '') ELSE '' END AS TEXT) AS summary,
     steps.host
 FROM steps;
-CREATE TABLE repro_rulings (
-    epic TEXT NOT NULL,
-    repro_check TEXT NOT NULL,
-    judge INTEGER NOT NULL,
-    step TEXT NOT NULL DEFAULT '',
-    verdict TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('', 'holds', 'fails')),
-    reason TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
-    PRIMARY KEY (epic, repro_check, judge)
-);
 CREATE TABLE gate_triages (
     epic TEXT NOT NULL,
     check_id TEXT NOT NULL,
@@ -1223,6 +1170,54 @@ CREATE TABLE epic_question_calls (
     reason TEXT NOT NULL,
     PRIMARY KEY (epic, question, turn)
 );
+CREATE TABLE evidence_brief_gatherers (
+    run TEXT NOT NULL,
+    step TEXT NOT NULL,
+    crash_end TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (run, step)
+);
+CREATE TABLE evidence_runs (
+    id TEXT PRIMARY KEY,
+    epic TEXT NOT NULL,
+    item TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    phase TEXT NOT NULL CHECK (phase IN ('red', 'green')),
+    source TEXT NOT NULL CHECK (source IN ('captured', 'supplied')),
+    state TEXT NOT NULL CHECK (state IN ('waiting', 'gathering', 'judging', 'ended')),
+    spec TEXT NOT NULL,
+    grant_id TEXT NOT NULL DEFAULT '',
+    holder TEXT NOT NULL DEFAULT '',
+    exit INTEGER NOT NULL DEFAULT 0,
+    timed_out INTEGER NOT NULL DEFAULT 0,
+    not_captured TEXT NOT NULL DEFAULT '',
+    log_hash TEXT NOT NULL DEFAULT '',
+    log_bytes INTEGER NOT NULL DEFAULT 0,
+    judge_step TEXT NOT NULL DEFAULT '',
+    judges INTEGER NOT NULL DEFAULT 0,
+    verdict TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('', 'holds', 'fails', 'undetermined')),
+    judge_reason TEXT NOT NULL DEFAULT '',
+    passed INTEGER NOT NULL DEFAULT 0,
+    created INTEGER NOT NULL,
+    ended INTEGER NOT NULL DEFAULT 0,
+    stderr_hash TEXT NOT NULL DEFAULT '',
+    stderr_bytes INTEGER NOT NULL DEFAULT 0,
+    capture TEXT NOT NULL DEFAULT '',
+    gatherer TEXT NOT NULL DEFAULT '',
+    retried INTEGER NOT NULL DEFAULT 0 CHECK (retried IN (0, 1))
+);
+CREATE INDEX evidence_runs_epic_created ON evidence_runs (epic, created);
+CREATE TABLE repro_rulings (
+    epic TEXT NOT NULL,
+    repro_check TEXT NOT NULL,
+    judge INTEGER NOT NULL,
+    step TEXT NOT NULL DEFAULT '',
+    verdict TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('', 'holds', 'fails', 'undetermined')),
+    reason TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL,
+    step_end TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (epic, repro_check, judge)
+);
+CREATE INDEX epic_node_checks_step ON epic_node_checks (step) WHERE step != '';
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1264,10 +1259,14 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (132,13
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (133,135,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (134,137,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (135,138,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (136,145,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (137,146,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (138,155,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (136,140,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (137,142,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (138,143,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (139,144,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (140,145,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (141,146,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (142,155,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);

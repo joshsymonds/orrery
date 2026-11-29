@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -240,6 +241,20 @@ func TestDecideRed(t *testing.T) {
 				ID: "red-run", Ended: ended, Verdict: "fails", Passed: true,
 			}, Task: store.EpicTask{Seq: 3, Build: red}},
 			want: Action{Kind: ActMove, Next: passed},
+		},
+		{
+			name: "red its judge found undetermined is a note with what was missing, and red moves on at once",
+			view: View{Epic: decideEpic, Run: &store.EvidenceRun{
+				ID: "red-run", Ended: ended, Verdict: evidence.VerdictUndetermined,
+				JudgeReason: "the log shows no test; missing evidence: the output of TestMarker",
+			}, Task: store.EpicTask{Seq: 3, Build: red}},
+			want: Action{
+				Kind: ActMove, Next: passed,
+				Notes: []string{"T3 red: the judge could not tell whether the conclusion holds at the base: " +
+					"the log shows no test; missing evidence: the output of TestMarker"},
+				Tells: []string{"T3 red: the judge could not tell whether the conclusion holds at the base: " +
+					"the log shows no test; missing evidence: the output of TestMarker"},
+			},
 		},
 		{
 			name: "red whose conclusion holds at the base is a note and red moves on",

@@ -130,6 +130,9 @@ func migrationChecks() map[int64]migrationCheck {
 		135: stepLoopFailureDownAndUp(),
 		137: taskBuildRepeatsDownAndUp(),
 		155: metAtBaseParkDownAndUp(),
+		142: evidenceRunsRebuildDownAndUp(),
+		143: reproRulingEndsDownAndUp(),
+		144: gateTestRunsDownAndUp(),
 	}
 }
 

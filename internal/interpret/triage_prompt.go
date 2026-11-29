@@ -157,9 +157,12 @@ func triagePrompt(facts triageFacts) string {
 	var prompt strings.Builder
 	prompt.WriteString("A gate failed, and you decide why: because of the change under test, because of the machine " +
 		"it ran on, or by chance. orreryd gathered the facts below; the judgement is yours.\n\n" +
-		"A verdict of environment or flake runs the gate again, within a small budget. A verdict of change fails the " +
-		"gate as it would fail with no triage, and for a Done gate that sends the work it checked back to be fixed. " +
-		"A wrong change costs a round of work, and a wrong environment or flake costs a rerun.\n\n")
+		"A verdict of environment or flake runs the gate again. A verdict of change fails the gate as it would fail " +
+		"with no triage, and the planner decides what to do with the failure: for a Done gate that sends the work it " +
+		"checked back to be fixed. A wrong change costs a round of work, and a wrong environment or flake costs a " +
+		"rerun. The earlier runs of this gate at this commit, and what their triages found, are listed below: judge " +
+		"from them whether another rerun can pass, or would fail the same way again. When a rerun is futile, answer " +
+		"change and say why in your reason, since only the planner can change what the gate runs on.\n\n")
 	facts.writeGate(&prompt)
 	facts.writeWhere(&prompt)
 	facts.writeChange(&prompt)
@@ -374,7 +377,8 @@ func writeKeyLines(prompt *strings.Builder, check store.NodeCheck) {
 const triageGuide = `## How to decide
 - environment: the machine the gate ran on failed it, not the change. A lint or test run cut short by its own time
   budget or a timeout while the load was far above the CPU count, a lost connection or box, a full disk, or a killed
-  process are such failures, when nothing points at the change.
+  process are such failures, when nothing points at the change. An exit of 75 is the gate's own word that its
+  environment failed it, and its output says how; weigh it as such, with the earlier runs.
 - flake: the gate failed by chance and would pass if run again as it is: a test known to be timing-sensitive or racy
   failed, the change does not touch it or what it tests, and nothing in the change makes it fail.
 - change: the change under test failed the gate. A failing test, a lint finding or a build error in code the change
@@ -411,7 +415,8 @@ func checkEnding(check store.NodeCheck) string {
 	case check.TimedOut:
 		return fmt.Sprintf("ran past its limit and was killed (exit %d)", check.Exit)
 	case check.Exit == store.EnvironmentExit:
-		return fmt.Sprintf("exited %d, which says its environment failed it, and was rerun", check.Exit)
+		return fmt.Sprintf("exited %d, the exit by which a gate says by convention that its environment failed it, "+
+			"not the change: its box went away, its run was killed, or it found no slot or grant", check.Exit)
 	}
 	return fmt.Sprintf("exited %d without running past its limit", check.Exit)
 }

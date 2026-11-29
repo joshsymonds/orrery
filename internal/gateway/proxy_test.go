@@ -13,6 +13,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/gateway"
 )
 
+// unreachableUpstream is an upstream URL no listener can hold: a dial of port 0 is refused at once. A port a test
+// frees and dials again is not down on a machine running other tests, since another process may bind it in between
+// and answer 200 where the test wants the gateway's 502.
+const unreachableUpstream = "http://127.0.0.1:0"
+
 // The caller's credentials and the account token are invented. accountGrant stands for the token the registry stores
 // for example-account.
 const (
@@ -395,9 +400,7 @@ func TestGatewayAccountForwardMissingTokenRefused(t *testing.T) {
 func TestGatewayAccountForwardKeepsTokenOutOfErrorsAndLogs(t *testing.T) {
 	t.Parallel()
 
-	dead := httptest.NewServer(http.NotFoundHandler())
-	deadURL := dead.URL
-	dead.Close()
+	deadURL := unreachableUpstream
 
 	logs := &bytes.Buffer{}
 	routes := routesWithTokens(map[string]string{"example-account": accountGrant})

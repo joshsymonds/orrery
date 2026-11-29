@@ -81,10 +81,12 @@ func (f *passSteps) Status(_ context.Context, id string) (store.StepRow, error) 
 type passRun struct {
 	id, epic, revision, phase string
 	seq                       int64
+	retried                   bool
 }
 
 // passEvidence is an Evidence that records each run it is asked to start and returns err when it is set. A run it
 // starts is stored in the store capturing, as the engine stores it. onRun, when it is set, is called after each start.
+// It keeps no stderr log.
 type passEvidence struct {
 	store *store.Store
 	runs  []passRun
@@ -93,9 +95,9 @@ type passEvidence struct {
 }
 
 func (f *passEvidence) RunTask(
-	ctx context.Context, id, epic string, seq int64, revision, phase string,
+	ctx context.Context, id, epic string, seq int64, revision, phase string, retried bool,
 ) (store.EvidenceRun, error) {
-	f.runs = append(f.runs, passRun{id: id, epic: epic, seq: seq, revision: revision, phase: phase})
+	f.runs = append(f.runs, passRun{id: id, epic: epic, seq: seq, revision: revision, phase: phase, retried: retried})
 	if f.err != nil {
 		return store.EvidenceRun{}, f.err
 	}

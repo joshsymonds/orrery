@@ -338,15 +338,15 @@ func TestGreenReproductionJudgeRepeatsANoVerdict(t *testing.T) {
 	if got := f.steps.starts[len(f.steps.starts)-1].ID; got != second {
 		t.Fatalf("last step started = %s, want the second judge %s", got, second)
 	}
-	if len(checks.runs) != 1 || len(f.task().Notes) != 0 || guardGreenRuns(f) != 0 {
-		t.Fatalf("reproductions %d, notes %q, green runs %d after the first silent judge; want 1, none, none",
-			len(checks.runs), f.task().Notes, guardGreenRuns(f))
-	}
 	f.setStep(second, "failed", "")
 	f.pass()
 	third := reproJudgeID(passEpic, 1, build, 2)
 	if got := f.steps.starts[len(f.steps.starts)-1].ID; got != third {
-		t.Fatalf("last step started = %s, want the third judge %s", got, third)
+		t.Fatalf("last step started = %s, want the third judge %s after a second that ended another way", got, third)
+	}
+	if len(checks.runs) != 1 || len(f.task().Notes) != 0 || guardGreenRuns(f) != 0 {
+		t.Fatalf("reproductions %d, notes %q, green runs %d after two silent judges; want 1, none, none",
+			len(checks.runs), f.task().Notes, guardGreenRuns(f))
 	}
 	f.setStep(third, "overtime", "")
 	f.pass()

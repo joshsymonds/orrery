@@ -4,13 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
-	"github.com/joshsymonds/orrery/internal/keylines"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
@@ -399,9 +398,9 @@ type roundFailure struct {
 }
 
 // gateSignature returns what gate's failure is, as rounds compare it: `gate <name> ` and how it ended, `not run`,
-// `timed out` or `exit <n>`, then, in brackets, the failures its output names (failingNames). Its output's other lines,
-// timings and ids, the triage's wording and the commit are not part of it, so a round that fixed one failing test and
-// met another in the same gate is not read as a repeat.
+// `timed out` or `exit <n>`, then, in brackets, the failures its output names (failtext.FailingNames). Its output's
+// other lines, timings and ids, the triage's wording and the commit are not part of it, so a round that fixed one
+// failing test and met another in the same gate is not read as a repeat.
 func gateSignature(gate failedGate) string {
 	var how string
 	switch {
@@ -412,41 +411,11 @@ func gateSignature(gate failedGate) string {
 	default:
 		how = fmt.Sprintf("exit %d", gate.check.Exit)
 	}
-	names := failingNames(gate.check.Stdout + "\n" + gate.check.Stderr)
+	names := failtext.FailingNames(gate.check.Stdout + "\n" + gate.check.Stderr)
 	if len(names) == 0 {
 		return fmt.Sprintf("gate %s %s", gate.name, how)
 	}
 	return fmt.Sprintf("gate %s %s [%s]", gate.name, how, strings.Join(names, ", "))
-}
-
-// failureName matches the name a failure line of a gate's output (keylines.Failure) gives, in one of its groups: a
-// failing Go test, a failing Go package, the file of a compiler's or linter's finding, or a failed Gradle task.
-var failureName = regexp.MustCompile(
-	`^\s*--- FAIL: (\S+)|^FAIL\s+(\S+)|^(\S+\.\w+):\d+:\d+: |Execution failed for task '([^']+)'`,
-)
-
-// failingNames returns the names the failure lines of output give, sorted and each once: each line keylines.Failure
-// picks, read with its terminal escapes taken out, and matched by failureName. keylines decides which lines say a gate
-// failed; failureName only reads the name out of one, and a failure line that names nothing, such as a failure
-// message, gives no name.
-func failingNames(output string) []string {
-	var names []string
-	for line := range strings.SplitSeq(keylines.Plain(output), "\n") {
-		if !keylines.Failure(line) {
-			continue
-		}
-		match := failureName.FindStringSubmatch(line)
-		if len(match) == 0 {
-			continue
-		}
-		for _, name := range match[1:] {
-			if name != "" && !slices.Contains(names, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	slices.Sort(names)
-	return names
 }
 
 // captureSignature returns what failed captures are, as rounds compare them: `captures ` and, for each, its Requirement
@@ -464,9 +433,9 @@ func captureSignature(failed []captureFailure) string {
 }
 
 // gateFailure returns what gate, the first Done gate that did not pass at revision, the commit of a round of the task
-// integrator, was: its name and how it ended, what its triage found when that is known (triageNote), then the tails of
-// its stdout and stderr that are not empty. A gate the verification choice skipped has no check, so doneGates never
-// gives it as the gate that failed.
+// integrator, was: its name and how it ended, what its triage found and why it was not rerun when that is known
+// (chainNote), then the tails of its stdout and stderr that are not empty. A gate the verification choice skipped has
+// no check, so doneGates never gives it as the gate that failed.
 func gateFailure(revision string, gate failedGate, triages []store.GateTriage) string {
 	check := gate.check
 	var how string
@@ -479,7 +448,7 @@ func gateFailure(revision string, gate failedGate, triages []store.GateTriage) s
 		how = fmt.Sprintf("it exited %d", check.Exit)
 	}
 	lines := []string{fmt.Sprintf("Done gate %s failed on commit %s: %s.", gate.name, revision, how)}
-	if note := triageNote(triages, gate.end); note != "" {
+	if note := chainNote(triages, gate.end); note != "" {
 		lines = append(lines, note)
 	}
 	if tail := strings.TrimSpace(check.Stdout); tail != "" {
@@ -508,8 +477,12 @@ func captureFailures(checked store.NodeRun, rows Rows, captured map[string]store
 		}
 		switch {
 		case capture.NotCaptured != "":
-			lines = append(lines, fmt.Sprintf("The capture of %s did not run on commit %s: %s.",
-				requirement.ID, revision, capture.NotCaptured))
+			line := fmt.Sprintf("The capture of %s did not run on commit %s: %s",
+				requirement.ID, revision, capture.NotCaptured)
+			if _, end := evidenceChain(checked, rows.Evidence, captureWork(requirement.ID)); end.stalled != "" {
+				line += "; " + end.stalled
+			}
+			lines = append(lines, line+".")
 		case capture.Verdict == "":
 			lines = append(lines, fmt.Sprintf("The capture of %s on commit %s was not judged.",
 				requirement.ID, revision))
@@ -582,11 +555,13 @@ type failedGate struct {
 	end   chainEnd
 }
 
-// cause returns the cause an integrate run fails with for the gate: that it failed, and then what its triage found,
-// as triageNote gives it from triages, when that is known.
+// cause returns the cause an integrate run fails with for the gate: that it failed, and then what its triage found and
+// why it was not rerun, as chainNote gives it from triages, when that is known. A check that repeated an earlier run of
+// its gate, with nothing changed between them, names that, so the planner reads that rerunning it as it is would show
+// the same.
 func (g failedGate) cause(triages []store.GateTriage) string {
 	cause := "Done gate " + g.name + " failed"
-	if note := triageNote(triages, g.end); note != "" {
+	if note := chainNote(triages, g.end); note != "" {
 		cause += "; " + note
 	}
 	return cause
@@ -613,14 +588,14 @@ func doneGates(run store.NodeRun, rows Rows, chosen Verification) (failedGate, A
 }
 
 // gateCheck returns the check that decides Done gate i of the run, with where the walk over its reruns stopped: its
-// check, or the last rerun of it the walk reaches. A check that ran and failed is triaged (triageAction) while a triage
-// rerun could still follow it, and is rerun when its triage found the failure in its environment or a flake. It returns
-// decided false, with the action the gate asks for, while that check is not decided, and with a park when the gate's
-// last rerun was lost at a restart or exited store.EnvironmentExit.
+// check, or the last rerun of it the walk reaches. A check lost at a restart is rerun, however often. A check that ran
+// and failed, whatever it exited, is triaged (triageAction), and is rerun when its triage found the failure in its
+// environment or a flake, unless that verdict repeated the triage of an earlier run of it. It returns decided false,
+// with the action the gate asks for, while that check is not decided.
 func gateCheck(
 	run store.NodeRun, i int, gate string, rows Rows,
 ) (store.NodeCheck, chainEnd, Action, bool) {
-	check, end := checkChain(run, rows, donePart(i), true, true)
+	check, end := checkChain(run, rows, donePart(i), true)
 	switch end.outcome {
 	case chainNone:
 		return store.NodeCheck{}, end, Action{Kind: ActStart, IDs: []string{end.id}, Items: []string{gate}}, false
@@ -628,17 +603,7 @@ func gateCheck(
 		return store.NodeCheck{}, end, Action{Kind: ActNone}, false
 	case chainTriage:
 		return store.NodeCheck{}, end, triageAction(run, rows, end, gate), false
-	case chainLost:
-		return store.NodeCheck{}, end, Action{
-			Kind:   ActPark,
-			Output: fmt.Sprintf("%s %s: Done gate %s lost at a restart twice", kindIntegrate, run.Path, gate),
-		}, false
-	case chainEnvironment:
-		return store.NodeCheck{}, end, Action{
-			Kind:   ActPark,
-			Output: fmt.Sprintf("%s %s: %s", kindIntegrate, run.Path, environmentPark("Done gate "+gate)),
-		}, false
-	case chainEnded, chainTriagedEnvironment, chainTriagedFlake:
+	case chainLost, chainEnvironment, chainEnded, chainTriagedEnvironment, chainTriagedFlake:
 		return check, end, Action{}, true
 	}
 	return check, end, Action{}, true
@@ -766,28 +731,26 @@ func baseText(rows Rows, base string) string {
 }
 
 // captures decides the captures of requirements, each of which names an evidence item. A capture with no run starts, and
-// one lost at a restart or that exited store.EnvironmentExit is started again as its rerun. A capture still running makes
-// it wait. A rerun lost at a restart parks the run, and so does a capture whose last rerun exits store.EnvironmentExit.
-// Once every capture has ended, it returns the capture each of requirements ended with.
+// one lost at a restart, or that exited store.EnvironmentExit otherwise than every earlier run of it did, is started
+// again as its rerun, however often (evidenceOutcome). A capture still running makes it wait. Once every capture has
+// ended, it returns the capture each of requirements ended with. A capture that exited store.EnvironmentExit as an
+// earlier run of it did is one of them: it captured nothing, so it fails the batch, and its cause quotes its stderr and
+// says why it was not rerun (captureCauses).
 func captures(
 	run store.NodeRun, rows Rows, requirements []store.EpicRequirement,
 ) (map[string]store.EvidenceRun, Action, bool) {
 	captured := make(map[string]store.EvidenceRun)
-	var ids, items, lost, environment []string
+	var ids, items []string
 	running := false
 	for _, requirement := range requirements {
-		capture, work, outcome := evidenceChain(run, rows.Evidence, captureWork(requirement.ID), true)
-		switch outcome {
+		capture, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID))
+		switch end.outcome {
 		case chainNone:
-			ids = append(ids, work)
+			ids = append(ids, end.id)
 			items = append(items, requirement.ID)
 		case chainRunning:
 			running = true
-		case chainLost:
-			lost = append(lost, requirement.ID)
-		case chainEnvironment:
-			environment = append(environment, requirement.ID)
-		case chainEnded, chainTriage, chainTriagedEnvironment, chainTriagedFlake:
+		case chainLost, chainEnvironment, chainEnded, chainTriage, chainTriagedEnvironment, chainTriagedFlake:
 			captured[requirement.ID] = capture
 		}
 	}
@@ -796,26 +759,16 @@ func captures(
 		return nil, Action{Kind: ActCapture, IDs: ids, Items: items}, false
 	case running:
 		return nil, Action{Kind: ActNone}, false
-	case len(lost) > 0:
-		return nil, Action{
-			Kind:   ActPark,
-			Output: fmt.Sprintf("%s %s: capture %s lost at a restart twice", kindIntegrate, run.Path, lost[0]),
-		}, false
-	case len(environment) > 0:
-		return nil, Action{
-			Kind:   ActPark,
-			Output: fmt.Sprintf("%s %s: %s", kindIntegrate, run.Path, environmentPark("capture "+environment[0])),
-		}, false
 	}
 	return captured, Action{}, true
 }
 
 // reproductions decides the reproductions of the Requirements that name a test item, once the captures have settled. A
-// reproduction with no check starts, and one lost at a restart is started again as its rerun. A reproduction still
-// running makes the run wait, and a rerun lost at a restart parks it. A reproduction's result adds no cause, so it
-// returns settled once every reproduction has ended.
+// reproduction with no check starts, and one lost at a restart is started again as its rerun, however often
+// (reproCheck). A reproduction still running makes the run wait. A reproduction's result adds no cause, so it returns
+// settled once every reproduction has ended.
 func reproductions(run store.NodeRun, rows Rows) (Action, bool) {
-	var ids, items, lost []string
+	var ids, items []string
 	running := false
 	for _, requirement := range testRequirements(rows.Epic.Requirements) {
 		check, work, ok := reproCheck(rows.Checks, run, requirement.ID)
@@ -825,8 +778,6 @@ func reproductions(run store.NodeRun, rows Rows) (Action, bool) {
 			items = append(items, requirement.ID)
 		case check.State == store.NodeRunning:
 			running = true
-		case check.NotRun == store.LostAtRestart:
-			lost = append(lost, requirement.ID)
 		}
 	}
 	switch {
@@ -834,34 +785,52 @@ func reproductions(run store.NodeRun, rows Rows) (Action, bool) {
 		return Action{Kind: ActRepro, IDs: ids, Items: items}, false
 	case running:
 		return Action{Kind: ActNone}, false
-	case len(lost) > 0:
-		return Action{
-			Kind: ActPark,
-			Output: fmt.Sprintf(
-				"%s %s: reproduction %s lost at a restart twice", kindIntegrate, run.Path, lost[0],
-			),
-		}, false
 	}
 	return Action{}, true
 }
 
-// reproCheck returns the reproduction of Requirement id that the integrate run decides on, and its work id. That is the
-// check, or its rerun once the check was lost at a restart. ok is false when the run has not started it.
+// reproCheck returns the reproduction of Requirement id that the integrate run decides on, and its work id: the check,
+// or, when the check was lost at a restart, its rerun, walked on through each rerun a restart lost in turn. A loss at a
+// restart is never the change's doing, so no count ends the walk, but a rerun lost at a restart just as the run before
+// it was is where the walk ends, as chainWalk ends a part on it: the reproduction may be what takes orreryd down, so it
+// stands as one that did not run. ok is false when the run has not started the reproduction it ends at.
 func reproCheck(checks []store.NodeCheck, run store.NodeRun, id string) (store.NodeCheck, string, bool) {
-	work := store.NodeWorkID(run.ID, run.Attempt, reproWork(id))
-	check, ok := checkByID(checks, work)
-	if ok && check.NotRun == store.LostAtRestart {
-		work = store.NodeWorkID(run.ID, run.Attempt, rerunWork(reproWork(id)))
-		check, ok = checkByID(checks, work)
+	for k := 0; ; k++ {
+		work := store.NodeWorkID(run.ID, run.Attempt, runWork(reproWork(id), k))
+		check, ok := checkByID(checks, work)
+		if !ok || check.NotRun != store.LostAtRestart || k > 0 {
+			return check, work, ok
+		}
 	}
-	return check, work, ok
+}
+
+// captureWhy returns why capture, an ended run that did not pass, failed, as a cause or an evidence node's line
+// names it: `not captured: <reason>`, which for a brief its gatherer left on purpose is the gatherer's note and for a
+// capture that exited store.EnvironmentExit holds the newest lines of its stderr; `not judged` for a run its judges
+// gave no verdict; or `judged <verdict>` for one they judged, such as undetermined. Either of the last two ends with `:
+// <judge reason>` when the judge left one.
+func captureWhy(capture store.EvidenceRun) string {
+	if capture.NotCaptured != "" {
+		return "not captured: " + capture.NotCaptured
+	}
+	why := "not judged"
+	if capture.Verdict != "" {
+		why = "judged " + capture.Verdict
+	}
+	if capture.JudgeReason == "" {
+		return why
+	}
+	return why + ": " + capture.JudgeReason
 }
 
 // captureCauses returns a line for each capture that did not run or was not judged, and for each Requirement that was
-// green at the base run composed its batch on and whose capture was judged and does not pass now. A capture with no
-// verdict is a cause only as one that failed: it shows nothing about whether its Requirement still holds, so it is no
-// regression. A regression also names the capture's exit, verdict and the judge's reason when the capture has a reason.
-// A carried capture is no cause (see carried), and neither is a Requirement captured holds no capture of.
+// green at the base run composed its batch on and whose capture was judged and does not pass now. A capture that did
+// not run or was not judged names why (captureWhy), then why it was not run again when it stalled
+// (chainEnd.stalled), so the planner reads it. A capture with no verdict is a cause only as one that failed: it shows
+// nothing about whether its Requirement still holds, so it is no regression. A capture its judge found undetermined was
+// judged, and is no cause: it is carried when its Requirement was green at that base, and otherwise its Requirement is
+// not yet green. A regression also names the capture's exit, verdict and the judge's reason when the capture has a
+// reason. A carried capture is no cause (see carried), and neither is a Requirement captured holds no capture of.
 func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.EvidenceRun) []string {
 	causes := make([]string, 0, len(captured))
 	for _, failed := range captureFailuresOf(run, rows, captured) {
@@ -871,7 +840,11 @@ func captureCauses(run store.NodeRun, rows Rows, captured map[string]store.Evide
 			))
 			continue
 		}
-		causes = append(causes, failed.id+" capture failed")
+		why := captureWhy(failed.capture)
+		if _, end := evidenceChain(run, rows.Evidence, captureWork(failed.id)); end.stalled != "" {
+			why += "; " + end.stalled
+		}
+		causes = append(causes, failed.id+" capture failed: "+why)
 	}
 	return causes
 }
@@ -936,8 +909,9 @@ func requirementLines(run store.NodeRun, rows Rows, captured map[string]store.Ev
 			lines = append(lines, requirement.ID+" green")
 		case carried(capture, green[requirement.ID]):
 			lines = append(lines, fmt.Sprintf(
-				"%s green: the judge gave no verdict on its exit-0 capture (%s), so its verdict at %s carries",
+				"%s green: the judge %s its exit-0 capture (%s), so its verdict at %s carries",
 				requirement.ID,
+				unshownBy(capture),
 				capture.JudgeReason,
 				baseText(rows, base),
 			))
@@ -948,16 +922,36 @@ func requirementLines(run store.NodeRun, rows Rows, captured map[string]store.Ev
 	return lines
 }
 
-// carried reports whether a capture carries its Requirement's earlier verdict: the capture is judgeless, and the
+// carried reports whether a capture carries its Requirement's earlier verdict: the capture is unshown, and the
 // Requirement was green at the base its batch composed on. A carried capture passes its node, with a note
 // (requirementLines).
 func carried(capture store.EvidenceRun, green bool) bool {
-	return green && judgeless(capture)
+	return green && unshown(capture)
 }
 
 // judgeless reports whether a capture ran and exited 0 without timing out, yet the judge gave it no verdict.
 func judgeless(capture store.EvidenceRun) bool {
-	return capture.NotCaptured == "" && !capture.TimedOut && capture.Exit == 0 && capture.Verdict == ""
+	return ranClean(capture) && capture.Verdict == ""
+}
+
+// unshown reports whether a capture ran and exited 0 without timing out, and shows nothing about whether its
+// Requirement holds: the judge gave it no verdict, or found it undetermined.
+func unshown(capture store.EvidenceRun) bool {
+	return ranClean(capture) && (capture.Verdict == "" || capture.Verdict == evidence.VerdictUndetermined)
+}
+
+// ranClean reports whether a capture ran and exited 0 without timing out.
+func ranClean(capture store.EvidenceRun) bool {
+	return capture.NotCaptured == "" && !capture.TimedOut && capture.Exit == 0
+}
+
+// unshownBy names what the judge did of an unshown capture, as a carried line says it: it found the capture
+// undetermined, or it gave the capture no verdict.
+func unshownBy(capture store.EvidenceRun) string {
+	if capture.Verdict == evidence.VerdictUndetermined {
+		return "found undetermined"
+	}
+	return "gave no verdict on"
 }
 
 // settle ends an integrate run once its refs are checked: failed with its causes when there are any, and advanced
@@ -986,14 +980,15 @@ func integrated(run store.NodeRun) bool {
 // GreenAt returns the Requirements whose capture passed in an integrate or legacy sync run that ended at revision,
 // passed or failed, at the run's attempt. A capture's verdict is its own: a run that failed for another Requirement's
 // capture, or for a Done gate, still ran this one, and its judge ruled on it there. A rerun stands for the capture it
-// reran. A passed run also holds a judgeless capture, which only the carry lets it hold, so that capture counts as green
-// too (see judgeless); a failed run's judgeless capture counts only when it was carried, its Requirement being green at
-// the run's base. A Requirement a passed run did not capture, since no task of its batch touched it, is green when it
-// is green at the base the run composed its batch on, and so is one a failed run did not capture that no task of its
-// batch touched (batchRequirements); a touched one it did not capture shows nothing there. A Requirement whose evidence
-// amendment ran its green run at revision is green there too when that run passed (see amendedGreen). A run's Done
-// gates are not read: a gate its verification choice skipped did not run there, and the green a run holds is its
-// captures' and its base's, never its gates'.
+// reran. A passed run also holds a judgeless capture, which only the carry lets it hold, so that capture counts as
+// green too (see judgeless); a failed run's judgeless capture, and a capture of either that its judge found
+// undetermined, counts only when it was carried, its Requirement being green at the run's base (see unshown). A
+// Requirement a passed run did not capture, since no task of its batch touched it, is green when it is green at the
+// base the run composed its batch on, and so is one a failed run did not capture that no task of its batch touched
+// (batchRequirements); a touched one it did not capture shows nothing there. A Requirement whose evidence amendment ran
+// its green run at revision is green there too when that run passed (see amendedGreen). A run's Done gates are not
+// read: a gate its verification choice skipped did not run there, and the green a run holds is its captures' and its
+// base's, never its gates'.
 func GreenAt(rows Rows, revision string) map[string]bool {
 	return greenAt(rows, revision, make(map[string]map[string]bool))
 }
@@ -1020,7 +1015,7 @@ func greenAt(rows Rows, revision string, known map[string]map[string]bool) map[s
 }
 
 // runGreen adds to green the Requirements that run, an integrate or legacy sync run that ended, holds green (see
-// GreenAt): each whose capture passed, each whose capture is judgeless in a passed run or carried in a failed one, and
+// GreenAt): each whose capture passed, each whose capture is judgeless in a passed run or carried in either, and
 // each it did not capture that is green at its base (baseGreen), unless the run failed and its batch touched it.
 func runGreen(rows Rows, run store.NodeRun, known map[string]map[string]bool, green map[string]bool) {
 	passed := run.Outcome == outcomePassed
@@ -1038,9 +1033,9 @@ func runGreen(rows Rows, run store.NodeRun, known map[string]map[string]bool, gr
 		}
 	}
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		capture, _, outcome := evidenceChain(run, rows.Evidence, captureWork(requirement.ID), true)
-		if outcome != chainNone {
-			if capture.Passed || (judgeless(capture) && (passed || baseOf()[requirement.ID])) {
+		capture, end := evidenceChain(run, rows.Evidence, captureWork(requirement.ID))
+		if end.outcome != chainNone {
+			if capture.Passed || (judgeless(capture) && passed) || (unshown(capture) && baseOf()[requirement.ID]) {
 				green[requirement.ID] = true
 			}
 			continue
@@ -1172,8 +1167,8 @@ func failedAt(rows Rows, id, revision string) store.EvidenceRun {
 		if !integrated(run) || run.Outcome != outcomePassed || run.Revision != revision {
 			continue
 		}
-		capture, _, outcome := evidenceChain(run, rows.Evidence, captureWork(id), true)
-		if outcome != chainNone && failed(capture) {
+		capture, end := evidenceChain(run, rows.Evidence, captureWork(id))
+		if end.outcome != chainNone && failed(capture) {
 			last = capture
 		}
 	}
@@ -1192,13 +1187,7 @@ func baseReproductions(rows Rows, id string) []store.NodeCheck {
 		if !integrated(run) || run.Outcome != outcomePassed || run.Revision != rows.Epic.StoredBase {
 			continue
 		}
-		if _, _, outcome := evidenceChain(
-			run,
-			rows.Evidence,
-			captureWork(id),
-			true,
-		); isAmended &&
-			outcome == chainNone {
+		if _, end := evidenceChain(run, rows.Evidence, captureWork(id)); isAmended && end.outcome == chainNone {
 			continue
 		}
 		if check, _, ok := reproCheck(rows.Checks, run, id); ok {
@@ -1221,8 +1210,8 @@ func baseReproductions(rows Rows, id string) []store.NodeCheck {
 func MetAtBase(node Node, rows Rows) []string {
 	var met []string
 	for _, requirement := range itemRequirements(rows.Epic.Requirements) {
-		red, _, outcome := evidenceChain(node.Run, rows.Evidence, requirement.ID, false)
-		if outcome != chainEnded || red.Phase != evidence.PhaseRed {
+		red, end := evidenceChain(node.Run, rows.Evidence, requirement.ID)
+		if end.outcome != chainEnded || red.Phase != evidence.PhaseRed {
 			return nil
 		}
 		if red.Passed {

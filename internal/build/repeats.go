@@ -108,16 +108,6 @@ func verifyNoVerdictKey(view View, step *store.StepRow) string {
 	return stepNoVerdictKey(view, StageVerify, revisionOf{Revision: view.Task.Build.Revision}, step)
 }
 
-// testRunNoVerdictKey returns the key of the no verdict step gave as test run run of the build's review: what it ran is
-// the run's position, command and revision.
-func testRunNoVerdictKey(view View, run store.TaskTestRun, step *store.StepRow) string {
-	return stepNoVerdictKey(view, unitTestRun, struct {
-		Position int64  `json:"position"`
-		Command  string `json:"command"`
-		Revision string `json:"revision"`
-	}{Position: run.Position, Command: run.Command, Revision: run.Revision}, step)
-}
-
 // designNoVerdictKey returns the key of the no verdict step gave as the design judge: what it judged is the build's
 // revision.
 func designNoVerdictKey(view View, step *store.StepRow) string {

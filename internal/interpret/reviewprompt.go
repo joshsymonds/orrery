@@ -56,9 +56,10 @@ const ClosureSchema = `{
 
 // epicVerifierStart returns the start of the epic-stage verifier step id for finding, a ledger finding of the review of
 // epic over base..frozen. It is the start build.VerifierStart gives for the epic subject, with finding converted to the
-// store.TaskFinding the verifier checks, its ID the ledger id.
+// store.TaskFinding the verifier checks, its ID the ledger id, and runs, the test runs of the step of the reviewer that
+// raised it, which its prompt carries.
 func epicVerifierStart(
-	epic store.EpicRow, base, frozen string, finding store.LedgerFinding, id, agent string,
+	epic store.EpicRow, base, frozen string, finding store.LedgerFinding, runs []store.NodeCheck, id, agent string,
 ) enginehost.StepStart {
 	start := build.VerifierStart(
 		build.Subject{Epic: epic, Base: base, Revision: frozen},
@@ -67,7 +68,7 @@ func epicVerifierStart(
 			Location: finding.Location, Evidence: finding.Evidence, VerifyBy: finding.VerifyBy,
 			Step: finding.Step, Result: finding.Result, Reason: finding.Reason, Unverified: finding.Unverified,
 		},
-		id, agent,
+		runs, id, agent,
 	)
 	start.Purpose = fmt.Sprintf("Verify finding %s of %s's review.", finding.ID, build.Slug(epic.ID))
 	return start

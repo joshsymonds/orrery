@@ -61,10 +61,12 @@ type Reviewer struct {
 	Verify bool
 }
 
-// Unit is one step a review or closure run starts: its work id, its part, and the reviewer or finding it is for.
+// Unit is one step a review or closure run starts: its work id, its part, and the reviewer or finding it is for. A
+// verifier's unit also names RaisedBy, the step of the reviewer that raised its finding, whose test runs the verifier
+// reads.
 type Unit struct {
-	ID, Part, Reviewer string
-	Finding            store.LedgerFinding
+	ID, Part, Reviewer, RaisedBy string
+	Finding                      store.LedgerFinding
 }
 
 // ActionKind names what a kind does with its node run.
@@ -73,9 +75,9 @@ type ActionKind string
 // The actions a kind returns for its node run. ActNone leaves the run running. ActPrepare records the revision the
 // run's work runs at, ActStart starts work and ActRefs checks the refs the run was prepared with. ActCapture starts
 // Requirement captures, and ActRepro starts the reproductions of Requirements, with IDs and Items as for ActCapture.
-// ActAdvance moves the epic's branch to the run's candidate, and ActPark parks the run. ActHold pauses the epic once
-// for a review step its owner stopped. ActWake wakes the planner for a build that waits on a lost dependency, with the
-// trigger whose id is IDs[0] and whose cause is Reason (awaitDependencies).
+// ActAdvance moves the epic's branch to the run's candidate. ActHold pauses the epic once for a review step its owner
+// stopped. ActWake wakes the planner for a build that waits on a lost dependency, with the trigger whose id is IDs[0]
+// and whose cause is Reason (awaitDependencies).
 // ActTaskIntegrator carries out one step of a conflicting task's integrator round of an integrate run, as the first of
 // its Items says: TaskStart, TaskRecord, TaskCompose or TaskFail. ActReproJudge carries out one step of the judge of an
 // integrate run's reproduction, as the first of its Items says: ReproJudgeStart or ReproJudgeRecord. ActTriage carries
@@ -92,7 +94,6 @@ const (
 	ActCapture        ActionKind = "capture"
 	ActRepro          ActionKind = "repro"
 	ActAdvance        ActionKind = "advance"
-	ActPark           ActionKind = "park"
 	ActHold           ActionKind = "hold"
 	ActWake           ActionKind = "wake"
 	ActTaskIntegrator ActionKind = "task_integrator"

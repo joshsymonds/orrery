@@ -451,7 +451,7 @@ func (r crashResume) resume(ctx context.Context, id string, key time.Time, holds
 type crashEvidence struct{ w *crashWorld }
 
 func (e crashEvidence) RunTask(
-	ctx context.Context, id, epic string, seq int64, revision, phase string,
+	ctx context.Context, id, epic string, seq int64, revision, phase string, _ bool,
 ) (store.EvidenceRun, error) {
 	exit, verdict := 0, evidence.VerdictHolds
 	if phase == evidence.PhaseRed {
@@ -813,14 +813,6 @@ func (s crashStore) SetFindingResult(
 ) error {
 	return s.w.act("SetFindingResult", func() error {
 		return wrapErr("set finding", s.Store.SetFindingResult(ctx, epic, seq, from, to, result))
-	})
-}
-
-func (s crashStore) SetTestRunResult(
-	ctx context.Context, epic string, seq int64, from, to store.TaskBuild, result store.TaskTestRunResult,
-) error {
-	return s.w.act("SetTestRunResult", func() error {
-		return wrapErr("set test run", s.Store.SetTestRunResult(ctx, epic, seq, from, to, result))
 	})
 }
 

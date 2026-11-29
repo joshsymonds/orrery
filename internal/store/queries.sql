@@ -1107,25 +1107,6 @@ WHERE epic_task_findings.epic = sqlc.arg(epic) AND epic_task_findings.task = sql
       WHERE tasks.epic = epic_task_findings.epic AND tasks.seq = epic_task_findings.task
   );
 
--- name: InsertEpicTaskTestRun :exec
-INSERT INTO epic_task_test_runs (epic, task, generation, attempt, review, position, command, revision)
-VALUES (
-    sqlc.arg(epic), sqlc.arg(task),
-    (SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = sqlc.arg(epic) AND tasks.seq = sqlc.arg(task)),
-    sqlc.arg(attempt), sqlc.arg(review), sqlc.arg(position), sqlc.arg(command), sqlc.arg(revision)
-);
-
--- name: SetEpicTaskTestRunResult :execrows
-UPDATE epic_task_test_runs
-SET step = sqlc.arg(step), output = sqlc.arg(output)
-WHERE epic_task_test_runs.epic = sqlc.arg(epic) AND epic_task_test_runs.task = sqlc.arg(task)
-  AND epic_task_test_runs.attempt = sqlc.arg(attempt) AND epic_task_test_runs.review = sqlc.arg(review)
-  AND epic_task_test_runs.position = sqlc.arg(position) AND epic_task_test_runs.step = ''
-  AND epic_task_test_runs.generation = (
-      SELECT tasks.generation FROM epic_tasks AS tasks
-      WHERE tasks.epic = epic_task_test_runs.epic AND tasks.seq = epic_task_test_runs.task
-  );
-
 -- name: MaxEpicQuestionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_questions WHERE epic = ?;
 
@@ -1207,13 +1188,6 @@ WHERE findings.epic = ? AND findings.generation = (
     SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = findings.epic AND tasks.seq = findings.task
 )
 ORDER BY findings.task, findings.attempt, findings.review, findings.position;
-
--- name: ListEpicTaskTestRuns :many
-SELECT * FROM epic_task_test_runs AS runs
-WHERE runs.epic = ? AND runs.generation = (
-    SELECT tasks.generation FROM epic_tasks AS tasks WHERE tasks.epic = runs.epic AND tasks.seq = runs.task
-)
-ORDER BY runs.task, runs.attempt, runs.review, runs.position;
 
 -- name: InsertEpicTaskVersion :exec
 INSERT INTO epic_task_versions (
@@ -1410,9 +1384,10 @@ WHERE engine_rate_limits.session_id = sqlc.arg(id) AND engine_rate_limits.status
   ), 0);
 
 -- name: InsertEvidenceRun :exec
-INSERT INTO evidence_runs (id, epic, item, revision, phase, source, state, spec, created)
+INSERT INTO evidence_runs (id, epic, item, revision, phase, source, state, spec, created, retried)
 VALUES (sqlc.arg(id), sqlc.arg(epic), sqlc.arg(item), sqlc.arg(revision), sqlc.arg(phase), sqlc.arg(source),
-    COALESCE(NULLIF(CAST(sqlc.arg(state) AS TEXT), ''), 'waiting'), sqlc.arg(spec), sqlc.arg(created));
+    COALESCE(NULLIF(CAST(sqlc.arg(state) AS TEXT), ''), 'waiting'), sqlc.arg(spec), sqlc.arg(created),
+    sqlc.arg(retried));
 
 -- name: GetEvidenceRunState :one
 SELECT state FROM evidence_runs WHERE id = ?;
@@ -1516,12 +1491,6 @@ WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
     WHERE b.run = evidence_runs.id AND c.state = 'running')
 ORDER BY created, id;
 
--- name: ReleaseUnansweredBriefs :exec
-UPDATE evidence_runs SET gatherer = '', state = 'waiting', gatherers = gatherers + 1
-WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
-    SELECT 1 FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
-    WHERE b.run = evidence_runs.id AND c.state = 'running');
-
 -- name: ListOpenBriefsOfCapture :many
 SELECT * FROM evidence_runs
 WHERE id IN (SELECT b.run FROM evidence_capture_briefs b WHERE b.capture = ?) AND state IN ('waiting', 'gathering')
@@ -1532,8 +1501,22 @@ SELECT COUNT(*) FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id 
 WHERE b.run = ? AND c.state = 'running';
 
 -- name: ReleaseEvidenceBrief :execrows
-UPDATE evidence_runs SET gatherer = '', state = 'waiting', gatherers = gatherers + 1
+UPDATE evidence_runs SET gatherer = '', state = 'waiting'
 WHERE id = ? AND state = 'gathering';
+
+-- name: ListEndedCapturesOfBrief :many
+SELECT c.* FROM evidence_captures c JOIN evidence_capture_briefs b ON b.capture = c.id
+WHERE b.run = ? AND c.state = 'ended'
+ORDER BY c.created, c.id;
+
+-- name: InsertEvidenceBriefGatherer :exec
+INSERT OR IGNORE INTO evidence_brief_gatherers (run, step, crash_end) VALUES (?, ?, ?);
+
+-- name: GetEarlierBriefCrash :one
+SELECT b.step FROM evidence_brief_gatherers b JOIN evidence_gatherers g ON g.step = b.step
+WHERE b.run = sqlc.arg(run) AND b.crash_end = sqlc.arg(crash_end) AND b.crash_end != '' AND b.step != sqlc.arg(step)
+ORDER BY g.seq
+LIMIT 1;
 
 -- name: StartEvidenceGatherer :one
 INSERT INTO evidence_gatherers (epic, seq, step, started)
@@ -1609,9 +1592,9 @@ UPDATE due_resumes SET state = 'done' WHERE id = ?;
 UPDATE due_resumes SET state = 'done' WHERE kind = ? AND target = ?;
 
 -- name: InsertEpicNodeCheck :exec
-INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
+INSERT INTO epic_node_checks (id, epic, step, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
     on_controller)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: GetEpicNodeCheck :one
@@ -1619,6 +1602,9 @@ SELECT * FROM epic_node_checks WHERE id = ?;
 
 -- name: ListEpicNodeChecks :many
 SELECT * FROM epic_node_checks WHERE epic = ? ORDER BY created, id;
+
+-- name: ListStepNodeChecks :many
+SELECT * FROM epic_node_checks WHERE step = ? AND step != '' ORDER BY created, id;
 
 -- name: ListOpenEpicNodeChecks :many
 SELECT * FROM epic_node_checks WHERE state = 'running' ORDER BY created, id;
@@ -2382,8 +2368,8 @@ WHERE epic = sqlc.arg(epic) AND path = sqlc.arg(path) AND attempt = sqlc.arg(att
 SELECT * FROM integrate_rounds WHERE epic = ? ORDER BY path, attempt, task, round;
 
 -- name: InsertReproRuling :exec
-INSERT INTO repro_rulings (epic, repro_check, judge, step, verdict, reason, created)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO repro_rulings (epic, repro_check, judge, step, verdict, reason, created, step_end)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (epic, repro_check, judge) DO NOTHING;
 
 -- name: ListEpicReproRulings :many

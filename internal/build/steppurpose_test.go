@@ -77,7 +77,7 @@ func TestStepPurposeEpicVerifierNamesFindingAndEpic(t *testing.T) {
 	t.Parallel()
 	start := VerifierStart(
 		Subject{Epic: verifierEpic(), Base: "base111", Revision: "rev222"},
-		verifierFinding(), verifyStepID, verifyAgent,
+		verifierFinding(), nil, verifyStepID, verifyAgent,
 	)
 	const want = "Verify finding F7 of epic repo/epic-x's review."
 	if start.Purpose != want {

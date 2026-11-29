@@ -95,6 +95,35 @@ func decideStage(view View) Action {
 	return Action{Kind: ActNone}
 }
 
+// environmentRepeated returns the id of the first of Earlier, the runs of view's unit at its earlier reruns, that the unit's
+// run repeats, having exited store.EnvironmentExit the same way (store.EnvironmentRepeatedRun), and "" when none does.
+func (view View) environmentRepeated() string {
+	if view.Run == nil {
+		return ""
+	}
+	for _, earlier := range view.Earlier {
+		if store.EnvironmentRepeatedRun(*view.Run, earlier) {
+			return earlier.ID
+		}
+	}
+	return ""
+}
+
+// reproEnvironmentRepeated returns the id of the first of ReproEarlier, the reproductions of view's unit at its earlier reruns,
+// that the unit's reproduction repeats, having exited store.EnvironmentExit the same way (store.EnvironmentRepeated),
+// and "" when none does.
+func (view View) reproEnvironmentRepeated() string {
+	if view.Repro == nil {
+		return ""
+	}
+	for _, earlier := range view.ReproEarlier {
+		if store.EnvironmentRepeated(*view.Repro, earlier) {
+			return earlier.ID
+		}
+	}
+	return ""
+}
+
 // releaseHold returns the action that releases a held build: it runs its unit again, with no held state.
 func releaseHold(build store.TaskBuild) Action {
 	build.Held = ""
@@ -123,12 +152,12 @@ func decideFresh(view View) Action {
 	return Action{Kind: ActMove, Next: build}
 }
 
-// decideRed returns the action for the red unit: its evidence run at the base, once it has ended. A red run that
-// exited store.EnvironmentExit reruns or parks the unit as environmentRerun decides. A run whose judge gave no verdict
-// reruns the unit while it differs from every earlier no verdict of the unit (noVerdictRerun, runNoVerdictKey). Any
-// other red run is judged for its note (redOutcome): red is not a gate, so a run whose conclusion holds at the base,
-// that was not captured, or whose judge gave no verdict as an earlier run's did, passes into implement with its outcome
-// recorded as a note.
+// decideRed returns the action for the red unit: its evidence run at the base, once it has ended. A red run that exited
+// store.EnvironmentExit reruns the unit, or hands it to the planner when it repeated an earlier run of the unit, as
+// environmentRerun decides. A run whose judge gave no verdict reruns the unit while it differs from every earlier no
+// verdict of the unit (noVerdictRerun, runNoVerdictKey). Any other red run is judged for its note (redOutcome): red is
+// not a gate, so a run whose conclusion holds at the base, that was not captured, that its judge found undetermined, or
+// whose judge gave no verdict as an earlier run's did, passes into implement with its outcome recorded as a note.
 func decideRed(view View) Action {
 	build := view.Task.Build
 	run := view.Run
@@ -144,8 +173,8 @@ func decideRed(view View) Action {
 	if run.Ended.IsZero() {
 		return Action{Kind: ActNone}
 	}
-	if run.NotCaptured == store.NotCapturedEnvironment {
-		return environmentRerun(view, StageRed+" capture")
+	if store.EnvironmentExited(run.Exit, run.TimedOut) {
+		return environmentRerun(view, StageRed+" capture", view.environmentRepeated(), "not captured: "+run.NotCaptured)
 	}
 	if run.NotCaptured != "" {
 		return redOutcome(view, run, "not captured: "+run.NotCaptured)
@@ -156,6 +185,10 @@ func decideRed(view View) Action {
 			return action
 		}
 		return redOutcome(view, run, runRepeated(earlier, run))
+	}
+	if run.Verdict == evidence.VerdictUndetermined {
+		return redOutcome(view, run,
+			"the judge could not tell whether the conclusion holds at the base: "+run.JudgeReason)
 	}
 	if !run.Passed {
 		return redOutcome(view, run, fmt.Sprintf("the conclusion holds at the base (exit %d)", run.Exit))

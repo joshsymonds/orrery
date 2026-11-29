@@ -63,12 +63,11 @@ func TestTestRunnerRequestsStartIsScratchAtRevision(t *testing.T) {
 	t.Parallel()
 	getenv := roleEnv(t, `test_runner = "runner-agent"`+"\n")
 	req := Request{Command: "go test ./internal/x", Revision: "abc1234"}
-	start, err := Start(getenv, "/repo", "step-id", req, "epic-1", "T7")
+	start, err := Start(getenv, "/repo", req)
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	want := enginehost.StepStart{
-		ID:        "step-id",
 		Agent:     "runner-agent",
 		Prompt:    Prompt(req),
 		Schema:    Schema,
@@ -77,13 +76,11 @@ func TestTestRunnerRequestsStartIsScratchAtRevision(t *testing.T) {
 		ReadOnly:  true,
 		Scratch:   true,
 		DoneValue: "done",
-		Epic:      "epic-1",
-		Task:      "T7",
 	}
 	if !reflect.DeepEqual(start, want) {
 		t.Fatalf("Start = %+v, want %+v", start, want)
 	}
-	_, err = Start(fakeEnv(map[string]string{}), "/repo", "step-id", req, "epic-1", "T7")
+	_, err = Start(fakeEnv(map[string]string{}), "/repo", req)
 	if err == nil || errors.Unwrap(err) == nil {
 		t.Fatalf("Start without a role file: error %v, want a wrapped role error", err)
 	}

@@ -223,8 +223,6 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 	review := store.TaskBuild{Stage: StageReview, Base: decideBranch, Attempt: 1, Revision: "rev"}
 	orchestrate := store.TaskBuild{Stage: StageOrchestrate, Base: decideBranch, Attempt: 1, Step: orchImplStep}
 	verify := store.TaskBuild{Stage: StageVerify, Base: decideBranch, Attempt: 1, Revision: "rev", GreenRun: "green"}
-	testRuns := verifyReviews(1, "", "")
-	testRuns[0].TestRuns = []store.TaskTestRun{{Position: 0, Command: "go test ./...", Revision: "rev"}}
 	design := store.TaskBuild{Stage: StageDesign, Base: decideBranch, Attempt: 1, Revision: "rev"}
 	green := store.TaskBuild{Stage: StageGreen, Base: decideBranch, Attempt: 1, Revision: "rev", RedRun: "red-run"}
 	repro := &store.NodeCheck{ID: RunID(decideEpic, 3, unitRepro, 1, 0), State: store.NodeEnded}
@@ -266,14 +264,6 @@ func TestDecideStepFaultRerunsEachUnitFree(t *testing.T) {
 			view: View{
 				Epic: decideEpic, Now: faultNow(), Step: faulted("verify-step"),
 				Task: store.EpicTask{Seq: 3, Build: verify, Reviews: verifyReviews(1, "", "")},
-			},
-			want: faultRerunOf(verify, faultWait, "verify grant"),
-		},
-		{
-			name: "a test run whose gate's grant ended reruns its unit free",
-			view: View{
-				Epic: decideEpic, Now: faultNow(), TestRunStep: faulted("test-run-step"),
-				Task: store.EpicTask{Seq: 3, Build: verify, Reviews: testRuns},
 			},
 			want: faultRerunOf(verify, faultWait, "verify grant"),
 		},

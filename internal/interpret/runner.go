@@ -111,6 +111,7 @@ type Store interface {
 	SettleAmendment(ctx context.Context, epic string, seq int64, at time.Time) error
 	StopAmendment(ctx context.Context, epic string, seq int64, reason string, at time.Time) error
 	NodeCheck(ctx context.Context, id string) (store.NodeCheck, error)
+	StepNodeChecks(ctx context.Context, step string) ([]store.NodeCheck, error)
 	HeldEpics(ctx context.Context) ([]store.HeldEpic, error)
 	StartHeldEpic(ctx context.Context, epic, base, why string, at time.Time) error
 	AskHeldEpic(ctx context.Context, epic string, read store.HeldQuestion, text string, at time.Time) error
@@ -130,7 +131,7 @@ type Checks interface {
 // Evidence runs the evidence item of a Requirement, or the item an evidence amendment asks a Requirement to hold, once per
 // id. *enginehost.Evidence satisfies it.
 type Evidence interface {
-	RunItem(ctx context.Context, id, epic, item, revision, phase string) (store.EvidenceRun, error)
+	RunItem(ctx context.Context, id, epic, item, revision, phase string, retried bool) (store.EvidenceRun, error)
 	RunAmendment(
 		ctx context.Context, id, epic, requirement string, spec evidence.Item, revision, phase string,
 	) (store.EvidenceRun, error)

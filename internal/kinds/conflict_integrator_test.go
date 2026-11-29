@@ -173,7 +173,7 @@ func TestConflictIntegratorRoundChecksAtItsCommit(t *testing.T) {
 			Rows{Epic: conflictEpic(), Rounds: merged, Checks: gateFailed},
 			Action{
 				Kind: ActTriage, IDs: []string{roundWork("triage done 1"), roundWork("done 1")},
-				Items:    []string{TriageStart, "just check", TriageEnvironment, TriageFlake},
+				Items:    []string{TriageStart, "just check"},
 				Revision: "m1",
 			}},
 		{"a gate whose triage finds a change fails the round with its output, the triage's line and the choice",

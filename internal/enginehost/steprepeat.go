@@ -6,22 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/joshsymonds/orrery/internal/keylines"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/store"
 )
-
-// stepLoopDigitWord matches a word that holds a digit. A failed gate's lines are compared with each such word masked,
-// since a run time, a timestamp, a count, a line number, a process id or a temporary name changes between two runs of
-// one failure on one commit.
-var stepLoopDigitWord = regexp.MustCompile(`\w*\d\w*`)
-
-// stepLoopExit matches the exit a gate's detail states, which is a structured fact a failed gate is compared by as it
-// is: an exit of 1 and one of 137 are two failures.
-var stepLoopExit = regexp.MustCompile(`\bexited -?\d+\b`)
 
 // stepLoopRepeat is what a failed round's repeat key is a SHA-256 of: the lines its failed checks are compared by and,
 // for a writing step, the tree its checkout's HEAD holds.
@@ -82,14 +72,14 @@ func (r *stepRun) repeatLines(checks []store.StepCheck) []string {
 // of each failure its detail gives, the part of each "; "-separated failure before its first ": ", which names what
 // failed (a field, a path, an entry), as the engine wrote it. The rest of a failure is left out: a schema or return
 // check's detail quotes the values the model chose, which differ on every try of one failure. A failure with no ": "
-// is the engine's sentence alone, which is compared with every word that holds a digit masked. A check whose detail is
-// empty gives its name alone.
+// is the engine's sentence alone, which is compared as failtext.Normalize reads it. A check whose detail is empty gives
+// its name alone.
 func checkLines(check store.StepCheck) []string {
 	var kinds []string
 	for failure := range strings.SplitSeq(check.Detail, "; ") {
 		kind, _, found := strings.Cut(failure, ": ")
 		if !found {
-			kind = stepLoopMasked(failure)
+			kind = failtext.Normalize(failure)
 		}
 		if kind = strings.TrimSpace(kind); kind != "" {
 			kinds = append(kinds, check.Name+": "+kind)
@@ -104,11 +94,11 @@ func checkLines(check store.StepCheck) []string {
 }
 
 // gateLines returns the lines a failed gate check is compared by. The first is the check's name and its detail after the
-// record of its run, whose members a gate may hold differently from run to run (see stepGateRecord). The rest are the
-// failure lines of its stdout and stderr tails (keylines.Failure), each read as keylines.Plain reads it, sorted and
-// without repeats, so a failure printed in another order, as parallel tests print theirs, is the same failure. A gate's
-// gate-remote lines, which say where it ran, and the lines that are not failure lines, such as its progress, are left
-// out. Each line is trimmed, with every word that holds a digit replaced by #, except the exit the detail states.
+// record of its run, whose members a gate may hold differently from run to run (see stepGateRecord), read as
+// failtext.NormalizeKeepingExits reads it, so the exit it states is kept. The rest are the failure lines of its stdout
+// and stderr tails as a set (failtext.FailureSet), so a failure printed in another order, as parallel tests print
+// theirs, or with other numbers and ids, is the same failure. A gate's gate-remote lines, which say where it ran, and
+// the lines that are not failure lines, such as its progress, are left out.
 func (r *stepRun) gateLines(check store.StepCheck) []string {
 	detail := check.Detail
 	if prefix, err := stepGateRecordPrefix(r.gateName, r.gateSource, r.gate); err == nil &&
@@ -118,35 +108,8 @@ func (r *stepRun) gateLines(check store.StepCheck) []string {
 			detail = rest[i+len("; "):]
 		}
 	}
-	var failures []string
-	for _, tail := range []string{check.Stdout, check.Stderr} {
-		for line := range strings.SplitSeq(tail, "\n") {
-			if keylines.Failure(line) {
-				failures = append(failures, stepLoopMasked(keylines.Plain(line)))
-			}
-		}
-	}
-	slices.Sort(failures)
-	return append([]string{check.Name + ": " + stepLoopMaskedKeepingExit(detail)}, slices.Compact(failures)...)
-}
-
-// stepLoopMaskedKeepingExit returns detail masked as stepLoopMasked masks it, with each exit it states kept as it is.
-func stepLoopMaskedKeepingExit(detail string) string {
-	detail = strings.TrimSpace(detail)
-	var out strings.Builder
-	last := 0
-	for _, match := range stepLoopExit.FindAllStringIndex(detail, -1) {
-		out.WriteString(stepLoopDigitWord.ReplaceAllString(detail[last:match[0]], "#"))
-		out.WriteString(detail[match[0]:match[1]])
-		last = match[1]
-	}
-	out.WriteString(stepLoopDigitWord.ReplaceAllString(detail[last:], "#"))
-	return out.String()
-}
-
-// stepLoopMasked returns line trimmed, with every word that holds a digit replaced by #.
-func stepLoopMasked(line string) string {
-	return stepLoopDigitWord.ReplaceAllString(strings.TrimSpace(line), "#")
+	failures := failtext.FailureSet(check.Stdout + "\n" + check.Stderr)
+	return append([]string{check.Name + ": " + failtext.NormalizeKeepingExits(detail)}, failures...)
 }
 
 // sendBackText returns the prompt a failed round is sent back with: its failure lines, each on a line of its own, then,

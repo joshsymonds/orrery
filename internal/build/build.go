@@ -39,10 +39,6 @@ const unitRepro = "repro"
 // judge (reproJudgeID).
 const unitReproJudge = "reprojudge"
 
-// unitTestRun is the unit a verify unit runs for each test run its review stored: one test runner step at the run's
-// revision, under the derived id of the run, before the first finding's verifier.
-const unitTestRun = "testrun"
-
 // HeldStopped is a build the owner stopped, and HeldParked one that parked for the owner to answer. HeldWaiting is a
 // build an orchestrator's decision holds until an integrate batch has taken each task it waits for, and HeldAsked one
 // that waits on the owner's answer to the orchestrator's question.
@@ -63,42 +59,42 @@ const (
 // the reviewer at its gate position has verify off, the task, its branch, the epic's candidate, the step and evidence
 // run of its current unit when they exist, the reproduction check of a test item's green unit when it exists, the HEAD
 // of the worktree an ended implementer step ran in (read for an implement unit whose step ended, and for an
-// orchestrate unit whose step ended done) and Tree, the tree that HEAD holds, which the no-progress keys compare, since a
-// commit that changes no file (an amend, an empty commit, a revert to the same tree) is no progress, the ref moves the implementer's step made, and EnvironmentBefore, how many
-// runs of the current unit just before its current rerun exited store.EnvironmentExit in a row, up to
-// store.EnvironmentReruns.
+// orchestrate unit whose step ended done) and Tree, the tree that HEAD holds, which the no-progress keys compare, since
+// a commit that changes no file (an amend, an empty commit, a revert to the same tree) is no progress, and the ref
+// moves the implementer's step made. Earlier are the evidence runs of a red or green unit at each rerun before its
+// current one, at the same attempt, that are stored and current, and ReproEarlier the reproductions of a test item's
+// green unit there, both read only when the unit's current run or reproduction exited store.EnvironmentExit, so it
+// is compared with every earlier run of the unit (environmentRepeated, reproEnvironmentRepeated).
 // Returned is the implementer step whose end an orchestrate unit decides. Peers are the epic's tasks as a request reads
 // them, read for an orchestrate unit whose step ended and for a waiting build. NewBase is the commit the next integrate
 // batch composes on, which a waiting build moves onto, and Answered is whether the question a build asked is no longer
-// open. TestRunStep is the step of the test run a verify unit's review waits on, the first run of the review with no
-// step, when that step has started. ReproJudges are the judge steps of a test item's reproduction that exited 0 without
-// timing out, in judge order, each one started under the unit's current rerun. RunJudge is the judge step the evidence
-// run of the current unit names, read when the run ended with no verdict and names one. Now is the Runner's clock when
-// the view was read.
+// open. ReproJudges are the judge steps of a test item's reproduction that exited 0 without timing out, in judge
+// order, each one started under the unit's current rerun. RunJudge is the judge step the evidence run of the current
+// unit names, read when the run ended with no verdict and names one. Now is the Runner's clock when the view was read.
 type View struct {
-	Epic              string
-	Paused            bool
-	Parked            bool
-	ReviewGates       []string
-	NoVerify          bool
-	Task              store.EpicTask
-	Branch            string
-	Candidate         string
-	Step              *store.StepRow
-	Run               *store.EvidenceRun
-	Repro             *store.NodeCheck
-	Head              string
-	Tree              string
-	RefMoves          []RefMove
-	EnvironmentBefore int64
-	Returned          *store.StepRow
-	Peers             []Peer
-	NewBase           string
-	Answered          bool
-	TestRunStep       *store.StepRow
-	ReproJudges       []store.StepRow
-	RunJudge          *store.StepRow
-	Now               time.Time
+	Epic         string
+	Paused       bool
+	Parked       bool
+	ReviewGates  []string
+	NoVerify     bool
+	Task         store.EpicTask
+	Branch       string
+	Candidate    string
+	Step         *store.StepRow
+	Run          *store.EvidenceRun
+	Repro        *store.NodeCheck
+	Head         string
+	Tree         string
+	RefMoves     []RefMove
+	Earlier      []store.EvidenceRun
+	ReproEarlier []store.NodeCheck
+	Returned     *store.StepRow
+	Peers        []Peer
+	NewBase      string
+	Answered     bool
+	ReproJudges  []store.StepRow
+	RunJudge     *store.StepRow
+	Now          time.Time
 }
 
 // ActionKind is what a pass does for a task.
@@ -113,10 +109,9 @@ type ActionKind string
 // files it asked for. ActDecide carries out an
 // orchestrator's rerun or grant, and ActAsk its question to the owner. ActResume moves a waiting build's worktree onto
 // Revision, the new base, before Next is stored. ActSettleVersion applies the checking version a red run judged, with
-// Settle, and moves the build to implement as Next. ActTestRun stores TestResult as the result of a test run of the
-// build's review. ActFault stores Next, a free rerun of a unit an infrastructure failure kept from its work, with Fault
-// as the task's fault. ActBackoff waits, as ActNone does, while that rerun waits out Wait, and arms a wake of the epic
-// for when the wait ends.
+// Settle, and moves the build to implement as Next. ActFault stores Next, a free rerun of a unit an infrastructure
+// failure kept from its work, with Fault as the task's fault. ActBackoff waits, as ActNone does, while that rerun waits
+// out Wait, and arms a wake of the epic for when the wait ends.
 const (
 	ActNone          ActionKind = "none"
 	ActMove          ActionKind = "move"
@@ -132,7 +127,6 @@ const (
 	ActPark          ActionKind = "park"
 	ActReview        ActionKind = "review"
 	ActFinding       ActionKind = "finding"
-	ActTestRun       ActionKind = "test_run"
 	ActGrant         ActionKind = "grant"
 	ActDecide        ActionKind = "decide"
 	ActAsk           ActionKind = "ask"
@@ -153,11 +147,10 @@ const (
 // grant stores with its decision: the files it adds to the task and the fields it changes. Question is the owner
 // question an ask opens, with Reason as the tell that carries it. Settle is how an ActSettleVersion settles the task's
 // checking version, applied, with the red run that judged it. GateChanges is the whole list of gate-needed changes an
-// ActGuard stores with its build when the guard passes the commit, nil when the return declares nothing new. Notes is the whole list of notes the task holds after a
-// move that records one, nil when the move records none; Tells is the text of each note the move adds. TestRun is the
-// test run an ActStartStep of the testrun unit starts, and TestResult is the result an ActTestRun stores. Triggers are
-// the planner triggers a move adds in its write, nil for none. Fault is the task's fault an ActFault stores, and Wait
-// the rest of the wait an ActBackoff waits out.
+// ActGuard stores with its build when the guard passes the commit, nil when the return declares nothing new. Notes is
+// the whole list of notes the task holds after a move that records one, nil when the move records none; Tells is the
+// text of each note the move adds. Triggers are the planner triggers a move adds in its write, nil for none. Fault is
+// the task's fault an ActFault stores, and Wait the rest of the wait an ActBackoff waits out.
 type Action struct {
 	Kind        ActionKind
 	Next        store.TaskBuild
@@ -177,8 +170,6 @@ type Action struct {
 	Move        store.RungMove
 	GateChanges []store.GateChange
 	Notes       []string
-	TestRun     store.TaskTestRun
-	TestResult  store.TaskTestRunResult
 	Triggers    []store.NodeTrigger
 	Fault       *store.TaskFault
 	Wait        time.Duration
@@ -199,25 +190,29 @@ func noted(view View, next store.TaskBuild, note string) Action {
 }
 
 // environmentRerun returns the action for a run of unit, a red capture, a green capture or a reproduction, that exited
-// store.EnvironmentExit without timing out. A run that is the first or second of its environment exits in a row reruns
-// the unit under its next rerun. The third parks the task held parked, with a reason that names the task's capture and
-// says the exit was an environment result.
-func environmentRerun(view View, unit string) Action {
+// store.EnvironmentExit without timing out: its gate's word that its environment failed it. The unit reruns under its
+// next rerun, however often, unless earlier names the earlier run of the unit at the same attempt that it repeated, at
+// the same commit with the same stderr once normalized, the one just before it or any before that. Nothing changed
+// between the two, so the task parks held parked as a planner park, with a reason that names the capture and the
+// earlier run, says so, and ends with failed, what the run left: a capture's reason, which holds the newest lines of
+// its stderr (store.EnvironmentNotCaptured), or a reproduction's newest stderr lines. The planner then decides: its
+// retry_epic runs the unit again, and fail_task, send_back or change_approach move the task on.
+func environmentRerun(view View, unit, earlier, failed string) Action {
 	next := view.Task.Build
-	if view.EnvironmentBefore < store.EnvironmentReruns {
+	if earlier == "" {
 		next.Rerun++
 		return Action{Kind: ActMove, Next: next}
 	}
 	next.Held = HeldParked
-	return Action{
-		Kind: ActPark,
-		Next: next,
-		Reason: fmt.Sprintf(
-			"%s %s %s exited %d in %d runs in a row: an environment result, not a verdict",
-			taskLabel(view.Task.Seq), unit, strings.Join(view.Task.Evidence.Capture, " "),
-			store.EnvironmentExit, store.EnvironmentReruns+1,
-		),
+	reason := fmt.Sprintf(
+		"%s %s %s exited %d, its gate's word that its environment failed it, as the earlier run %s did at the same "+
+			"commit with the same stderr, so nothing changed between the runs and it was not run again",
+		taskLabel(view.Task.Seq), unit, strings.Join(view.Task.Evidence.Capture, " "), store.EnvironmentExit, earlier,
+	)
+	if failed != "" {
+		reason += "; " + failed
 	}
+	return Action{Kind: ActPark, Next: next, Reason: reason}
 }
 
 // Store is the store a Runner reads and moves tasks through.
@@ -279,9 +274,7 @@ type Store interface {
 	SetFindingResult(
 		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, result store.TaskFindingResult,
 	) error
-	SetTestRunResult(
-		ctx context.Context, epic string, seq int64, from, to store.TaskBuild, result store.TaskTestRunResult,
-	) error
+	StepNodeChecks(ctx context.Context, step string) ([]store.NodeCheck, error)
 }
 
 // Steps starts the steps of a task's units and reads their rows.
@@ -292,7 +285,9 @@ type Steps interface {
 
 // Evidence starts a task's evidence runs and reads their artifacts and stderr logs.
 type Evidence interface {
-	RunTask(ctx context.Context, id, epic string, task int64, revision, phase string) (store.EvidenceRun, error)
+	RunTask(
+		ctx context.Context, id, epic string, task int64, revision, phase string, retried bool,
+	) (store.EvidenceRun, error)
 	Artifact(ctx context.Context, run, name string) ([]byte, string, error)
 	StderrLog(ctx context.Context, run string) ([]byte, string, error)
 }

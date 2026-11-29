@@ -608,7 +608,7 @@ func TestReviewVerifiers(t *testing.T) {
 	verifierStart := func(place int) Unit {
 		return Unit{
 			ID: workID("verify 1 " + strconv.Itoa(place)), Part: "verify 1 " + strconv.Itoa(place),
-			Reviewer: "security", Finding: reviewRaised("security", place),
+			Reviewer: "security", RaisedBy: workID("reviewer 1"), Finding: reviewRaised("security", place),
 		}
 	}
 	checkDecisions(t, Review{}, []decideCase{
@@ -686,6 +686,7 @@ func TestReviewVerifiers(t *testing.T) {
 						ID:       workID("verify 1 1 try 2"),
 						Part:     "verify 1 1",
 						Reviewer: "security",
+						RaisedBy: workID("reviewer 1"),
 						Finding:  reviewRaised("security", 1),
 					},
 				},

@@ -17,6 +17,11 @@ lint:
 measure-restart-cost:
     env -u TMUX -u TMUX_PANE go test -count=1 -tags measure -run '^TestMeasureRestartCost$' -v ./internal/integration/
 
+# Run a test run's sandbox under this machine's own systemd-run, on demand and never in check: it needs the user's
+# systemd manager, which CI and a sandboxed test run do not have. The tags repeat GOFLAGS', which -tags replaces.
+sandbox-test:
+    go test -count=1 -tags sqlite_preupdate_hook,libsqlite3,systemd -run '^TestTestRunSandboxRefusesWritesOutsideItsWorktree$' -v ./internal/enginehost/
+
 # Replay the orrery alert rules against their promtool unit tests.
 alert-check:
     promtool test rules observability/orrery-rules.test.yml

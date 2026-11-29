@@ -108,10 +108,6 @@ func epicTableColumns() map[string][]string {
 			"epic", "task", "generation", "attempt", "review", "position", "id", "claim", "citation", "location",
 			"evidence", "verify_by", "step", "result", "reason", "unverified",
 		},
-		// The test runs of a task's attempts and reviews, from 00104_task_split_test_runs.sql.
-		"epic_task_test_runs": {
-			"epic", "task", "generation", "attempt", "review", "position", "command", "revision", "step", "output",
-		},
 		// The task ladder's rungs and their outcomes, from 00070_task_ladder.sql.
 		"epic_task_rungs": {
 			"epic", "task", "generation", "rung", "kind", "moved_by", "cause", "gate", "assertion", "step", "created",
@@ -128,9 +124,11 @@ func epicTableColumns() map[string][]string {
 			"epic", "path", "id", "node", "kind", "task", "round", "state", "outcome", "loop_round", "granted",
 			"mark", "started", "ended", "attempt", "revision", "refs", "refs_checked", "result", "output",
 		},
+		// The step a gate's test run belongs to, from 00144_gate_test_runs.sql, which also drops the
+		// epic_task_test_runs table 00104_task_split_test_runs.sql made.
 		"epic_node_checks": {
 			"id", "epic", "path", "revision", "argv", "limit_seconds", "needs", "state", "grant_id", "holder", "exit",
-			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller",
+			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller", "step",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
@@ -192,7 +190,7 @@ func epicTableColumns() map[string][]string {
 		"evidence_runs": {
 			"id", "epic", "item", "revision", "phase", "source", "state", "spec", "grant_id", "holder", "exit",
 			"timed_out", "not_captured", "log_hash", "log_bytes", "judge_step", "judges", "verdict", "judge_reason",
-			"passed", "created", "ended", "stderr_hash", "stderr_bytes", "capture", "gatherer", "gatherers",
+			"passed", "created", "ended", "stderr_hash", "stderr_bytes", "capture", "gatherer", "retried",
 		},
 		"evidence_artifacts":  {"run", "position", "path", "state", "hash", "blob", "size"},
 		"pushed_epic_notices": {"epic", "time"},
