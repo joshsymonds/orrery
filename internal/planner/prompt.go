@@ -25,21 +25,30 @@ const (
 	turnFree     = "free"
 )
 
+// Held is what an epic holds when its planner turn is prompted. Chain is the chain of the park the epic holds at the bound
+// of its chain, the zero BoundChain when it holds none. Wait is the standing wait the epic holds, and Waiting is set when
+// it holds one.
+type Held struct {
+	Chain   store.BoundChain
+	Wait    store.Wait
+	Waiting bool
+}
+
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
 // tasks, the Requirements no live task claims, the evidence amendments, the triggers, the park bound when the epic holds
 // a park at the bound of its chain, the spent lines and the failed turns that ran before turn. epic is read after the
 // turn is claimed, so its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow
-// counts per label, spent are the spent lines of failed tasks (spentLines), and chain is the chain of the park the epic
-// holds at the bound of its chain, the zero BoundChain when it holds none. It returns an error when a gate, a
-// Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
+// counts per label, spent are the spent lines of failed tasks (spentLines), and held is what the epic holds (Held). It
+// returns an error when a gate, a Requirement's evidence item, a task's evidence item or an amendment's item cannot be
+// encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
 	triggers []store.EpicTrigger,
 	follows []store.LabelFollow,
 	spent []SpentLine,
-	chain store.BoundChain,
+	held Held,
 ) (string, error) {
 	var out strings.Builder
 	fmt.Fprintln(&out, strings.TrimRight(role, "\n"))
@@ -66,8 +75,8 @@ func Prompt(
 	}
 	WriteSection(&out, "Evidence amendments", amendments)
 	WriteSection(&out, "Triggers", triggerLines(triggers))
-	if chain.Seq != 0 {
-		WriteSection(&out, "Park bound", boundLines(chain))
+	if held.Chain.Seq != 0 {
+		WriteSection(&out, "Park bound", boundLines(held.Chain))
 	}
 	spentText := make([]string, len(spent))
 	for i, line := range spent {

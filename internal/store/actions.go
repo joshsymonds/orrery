@@ -17,7 +17,8 @@ import (
 
 // The kinds of planner action. Each is carried out by the control of the same name, with the action's fields as given.
 // amend_evidence is AmendEvidence by the planner, whose action stays pending until its amendment is settled. park_recurs
-// and park_new are the planner's call on a park at the bound of its chain (isJudgment).
+// and park_new are the planner's call on a park at the bound of its chain (isJudgment). wait and hand_over are not yet
+// accepted by any check or carried out.
 const (
 	ActionRetryNode      = "retry_node"
 	ActionRetryEpic      = "retry_epic"
@@ -32,6 +33,8 @@ const (
 	ActionSplit          = "split"
 	ActionParkRecurs     = "park_recurs"
 	ActionParkNew        = "park_new"
+	ActionWait           = "wait"
+	ActionHandOver       = "hand_over"
 )
 
 // isJudgment reports whether an action of kind is the planner's call on a park at the bound of its chain: park_recurs,

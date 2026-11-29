@@ -20,6 +20,7 @@ func heldQuestionOpen() EpicQuestion {
 			{ID: "start", Does: "Start the epic now from origin main as it is then"},
 			{ID: "close", Does: "Close the epic abandoned"},
 		},
+		OffersOther: true,
 	}
 }
 

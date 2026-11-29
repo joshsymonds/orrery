@@ -238,7 +238,7 @@ CREATE TABLE epic_questions (
     seq INTEGER NOT NULL,
     turn INTEGER NOT NULL,
     text TEXT NOT NULL,
-    state TEXT NOT NULL DEFAULT 'open', label TEXT NOT NULL DEFAULT '', choices TEXT NOT NULL DEFAULT '[]', recommended TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '', confidence TEXT NOT NULL DEFAULT '', replaces INTEGER NOT NULL DEFAULT 0, replaced_by INTEGER NOT NULL DEFAULT 0, choice TEXT NOT NULL DEFAULT '', escalated INTEGER NOT NULL DEFAULT 0, escalation_reason TEXT NOT NULL DEFAULT '', escalation_maker TEXT NOT NULL DEFAULT '', escalation_session TEXT NOT NULL DEFAULT '', escalation_told INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'open', label TEXT NOT NULL DEFAULT '', choices TEXT NOT NULL DEFAULT '[]', recommended TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '', confidence TEXT NOT NULL DEFAULT '', replaces INTEGER NOT NULL DEFAULT 0, replaced_by INTEGER NOT NULL DEFAULT 0, choice TEXT NOT NULL DEFAULT '', escalated INTEGER NOT NULL DEFAULT 0, escalation_reason TEXT NOT NULL DEFAULT '', escalation_maker TEXT NOT NULL DEFAULT '', escalation_session TEXT NOT NULL DEFAULT '', escalation_told INTEGER NOT NULL DEFAULT 0, offers_other INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE engine_rate_limits (
@@ -1237,6 +1237,27 @@ CREATE TABLE epic_question_calls (
     reason TEXT NOT NULL,
     PRIMARY KEY (epic, question, turn)
 );
+CREATE TABLE epic_waits (
+    epic TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    words TEXT NOT NULL,
+    until TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    start INTEGER NOT NULL,
+    check_every INTEGER NOT NULL,
+    max_wait INTEGER NOT NULL,
+    next_check INTEGER NOT NULL,
+    deadline INTEGER NOT NULL,
+    checks INTEGER NOT NULL DEFAULT 0,
+    wakes INTEGER NOT NULL DEFAULT 0,
+    seen TEXT NOT NULL DEFAULT '[]',
+    state TEXT NOT NULL CHECK (state IN ('standing', 'ended')),
+    ended INTEGER NOT NULL DEFAULT 0,
+    ended_by TEXT NOT NULL DEFAULT '',
+    deadline_question INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (epic, seq)
+);
+CREATE UNIQUE INDEX epic_waits_standing ON epic_waits (epic) WHERE state = 'standing';
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1269,6 +1290,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (124,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,124,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,127,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);

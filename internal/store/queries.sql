@@ -2609,3 +2609,9 @@ SELECT * FROM contract_shown WHERE contract = ? ORDER BY version, row;
 UPDATE contract_states SET maker = sqlc.arg(maker), quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason),
     delegation = sqlc.arg(delegation)
 WHERE contract = sqlc.arg(contract) AND seq = sqlc.arg(seq);
+
+-- name: GetStandingEpicWait :one
+SELECT * FROM epic_waits WHERE epic = ? AND state = 'standing';
+
+-- name: ListStandingEpicWaits :many
+SELECT * FROM epic_waits WHERE state = 'standing' ORDER BY epic;

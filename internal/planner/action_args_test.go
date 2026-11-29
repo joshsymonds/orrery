@@ -3,6 +3,7 @@ package planner
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -77,6 +78,33 @@ func TestActionArgsThatDoNotReadAreRefusedByCheck(t *testing.T) {
 		refusals := checkAction(0, ret.Actions[0])
 		if !slices.ContainsFunc(refusals, func(line string) bool { return strings.HasPrefix(line, tc.want) }) {
 			t.Errorf("checkAction(%s %s) = %q, want a line starting %q", tc.kind, tc.args, refusals, tc.want)
+		}
+	}
+}
+
+// TestWaitArgsAreReadButNoKindAcceptsThemYet checks that readArgs reads the keys of a wait into the action's fields, and
+// that checkAction refuses each of them on every kind that is checked now, as a key no kind uses, whatever its value.
+func TestWaitArgsAreReadButNoKindAcceptsThemYet(t *testing.T) {
+	t.Parallel()
+	var action EngineAction
+	readArgs(&action, `{"for":"main","until":[{"ref":"main"}],"check":"5m","max":"1h"}`)
+	if action.For != "main" || len(action.Until) != 1 || action.Until[0].Ref != "main" || action.Check != "5m" ||
+		action.Max != "1h" || len(action.Unknown) != 4 {
+		t.Fatalf("readArgs read %+v, want the for, until, check and max of a wait, each listed in Unknown", action)
+	}
+	cases := []struct{ key, value string }{
+		{argFor, `""`}, {argUntil, `[]`}, {argCheck, `"5m"`}, {argMax, `"1h"`},
+	}
+	for _, kind := range []string{store.ActionRetryNode, store.ActionResumeRelease} {
+		for _, tc := range cases {
+			ret, err := Parse(actionPlan(kind, `{"`+tc.key+`":`+tc.value+`}`))
+			if err != nil {
+				t.Fatalf("Parse(%s %s): %v", kind, tc.key, err)
+			}
+			want := fmt.Sprintf(`actions[0] "%s" args: no kind uses the key %s`, kind, tc.key)
+			if refusals := checkAction(0, ret.Actions[0]); !slices.Contains(refusals, want) {
+				t.Errorf("checkAction(%s %s) = %q, want %q", kind, tc.key, refusals, want)
+			}
 		}
 	}
 }

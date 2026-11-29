@@ -31,7 +31,8 @@ func metAtBaseQuestionR1() EpicQuestion {
 		Recommended: "retry",
 		Why: "the judge read the conclusion as already holding at the base, " +
 			"and a fresh judge checks that reading before anything is dropped",
-		Confidence: "medium",
+		Confidence:  "medium",
+		OffersOther: true,
 	}
 }
 

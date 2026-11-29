@@ -74,11 +74,15 @@ const (
 
 // EpicChoice is one declared choice of a question: its id, what choosing it does, and the ids of the confirmed ledger
 // findings that choosing it settles with no code change. The closure round closes each finding the answered choice of
-// a question closes, citing the answer, and starts no verifier for it.
+// a question closes, citing the answer, and starts no verifier for it. Waits is the wait spec choosing it holds the epic
+// to, a JSON object written as a string and empty for none (ReadWaitSpec reads it). Releases is set on a choice that
+// releases the epic. Neither is read when a choice is carried out yet.
 type EpicChoice struct {
-	ID     string   `json:"id"`
-	Does   string   `json:"does"`
-	Closes []string `json:"closes,omitempty"`
+	ID       string   `json:"id"`
+	Does     string   `json:"does"`
+	Closes   []string `json:"closes,omitempty"`
+	Waits    string   `json:"waits,omitempty"`
+	Releases bool     `json:"releases,omitempty"`
 }
 
 // EpicQuestionInput is one question of a planner return: its label, its text, its declared choices, the choice it

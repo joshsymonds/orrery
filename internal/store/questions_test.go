@@ -34,7 +34,7 @@ const syntheticChoicesJSON = `[{"id":"first","does":"Synthetic first choice."},`
 func openStored(question EpicQuestionInput, seq, turn int64) EpicQuestion {
 	return EpicQuestion{
 		Seq: seq, Turn: turn, Text: question.Text, State: "open", Label: question.Label, Choices: question.Choices,
-		Recommended: question.Recommended, Why: question.Why, Confidence: question.Confidence,
+		Recommended: question.Recommended, Why: question.Why, Confidence: question.Confidence, OffersOther: true,
 	}
 }
 
@@ -412,13 +412,17 @@ func parkQuestionOf(seq int64, text string) EpicQuestion {
 		Recommended: "retry",
 		Why:         "no model judges a park; retry runs the epic again on its waiting triggers",
 		Confidence:  "low",
+		OffersOther: true,
 	}
 }
 
 // finalParkQuestionOf returns the open park question a store reads back for a final park with text at seq: no
 // declared choice and no recommendation.
 func finalParkQuestionOf(seq int64, text string) EpicQuestion {
-	return EpicQuestion{Seq: seq, Turn: 0, Text: text, State: QuestionOpen, Label: ParkLabel, Choices: []EpicChoice{}}
+	return EpicQuestion{
+		Seq: seq, Turn: 0, Text: text, State: QuestionOpen, Label: ParkLabel, Choices: []EpicChoice{},
+		OffersOther: true,
+	}
 }
 
 // questionsOf returns the questions of claimEpic a store reads back.

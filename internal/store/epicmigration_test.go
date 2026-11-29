@@ -137,9 +137,16 @@ func epicTableColumns() map[string][]string {
 			"replaced_by", "choice",
 			// The escalation of a question, from 00085_question_escalation.sql.
 			"escalated", "escalation_reason", "escalation_maker", "escalation_session", "escalation_told",
+			// Whether the question offers other, from 00127_epic_waits.sql.
+			"offers_other",
 		},
 		// The call each planner turn made on an open question a planner turn asked, from 00123_epic_question_calls.sql.
-		"epic_question_calls":  {"epic", "question", "turn", "call", "reason"},
+		"epic_question_calls": {"epic", "question", "turn", "call", "reason"},
+		// The waits an epic holds, from 00127_epic_waits.sql.
+		"epic_waits": {
+			"epic", "seq", "words", "until", "decision", "start", "check_every", "max_wait", "next_check", "deadline",
+			"checks", "wakes", "seen", "state", "ended", "ended_by", "deadline_question",
+		},
 		"epic_reviews":         {"epic", "frozen", "clean"},
 		"epic_review_verdicts": {"epic", "position", "reviewer", "step", "verdict", "reason"},
 		"epic_ledger": {
@@ -360,6 +367,7 @@ func TestPlannerControlColumnsDefaultOnFreshOpen(t *testing.T) {
 		{"epic_questions", "replaces", "INTEGER", "0"},
 		{"epic_questions", "replaced_by", "INTEGER", "0"},
 		{"epic_questions", "choice", "TEXT", "''"},
+		{"epic_questions", "offers_other", "INTEGER", "1"},
 		{"epic_tells", "question", "INTEGER", "0"},
 	}
 	for _, c := range added {

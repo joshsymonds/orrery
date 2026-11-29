@@ -2089,7 +2089,7 @@ func (q *Queries) GetEpicParkQuestionRun(ctx context.Context, arg GetEpicParkQue
 }
 
 const getEpicQuestion = `-- name: GetEpicQuestion :one
-SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told FROM epic_questions WHERE epic = ? AND seq = ?
+SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other FROM epic_questions WHERE epic = ? AND seq = ?
 `
 
 type GetEpicQuestionParams struct {
@@ -2119,6 +2119,7 @@ func (q *Queries) GetEpicQuestion(ctx context.Context, arg GetEpicQuestionParams
 		&i.EscalationMaker,
 		&i.EscalationSession,
 		&i.EscalationTold,
+		&i.OffersOther,
 	)
 	return i, err
 }
@@ -2752,6 +2753,35 @@ func (q *Queries) GetSessionClaude(ctx context.Context, id string) (string, erro
 	var claude_session string
 	err := row.Scan(&claude_session)
 	return claude_session, err
+}
+
+const getStandingEpicWait = `-- name: GetStandingEpicWait :one
+SELECT epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, checks, wakes, seen, state, ended, ended_by, deadline_question FROM epic_waits WHERE epic = ? AND state = 'standing'
+`
+
+func (q *Queries) GetStandingEpicWait(ctx context.Context, epic string) (EpicWait, error) {
+	row := q.db.QueryRowContext(ctx, getStandingEpicWait, epic)
+	var i EpicWait
+	err := row.Scan(
+		&i.Epic,
+		&i.Seq,
+		&i.Words,
+		&i.Until,
+		&i.Decision,
+		&i.Start,
+		&i.CheckEvery,
+		&i.MaxWait,
+		&i.NextCheck,
+		&i.Deadline,
+		&i.Checks,
+		&i.Wakes,
+		&i.Seen,
+		&i.State,
+		&i.Ended,
+		&i.EndedBy,
+		&i.DeadlineQuestion,
+	)
+	return i, err
 }
 
 const getStep = `-- name: GetStep :one
@@ -8493,7 +8523,7 @@ func (q *Queries) ListEpicQuestionFollows(ctx context.Context) ([]ListEpicQuesti
 }
 
 const listEpicQuestions = `-- name: ListEpicQuestions :many
-SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told FROM epic_questions WHERE epic = ? ORDER BY seq
+SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other FROM epic_questions WHERE epic = ? ORDER BY seq
 `
 
 func (q *Queries) ListEpicQuestions(ctx context.Context, epic string) ([]EpicQuestion, error) {
@@ -8524,6 +8554,7 @@ func (q *Queries) ListEpicQuestions(ctx context.Context, epic string) ([]EpicQue
 			&i.EscalationMaker,
 			&i.EscalationSession,
 			&i.EscalationTold,
+			&i.OffersOther,
 		); err != nil {
 			return nil, err
 		}
@@ -11555,7 +11586,7 @@ func (q *Queries) ListOpenEpicNodeRunStates(ctx context.Context) ([]ListOpenEpic
 }
 
 const listOpenEpicParkQuestions = `-- name: ListOpenEpicParkQuestions :many
-SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told FROM epic_questions WHERE epic = ? AND state = 'open' AND turn = 0 AND label = 'park' ORDER BY seq
+SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other FROM epic_questions WHERE epic = ? AND state = 'open' AND turn = 0 AND label = 'park' ORDER BY seq
 `
 
 func (q *Queries) ListOpenEpicParkQuestions(ctx context.Context, epic string) ([]EpicQuestion, error) {
@@ -11586,6 +11617,7 @@ func (q *Queries) ListOpenEpicParkQuestions(ctx context.Context, epic string) ([
 			&i.EscalationMaker,
 			&i.EscalationSession,
 			&i.EscalationTold,
+			&i.OffersOther,
 		); err != nil {
 			return nil, err
 		}
@@ -11601,7 +11633,7 @@ func (q *Queries) ListOpenEpicParkQuestions(ctx context.Context, epic string) ([
 }
 
 const listOpenEpicQuestions = `-- name: ListOpenEpicQuestions :many
-SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told FROM epic_questions WHERE epic = ? AND state = 'open' ORDER BY seq
+SELECT epic, seq, turn, text, state, label, choices, recommended, why, confidence, replaces, replaced_by, choice, escalated, escalation_reason, escalation_maker, escalation_session, escalation_told, offers_other FROM epic_questions WHERE epic = ? AND state = 'open' ORDER BY seq
 `
 
 func (q *Queries) ListOpenEpicQuestions(ctx context.Context, epic string) ([]EpicQuestion, error) {
@@ -11632,6 +11664,7 @@ func (q *Queries) ListOpenEpicQuestions(ctx context.Context, epic string) ([]Epi
 			&i.EscalationMaker,
 			&i.EscalationSession,
 			&i.EscalationTold,
+			&i.OffersOther,
 		); err != nil {
 			return nil, err
 		}
@@ -13288,6 +13321,51 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 			&i.LatestRequestID,
 			&i.Held,
 			&i.Host,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStandingEpicWaits = `-- name: ListStandingEpicWaits :many
+SELECT epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, checks, wakes, seen, state, ended, ended_by, deadline_question FROM epic_waits WHERE state = 'standing' ORDER BY epic
+`
+
+func (q *Queries) ListStandingEpicWaits(ctx context.Context) ([]EpicWait, error) {
+	rows, err := q.db.QueryContext(ctx, listStandingEpicWaits)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicWait
+	for rows.Next() {
+		var i EpicWait
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Seq,
+			&i.Words,
+			&i.Until,
+			&i.Decision,
+			&i.Start,
+			&i.CheckEvery,
+			&i.MaxWait,
+			&i.NextCheck,
+			&i.Deadline,
+			&i.Checks,
+			&i.Wakes,
+			&i.Seen,
+			&i.State,
+			&i.Ended,
+			&i.EndedBy,
+			&i.DeadlineQuestion,
 		); err != nil {
 			return nil, err
 		}
