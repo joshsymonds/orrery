@@ -5,9 +5,27 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
+
+// ErrBadTitle is what CleanTitle returns for a title that is blank, or longer than maxTitleRunes runes, once trimmed.
+var ErrBadTitle = errors.New("title must be 1 to 120 runes")
+
+// maxTitleRunes is the longest title CleanTitle accepts, in runes.
+const maxTitleRunes = 120
+
+// CleanTitle returns title trimmed, with each run of whitespace collapsed to one space. It returns ErrBadTitle when the
+// result is empty or longer than maxTitleRunes runes.
+func CleanTitle(title string) (string, error) {
+	clean := strings.Join(strings.Fields(title), " ")
+	if n := utf8.RuneCountInString(clean); n == 0 || n > maxTitleRunes {
+		return "", ErrBadTitle
+	}
+	return clean, nil
+}
 
 // UntitledSession is an engine session that has no stored title and has at least one prompt: its id, its dir, and the
 // text of its oldest engine_prompt event.
@@ -51,5 +69,18 @@ func (s *Store) SetSessionTitle(ctx context.Context, id, title string) error {
 			return fmt.Errorf("set title of session %s: %w", id, err)
 		}
 		return nil
+	})
+}
+
+// RenameSession stores title as the title of the engine session id, replacing any title it has, since the owner's
+// words are kept over a title a model wrote. It returns an error matching ErrNoEngineSession when id names no engine
+// session.
+func (s *Store) RenameSession(ctx context.Context, id, title string) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		affected, err := queries.RenameSession(ctx, sqlcgen.RenameSessionParams{Title: title, ID: id})
+		if err != nil {
+			return fmt.Errorf("rename session %s: %w", id, err)
+		}
+		return engineRowAffected(id, affected)
 	})
 }
