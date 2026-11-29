@@ -133,6 +133,40 @@ test("HeldCard FoldBack: the card draws the kind word and the mark of a design, 
     render(null, rowMark);
   }));
 
+test("HeldCard: a contract or an epic of a design names the design before its title, as a link that calls its onGo, and with no parent none is drawn", () =>
+  withDom((container) => {
+    let goes = 0;
+    render(
+      <HeldCard
+        thing={epic}
+        title="office-alerts"
+        parent={{
+          title: "Tide alerts",
+          onGo: () => {
+            goes += 1;
+          },
+        }}
+        move=""
+        mark={epicMark}
+        onFoldBack={noop}
+      >
+        <p>the record</p>
+      </HeldCard>,
+      container,
+    );
+    const head = one(container, ".held-head");
+    assert.deepEqual(
+      all(head, ".held-kind, .held-parent, .held-slash, .held-title").map((part) => part.textContent),
+      ["epic", "Tide alerts", "/", "office-alerts"],
+      "the kind, then the design, a slash and the title, in that order (D15: up a level is the design's name in the crumbs)",
+    );
+    one(head, "button.held-parent").click();
+    assert.equal(goes, 1);
+    render(null, container);
+    card(container, contract);
+    assertNone(container.querySelector(".held-parent"), "with no parent no design is named");
+  }));
+
 test("HeldCard OpenColour: the spine and Fold back are on var(--o-ground-open), and Fold back's hover is on var(--o-ground-open-hover)", () =>
   withDom((container) => {
     card(container, epic, { mark: epicMark });

@@ -127,7 +127,6 @@ const noop = () => {};
 const bareHead: ColumnHead = {
   host: null,
   showStrip: false,
-  lines: [],
   askingWords: "",
   badges: [],
   note: "",
@@ -183,7 +182,6 @@ function columnProps(row: Row): ReaderColumnProps {
     hidden: false,
     onHide: noop,
     onShow: noop,
-    onOpenEpic: noop,
     onBack: noop,
     finding: null,
     matches: [],

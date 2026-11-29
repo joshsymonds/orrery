@@ -6,6 +6,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { DesignPage, type DesignPageProps } from "./designpage";
+import { blockOf } from "./epics";
+import { ContractSchema } from "./gen/orrery/v1/contracts_pb";
+import { EpicSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
+import type { EpicNode } from "./tree";
 import { at } from "./fixtures/clock";
 import {
   DesignApproachSchema,
@@ -378,13 +382,57 @@ test("DesignPage: the contracts draw through the design card, and a press on one
       "the contracts are not drawn in the design card",
     );
     const first = [...container.querySelectorAll<HTMLButtonElement>("button.design-card-contract")].find(
-      (button) => button.querySelector(".design-card-title")?.textContent === "first",
+      (button) => button.querySelector(".design-card-slug")?.textContent === "first",
     );
     assert.ok(first, "the first contract's row is not drawn");
     await act(() => {
       first.click();
     });
     assert.deepEqual(opened, ["invented/first"], "a press on a contract does not open it by its id");
+  });
+});
+
+test("DesignPage: each contract is a block with its name, version and care, its title, what it starts after, where it stands, and its epic's line, which opens the epic", async () => {
+  const record = design([
+    { ...contract("invented/first", "accepted", 1n), title: "The first thing", epic: "invented/first", epicPhase: "released" },
+    { ...contract("invented/second", "set_aside", 2n), title: "The second thing", after: ["invented/first"] },
+  ]);
+  const listed = [
+    create(ContractSchema, { id: "invented/first", version: 2n, care: "severe", state: "accepted" }),
+    create(ContractSchema, { id: "invented/second", version: 1n, care: "limited", state: "set_aside" }),
+  ];
+  const epic = create(EpicSchema, { id: "invented/first", slug: "first", outcome: "released", live: false, phaseAt: 1000n });
+  const detail = create(EpicsGetResponseSchema, { epic, requirements: [{ id: "R1", state: "proven" }], centre: "shipped" });
+  const node: EpicNode = { kind: "epic", key: "epic:invented/first", block: blockOf(epic, detail), listed: epic, contract: null };
+  const opened: string[] = [];
+  const card = {
+    contracts: listed,
+    epicOf: (id: string) => (id === epic.id ? node : undefined),
+    onOpenEpic: (id: string) => opened.push(id),
+    now: 1000 + 3600,
+  };
+  await withPage({ design: record, get: served(record), card }, async (container) => {
+    const blocks = [...container.querySelectorAll<HTMLElement>("li.design-contract")];
+    assert.equal(blocks.length, 2);
+    const [first, second] = blocks;
+    assert.equal(first.querySelector(".design-card-slug")?.textContent, "first");
+    assert.equal(first.querySelector(".design-card-version")?.textContent, "v2");
+    assert.equal(first.querySelector(".design-card-care")?.textContent, "severe");
+    assert.equal(first.querySelector(".design-card-care")?.classList.contains("tone-bad"), true, "severe care is in the bad tone");
+    assert.equal(first.querySelector(".design-card-title")?.textContent, "The first thing");
+    assert.equal(first.querySelector(".design-card-after")?.textContent, "starts first");
+    assert.equal(first.querySelector(".design-card-contract-state")?.textContent, "released", "a contract with an epic stands where its epic does");
+    assert.equal(second.querySelector(".design-card-after")?.textContent, "afterfirst", "the contracts it starts after, by name");
+    assert.equal(second.querySelector(".design-card-contract-state")?.textContent, "set aside");
+    assertNone(second.querySelector(".design-card-epic"));
+    const line = first.querySelector<HTMLButtonElement>("button.design-card-epic");
+    assert.ok(line !== null, "the epic's line is drawn");
+    assert.equal(line.querySelector(".design-card-epic-name")?.textContent, "first");
+    assert.equal(line.querySelector(".design-card-epic-words")?.textContent, "shipped · 1 h ago · 1 of 1 proven");
+    await act(() => {
+      line.click();
+    });
+    assert.deepEqual(opened, ["invented/first"]);
   });
 });
 

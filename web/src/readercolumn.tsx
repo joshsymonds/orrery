@@ -36,24 +36,20 @@ interface Reading {
   reader: number;
 }
 
-// ColumnHead is what App gives a column's head for its row and conversation: the strip, the asks, the note, the More
-// menu, the middle column's work links, the thing the sheet holds under the head, and the epic open in the panel beside the
-// middle column. The column adds the fold, which it reads from its own reader.
+// ColumnHead is what App gives a column's head for its row and conversation: the strip, the folded line's asks, the note,
+// the More menu, the middle column's work links, the thing the sheet holds under the head, and the press on the project's
+// name. The column adds the fold, which it reads from its own reader.
 export type ColumnHead = Pick<
   HeadProps,
   | "host"
   | "showStrip"
-  | "lines"
   | "askingWords"
   | "badges"
   | "note"
   | "menu"
   | "workLinks"
   | "sheetKey"
-  | "here"
-  | "contracts"
-  | "onOpenContract"
-  | "hereContract"
+  | "onProject"
   | "usage"
 >;
 
@@ -121,12 +117,12 @@ export interface ReaderColumnProps {
   // narrow is the phone layout, where the head folds. hidden is the owner's hide, which holds across conversations.
   narrow: boolean;
   hidden: boolean;
-  // onHide hides the head, onShow opens it again, and onOpenEpic opens the epic an ask line names.
+  // onHide hides the head, and onShow opens it again.
   onHide: () => void;
   onShow: () => void;
-  onOpenEpic: (epic: string) => void;
-  // onBack is the back button of the column's head: the cursor's focus, or the pin's close.
-  onBack: () => void;
+  // onBack is the back button of the column's head: the phone's way back to the inbox, or the pin's close. Absent, the head
+  // draws no back button, as the cursor's column at the desk, with the inbox beside it, does not.
+  onBack?: () => void;
   // The column's find bar, when it is open on row, with its matches and the index of the current one.
   finding: FindState | null;
   matches: Match[];
@@ -191,7 +187,6 @@ export function ReaderColumn({
   hidden,
   onHide,
   onShow,
-  onOpenEpic,
   onBack,
   finding,
   matches,
@@ -286,7 +281,6 @@ export function ReaderColumn({
             setTapped(true);
             onShow();
           }}
-          onOpenEpic={onOpenEpic}
         />
       )}
       {held}

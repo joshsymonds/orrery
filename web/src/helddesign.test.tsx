@@ -180,13 +180,13 @@ function foldBack(container: HTMLElement): HTMLElement {
   return required(container, 'article.held-card button[aria-label="Fold back"]');
 }
 
-// contractRow is the row of the held design's card that names the contract with the title given.
+// contractRow is the head of the held design's card's block for the contract with the title given: the press that opens it.
 function contractRow(container: HTMLElement, title: string): HTMLElement {
-  const row = [...container.querySelectorAll<HTMLElement>("article.held-card .design-card-contract")].find(
+  const block = [...container.querySelectorAll<HTMLElement>("article.held-card .design-contract")].find(
     (candidate) => candidate.querySelector(".design-card-title")?.textContent === title,
   );
-  assert.ok(row !== undefined, `the held design's card draws the contract ${title}`);
-  return row;
+  assert.ok(block !== undefined, `the held design's card draws the contract ${title}`);
+  return required(block, "button.design-card-contract");
 }
 
 test("HeldLayout: a press on a design's tab holds its card in its conversation's column, with the design's tab the open row and the conversation's tab and both necks", (t) =>
@@ -208,7 +208,7 @@ test("HeldLayout: the held card draws the design's state, then its contracts in 
     await press(required(container, '.list .design-tab[data-key="design:tide"]'));
     const card = required(container, 'article.held-card[data-kind="design"]');
     assert.equal(required(card, ".design-card-state").textContent, "One contract accepted, one proposed", "the state is the record's phrase");
-    const rows = [...card.querySelectorAll<HTMLElement>(".design-card-contract")];
+    const rows = [...card.querySelectorAll<HTMLElement>(".design-contract")];
     assert.deepEqual(
       rows.map((row) => row.querySelector(".design-card-title")?.textContent),
       ["alpha", "beta"],

@@ -29,7 +29,8 @@ export interface InboxProps {
   onFold: (key: string) => void;
   endedOpen: ReadonlySet<string>;
   onEnded: (key: string) => void;
-  renderConvo: (convo: Convo) => VNode;
+  // renderConvo draws a conversation of the tree, with the project whose card holds it.
+  renderConvo: (convo: Convo, project: Project) => VNode;
   archivedCount: number;
   onView: (view: View) => void;
   onRetry?: () => void;
@@ -268,7 +269,8 @@ interface BodyProps {
   onFold: (key: string) => void;
   endedOpen: ReadonlySet<string>;
   onEnded: (key: string) => void;
-  renderConvo: (convo: Convo) => VNode;
+  // renderConvo draws a conversation of the tree, with the project whose card holds it.
+  renderConvo: (convo: Convo, project: Project) => VNode;
   onRetry?: () => void;
   onNew: () => void;
   onOpenProject?: (key: string) => void;
@@ -360,10 +362,10 @@ function Body({
           onOpen={onOpenProject}
           moving={moving?.has(project.key) ?? false}
           down={hostDown(reach, project.host)}
-          ended={project.ended.map((convo) => <Fragment key={convo.key}>{renderConvo(convo)}</Fragment>)}
+          ended={project.ended.map((convo) => <Fragment key={convo.key}>{renderConvo(convo, project)}</Fragment>)}
         >
           {project.convos.map((convo) => (
-            <Fragment key={convo.key}>{renderConvo(convo)}</Fragment>
+            <Fragment key={convo.key}>{renderConvo(convo, project)}</Fragment>
           ))}
         </Dir>
       ))}

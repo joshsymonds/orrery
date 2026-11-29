@@ -278,12 +278,6 @@ function foldOf(container: HTMLElement): string | null {
   return container.querySelector('section[aria-label="reader"] .convo-head')?.getAttribute("data-fold") ?? null;
 }
 
-function bandLines(container: HTMLElement): string[] {
-  return [...container.querySelectorAll<HTMLElement>('section[aria-label="reader"] .subj.attention')].map(
-    (line) => line.dataset.epic ?? "",
-  );
-}
-
 // streamOf is the stream the app opened for the id given, once it has opened one.
 function streamOf(transport: FakeTransport, id: string): Stream {
   // The newest stream the app opened for the id: an epic's cursor shows its steering conversation too, so a row's stream
@@ -294,7 +288,8 @@ function streamOf(transport: FakeTransport, id: string): Stream {
 }
 
 // openConversation opens a row's conversation: it waits for the stream the app opened for the id, and feeds it a reset
-// with the items given and the state given over a goal, which draws the reader and the band's goal line.
+// with the items given and the state given over a goal, and waits until the reader draws the conversation in place of its
+// loading line.
 async function openConversation(
   signal: AbortSignal,
   container: HTMLElement,
@@ -311,7 +306,13 @@ async function openConversation(
     items,
     state: { goal: "Ship the rota before Friday.", ...state },
   });
-  await untilTurn(signal, () => textOf(container, 'section[aria-label="reader"] .subj.goal .st') !== null, "the goal line");
+  await untilTurn(
+    signal,
+    () =>
+      container.querySelector('section[aria-label="reader"] .reader') !== null &&
+      container.querySelector('section[aria-label="reader"] .reader-loading') === null,
+    "the conversation drawn",
+  );
 }
 
 function textOf(container: HTMLElement, selector: string): string | null {
@@ -328,36 +329,7 @@ function replyBox(container: HTMLElement): HTMLTextAreaElement | null {
   return container.querySelector<HTMLTextAreaElement>('section[aria-label="reader"] .reply:not([hidden]) .dock-input textarea');
 }
 
-test("Band: an epic whose steering is this row's archiveId shows its line with Answer, Answer opens the epic, and another conversation's epic never shows", (t) => {
-  const asking = makeEpic("rota-export", { steering: "orr-api" });
-  const elsewhere = makeEpic("tide-alerts", { steering: "orr-web" });
-  const epics = askingEpics([asking, "Which tide table?"], [elsewhere, "Ship it?"]);
-  const rows = [
-    row({ key: "api", label: "api", archiveKind: "session", archiveId: "orr-api" }),
-    row({ key: "web", label: "web", archiveKind: "session", archiveId: "orr-web" }),
-  ];
-  return withHead(t.signal, { rows, epics }, async ({ container, transport }) => {
-    await showRow(container, "api");
-    await openConversation(t.signal, container, transport, "api");
-    assert.equal(textOf(container, 'section[aria-label="reader"] .subj.goal .what'), "Goal");
-    assert.deepEqual(bandLines(container), [asking.id], "the api conversation's band names only its own epic");
-    const line = container.querySelector('section[aria-label="reader"] .subj.attention');
-    assert.equal(line?.querySelector(".what b")?.textContent, "rota-export");
-    assert.equal(line?.querySelector(".st")?.textContent, "asks: Which tide table?");
-    assert.equal(line?.querySelector(".end")?.textContent, "Answer ›");
-    await showRow(container, "web");
-    assert.deepEqual(bandLines(container), [elsewhere.id], "the web conversation never shows the api conversation's epic");
-    await showRow(container, "api");
-    await clickOn(container, 'section[aria-label="reader"] .subj.attention');
-    assert.equal(
-      container.querySelector('section[aria-label="epic"]')?.hasAttribute("hidden"),
-      false,
-      "Answer opens the epic",
-    );
-  });
-});
-
-test("Band: an epic this conversation created but another steers is never in its band, and the folded line does not ask for it, while the transcript draws its card", (t) => {
+test("PhoneHead: an epic this conversation created but another steers is not asked for on the folded line, while the transcript draws its card", (t) => {
   const steered = makeEpic("rota-export", { steering: "orr-web" });
   const detail = create(EpicsGetResponseSchema, {
     epic: steered,
@@ -373,10 +345,8 @@ test("Band: an epic this conversation created but another steers is never in its
   return withHead(t.signal, { width: phoneWidth, rows, epics }, async ({ container, transport }) => {
     await showRow(container, "api");
     await openConversation(t.signal, container, transport, "api", {}, created);
-    assert.equal(textOf(container, 'section[aria-label="reader"] .subj.goal .what'), "Goal", "the band is drawn");
     await untilTurn(t.signal, () => container.querySelector('section[aria-label="reader"] .epic-card') !== null, "the created card");
     assert.equal(textOf(container, 'section[aria-label="reader"] .epic-card .slug'), "rota-export", "the transcript draws the created card");
-    assert.deepEqual(bandLines(container), [], "the band names no epic another conversation steers");
     await clickMoreItem(container, "Hide the header");
     assert.equal(foldOf(container), "hidden");
     const compact = container.querySelector('section[aria-label="reader"] .compact');
@@ -438,7 +408,6 @@ test("PhoneHead: under 760px, scrolling off the newest line folds the header to 
     await scrollReader(container, 0);
     assert.equal(foldOf(container), "reading", "a scroll off the newest line folds the header");
     assert.ok(container.querySelector('section[aria-label="reader"] .compact') !== null, "the folded line is drawn");
-    assert.equal(container.querySelector('section[aria-label="reader"] .subject'), null, "the band is not drawn");
     await scrollReader(container, 1600);
     assert.equal(foldOf(container), "open", "returning to the newest line opens the header");
     await scrollReader(container, 0);
@@ -454,8 +423,8 @@ test("PhoneHead: Hide the header keeps it folded in another conversation and aft
     { width: phoneWidth, rows: [row({ key: "api", label: "api" }), row({ key: "web", label: "web" })], headStore: localHeadStore(storageOf(items)) },
     async ({ container, transport, remount }) => {
       await openConversation(t.signal, container, transport, "api");
-      await clickOn(container, 'section[aria-label="reader"] button.fold-head');
-      assert.equal(foldOf(container), "hidden", "the band's hide control folds the header");
+      await clickMoreItem(container, "Hide the header");
+      assert.equal(foldOf(container), "hidden", "More's Hide the header folds the header");
       assert.equal(items.get(headKey), "1", "the hidden setting is kept");
       await showRow(container, "web");
       assert.equal(foldOf(container), "hidden", "another conversation is folded too");

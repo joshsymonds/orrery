@@ -5,7 +5,6 @@ import { create } from "@bufbuild/protobuf";
 import { type JSX, render } from "preact";
 import { act } from "preact/test-utils";
 
-import type { AskLine } from "./asks";
 import {
   ConversationContextSchema,
   ConversationStateSchema,
@@ -74,8 +73,6 @@ function conversationOf(goal: string, tokens: bigint, window: bigint): Conversat
   return { transcript: "", seq: 0n, items: [], oldest: 0n, more: false, state, unfinished: [], queued: [], unsent: [] };
 }
 
-const rotaLine: AskLine = { epic: "rotaplan", slug: "rota-export", text: "asks: Bump the embedded tz database?", way: "Answer" };
-
 const menuOf = (init: Partial<HeadMenu> = {}): HeadMenu => ({
   stripsShown: true,
   toggleStrips: noop,
@@ -95,12 +92,10 @@ function headProps(init: Partial<HeadProps> = {}): HeadProps {
     showStrip: false,
     onBack: noop,
     note: "",
-    lines: [],
     askingWords: "",
     badges: [],
     fold: "open",
     narrow: false,
-    onOpenEpic: noop,
     onFind: noop,
     onHide: noop,
     onShow: noop,
@@ -184,7 +179,7 @@ test("HeadBand: the machine row is its own band after the title row, holding the
     assert.notEqual(band, null, "the machine band is a child of the head");
     assert.equal(titleRow?.querySelector(".pane-strip"), null, "the title row holds no machine row");
     assert.equal(titleRow?.nextElementSibling, band, "the band follows the title row");
-    assert.equal(band?.nextElementSibling?.classList.contains("subject") ?? false, true, "the goal follows the band");
+    assert.equal(band?.nextElementSibling ?? null, null, "nothing follows the band: the goal and the asks are not in the head");
     assert.equal(band?.querySelector(".pane-strip-host")?.textContent ?? null, "vermission");
     assert.notEqual(band?.querySelector(".pane-strip-host svg.icon"), null, "the host is marked with the host icon");
     assert.equal(band?.querySelectorAll(".meter").length, 0, "the band draws no meter");
@@ -360,42 +355,44 @@ test("HeadTitle: a note draws under the row as an alert", async () => {
   });
 });
 
-test("Band: the open head draws the goal and an ask line, and Answer calls onOpenEpic with the epic id", async () => {
+test("HeadTitle: the open head draws no goal and no ask under the title row, round 8's D9", async () => {
   const goal = "Every port’s tide table is cached through December 17 and the warm-up is one command.";
-  const opened: string[] = [];
   await withHead(
-    <Head
-      {...headProps({
-        conversation: conversationOf(goal, 0n, 0n),
-        lines: [rotaLine],
-        onOpenEpic: (epic) => opened.push(epic),
-      })}
-    />,
-    async (container) => {
-      assert.equal(container.querySelector(".subj.goal .what")?.textContent ?? null, "Goal");
-      assert.equal(container.querySelector(".subj.goal .st")?.textContent ?? null, goal);
-      const line = container.querySelector<HTMLElement>("[data-epic='rotaplan']");
-      assert.equal(line?.querySelector(".end")?.textContent ?? null, "Answer ›");
-      await click(line as HTMLElement);
-      assert.deepEqual(opened, ["rotaplan"]);
+    <Head {...headProps({ conversation: conversationOf(goal, 0n, 0n), askingWords: "rota-export asks" })} />,
+    (container) => {
+      const head = container.querySelector(".convo-head");
+      assert.deepEqual(
+        Array.from(head?.children ?? []).map((child) => child.className),
+        ["title-row"],
+        "the head is its title row alone",
+      );
+      assert.equal(head?.textContent?.includes(goal) ?? true, false, "the goal is not drawn");
+      assert.equal(head?.textContent?.includes("rota-export asks") ?? true, false, "the asks are not drawn");
     },
   );
 });
 
-test("Band: the hide control is drawn only when narrow, and calls onHide", async () => {
-  const conversation = conversationOf("Ship the warm-up.", 0n, 0n);
-  let hides = 0;
-  const onHide = () => {
-    hides += 1;
-  };
-  await withHead(<Head {...headProps({ conversation, narrow: false, onHide })} />, (container) => {
-    assert.equal(container.querySelector(".fold-head"), null, "wide, no hide control on the goal");
+test("HeadTitle: the project's name is a link that calls onProject, and is a label without it", async () => {
+  let opened = 0;
+  const row = makeRow({ project: "/home/josh/code/tidepool" });
+  await withHead(<Head {...headProps({ row, onProject: () => (opened += 1) })} />, async (container) => {
+    const name = container.querySelector<HTMLElement>(".crumbs .place");
+    assert.equal(name?.tagName ?? null, "BUTTON");
+    assert.equal(name?.textContent ?? null, "tidepool");
+    await click(name as HTMLElement);
+    assert.equal(opened, 1);
   });
-  await withHead(<Head {...headProps({ conversation, narrow: true, onHide })} />, async (container) => {
-    const hide = container.querySelector<HTMLElement>(".subj.goal .fold-head");
-    assert.equal(hide?.getAttribute("aria-label") ?? null, "Hide the header");
-    await click(hide as HTMLElement);
-    assert.equal(hides, 1);
+  await withHead(<Head {...headProps({ row })} />, (container) => {
+    assert.equal(container.querySelector(".crumbs .place")?.tagName ?? null, "SPAN");
+  });
+});
+
+test("HeadTitle: with no onBack the title row draws no back button", async () => {
+  await withHead(<Head {...headProps({ onBack: undefined })} />, (container) => {
+    assert.equal(container.querySelector(".title-row .back"), null);
+  });
+  await withHead(<Head {...headProps()} />, (container) => {
+    assert.notEqual(container.querySelector(".title-row .back"), null, "given onBack, the back button is drawn");
   });
 });
 
@@ -405,10 +402,10 @@ test("PhoneHead: a folded head draws the title row and CompactHead, never the st
     host: "halyard",
     stats: [{ label: "cpu", value: "71%", percent: 71, level: "warn" }],
   });
-  const props = headProps({ conversation, host, showStrip: true, lines: [rotaLine], narrow: true, askingWords: "rota-export asks" });
+  const props = headProps({ conversation, host, showStrip: true, narrow: true, askingWords: "rota-export asks" });
   await withHead(<Head {...props} fold="open" />, (container) => {
     assert.notEqual(container.querySelector(".machine-band"), null, "open draws the machine band");
-    assert.notEqual(container.querySelector(".subject"), null, "open draws the band");
+    assert.equal(container.querySelector(".compact"), null, "open draws no folded line");
   });
   await withHead(<Head {...props} fold="reading" />, (container) => {
     assertFolded(container);
@@ -418,42 +415,35 @@ test("PhoneHead: a folded head draws the title row and CompactHead, never the st
   });
 });
 
-// assertFolded checks what a folded head draws: the title row and the folded line, and no strip and no band.
+// assertFolded checks what a folded head draws: the title row and the folded line, and no strip.
 function assertFolded(container: HTMLElement): void {
   assert.notEqual(container.querySelector(".title-row"), null, "the title row is drawn");
   assert.notEqual(container.querySelector(".compact"), null, "the folded line is drawn");
   assert.equal(container.querySelector(".machine-band"), null, "the machine band is not drawn");
-  assert.equal(container.querySelector(".subject"), null, "the band is not drawn");
 }
 
 test("PhoneHead: a tap on the folded line calls onShow", async () => {
   let shows = 0;
-  let opens = 0;
   await withHead(
     <Head
       {...headProps({
         fold: "reading",
         narrow: true,
-        lines: [rotaLine],
         onShow: () => {
           shows += 1;
-        },
-        onOpenEpic: () => {
-          opens += 1;
         },
       })}
     />,
     async (container) => {
       await click(container.querySelector(".compact") as HTMLElement);
       assert.equal(shows, 1);
-      assert.equal(opens, 0);
     },
   );
 });
 
 test("PhoneHead: with asking words the folded line is attention and draws them", async () => {
   await withHead(
-    <Head {...headProps({ fold: "reading", narrow: true, askingWords: "rota-export asks", lines: [rotaLine] })} />,
+    <Head {...headProps({ fold: "reading", narrow: true, askingWords: "rota-export asks" })} />,
     (container) => {
       assert.equal(container.querySelector(".compact")?.classList.contains("attention") ?? false, true);
       assert.equal(container.querySelector(".cask")?.textContent ?? null, "rota-export asks");

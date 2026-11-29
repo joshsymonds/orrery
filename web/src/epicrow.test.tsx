@@ -56,7 +56,7 @@ function contractItem(): ContractItem {
 async function withRow(
   hung: Hung,
   check: (container: HTMLElement) => void | Promise<void>,
-  options: { current?: boolean; currentStep?: string; onSelect?: (key: string) => void } = {},
+  options: { current?: boolean; currentStep?: string; cardHost?: string; onSelect?: (key: string) => void } = {},
 ): Promise<void> {
   const window = installTestDom();
   const container = document.createElement("div");
@@ -66,6 +66,7 @@ async function withRow(
       now={now}
       current={options.current ?? false}
       currentStep={options.currentStep}
+      cardHost={options.cardHost}
       onSelect={options.onSelect ?? (() => {})}
     />
   );
@@ -170,22 +171,34 @@ test("InboxTree EpicRow count reads requirements proven out of all of them", () 
   assert.equal(epicRowWords(epicNode(listedEpic("tidepool/offline-tables")), now).count, "6 of 6 proven");
 });
 
-// A contract's row: its version, its state in words with its age, and the ask it waits on.
+// A contract's row, as round 8 draws it: its version, "contract" with its state and its care, and what it asks.
 
-test("InboxTree EpicRow contract row reads its version, contract · proposed with its age, and its ask", () => {
+test("InboxTree EpicRow contract row reads its version, contract · proposed with its care, and its ask", () => {
   const words = epicRowWords(contractItem(), now);
-  assert.equal(words.count, "v2");
-  assert.equal(words.words, "contract · proposed · 26 min ago");
-  assert.equal(words.blocker, "waits to be read and accepted");
+  assert.equal(words.version, "v2");
+  assert.equal(words.count, "");
+  assert.equal(words.words, "contract · proposed · serious care");
+  assert.equal(words.blocker, "ready for you to read and accept");
+});
+
+test("InboxTree EpicRow contract row asks for its open decisions, and an accepted or set-aside one asks nothing", () => {
+  const base = contracts.contracts[0];
+  const item = (contract: Contract): ContractItem => ({ kind: "contract", key: `contract:${contract.id}`, contract });
+  assert.equal(epicRowWords(item({ ...base, openDecisions: 1n }), now).blocker, "1 decision is yours");
+  assert.equal(epicRowWords(item({ ...base, openDecisions: 6n }), now).blocker, "6 decisions are yours");
+  const accepted = epicRowWords(item({ ...base, state: "accepted" }), now);
+  assert.equal(accepted.words, "contract · accepted · serious care");
+  assert.equal(accepted.blocker, "");
+  assert.equal(epicRowWords(item({ ...base, state: "set_aside" }), now).words, "contract · set aside · serious care");
 });
 
 test("InboxTree EpicRow an epic whose contract is proposed draws as the contract's row", () => {
   const tide = listedEpic("tidepool/tide-alerts");
   const contract = contracts.contracts[0];
   const words = epicRowWords(epicNode(tide, contract), now);
-  assert.equal(words.count, "v2");
-  assert.equal(words.words, "contract · proposed · 26 min ago");
-  assert.equal(words.blocker, "waits to be read and accepted");
+  assert.equal(words.version, "v2");
+  assert.equal(words.words, "contract · proposed · serious care");
+  assert.equal(words.blocker, "ready for you to read and accept");
 });
 
 test("InboxTree EpicRow contract row draws the contract's mark and its name, with no EpicMark", () =>
@@ -195,22 +208,23 @@ test("InboxTree EpicRow contract row draws the contract's mark and its name, wit
     assert.equal(container.querySelectorAll(".epicmark").length, 0);
     assert.equal(textOf(container, ".title"), "tide-alerts");
     assert.equal(textOf(container, ".age"), "v2");
-    assert.equal(textOf(container, ".l2"), "contract · proposed · 26 min ago");
+    assert.equal(textOf(container, ".l2"), "contract · proposed · serious care");
     assert.equal(container.querySelectorAll(".l3 svg.icon").length, 1);
-    assert.equal(textOf(container, ".l3"), "waits to be read and accepted");
+    assert.equal(textOf(container, ".l3"), "ready for you to read and accept");
+    assert.equal(container.querySelectorAll(".row.epic.contract.waits").length, 1, "a proposed contract's row waits");
   }));
 
-// The row draws the epic's mark, name, count, words and blocker.
+// The row draws the epic's mark, its name alone on the first line, its words with its count, and its blocker.
 
-test("InboxTree EpicRow row draws the mark, slug with its count, words, and the blocker led by a question mark", () => {
+test("InboxTree EpicRow row draws the mark, the slug alone, words with the count, and the blocker led by a question mark", () => {
   const hung = epicNode(listedEpic("lighthouse/rota-export"));
   const words = epicRowWords(hung, now);
   return withRow(hung, (container) => {
     assert.equal(container.querySelectorAll(".row.epic").length, 1);
     assert.equal(container.querySelectorAll(".epicmark").length, 1);
     assert.equal(textOf(container, ".title"), "rota-export");
-    assert.equal(textOf(container, ".age"), words.count);
-    assert.equal(textOf(container, ".l2"), "building · 49 min");
+    assert.equal(container.querySelector(".age"), null, "an epic's first line is its name alone");
+    assert.equal(textOf(container, ".l2"), `building · 49 min · ${words.count}`);
     assert.equal(container.querySelectorAll(".l3 svg.icon").length, 1);
     assert.equal(textOf(container, ".l3"), "waits on your answer · 2 min");
   });
@@ -227,6 +241,28 @@ test("InboxTree EpicRow mark takes the ok tone at its centre, with a check, when
     assert.equal(container.querySelector("svg.epicmark g.centre")?.getAttribute("data-tone"), "ok");
     assert.equal(container.querySelectorAll("svg.epicmark g.centre path").length, 1);
   }));
+
+test("InboxTree EpicRow an ended epic with no detail draws the mark of how it ended and no count, never epic unavailable", () => {
+  const shipped = listedEpic("orrery/holder-scopes");
+  const bare: EpicNode = { kind: "epic", key: `epic:${shipped.id}`, block: blockOf(shipped, undefined), listed: shipped, contract: null };
+  return withRow(bare, (container) => {
+    assert.equal(container.querySelector("svg.epicmark g.centre")?.getAttribute("data-tone"), "ok", "a shipped epic's mark");
+    assert.equal(container.textContent?.includes("unavailable") ?? true, false);
+    assert.equal(textOf(container, ".l2")?.startsWith("shipped · ") ?? false, true);
+  });
+});
+
+test("InboxTree EpicRow draws its host only when it is not the host its project's card names", async () => {
+  const onVermissian = listedEpic("lighthouse/rota-export", (epic) => {
+    epic.host = "vermissian";
+  });
+  await withRow(epicNode(onVermissian), (container) => {
+    assert.equal(container.querySelector(".l2 .host-label"), null, "the card names the host already");
+  }, { cardHost: "vermissian" });
+  await withRow(epicNode(onVermissian), (container) => {
+    assert.equal(textOf(container, ".l2")?.startsWith("vermissian · ") ?? false, true, "another card's host is drawn");
+  }, { cardHost: "halyard" });
+});
 
 test("InboxTree EpicRow an ended epic's row reads ended", () =>
   withRow(epicNode(listedEpic("orrery/holder-scopes")), (container) => {

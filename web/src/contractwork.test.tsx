@@ -215,13 +215,15 @@ async function drawRecord(
   }
 }
 
-test("ContractWork: an accepted contract whose Get carries work opens on its work, and the document follows it on the same page", async (t) => {
+test("ContractWork: an accepted contract whose Get carries work draws it under the document's title and facts, before its sections, as round 8 does", async (t) => {
   await drawRecord(t, withWorkGet(tideAccepted), { hasEpic: true, onOpenEpic: () => undefined }, (container) => {
-    const [first, second] = Array.from(container.querySelector(".contract-record")?.children ?? []);
-    assert.ok(first !== undefined && first.classList.contains("contract-work"), "the work is drawn first");
-    assert.ok(second !== undefined && second.classList.contains("contract"), "the contract document follows the work");
+    const document = container.querySelector(".contract-record > article.contract");
+    assert.ok(document !== null, "the contract document is drawn");
+    const [first, second] = Array.from(document.children);
+    assert.ok(first !== undefined && first.classList.contains("dline"), "the title and facts come first");
+    assert.ok(first.querySelector("h2") !== null, "the document's title is in its first part");
+    assert.ok(second !== undefined && second.classList.contains("contract-work"), "the work follows the title and facts");
     assert.equal(container.querySelectorAll(".contract-work").length, 1);
-    assert.ok(second.querySelector(".dline h2") !== null, "the document's title is drawn after the work");
     assert.deepEqual(
       all(container, "[data-requirement]").map((row) => row.getAttribute("data-requirement")),
       ["R3", "R1", "R2", "R4"],

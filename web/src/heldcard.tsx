@@ -6,12 +6,20 @@ import { type MarkDetail, markDetailOf } from "./epicrow";
 import { Icon } from "./glyphs";
 import type { HeldKind, HeldMove, HeldThing } from "./held";
 
-// HeldCardProps are the held thing a desk's card draws, its title, the motion of the change that holds it, the press that
-// folds the card back, the epic's mark, and what the card holds. mark is the detail the EpicMark EpicRow draws for the epic
-// reads, and null for a design or a contract, whose marks need no counts.
+// HeldParent is the design a held contract or epic belongs to: its title, and the press that holds the design instead.
+export interface HeldParent {
+  title: string;
+  onGo: () => void;
+}
+
+// HeldCardProps are the held thing a desk's card draws, its title, the design it belongs to, the motion of the change that
+// holds it, the press that folds the card back, the epic's mark, and what the card holds. mark is the detail the EpicMark
+// EpicRow draws for the epic reads, and null for a design or a contract, whose marks need no counts.
 export interface HeldCardProps {
   thing: HeldThing;
   title: string;
+  // parent is the design a contract or an epic belongs to, drawn as a link before the title (D15); absent, none is drawn.
+  parent?: HeldParent;
   move: HeldMove;
   mark: MarkDetail | null;
   onFoldBack: () => void;
@@ -37,10 +45,11 @@ function heldMark(kind: HeldKind, mark: MarkDetail | null): JSX.Element {
 
 // HeldCard draws the held card at the desk: the held thing as a rounded card set into its conversation on the right, joined
 // by necks to its inbox row, with Fold back at its left in place of Close. Its head begins with Fold back, on the spine that
-// runs down its left edge, then the mark and the kind word of its row and its title. Its body is the children, and scrolls on
-// its own. data-move names move, whose motion style.css draws. A press on Fold back calls onFoldBack.
+// runs down its left edge, then the mark and the kind word of its row, the design it belongs to as a link and a slash when
+// it has one, and its title. Its body is the children, and scrolls on its own. data-move names move, whose motion style.css
+// draws. A press on Fold back calls onFoldBack, and a press on the design's name calls its onGo.
 export function HeldCard(props: HeldCardProps): JSX.Element {
-  const { thing, title, move, mark, onFoldBack, children } = props;
+  const { thing, title, parent, move, mark, onFoldBack, children } = props;
   return (
     <article class="held-card" data-kind={thing.kind} data-move={move === "" ? undefined : move} aria-label={title}>
       <span class="held-spine" aria-hidden="true" />
@@ -54,6 +63,16 @@ export function HeldCard(props: HeldCardProps): JSX.Element {
           {heldMark(thing.kind, mark)}
         </span>
         <span class="held-kind">{thing.kind}</span>
+        {parent !== undefined && (
+          <>
+            <button type="button" class="held-parent" onClick={() => parent.onGo()}>
+              {parent.title}
+            </button>
+            <span class="held-slash" aria-hidden="true">
+              /
+            </span>
+          </>
+        )}
         <span class="held-title">{title}</span>
       </header>
       <div class="held-body">{children}</div>

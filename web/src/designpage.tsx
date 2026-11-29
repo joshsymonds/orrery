@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 
-import { DesignCard } from "./designcard";
+import { DesignCard, type DesignCardProps } from "./designcard";
 import { DesignSteelman } from "./designsteelman";
 import type {
   Design,
@@ -117,7 +117,15 @@ function Decided({ delegations }: { delegations: DesignDelegation[] }): JSX.Elem
 
 // Contracts draws the design's contracts through DesignCard, under a head that counts them. It draws nothing for a design
 // with no contracts.
-function Contracts({ design, onOpenContract }: { design: Design; onOpenContract: (id: string) => void }): JSX.Element | null {
+function Contracts({
+  design,
+  onOpenContract,
+  card,
+}: {
+  design: Design;
+  onOpenContract: (id: string) => void;
+  card?: DesignPageProps["card"];
+}): JSX.Element | null {
   if (design.contracts.length === 0) {
     return null;
   }
@@ -127,7 +135,7 @@ function Contracts({ design, onOpenContract }: { design: Design; onOpenContract:
         <span class="name">Contracts</span>
         <span class="n">{design.contracts.length}</span>
       </div>
-      <DesignCard design={design} onOpenContract={onOpenContract} />
+      <DesignCard design={design} onOpenContract={onOpenContract} {...card} />
     </section>
   );
 }
@@ -389,6 +397,9 @@ export interface DesignPageProps {
   error: string;
   onOpenContract: (id: string) => void;
   onAnswer: (question: bigint, answer: QuestionAnswer) => Promise<void>;
+  // card is what the contracts' DesignCard draws beside the design itself: the listed contracts, the tree's epics, the
+  // press that opens an epic, and now. Absent, the contracts draw with no version, care or epic line.
+  card?: Pick<DesignCardProps, "contracts" | "epicOf" | "onOpenEpic" | "now">;
 }
 
 // DesignPage draws a design's page in round 8's order: its stage strip, what the Director decided for the owner, its
@@ -396,7 +407,7 @@ export interface DesignPageProps {
 // questions and the research come from the record's stage. While the record is loading the page draws a loading line in
 // the strip's place, and with an error it draws the error line there; a record with no stage draws the line that says so
 // there. A part the record does not hold is not drawn.
-export function DesignPage({ design, get, error, onOpenContract, onAnswer }: DesignPageProps): JSX.Element {
+export function DesignPage({ design, get, error, onOpenContract, onAnswer, card }: DesignPageProps): JSX.Element {
   const staged =
     error === "" && get !== null && get.stage !== undefined
       ? { stage: get.stage, approaches: get.approaches, log: get.log }
@@ -415,7 +426,7 @@ export function DesignPage({ design, get, error, onOpenContract, onAnswer }: Des
     <div class="design-page">
       {stageLine}
       {get !== null && <Decided delegations={get.delegations} />}
-      <Contracts design={design} onOpenContract={onOpenContract} />
+      <Contracts design={design} onOpenContract={onOpenContract} card={card} />
       {staged !== null && <DesignSteelman stage={staged.stage} />}
       {get !== null && <Approaches approaches={get.approaches} choice={get.choice} />}
       {staged !== null && <Questions questions={staged.stage.questions} log={staged.log} onAnswer={onAnswer} />}

@@ -355,16 +355,13 @@ function settleLines(signal: AbortSignal, container: HTMLElement): Promise<void>
 // onSession opens the conversation of s1, which alpha steers, where a phone's conversation shows its strip.
 const onSession: Setup = { rows: [steererRow()], epics: view([alpha]), address: sessionAddress };
 
-test("TileStrip: under 760px the band holds the header's hide control, with no strip, no rail and no side panel", (t) =>
+test("TileStrip: under 760px the head draws no band under it, with no strip, no rail and no side panel", (t) =>
   withPhone(t.signal, onSession, async ({ container, server }) => {
     await feed(t.signal, server, "s1", background);
     await settleLinks(t.signal, container);
     assert.equal(container.querySelector("aside.rail"), null, "no rail is drawn");
     assert.equal(container.querySelector("aside.rpanel"), null, "no side panel is drawn");
-    const goal = container.querySelector<HTMLElement>(".subj.goal");
-    assert.ok(goal !== null, "the band's goal line is drawn");
-    assert.equal(goal.querySelectorAll(".fold-head").length, 1, "the hide control is drawn on the band's goal line");
-    assert.equal(container.querySelectorAll(".fold-head").length, 1, "the hide control is drawn once");
+    assert.equal(container.querySelector(".subject"), null, "no band is drawn under the head");
     assert.deepEqual(
       activityLines(container).map((line) => line.querySelector(".who")?.textContent),
       ["Explore", "agent", "shell"],

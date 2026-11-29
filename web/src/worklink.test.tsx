@@ -147,12 +147,10 @@ function headWith(links: WorkLinkItem[] | undefined, narrow: boolean): JSX.Eleme
       showStrip={false}
       onBack={noop}
       note=""
-      lines={[]}
       askingWords=""
       badges={[]}
       fold="open"
       narrow={narrow}
-      onOpenEpic={noop}
       onFind={noop}
       onHide={noop}
       onShow={noop}
@@ -177,6 +175,24 @@ test("WorkLink: the links follow the title inside the title row", async () => {
     assert.ok(title.compareDocumentPosition(drawn) & Node.DOCUMENT_POSITION_FOLLOWING, "the links come after the title");
     assertNone(drawn.closest(".crumbs"), "the links are not a crumb");
     assert.equal(title.textContent, "Orrery work links");
+  });
+});
+
+test("WorkLink: under 760px the links stand on the crumbs' first line after the project's name, and the title keeps its own line", async () => {
+  await withDom((container) => {
+    const links = workLinksOf(session, [makeDesign("d1", "Round 8 links")], noEpics, []);
+    draw(container, headWith(links, true));
+
+    const crumbs = one(container, ".title-row .crumbs");
+    assert.deepEqual(
+      Array.from(crumbs.children)
+        .filter((child) => !child.classList.contains("sep"))
+        .map((child) => child.className),
+      ["crumb place project-name", "crumb work", "crumb here"],
+      "the project, then the links, then the title",
+    );
+    assert.deepEqual(namesOf(one(crumbs, ".crumb.work")), ["Round 8 links"]);
+    assertNone(container.querySelector(".title-row .acts .wlinks"), "the commands hold no links on the phone");
   });
 });
 

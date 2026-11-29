@@ -31,13 +31,15 @@ export type Refetch = ReadonlySet<string>;
 // changed.
 export const changedOnly: Refetch = new Set<string>();
 
-// loadEpics reads the epic list and the contract list at once, then the detail of each live epic it needs. A load needs
-// a live epic when it holds no detail for it, when its listed message differs, in any field, from the one held with it,
-// or when refetch names it. A failed Epics.List resolves no epics or designs, asks for no detail, keeps held and reports
+// loadEpics reads the epic list and the contract list at once, then the detail of each epic it draws from its detail that
+// it needs. It draws a live epic from its detail, and an ended, unarchived epic a design owns, which the inbox draws in
+// the design's well with its count and its mark; any other ended epic stays in epics but is never asked for or held,
+// whatever refetch names. A load needs an epic when it holds no detail for it, when its listed message differs, in any
+// field, from the one held with it, or when refetch names it, so an ended epic is asked for once, and again only if its
+// listed message changes. A failed Epics.List resolves no epics or designs, asks for no detail, keeps held and reports
 // the fixed error. A returned Epics.List carries its designs. A failed Epics.Get keeps that epic's held detail and listed
-// message, or leaves the epic out of details when it held none. A folded epic stays in epics but is never asked for or
-// held, whatever refetch names. A failed Contracts.List keeps the contracts the caller holds, and reports no error. A
-// returned contract list is the listed one, in list order.
+// message, or leaves the epic out of details when it held none. A failed Contracts.List keeps the contracts the caller
+// holds, and reports no error. A returned contract list is the listed one, in list order.
 export async function loadEpics(
   clients: ReturnType<typeof createClients>,
   held: ReadonlyMap<string, HeldEpic>,
@@ -54,8 +56,9 @@ export async function loadEpics(
   }
   const { epics, designs } = epicsAnswer.value;
 
-  const live = epics.filter((epic) => epic.live);
-  const asked = live.filter(
+  const designed = new Set(designs.flatMap((design) => design.contracts.flatMap((contract) => [contract.id, contract.epic])));
+  const detailed = epics.filter((epic) => epic.live || (!epic.archived && designed.has(epic.id)));
+  const asked = detailed.filter(
     (epic) => refetch.has(epic.id) || !unchanged(held.get(epic.id), epic),
   );
   const answers = await Promise.allSettled(asked.map((epic) => clients.epics.get({ id: epic.id })));
@@ -68,7 +71,7 @@ export async function loadEpics(
 
   const next = new Map<string, HeldEpic>();
   const details = new Map<string, EpicsGetResponse>();
-  for (const epic of live) {
+  for (const epic of detailed) {
     const entry = fetched.get(epic.id) ?? held.get(epic.id);
     if (entry !== undefined) {
       next.set(epic.id, entry);
@@ -78,7 +81,7 @@ export async function loadEpics(
   return { epics, details, held: next, contracts: listedContracts, designs, error: "" };
 }
 
-// unchanged reports whether a live epic holds a detail fetched against a listed message equal to listed.
+// unchanged reports whether an epic holds a detail fetched against a listed message equal to listed.
 function unchanged(heldEpic: HeldEpic | undefined, listed: Epic): boolean {
   return heldEpic !== undefined && equals(EpicSchema, heldEpic.listed, listed);
 }

@@ -68,6 +68,9 @@ interface ContractBodyProps {
   // onAbout, when given, gives each row a control that talks about it.
   onAbout?: (about: RowAbout) => void;
   irreversibleRef?: Ref<HTMLElement>;
+  // work is the work of an accepted contract, drawn under the decision line and before the sections (round 8,
+  // subject-contract). Absent, nothing is drawn there.
+  work?: ComponentChildren;
 }
 
 const noMarks: DocMarks = {
@@ -78,7 +81,8 @@ const noMarks: DocMarks = {
   version: 0,
 };
 
-// ContractBody draws a contract as the contract document: its decision line, then its ten sections in order, each under its
+// ContractBody draws a contract as the contract document: its decision line, then its work when given, then its ten sections
+// in order, each under its
 // name with its column names, how-bad chips, id chips by kind, attention marks and changed chips. Every text is a child
 // of its element, so no markup in a field becomes an element.
 export function ContractBody(props: ContractBodyProps): JSX.Element {
@@ -137,6 +141,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
           {props.facts}
         </div>
       </section>
+      {props.work}
 
       <Section name="What you asked for" changed={changedIn("intent")}>
         <p class="intent">{contract.intent}</p>
