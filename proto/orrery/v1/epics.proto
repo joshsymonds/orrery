@@ -220,7 +220,7 @@ message EpicQuestion {
   // The label the question is filed under, kebab-case. Empty for a question stored before labels.
   string label = 5;
 
-  // The choices the question declares. The owner may also answer with other, which every question offers.
+  // The choices the question declares. The owner may also answer with other when offers_other is set.
   repeated EpicQuestionChoice choices = 6;
 
   // The choice the question recommends, with why and how sure the planner is. Unset when it recommends none.
@@ -242,6 +242,9 @@ message EpicQuestion {
   // epic and the question is not escalated. The owner is asked once the steerer escalates it, and is asked every open
   // question of an epic no steering session hears.
   bool steerer_held = 12;
+
+  // Whether the question offers other: the owner may answer with words of their own rather than a declared choice.
+  bool offers_other = 13;
 }
 
 // EpicQuestionChoice is one choice a planner question declares.
