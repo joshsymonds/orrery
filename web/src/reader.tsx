@@ -739,12 +739,15 @@ function itemBody({
 }
 
 // AskedQuestions draws each question an asked design item names as its own thread, with the box and Accept the design page
-// draws, read from the design's record and given the log lines that name it. In each question's place it draws the loading
-// line while the record has not loaded, the record's error when its read failed, and the line that says so when the record
-// holds no stage or no such question. None of these is a stand-in for the question.
+// draws, read from the design's record and given the log lines that name it. Where the design calls open a design, each
+// thread's head links "also in the design", which holds the design open at the question's own thread (round 8, the
+// question threads). In each question's place it draws the loading line while the record has not loaded, the record's error
+// when its read failed, and the line that says so when the record holds no stage or no such question. None of these is a
+// stand-in for the question.
 function AskedQuestions({ design, questions }: { design: string; questions: bigint[] }): JSX.Element {
   const calls = useContext(designCallsContext);
   const record = calls?.records.get(design);
+  const openDesign = calls?.openDesign;
   return (
     <>
       {questions.map((id) => {
@@ -773,6 +776,7 @@ function AskedQuestions({ design, questions }: { design: string; questions: bigi
             lines={record.get.log.filter((line) => line.ids.includes(`Q${id}`))}
             place="conversation"
             onAnswer={(answer) => calls.answer(design, id, answer)}
+            onOther={openDesign === undefined ? undefined : () => openDesign(design, `Q${id}`)}
           />
         );
       })}

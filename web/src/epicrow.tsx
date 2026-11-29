@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 
-import { leftWords } from "./designwords";
+import { contractLeftWords } from "./designrows";
 import { EpicMark } from "./epicmark";
 import { blockerLine } from "./epicpage";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
@@ -91,7 +91,7 @@ export function epicRowWords(hung: Hung, now: number, questions = 0): EpicRowWor
       version: `v${contract.version}`,
       count: "",
       words: ["contract", contractStateWord(contract.state), care].filter((part) => part !== "").join(" · "),
-      blocker: contract.state === proposedState ? leftWords(Number(contract.openDecisions), questions) : "",
+      blocker: contract.state === proposedState ? contractLeftWords(Number(contract.openDecisions), questions) : "",
       newest: "",
     };
   }

@@ -96,6 +96,18 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // QuestionThread draws one design question with its own thread, its own answer box and Accept, in the conversation and in the
   // design. Round 6 draws the Ask alone, with no thread and no box of its own.
   "question-thread": { replacement: "Ask", epic: "F3" },
+  // WhoTag draws one of the three makers a design's record names, you, the Director or orreryd, as a tag of one shape (round 8,
+  // DECISIONS.md F4). Round 6 draws no maker's tag; its Chip stands nearest.
+  "who-tag": { replacement: "Chip", epic: "F4" },
+  // DesignEndedBar stands where an ended conversation's dock was while a design it worked is still open, and continues the
+  // design in a new conversation (round 8, design-convo-ended). Round 6 draws the Dock's ended state, which stands nearest.
+  "design-ended-bar": { replacement: "Dock", epic: "F3" },
+  // DelegatedBanner heads a design, or a contract decided under it, with the owner's delegation and what the Director did
+  // under it (round 8, delegated-told). Round 6 draws no delegation; its InlineNote stands nearest.
+  "delegated-banner": { replacement: "InlineNote", epic: "F4" },
+  // DecidedForYou lists every decision the Director made for the owner, one table per kind (round 8, delegated-read-after).
+  // Round 6 draws no such list; its RequirementTable stands nearest, for a table of rows.
+  "decided-for-you": { replacement: "RequirementTable", epic: "F4" },
   // DesignSteelman draws a design's steelman: its budget's two cells in words, each discovery and closure pass, and the ledger
   // of its findings with who decided each. Round 6 draws no design's steelman; its stage track stands nearest, for the budget.
   "design-steelman": { replacement: "Track", epic: "F4" },

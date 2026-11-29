@@ -2,7 +2,7 @@ import type { JSX } from "preact";
 
 import { designName } from "./convorow";
 import { elapsed } from "./dockwords";
-import { stepWords } from "./designwords";
+import { stepWords } from "./designrows";
 import type { DesignStep } from "./gen/orrery/v1/designs_pb";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon, StateGlyph } from "./glyphs";

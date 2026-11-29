@@ -5,7 +5,7 @@ import { Ask, AskLine } from "./ask";
 import { epicAsk, epicProject } from "./askmodel";
 import { Block } from "./blocks";
 import { type EpicCalls, useEpicReading } from "./card";
-import { stepOfRecords } from "./designwords";
+import { stepOfRecords } from "./designrows";
 import { EpicMark } from "./epicmark";
 import { type MarkDetail, markDetailOf } from "./epicrow";
 import type { StepFacts } from "./gen/orrery/v1/orrery_pb";

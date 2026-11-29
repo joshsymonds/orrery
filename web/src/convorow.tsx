@@ -7,7 +7,7 @@ import {
   orderWaitOf,
   ownsNothingState,
   runningStepsOf,
-} from "./designwords";
+} from "./designrows";
 import { EpicRow } from "./epicrow";
 import { Icon, StateGlyph } from "./glyphs";
 import type { HeldMove, HeldThing } from "./held";

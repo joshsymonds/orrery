@@ -418,7 +418,8 @@ test("ContractMine: a design question the contract carries is a thread among its
     assert.ok(one(section, ".sec").classList.contains("attention"));
     assert.equal(one(section, ".sec .n").textContent, "1");
     const thread = one(section, '.ask.qthread[aria-label="question Q3"]');
-    assert.ok(thread.querySelector("textarea") !== null, "the design's question has its own box");
+    // Round 8's thread box is one line (DECISIONS.md F2's QuestionThread), an input named answer.
+    assert.ok(thread.querySelector('input[aria-label="answer"]') !== null, "the design's question has its own box");
     assert.equal(section.querySelectorAll(".inote.ok").length, 0, "none is not said while a question is open");
   });
 });

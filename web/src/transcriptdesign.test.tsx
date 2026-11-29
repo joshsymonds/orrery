@@ -41,9 +41,9 @@ const record = create(DesignsGetResponseSchema, {
   stage: {
     steps: [{ step: "st1", kind: "closure", subject: "the revised drafts", status: "running" }],
     questions: [
-      { id: 1n, text: "Who hears?", answer: "As guessed", accepted: true, maker: { kind: "owner_serve" } },
-      { id: 2n, text: "How soon?", answer: "Office and the pilots.", maker: { kind: "owner_conversation", quote: "Office and the pilots." } },
-      { id: 3n, text: "Late?", answer: "Send it late", maker: { kind: "conversation", reason: "a late alert still stops a berth" } },
+      { id: 1n, text: "Who hears?", answer: "As guessed", answered: 5n, accepted: true, maker: { kind: "owner_serve" } },
+      { id: 2n, text: "How soon?", answer: "Office and the pilots.", answered: 5n, maker: { kind: "owner_conversation", quote: "Office and the pilots." } },
+      { id: 3n, text: "Late?", answer: "Send it late", answered: 5n, maker: { kind: "conversation", reason: "a late alert still stops a berth" } },
       { id: 4n, text: "Where?", answer: "" },
     ],
     ledger: [{ id: "D4", disposition: "adopted" }],
@@ -198,6 +198,22 @@ test("Transcript: a design item draws as a one-line DesignBlock, whose link open
     assert.deepEqual(opened, [`${design}#Q1`]);
     assert.equal(styleDeclaration(".reader .design-record .design-ref", "color"), "var(--o-role-ref)");
     assertNone(container.querySelector(".design-line"), "no round 6 design line is drawn");
+  }));
+
+test("Transcript: a question the conversation asks links also in the design, which opens the design at its thread", () =>
+  withDom((container) => {
+    const opened: string[] = [];
+    const asked = designItem("asked", ["Q4"], "Where?");
+    draw(container, withDesignCalls(callsOf(opened), <Reader conversation={conversationOf([asked])} seenAt={Infinity} open={false} />));
+    const link = container.querySelector<HTMLElement>('section[aria-label="question Q4"] button.qt-other');
+    assert.equal(link?.textContent, "also in the design");
+    act(() => {
+      link?.click();
+    });
+    assert.deepEqual(opened, [`${design}#Q4`]);
+    const unopened: DesignCalls = { ...callsOf([]), openDesign: undefined };
+    draw(container, withDesignCalls(unopened, <Reader conversation={conversationOf([asked])} seenAt={Infinity} open={false} />));
+    assertNone(container.querySelector(".qt-other"), "with nothing to open the design, the thread links nowhere");
   }));
 
 test("Transcript: a refused write draws its call's line and, after it, the refused line, outside any run", () =>

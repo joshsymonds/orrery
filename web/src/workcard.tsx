@@ -10,7 +10,7 @@ import {
   orderWaitOf,
   runningStepsOf,
   startWords,
-} from "./designwords";
+} from "./designrows";
 import { EpicMark } from "./epicmark";
 import { type MarkDetail, epicRowWords, markDetailOf, nodeMarkDetail, unreachedMark } from "./epicrow";
 import type { Contract } from "./gen/orrery/v1/contracts_pb";

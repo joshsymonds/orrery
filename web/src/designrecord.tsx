@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 
-import { designMark, designName } from "./convorow";
+import { designName } from "./convorow";
 import { contractSlug } from "./contracts";
 import type { DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
@@ -14,10 +14,6 @@ import { Icon, type IconName } from "./glyphs";
 // or badly, something that asks, or a quiet one.
 export type RecordTone = "you" | "engine" | "ok" | "bad" | "attention" | "quiet";
 
-// RecordMark is the mark that leads a record's line: an icon, or the design's mark, or the steelman's shield, which the
-// icons do not hold.
-export type RecordMark = IconName | "design" | "steel";
-
 // RecordLink is what a record's link opens: the design, with the anchor of a question on its page when it names one, or a
 // contract by its id.
 export type RecordLink = { kind: "design"; design: string; anchor: string } | { kind: "contract"; id: string };
@@ -26,16 +22,13 @@ export type RecordLink = { kind: "design"; design: string; anchor: string } | { 
 // nothing), and its link's words and what it opens.
 export interface RecordLook {
   tone: RecordTone;
-  mark: RecordMark;
+  mark: IconName;
   label: string;
   text: string;
   more: string;
   ref: string;
   link: RecordLink;
 }
-
-// steelMark is the steelman's shield, round 8's steel icon, drawn on the 16 grid as glyphs draws its icons.
-const steelMark = "M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4zM5.8 8l1.6 1.6 2.9-3.2";
 
 // wordsOf is the words a design item's record was stored with: serve writes the item's text as its what, then its words
 // after a line break.
@@ -67,7 +60,7 @@ function questionNumber(id: string): bigint | null {
 function answeredHow(record: DesignsGetResponse | undefined, id: string): { how: string; you: boolean } {
   const number = questionNumber(id);
   const question = number === null ? undefined : record?.stage?.questions.find((candidate) => candidate.id === number);
-  if (question === undefined || question.answer === "") {
+  if (question === undefined || question.answered === 0n) {
     return { how: "", you: true };
   }
   const maker = question.maker;
@@ -95,7 +88,7 @@ export function recordLook(item: ConversationItem, record: DesignsGetResponse | 
   const toDesign: RecordLink = { kind: "design", design, anchor: "" };
   const look = (
     tone: RecordTone,
-    mark: RecordMark,
+    mark: IconName,
     label: string,
     text: string,
     more = "",
@@ -207,18 +200,10 @@ export function refusedLook(design: string): RecordLook {
 // more after a middot in quiet ink, and at its end the link's words and a chevron, a button that calls onOpen with what the
 // link opens. With no onOpen the link draws as words, and opens nothing.
 export function DesignBlock({ look, onOpen }: { look: RecordLook; onOpen?: (link: RecordLink) => void }): JSX.Element {
-  const mark =
-    look.mark === "design" || look.mark === "steel" ? (
-      <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
-        <path d={look.mark === "design" ? designMark : steelMark} />
-      </svg>
-    ) : (
-      <Icon name={look.mark} />
-    );
   return (
     <div class={`block oneline design-record ${look.tone}`} data-shape="block" data-tone={look.tone} data-mark={look.mark}>
       <div class="head">
-        {mark}
+        <Icon name={look.mark} />
         <span class="label">{look.label}</span>
       </div>
       <span class="body">

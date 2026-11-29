@@ -2,7 +2,7 @@ import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { Design, DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import type { BackgroundTask } from "./gen/orrery/v1/orrery_pb";
 import { contractSlug } from "./contracts";
-import { stepOfRecords, stepWords } from "./designwords";
+import { stepOfRecords, stepWords } from "./designrows";
 import type { EpicsView } from "./epics";
 
 export interface WorkConversation {

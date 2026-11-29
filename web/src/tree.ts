@@ -1,7 +1,7 @@
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
 import type { Design, DesignContract, DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import type { Epic, EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
-import { openQuestionsOf, shippedPhase } from "./designwords";
+import { recordQuestionsOf, shippedPhase } from "./designrows";
 import { blockOf, type EpicBlock, repositoryName } from "./epics";
 import type { HostReach } from "./hostreach";
 import { epicNeeds } from "./needs";
@@ -249,7 +249,7 @@ export function buildTree(input: TreeInput): Project[] {
   for (const design of (input.designs ?? []).filter((candidate) => !candidate.ofOne).sort(byCreated)) {
     const conversation = drawnRow(rowByConvo.get(design.conversation));
     const children = designChildren(design, items, claimed);
-    const asks = openQuestionsOf(records.get(design.id)).length > 0;
+    const asks = recordQuestionsOf(records.get(design.id)).length > 0;
     if (conversation === undefined && (!inbox || (children.length === 0 && !asks))) {
       continue;
     }
@@ -383,7 +383,7 @@ export function waits(hung: Hung): boolean {
 
 // designWaits says whether a design waits on you of itself: its record holds questions with no answer yet.
 export function designWaits(node: DesignNode): boolean {
-  return openQuestionsOf(node.record).length > 0;
+  return recordQuestionsOf(node.record).length > 0;
 }
 
 // restingStates are the states of a row whose conversation is at rest: it is not working, and has neither failed nor

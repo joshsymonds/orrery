@@ -23,6 +23,7 @@ const record = create(DesignsGetResponseSchema, {
         id: 2n,
         text: "Who hears a changed table?",
         answer: "The harbour office and the pilots.",
+        answered: 5n,
         maker: { kind: "owner_conversation", quote: "The harbour office and the pilots." },
       },
     ],

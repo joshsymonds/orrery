@@ -208,14 +208,17 @@ test("ContractPage: a question the design carries draws as a thread after the de
     const thread = one(decisionsOf(container), 'section[aria-label="question Q1"]');
     assert.equal(one(thread, ".qthread .q").textContent, "Keep the window?");
     assertNone(container.querySelector('[aria-label="question Q2"]'), "another contract's question is not drawn");
-    assert.equal(all(thread, ".qt-msg").length, 1, "the thread holds the log line that names it");
+    // Round 8's thread holds what was said about a question; the line that asked it is the question the block draws, so
+    // Q1's one log line, its ask, is no message (DECISIONS.md F2).
+    assert.equal(all(thread, ".qt-msg").length, 0, "the thread draws the line that asked it as a message");
     assert.equal(
       one(container, '[aria-label="decision D1"]').compareDocumentPosition(thread) & Node.DOCUMENT_POSITION_FOLLOWING,
       Node.DOCUMENT_POSITION_FOLLOWING,
       "the thread follows the decisions",
     );
     assert.equal(one(container, ".dline .facts .is-attention").textContent, "2", "the decision and the question both count");
-    const accept = all(thread, "button").find((button) => button.textContent === "Accept");
+    // Round 8's Accept names the option it takes: "Accept: ‹recommendation›".
+    const accept = all(thread, "button").find((button) => button.textContent === "Accept: Keep");
     assert.ok(accept !== undefined, "the thread offers Accept");
     accept.click();
     assert.deepEqual(answered, [[1n, { accept: true }]]);

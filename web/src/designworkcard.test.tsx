@@ -5,7 +5,7 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-import { childState, designNowSentence, designStateWords, startWords } from "./designwords";
+import { childState, designNowSentence, designStateWords, startWords } from "./designrows";
 import { ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { type Design, DesignSchema, DesignsGetResponseSchema } from "./gen/orrery/v1/designs_pb";
 import { type Epic, EpicSchema, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";

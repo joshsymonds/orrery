@@ -19,8 +19,10 @@ import { contractSlug, type RowAbout, statePill } from "./contracts";
 import { endedLead, EndedBar, unsteeredLead } from "./endedbar";
 import { type Conversation, shownConversation } from "./conversation";
 import { ConvoRow, type RunItem } from "./convorow";
+import { useContractGets } from "./designcontracts";
+import { DelegatedBanner } from "./designdelegated";
+import { DesignEndedBar } from "./designended";
 import { DesignPage } from "./designpage";
-import { stepOfRecords } from "./designwords";
 import {
   designCountsOf,
   designReadKey,
@@ -29,6 +31,8 @@ import {
   designRefetch,
   recordsHeld,
 } from "./designrecords";
+import { stepOfRecords } from "./designrows";
+import { designStillOpen, openClauseOf } from "./designwords";
 import { type EpicCommands, EpicPage, type Landing, type SessionTarget, type SteerSheet } from "./epicpage";
 import { epicRowWords, type MarkDetail, markDetailOf, nodeMarkDetail } from "./epicrow";
 import { type EpicItem, type EpicsView, epicsView, noEpics, type StepItem } from "./epics";
@@ -256,6 +260,12 @@ const noSteererText = "No conversation steers this epic.";
 const noProjectText = "Nothing in the inbox is in this project.";
 // The session states that end a conversation: its row holds it, but it is not live.
 const endedStates: readonly string[] = ["stopped", "failed"];
+
+// designConversationEnded is whether the conversation that works a design has ended: serve reports its session ended, or it
+// is a headless session that stopped or failed.
+function designConversationEnded(row: Row): boolean {
+  return row.ended === true || (row.archiveKind === "headless" && endedStates.includes(row.state));
+}
 const seenFailedText = "could not mark seen";
 const answerFailedText = "no answer was sent";
 // noAskNote is the Ask note of no call: no key, and no reason.
@@ -2820,9 +2830,10 @@ export function App({
   };
   // The held design's record is read when its card is held, and again when its listed entry changes, unless the tree's read
   // already read it at the same key (readDesignAt). Until a read answers, the page draws the record the design held before,
-  // or the loading line.
+  // or the loading line. heldDesignListing is the design's listing alone, which its contracts' reads below are keyed on.
   const heldDesignId = design?.id ?? "";
   const heldDesignKey = design === undefined ? "" : designReadKey(design, rows);
+  const heldDesignListing = design === undefined ? "" : toJsonString(DesignSchema, design);
   useEffect(() => {
     if (heldDesignId !== "") {
       readDesignAt(heldDesignId, heldDesignKey);
@@ -2861,6 +2872,37 @@ export function App({
     questionAnchor.current = null;
     document.getElementById(pending.anchor)?.scrollIntoView({ block: "start" });
   });
+  // The held design's contracts' Contracts.Get answers, read when the design is held and again when its listed entry or one
+  // of its contracts changes: they say what each contract leaves the owner, and its length.
+  const heldContractIds = design === undefined ? [] : design.contracts.map((listed) => listed.id);
+  const heldContractsKey = [
+    heldDesignListing,
+    ...contracts.filter((listed) => heldContractIds.includes(listed.id)).map((listed) => `${listed.id}@${listed.changed}`),
+  ].join("|");
+  const designContractGets = useContractGets(clients, heldContractIds, heldContractsKey);
+  // continueDesign continues a design whose conversation has ended in a new conversation, which starts with the design and
+  // its log (Designs.Continue), and moves the cursor to that conversation once the list holds it. A refusal rejects.
+  const continueDesign = async (id: string): Promise<void> => {
+    const continued = await clients.designs.continue({ id });
+    setPending({ kind: "session", id: continued.session });
+  };
+  // shownQuestion is a question of the held design the page asked to show where the conversation asked it: the commit that
+  // draws the conversation brings that thread into view, then forgets it. Under 760px the conversation is raised over the
+  // record first.
+  const [shownQuestion, setShownQuestion] = useState<string | null>(null);
+  const showInConversation = (id: string) => {
+    if (!wide) {
+      setTalking(true);
+    }
+    setShownQuestion(id);
+  };
+  useLayoutEffect(() => {
+    if (shownQuestion === null) {
+      return;
+    }
+    document.querySelector<HTMLElement>(`.reader section[aria-label="question ${shownQuestion}"]`)?.scrollIntoView({ block: "center" });
+    setShownQuestion(null);
+  }, [shownQuestion]);
   // designCalls is what the readers draw a conversation's design items through: the design records, the answer above, and
   // the opener of a record's link. It is made again only when a record changes, so the readers it reaches do not draw again
   // for a render that moves nothing.
@@ -2904,6 +2946,7 @@ export function App({
       ? undefined
       : designs.find((candidate) => candidate.contracts.some((listed) => listed.id === contract.id));
   const contractDesignId = contractDesign?.id ?? "";
+  const contractDesignRecord = contractDesign === undefined ? null : (designRecords.get(contractDesign.id)?.get ?? null);
   // contractDesignListing is the design's listing as Designs.List gives it, which the contract's band reads again on.
   const contractDesignListing = contractDesign === undefined ? "" : toJsonString(DesignSchema, contractDesign);
   const contractDesignKey = contractDesign === undefined ? "" : designReadKey(contractDesign, rows);
@@ -2928,6 +2971,23 @@ export function App({
     }
     return undefined;
   };
+  // The design page's door names the conversation that works the design, by its project and line, says when it ended, and
+  // folds the card back to it; while the design is still open after that conversation ended, the page offers to continue it.
+  const designConversation =
+    design === undefined || designRow === null
+      ? undefined
+      : {
+          label: [lastPathElement(designRow.project), designRow.label].filter((part) => part !== "").join(" · "),
+          endedAt: designConversationEnded(designRow) ? (designRow.endedAt ?? 0) : null,
+          onOpen: closeDesign,
+        };
+  // askedHere are the ids of the held design's questions that its conversation's transcript asks, where the reader draws
+  // their threads too; a thread on the design page links there only for those.
+  const askedHere = new Set(
+    (cursorConversation?.items ?? []).flatMap((item) =>
+      item.kind === "design" && item.design?.what === "asked" && item.design.design === design?.id ? item.design.ids : [],
+    ),
+  );
   const designPage =
     design === undefined ? null : (
       <DesignPage
@@ -2940,7 +3000,17 @@ export function App({
           }
         }}
         onAnswer={(question, answer) => answerDesign(design.id, question, answer)}
-        card={{ contracts, epicOf: treeEpicOf, onOpenEpic: navigated(openEpic), now }}
+        now={now}
+        onRetry={() => void refetchDesign(design.id)}
+        contractGets={designContractGets}
+        conversation={designConversation}
+        onContinue={designStillOpen(design.contracts) ? () => continueDesign(design.id) : undefined}
+        onAbout={talkAbout}
+        aboutId={about?.id}
+        inConversation={(question) =>
+          askedHere.has(`Q${question}`) ? () => showInConversation(`Q${question}`) : undefined
+        }
+        card={{ contracts, epicOf: treeEpicOf, onOpenEpic: navigated(openEpic), onSelect: selectKey }}
       />
     );
   // contractBand is the band under the held contract's head: its design's pin and a chip for each of the design's contracts.
@@ -2995,6 +3065,15 @@ export function App({
             onBack={framed ? undefined : closeContract}
             strip={pageStrip(null, null)}
           />
+          {/* A contract the Director decided under the owner's delegation is headed by the design's banner (round 8,
+              delegated-contract); its link opens the design, where everything decided for him is listed. */}
+          {contractDesign !== undefined && contractDesignRecord !== null && (
+            <DelegatedBanner
+              record={contractDesignRecord}
+              contract={contract.id}
+              onDecided={navigated(() => openDesign(contractDesign.id))}
+            />
+          )}
           <ContractRecord
             key={contract.id}
             id={contract.id}
@@ -3056,7 +3135,24 @@ export function App({
   // answers. The line is the whole dock, so no send, queue or interrupt is offered for the row.
   const unreachableDockOf = (row: Row) => (row.unreachable === true ? <UnreachableDock host={row.host} /> : null);
   // dockStandInOf is what stands in place of the cursor's kept row's dock: the unreachable line, else the ended bar.
-  const dockStandInOf = (row: Row) => unreachableDockOf(row) ?? endedBarOf(row);
+  // designEndedBarOf is the bar in place of an ended conversation's dock while a design it works is still open (round 8,
+  // design-convo-ended): it continues the design in a new conversation.
+  const designEndedBarOf = (row: Row) => {
+    if (!designConversationEnded(row)) {
+      return null;
+    }
+    const open = designs.find((candidate) => candidate.conversation === row.archiveId && designStillOpen(candidate.contracts));
+    return open === undefined ? null : (
+      <DesignEndedBar
+        slug={open.id.slice(open.id.lastIndexOf("/") + 1)}
+        standing={openClauseOf(open.contracts)}
+        endedAt={row.endedAt ?? 0}
+        now={now}
+        onContinue={() => continueDesign(open.id)}
+      />
+    );
+  };
+  const dockStandInOf = (row: Row) => unreachableDockOf(row) ?? endedBarOf(row) ?? designEndedBarOf(row);
 
   // unsteeredBar is the ended bar of an epic entry whose steerer has no listed row, when the epic is live: its lead
   // names the epic's steering, unsteered when it has none, else its conversation ended. An ended epic has none.

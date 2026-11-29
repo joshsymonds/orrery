@@ -271,7 +271,7 @@ async function press(element: HTMLElement): Promise<void> {
 }
 
 // typeInto sets a box's words as the owner types them, and lets Preact draw what the input changed.
-async function typeInto(box: HTMLTextAreaElement, words: string): Promise<void> {
+async function typeInto(box: HTMLInputElement, words: string): Promise<void> {
   await act(() => {
     box.value = words;
     box.dispatchEvent(new Event("input"));
@@ -289,6 +289,13 @@ function holdTide(container: HTMLElement): Promise<void> {
 function buttonNamed(root: ParentNode, label: string): HTMLElement {
   const found = [...root.querySelectorAll<HTMLElement>("button")].find((button) => button.textContent === label);
   assert.ok(found !== undefined, `no button reads ${label}`);
+  return found;
+}
+
+// sendOf is a thread's icon-only Send, named by its label, which must be drawn.
+function sendOf(root: ParentNode): HTMLElement {
+  const found = root.querySelector<HTMLElement>('button[aria-label="Send"]');
+  assert.ok(found !== null, "no Send is drawn");
   return found;
 }
 
@@ -319,6 +326,28 @@ async function drawAsked(container: HTMLElement, fake: Fake, settle: Rig["settle
   );
 }
 
+test("QuestionThread: the conversation's thread links also in the design, which brings the design's own thread into view", (t) =>
+  withApp(t, "record", async ({ container, fake, settle }) => {
+    await holdTide(container);
+    await drawAsked(container, fake, settle);
+    const scrolled: string[] = [];
+    const scrolls = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolled.push(this.id);
+    };
+    try {
+      const link = thread(container, conversationRoot, "Q2").querySelector<HTMLElement>("button.qt-other");
+      assert.equal(link?.textContent, "also in the design", "the conversation's thread does not link the design");
+      if (link !== null) {
+        await press(link);
+      }
+      await settle(() => scrolled.includes("Q2"), "the design's thread for Q2 is not brought into view");
+    } finally {
+      Element.prototype.scrollIntoView = scrolls;
+    }
+    assert.ok(find(container, designRoot, "Q2") !== null, "the design is not held open at its questions");
+  }));
+
 test("QuestionThread: each asked question is its own thread, with its own box and Accept, in the conversation and in the design", (t) =>
   withApp(t, "record", async ({ container, fake, settle }) => {
     await holdTide(container);
@@ -327,15 +356,17 @@ test("QuestionThread: each asked question is its own thread, with its own box an
       for (const id of ["Q1", "Q2"]) {
         const block = thread(container, root, id);
         assert.ok(block.classList.contains("qthread"), `${root} does not draw ${id} open`);
-        const box = block.querySelector<HTMLTextAreaElement>("textarea");
-        assert.equal(box?.getAttribute("placeholder"), `Answer ${id}, or ask about it`, `${root}'s ${id} has no box of its own`);
-        buttonNamed(block, "Accept");
+        const box = block.querySelector<HTMLInputElement>('input[aria-label="answer"]');
+        assert.equal(box?.getAttribute("placeholder"), `Answer ${id}`, `${root}'s ${id} has no one-line box of its own`);
+        buttonNamed(block, "Accept: Keep the pin");
       }
     }
-    assert.deepEqual(
-      [...thread(container, conversationRoot, "Q1").querySelectorAll(".qt-what")].map((what) => what.textContent),
-      ["asked"],
-      "the conversation's Q1 thread does not draw the log line that names it",
+    // Round 8 draws a thread's messages: what was said about the question. The line that asked it carries the question,
+    // which the block draws above its options, so Q1's one log line, the ask, is no message of its thread.
+    assert.equal(
+      thread(container, conversationRoot, "Q1").querySelectorAll(".qt-thread .qt-msg").length,
+      0,
+      "the conversation's Q1 thread draws its asking line as a message",
     );
   }));
 
@@ -343,10 +374,10 @@ test("QuestionThread: typing in Q1's box in the conversation answers Q1 once, an
   withApp(t, "record", async ({ container, fake, settle }) => {
     await holdTide(container);
     await drawAsked(container, fake, settle);
-    const box = thread(container, conversationRoot, "Q1").querySelector<HTMLTextAreaElement>("textarea");
+    const box = thread(container, conversationRoot, "Q1").querySelector<HTMLInputElement>('input[aria-label="answer"]');
     assert.ok(box !== null, "the conversation's Q1 thread has no box");
     await typeInto(box, "Keep the pin");
-    await press(buttonNamed(thread(container, conversationRoot, "Q1"), "Send"));
+    await press(sendOf(thread(container, conversationRoot, "Q1")));
     await settle(
       () =>
         find(container, conversationRoot, "Q1")?.classList.contains("settled") === true &&
@@ -360,7 +391,7 @@ test("QuestionThread: typing in Q1's box in the conversation answers Q1 once, an
     );
     for (const root of [conversationRoot, designRoot]) {
       assert.ok(thread(container, root, "Q2").classList.contains("qthread"), `${root} does not draw Q2 open`);
-      buttonNamed(thread(container, root, "Q2"), "Accept");
+      buttonNamed(thread(container, root, "Q2"), "Accept: Keep the pin");
     }
   }));
 
@@ -368,7 +399,7 @@ test("QuestionThread: Accept on Q2 in the design answers Q2 once, and the conver
   withApp(t, "record", async ({ container, fake, settle }) => {
     await holdTide(container);
     await drawAsked(container, fake, settle);
-    await press(buttonNamed(thread(container, designRoot, "Q2"), "Accept"));
+    await press(buttonNamed(thread(container, designRoot, "Q2"), "Accept: Keep the pin"));
     await settle(
       () =>
         find(container, conversationRoot, "Q2")?.classList.contains("settled") === true &&
@@ -382,7 +413,7 @@ test("QuestionThread: Accept on Q2 in the design answers Q2 once, and the conver
     );
     for (const root of [conversationRoot, designRoot]) {
       assert.ok(thread(container, root, "Q1").classList.contains("qthread"), `${root} does not draw Q1 open`);
-      buttonNamed(thread(container, root, "Q1"), "Accept");
+      buttonNamed(thread(container, root, "Q1"), "Accept: Keep the pin");
     }
   }));
 

@@ -1,184 +1,569 @@
 import type { JSX } from "preact";
+import { useState } from "preact/hooks";
 
-import type { DesignLedgerItem, DesignStage, DesignStep } from "./gen/orrery/v1/designs_pb";
-import { whoOfMaker } from "./stagewho";
+import { contractSlug, type RowAbout } from "./contracts";
+import { ByMark } from "./bymark";
+import { IdChip } from "./contractline";
+import {
+  blockedVerdict,
+  clockOf,
+  closureItemsOf,
+  discoveryItemsOf,
+  ledgerCountsOf,
+  lineOfWhat,
+  listWords,
+  type PassStand,
+  passStandOf,
+  passStepsOf,
+  plural,
+  skipLineOf,
+  steelmanNoteOf,
+  steelmanReturnOf,
+  stepEndOf,
+  verdictWord,
+  verdictWords,
+} from "./designwords";
+import type { DesignLedgerItem, DesignLogLine, DesignStage } from "./gen/orrery/v1/designs_pb";
+import { Icon, type IconName, StateGlyph } from "./glyphs";
+import { noticeClock } from "./noticewords";
+import { whoOf } from "./stagewho";
 
-// verdictWords is each steelman verdict in plain words, as round 8 words it. A verdict it does not name is drawn as it is.
-const verdictWords: Readonly<Record<string, string>> = {
-  READY: "ready",
-  REVISE: "revise",
-  NEEDS_DECISION: "needs your decision",
-  BLOCKED: "blocked",
-  STILL_OPEN: "still open",
-  CHANGE_INDUCED_CONCERN: "a change raised a concern",
+// Pass is one of the steelman's two passes.
+type Pass = "discovery" | "closure";
+
+// passNames are each pass's name as a pass line leads with it.
+const passNames: Readonly<Record<Pass, string>> = { discovery: "Discovery", closure: "Closure" };
+
+// passReads are what each pass reads, by its role (internal/stage/steelman.md): discovery the drafts, closure the
+// revised drafts and the frozen ledger.
+const passReads: Readonly<Record<Pass, string>> = {
+  discovery: "the drafts",
+  closure: "the drafts as revised, and the ledger",
 };
 
-// dispositionWords is each ledger item's disposition in plain words. A disposition it does not name is drawn as it is.
-const dispositionWords: Readonly<Record<string, string>> = {
-  open: "open",
-  adopted: "adopted",
-  rejected: "rejected",
-  deferred: "deferred",
-};
-
-// runningStatus is the status of a step that has not returned.
-const runningStatus = "running";
-
-// verdictWord says a verdict in plain words.
-function verdictWord(verdict: string): string {
-  return verdictWords[verdict] ?? verdict;
+// VerdictChip draws a pass's verdict in plain words, in its tone with its icon; the machine's word is its title.
+function VerdictChip({ verdict }: { verdict: string }): JSX.Element {
+  const look = verdictWords[verdict];
+  return (
+    <span class={look === undefined || look.tone === "" ? "chip" : `chip ${look.tone}`} title={`the steelman returned ${verdict}`}>
+      {look !== undefined && <Icon name={look.icon} />}
+      {verdictWord(verdict)}
+    </span>
+  );
 }
 
-// PassKind is one of the steelman's two passes: discovery, or closure.
-type PassKind = "discovery" | "closure";
+// ---------- the budget ----------
 
-// budgetCell says one pass's cell: running while a step of its kind runs, used with the verdict of the step that counted,
-// not used · skipped once closure was skipped, and 1 left otherwise.
-function budgetCell(stage: DesignStage, pass: PassKind): { look: string; words: string } {
-  if (stage.steps.some((step) => step.kind === pass && step.status === runningStatus)) {
-    return { look: "now live", words: "running" };
-  }
-  const counted = pass === "discovery" ? stage.discoveryCounted : stage.closureCounted;
-  if (counted) {
-    const step = stage.steps.filter((candidate) => candidate.kind === pass && candidate.counted).at(-1);
-    const words = step !== undefined && step.verdict !== "" ? `used · ${verdictWord(step.verdict)}` : "used";
-    return { look: "done spent", words };
-  }
+// BudgetCell says one pass's cell: its look on the strip's terms, its icon, and its words.
+interface BudgetCell {
+  look: string;
+  icon: IconName | null;
+  words: string;
+}
+
+// budgetCellOf is one pass's cell (round 8, SteelmanBudget): left, and when the Director runs it; running with its
+// clock; used with how it came back (done when ready, spent otherwise); come back blocked or failed, in red with the pass
+// still left; or, for closure skipped, locked with the reason the skip was recorded with.
+function budgetCellOf(stage: DesignStage, log: readonly DesignLogLine[], pass: Pass, now: number): BudgetCell {
   if (pass === "closure" && stage.closureSkipped) {
-    return { look: "done spent", words: "not used · skipped" };
+    const reason = skipLineOf(log)?.words ?? "";
+    return { look: "done spent", icon: "lock", words: reason === "" ? "not used · skipped" : `not used: ${reason}` };
   }
-  return { look: "ahead", words: "1 left" };
-}
-
-// Pass draws one discovery or closure step: its kind, its status, its verdict in plain words, and did not count when it does
-// not count toward the budget.
-function Pass({ step }: { step: DesignStep }): JSX.Element {
-  return (
-    <li class="ss-pass" data-step={step.step}>
-      <span class="ss-kind">{step.kind}</span>
-      <span class="ss-status">{step.status}</span>
-      {step.verdict !== "" && (
-        <span class="chip" title={`the steelman returned ${step.verdict}`}>
-          {verdictWord(step.verdict)}
-        </span>
-      )}
-      {!step.counted && <span class="ink-3">did not count</span>}
-    </li>
-  );
-}
-
-// reasonLine says why a rejected item was rejected, or the boundary a deferred one waits on, and nothing for the others.
-function reasonLine(item: DesignLedgerItem): string {
-  if (item.disposition === "rejected" && item.reason !== "") {
-    return `Rejected because: ${item.reason}`;
+  const stand = passStandOf(stage, pass);
+  switch (stand.kind) {
+    case "running":
+      return { look: "now live", icon: null, words: `running · ${clockOf(stand.step, now)}` };
+    case "used":
+      return { look: stand.verdict === "READY" ? "done" : "done spent", icon: "check", words: `used · ${verdictWord(stand.verdict)}` };
+    case "blocked":
+      return { look: "now bad", icon: null, words: "came back blocked · still 1 left" };
+    case "failed":
+      return { look: "now bad", icon: null, words: "the step failed · still 1 left" };
+    case "none":
+      break;
   }
-  if (item.disposition === "deferred" && item.boundary !== "") {
-    return `Deferred until ${item.boundary}`;
+  if (pass === "discovery") {
+    return { look: "ahead", icon: null, words: "1 left · the Director runs it when the drafts are whole" };
   }
-  return "";
+  return {
+    look: "ahead",
+    icon: null,
+    words: passStandOf(stage, "discovery").kind === "used" ? "1 left · the Director runs it after revising" : "1 left · after discovery",
+  };
 }
 
-// LedgerItem draws one finding: its id in code, its impact and disposition, who decided it, then its origin, change and
-// evidence, and closure's word and note once closure has given them. An open item names no one. An item the conversation
-// decided is marked as decided for you, and names its reason with its maker.
-function LedgerItem({ item }: { item: DesignLedgerItem }): JSX.Element {
-  const who = item.disposition === "open" ? "" : whoOfMaker(item.maker);
-  const forYou = item.maker?.kind === "conversation";
-  const reason = reasonLine(item);
-  return (
-    <li class="ss-item" data-item={item.id}>
-      <div class="ss-head">
-        <code>{item.id}</code>
-        <span class="ss-impact">{item.impact}</span>
-        <span class="chip">{dispositionWords[item.disposition] ?? item.disposition}</span>
-      </div>
-      {who !== "" && (
-        <p class="ss-who">
-          {forYou && <span class="chip">decided for you</span>}
-          <span>{who}</span>
-        </p>
-      )}
-      {reason !== "" && <p class="ss-why">{reason}</p>}
-      <dl class="ss-fields">
-        <dt>Origin</dt>
-        <dd>{item.origin}</dd>
-        <dt>Change</dt>
-        <dd>{item.change}</dd>
-        <dt>Evidence</dt>
-        <dd>
-          <code>{item.evidence}</code>
-        </dd>
-        {item.closureWord !== "" && (
-          <>
-            <dt>Closure</dt>
-            <dd>
-              {item.closureWord}
-              {item.closureNote !== "" && ` · ${item.closureNote}`}
-            </dd>
-          </>
-        )}
-      </dl>
-    </li>
-  );
-}
-
-// DesignSteelmanProps is the design's stage: its steps, its ledger and the state of its budget.
-export interface DesignSteelmanProps {
-  stage: DesignStage;
-}
-
-// DesignSteelman draws a design's steelman: the budget's two cells in words, each discovery and closure step oldest first
-// with its kind, status and verdict, and the ledger of its findings with who decided each. The budget has no control: the
-// Director runs both passes. A stage with no discovery or closure step and no ledger item draws nothing.
-export function DesignSteelman({ stage }: DesignSteelmanProps): JSX.Element | null {
-  const passes = stage.steps.filter((step) => step.kind === "discovery" || step.kind === "closure");
-  if (passes.length === 0 && stage.ledger.length === 0) {
-    return null;
-  }
-  const cells: { pass: PassKind; name: string }[] = [
+// Budget draws the steelman's budget as two cells in words: one discovery, at most one closure. It has no control: the
+// Director runs both passes (correction C4).
+function Budget(props: { stage: DesignStage; log: readonly DesignLogLine[]; now: number }): JSX.Element {
+  const cells: { pass: Pass; name: string }[] = [
     { pass: "discovery", name: "Discovery · 1" },
     { pass: "closure", name: "Closure · at most 1" },
   ];
   return (
-    <section class="design-steelman" aria-label="the steelman">
-      <div class="track two budget" role="group" aria-label="the steelman's budget: one discovery, at most one closure">
-        {cells.map(({ pass, name }) => {
-          const cell = budgetCell(stage, pass);
-          return (
-            <div key={pass} class={`stage ${cell.look}`} data-cell={pass}>
-              <span class="nm">{name}</span>
-              <span class="ds">{cell.words}</span>
-            </div>
-          );
-        })}
-      </div>
-      {passes.length > 0 && (
-        <div class="ss-passes">
-          <div class="sec sub">
-            <span class="name">Passes</span>
+    <div class="track two budget" role="group" aria-label="the steelman's budget: one discovery, at most one closure">
+      {cells.map(({ pass, name }) => {
+        const cell = budgetCellOf(props.stage, props.log, pass, props.now);
+        return (
+          <div key={pass} class={`stage ${cell.look}`} data-cell={pass}>
+            <span class="nm">
+              {cell.icon !== null && <Icon name={cell.icon} />}
+              {name}
+            </span>
+            <span class="ds">{cell.words}</span>
           </div>
-          <ol aria-label="the passes">
-            {passes.map((step) => (
-              <Pass key={step.step} step={step} />
-            ))}
-          </ol>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------- a pass ----------
+
+// PassLine says one pass's result: running, with what it reads and its clock, live; or returned with its verdict as a
+// chip.
+function PassLine({ pass, stand, now }: { pass: Pass; stand: PassStand; now: number }): JSX.Element | null {
+  if (stand.kind === "running") {
+    return (
+      <p class="passline" data-pass={pass}>
+        <b>{passNames[pass]}</b> <StateGlyph state="working" />
+        <span class="is-live">{`is reading ${passReads[pass]} · ${clockOf(stand.step, now)}`}</span>
+      </p>
+    );
+  }
+  if (stand.kind === "used" || stand.kind === "blocked") {
+    const verdict = stand.kind === "used" ? stand.verdict : "BLOCKED";
+    return (
+      <p class="passline" data-pass={pass}>
+        <b>{passNames[pass]}</b> returned <VerdictChip verdict={verdict} />
+      </p>
+    );
+  }
+  return null;
+}
+
+// QuoteBlock draws one of the steelman's own words, a block from someone else, quiet, under its label.
+function QuoteBlock({ label, text }: { label: string; text: string }): JSX.Element | null {
+  if (text === "") {
+    return null;
+  }
+  return (
+    <div class="brief plainb">
+      <span class="lbl">{label}</span>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+// Coverage draws what a pass inspected and did not, as its return's evidence and coverage says it.
+function Coverage({ text }: { text: string }): JSX.Element | null {
+  if (text === "") {
+    return null;
+  }
+  return (
+    <div class="checks-list">
+      <span class="k">Evidence and coverage</span>
+      <span>{text}</span>
+    </div>
+  );
+}
+
+// NotUsed draws a pass whose step examined nothing, in red: that it came back blocked, and what blocked it, which the
+// steelman names in its return's evidence and coverage; or that its step failed with no return. Then that the pass is
+// still left, and, once a later step of it runs, that the Director started it again. It draws the newest step's end, or
+// the end of the step before the one running again.
+function NotUsed({ stage, pass, stand }: { stage: DesignStage; pass: Pass; stand: PassStand }): JSX.Element | null {
+  const before =
+    stand.kind === "blocked" || stand.kind === "failed"
+      ? stand.step
+      : stand.kind === "running" && stand.again !== ""
+        ? passStepsOf(stage, pass).at(-2)
+        : undefined;
+  if (before === undefined) {
+    return null;
+  }
+  const blocked = before.verdict === blockedVerdict || stepEndOf(before) === "blocked";
+  const blockedOn = blocked ? (steelmanReturnOf(before.report)?.evidenceAndCoverage ?? "") : "";
+  const what = !blocked
+    ? `The ${pass} step failed: it ended with no return.`
+    : blockedOn === ""
+      ? `${passNames[pass]} came back blocked: it examined nothing.`
+      : `Blocked on: ${blockedOn}`;
+  const again = stand.kind === "running" ? " The Director has started it again." : "";
+  return (
+    <>
+      <p class="inote error">
+        <Icon name="warn" />
+        <span>{what}</span>
+      </p>
+      <p class="inote">
+        <span>{`Nothing was ${pass === "discovery" ? "examined" : "checked"}, so the pass is still left.${again}`}</span>
+      </p>
+    </>
+  );
+}
+
+// ---------- the ledger ----------
+
+// dispositionLooks are each disposition's chip: its word, tone and icon.
+const dispositionLooks: Readonly<Record<string, { word: string; tone: string; icon: IconName }>> = {
+  open: { word: "open", tone: "attention", icon: "question" },
+  adopted: { word: "adopted", tone: "", icon: "check" },
+  rejected: { word: "rejected", tone: "", icon: "cross" },
+  deferred: { word: "deferred", tone: "", icon: "clock" },
+};
+
+// whyOf says why a finding was settled: a rejection's reason, a deferral's boundary, then the Director's reason, or his
+// words when he settled it in the conversation.
+function whyOf(item: DesignLedgerItem): string[] {
+  const who = whoOf(item.maker?.kind ?? "");
+  const own =
+    item.disposition === "rejected" && item.reason !== ""
+      ? `Rejected because: ${item.reason}`
+      : item.disposition === "deferred" && item.boundary !== ""
+        ? `Deferred until ${item.boundary}`
+        : "";
+  const quote = item.maker?.quote ?? "";
+  const maker = who === "director" ? (item.maker?.reason ?? "") : quote === "" ? "" : `“${quote}”`;
+  return [own, maker].filter((part) => part !== "");
+}
+
+// Affects draws what a finding concerns: a contract by its short name, or a row by its id chip.
+function Affects({ item }: { item: DesignLedgerItem }): JSX.Element {
+  if (item.contract.includes("/")) {
+    return (
+      <span class="chip">
+        <Icon name="doc" />
+        {contractSlug(item.contract)}
+      </span>
+    );
+  }
+  return /^[A-Z]\d+$/.test(item.contract) ? <IdChip id={item.contract} /> : <span>{item.contract}</span>;
+}
+
+// FindingProps are a finding, the log its disposition's time is read from, whether the ledger is frozen, whether it is drawn
+// open even once settled (a concern closure raised is), and the composer's About it may become.
+interface FindingProps {
+  item: DesignLedgerItem;
+  log: readonly DesignLogLine[];
+  frozen: boolean;
+  unfolded?: boolean;
+  onAbout?: (about: RowAbout) => void;
+  aboutId?: string;
+}
+
+// Finding draws one of the steelman's findings (round 8, Finding) on the well's ground: its id, its impact, a lock while
+// the ledger is frozen, and its disposition as a toned chip; who settled it, when and why, the Director's in the engine's
+// colour; then what it affects, its evidence, its smallest change, and closure's word and note. An open finding is on the
+// attention rail and offers to talk about it in the composer; one the Director decided is on the engine's rail. A settled
+// finding folds to its head and who settled it, and its head opens and shuts the rest.
+function Finding({ item, log, frozen, unfolded = false, onAbout, aboutId }: FindingProps): JSX.Element {
+  const settled = item.disposition !== "open";
+  const [open, setOpen] = useState(!settled || unfolded);
+  const look = dispositionLooks[item.disposition] ?? { word: item.disposition, tone: "", icon: "check" as IconName };
+  const who = whoOf(item.maker?.kind ?? "");
+  const disposed = lineOfWhat(log, "disposed", item.id);
+  const classes = ["finding", item.disposition, settled && who === "director" && "convo", !open && "folded"].filter(Boolean).join(" ");
+  const head = (
+    <>
+      <IdChip id={item.id} />
+      <span class="imp">{item.impact}</span>
+      <span class="end">
+        {frozen && <Icon name="lock" label="frozen" />}
+        <span class={look.tone === "" ? "chip" : `chip ${look.tone}`}>
+          <Icon name={look.icon} />
+          {look.word}
+        </span>
+      </span>
+    </>
+  );
+  return (
+    <div class={classes} id={item.id} data-item={item.id}>
+      {settled ? (
+        <button type="button" class="fh" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+          {head}
+        </button>
+      ) : (
+        <div class="fh">{head}</div>
+      )}
+      {settled && (
+        <div class="fwho">
+          <ByMark
+            mark={{
+              who: who === "director" ? "director" : "you",
+              verb: look.word.charAt(0).toUpperCase() + look.word.slice(1),
+              at: disposed === undefined ? "" : noticeClock(disposed.time),
+              where: "",
+              words: "",
+              via: "",
+            }}
+          />
+          {whyOf(item).map((why, index) => (
+            <span key={index} class="why">
+              {why}
+            </span>
+          ))}
         </div>
       )}
-      {stage.ledger.length > 0 && (
-        <section class="ss-ledger" aria-label="the ledger">
+      {open && (
+        <div class="checks-list fb">
+          {item.contract !== "" && (
+            <>
+              <span class="k">Affects</span>
+              <span>
+                <Affects item={item} />
+              </span>
+            </>
+          )}
+          {item.evidence !== "" && (
+            <>
+              <span class="k">Evidence</span>
+              <span class="mono">{item.evidence}</span>
+            </>
+          )}
+          {item.change !== "" && (
+            <>
+              <span class="k">Smallest change</span>
+              <span>{item.change}</span>
+            </>
+          )}
+          {item.closureWord !== "" && (
+            <>
+              <span class="k">Closure</span>
+              <span>
+                {item.closureWord === "satisfied" ? (
+                  <span class="chip ok">
+                    <Icon name="check" />
+                    satisfied
+                  </span>
+                ) : (
+                  <span class="chip">
+                    <Icon name="question" />
+                    still open
+                  </span>
+                )}
+                {item.closureNote !== "" && ` ${item.closureNote}`}
+              </span>
+            </>
+          )}
+        </div>
+      )}
+      {!settled && !frozen && onAbout !== undefined && (
+        <div class="ff quiet">
+          <span class={aboutId === item.id ? "say on" : "say"}>
+            <button type="button" class="ctl" onClick={() => onAbout({ id: item.id, text: item.impact })}>
+              <Icon name="chat" />
+              <span>Talk about this finding</span>
+            </button>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// frozenWhy says when the ledger froze and why: when closure started, or when closure was skipped and by whom.
+function frozenWhy(stage: DesignStage, log: readonly DesignLogLine[]): string {
+  if (!stage.frozen) {
+    return "";
+  }
+  const skip = skipLineOf(log);
+  if (stage.closureSkipped && skip !== undefined) {
+    const by = whoOf(skip.maker?.kind ?? "") === "you" ? "you" : "the Director";
+    return `frozen ${noticeClock(skip.time)}, when ${by} skipped closure`;
+  }
+  const closure = passStepsOf(stage, "closure")[0];
+  const started = closure === undefined ? undefined : lineOfWhat(log, "steelman started", closure.step);
+  return started === undefined ? "frozen when closure started" : `frozen ${noticeClock(started.time)}, when closure started`;
+}
+
+// Ledger draws the steelman's findings under their own head (round 8, Ledger): a lock and "Ledger, frozen" once frozen,
+// the count of findings and of each disposition, those that wait on the owner in attention, those he decided, and at its
+// far right when it froze and why; then each finding.
+function Ledger(props: {
+  stage: DesignStage;
+  items: DesignLedgerItem[];
+  log: readonly DesignLogLine[];
+  onAbout?: (about: RowAbout) => void;
+  aboutId?: string;
+}): JSX.Element | null {
+  const { stage, items, log } = props;
+  if (items.length === 0) {
+    return null;
+  }
+  const counts = ledgerCountsOf(items);
+  const waiting = stage.frozen ? 0 : counts.open;
+  const parts = [
+    plural(counts.findings, "finding"),
+    counts.adopted === 0 ? "" : `${counts.adopted} adopted`,
+    counts.rejected === 0 ? "" : `${counts.rejected} rejected`,
+    counts.deferred === 0 ? "" : `${counts.deferred} deferred`,
+    stage.frozen && counts.open > 0 ? `${counts.open} open` : "",
+  ].filter((part) => part !== "");
+  const why = frozenWhy(stage, log);
+  return (
+    <div class="ledger" id="ledger">
+      <div class={waiting > 0 ? "sec sub attention" : "sec sub"}>
+        <Icon name={stage.frozen ? "lock" : "doc"} />
+        <span class="name">{stage.frozen ? "Ledger, frozen" : "Ledger"}</span>
+        <span class="n">
+          {parts.join(" · ")}
+          {waiting > 0 && (
+            <>
+              {" · "}
+              <b class="is-attention">{`${waiting} wait on you`}</b>
+            </>
+          )}
+          {counts.byYou > 0 && ` · ${counts.byYou} decided by you`}
+        </span>
+        {why !== "" && <span class="rest">{why}</span>}
+      </div>
+      {items.map((item) => (
+        <Finding key={item.id} item={item} log={log} frozen={stage.frozen} onAbout={props.onAbout} aboutId={props.aboutId} />
+      ))}
+    </div>
+  );
+}
+
+// ---------- the end ----------
+
+// endLineOf is the steelman's last line, and whether it is the ok one: finished, with both passes used and closure
+// ready; both used with what closure left; closure skipped and why; or, with every finding decided and closure still to
+// run, that the Director is revising first.
+function endLineOf(stage: DesignStage, log: readonly DesignLogLine[]): { text: string; ok: boolean } | null {
+  const discovery = passStandOf(stage, "discovery");
+  const closure = passStandOf(stage, "closure");
+  if (stage.closureSkipped) {
+    const skip = skipLineOf(log);
+    const by = whoOf(skip?.maker?.kind ?? "") === "you" ? "you" : "the Director";
+    const reason = skip?.words ?? "";
+    return { text: `Closure was skipped by ${by}${reason === "" ? "" : `: “${reason}”`}. No pass read the revisions.`, ok: false };
+  }
+  if (discovery.kind === "used" && closure.kind === "used") {
+    if (closure.verdict === "READY") {
+      return { text: "The steelman is finished. Both passes are used.", ok: true };
+    }
+    if (closure.verdict === "STILL_OPEN") {
+      const open = stage.ledger.filter((item) => item.closureWord === "not_satisfied").map((item) => item.id);
+      return { text: `Both passes are used. Closure left ${open.length === 0 ? "a finding" : listWords(open)} still open.`, ok: false };
+    }
+    if (closure.verdict === "CHANGE_INDUCED_CONCERN") {
+      const concerns = closureItemsOf(stage).length;
+      return { text: `Both passes are used. Closure raised ${plural(Math.max(concerns, 1), "concern")} about a revision.`, ok: false };
+    }
+    return { text: "Both passes are used.", ok: false };
+  }
+  const items = discoveryItemsOf(stage);
+  if (discovery.kind === "used" && closure.kind === "none" && items.length > 0 && items.every((item) => item.disposition !== "open")) {
+    return {
+      text: "Every finding has its disposition. The Director is revising the drafts; closure runs by itself when they are revised.",
+      ok: false,
+    };
+  }
+  return null;
+}
+
+// ---------- the section ----------
+
+// DesignSteelmanProps are the design's stage, its log (for when the ledger froze, when each finding was decided and what
+// closure was told changed), now for the running clocks, and the composer's About a finding may become.
+export interface DesignSteelmanProps {
+  stage: DesignStage;
+  log: readonly DesignLogLine[];
+  now: number;
+  onAbout?: (about: RowAbout) => void;
+  aboutId?: string;
+}
+
+// DesignSteelman draws a design's Steelman section (round 8, The steelman). Nothing on it starts a pass: the Director runs
+// discovery and closure. Its head counts the passes used and says what waits on the owner, in attention while a finding
+// does. Under it the budget's two cells; discovery's pass line, its strongest case and alternative, the ledger and its
+// evidence and coverage; then closure, with what it was told changed, the concerns the changes raised under their own
+// head, and its evidence and coverage; then the steelman's last line. A pass that came back blocked or failed says so,
+// and that the pass is still left. A stage with no steelman step and no ledger item draws nothing.
+export function DesignSteelman({ stage, log, now, onAbout, aboutId }: DesignSteelmanProps): JSX.Element | null {
+  const discoverySteps = passStepsOf(stage, "discovery");
+  const closureSteps = passStepsOf(stage, "closure");
+  if (discoverySteps.length === 0 && closureSteps.length === 0 && stage.ledger.length === 0 && !stage.closureSkipped) {
+    return null;
+  }
+  const head = steelmanNoteOf(stage);
+  const discovery = passStandOf(stage, "discovery");
+  const closure = passStandOf(stage, "closure");
+  const found = discovery.kind === "used" ? steelmanReturnOf(discovery.step.report) : null;
+  const closed = closure.kind === "used" ? steelmanReturnOf(closure.step.report) : null;
+  const findings = discoveryItemsOf(stage);
+  const concerns = closureItemsOf(stage);
+  const delta = closureSteps.length === 0 ? undefined : lineOfWhat(log, "steelman started", closureSteps[0].step)?.words;
+  const end = endLineOf(stage, log);
+  return (
+    <section class="design-steelman" aria-label="Steelman" id="steelman">
+      <div class={head.attention ? "sec attention" : "sec"} data-hue="2">
+        <Icon name="steel" />
+        <span class="name">Steelman</span>
+        {head.note !== "" && <span class="n">{head.note}</span>}
+      </div>
+      <Budget stage={stage} log={log} now={now} />
+      {discovery.kind === "none" && (
+        <p class="inote">
+          <span>The Director runs discovery when the drafts are whole.</span>
+        </p>
+      )}
+      <NotUsed stage={stage} pass="discovery" stand={discovery} />
+      <PassLine pass="discovery" stand={discovery} now={now} />
+      {found !== null && (
+        <>
+          <QuoteBlock label="Strongest case for this design" text={found.strongestCase} />
+          <QuoteBlock label="Strongest alternative, and when it wins" text={found.strongestAlternative} />
+          {found.verdict === "READY" && findings.length === 0 && (
+            <p class="inote ok">
+              <Icon name="check" />
+              <span>No findings. Nothing to change, and closure has nothing to check.</span>
+            </p>
+          )}
+        </>
+      )}
+      <Ledger stage={stage} items={findings} log={log} onAbout={onAbout} aboutId={aboutId} />
+      {found !== null && <Coverage text={found.evidenceAndCoverage} />}
+      {closure.kind !== "none" && (
+        <div class="ss-closure" aria-label="Closure">
           <div class="sec sub">
-            <span class="name">{stage.frozen ? "Ledger, frozen" : "Ledger"}</span>
-            <span class="n">
-              {stage.ledger.length} {stage.ledger.length === 1 ? "finding" : "findings"}
-            </span>
-            {stage.frozen && <span class="rest">froze when closure started</span>}
+            <Icon name="steel" />
+            <span class="name">Closure</span>
           </div>
-          <ol>
-            {stage.ledger.map((item) => (
-              <LedgerItem key={item.id} item={item} />
-            ))}
-          </ol>
-        </section>
+          <NotUsed stage={stage} pass="closure" stand={closure} />
+          <PassLine pass="closure" stand={closure} now={now} />
+          {delta !== undefined && delta !== "" && (
+            <div class="checks-list">
+              <span class="k">What it was told changed</span>
+              <span>{delta}</span>
+            </div>
+          )}
+          {concerns.length > 0 && (
+            <div class="ss-concerns" aria-label="Concerns the changes raised">
+              <div class="sec sub">
+                <Icon name="warn" />
+                <span class="name">Concerns the changes raised</span>
+                <span class="n">{String(concerns.length)}</span>
+              </div>
+              {concerns.map((item) => (
+                <Finding key={item.id} item={item} log={log} frozen={true} unfolded={true} />
+              ))}
+            </div>
+          )}
+          {closed?.verdict === "READY" && (
+            <p class="inote ok">
+              <Icon name="check" />
+              <span>Every adopted finding is satisfied, nothing is left open, and the changes raised no concern.</span>
+            </p>
+          )}
+          {closed !== null && <Coverage text={closed.evidenceAndCoverage} />}
+        </div>
+      )}
+      {end !== null && (
+        <p class={end.ok ? "inote ok" : "inote"}>
+          {end.ok && <Icon name="check" />}
+          <span>{end.text}</span>
+        </p>
       )}
     </section>
   );
