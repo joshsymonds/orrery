@@ -23,6 +23,8 @@ const now = 1000;
 const contractId = "tidepool/tide-alerts";
 const conversation = "sess-tide-16";
 const firstRow = "F1";
+// firstRowName is the first row named with its contract, as the dock's About and the sent message name it.
+const firstRowName = "tide-alerts F1";
 const firstRowText = "The office was alerted about a table that had not changed.";
 
 const contractAddress: Address = { view: "inbox", entry: { kind: "contract", id: contractId } };
@@ -280,12 +282,11 @@ test("ContractMine: a row's control sets the dock's About, and the next send lea
     assert.ok(control !== undefined, "the record draws a row's control");
     await click(control);
     await settle(t.signal, () => aboutLine(container) !== null, "the dock draws its About");
-    assert.ok(aboutLine(container)?.includes(firstRow), "the About names the row");
-    assert.ok(aboutLine(container)?.includes(firstRowText), "the About says the row's text");
+    assert.equal(aboutLine(container), `about ${firstRowName} · ${firstRowText}`, "the About names the row with its contract, then its text");
 
     await typeAndSend(container, "Why?");
     await settle(t.signal, () => probe.said.length === 1, "the message is sent");
-    assert.equal(probe.said[0], `About ${firstRow}: ${firstRowText}\n\nWhy?`, "the sent text leads with the About");
+    assert.equal(probe.said[0], `About ${firstRowName}: ${firstRowText}\n\nWhy?`, "the sent text leads with the About");
     await settle(t.signal, () => aboutLine(container) === null, "the send clears the About");
   }));
 
@@ -364,7 +365,7 @@ test("ContractMine: a send with an About on a pane conversation clears its sendi
 
     await typeAndSend(container, "Why?");
     await settle(t.signal, () => probe.said.length === 1, "the message is sent");
-    assert.equal(probe.said[0], `About ${firstRow}: ${firstRowText}\n\nWhy?`, "the sent text leads with the About");
+    assert.equal(probe.said[0], `About ${firstRowName}: ${firstRowText}\n\nWhy?`, "the sent text leads with the About");
     await settle(t.signal, () => sendingRowCount(container) === 1, "the send's row is drawn as sending");
 
     await settle(t.signal, () => probe.stream !== null, "the pane's conversation stream is open");

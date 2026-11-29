@@ -270,6 +270,9 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       accept: refuse,
       setAside: refuse,
       reopen: refuse,
+      // A contract's page marks its irreversible section shown by itself once the section is on screen, with no press, so
+      // the fixture absorbs the mark and a story that scrolls to it draws no failure.
+      shown: (request) => ({ rows: request.rows }),
     });
     router.service(Events, { watch: quiet });
     router.service(Control, {
