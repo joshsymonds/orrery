@@ -35,12 +35,13 @@ const (
 )
 
 // Check returns one refusal per bad task field of ret, in plan order, then one per broken rule of each question, in
-// question order, then one per broken rule of each action, in action order, then one for an unresolvable list that is
-// not a JSON array of objects, or else one per broken rule of each unresolvable entry, in entry order, or nil when the
-// return passes. Each task refusal names the task by index and title, then the field, then the reason. Each question
-// refusal names the question by index and label, then the field and reason that store.QuestionRefusals gives. Each action
-// refusal names the action by index and kind, then the field and the reason. Each unresolvable refusal names the entry by
-// index, then the field and the reason. requirements are the epic's Requirement ids, and tasks are the epic's tasks:
+// question order, then one per broken rule of each action, in action order, then one per wait the return's outcome or
+// count breaks (checkWaits), then one for an unresolvable list that is not a JSON array of objects, or else one per
+// broken rule of each unresolvable entry, in entry order, or nil when the return passes. Each task refusal names the
+// task by index and title, then the field, then the reason. Each question refusal names the question by index and
+// label, then the field and reason that store.QuestionRefusals gives. Each action refusal names the action by index and
+// kind, then the field and the reason. Each unresolvable refusal names the entry by index, then the field and the reason.
+// requirements are the epic's Requirement ids, and tasks are the epic's tasks:
 // the depends_on entries of the return name tasks of the epic or of the return (taskGraph). gate and judge resolve a
 // task's gate name and judge name, and a name they refuse gives the refusal its error text. Check does not test whether
 // an action's target is valid; the engine does that.
@@ -61,6 +62,7 @@ func Check(ret Return, requirements []string, tasks []store.EpicTask, gate, judg
 		refusals = append(refusals, checkApproachFiles(i, action)...)
 		refusals = append(refusals, checkSplitAction(i, action, known, gate, judge)...)
 	}
+	refusals = append(refusals, checkWaits(ret)...)
 	refusals = append(refusals, checkUnresolvable(ret)...)
 	if len(refusals) == 0 {
 		return nil
@@ -167,14 +169,15 @@ func checkCloses(ret Return, phase string, open []string) []string {
 }
 
 // checkPark returns the refusal of a return that answers no park: one with no action and no question. park is the
-// reason of the planner-class park the epic holds, or "" when it holds none, and then every return passes. The line names
-// the actions field and the reason, so the planner sees which park its return must answer.
-func checkPark(ret Return, park string) []string {
-	if park == "" || len(ret.Actions) > 0 || len(ret.Questions) > 0 {
+// reason of the planner-class park the epic holds, or "" when it holds none, and then every return passes. waiting
+// reports that a standing wait holds the epic, which keeps its park, so a return with no action and no question passes
+// then too. The line names the actions field and the reason, so the planner sees which park its return must answer.
+func checkPark(ret Return, park string, waiting bool) []string {
+	if park == "" || waiting || len(ret.Actions) > 0 || len(ret.Questions) > 0 {
 		return nil
 	}
 	return []string{
-		"actions: the epic is parked (" + park + "); return an action for the park or a catastrophe question",
+		"actions: the epic is parked (" + park + "); return an action for the park, a wait, or a catastrophe question",
 	}
 }
 
@@ -604,7 +607,7 @@ func actionKinds() []string {
 		store.ActionRetryNode, store.ActionRetryEpic, store.ActionFailTask, store.ActionResumeRelease,
 		store.ActionCloseEpic, store.ActionAmendEvidence, store.ActionChangeApproach, store.ActionSendBack,
 		store.ActionRerunReview, store.ActionReopenDesign, store.ActionSplit, store.ActionParkRecurs,
-		store.ActionParkNew,
+		store.ActionParkNew, store.ActionWait,
 	}
 }
 
@@ -635,14 +638,21 @@ func actionFields(kind string) ([]string, bool) {
 		return []string{argTask, argTasks}, true
 	case store.ActionParkRecurs, store.ActionParkNew:
 		return nil, true
+	case store.ActionWait:
+		return waitKeys(), true
 	}
 	return nil, false
 }
 
-// checkAction returns the refusals of one action of a return, at position i, in the order of the rules: the kind, args that
-// do not read or hold a key no kind uses, the fields its kind needs, the fields its kind does not use, then the reason. An
-// unknown kind has no other field to check. An amend_evidence action's own fields are checkAmendAction's, and a
-// change_approach action's item is checkApproachAction's.
+// waitKeys returns the keys a wait's args hold, which are the fields a wait uses.
+func waitKeys() []string {
+	return []string{argFor, argUntil, argCheck, argMax}
+}
+
+// checkAction returns the refusals of one action of a return, at position i, in the order of the rules: the kind, args
+// that do not read or hold a key no kind uses, the fields its kind needs, the fields its kind does not use, then a wait's
+// spec, then the reason. An unknown kind has no other field to check. An amend_evidence action's own fields are
+// checkAmendAction's, and a change_approach action's item is checkApproachAction's.
 func checkAction(i int, action EngineAction) []string {
 	prefix := fmt.Sprintf(`actions[%d] "%s"`, i, action.Kind)
 	var refusals []string
@@ -655,15 +665,59 @@ func checkAction(i int, action EngineAction) []string {
 		refuse("args", action.ArgsError)
 	case known:
 		for _, key := range action.Unknown {
+			if slices.Contains(used, key) {
+				continue
+			}
 			refuse("args", "no kind uses the key "+key)
 		}
 		checkNeededFields(action, refuse)
 		checkUnusedFields(action, used, refuse)
+		if action.Kind == store.ActionWait {
+			refusals = append(refusals, checkWaitSpec(i, action)...)
+		}
 	default:
 		refuse("kind", "not one of "+strings.Join(actionKinds(), ", "))
 	}
 	if strings.TrimSpace(action.Reason) == "" {
 		refuse("reason", reasonEmpty)
+	}
+	return refusals
+}
+
+// The reasons a refusal of a return's waits gives: a complete plan holds no wait, and a return holds one wait.
+const (
+	reasonWaitAtEnd = "actions: a wait beside outcome complete; a complete plan holds no wait, so return outcome " +
+		"wait, or drop the wait"
+	reasonSecondWait = "a second wait; a return holds one wait, so return one"
+)
+
+// checkWaitSpec returns the refusals of the wait at position i, each named as checkAction names its lines, actions[i] wait
+// then the field and the reason ReadWaitSpec gives it.
+func checkWaitSpec(i int, action EngineAction) []string {
+	_, lines := store.ReadWaitSpec(action.Args)
+	refusals := make([]string, 0, len(lines))
+	for _, line := range lines {
+		refusals = append(refusals, fmt.Sprintf("actions[%d] wait %s", i, line))
+	}
+	return refusals
+}
+
+// checkWaits returns the refusals of ret's waits. A return with a wait beside outcome complete gets one line, since a
+// complete plan holds no wait. A return with more than one wait gets one line for each wait after the first, named by its
+// index, since a return holds one wait.
+func checkWaits(ret Return) []string {
+	var waits []int
+	for i, action := range ret.Actions {
+		if action.Kind == store.ActionWait {
+			waits = append(waits, i)
+		}
+	}
+	var refusals []string
+	if len(waits) > 0 && ret.Outcome == store.PlanOutcomeComplete {
+		refusals = append(refusals, reasonWaitAtEnd)
+	}
+	for _, i := range waits[min(1, len(waits)):] {
+		refusals = append(refusals, fmt.Sprintf("actions[%d] wait: %s", i, reasonSecondWait))
 	}
 	return refusals
 }

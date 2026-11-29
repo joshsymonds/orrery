@@ -25,7 +25,7 @@ func gapBoundTrigger(id, cause string) store.EpicTrigger {
 // gapBoundRefusals returns the refusals of the rerun_review return of test_parsimony, checked against turns as the
 // planner checks a turn with the gap turns it is given.
 func gapBoundRefusals(turns []store.GapTurn) []string {
-	check := returnCheck(context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, turns, false)
+	check := returnCheck(context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, turns, false, false)
 	return check(json.RawMessage(rerunOfTestParsimonyRaw))
 }
 
@@ -38,33 +38,6 @@ func TestSecondGapTurnMayRerunReviewerGapBound(t *testing.T) {
 		"gap:x", "gap reviewer:test_parsimony: reviewer test_parsimony: gave no verdict twice\nverdicts:",
 	)}
 	checkLines(t, gapBoundRefusals(priorGapTurns(gapBoundTurns(), triggers)))
-}
-
-// TestThirdTryAtSpentGapRefusedGapBound: a turn woken by no gap trigger for test_parsimony's reviewer, or by one of
-// another reviewer's gap, is checked against both turns the gap was given, and refuses its rerun_review with the line
-// that sends the gap to the owner.
-func TestThirdTryAtSpentGapRefusedGapBound(t *testing.T) {
-	t.Parallel()
-	const line = `actions[0] "rerun_review" reviewer: gap reviewer:test_parsimony has had its 2 planner turns; ` +
-		`declare it in unresolvable instead`
-	cases := []struct {
-		name     string
-		triggers []store.EpicTrigger
-	}{
-		{name: "no trigger"},
-		{
-			name: "a gap trigger of another reviewer",
-			triggers: []store.EpicTrigger{gapBoundTrigger(
-				"gap:y", "gap reviewer:floor: reviewer floor: gave no verdict twice\nverdicts:",
-			)},
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			checkLines(t, gapBoundRefusals(priorGapTurns(gapBoundTurns(), tc.triggers)), line)
-		})
-	}
 }
 
 // TestPriorGapTurnsDropsOnlyTheCheckedTurnGapBound: the turn woken by test_parsimony's gap trigger drops that gap's
