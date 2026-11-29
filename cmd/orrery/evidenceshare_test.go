@@ -14,13 +14,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
 
-// runEvidenceAsClock runs `orrery evidence` with args as the session named session, the ORRERY_SESSION a step's shell
-// carries, on clock against the daemon socket, as runEvidenceWith does. It writes its stdout to stdout and returns the
-// exit code main would report and what was written to stderr.
+// runEvidenceAsClock runs `orrery evidence` with args as the gatherer step, the session the ORRERY_SESSION a step's
+// shell carries names, on clock against the daemon socket, as runEvidenceWith does. It writes its stdout to stdout and
+// returns the exit code main would report and what was written to stderr.
 func runEvidenceAsClock(
 	t *testing.T,
 	clock rpcretry.Clock,
-	session string,
 	daemon string,
 	stdout io.Writer,
 	args ...string,
@@ -36,7 +35,7 @@ func runEvidenceAsClock(
 		&stderr,
 		func(name string) string {
 			if name == protocol.EnvSession {
-				return session
+				return "gatherer-step"
 			}
 			return ""
 		},
@@ -57,7 +56,7 @@ func TestCapturesAtCommitListed(t *testing.T) {
 		}}
 		daemon := serveEvidence(t, fake)
 		var stdout bytes.Buffer
-		code, stderr := runEvidenceAsClock(t, newHoldClock(), "gatherer-step", daemon, &stdout,
+		code, stderr := runEvidenceAsClock(t, newHoldClock(), daemon, &stdout,
 			"captures", "--commit", "abc123")
 		if code != exitOK {
 			t.Fatalf("exit status %d, want %d; stderr %q", code, exitOK, stderr)
@@ -88,7 +87,7 @@ func TestCapturesAtCommitListed(t *testing.T) {
 				fake := &fakeEvidence{}
 				daemon := serveEvidence(t, fake)
 				var stdout bytes.Buffer
-				code, stderr := runEvidenceAsClock(t, newHoldClock(), "gatherer-step", daemon, &stdout, args...)
+				code, stderr := runEvidenceAsClock(t, newHoldClock(), daemon, &stdout, args...)
 				if code != exitUsage {
 					t.Errorf("exit status %d, want %d; stderr %q", code, exitUsage, stderr)
 				}
@@ -103,7 +102,7 @@ func TestCapturesAtCommitListed(t *testing.T) {
 		fake := &fakeEvidence{refusals: []connect.Code{connect.CodeFailedPrecondition}}
 		daemon := serveEvidence(t, fake)
 		var stdout bytes.Buffer
-		code, stderr := runEvidenceAsClock(t, newHoldClock(), "gatherer-step", daemon, &stdout,
+		code, stderr := runEvidenceAsClock(t, newHoldClock(), daemon, &stdout,
 			"captures", "--commit", "nope")
 		if code != exitFailure {
 			t.Errorf("exit status %d, want %d; stderr %q", code, exitFailure, stderr)
@@ -122,8 +121,8 @@ func TestCapturesAtCommitListed(t *testing.T) {
 	})
 }
 
-// TestJoinRunningCapture prints attach's state as joined for a run that is still gathering, joined to a capture that has
-// not ended, and as the state orreryd gives for a run that is attached, which is judging.
+// TestJoinRunningCapture prints attach's state as joined for a run that is still gathering, joined to a capture that
+// has not ended, and as the state orreryd gives for a run that is attached, which is judging.
 func TestJoinRunningCapture(t *testing.T) {
 	t.Parallel()
 	fake := &fakeEvidence{runs: []*v1.EvidenceRun{
@@ -132,7 +131,7 @@ func TestJoinRunningCapture(t *testing.T) {
 	}}
 	daemon := serveEvidence(t, fake)
 	var stdout bytes.Buffer
-	code, stderr := runEvidenceAsClock(t, newHoldClock(), "gatherer-step", daemon, &stdout,
+	code, stderr := runEvidenceAsClock(t, newHoldClock(), daemon, &stdout,
 		"attach", "capture-1", "run-1", "run-2")
 	if code != exitOK {
 		t.Fatalf("exit status %d, want %d; stderr %q", code, exitOK, stderr)
@@ -149,9 +148,9 @@ func TestJoinRunningCapture(t *testing.T) {
 	}
 }
 
-// TestBriefLeftByJudgement sends the runs and reason of `evidence leave` to LeaveEvidence in the session the environment
-// names, and prints each run it left on one line. A missing --reason or no run exits 2 and sends nothing, and orreryd's
-// refusal of an empty reason exits 1 with its message.
+// TestBriefLeftByJudgement sends the runs and reason of `evidence leave` to LeaveEvidence in the session the
+// environment names, and prints each run it left on one line. A missing --reason or no run exits 2 and sends nothing,
+// and orreryd's refusal of an empty reason exits 1 with its message.
 func TestBriefLeftByJudgement(t *testing.T) {
 	t.Parallel()
 	t.Run("sends the runs and reason and prints each run", func(t *testing.T) {
@@ -162,7 +161,7 @@ func TestBriefLeftByJudgement(t *testing.T) {
 		}}
 		daemon := serveEvidence(t, fake)
 		var stdout bytes.Buffer
-		code, stderr := runEvidenceAsClock(t, newHoldClock(), "gatherer-step", daemon, &stdout,
+		code, stderr := runEvidenceAsClock(t, newHoldClock(), daemon, &stdout,
 			"leave", "run-1", "run-2", "--reason", "no command at this commit shows the conclusion")
 		if code != exitOK {
 			t.Fatalf("exit status %d, want %d; stderr %q", code, exitOK, stderr)
@@ -193,7 +192,7 @@ func TestBriefLeftByJudgement(t *testing.T) {
 				fake := &fakeEvidence{}
 				daemon := serveEvidence(t, fake)
 				var stdout bytes.Buffer
-				code, stderr := runEvidenceAsClock(t, newHoldClock(), "gatherer-step", daemon, &stdout, args...)
+				code, stderr := runEvidenceAsClock(t, newHoldClock(), daemon, &stdout, args...)
 				if code != exitUsage {
 					t.Errorf("exit status %d, want %d; stderr %q", code, exitUsage, stderr)
 				}
@@ -208,7 +207,7 @@ func TestBriefLeftByJudgement(t *testing.T) {
 		fake := &fakeEvidence{refusals: []connect.Code{connect.CodeInvalidArgument}}
 		daemon := serveEvidence(t, fake)
 		var stdout bytes.Buffer
-		code, stderr := runEvidenceAsClock(t, newHoldClock(), "gatherer-step", daemon, &stdout,
+		code, stderr := runEvidenceAsClock(t, newHoldClock(), daemon, &stdout,
 			"leave", "run-1", "--reason", "")
 		if code != exitFailure {
 			t.Errorf("exit status %d, want %d; stderr %q", code, exitFailure, stderr)
