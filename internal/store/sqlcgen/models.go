@@ -214,6 +214,10 @@ type Design struct {
 	Conversation string
 	Created      int64
 	Host         string
+	Idea         string
+	IdeaMessages string
+	IdeaWriter   string
+	IdeaAt       int64
 }
 
 type DesignApproach struct {

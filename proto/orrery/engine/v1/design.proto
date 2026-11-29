@@ -16,6 +16,9 @@ service Designs {
 
   // OrderDesign sets the contracts one contract of a design starts after, and returns the stored design.
   rpc OrderDesign(OrderDesignRequest) returns (OrderDesignResponse);
+
+  // SetDesignIdea stores the idea of a design, what was asked, and returns the stored design.
+  rpc SetDesignIdea(SetDesignIdeaRequest) returns (SetDesignIdeaResponse);
 }
 
 // CreateDesignRequest asks for a new design.
@@ -28,6 +31,12 @@ message CreateDesignRequest {
 
   // The orrery name of the host the design's steps run on. Empty takes hosts.toml's default host, else the controller.
   string host = 3;
+
+  // The design's idea: what was asked, as the Director wrote it. Empty for a design of one.
+  string idea = 4;
+
+  // The unix seconds of the owner's messages the idea came from.
+  repeated int64 messages = 5;
 }
 
 // CreateDesignResponse carries the design stored by CreateDesign.
@@ -72,6 +81,24 @@ message OrderDesignRequest {
 
 // OrderDesignResponse carries the design OrderDesign returns.
 message OrderDesignResponse {
+  // The stored design.
+  StoredDesign design = 1;
+}
+
+// SetDesignIdeaRequest asks for the idea of a design to be stored, replacing any idea it held.
+message SetDesignIdeaRequest {
+  // The design the idea belongs to.
+  string design = 1;
+
+  // The design's idea: what was asked, as the Director wrote it.
+  string idea = 2;
+
+  // The unix seconds of the owner's messages the idea came from.
+  repeated int64 messages = 3;
+}
+
+// SetDesignIdeaResponse carries the design SetDesignIdea returns.
+message SetDesignIdeaResponse {
   // The stored design.
   StoredDesign design = 1;
 }

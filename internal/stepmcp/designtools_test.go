@@ -63,6 +63,13 @@ func (f *fakeDesigns) OrderDesign(
 	return connect.NewResponse(&v1.OrderDesignResponse{Design: &v1.StoredDesign{Id: req.Msg.GetDesign()}}), nil
 }
 
+func (f *fakeDesigns) SetDesignIdea(
+	_ context.Context,
+	req *connect.Request[v1.SetDesignIdeaRequest],
+) (*connect.Response[v1.SetDesignIdeaResponse], error) {
+	return connect.NewResponse(&v1.SetDesignIdeaResponse{Design: &v1.StoredDesign{Id: req.Msg.GetDesign()}}), nil
+}
+
 // fakeDesignCalls is a copy of what the fake recorded.
 type fakeDesignCalls struct {
 	creates []*v1.CreateDesignRequest

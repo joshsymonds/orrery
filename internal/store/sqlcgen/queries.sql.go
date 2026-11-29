@@ -1708,7 +1708,7 @@ func (q *Queries) GetCronJobByToolUse(ctx context.Context, arg GetCronJobByToolU
 }
 
 const getDesign = `-- name: GetDesign :one
-SELECT id, title, conversation, created, host FROM designs WHERE id = ?
+SELECT id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at FROM designs WHERE id = ?
 `
 
 func (q *Queries) GetDesign(ctx context.Context, id string) (Design, error) {
@@ -1720,6 +1720,10 @@ func (q *Queries) GetDesign(ctx context.Context, id string) (Design, error) {
 		&i.Conversation,
 		&i.Created,
 		&i.Host,
+		&i.Idea,
+		&i.IdeaMessages,
+		&i.IdeaWriter,
+		&i.IdeaAt,
 	)
 	return i, err
 }
@@ -3313,7 +3317,8 @@ func (q *Queries) InsertDeliveredEpicTell(ctx context.Context, arg InsertDeliver
 }
 
 const insertDesign = `-- name: InsertDesign :exec
-INSERT INTO designs (id, title, conversation, created, host) VALUES (?, ?, ?, ?, ?)
+INSERT INTO designs (id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertDesignParams struct {
@@ -3322,6 +3327,10 @@ type InsertDesignParams struct {
 	Conversation string
 	Created      int64
 	Host         string
+	Idea         string
+	IdeaMessages string
+	IdeaWriter   string
+	IdeaAt       int64
 }
 
 func (q *Queries) InsertDesign(ctx context.Context, arg InsertDesignParams) error {
@@ -3331,6 +3340,10 @@ func (q *Queries) InsertDesign(ctx context.Context, arg InsertDesignParams) erro
 		arg.Conversation,
 		arg.Created,
 		arg.Host,
+		arg.Idea,
+		arg.IdeaMessages,
+		arg.IdeaWriter,
+		arg.IdeaAt,
 	)
 	return err
 }
@@ -7315,7 +7328,7 @@ func (q *Queries) ListDesignSteps(ctx context.Context, design string) ([]DesignS
 }
 
 const listDesigns = `-- name: ListDesigns :many
-SELECT id, title, conversation, created, host FROM designs ORDER BY created, id
+SELECT id, title, conversation, created, host, idea, idea_messages, idea_writer, idea_at FROM designs ORDER BY created, id
 `
 
 func (q *Queries) ListDesigns(ctx context.Context) ([]Design, error) {
@@ -7333,6 +7346,10 @@ func (q *Queries) ListDesigns(ctx context.Context) ([]Design, error) {
 			&i.Conversation,
 			&i.Created,
 			&i.Host,
+			&i.Idea,
+			&i.IdeaMessages,
+			&i.IdeaWriter,
+			&i.IdeaAt,
 		); err != nil {
 			return nil, err
 		}
@@ -13682,6 +13699,33 @@ func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNo
 	return items, nil
 }
 
+const listStepReadsOfStep = `-- name: ListStepReadsOfStep :many
+SELECT step, contract, version FROM design_step_reads WHERE step = ? ORDER BY contract
+`
+
+func (q *Queries) ListStepReadsOfStep(ctx context.Context, step string) ([]DesignStepRead, error) {
+	rows, err := q.db.QueryContext(ctx, listStepReadsOfStep, step)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DesignStepRead
+	for rows.Next() {
+		var i DesignStepRead
+		if err := rows.Scan(&i.Step, &i.Contract, &i.Version); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStuckDueResumesOfEpic = `-- name: ListStuckDueResumesOfEpic :many
 SELECT due_resumes.id, due_resumes.kind, due_resumes.target, due_resumes.resets, due_resumes.state, due_resumes.probe, due_resumes.since, due_resumes.attempt, due_resumes.blind, due_resumes.stuck, due_resumes.told, due_resumes.account, due_resumes.chain FROM due_resumes
 WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND (
@@ -16383,6 +16427,29 @@ func (q *Queries) UnparkEpicNodeRun(ctx context.Context, arg UnparkEpicNodeRunPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const updateDesignIdea = `-- name: UpdateDesignIdea :exec
+UPDATE designs SET idea = ?, idea_messages = ?, idea_writer = ?, idea_at = ? WHERE id = ?
+`
+
+type UpdateDesignIdeaParams struct {
+	Idea         string
+	IdeaMessages string
+	IdeaWriter   string
+	IdeaAt       int64
+	ID           string
+}
+
+func (q *Queries) UpdateDesignIdea(ctx context.Context, arg UpdateDesignIdeaParams) error {
+	_, err := q.db.ExecContext(ctx, updateDesignIdea,
+		arg.Idea,
+		arg.IdeaMessages,
+		arg.IdeaWriter,
+		arg.IdeaAt,
+		arg.ID,
+	)
+	return err
 }
 
 const updateEngineConsumed = `-- name: UpdateEngineConsumed :execrows
