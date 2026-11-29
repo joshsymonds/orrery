@@ -342,7 +342,7 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 }
 
 // TestHostsStatusLocalLoadFails answers Host.Status over a controller whose own load cannot be read. The controller
-// still answers, reachable, with both percents 0.
+// still answers, unreachable, with both percents 0.
 func TestHostsStatusLocalLoadFails(t *testing.T) {
 	t.Parallel()
 	handler := statusHandler(t, server.Config{
@@ -354,6 +354,6 @@ func TestHostsStatusLocalLoadFails(t *testing.T) {
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, Reachable: true},
+		{Name: routingController},
 	}, statusEntries(t, handler))
 }

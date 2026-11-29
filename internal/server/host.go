@@ -103,15 +103,15 @@ func (s hostServer) hostEntries(ctx context.Context) []*v1.HostEntry {
 	return entries
 }
 
-// controllerEntry returns the controller's entry, which is reachable since this controller answers. A localLoad that
-// fails leaves both percents 0, and the answer still carries the entry.
+// controllerEntry returns the controller's entry. A localLoad that fails leaves the controller unreachable with both
+// percents 0, as a remote host whose agent did not answer is, and the answer still carries the entry.
 func (s hostServer) controllerEntry() *v1.HostEntry {
-	entry := &v1.HostEntry{Name: s.name, Reachable: true}
+	entry := &v1.HostEntry{Name: s.name}
 	load, err := s.localLoad()
 	if err != nil {
 		return entry
 	}
-	entry.LoadPercent, entry.MemoryPercent = load.LoadPercent, load.MemoryPercent
+	entry.LoadPercent, entry.MemoryPercent, entry.Reachable = load.LoadPercent, load.MemoryPercent, true
 	return entry
 }
 
