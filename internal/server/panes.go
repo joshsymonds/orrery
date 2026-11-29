@@ -278,9 +278,9 @@ func (s panesServer) Rename(
 		return nil, connectError(internalError())
 	}
 	if ids[0] == "" {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("pane has no orrery id"))
+		return nil, errors.Join(connect.NewError(connect.CodeFailedPrecondition, errors.New("pane has no orrery id")))
 	}
-	if err := s.tmux.SetPaneOption(ctx, pane.ID, protocol.OptionLabel, title); err != nil {
+	if err = s.tmux.SetPaneOption(ctx, pane.ID, protocol.OptionLabel, title); err != nil {
 		return nil, connectError(internalError())
 	}
 	return connect.NewResponse(&v1.PanesRenameResponse{}), nil

@@ -38,7 +38,8 @@ func TestRenameConversationPane(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Panes.Rename: %v", err)
 	}
-	if got, ok, err := tmux.PaneOption(t.Context(), pane, protocol.OptionLabel); err != nil || !ok || got != renameStored {
+	got, ok, err := tmux.PaneOption(t.Context(), pane, protocol.OptionLabel)
+	if err != nil || !ok || got != renameStored {
 		t.Fatalf("%s = %q, set %t, %v; want %q", protocol.OptionLabel, got, ok, err, renameStored)
 	}
 	for _, listed := range listPanes(t, handler) {
