@@ -20,23 +20,10 @@ test("HashRoute round-trips a session entry", () => {
   assertRoundTrip({ view: "inbox", entry: { kind: "session", id: "S-1" } });
 });
 
-test("SidePanel: round-trips a session entry with the agents panel open", () => {
-  assertRoundTrip({ view: "inbox", entry: { kind: "session", id: "S-1", panel: "agents" } });
-});
-
-test("SidePanel: round-trips a session entry with the running panel open", () => {
-  assertRoundTrip({ view: "inbox", entry: { kind: "session", id: "S-1", panel: "running" } });
-});
-
-test("SidePanel: writes the open panel as the last segment of the session hash", () => {
-  assert.equal(
-    formatAddress({ view: "inbox", entry: { kind: "session", id: "S-1", panel: "running" } }),
-    "#/inbox/session/S-1/running",
-  );
-});
-
-test("SidePanel: parses a session hash with any other third segment to the inbox with no entry", () => {
-  for (const segment of ["Agents", "running ", "sessions", "extra", ""]) {
+// Round 8 (D11, section 4): a running thing opens as a held card over its conversation, with no address of its own, so a
+// session's hash names no list panel: round 6's agents and running segments are gone with the panel they named.
+test("HashRoute parses a session hash with any third segment, agents and running among them, to the inbox with no entry", () => {
+  for (const segment of ["agents", "running", "Agents", "running ", "sessions", "extra", ""]) {
     assert.deepEqual(
       parseAddress(`#/inbox/session/S-1/${segment}`),
       { view: "inbox", entry: null },

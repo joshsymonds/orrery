@@ -5,11 +5,13 @@
 import { Fragment, type JSX, type RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
+import { EpicMark } from "./epicmark";
+import { markDetailOf } from "./epicrow";
 import { Icon, type IconName, StateGlyph } from "./glyphs";
 import type { HeldMove } from "./held";
 import { ageText, quietRow, SecondLine } from "./inboxrow";
 import { Mark } from "./mark";
-import type { FlyoutModel, FlyoutRow, LineageConvo, LineageMark, RailTileModel } from "./railtiles";
+import type { FlyoutModel, FlyoutRow, LineageConvo, LineageMark, LineageRun, RailTileModel } from "./railtiles";
 import { ReplyText } from "./text";
 import { UsageRailTile } from "./usagerail";
 import type { BandRow } from "./usagemodel";
@@ -82,12 +84,15 @@ export function ProjectTile({
 }
 
 // RailLineage draws a project's lineage on the rail, the tree's nesting in small: a pill for each conversation that works a
-// design or holds an open epic or contract of its own, holding the conversation's mark; the conversation's own marks, then
-// a pill for each design, its mark on a head with a rounded top, touching a smaller pill under it that holds a mark for each
-// contract or epic in order. A design's mark and a child's mark each call onPress with its key. The held conversation's
-// mark is a neck, and the open mark a lozenge, each drawn out to the rail's edge (D12, D14). move is the motion of the change
-// that holds the open thing, which each held conversation mark and open mark carries as data-move. projectKey is the project
-// whose tile the block lies under, which the block carries for the pointer.
+// design or holds an open thing of its own, holding the conversation's mark, which opens the conversation when it has a
+// row; what runs for it, while it is the tab; the conversation's own marks, then a pill for each design, its mark on a head
+// with a rounded top, touching a smaller pill under it that holds its running steps, while its conversation is the tab, and
+// a mark for each contract or epic in order: a contract's document, and an epic's rim, quiet once the epic has ended. A
+// design's mark, a running thing's and a child's each call onPress with its key. The conversation that holds the open thing
+// is the tab, on the bracket's ground out to the rail's edge (round 8, section 4); its mark is a neck, and the open mark a
+// lozenge, each drawn out to the rail's edge (D12, D14). move is the motion of the change that holds the open thing, which
+// each held conversation mark and open mark carries as data-move. projectKey is the project whose tile the block lies
+// under, which the block carries for the pointer.
 export function RailLineage({
   projectKey,
   convos,
@@ -103,17 +108,22 @@ export function RailLineage({
   return (
     <div class="rail-lineage" data-project={projectKey}>
       {convos.map((convo) => (
-        <div class="lconvo" key={convo.key}>
-          <span
+        <div class="lconvo" key={convo.key} data-held={convo.held ? "tab" : undefined}>
+          <button
+            type="button"
             class="lmark lconv"
-            role="img"
-            aria-label="conversation"
-            title="conversation"
+            aria-label="Open the conversation"
+            title="Open the conversation"
+            disabled={!convo.row}
             data-held={convo.held ? "convo" : undefined}
             data-move={convo.held ? motion : undefined}
+            onClick={() => onPress(convo.key)}
           >
             <Icon name="chat" />
-          </span>
+          </button>
+          {convo.running.map((run) => (
+            <RunButton key={run.key} run={run} move={motion} onPress={onPress} />
+          ))}
           {convo.own.map((mark) => (
             <LineageButton key={mark.key} mark={mark} move={motion} onPress={onPress} />
           ))}
@@ -131,6 +141,9 @@ export function RailLineage({
                 <DesignIcon />
               </button>
               <div class="lwell">
+                {design.steps.map((run) => (
+                  <RunButton key={run.key} run={run} move={motion} onPress={onPress} />
+                ))}
                 {design.marks.map((mark) => (
                   <LineageButton key={mark.key} mark={mark} move={motion} onPress={onPress} />
                 ))}
@@ -143,8 +156,9 @@ export function RailLineage({
   );
 }
 
-// LineageButton draws an epic's or contract's mark on the lineage, which calls onPress with its key. The open one is held,
-// and carries move as data-move.
+// LineageButton draws an epic's or contract's mark on the lineage, which calls onPress with its key: a contract's document,
+// or an epic's rim, as its tree row draws it, quiet once the epic has ended. The open one is held, and carries move as
+// data-move.
 function LineageButton({
   mark,
   move,
@@ -154,17 +168,44 @@ function LineageButton({
   move: HeldMove | undefined;
   onPress: (key: string) => void;
 }): JSX.Element {
+  const classes = ["lmark", mark.open && "open", mark.ended && "ended"].filter(Boolean).join(" ");
   return (
     <button
       type="button"
-      class={mark.open ? "lmark open" : "lmark"}
+      class={classes}
       data-held={mark.open ? "open" : undefined}
       data-move={mark.open ? move : undefined}
       aria-label={`${mark.kind}: ${mark.name}`}
       title={`${mark.kind}: ${mark.name}`}
       onClick={() => onPress(mark.key)}
     >
-      <Icon name={mark.kind === "contract" ? "doc" : "pools"} />
+      {mark.kind === "contract" ? <Icon name="doc" /> : <EpicMark detail={mark.detail ?? markDetailOf(undefined)} size={24} />}
+    </button>
+  );
+}
+
+// RunButton draws a running thing's mark on the tab: its glyph, working or quiet, named by who it is and what it is for. It
+// calls onPress with its key; the open one is held, and carries move as data-move.
+function RunButton({
+  run,
+  move,
+  onPress,
+}: {
+  run: LineageRun;
+  move: HeldMove | undefined;
+  onPress: (key: string) => void;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      class={run.open ? "lmark lrun open" : "lmark lrun"}
+      data-held={run.open ? "open" : undefined}
+      data-move={run.open ? move : undefined}
+      aria-label={`running: ${run.who} · ${run.what}`}
+      title={`running: ${run.who} · ${run.what}`}
+      onClick={() => onPress(run.key)}
+    >
+      <StateGlyph state={run.quiet ? "idle" : "working"} />
     </button>
   );
 }

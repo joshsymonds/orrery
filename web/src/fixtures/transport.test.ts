@@ -163,9 +163,10 @@ function workRail(root: HTMLElement): boolean {
   );
 }
 
-// workRailGroup is Page/work-rail-group: pane %22's +n control is pressed, so its menu is open with a row for each of its four things.
+// workRailGroup is Page/work-rail-group: pane %22's +n control is pressed, so the list of its four things is held (round 8's
+// designsPage), titled by how many things it holds.
 function workRailGroup(root: HTMLElement): boolean {
-  return root.querySelectorAll(".title-row .menu [role='menuitem']").length === 4;
+  return root.querySelector(':is(article.held-card, .held-sheet)[data-kind="designs"] .held-title')?.textContent === "4 things";
 }
 
 // orchardTitle is pane %13's line, which its reader draws once the fixture world has loaded.
@@ -180,19 +181,25 @@ function workEmpty(root: HTMLElement): boolean {
   );
 }
 
-// dockRunning is Page/dock-running: the Sub-agents panel is open beside the buoy session, with a row for each agent.
+// heldRunningTitle is the title of the running thing held open as a card set into the buoy session (round 8, D11), or ""
+// when none is held.
+function heldRunningTitle(root: HTMLElement): string {
+  return root.querySelector('article.held-card[data-kind="running"] .held-title')?.textContent ?? "";
+}
+
+// dockRunning is Page/dock-running: the buoy session's first sub-agent is held open as a card, its line lit.
 function dockRunning(root: HTMLElement): boolean {
   return (
-    root.querySelector("aside.rpanel")?.getAttribute("aria-label") === "Sub-agents" &&
-    root.querySelectorAll(".rpanel .plist li.row.live").length === 2
+    heldRunningTitle(root) === "Explore · Map the buoy feed formats" &&
+    root.querySelector('.activity-line.on[data-type="agent"]') !== null
   );
 }
 
-// dockBackground is Page/dock-background: the Left running panel is open beside the buoy session, with its grey rows.
+// dockBackground is Page/dock-background: the buoy session's shell left running is held open as a card, its line lit.
 function dockBackground(root: HTMLElement): boolean {
   return (
-    root.querySelector("aside.rpanel")?.getAttribute("aria-label") === "Left running" &&
-    root.querySelectorAll(".rpanel .plist li.row.quiet").length === 1
+    heldRunningTitle(root) === "shell · just serve --port 8710" &&
+    root.querySelector('.activity-line.on[data-type="shell"]') !== null
   );
 }
 
@@ -1355,7 +1362,7 @@ test("FixtureTransport: page/work-rail names the buoy session's work in its titl
   );
 });
 
-test("FixtureTransport: page/work-rail-group opens pane %22's +n menu, which lists its four things", (t) => {
+test("FixtureTransport: page/work-rail-group holds pane %22's list of its four things, from its +n", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
@@ -1363,7 +1370,7 @@ test("FixtureTransport: page/work-rail-group opens pane %22's +n menu, which lis
     workRailGroup,
     (root) => {
       assertNoFailure(root);
-      assert.ok(workRailGroup(root), "the menu is open with four rows");
+      assert.ok(workRailGroup(root), "the list holds its four things");
     },
   );
 });
@@ -1381,7 +1388,7 @@ test("FixtureTransport: page/work-empty draws pane %13's conversation with no wo
   );
 });
 
-test("FixtureTransport: page/dock-running draws the Sub-agents panel with a row for each agent", (t) => {
+test("FixtureTransport: page/dock-running holds the session's first sub-agent open as a card", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
@@ -1389,12 +1396,12 @@ test("FixtureTransport: page/dock-running draws the Sub-agents panel with a row 
     dockRunning,
     (root) => {
       assertNoFailure(root);
-      assert.ok(dockRunning(root), "the Sub-agents panel has its two rows");
+      assert.ok(dockRunning(root), "the sub-agent's card is held, and its line is lit");
     },
   );
 });
 
-test("FixtureTransport: page/dock-background draws the Left running panel with its grey rows", (t) => {
+test("FixtureTransport: page/dock-background holds the session's shell left running open as a card", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withStory(
     t,
@@ -1402,7 +1409,7 @@ test("FixtureTransport: page/dock-background draws the Left running panel with i
     dockBackground,
     (root) => {
       assertNoFailure(root);
-      assert.ok(dockBackground(root), "the Left running panel has its one grey row");
+      assert.ok(dockBackground(root), "the shell's card is held, and its line is lit");
     },
   );
 });
@@ -1420,9 +1427,10 @@ test("FixtureTransport: page/epic-handover draws the steer menu", (t) => {
   );
 });
 
-// titleRowTexts are the texts of the title row's commands, in order, the buttons of its acts.
+// titleRowTexts are the texts of the epic's commands, in order: the buttons of the held card's head, which is the epic's one
+// title row at the desk (round 8, recordTitle).
 function titleRowTexts(root: HTMLElement): string[] {
-  return [...root.querySelectorAll<HTMLButtonElement>(".epic-page .title-row .acts button")].map(
+  return [...root.querySelectorAll<HTMLButtonElement>(".held-card .held-cmds button")].map(
     (button) => button.textContent ?? "",
   );
 }
@@ -1591,14 +1599,15 @@ function nowSays(root: HTMLElement, text: string): boolean {
   return epicNow(root)?.textContent.includes(text) === true;
 }
 
-// pageTitleText is the epic page's title row, or the empty string when none is drawn.
+// pageTitleText is the epic's head: the held card's head at the desk, which is its one title row (round 8, recordTitle), or
+// the page's own title row where it is drawn alone; the empty string when neither is drawn.
 function pageTitleText(root: HTMLElement): string {
-  return root.querySelector("section.page .title-row")?.textContent ?? "";
+  return root.querySelector(".held-card .held-head, section.page .title-row")?.textContent ?? "";
 }
 
-// pageCommands are the epic page's commands in its title row.
+// pageCommands are the epic's commands in its head: the held card's at the desk, else the page's own title row's.
 function pageCommands(root: HTMLElement): string[] {
-  return [...root.querySelectorAll<HTMLButtonElement>("section.page .title-row .acts button.act")].map(
+  return [...root.querySelectorAll<HTMLButtonElement>(".held-card .held-cmds button.act, section.page .title-row .acts button.act")].map(
     (button) => button.textContent,
   );
 }

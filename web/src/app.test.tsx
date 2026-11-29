@@ -1043,23 +1043,23 @@ test("the cursor's pane row opens its conversation, and the reader shows the str
     await until(t.signal, () => readerText(container).includes("the streamed reply"), "the streamed reply");
   }));
 
-test("the cursor's reader opens on the title row: a back button and the crumb of the label, and its state on the dock", (t) =>
+test("the cursor's reader opens on the title row: no back button at the desk, the crumb of the label, and its state on the dock", (t) =>
   withApp(t.signal, { rows: [paneRow] }, (container) => {
     assert.equal(
       container.querySelector('section[aria-label="reader"]')?.firstElementChild?.getAttribute("class"),
       "convo-head",
     );
     assert.equal(readerHead(container)?.getAttribute("class"), "title-row");
-    assert.equal(readerHead(container)?.querySelector(".back")?.getAttribute("aria-label"), "back");
+    assertNone(readerHead(container)?.querySelector(".back"), "the inbox is beside it, so there is no back");
     assert.deepEqual(crumbTexts(readerHead(container)), ["app", "build green"]);
     assert.equal(dockWord(container), "waiting on you");
     assert.equal(dockBox(container)?.querySelector(".statebar .clock") === null, true);
   }));
 
-test("a session's conversation draws the title row: a back button and the crumb of the session's label, and its state on the dock with no tool", (t) =>
+test("a session's conversation draws the title row: no back button at the desk, the crumb of the session's label, and its state on the dock with no tool", (t) =>
   withApp(t.signal, { rows: [sessionRow] }, (container) => {
     assert.equal(readerHead(container)?.getAttribute("class"), "title-row");
-    assert.equal(readerHead(container)?.querySelector(".back")?.getAttribute("aria-label"), "back");
+    assertNone(readerHead(container)?.querySelector(".back"), "the inbox is beside it, so there is no back");
     assert.deepEqual(crumbTexts(readerHead(container)), ["notes"]);
     assert.equal(dockWord(container), "working");
     assert.equal(dockBox(container)?.querySelector(".statebar .name") === null, true);
@@ -2315,14 +2315,15 @@ test("the pinned title row names the pinned row while the cursor rests on anothe
     assert.equal(container.querySelector(".pin-head") === null, true);
   }));
 
-test("‹ on the cursor's title row moves focus to the list's current row, and i moves it back to the reply box", (t) =>
+test("at the desk the cursor's title row draws no ‹; Shift+Tab moves focus to the list's current row, and i moves it back to the reply box", (t) =>
   withApp(t.signal, {}, async (container) => {
     const current = () => container.querySelector(".row.cur");
     assert.ok(current() !== null, "the list has a current row");
+    assertNone(container.querySelector('section[aria-label="reader"] .title-row .back'), "no ‹ at the desk");
     await press("i");
     assert.equal(document.activeElement === composer(container), true, "the reply box has focus");
-    await clickButton(container, 'section[aria-label="reader"] .title-row', "‹");
-    assertSame(document.activeElement, current(), "‹ moves focus to the current row");
+    await pressIn(composer(container) as HTMLElement, "Tab", { shiftKey: true });
+    assertSame(document.activeElement, current(), "Shift+Tab moves focus to the current row");
     await press("i");
     assert.equal(document.activeElement === composer(container), true, "the reply box has focus again");
   }));
@@ -3536,13 +3537,15 @@ test("an epic the poll loaded draws its page from the poll, and Epics.Get is not
     assert.equal(fake.callsTo(getEpicPath).length, 0, "no Epics.Get is asked for an epic the poll loaded");
   }));
 
-test("an epic whose detail names no state reads its count alone, and epic unavailable without detail", (t) => {
+test("an epic whose detail names no state reads its count alone on its second line, and an epic without detail no count", (t) => {
   const known = makeEpic(widgetsRepo, "first");
   const unknown = makeEpic(gadgetsRepo, "second");
   const epics = epicsView([known, unknown], new Map([[known.id, detailOf(known, ["done", "integrated", "pending"])]]));
   return withApp(t.signal, { epics }, (container) => {
-    assert.equal(rowElement(container, epicKey(known)).querySelector(".age")?.textContent, "2 of 3 tasks done");
-    assert.equal(rowElement(container, epicKey(unknown)).querySelector(".age")?.textContent, "epic unavailable");
+    assert.equal(rowElement(container, epicKey(known)).querySelector(".l2")?.textContent, "2 of 3 tasks done");
+    assertNone(rowElement(container, epicKey(known)).querySelector(".age"), "the first line is the name alone");
+    assert.equal(rowElement(container, epicKey(unknown)).querySelector(".l2")?.textContent, "");
+    assert.equal(rowElement(container, epicKey(unknown)).textContent?.includes("unavailable"), false);
   });
 });
 
@@ -3760,11 +3763,19 @@ function epicPageButtons(container: HTMLElement): (string | null)[] {
     .map((button) => button.textContent);
 }
 
-// epicTitleSlug is the slug the epic page's title row names as the page it is on, or null when the section draws no
-// title row.
+// epicTitleSlug is the slug the epic's head names as the page it is on: the page's own title row where it draws one, else
+// the held card's head (round 8, recordTitle: the page under it draws no title row); null when neither names it.
 function epicTitleSlug(container: HTMLElement): string | null {
-  return container.querySelector('section.page[aria-label="epic"] .title-row [aria-current="page"]')?.textContent ?? null;
+  return (
+    container.querySelector('section.page[aria-label="epic"] .title-row [aria-current="page"]')?.textContent ??
+    container.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
+    null
+  );
 }
+
+// epicHeadCommands is the selector of where the epic's commands are at the desk: the held card's head, which carries them
+// (round 8, recordTitle).
+const epicHeadCommands = 'article.held-card[data-kind="epic"] .held-cmds';
 
 // epicReply is the Epics.Get answer for an epic with the id and slug, with no detail but its own record.
 function epicReply(id: string, slug: string): object {
@@ -3795,9 +3806,14 @@ function moveScroll(container: HTMLElement, top: number): void {
   page.scrollTop = top;
 }
 
-// pageSlug is the crumb the title row marks as the current page, which the epic page names by its slug.
+// pageSlug is the crumb the epic section's title row marks as the current page, where the page draws one (a page it has
+// moved to, or the epic drawn alone), else the epic's slug as the held card's head names it.
 function pageSlug(container: HTMLElement): string | null {
-  return container.querySelector('section.page[aria-label="epic"] .title-row .crumb.here')?.textContent ?? null;
+  return (
+    container.querySelector('section.page[aria-label="epic"] .title-row .crumb.here')?.textContent ??
+    container.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
+    null
+  );
 }
 
 // historyText is the text of the Just happened section, which holds the history the epic page shows.
@@ -3935,10 +3951,10 @@ test("EpicCommands: an epic whose read has not answered reads loading the epic, 
     try {
       assert.equal(epicPageDrawn(container), false, "no epic page is drawn before the answer");
       assert.equal(epicReadText(container), "loading the epic…");
-      assert.equal(epicTitleSlug(container), "first", "the title row names the listed epic above the line");
+      assert.equal(epicTitleSlug(container), "first", "the held head names the listed epic above the line");
       assertNone(
-        container.querySelector('section.page[aria-label="epic"] .title-row .back'),
-        "the held card's title row draws no back button",
+        container.querySelector('article.held-card .back, section.page[aria-label="epic"] .title-row'),
+        "the held card's head draws no back button, and the page under it no title row of its own",
       );
       assert.deepEqual(epicPageButtons(container), [], "no button while the epic loads");
     } finally {
@@ -3959,7 +3975,7 @@ test("EpicCommands: an epic the server could not read says so with Try again, wh
     );
     assert.equal(epicPageShown(container), true);
     assert.equal(epicPageDrawn(container), false, "no epic page is drawn without detail");
-    assert.equal(epicTitleSlug(container), "first", "the title row names the listed epic above the line");
+    assert.equal(epicTitleSlug(container), "first", "the held head names the listed epic above the line");
     assert.deepEqual(epicPageButtons(container), ["Try again"]);
     assert.equal(fake.callsTo(getEpicPath).length, 1, "the failed read is not repeated on its own");
     fake.replies.set(getEpicPath, [epicReply(widgetsFirst, "first")]);
@@ -4445,7 +4461,7 @@ test("a nudge in the session calls Steps.Nudge with the step's id and the text",
 test("EpicCommands: Pause sends one Epics.Pause with the epic's id", (t) =>
   withApp(t.signal, { epics: pageEpic({}, 0n, true) }, async (container, fake) => {
     await press("j");
-    await clickButton(container, ".epic-page .title-row .acts", "Pause");
+    await clickButton(container, epicHeadCommands, "Pause");
     await until(t.signal, () => fake.callsTo(pauseEpicPath).length === 1, "the Pause call");
     await settle();
     assert.equal(fake.callsTo(pauseEpicPath).length, 1, "the press sent one Epics.Pause");
@@ -4455,7 +4471,7 @@ test("EpicCommands: Pause sends one Epics.Pause with the epic's id", (t) =>
 test("EpicCommands: Resume sends one Epics.Resume with the epic's id on a paused epic", (t) =>
   withApp(t.signal, { epics: pageEpic({ paused: true }) }, async (container, fake) => {
     await press("j");
-    await clickButton(container, ".epic-page .title-row .acts", "Resume");
+    await clickButton(container, epicHeadCommands, "Resume");
     await until(t.signal, () => fake.callsTo(resumeEpicPath).length === 1, "the Resume call");
     await settle();
     assert.equal(fake.callsTo(resumeEpicPath).length, 1, "the press sent one Epics.Resume");
@@ -4465,12 +4481,12 @@ test("EpicCommands: Resume sends one Epics.Resume with the epic's id on a paused
 test("EpicCommands: Stop asks first, Keep it running sends no Epics.Stop, and the confirm sends one", (t) =>
   withApp(t.signal, { epics: pageEpic({}, 0n, true) }, async (container, fake) => {
     await press("j");
-    await clickButton(container, ".epic-page .title-row .acts", "Stop…");
-    await clickButton(container, ".epic-page .title-row .acts", "Keep it running");
+    await clickButton(container, epicHeadCommands, "Stop…");
+    await clickButton(container, epicHeadCommands, "Keep it running");
     await settle();
     assert.equal(fake.callsTo(stopEpicPath).length, 0, "Keep it running sends no Epics.Stop");
-    await clickButton(container, ".epic-page .title-row .acts", "Stop…");
-    await clickButton(container, ".epic-page .title-row .acts", "Stop first");
+    await clickButton(container, epicHeadCommands, "Stop…");
+    await clickButton(container, epicHeadCommands, "Stop first");
     await until(t.signal, () => fake.callsTo(stopEpicPath).length === 1, "the Stop call");
     await settle();
     assert.equal(fake.callsTo(stopEpicPath).length, 1, "the confirm sent one Epics.Stop");
@@ -4491,13 +4507,13 @@ test("EpicCommands: a Stop… confirm open on one epic does not carry over to th
     // The gadgets card draws first, its name sorting before widgets'.
     assert.equal(cursorKey(container), epicKey(second));
     assert.equal(pageSlug(container), "second");
-    await clickButton(container, ".epic-page .title-row .acts", "Stop…");
-    assert.ok(container.querySelector(".epic-page .title-row .sure"), "the second epic's confirm shows");
+    await clickButton(container, epicHeadCommands, "Stop…");
+    assert.ok(container.querySelector(`${epicHeadCommands} .sure`), "the second epic's confirm shows");
     await press("j");
     assert.equal(cursorKey(container), epicKey(first));
     assert.equal(pageSlug(container), "first");
-    assertNone(container.querySelector(".epic-page .title-row .sure"), "the first epic shows no confirm");
-    const labels = [...container.querySelectorAll(".epic-page .title-row .acts button")].map((button) => button.textContent);
+    assertNone(container.querySelector(`${epicHeadCommands} .sure`), "the first epic shows no confirm");
+    const labels = [...container.querySelectorAll(`${epicHeadCommands} button`)].map((button) => button.textContent);
     assert.ok(labels.includes("Stop…"), "the first epic offers Stop…");
     await settle();
     assert.equal(fake.callsTo(stopEpicPath).length, 0, "no Epics.Stop was sent");
@@ -4605,15 +4621,15 @@ test("a digit typed in the Something else box selects no card", (t) =>
     assert.equal(selectedCard(container), 3, "the digit is text, so Something else stays selected");
   }));
 
-test("a command that fails shows its did-not-land line under the title row, and one that lands clears it", (t) =>
+test("a command that fails shows its did-not-land line under the held head, and one that lands clears it", (t) =>
   withApp(t.signal, { epics: pageEpic({}, 0n, true) }, async (container, fake) => {
-    const noteText = () => container.querySelector('section.page[aria-label="epic"] .title-row + .page-note')?.textContent ?? "";
+    const noteText = () => container.querySelector('article.held-card[data-kind="epic"] .held-note')?.textContent ?? "";
     fake.failNext.add(pauseEpicPath);
     await press("j");
-    await clickButton(container, ".epic-page .title-row .acts", "Pause");
+    await clickButton(container, epicHeadCommands, "Pause");
     await until(t.signal, () => noteText().startsWith("Pause did not land: "), "the did-not-land line");
     assert.equal(noteText(), "Pause did not land: the server did not answer.", "the line gives the failure's plain reason");
-    await clickButton(container, ".epic-page .title-row .acts", "Pause");
+    await clickButton(container, epicHeadCommands, "Pause");
     await until(t.signal, () => noteText() === "", "the line to clear");
   }));
 
@@ -5004,9 +5020,9 @@ test("SteerMenu: a choice sends the move as chosen, closes the menu, and moves t
       },
     ]);
     await act(() => {
-      container.querySelector<HTMLButtonElement>(".epic-page .title-row .icon.steer")?.dispatchEvent(new Event("click"));
+      container.querySelector<HTMLButtonElement>(`${epicHeadCommands} .icon.steer`)?.dispatchEvent(new Event("click"));
     });
-    assert.ok(container.querySelector(".steer-menu") !== null, "the steering menu opens under the title row's command");
+    assert.ok(container.querySelector(".steer-menu") !== null, "the steering menu opens under the held head's command");
     await act(() => {
       container.querySelector<HTMLButtonElement>('.steer-menu [data-session="sess-new"]')?.dispatchEvent(new Event("click"));
     });
@@ -5028,7 +5044,7 @@ test("SteerMenu: at 412 wide the foot bar's More sheet holds 'Steer it from anot
   const rows = [steerRow("sess-old", { kind: "session", archiveKind: "session", state: "done", label: "old steerer" })];
   return withApp(t.signal, { rows: [...fixture(), ...rows], epics }, async (container) => {
     await clickRow(container, epicKey(epic));
-    assertNone(container.querySelector(".epic-page .title-row .icon"), "the title row holds no steering command");
+    assertNone(container.querySelector(".held-sheet .held-head .steer, .epic-page .title-row .steer"), "the phone's head holds no steering command");
     const more = [...container.querySelectorAll<HTMLButtonElement>(".epic-page .cmdbar button")].find(
       (button) => button.textContent === "More",
     );

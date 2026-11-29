@@ -13,7 +13,7 @@ import (
 // argument is a string or a template literal. Each assert call counts as an assertion, and each
 // skip form as a skip, toward the innermost declaration that encloses it (see isAssert and isSkip).
 func nodeTests(src []byte) ([]Test, error) {
-	lex := &lexer{src: src}
+	lex := &lexer{src: src, braceAt: -1}
 	if err := lex.code(false); err != nil {
 		return nil, err
 	}
@@ -42,11 +42,14 @@ type lexeme struct {
 	pos  int
 }
 
-// lexer holds the source, the position reached in it, and the lexemes lexed so far.
+// lexer holds the source, the position reached in it, and the lexemes lexed so far. braceAt is how many lexemes there
+// were when the latest JSX brace opened: a JSX brace emits no lexeme, so while none has been lexed since, what follows
+// it is in expression position.
 type lexer struct {
-	src  []byte
-	pos  int
-	toks []lexeme
+	src     []byte
+	pos     int
+	toks    []lexeme
+	braceAt int
 }
 
 // code lexes code from pos. Inside a brace it stops after that brace's closing }; otherwise it runs to the end of the
@@ -244,8 +247,7 @@ func (l *lexer) jsxElement() error {
 			l.pos++
 			return l.jsxChildren()
 		case ch == '{':
-			l.pos++
-			if err := l.code(true); err != nil {
+			if err := l.jsxBrace(); err != nil {
 				return err
 			}
 		case isNameStart(ch):
@@ -274,8 +276,7 @@ func (l *lexer) jsxAttribute() error {
 func (l *lexer) jsxValue() error {
 	switch ch := l.peek(0); ch {
 	case '{':
-		l.pos++
-		return l.code(true)
+		return l.jsxBrace()
 	case '"', '\'':
 		l.pos++
 		end := bytes.IndexByte(l.src[l.pos:], ch)
@@ -289,13 +290,20 @@ func (l *lexer) jsxValue() error {
 	}
 }
 
+// jsxBrace lexes a brace expression in JSX, from its { through its }: an attribute's value, a spread or a child. It
+// starts in expression position, so a < just inside it opens JSX and a slash a regular expression.
+func (l *lexer) jsxBrace() error {
+	l.pos++
+	l.braceAt = len(l.toks)
+	return l.code(true)
+}
+
 // jsxChildren skips an element's text through its closing tag. The expressions in its braces are code.
 func (l *lexer) jsxChildren() error {
 	for l.pos < len(l.src) {
 		switch l.src[l.pos] {
 		case '{':
-			l.pos++
-			if err := l.code(true); err != nil {
+			if err := l.jsxBrace(); err != nil {
 				return err
 			}
 		case '<':
@@ -327,7 +335,7 @@ func (l *lexer) jsxClosing() error {
 // exprStart reports whether the lexeme about to be lexed is in expression position, where a slash starts a regular
 // expression and a < starts JSX, rather than an operator.
 func (l *lexer) exprStart() bool {
-	if len(l.toks) == 0 {
+	if len(l.toks) == 0 || len(l.toks) == l.braceAt {
 		return true
 	}
 	last := l.toks[len(l.toks)-1]

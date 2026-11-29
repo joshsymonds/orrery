@@ -167,9 +167,6 @@ function epicAddress(
 // steererAddress is the address of the steerer's session row.
 const steererAddress: Address = { view: "inbox", entry: { kind: "session", id: "s1" } };
 
-// agentsAddress is the address of the steerer's session row with its agents list open in the panel.
-const agentsAddress: Address = { view: "inbox", entry: { kind: "session", id: "s1", panel: "agents" } };
-
 // draw renders App over the setup, with the probe recording its address reports.
 function draw(container: HTMLElement, clients: Clients, probe: Probe, setup: Setup): Promise<void> {
   return act(() => {
@@ -420,7 +417,7 @@ test("WorkLink: an epic the conversation steers that the epics prop adds becomes
     assert.equal(workLinks(container).length, 1, "one epic is one link");
     await rerender({ rows: [steererRow()], epics: view([alpha, beta]), address: steererAddress });
     assert.equal(workLinks(container).length, 2, "the added epic is a link");
-    assert.equal(epicLink(container, "beta").textContent, "beta", "the added link is beta");
+    assert.equal(epicLink(container, "beta").querySelector(".nm")?.textContent, "beta", "the added link is beta");
   }));
 
 test("SidePanel: a digit with an epic's question open in the panel answers nothing in the steering conversation", (t) => {
@@ -514,11 +511,3 @@ test("RailAddress: at a phone's width the conversation's meters draw in the band
       );
     },
   ));
-
-test("RailAddress: a list's sheet names the list once, in its title, and draws no head of its own", (t) =>
-  withRail(t.signal, 412, { rows: [steererRow()], address: agentsAddress }, (mount) => {
-    const sheet = mount.container.querySelector('section.sheet[role="dialog"]');
-    assert.ok(sheet !== null, "the list is drawn in a sheet");
-    assert.equal(sheet.getAttribute("aria-label"), "Sub-agents", "the sheet is titled with the list");
-    assert.ok(sheet.querySelector(".plist h2") === null, "the list draws no head of its own");
-  }));

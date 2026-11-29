@@ -212,7 +212,9 @@ test("Shapes: each of an epic's question, park, release and end draws one EpicEv
   }
 });
 
-test("Shapes: an epic's Created draws one EpicEventBlock in the engine tone, its head led by the epic's mark before the plus icon, with the sentence and the slug link, and the link opens the epic", async (t) => {
+// Round 8's wireframe (section 4) leads an epic's event with the epic's rim in place of its kind's icon, as round 6's led
+// it with the gauge in the icon's place, so the Created block's head is led by the mark and draws no plus icon.
+test("Shapes: an epic's Created draws one EpicEventBlock in the engine tone, its head led by the epic's mark in the plus icon's place, with the sentence and the slug link, and the link opens the epic", async (t) => {
   const opened: string[] = [];
   await withCard(ringEpic, callsReading(epicReading([], [{ id: "t1", status: "" }]), opened), async (container) => {
     await settle(t, () => container.querySelector(".epicmark") !== null, "the card reads its epic's mark");
@@ -222,7 +224,8 @@ test("Shapes: an epic's Created draws one EpicEventBlock in the engine tone, its
     assert.equal(block?.querySelector(".head .label")?.textContent, "EPIC");
     const head = block?.querySelector(".head");
     assert.equal(head?.children[0]?.getAttribute("class"), "epicmark", "the head is led by the epic's mark");
-    assert.equal(head?.children[1]?.outerHTML, iconMarkup("plus"), "the mark comes before the plus icon");
+    assert.equal(head?.children[1]?.getAttribute("class"), "label", "the mark stands in the plus icon's place");
+    assertNone(head?.querySelector(":scope > svg.icon"), "the head draws no icon beside the mark");
     assert.equal(block?.querySelector(".ring-sentence")?.textContent, "Created the epic from the accepted contract.");
     const link = block?.querySelector<HTMLButtonElement>(".end button");
     assert.equal(link?.textContent, "planner-runner", "the Created block links the epic's slug");

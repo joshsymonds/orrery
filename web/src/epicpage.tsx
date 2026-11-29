@@ -2,6 +2,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import { releaseOf, replacementsOf, reportOf, reviewOf } from "./ending";
+import { EpicHeadCommands } from "./epichead";
 import { EpicUsageSection } from "./epicusage";
 import type { LoadArtifact } from "./evidence";
 import type { Epic, EpicHistoryEntry, EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
@@ -127,7 +128,9 @@ function SteeredFrom({
 // given only when a steerer is known, calls onTalk, and its More button opens a sheet of the commands, with the Steer
 // item when steer is given. foot, drawn above that bar under narrow, is the ended bar an epic no running conversation
 // steers stands on. Stop asks first in place: its confirm replaces the title row's commands on the desk, and it is a
-// sheet of its own on the phone.
+// sheet of its own on the phone. framed is whether a held card or the phone's sheet holds the page: its head is then the
+// page's one title row (round 8, recordTitle), carrying the epic's state, its blocker, its commands and a command's note,
+// so the page draws no title row of its own.
 export function EpicPage(props: {
   detail: EpicsGetResponse;
   history: EpicHistoryEntry[];
@@ -152,6 +155,7 @@ export function EpicPage(props: {
   foot?: ComponentChildren;
   listed?: Epic[];
   loadUsage?: (epic: string) => Promise<UsageEpicTotalsResponse>;
+  framed?: boolean;
 }): JSX.Element {
   const {
     detail,
@@ -176,6 +180,7 @@ export function EpicPage(props: {
     foot,
     listed = [],
     loadUsage,
+    framed = false,
   } = props;
   const { epic, contract, requirements, steps } = detail;
   const reached = reachedOf(detail, history);
@@ -256,52 +261,27 @@ export function EpicPage(props: {
   }, [epicId, endedSteps]);
   return (
     <div class="epic-page" ref={pageRef}>
-      <TitleRow
-        crumbs={[{ label: slug }]}
-        onBack={onBack}
-        state={state.word}
-        stateTone={state.tone}
-        blocker={blocker?.word}
-        blockerTone={blocker?.tone}
-        strip={narrow ? undefined : strip}
-        note={commandError}
-      >
-        <HostLabel name={epic?.host ?? ""} />
-        {!narrow && !stopAsking && steer?.(steerSheet)}
-        {!narrow && stopAsking && (
-          <>
-            <span class="sure">{`Stop ${slug}?`}</span>
-            <button
-              type="button"
-              class="act primary"
-              onClick={() => {
-                setStopOpen(false);
-                commands.stop();
-              }}
-            >
-              {`Stop ${slug}`}
-            </button>
-            <button type="button" class="act" onClick={() => setStopOpen(false)}>
-              Keep it running
-            </button>
-          </>
-        )}
-        {!narrow && !stopAsking && controls.resume && (
-          <button type="button" class="act" onClick={() => commands.resume()}>
-            Resume
-          </button>
-        )}
-        {!narrow && !stopAsking && pausing && (
-          <button type="button" class="act" onClick={() => commands.pause()}>
-            Pause
-          </button>
-        )}
-        {!narrow && !stopAsking && controls.stop && (
-          <button type="button" class="act" onClick={() => setStopOpen(true)}>
-            Stop…
-          </button>
-        )}
-      </TitleRow>
+      {!framed && (
+        <TitleRow
+          crumbs={[{ label: slug }]}
+          onBack={onBack}
+          state={state.word}
+          stateTone={state.tone}
+          blocker={blocker?.word}
+          blockerTone={blocker?.tone}
+          strip={narrow ? undefined : strip}
+          note={commandError}
+        >
+          <HostLabel name={epic?.host ?? ""} />
+          {!narrow && (
+            <EpicHeadCommands
+              detail={detail}
+              commands={commands}
+              steer={steer === undefined ? undefined : () => steer(steerSheet)}
+            />
+          )}
+        </TitleRow>
+      )}
       {reached.summary && (
         <section class="summary" aria-label="Summary">
           <p class="summary-text">{summary}</p>

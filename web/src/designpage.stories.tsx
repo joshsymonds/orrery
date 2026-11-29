@@ -1,319 +1,257 @@
-// The stories of DesignPage: a design in each stage of its strip, from research to a proposed contract and to every contract
-// accepted; a record with no stage; the record still loading; and a request that failed. Every name, word and time here is
-// invented.
-
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+// The stories of DesignPage: the invented design tide-alerts at each moment round 8 draws: research running, its questions
+// out, the approaches compared, the steelman running and returned, closure ready with every contract proposed, the epics
+// building, the decisions delegated, its conversation ended, and the record loading, unreadable or without a stage.
+// Every name, word and time here is invented (fixtures/design.ts).
 
 import type { Stories } from "./catalog/story";
 import * as drawing from "./designpage";
-import { at } from "./fixtures/clock";
+import { at, liveEpoch } from "./fixtures/clock";
 import {
-  DesignApproachSchema,
-  DesignChoiceSchema,
-  DesignDelegationSchema,
-  DesignLogLineSchema,
-  DesignQuestionSchema,
-  DesignSchema,
-  DesignStepSchema,
-  DesignsGetResponseSchema,
-  RecordMakerSchema,
-  type Design,
-  type DesignsGetResponse,
-} from "./gen/orrery/v1/designs_pb";
+  acceptedAll,
+  allSettled,
+  approaches,
+  chosen,
+  closureStep,
+  delegation,
+  designOf,
+  directorOnly,
+  discoveryStep,
+  listedContracts,
+  ledgerOf,
+  logLines,
+  proposedAll,
+  proposedGets,
+  questionsOf,
+  recordOf,
+  researchSteps,
+} from "./fixtures/design";
 
 const noop = async () => {};
 const noopOpen = () => undefined;
+const now = Date.parse(liveEpoch) / 1000;
 
-// scout is a research step whose report is the scout's return: its answer, the evidence it read, and what it did not read.
-const scout = create(DesignStepSchema, {
-  step: "step-1",
-  kind: "research",
-  subject: "how the export reads the tz database",
-  status: "returned",
-  report: JSON.stringify({
-    status: "done",
-    answer: "The export reads the database pinned in the vendored tree.",
-    evidence: ["export/tz.go:42 reads the pinned copy", "export/tz_test.go:17 pins the version"],
-    not_inspected: "the upstream release notes",
-  }),
-  created: at("@13:20"),
-});
-
-// unparsed is a research step whose report is not the scout's return, so it is drawn as its text.
-const unparsed = create(DesignStepSchema, {
-  step: "step-2",
-  kind: "research",
-  subject: "whether the backfill can run twice",
-  status: "returned",
-  report: "The backfill is idempotent on the key, as far as the first read shows.",
-  created: at("@13:31"),
-});
-
-// design is the invented design with the given contracts, as the list holds it and as its record holds it.
-function design(contracts: MessageInitShape<typeof DesignSchema>["contracts"] = []): Design {
-  return create(DesignSchema, {
-    id: "invented-design",
-    title: "Invented design",
-    conversation: "invented-conversation",
-    created: at("@13:10"),
-    state: "Being researched",
-    contracts,
-  });
+// conversation is the door to the conversation that works the design, running or ended two days ago.
+function conversation(ended: boolean): drawing.DesignConversation {
+  return {
+    label: "tidepool · Why a pilot saw yesterday’s tide table",
+    endedAt: ended ? Number(at("@-2d 15:10")) : null,
+    onOpen: noopOpen,
+  };
 }
 
-// started is the conversation's line that started the research step, with the question it asked.
-const started = create(DesignLogLineSchema, {
-  seq: 1n,
-  time: at("@13:20"),
-  maker: create(RecordMakerSchema, { kind: "conversation" }),
-  what: "research started",
-  ids: ["step-1"],
-  words: "How does the export read the tz database?",
+// allAsked are the four questions, open; settled has three settled and Q3 open; all are every one settled.
+const allAsked = questionsOf({ Q1: {}, Q2: {}, Q3: {}, Q4: {} });
+const settled = questionsOf({
+  Q1: { answer: "As guessed", at: "@13:19" },
+  Q2: { answer: "The office and the pilots on shift", by: "conversation", words: "Office and the pilots on shift.", at: "@13:20" },
+  Q3: {},
+  Q4: { answer: "Let the research decide", by: "conversation", words: "However many.", at: "@13:21" },
 });
-
-// asked is the conversation's line that asked Q1, and said is the owner's message in its thread.
-const asked = create(DesignLogLineSchema, {
-  seq: 2n,
-  time: at("@13:50"),
-  maker: create(RecordMakerSchema, { kind: "conversation" }),
-  what: "asked",
-  ids: ["Q1"],
+const all = questionsOf({
+  Q1: { answer: "As guessed", at: "@13:19" },
+  Q2: { answer: "The office and the pilots on shift", at: "@13:20" },
+  Q3: { answer: "The next two days only", by: "conversation", words: "Two days then.", at: "@15:06" },
+  Q4: { answer: "Let the research decide", at: "@13:21" },
 });
+const research = Object.values(researchSteps).filter((step) => step.step !== "step-volume");
+const back = research.filter((step) => step.status !== "running");
+const fullLog = [logLines.started, logLines.asked, logLines.answered1, logLines.q3Asked, logLines.q3Answered, logLines.approach, logLines.discovery, logLines.disposed, logLines.closure, logLines.proposed];
 
-const said = create(DesignLogLineSchema, {
-  seq: 3n,
-  time: at("@13:52"),
-  maker: create(RecordMakerSchema, { kind: "owner" }),
-  what: "said",
-  ids: ["Q1"],
-  words: "Which of the two keeps the Lisbon case?",
-});
-
-// answered is the line that records Q1's answer, made by the owner in Orrery.
-const answered = create(DesignLogLineSchema, {
-  seq: 4n,
-  time: at("@14:02"),
-  maker: create(RecordMakerSchema, { kind: "owner" }),
-  what: "answered",
-  ids: ["Q1"],
-  words: "Keep the pin",
-});
-
-// get is the response that holds the design's record, with the given parts of it.
-function get(init: MessageInitShape<typeof DesignsGetResponseSchema>): DesignsGetResponse {
-  return create(DesignsGetResponseSchema, init);
-}
-
-// DesignPage draws each stage of the strip from the record that reaches it, with the parts that record holds, and the
-// three states the page draws without a record.
 export const DesignPage: Stories = {
+  // research is research running by itself with its questions out: Research stays current.
   research: () => {
-    const record = design();
+    const design = designOf();
     return (
       <drawing.DesignPage
-        design={record}
-        get={get({ design: record, stage: { steps: [scout, unparsed] }, log: [started] })}
+        design={design}
+        get={recordOf(design, { stage: { steps: research, questions: allAsked }, log: [logLines.started, logLines.asked] })}
         error=""
+        now={now}
+        conversation={conversation(false)}
         onOpenContract={noopOpen}
         onAnswer={noop}
       />
     );
   },
+  // questions is the research back and three questions settled, Q3 answered back in its thread.
   questions: () => {
-    const record = design();
+    const design = designOf();
     return (
       <drawing.DesignPage
-        design={record}
-        get={get({
-          design: record,
-          stage: {
-            steps: [scout],
-            questions: [
-              create(DesignQuestionSchema, {
-                id: 1n,
-                contract: "rota-export",
-                text: "Bump the embedded tz database?\n\nThe pinned database lacks the 2026 Lisbon rule.",
-                options: ["Keep the pin", "Allow the bump"],
-                recommendation: "Keep the pin",
-                asked: at("@13:50"),
-                answer: "Keep the pin",
-                answered: at("@14:02"),
-                maker: create(RecordMakerSchema, { kind: "owner_serve" }),
-              }),
-              create(DesignQuestionSchema, {
-                id: 2n,
-                contract: "rota-export",
-                text: "Should the export keep the old column name?",
-                options: ["Keep it", "Rename it"],
-                recommendation: "Keep it",
-                asked: at("@14:10"),
-              }),
-            ],
-          },
-          log: [asked, said, answered],
+        design={design}
+        get={recordOf(design, {
+          stage: { steps: back, questions: settled },
+          log: [logLines.started, logLines.asked, logLines.answered1, logLines.q3Asked, logLines.q3Answered],
         })}
         error=""
+        now={now}
+        conversation={conversation(false)}
         onOpenContract={noopOpen}
         onAnswer={noop}
       />
     );
   },
-  design: () => {
-    const record = design();
+  // approaches is three approaches compared, the first recommended, none chosen yet.
+  approaches: () => {
+    const design = designOf();
     return (
       <drawing.DesignPage
-        design={record}
-        get={get({
-          design: record,
-          stage: { steps: [scout] },
-          approaches: [
-            create(DesignApproachSchema, {
-              seq: 1n,
-              name: "Pin the database",
-              shape: "Keep the vendored copy and read it at build time.",
-              cost: "Stale until someone bumps it.",
-              wins: "No change to the build.",
-              loses: "The 2026 rule is missing.",
-              research: ["export/tz.go:42"],
-              recommended: true,
-            }),
-            create(DesignApproachSchema, {
-              seq: 2n,
-              name: "Read the system database",
-              shape: "Read the host's copy when the export runs.",
-              cost: "Output depends on the host.",
-              reconsider: "When the hosts are kept current.",
-            }),
-          ],
-          choice: create(DesignChoiceSchema, {
-            approach: 1n,
-            words: "Pin it for now.",
-            maker: create(RecordMakerSchema, { kind: "owner_serve" }),
-          }),
+        design={design}
+        get={recordOf(design, { stage: { steps: back, questions: settled }, approaches, log: [logLines.started, logLines.asked] })}
+        error=""
+        now={now}
+        onOpenContract={noopOpen}
+        onAnswer={noop}
+      />
+    );
+  },
+  // steelman-running is discovery reading the drafts, with the approach chosen.
+  "steelman-running": () => {
+    const design = designOf();
+    return (
+      <drawing.DesignPage
+        design={design}
+        get={recordOf(design, {
+          stage: { steps: [...back, discoveryStep(null)], questions: all },
+          approaches,
+          choice: chosen,
+          log: [logLines.started, logLines.approach, logLines.discovery],
         })}
         error=""
+        now={now}
         onOpenContract={noopOpen}
         onAnswer={noop}
       />
     );
   },
-  steelman: () => {
-    const record = design();
+  // steelman-returned is discovery back with six findings: four the Director settled, two waiting on the owner.
+  "steelman-returned": () => {
+    const design = designOf();
     return (
       <drawing.DesignPage
-        design={record}
-        get={get({
-          design: record,
-          stage: {
-            steps: [
-              create(DesignStepSchema, {
-                step: "step-3",
-                kind: "discovery",
-                subject: "the four drafts",
-                status: "done",
-                verdict: "READY",
-                counted: true,
-                created: at("@14:20"),
-              }),
-            ],
-          },
+        design={design}
+        get={recordOf(design, {
+          stage: { steps: [...back, discoveryStep("NEEDS_DECISION")], questions: all, ledger: ledgerOf(directorOnly), discoveryCounted: true },
+          approaches,
+          choice: chosen,
+          log: [logLines.started, logLines.approach, logLines.discovery, logLines.disposed],
         })}
         error=""
+        now={now}
         onOpenContract={noopOpen}
         onAnswer={noop}
+        onAbout={noopOpen}
       />
     );
   },
-  closure: () => {
-    const record = design();
-    return (
-      <drawing.DesignPage
-        design={record}
-        get={get({ design: record, stage: { closureSkipped: true } })}
-        error=""
-        onOpenContract={noopOpen}
-        onAnswer={noop}
-      />
-    );
-  },
+  // proposed is closure back ready and every contract proposed, each with what it leaves the owner.
   proposed: () => {
-    const record = design([
-      { id: "invented/first", title: "first", repository: "invented", state: "accepted", position: 1n },
-      {
-        id: "invented/second",
-        title: "second",
-        repository: "invented",
-        state: "proposed",
-        position: 2n,
-        after: ["invented/first"],
-      },
-    ]);
+    const design = designOf(proposedAll);
     return (
       <drawing.DesignPage
-        design={record}
-        get={get({
-          design: record,
-          stage: { steps: [scout] },
-          delegations: [
-            create(DesignDelegationSchema, {
-              seq: 1n,
-              kinds: ["finding"],
-              message: "Decide the small ones, and tell me the rest.",
-              session: "invented-session",
-              time: at("@13:45"),
-              decisions: [
-                {
-                  kind: "finding",
-                  ref: "D1",
-                  text: "Adopted the text change to the export's header.",
-                  reason: "it only needs the text changed",
-                  time: at("@13:58"),
-                },
-              ],
-            }),
-          ],
-          log: [started],
+        design={design}
+        get={recordOf(design, {
+          stage: {
+            steps: [...back, discoveryStep("NEEDS_DECISION"), closureStep("READY", [{ id: "S1", word: "satisfied", note: "R2 compares the hash." }])],
+            questions: all,
+            ledger: ledgerOf(allSettled),
+            frozen: true,
+            discoveryCounted: true,
+            closureCounted: true,
+          },
+          approaches,
+          choice: chosen,
+          log: fullLog,
         })}
         error=""
+        now={now}
+        contractGets={proposedGets()}
+        card={{ contracts: listedContracts() }}
+        conversation={conversation(false)}
         onOpenContract={noopOpen}
         onAnswer={noop}
       />
     );
   },
-  accepted: () => {
-    const record = design([
-      { id: "invented/first", title: "first", repository: "invented", state: "accepted", position: 1n },
-      {
-        id: "invented/second",
-        title: "second",
-        repository: "invented",
-        state: "accepted",
-        position: 2n,
-        after: ["invented/first"],
-      },
-    ]);
+  // epics is every contract accepted, one released, two building and one waiting its turn: the log folds.
+  epics: () => {
+    const design = designOf(acceptedAll(["released", "built", "accepted", "held"]));
     return (
       <drawing.DesignPage
-        design={record}
-        get={get({ design: record, stage: { steps: [scout] } })}
+        design={design}
+        get={recordOf(design, {
+          stage: { steps: [...back, discoveryStep("READY")], questions: all, discoveryCounted: true, closureSkipped: true, frozen: true },
+          approaches,
+          choice: chosen,
+          log: [...fullLog, logLines.accepted],
+        })}
+        error=""
+        now={now}
+        onOpenContract={noopOpen}
+        onAnswer={noop}
+      />
+    );
+  },
+  // delegated is the decisions handed to the Director: its banner heads the page, and Decided for you lists them.
+  delegated: () => {
+    const design = designOf(proposedAll);
+    return (
+      <drawing.DesignPage
+        design={design}
+        get={recordOf(design, {
+          stage: { steps: back, questions: all, ledger: ledgerOf(allSettled), discoveryCounted: true },
+          delegations: [delegation],
+          log: [logLines.delegated],
+        })}
+        error=""
+        now={now}
+        contractGets={proposedGets()}
+        card={{ contracts: listedContracts() }}
+        onOpenContract={noopOpen}
+        onAnswer={noop}
+      />
+    );
+  },
+  // ended is the conversation that worked the design ended two days ago, with the design still open.
+  ended: () => {
+    const design = designOf(proposedAll);
+    return (
+      <drawing.DesignPage
+        design={design}
+        get={recordOf(design, { stage: { steps: back, questions: all }, log: [logLines.proposed] })}
+        error=""
+        now={now}
+        contractGets={proposedGets()}
+        card={{ contracts: listedContracts() }}
+        conversation={conversation(true)}
+        onContinue={noop}
+        onOpenContract={noopOpen}
+        onAnswer={noop}
+      />
+    );
+  },
+  // no-stage is a record served with no stage: a line in the strip's place, and the log.
+  "no-stage": () => {
+    const design = designOf();
+    return (
+      <drawing.DesignPage
+        design={design}
+        get={recordOf(design, { stage: undefined, log: [logLines.started] })}
         error=""
         onOpenContract={noopOpen}
         onAnswer={noop}
       />
     );
   },
-  "no-stage": () => {
-    const record = design();
-    return (
-      <drawing.DesignPage design={record} get={get({ design: record, log: [started] })} error="" onOpenContract={noopOpen} onAnswer={noop} />
-    );
-  },
-  loading: () => <drawing.DesignPage design={design()} get={null} error="" onOpenContract={noopOpen} onAnswer={noop} />,
-  error: () => (
+  // loading is the record not read yet: the loading line alone.
+  loading: () => <drawing.DesignPage design={designOf()} get={null} error="" onOpenContract={noopOpen} onAnswer={noop} />,
+  // unavailable is a read that failed: the sentence, and Try again.
+  unavailable: () => (
     <drawing.DesignPage
-      design={design()}
+      design={designOf()}
       get={null}
-      error="the design did not load: orreryd is not running"
+      error="The server could not read this design."
+      onRetry={noopOpen}
       onOpenContract={noopOpen}
       onAnswer={noop}
     />

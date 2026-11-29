@@ -1,6 +1,41 @@
+import { toJsonString } from "@bufbuild/protobuf";
+
 import type { Conversation } from "./conversation";
 import type { createClients } from "./client";
-import type { DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
+import { type Design, DesignSchema, type DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
+import type { Row } from "./rows";
+
+// finishedStates are the server's phrases for a design that is done: every contract shipped, or every one set aside. Such a
+// design runs no step and asks nothing, so the tree reads no record of it.
+const finishedStates: ReadonlySet<string> = new Set(["released", "set aside"]);
+
+// recordsHeld is the response of each design record that holds one, by the design's id: the records the tree draws a
+// design's running steps and open questions from. A record that holds an error is left out.
+export function recordsHeld(records: ReadonlyMap<string, DesignRecord>): Map<string, DesignsGetResponse> {
+  const held = new Map<string, DesignsGetResponse>();
+  for (const [id, record] of records) {
+    if (record.get !== null) {
+      held.set(id, record.get);
+    }
+  }
+  return held;
+}
+
+// designReadKey is the key a design's record is read again on: its listing as Designs.List gives it, and when the row of its
+// conversation last changed. A new step, a step's end, a question asked or answered each reaches the design's conversation,
+// so its row changes then; a change of a contract or an epic changes the listing.
+export function designReadKey(design: Design, rows: readonly Row[]): string {
+  const row = rows.find((candidate) => candidate.archiveId !== "" && candidate.archiveId === design.conversation);
+  return `${toJsonString(DesignSchema, design)}|${row?.changed ?? 0}`;
+}
+
+// designReadKeys gives, for each design that is not finished, its id and the key its record is read again on, in the
+// designs' order: the designs the tree reads.
+export function designReadKeys(designs: readonly Design[], rows: readonly Row[]): [string, string][] {
+  return designs
+    .filter((design) => !finishedStates.has(design.state))
+    .map((design) => [design.id, designReadKey(design, rows)]);
+}
 
 // designUnavailable is the message a design's record keeps when its Designs.Get fails. It never carries server text.
 const designUnavailable = "The server could not read this design.";

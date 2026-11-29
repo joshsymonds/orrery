@@ -239,7 +239,7 @@ test("SteerMoved: a move answered and read back as the taker puts the taker's co
       assert.equal(cursorKey(container), `epic:${repository}/first`, "the cursor rests on the epic");
       probe.replies.set(getPath, [epicGetAnswer("sess-new")]);
       await act(() => {
-        container.querySelector<HTMLButtonElement>(".epic-page .title-row .icon.steer")?.dispatchEvent(new Event("click"));
+        container.querySelector<HTMLButtonElement>(".held-card .held-cmds .icon.steer")?.dispatchEvent(new Event("click"));
       });
       await act(() => {
         container.querySelector<HTMLButtonElement>('.steer-menu [data-session="sess-new"]')?.dispatchEvent(new Event("click"));
@@ -272,7 +272,7 @@ test("SteerMoved: a continue answered empty and read back as a new session puts 
       probe.replies.set(continuePath, [{ session: "" }]);
       probe.replies.set(getPath, [epicGetAnswer("sess-fresh")]);
       await act(() => {
-        container.querySelector<HTMLButtonElement>(".epic-page .title-row .icon.steer")?.dispatchEvent(new Event("click"));
+        container.querySelector<HTMLButtonElement>(".held-card .held-cmds .icon.steer")?.dispatchEvent(new Event("click"));
       });
       await act(() => {
         container.querySelector<HTMLButtonElement>(".steer-menu .steer-row.new")?.dispatchEvent(new Event("click"));

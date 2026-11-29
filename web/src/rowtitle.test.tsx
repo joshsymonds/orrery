@@ -110,16 +110,12 @@ function headProps(row: Row): HeadProps {
     showStrip: false,
     onBack: noop,
     note: "",
-    lines: [],
-    askingWords: "",
-    badges: [],
     fold: "open",
     narrow: false,
-    onOpenEpic: noop,
     onFind: noop,
     onHide: noop,
     onShow: noop,
-    menu: { stripsShown: false, toggleStrips: noop, markSeen: noop, archive: null, keys: noop },
+    menu: { stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, keys: noop },
   };
 }
 

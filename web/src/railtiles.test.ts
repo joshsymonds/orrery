@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 
 import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
-import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
+import { type Design, DesignSchema, DesignsGetResponseSchema } from "./gen/orrery/v1/designs_pb";
+import { nodeMarkDetail } from "./epicrow";
 import { type Epic, EpicSchema, EpicsGetResponseSchema, EpicStepSchema, type EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
 import { type Row } from "./rows";
 import { flyoutOf, type FlyoutRow, railLineage, railTiles, type RailTileModel } from "./railtiles";
@@ -329,24 +330,84 @@ function lineageProject(): Project {
 }
 
 test("RailLineage lists each conversation that works a design, with its design and that design's marks in position order", () => {
-  assert.deepEqual(railLineage(lineageProject(), ""), [
+  const project = lineageProject();
+  const alpha = project.convos.flatMap((convo) => convo.hung).find((hung) => hung.key === "epic:repo-a/alpha");
+  assert.ok(alpha?.kind === "epic", "the tree hangs the epic alpha");
+  // Round 8, section 4: a conversation says whether it has a row, whose mark opens it, and what runs for it while it is
+  // the tab; a design its running steps while its conversation is the tab; an epic's mark its rim, from the detail its tree
+  // row's mark reads, and whether it has ended.
+  assert.deepEqual(railLineage(project, ""), [
     {
       key: "a",
+      row: true,
       held: false,
+      running: [],
       own: [],
       designs: [
         {
           key: "design:design-x",
           name: "Tide alerts",
           open: false,
+          steps: [],
           marks: [
-            { key: "epic:repo-a/alpha", kind: "epic", name: "alpha", open: false },
-            { key: "contract:repo-a/beta", kind: "contract", name: "beta", open: false },
+            { key: "epic:repo-a/alpha", kind: "epic", name: "alpha", open: false, detail: nodeMarkDetail(alpha), ended: false },
+            { key: "contract:repo-a/beta", kind: "contract", name: "beta", open: false, detail: null, ended: false },
           ],
         },
       ],
     },
   ]);
+});
+
+test("RailLineage marks what runs on the tab: the held conversation's running things and its designs' running steps", () => {
+  const record = create(DesignsGetResponseSchema, {
+    stage: { steps: [{ step: "s1", kind: "research", subject: "Who is on shift?", status: "running", created: 5n }] },
+  });
+  const rows = [makeRow({ key: "a", label: "a", archiveId: "sess-a", project: "/srv/app", state: "working" })];
+  const [project] = buildTree(
+    inputOf(rows, {
+      designs: [makeDesign({ id: "design-x", title: "Tide alerts" })],
+      records: new Map([["design-x", record]]),
+    }),
+  );
+  const agent = { key: "running:t1", who: "Explore", what: "Find every caller", quiet: false };
+  const idle = railLineage(project, "", { convo: "a", items: [agent] });
+  assert.deepEqual(idle[0].running, [], "a conversation that is not the tab marks nothing running");
+  assert.deepEqual(idle[0].designs[0].steps, []);
+  const held = railLineage(project, "running:t1", { convo: "a", items: [agent] });
+  assert.equal(held[0].held, true, "the conversation that holds the running thing is the tab");
+  assert.deepEqual(held[0].running, [{ ...agent, open: true }]);
+  assert.deepEqual(held[0].designs[0].steps, [
+    { key: "running:s1", who: "scout", what: "Who is on shift?", quiet: false, open: false },
+  ]);
+  const step = railLineage(project, "running:s1");
+  assert.equal(step[0].held, true, "a design's step held open makes its conversation the tab");
+  assert.equal(step[0].designs[0].steps[0].open, true);
+});
+
+test("RailLineage an ended epic's mark is ended, and an epic its design's order holds draws its rim unreached", () => {
+  const rows = [makeRow({ key: "a", label: "a", archiveId: "sess-a", project: "/srv/app", state: "working" })];
+  const [project] = buildTree(
+    inputOf(rows, {
+      epics: [
+        makeEpic({ id: "repo-a/alpha", steering: "sess-a", live: false, outcome: "released" }),
+        makeEpic({ id: "repo-a/gamma", steering: "sess-a" }),
+      ],
+      details: new Map([["repo-a/gamma", makeDetail({ requirements: [{ id: "R1", state: "proven" }] })]]),
+      designs: [
+        makeDesign({
+          id: "design-x",
+          contracts: [
+            { id: "repo-a/alpha", position: 1n, epic: "repo-a/alpha", epicPhase: "released" },
+            { id: "repo-a/gamma", position: 2n, epic: "repo-a/gamma", epicPhase: "held", after: ["repo-a/alpha"] },
+          ],
+        }),
+      ],
+    }),
+  );
+  const marks = railLineage(project, "")[0].designs[0].marks;
+  assert.deepEqual(marks.map((mark) => [mark.key, mark.ended]), [["epic:repo-a/gamma", false], ["epic:repo-a/alpha", true]]);
+  assert.deepEqual(marks[0].detail?.requirements.map((requirement) => requirement.state), ["not_reached"]);
 });
 
 test("RailLineage lists two designs of one conversation in created order, each with its own marks", () => {
@@ -386,6 +447,24 @@ test("RailLineage opens the design or the child whose key is open, and no other"
   assert.deepEqual(open("epic:repo-a/alpha"), [false, [true, false]]);
   assert.deepEqual(open("contract:repo-a/beta"), [false, [false, true]]);
   assert.deepEqual(open("epic:repo-a/other"), [false, [false, false]]);
+});
+
+test("RailLineage holds the conversation whose list of designs is held, its mark the neck, with no mark of its own open", () => {
+  const [convo] = railLineage(lineageProject(), "designs:a");
+  assert.equal(convo.held, true, "the conversation is held");
+  assert.deepEqual(
+    [convo.designs[0].open, ...convo.designs[0].marks.map((mark) => mark.open)],
+    [false, false, false],
+    "the list is the whole block, so no design or mark of it is the open one",
+  );
+  assert.deepEqual(
+    railLineage(lineageProject(), "designs:b").map((entry) => [entry.key, entry.held]),
+    [
+      ["a", false],
+      ["b", true],
+    ],
+    "another conversation's list holds that conversation, which is on the lineage for it, and not this one",
+  );
 });
 
 test("RailLineage is carried by each tile, with the open thing of the lineage the tiles are given", () => {

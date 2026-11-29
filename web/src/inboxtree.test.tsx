@@ -212,20 +212,23 @@ test("InboxTree the block begins with the tab holding the design's mark and bold
     const block = one(container, ".design-block");
     assertSame(block.firstElementChild, tab, "the block begins with the tab");
     assert.ok(tab.querySelector("svg.design-mark") !== null, "the tab holds the design's mark");
-    assert.equal(one(tab, ".design-name").textContent, "Tide alerts", "the tab holds the design's name");
+    assert.equal(one(tab, ".design-name").textContent, "design-a", "the tab holds the design's short name, its id past its last slash");
+    assert.equal(styleDeclaration(".inbox .design-tab .design-name", "color"), "var(--o-role-ref)", "the name is in the link colour, as a thing that opens is");
     assert.equal(styleDeclaration(".inbox .design-tab .design-name", "font-weight"), "var(--o-font-weight-bold)", "the name is bold");
     assert.equal(tab.nextElementSibling?.classList.contains("design-well"), true, "the well is the tab's next sibling");
     assert.equal(styleDeclaration(".inbox .design-tab", "background"), styleDeclaration(".inbox .design-well", "background"), "the tab and the well share a ground");
-    assert.equal(styleDeclaration(".inbox .design-tab", "max-width"), "60%", "the tab is no wider than three fifths of the row");
+    assert.equal(styleDeclaration(".inbox .design-tab", "max-width"), "100%", "with no count beside it, the tab may take the row's width");
     assert.equal(styleDeclaration(".inbox .design-tab .design-name", "text-overflow"), "ellipsis", "a long name is cut with an ellipsis");
   }));
 
-test("InboxTree the well's first line is the design's state phrase, then its children in position order", (t) =>
+test("InboxTree the well begins with what the design is building, then holds its children in position order, with no state line", (t) =>
   withApp(t.signal, ({ container }) => {
     const well = one(container, ".design-well");
-    assert.equal(well.firstElementChild?.textContent, "1 released · 1 building", "the first line is the design's state");
-    assert.equal(well.firstElementChild?.classList.contains("design-state"), true, "the state is the page's first line");
-    assert.deepEqual(keysOf(well), ["epic:repo-a/beta", "contract:repo-a/delta"], "each child follows, in position order");
+    assert.equal(well.firstElementChild?.classList.contains("design-summary"), true, "the summary is the page's first line");
+    assert.equal(well.firstElementChild?.textContent, "Tide alerts", "the summary is the design's title");
+    assert.equal(styleDeclaration(".inbox .design-summary > span", "-webkit-line-clamp"), "2", "the summary takes up to two lines");
+    assertNone(well.querySelector(".design-state"), "a design with children draws no state line");
+    assert.deepEqual(keysOf(well), ["epic:repo-a/beta", "contract:repo-a/delta"], "each child, in position order");
     assert.equal(one(well, '[data-key="contract:repo-a/delta"] .title').textContent, "delta", "the contract draws under its own name");
     assert.equal(styleDeclaration(".inbox .design-well > .row.epic .title", "font-weight"), "var(--o-font-weight-regular)", "a child's name is regular");
   }));
@@ -256,13 +259,13 @@ test("InboxTree two designs of one conversation are two blocks, each holding onl
     );
   }));
 
-test("InboxTree the count of a design's contracts reads beside its tab, in the singular for one", (t) =>
+test("InboxTree a design's tab draws no count, and ends in a chevron that says it opens the design", (t) =>
   withApp(t.signal, ({ container }) => {
-    const first = blockOf(container, "design-a");
-    const second = blockOf(container, "design-b");
-    assert.equal(one(first, ".design-count").textContent, "2 contracts", "the first design counts its two contracts");
-    assert.equal(one(second, ".design-count").textContent, "1 contract", "the second design counts its one contract");
-    assert.equal(styleDeclaration(".inbox .design-count", "position"), "absolute", "the count is set beside the tab, on the block's ground");
+    assertNone(container.querySelector(".design-count"), "no count of contracts is drawn");
+    const tab = tabOf(container, "design-a");
+    assert.equal(tab.lastElementChild?.tagName.toLowerCase(), "svg", "the tab ends in its chevron");
+    assert.equal(tab.getAttribute("title"), "Open the design Tide alerts", "the tab says it opens the design");
+    assert.equal(styleDeclaration(".inbox .design-tab", "cursor"), "pointer", "the pointer says it can be pressed");
   }));
 
 test("InboxTree no tree container's style draws a border line to its children", () => {

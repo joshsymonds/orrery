@@ -9,25 +9,39 @@ import * as actions from "./actions";
 import type { Clients } from "./actions";
 import { ActivityLines } from "./activitylines";
 import { type AskTarget, conversationAsk } from "./askmodel";
-import { askingWords, askLines, headBadges, ownAsks, steeredEpics } from "./asks";
 import { type AskState, askKey, observe, press, settle } from "./askstate";
 import { epicCallsOf } from "./card";
 import { type DockHandle, UnreachableDock } from "./dock";
 import { ContractBody, type ContractDesign } from "./contract";
-import { ContractRecord } from "./contractrecord";
-import { bandText, contractSlug, leftOf, type RowAbout, readKey, statePill } from "./contracts";
+import { ContractBand } from "./contractband";
+import { type ContractEpic, ContractRecord } from "./contractrecord";
+import { contractSlug, type RowAbout, statePill } from "./contracts";
 import { endedLead, EndedBar, unsteeredLead } from "./endedbar";
 import { type Conversation, shownConversation } from "./conversation";
-import { ConvoRow } from "./convorow";
+import { ConvoRow, designName, type RunItem } from "./convorow";
+import { useContractGets } from "./designcontracts";
+import { DelegatedBanner } from "./designdelegated";
+import { DesignEndedBar } from "./designended";
 import { DesignPage } from "./designpage";
-import { designCountsOf, type DesignRecord, designRefetch } from "./designrecords";
+import {
+  designCountsOf,
+  designReadKey,
+  designReadKeys,
+  type DesignRecord,
+  designRefetch,
+  recordsHeld,
+} from "./designrecords";
+import { stepOfRecords } from "./designrows";
+import { DesignsList, listOf, thingsCount } from "./designslist";
+import { designStillOpen, openClauseOf } from "./designwords";
+import { EpicHeadCommands } from "./epichead";
 import { type EpicCommands, EpicPage, type Landing, type SessionTarget, type SteerSheet } from "./epicpage";
-import { type MarkDetail, markDetailOf } from "./epicrow";
+import { epicRowWords, type MarkDetail, markDetailOf, nodeMarkDetail } from "./epicrow";
 import { type EpicItem, type EpicsView, epicsView, noEpics, type StepItem } from "./epics";
 import { findMatches } from "./find";
 import { type Followed, follow } from "./follow";
 import type { RouteRegistry } from "./gen/orrery/v1/accounts_pb";
-import type { Contract } from "./gen/orrery/v1/contracts_pb";
+import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
 import { type Design, DesignSchema } from "./gen/orrery/v1/designs_pb";
 import type { Epic, EpicHistoryEntry, EpicsGetResponse, EpicStep } from "./gen/orrery/v1/epics_pb";
 import type { InAppNotice, NoticeKey } from "./gen/orrery/v1/notice_pb";
@@ -36,7 +50,8 @@ import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
 import { Icon, stateWord } from "./glyphs";
 import { type HeadStore, memoryHeadStore } from "./headfold";
 import { type HeldMove, type HeldThing, heldMove } from "./held";
-import { HeldCard, HeldSheet } from "./heldcard";
+import { HeldCard, type HeldHead, HeldSheet } from "./heldcard";
+import { contractPills, contractTone, designDots, designPills, epicPills } from "./heldhead";
 import { KeyList } from "./helppanel";
 import { HostLabel } from "./hostlabel";
 import { reachableHosts } from "./hostreach";
@@ -54,6 +69,7 @@ import {
   type KeyContext,
 } from "./keymap";
 import { listHolds, listsEpic } from "./listholds";
+import type { MeterStat } from "./meter";
 import { type Move, moveNotice, movesBetween, type Placed, spotsOf } from "./moves";
 import { NoticeCentre } from "./noticecentre";
 import { useNoticeLog } from "./noticelog";
@@ -68,7 +84,7 @@ import { ProjectPage } from "./projectpage";
 import type { QuestionAnswer } from "./questionthread";
 import { type ContractCalls, type DesignCalls, newestItemKey, type ReaderHandle, withDesignCalls } from "./reader";
 import { flyoutOf, type FlyoutRow, railTiles } from "./railtiles";
-import { type Address, type Entry, formatAddress, type ListPanelKind, type PageView, type View } from "./router";
+import { type Address, type Entry, formatAddress, type PageView, type View } from "./router";
 import type { Row } from "./rows";
 import { realClock, type SeenClock, type SeenWindow, watchSeen } from "./seen";
 import { type SendKind, type Sending, type SentText, sendingEntry, unsentEntries, withoutTexts } from "./sending";
@@ -84,15 +100,15 @@ import {
 import { RenameField } from "./renamefield";
 import { Sheet } from "./sheet";
 import { Starter } from "./starter";
-import type { ContractBandLine } from "./subjectband";
-import { ListPanel, listHead, SidePanel } from "./sidepanel";
+import { RunningCard, runningPill, runningThingOf, runningTitle } from "./runningcard";
+import { SidePanel } from "./sidepanel";
 import { conversationEnded, steerCallsOf, steererRowOf, steersLive } from "./steer";
 import { SteerMenu, useSteer } from "./steermenu";
 import { PaneStrip, type StripHost } from "./strip";
 import { lastPathElement } from "./titleparts";
 import { TitleRow } from "./titlerow";
 import { Toast } from "./toast";
-import { buildTree, type Convo, type Hung, type Project } from "./tree";
+import { buildTree, type Convo, type EpicNode, type Hung, type Project, standIn } from "./tree";
 import { countsOf, type Narrow, narrow as narrowTree, projectWaiting, search as searchTree, waitOrder } from "./treefilter";
 import { UsageBand } from "./usageband";
 import { noUsage, type UsageData } from "./usagedata";
@@ -102,7 +118,7 @@ import { UsagePanel } from "./usagepanel";
 import { endWords, movedWords, UsagePopover } from "./usagepopover";
 import { UsageReadout } from "./usagereadout";
 import { type Move as ContextMove, undoMoves } from "./usageuse";
-import { activityOf, type ListThing, type WorkConversation, type WorkLinkItem, workLinksOf, workOf } from "./work";
+import { activityOf, type WorkConversation, type WorkLinkItem, workLinksOf } from "./work";
 import { WorkerSessionPage } from "./workersession";
 
 // A project's flyout beside the collapsed inbox's rail: the project's key, and whether the pointer or a key opened it. The
@@ -196,19 +212,19 @@ interface PendingOpen {
   entry: Entry;
 }
 
-// A list panel open beside a session: the key of the session's row it is open on, and the list it shows.
-interface ListOpen {
-  key: string;
-  panel: ListPanelKind;
+// A running thing opened as a held card (round 8, D11, section 4): its id, which is its background task's or its design
+// step's, and the entry the cursor rested on when it opened, which holds it while the cursor rests there.
+interface OpenedRunning {
+  id: string;
+  cursor: string;
 }
 
-// What a panel held, which ] reopens once no panel is open: a design, an epic or a contract by its id, or a session's list by
-// its open state.
+// What a panel held, which ] reopens once no panel is open: a design, an epic, a contract or a running thing by its id.
 type Held =
   | { kind: "design"; id: string }
   | { kind: "epic"; id: string }
   | { kind: "contract"; id: string }
-  | { kind: "list"; open: ListOpen };
+  | { kind: "running"; id: string };
 
 // The row the palette answered: the pane Picker.Run answered, or the session Control.Start started, by its kind and id.
 interface PendingTarget {
@@ -239,6 +255,8 @@ interface HeadNote {
 const noHeadNote: HeadNote = { key: "", text: "" };
 
 const stateWorking = "working";
+// The prefix of a running thing's key in the tree and on the rail: running:<id>.
+const runningPrefix = "running:";
 // The block kind a notice names when it opens the contract page.
 const contractBlock = "contract";
 const loadingEpicText = "loading the epic…";
@@ -247,6 +265,12 @@ const noSteererText = "No conversation steers this epic.";
 const noProjectText = "Nothing in the inbox is in this project.";
 // The session states that end a conversation: its row holds it, but it is not live.
 const endedStates: readonly string[] = ["stopped", "failed"];
+
+// designConversationEnded is whether the conversation that works a design has ended: serve reports its session ended, or it
+// is a headless session that stopped or failed.
+function designConversationEnded(row: Row): boolean {
+  return row.ended === true || (row.archiveKind === "headless" && endedStates.includes(row.state));
+}
 const seenFailedText = "could not mark seen";
 const answerFailedText = "no answer was sent";
 // noAskNote is the Ask note of no call: no key, and no reason.
@@ -518,20 +542,24 @@ export function App({
   const [steppedTo, setSteppedTo] = useState<SteppedTo | null>(null);
   // The epic entry the last opened address named, whose sub-page the page lands on in the commit that moves the cursor.
   const [opened, setOpened] = useState<OpenedEpic | null>(null);
-  // The contract an opened address names, and the read set of the contract records, which the page keeps for its life.
+  // The contract an opened address names.
   const [openedContract, setOpenedContract] = useState<OpenedContract | null>(null);
   // The design an opened press named, and whose card is held while the cursor rests on the entry it opened over.
   const [openedDesign, setOpenedDesign] = useState<OpenedDesign | null>(null);
-  const [contractRead, setContractRead] = useState<ReadonlySet<string>>(() => new Set());
+  // The open contract's Get as its record last read it, which the held head's pills and mark read (round 8, recordTitle).
+  const [heldContractGet, setHeldContractGet] = useState<ContractsGetResponse | null>(null);
+  // The conversation whose list of designs "+n" in its title holds, by its row's key as id, and the entry the cursor rested on
+  // when it was pressed: the list is held while the cursor rests there.
+  const [designsList, setDesignsList] = useState<OpenedDesign | null>(null);
   // The About the middle dock holds, set by a row's control on an open contract's record, and whether the phone's sheet
   // holds the conversation over the record.
   const [about, setAbout] = useState<RowAbout | null>(null);
   const [talking, setTalking] = useState(false);
   // The worker session the page shows, held under the step it belongs to.
   const [sessionStream, setSessionStream] = useState<Stream | null>(null);
-  // The list panel open beside a session, and the thing a panel held last, which ] reopens.
-  const [listPanel, setListPanel] = useState<ListOpen | null>(null);
-  // Whether the Usage panel is open beside the middle conversation. It shuts a list panel, and a list panel shuts it.
+  // The running thing opened as a held card, and the thing a panel held last, which ] reopens.
+  const [openedRunning, setOpenedRunning] = useState<OpenedRunning | null>(null);
+  // Whether the Usage panel is open beside the middle conversation. Opening a running thing shuts it.
   const [usagePanelOpen, setUsagePanelOpen] = useState(false);
   const [held, setHeld] = useState<Held | null>(null);
   // The motion of the held layout (D16), and what the last commit drew of it. The panes hold the custom properties a move reads.
@@ -646,7 +674,8 @@ export function App({
     return archived === epic.archived ? epic : { ...epic, archived };
   });
   // The tree of the view before the chips and the search narrow it: each project's conversations, with the epics and
-  // contracts that hang under them.
+  // contracts that hang under them, and each design with the record the app holds of it (round 8, section 4).
+  const heldRecords = useMemo(() => recordsHeld(designRecords), [designRecords]);
   const treeOf = (shown: View) =>
     buildTree({
       rows: shownRows,
@@ -654,10 +683,33 @@ export function App({
       details: epics.details,
       contracts,
       designs,
+      records: heldRecords,
       host: host?.host ?? "",
       reach,
       view: shown,
     });
+  // Each design that is not finished is read once, and again when its listing or its conversation's row changes, which is
+  // when a step of its stage starts or ends or it asks or is answered: the tree's design blocks draw its running steps and
+  // its open questions from its record. A released or set aside design runs and asks nothing, so it is not read for the tree.
+  // designReadAt is the key each design was last read at, by whichever read: the held design's and the open contract's
+  // design's reads take a design the tree already read at the same key as read, so one change reads a design once, unless
+  // the record it holds is an error. readDesignAt reads the design unless it was read at key; force reads it regardless.
+  const designReadAt = useRef(new Map<string, string>());
+  const readDesignAt = (id: string, key: string, force = false) => {
+    if (!force && designReadAt.current.get(id) === key && (designRecords.get(id)?.error ?? "") === "") {
+      return;
+    }
+    designReadAt.current.set(id, key);
+    void refetchDesign(id);
+  };
+  const treeDesignKeys = designReadKeys(designs, rows);
+  useEffect(() => {
+    for (const [id, key] of treeDesignKeys) {
+      if (designReadAt.current.get(id) !== key) {
+        readDesignAt(id, key, true);
+      }
+    }
+  }, [treeDesignKeys.join("\n"), refetchDesign]);
   const tree = treeOf(view);
   // The rail's tiles come from the inbox's tree whatever view the list shows, so a project keeps its tile and count
   // in the Archived view.
@@ -741,7 +793,13 @@ export function App({
       ? steered.session
       : listedSteering;
   const steererRow = epicEntry === null || contractShown || designShown ? null : steererRowOf(rows, steering);
-  const middleRow = designShown ? designLiveRow : contractShown ? contractLiveRow : (cursorRow ?? steererRow);
+  // writerRow is the conversation that wrote the contract the cursor rests on, before it is opened: the middle draws that
+  // conversation, as it draws an epic's steerer, so the page is never blank under a contract's row.
+  const writerRow =
+    cursorItem?.kind === "contract" && !contractShown && !designShown
+      ? steererRowOf(rows, cursorItem.contract.conversation)
+      : null;
+  const middleRow = designShown ? designLiveRow : contractShown ? contractLiveRow : (cursorRow ?? steererRow ?? writerRow);
   // The row the seen watch rests on: the cursor's row, or while a contract is open, the conversation the middle draws.
   // The accounts page covers the conversation, so the seen watch rests on no row while it is open.
   const watchedRow =
@@ -760,10 +818,10 @@ export function App({
       setUsagePanelOpen(false);
     }
   }, [usageTotals.length]);
-  // openUsage opens the Usage panel beside the conversation, shutting a list panel that is open. closeUsage shuts it, and the
-  // readout's press opens it or shuts it.
+  // openUsage opens the Usage panel beside the conversation, folding back a running thing held open. closeUsage shuts it,
+  // and the readout's press opens it or shuts it.
   const openUsage = () => {
-    setListPanel(null);
+    setOpenedRunning(null);
     setUsagePanelOpen(true);
   };
   const closeUsage = () => setUsagePanelOpen(false);
@@ -802,19 +860,8 @@ export function App({
   // cursor. So a render that moves the cursor reads the open page, and the page the cursor left is shown only once that
   // reset has run.
   const shownPage = pageCursor.current === cursorKey ? epicPage : openEpicPage;
-  // The list panel the cursor's session row shows: a list is open only while the cursor rests on the row it is open on.
-  const listShown: ListPanelKind | null =
-    shownProject === null &&
-    !contractShown &&
-    !designShown &&
-    !accountsOpen &&
-    !hostsOpen &&
-    listPanel !== null &&
-    listPanel.key === cursorRowKey
-      ? listPanel.panel
-      : null;
   // A shown project page is the address, then an open contract, which no project page shows over, and otherwise the
-  // cursor's entry.
+  // cursor's entry. A running thing held open has no address of its own: it is the cursor's conversation's.
   const shownAddress: Address = {
     view,
     entry:
@@ -827,7 +874,7 @@ export function App({
             : hostsOpen
               ? { kind: "hosts" }
               : pageDrawn
-              ? shownEntry(cursorItem, shownPage, listShown)
+              ? shownEntry(cursorItem, shownPage)
               : null,
   };
   const shownForm = formatAddress(shownAddress);
@@ -1037,9 +1084,9 @@ export function App({
     setEpicPage(openEpicPage);
   }, [cursorKey]);
 
-  // A move of the cursor shuts a list panel, unless the cursor moved onto the row the panel is open on.
+  // A move of the cursor folds back a running thing held open, unless the cursor moved onto the entry it is held over.
   useLayoutEffect(() => {
-    setListPanel((previous) => (previous?.key === cursorKey ? previous : null));
+    setOpenedRunning((previous) => (previous?.cursor === cursorKey ? previous : null));
   }, [cursorKey]);
 
   // onViewing reports the viewing key of the cursor's entry each time that entry's kind or id changes, so the page's
@@ -1407,7 +1454,7 @@ export function App({
         label: "Open in a new window",
         icon: "open",
         onSelect: () => {
-          window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage, null) }), "_blank");
+          window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage) }), "_blank");
         },
       },
       ...(row.unseen
@@ -1949,6 +1996,11 @@ export function App({
       }
       return;
     }
+    // A running thing's row in the tree holds it open as a card, as its line above the composer does.
+    if (key.startsWith(runningPrefix)) {
+      openActivity(key.slice(runningPrefix.length));
+      return;
+    }
     const item = flat.find((candidate) => candidate.key === key);
     if (item === undefined) {
       return;
@@ -2089,13 +2141,6 @@ export function App({
       const item = flat.find((candidate) => candidate.key === addressKey(entry));
       if (item !== undefined) {
         selectItem(item);
-        setListPanel(
-          entry.kind === "session" && entry.panel !== undefined ? { key: item.key, panel: entry.panel } : null,
-        );
-        // An address that opens a list panel shuts the Usage panel, as opening a list does.
-        if (entry.kind === "session" && entry.panel !== undefined) {
-          setUsagePanelOpen(false);
-        }
         setRowOpened(true);
         adopt();
         return;
@@ -2222,12 +2267,25 @@ export function App({
       openFlyoutItem(item);
     }
   }, [view]);
-  // openLineage is a press on a mark of the rail's lineage. A design's mark opens its card, as its tab does. An epic's or a
+  // openLineage is a press on a mark of the rail's lineage. A design's mark opens its card, as its tab does. A
+  // conversation's mark opens the conversation on its own, as its flyout row does: a card it holds folds back. An epic's or a
   // contract's mark opens it as a flyout row does; openFlyoutItem reads only the item's key and kind, so the rest of the row
   // is left empty.
   const openLineage = (key: string) => {
     if (key.startsWith("design:")) {
       navigated(openDesign)(key.slice("design:".length));
+      return;
+    }
+    if (key.startsWith(runningPrefix)) {
+      openActivity(key.slice(runningPrefix.length));
+      return;
+    }
+    const row = shownRows.find((candidate) => candidate.key === key);
+    if (row !== undefined) {
+      if (tiles.some((tile) => (tile.lineage ?? []).some((convo) => convo.key === key && convo.held))) {
+        closeHeld();
+      }
+      openFlyoutItem({ kind: "row", key, row });
       return;
     }
     openFlyoutItem({ kind: "hung", key, name: "", ask: "", changed: 0 });
@@ -2257,42 +2315,19 @@ export function App({
       />
     ) : undefined;
 
-  // headOf is what a row's head draws: the strip's host, the asks its conversation draws, the note the More menu's archive
-  // left for it, and the More menu's items for it. The asks are the epics steered by the row's id, and the row's own
-  // question asks while the row waits and its pane or session is not put off. Only the middle column's head draws the
-  // work links, since they act on the middle conversation.
-  // bandContractsOf gives the band's contract lines for the contracts a session proposed that wait on the owner: each
-  // with the words of what is left to settle, and whether its irreversible section is read.
-  const bandContractsOf = (session: string): ContractBandLine[] =>
-    session === ""
-      ? []
-      : contracts
-          .filter((candidate) => candidate.state === "proposed" && candidate.conversation === session)
-          .map((candidate) => ({
-            id: candidate.id,
-            slug: contractSlug(candidate.id),
-            text: bandText(
-              leftOf(
-                Number(candidate.openDecisions),
-                candidate.care,
-                contractRead.has(readKey(candidate.id, candidate.version)),
-              ),
-            ),
-          }));
+  // projectKeyOf is the key of the project whose card in the inbox holds a row, or "" when no card holds it.
+  const projectKeyOf = (row: Row): string =>
+    tree.find((project) => [...project.convos, ...project.ended].some((convo) => convo.key === row.key))?.key ?? "";
+  // headOf is what a row's head draws: the strip's host and its meters, the note the More menu's archive left for it, and
+  // the More menu's items for it. Nothing in the head names what waits on the owner (round 8, D9). Only the middle column's
+  // head draws the work links, since they act on the middle conversation. The project's name in the title row opens the
+  // project's page. More's Open in a new window opens the row's address in a new window, in the view the page shows, as the
+  // row's own More does.
   const headOf = (row: Row, conversation: Conversation | null, middle = false): ColumnHead => {
-    const steering = steeredEpics(row.archiveId, marked.listed.values());
-    const lines = askLines(steering, epics.details);
-    const ownName = ownAsks(row, conversation) ? lastPathElement(row.project) || row.label : null;
     return {
       host: stripHost(row, host),
       showStrip: stripsShown,
-      lines,
-      askingWords: askingWords(ownName, lines),
-      badges: headBadges(steering, lines, conversation?.state?.background ?? []),
-      here: middle && panelOpen && epicEntry !== null ? epicEntry.id : undefined,
-      contracts: middle ? bandContractsOf(workConversation(row, conversation).session) : undefined,
-      onOpenContract: navigated(openContractPanel),
-      hereContract: middle && contract !== undefined ? contract.id : undefined,
+      onProject: projectKeyOf(row) === "" ? undefined : () => openProject(projectKeyOf(row)),
       usage: middle ? usageReadout : undefined,
       // While a card is held the card is the work, so the head names no work link. Under 760px the sheet under the head
       // holds the work, and its link is the one lit.
@@ -2301,13 +2336,19 @@ export function App({
           ? {
               items: workLinksOf(workConversation(row, conversation).session, designs, railEpics, contracts),
               onOpen: openWorkLink,
+              onAll: openDesignsList,
             }
           : undefined,
       sheetKey: middle && sheetHeld && openThing !== null ? openThing.key : undefined,
+      // The band under the phone's head carries the move the sheet that hangs from it carries (flows 10a).
+      sheetMove: middle && sheetHeld ? drawn.move : undefined,
       note: headNote.key === row.key ? headNote.text : "",
       menu: {
         stripsShown,
         toggleStrips,
+        openWindow: () => {
+          window.open(formatAddress({ view, entry: shownEntry(row, openEpicPage) }), "_blank");
+        },
         markSeen: () => void writeSeen(row),
         archive: row.archived || row.archiveKind === "none" ? null : () => archiveFromHead(row),
         keys: () => setHelpOpen((open) => !open),
@@ -2376,37 +2417,75 @@ export function App({
   };
 
   // The middle conversation is the row with its session, whether it is a pane, and the background tasks its stream holds.
-  // Its things are what its side panels take their tones and tasks from: the epics it steers, read as the landed seen
-  // writes leave them, with the cursor's epic kept among the just ended so its tone stays while the cursor rests on it,
-  // and its running lists.
+  // The epics its work links name are read as the landed seen writes leave them, with the cursor's epic kept among the just
+  // ended.
   const railEpics = railEpicsOf(marked, seenEpics, epicEntry?.id ?? "");
   const railConversation: WorkConversation | null =
     middleRow === null ? null : workConversation(middleRow, cursorConversation);
-  const workThings = workOf(railConversation, railEpics);
-  // The epic panel is open while the cursor rests on an epic entry, its page is not closed, no contract is open, no
-  // project page is shown, and the page is drawn: under 760px only once the entry has been opened. Its card takes the
-  // tone of the epic among the middle conversation's things, so an epic no conversation steers takes the quiet tone.
+  // runningLines are what runs for the middle conversation, its designs' steps first, as its activity lines draw them.
+  const runningLines = activityOf(railConversation, designRecords);
+  // The running thing held open (round 8, D11, section 4): the one an opened press named, while the cursor rests on the entry
+  // it opened over and no project page, design or contract is shown, and while it runs: a line of the middle conversation,
+  // or a step that its design's record says runs, before the conversation's stream reports it.
+  const runningId =
+    openedRunning !== null &&
+    openedRunning.cursor === cursorKey &&
+    shownProject === null &&
+    !designShown &&
+    !contractShown &&
+    !accountsOpen &&
+    !hostsOpen
+      ? openedRunning.id
+      : "";
+  const runningStep = runningId === "" ? null : stepOfRecords(designRecords, runningId);
+  const runningThing = runningThingOf(
+    runningLines.find((line) => line.key === runningId),
+    runningStep?.step.status === "running" ? runningStep : null,
+    cursorConversation?.items ?? [],
+  );
+  // runItems are what runs for the middle conversation besides its designs' steps, which the tree and the rail draw as rows
+  // and marks of its tab while it holds the open thing; a design's steps are drawn in its design's block from its record.
+  const runItems: RunItem[] = runningLines
+    .filter((line) => line.type !== "step")
+    .map((line) => ({ key: `running:${line.key}`, who: line.who, what: line.what, quiet: line.type === "shell" }));
+  // The epic panel is open while the cursor rests on an epic entry, its page is not closed, no contract or running thing is
+  // open, no project page is shown, and the page is drawn: under 760px only once the entry has been opened.
   const panelOpen =
     pageDrawn &&
     epicEntry !== null &&
     !epicPage.closed &&
     !contractShown &&
     !designShown &&
+    runningThing === null &&
     shownProject === null &&
     !accountsOpen &&
     !hostsOpen;
+  // designsShown is whether the list of the middle conversation's designs is held: its "+n" was pressed over the entry the
+  // cursor rests on, and no project page is shown.
+  const designsShown =
+    designsList !== null && shownProject === null && designsList.id === middleKey && designsList.cursor === cursorKey;
   // The rail's tiles, and the lineage the tiles hang under them. The lineage marks open the design whose card is held, else
-  // the contract whose panel is open, else the epic whose panel is open (panelOpen), and nothing while a project page is
-  // shown or no panel is open.
+  // the contract whose panel is open, else the running thing held open, else the epic whose panel is open (panelOpen), else
+  // the held list of the middle conversation's designs, whose conversation's mark is the neck, and nothing while a project
+  // page is shown or no panel is open. The middle conversation's tab marks what runs for it.
   const lineageThing =
     design !== undefined
       ? `design:${design.id}`
       : contract !== undefined
         ? `contract:${contract.id}`
-        : panelOpen && epicEntry !== null
-          ? `epic:${epicEntry.id}`
-          : "";
-  const tiles = railTiles(railTree, shownProject ?? cursorKey, lineageThing);
+        : runningThing !== null
+          ? runningThing.key
+          : panelOpen && epicEntry !== null
+            ? `epic:${epicEntry.id}`
+            : designsShown
+              ? `designs:${middleKey}`
+              : "";
+  const tiles = railTiles(
+    railTree,
+    shownProject ?? cursorKey,
+    lineageThing,
+    middleKey === "" ? null : { convo: middleKey, items: runItems },
+  );
   // Under 760px an open epic is the page in the conversation's place, unless its conversation is drawn and holds it as the
   // sheet under the head (sheetHeld); the page's foot bar then opens the steering conversation. At the desk the epic panel
   // lies beside the conversation, but not a worker session, which takes the conversation's place (sessionAtDesk).
@@ -2424,47 +2503,36 @@ export function App({
   // Under 760px an open contract is the page in the conversation's place too, unless its conversation holds it as the sheet
   // under the head (sheetHeld).
   const contractPageShown = !wide && contractShown;
-  // openThing is the thing open over its conversation at any width: a design whose card is held, an epic whose panel is open,
-  // or an open contract, with the key of the middle conversation's row ("" when none). At the desk it is held as a card set
-  // into the conversation, as heldThing; under 760px it is the sheet under the conversation's head (sheetHeld).
+  // openThing is the thing open over its conversation at any width: a design whose card is held, an open contract, a running
+  // thing held open, an epic whose panel is open, or the list of the conversation's designs, with the key of the middle
+  // conversation's row ("" when none). At the desk it is held as a card set into the conversation, as heldThing; under 760px
+  // it is the sheet under the conversation's head (sheetHeld).
   const openThing: HeldThing | null =
     design !== undefined
       ? { kind: "design", key: `design:${design.id}`, convo: middleKey }
       : contract !== undefined
         ? { kind: "contract", key: `contract:${contract.id}`, convo: middleKey }
-        : epicBeside && epicEntry !== null
-          ? { kind: "epic", key: `epic:${epicEntry.id}`, convo: middleKey }
-          : null;
+        : runningThing !== null
+          ? { kind: "running", key: runningThing.key, convo: middleKey }
+          : epicBeside && epicEntry !== null
+            ? { kind: "epic", key: `epic:${epicEntry.id}`, convo: middleKey }
+            : designsShown
+              ? { kind: "designs", key: `designs:${middleKey}`, convo: middleKey }
+            : null;
   const heldThing: HeldThing | null = wide ? openThing : null;
-  // The list panel's tone comes from its row's tasks, and its rows are the middle conversation's running tasks of its kind,
-  // which are empty once none runs.
-  const listThing = workThings.find(
-    (thing): thing is ListThing => (thing.kind === "agents" || thing.kind === "running") && thing.key === listShown,
-  );
-  const listTone = listThing?.tone ?? "quiet";
-  const listTasks = listThing?.tasks ?? [];
   // What the panel holds while it is open: ] reopens it once it shuts. A design is held while its card is held, a contract
-  // while its panel is open, an epic while its panel is open, and a list while its panel is open on its row.
+  // while its panel is open, a running thing while its card is held, and an epic while its panel is open.
   const openHeld: Held | null =
     design !== undefined
       ? { kind: "design", id: design.id }
       : contract !== undefined
         ? { kind: "contract", id: contract.id }
-        : panelOpen && epicEntry !== null
-          ? { kind: "epic", id: epicEntry.id }
-          : listShown === null
-            ? null
-            : { kind: "list", open: { key: cursorRowKey, panel: listShown } };
-  const heldKey =
-    openHeld === null
-      ? ""
-      : openHeld.kind === "design"
-        ? `design:${openHeld.id}`
-        : openHeld.kind === "epic"
-          ? `epic:${openHeld.id}`
-          : openHeld.kind === "contract"
-            ? `contract:${openHeld.id}`
-            : `list:${openHeld.open.key}:${openHeld.open.panel}`;
+        : runningThing !== null
+          ? { kind: "running", id: runningId }
+          : panelOpen && epicEntry !== null
+            ? { kind: "epic", id: epicEntry.id }
+            : null;
+  const heldKey = openHeld === null ? "" : `${openHeld.kind}:${openHeld.id}`;
   useEffect(() => {
     if (openHeld !== null) {
       setHeld(openHeld);
@@ -2484,20 +2552,28 @@ export function App({
       }
     }
   });
-  // openList opens a list panel on the session row it names, moving the cursor onto that row, which holds the panel
-  // open. A row the list does not show opens nothing.
-  const openList = (key: string, panel: ListPanelKind) => {
+  // openRunning holds a running thing open as a card (round 8, D11, section 4), by its id: a thing running for the middle
+  // conversation, or a step of a design whose record holds it, which belongs to the design's conversation. The cursor moves
+  // onto that conversation's row, which holds the card while it rests there, and a design, a contract or the Usage panel open
+  // beside it shuts. A thing whose conversation the list does not show opens nothing.
+  const openRunning = (id: string) => {
+    const step = stepOfRecords(designRecords, id);
+    const owner = step === null ? undefined : designs.find((candidate) => candidate.id === step.design);
+    const ownerRow = owner === undefined ? null : steererRowOf(shownRows, owner.conversation);
+    const key = runningLines.some((line) => line.key === id) || ownerRow === null ? middleKey : ownerRow.key;
     const target = flat.findIndex((item) => item.key === key);
-    if (target < 0) {
+    if (key === "" || target < 0) {
       return;
     }
     moveTo(target);
+    setOpenedDesign(null);
+    setOpenedContract(null);
     setUsagePanelOpen(false);
-    setListPanel({ key, panel });
+    setOpenedRunning({ id, cursor: key });
   };
-  // closeList shuts the list panel, from its Close or a press on its activity line. The cursor stays on the session's row,
-  // so the address is the session's own.
-  const closeList = navigated(() => setListPanel(null));
+  // closeRunning folds the running thing's card back, from its Fold back, ] or a press on its lit line. The cursor stays on
+  // the conversation's row, so the address is the conversation's own.
+  const closeRunning = navigated(() => setOpenedRunning(null));
   // closeContract shuts the contract panel, from its Fold back or ]. The address is the
   // cursor's entry again.
   const closeContract = navigated(() => setOpenedContract(null));
@@ -2550,32 +2626,66 @@ export function App({
       navigated(openDesign)(item.id);
     }
   };
-  // openActivity is a press on an activity line above the composer: it opens the list panel of the line's kind on the
-  // middle conversation's row, or shuts that panel when it is the one open, as a press on the lit line does.
-  const openActivity = (kind: ListPanelKind) => {
-    if (listShown === kind) {
-      closeList();
+  // openDesignsList is a press on "+n" in the title row: it holds the list of all the middle conversation works on (round
+  // 8's designsPage), or, when that list is the one held, folds it back. closeDesignsList is the list's Fold back and the
+  // sheet's X.
+  const openDesignsList = navigated(() =>
+    setDesignsList((current) =>
+      current !== null && current.id === middleKey && current.cursor === cursorKey ? null : { id: middleKey, cursor: cursorKey },
+    ),
+  );
+  const closeDesignsList = navigated(() => setDesignsList(null));
+  // openFromList is a press on a row of the list, by the key of the thing it names: the list is let go, and the design, the
+  // epic or the contract opens in its place.
+  const openFromList = (key: string) => {
+    setDesignsList(null);
+    const id = key.slice(key.indexOf(":") + 1);
+    if (key.startsWith("epic:")) {
+      navigated(openEpic)(id);
+    } else if (key.startsWith("contract:")) {
+      navigated(openContractPanel)(id);
+    } else {
+      navigated(openDesign)(id);
+    }
+  };
+  // The list is let go once a design, a contract, a running thing or an epic is opened over it, so folding that back leaves
+  // the conversation alone rather than the list.
+  const othersOpen = design !== undefined || contract !== undefined || runningThing !== null || epicBeside;
+  useEffect(() => {
+    if (othersOpen) {
+      setDesignsList(null);
+    }
+  }, [othersOpen]);
+  // openActivity is a press on an activity line above the composer, by its key: it holds the line's running thing open as a
+  // card, or folds it back when it is the one open, as a press on the lit line does.
+  const openActivity = (id: string) => {
+    if (runningId === id && runningThing !== null) {
+      closeRunning();
       return;
     }
-    navigated(openList)(middleKey, kind);
+    navigated(openRunning)(id);
   };
   // togglePanel is ]: it folds the held card back, or shuts the open panel, or with none open reopens the thing the panel
-  // held last, as long as the list still holds it.
+  // held last, as long as the list still holds it, or it still runs.
   const togglePanel = () => {
     if (design !== undefined) {
       closeDesign();
+      return;
+    }
+    if (designsShown) {
+      closeDesignsList();
       return;
     }
     if (contract !== undefined) {
       closeContract();
       return;
     }
-    if (panelOpen) {
-      closePanel();
+    if (runningThing !== null) {
+      closeRunning();
       return;
     }
-    if (listShown !== null) {
-      closeList();
+    if (panelOpen) {
+      closePanel();
       return;
     }
     if (held === null) {
@@ -2606,7 +2716,10 @@ export function App({
       }
       return;
     }
-    navigated(openList)(held.open.key, held.open.panel);
+    const step = stepOfRecords(designRecords, held.id);
+    if (runningLines.some((line) => line.key === held.id) || step?.step.status === "running") {
+      navigated(openRunning)(held.id);
+    }
   };
 
   // Under 760px the notice centre is a page of its own, which draws alone: the list, the reader and the pages under it
@@ -2778,11 +2891,13 @@ export function App({
         pageNode(entry, detail)
       ) : (
         <>
-          <TitleRow
-            crumbs={[{ label: entry.slug }]}
-            onBack={epicRootBack}
-            strip={wide ? pageStrip(null, null) : undefined}
-          />
+          {!framed && (
+            <TitleRow
+              crumbs={[{ label: entry.slug }]}
+              onBack={epicRootBack}
+              strip={wide ? pageStrip(null, null) : undefined}
+            />
+          )}
           {failedEpicReads.has(entry.id) ? (
             <>
               <p class="side-note unread">{couldNotReadEpicText}</p>
@@ -2801,7 +2916,6 @@ export function App({
   // contractPage draws the contract the address opened: its title row and its record, which is live while its
   // conversation is. writerOf names a session by its row's line, or by its id when no row holds it.
   const writerOf = (session: string): string => steererRowOf(rows, session)?.label ?? session;
-  const readContract = (key: string) => setContractRead((previous) => new Set(previous).add(key));
   // talkAbout is a row's control on the record: the row becomes the dock's About, and under 760px the conversation
   // rises in the sheet over the record.
   const talkAbout = (value: RowAbout) => {
@@ -2810,15 +2924,17 @@ export function App({
       setTalking(true);
     }
   };
-  // The held design's record is read when its card is held, and again when its listed entry changes. Until a read answers,
-  // the page draws the record the design held before, or the loading line.
+  // The held design's record is read when its card is held, and again when its listed entry changes, unless the tree's read
+  // already read it at the same key (readDesignAt). Until a read answers, the page draws the record the design held before,
+  // or the loading line. heldDesignListing is the design's listing alone, which its contracts' reads below are keyed on.
   const heldDesignId = design?.id ?? "";
+  const heldDesignKey = design === undefined ? "" : designReadKey(design, rows);
   const heldDesignListing = design === undefined ? "" : toJsonString(DesignSchema, design);
   useEffect(() => {
     if (heldDesignId !== "") {
-      void refetchDesign(heldDesignId);
+      readDesignAt(heldDesignId, heldDesignKey);
     }
-  }, [heldDesignId, heldDesignListing, refetchDesign]);
+  }, [heldDesignId, heldDesignKey, refetchDesign]);
   // answerDesign sends the owner's answer to a question of a design, from the design's page or from a conversation's thread:
   // Accept sends accept, and the question's box its words. A refused answer rejects, so the question's thread shows the
   // refusal. An answer that lands reads the design again.
@@ -2833,25 +2949,90 @@ export function App({
     },
     [clients, refetchDesign],
   );
-  // designCalls is what the readers draw a conversation's design items through: the design records and the answer above. It
-  // is made again only when a record changes, so the readers it reaches do not draw again for a render that moves nothing.
+  // A record's link in the transcript holds its design open (round 8, section 4), and one that names a question brings the
+  // question's thread on the design's page into view: questionAnchor is that question's anchor and its design, until the
+  // design is held with its record read, when the anchor is scrolled to if the page draws it. recordOpen is the latest
+  // opener, so openRecordDesign is one function across renders and the design calls stay made.
+  const questionAnchor = useRef<{ design: string; anchor: string } | null>(null);
+  const recordOpen = useRef<(design: string, anchor: string) => void>(() => {});
+  recordOpen.current = (designId, anchor) => {
+    questionAnchor.current = anchor === "" ? null : { design: designId, anchor };
+    navigated(openDesign)(designId);
+  };
+  const openRecordDesign = useCallback((designId: string, anchor: string) => recordOpen.current(designId, anchor), []);
+  useLayoutEffect(() => {
+    const pending = questionAnchor.current;
+    if (pending === null || design?.id !== pending.design || (designRecords.get(pending.design)?.get ?? null) === null) {
+      return;
+    }
+    questionAnchor.current = null;
+    document.getElementById(pending.anchor)?.scrollIntoView({ block: "start" });
+  });
+  // The held design's contracts' Contracts.Get answers, read when the design is held and again when its listed entry or one
+  // of its contracts changes: they say what each contract leaves the owner, and its length.
+  const heldContractIds = design === undefined ? [] : design.contracts.map((listed) => listed.id);
+  const heldContractsKey = [
+    heldDesignListing,
+    ...contracts.filter((listed) => heldContractIds.includes(listed.id)).map((listed) => `${listed.id}@${listed.changed}`),
+  ].join("|");
+  const designContractGets = useContractGets(clients, heldContractIds, heldContractsKey);
+  // continueDesign continues a design whose conversation has ended in a new conversation, which starts with the design and
+  // its log (Designs.Continue), and moves the cursor to that conversation once the list holds it. A refusal rejects.
+  const continueDesign = async (id: string): Promise<void> => {
+    const continued = await clients.designs.continue({ id });
+    setPending({ kind: "session", id: continued.session });
+  };
+  // shownQuestion is a question of the held design the page asked to show where the conversation asked it: the commit that
+  // draws the conversation brings that thread into view, then forgets it. Under 760px the conversation is raised over the
+  // record first.
+  const [shownQuestion, setShownQuestion] = useState<string | null>(null);
+  const showInConversation = (id: string) => {
+    if (!wide) {
+      setTalking(true);
+    }
+    setShownQuestion(id);
+  };
+  useLayoutEffect(() => {
+    if (shownQuestion === null) {
+      return;
+    }
+    document.querySelector<HTMLElement>(`.reader section[aria-label="question ${shownQuestion}"]`)?.scrollIntoView({ block: "center" });
+    setShownQuestion(null);
+  }, [shownQuestion]);
+  // designCalls is what the readers draw a conversation's design items through: the design records, the answer above, and
+  // the opener of a record's link. It is made again only when a record changes, so the readers it reaches do not draw again
+  // for a render that moves nothing.
   const designCalls = useMemo<DesignCalls>(
-    () => ({ records: designRecords, answer: answerDesign }),
-    [designRecords, answerDesign],
+    () => ({ records: designRecords, answer: answerDesign, openDesign: openRecordDesign }),
+    [designRecords, answerDesign, openRecordDesign],
   );
-  // contractDesignOf is the design whose contracts include the contract id, as its record holds it: its questions and log,
-  // and the answer its questions take, which is the design page's own. It is absent when no design holds the contract, or
-  // the design's record has no stage yet.
+  // contractDesignOf is the design whose contracts include the contract id, as its record holds it: its questions, log,
+  // steps and delegations, and the answer its questions take, which is the design page's own. It is absent when no design
+  // holds the contract; a design whose record has not been read yet gives none of them.
   const contractDesignOf = (contractId: string): ContractDesign | undefined => {
     const holder = designs.find((candidate) => candidate.contracts.some((listed) => listed.id === contractId));
-    const record = holder === undefined ? undefined : designRecords.get(holder.id)?.get;
-    if (holder === undefined || record?.stage === undefined) {
+    if (holder === undefined) {
+      return undefined;
+    }
+    const record = designRecords.get(holder.id)?.get;
+    return {
+      questions: record?.stage?.questions ?? [],
+      log: record?.log ?? [],
+      steps: record?.stage?.steps ?? [],
+      delegations: record?.delegations ?? [],
+      onAnswer: (question, answer) => answerDesign(holder.id, question, answer),
+    };
+  };
+  // contractEpicOf is the epic made from a contract, as the inbox's tree holds it: its row's words and its detail. It is
+  // absent while the tree holds no epic of the contract's id.
+  const contractEpicOf = (contractId: string): ContractEpic | undefined => {
+    const node = treeEpicOf(contractId);
+    if (node === undefined) {
       return undefined;
     }
     return {
-      questions: record.stage.questions,
-      log: record.log,
-      onAnswer: (question, answer) => answerDesign(holder.id, question, answer),
+      words: epicRowWords(node, now).words,
+      detail: newerDetail(epics.details.get(contractId), askedDetails.get(contractId)),
     };
   };
   // The design of the open contract is read when the contract opens, so the questions it carries can draw, and again when
@@ -2861,15 +3042,48 @@ export function App({
       ? undefined
       : designs.find((candidate) => candidate.contracts.some((listed) => listed.id === contract.id));
   const contractDesignId = contractDesign?.id ?? "";
+  const contractDesignRecord = contractDesign === undefined ? null : (designRecords.get(contractDesign.id)?.get ?? null);
+  // contractDesignListing is the design's listing as Designs.List gives it, which the contract's band reads again on.
   const contractDesignListing = contractDesign === undefined ? "" : toJsonString(DesignSchema, contractDesign);
+  const contractDesignKey = contractDesign === undefined ? "" : designReadKey(contractDesign, rows);
   useEffect(() => {
     if (contractDesignId !== "") {
-      void refetchDesign(contractDesignId);
+      readDesignAt(contractDesignId, contractDesignKey);
     }
-  }, [contractDesignId, contractDesignListing, refetchDesign]);
+  }, [contractDesignId, contractDesignKey, refetchDesign]);
   // designPage draws the design the card holds: its record's stage strip, steelman, questions, research and log, and its
   // contracts in position order. A press on a contract holds that contract instead, when the contracts the list holds
   // include it.
+  // treeEpicOf is the inbox tree's node of an epic, by its id: hung under a conversation, or behind its fold of ended epics.
+  const treeEpicOf = (id: string): EpicNode | undefined => {
+    for (const project of tree) {
+      for (const convo of [...project.convos, ...project.ended]) {
+        for (const hung of [...convo.hung, ...convo.folded]) {
+          if (hung.kind === "epic" && hung.listed.id === id) {
+            return hung;
+          }
+        }
+      }
+    }
+    return undefined;
+  };
+  // The design page's door names the conversation that works the design, by its project and line, says when it ended, and
+  // folds the card back to it; while the design is still open after that conversation ended, the page offers to continue it.
+  const designConversation =
+    design === undefined || designRow === null
+      ? undefined
+      : {
+          label: [lastPathElement(designRow.project), designRow.label].filter((part) => part !== "").join(" · "),
+          endedAt: designConversationEnded(designRow) ? (designRow.endedAt ?? 0) : null,
+          onOpen: closeDesign,
+        };
+  // askedHere are the ids of the held design's questions that its conversation's transcript asks, where the reader draws
+  // their threads too; a thread on the design page links there only for those.
+  const askedHere = new Set(
+    (cursorConversation?.items ?? []).flatMap((item) =>
+      item.kind === "design" && item.design?.what === "asked" && item.design.design === design?.id ? item.design.ids : [],
+    ),
+  );
   const designPage =
     design === undefined ? null : (
       <DesignPage
@@ -2882,35 +3096,108 @@ export function App({
           }
         }}
         onAnswer={(question, answer) => answerDesign(design.id, question, answer)}
+        now={now}
+        onRetry={() => void refetchDesign(design.id)}
+        contractGets={designContractGets}
+        conversation={designConversation}
+        onContinue={designStillOpen(design.contracts) ? () => continueDesign(design.id) : undefined}
+        onAbout={talkAbout}
+        aboutId={about?.id}
+        inConversation={(question) =>
+          askedHere.has(`Q${question}`) ? () => showInConversation(`Q${question}`) : undefined
+        }
+        card={{ contracts, epicOf: treeEpicOf, onOpenEpic: navigated(openEpic), onSelect: selectKey }}
       />
     );
+  // contractBand is the band under the held contract's head: its design's pin and a chip for each of the design's contracts.
+  // A contract proposed with no design of its own has none. The band reads the design's proposed contracts again when the
+  // design's listing or any of its contracts' changes moves.
+  const contractStamp =
+    contractDesign === undefined
+      ? ""
+      : `${contractDesignListing} ${contracts
+          .filter((listed) => contractDesign.contracts.some((member) => member.id === listed.id))
+          .map((listed) => `${listed.id}@${listed.changed}`)
+          .join(" ")}`;
+  // contractRecordStamp moves when the open contract's listing changes or a question of its design is answered, and the
+  // record then reads the contract again, so what is left is the server's at that moment.
+  const contractRecordQuestions =
+    contract === undefined
+      ? ""
+      : (contractDesignOf(contract.id)?.questions ?? []).map((question) => `${question.id}:${question.answered}`).join(",");
+  const contractRecordStamp =
+    contract === undefined ? "" : `${contract.version}@${contract.changed}/${contract.state} ${contractRecordQuestions}`;
+  const contractBand =
+    contract === undefined ||
+    contractDesign === undefined ||
+    contractDesign.ofOne ||
+    contractDesign.contracts.every((member) => member.id === contractDesign.id) ? null : (
+      <ContractBand
+        key={contractDesign.id}
+        design={contractDesign}
+        current={contract.id}
+        clients={clients}
+        stamp={contractStamp}
+        epicMarkOf={(id) => {
+          const node = treeEpicOf(id);
+          return node === undefined ? undefined : nodeMarkDetail(node);
+        }}
+        onOpenDesign={navigated(() => openDesign(contractDesign.id))}
+        onOpenContract={(id) => {
+          if (contracts.some((candidate) => candidate.id === id)) {
+            navigated(openContractPanel)(id);
+          }
+        }}
+      />
+    );
+  // In a held card or the phone's sheet the head is the contract's one title row (round 8, recordTitle), so the page draws
+  // none of its own; drawn alone, it keeps its own. The record reports each Get it reads, which the held head's pills read.
   const contractPage =
     contract === undefined ? null : (
-      <section class="page contract-page" aria-label="contract">
-        <TitleRow
-          crumbs={[{ label: contractSlug(contract.id) }, { label: "contract" }]}
-          state={statePill(contract.state)}
-          onBack={framed ? undefined : closeContract}
-          strip={pageStrip(null, null)}
-        />
-        <ContractRecord
-          key={contract.id}
-          id={contract.id}
-          clients={clients}
-          writer={writerOf}
-          hasEpic={listsEpic(epics, contract.id)}
-          read={contractRead}
-          onRead={readContract}
-          live={contractLiveRow !== null}
-          onAbout={talkAbout}
-          aboutId={about?.id}
-          onTalk={
-            wide || contractLiveRow === null || contract.state !== "proposed" ? undefined : () => setTalking(true)
-          }
-          onOpenEpic={navigated(openEpic)}
-          design={contractDesignOf(contract.id)}
-        />
-      </section>
+      <>
+        {contractBand}
+        <section class="page contract-page" aria-label="contract">
+          {!framed && (
+            <TitleRow
+              crumbs={[{ label: contractSlug(contract.id) }, { label: "contract" }]}
+              state={statePill(contract.state)}
+              onBack={closeContract}
+              strip={pageStrip(null, null)}
+            />
+          )}
+          {/* A contract the Director decided under the owner's delegation is headed by the design's banner (round 8,
+              delegated-contract); its link opens the design, where everything decided for him is listed. */}
+          {contractDesign !== undefined && contractDesignRecord !== null && (
+            <DelegatedBanner
+              record={contractDesignRecord}
+              contract={contract.id}
+              onDecided={navigated(() => openDesign(contractDesign.id))}
+            />
+          )}
+          <ContractRecord
+            onView={setHeldContractGet}
+            key={contract.id}
+            id={contract.id}
+            clients={clients}
+            writer={writerOf}
+            hasEpic={listsEpic(epics, contract.id)}
+            live={contractLiveRow !== null}
+            narrow={!wide}
+            stamp={contractRecordStamp}
+            now={now}
+            onAbout={talkAbout}
+            aboutId={about?.id}
+            onTalk={
+              wide || contractLiveRow === null || contract.state !== "proposed" ? undefined : () => setTalking(true)
+            }
+            onOpenEpic={navigated(openEpic)}
+            onOpenWriter={closeContract}
+            design={contractDesignOf(contract.id)}
+            listed={contractDesign}
+            epic={contractEpicOf(contract.id)}
+          />
+        </section>
+      </>
     );
 
   // steeredBar is an epic's ended bar, which steers the epic from another conversation, and whose current steering is
@@ -2949,7 +3236,24 @@ export function App({
   // answers. The line is the whole dock, so no send, queue or interrupt is offered for the row.
   const unreachableDockOf = (row: Row) => (row.unreachable === true ? <UnreachableDock host={row.host} /> : null);
   // dockStandInOf is what stands in place of the cursor's kept row's dock: the unreachable line, else the ended bar.
-  const dockStandInOf = (row: Row) => unreachableDockOf(row) ?? endedBarOf(row);
+  // designEndedBarOf is the bar in place of an ended conversation's dock while a design it works is still open (round 8,
+  // design-convo-ended): it continues the design in a new conversation.
+  const designEndedBarOf = (row: Row) => {
+    if (!designConversationEnded(row)) {
+      return null;
+    }
+    const open = designs.find((candidate) => candidate.conversation === row.archiveId && designStillOpen(candidate.contracts));
+    return open === undefined ? null : (
+      <DesignEndedBar
+        slug={open.id.slice(open.id.lastIndexOf("/") + 1)}
+        standing={openClauseOf(open.contracts)}
+        endedAt={row.endedAt ?? 0}
+        now={now}
+        onContinue={() => continueDesign(open.id)}
+      />
+    );
+  };
+  const dockStandInOf = (row: Row) => unreachableDockOf(row) ?? endedBarOf(row) ?? designEndedBarOf(row);
 
   // unsteeredBar is the ended bar of an epic entry whose steerer has no listed row, when the epic is live: its lead
   // names the epic's steering, unsteered when it has none, else its conversation ended. An ended epic has none.
@@ -2984,10 +3288,12 @@ export function App({
               clients={clients}
               writer={writerOf}
               hasEpic
-              read={contractRead}
-              onRead={readContract}
               live={false}
+              narrow={!wide}
+              now={now}
               design={contractDesignOf(listed.id)}
+              listed={designs.find((candidate) => candidate.contracts.some((member) => member.id === listed.id))}
+              epic={contractEpicOf(listed.id)}
             />
           </section>
         );
@@ -2996,7 +3302,7 @@ export function App({
         return (
           <section class="page contract-page" aria-label="contract">
             <TitleRow crumbs={crumbs} onBack={back} strip={pageStrip(null, null)} />
-            <ContractBody contract={detail.contract} requirements={detail.requirements} />
+            <ContractBody contract={detail.contract} requirements={detail.requirements} attending={false} frozen />
           </section>
         );
       }
@@ -3074,23 +3380,27 @@ export function App({
         narrow={!wide}
         onTalk={steererRow === null ? undefined : closePanel}
         foot={steererRow === null ? unsteeredBar(detail) : null}
-        steer={(sheet) => (
-          <EpicSteer
-            key={entry.id}
-            epic={entry.id}
-            slug={detail.epic?.slug ?? ""}
-            repository={detail.repository}
-            steering={steering}
-            rows={rows}
-            clients={clients}
-            narrow={!wide}
-            sheet={sheet}
-            onSteered={(session) => setSteered({ epic: entry.id, listed: listedSteering, session })}
-          />
-        )}
+        steer={epicSteerOf(entry, detail)}
+        framed={framed}
       />
     );
   };
+  // epicSteerOf is the steering control of the epic of entry, drawn through the sheet the page holds for it under 760px: the
+  // epic page draws it, and so does a held card's head. A session it steers the epic to is recorded for the epic.
+  const epicSteerOf = (entry: EpicItem, detail: EpicsGetResponse) => (sheet: SteerSheet) => (
+    <EpicSteer
+      key={entry.id}
+      epic={entry.id}
+      slug={detail.epic?.slug ?? ""}
+      repository={detail.repository}
+      steering={steering}
+      rows={rows}
+      clients={clients}
+      narrow={!wide}
+      sheet={sheet}
+      onSteered={(session) => setSteered({ epic: entry.id, listed: listedSteering, session })}
+    />
+  );
 
   // The rows drawn with a mark, and the projects whose ended line's button draws one. A move into an open ended line marks
   // its row, which is drawn; a move behind a shut one marks that line, since its row is not drawn. Reduced motion draws no
@@ -3109,11 +3419,12 @@ export function App({
   // renderConvo draws a conversation of the tree: its row, and what hangs under it, with its fold of ended epics, which its key
   // holds open or shut. The thing held now marks its conversation and carries the move; the thing being let go still marks its
   // conversation, as leave, until its tab and necks have faded (D16).
-  const renderConvo = (convo: Convo) => {
+  const renderConvo = (convo: Convo, project: Project) => {
     const fading = drawn.tree !== null && drawn.tree.convo === convo.key;
     return (
       <ConvoRow
         convo={convo}
+        cardHost={project.host}
         now={now}
         cursorKey={cursorKey}
         endedOpen={convoEndedOpen.has(convo.key)}
@@ -3141,6 +3452,7 @@ export function App({
         onSelect={selectKey}
         held={fading ? drawn.tree : heldThing?.convo === convo.key ? heldThing : null}
         move={fading ? "leave" : drawn.move}
+        running={heldThing !== null && heldThing.convo === convo.key ? runItems : undefined}
       />
     );
   };
@@ -3184,12 +3496,14 @@ export function App({
     () => designCountsOf([readerRow === null ? null : cursorConversation, pinnedConversation]),
     [readerRow, cursorConversation, pinnedConversation],
   );
+  // A read here is taken as the read at the design's key, so the tree does not read it again for the same change.
   const readDesigns = useRef(new Map<string, number>());
   useEffect(() => {
     for (const [id, count] of drawnDesigns) {
       if (readDesigns.current.get(id) !== count) {
         readDesigns.current.set(id, count);
-        void refetchDesign(id);
+        const listed = designs.find((candidate) => candidate.id === id);
+        readDesignAt(id, listed === undefined ? "" : designReadKey(listed, rows), true);
       }
     }
   }, [drawnDesigns, refetchDesign]);
@@ -3197,17 +3511,115 @@ export function App({
   // open them.
   const contractCalls: ContractCalls = { contracts, onOpen: navigated(openContractPanel) };
   // activityLines are what runs under the middle conversation, drawn above its composer while its reader is drawn.
-  const activityLines = activityOf(readerRow === null ? null : railConversation);
-  // The held card's title is the design's title, the epic's slug or the contract's slug, its body the page the card or panel
-  // drew, and its Fold back is closeDesign, closeContract or closePanel, which leave the conversation alone with the cursor on
-  // its row. An epic's mark reads the detail its tree row's mark reads, and a design's or a contract's mark needs none.
-  const heldMark =
-    heldThing?.kind === "epic" && epicEntry !== null && epicDetail !== undefined ? markDetailOf(epicDetail) : null;
+  const activityLines = readerRow === null ? [] : runningLines;
+  // The held card's title is the design's short name (round 8, D22), the epic's slug, the contract's slug, who a running thing
+  // is and what it is for, or how many things the list of the conversation's designs holds ("4 things"); its body the page the
+  // card or panel drew; and its Fold back is closeDesign, closeContract, closeRunning, closePanel or closeDesignsList, which
+  // leave the conversation alone with the cursor on its row.
   // columnHolds is whether the middle column draws, and so holds the card; with no row or step to draw, the column is hidden
   // and the card sits in the no-conversation middle instead.
   const columnHolds = readerRow !== null || readerStep !== null;
+  // listConvo is the middle conversation as the inbox's tree holds it, whose designs the held list draws.
+  const listConvo = designsShown
+    ? tree.flatMap((project) => [...project.convos, ...project.ended]).find((convo) => convo.key === middleKey)
+    : undefined;
+  // Each design the held list draws is read once, when the app holds no record of it, so its row can say where its stage
+  // stands and what it asks.
+  const listedDesigns = listConvo === undefined ? "" : (listConvo.designs ?? []).map((node) => node.design.id).join(" ");
+  useEffect(() => {
+    for (const id of listedDesigns.split(" ").filter((part) => part !== "")) {
+      if (!designRecords.has(id)) {
+        void refetchDesign(id);
+      }
+    }
+  }, [listedDesigns]);
   const heldTitle =
-    design !== undefined ? design.title : contract !== undefined ? contractSlug(contract.id) : (epicEntry?.slug ?? "");
+    design !== undefined
+      ? designName(design.id)
+      : contract !== undefined
+        ? contractSlug(contract.id)
+        : runningThing !== null
+          ? runningTitle(runningThing)
+          : openThing?.kind === "designs"
+            ? `${listConvo === undefined ? 0 : thingsCount(listOf(listConvo))} things`
+            : (epicEntry?.slug ?? "");
+  // heldHolder is the design that lists the held contract or epic, the server's stand-in for a contract with no design among
+  // them; heldOwner is the design it belongs to, whose short name the head draws as a link to it, which is never a stand-in.
+  const heldOwnId =
+    design !== undefined || runningThing !== null || openThing?.kind === "designs"
+      ? ""
+      : contract !== undefined
+        ? contract.id
+        : (epicEntry?.id ?? "");
+  const heldHolder =
+    heldOwnId === ""
+      ? undefined
+      : designs.find((candidate) =>
+          candidate.contracts.some((listed) => listed.id === heldOwnId || listed.epic === heldOwnId),
+        );
+  const heldOwner = heldHolder !== undefined && !standIn(heldHolder) ? heldHolder : undefined;
+  // heldListing is the held contract as its design holds it, with its epic and that epic's phase.
+  const heldListing =
+    contract === undefined ? undefined : heldHolder?.contracts.find((listed) => listed.id === contract.id);
+  // heldContract is the held contract with every contract of the design that lists it, which its stand is read against.
+  const heldContract =
+    heldListing === undefined || heldHolder === undefined ? undefined : { contract: heldListing, contracts: heldHolder.contracts };
+  // heldContractEpic is the epic made from the held contract, as its design names it, else the epic of the contract's own id
+  // when the list holds one; "" when it has none.
+  const heldContractEpic =
+    contract === undefined
+      ? ""
+      : heldListing !== undefined && heldListing.epic !== ""
+        ? heldListing.epic
+        : listsEpic(epics, contract.id)
+          ? contract.id
+          : "";
+  // The held thing's mark: an epic's rim reads the detail its tree row's mark reads, and an accepted contract's mark is its
+  // epic's rim (round 8, contractMark); a design's mark and a contract's doc need none.
+  const heldMark =
+    openThing?.kind === "epic" && epicEntry !== null && epicDetail !== undefined
+      ? markDetailOf(epicDetail)
+      : contract !== undefined && contract.state === "accepted" && heldContractEpic !== ""
+        ? markDetailOf(epics.details.get(heldContractEpic))
+        : null;
+  // heldGet is the held contract's Get as its record last read it, once it has, for the contract it was read for.
+  const heldGet = contract !== undefined && heldContractGet?.contract?.id === contract.id ? heldContractGet : null;
+  // heldDesignEnded is whether the held design's conversation has ended, as its listed row says.
+  const heldDesignRow = design === undefined ? null : steererRowOf(shownRows, design.conversation);
+  const heldDesignEnded = heldDesignRow !== null && endedStates.includes(heldDesignRow.state);
+  // heldHead is what the held thing's head says beside its title (round 8, recordTitle): the design it belongs to by its
+  // short name, as a link to it; its pills, toned by where it stands, a running thing's the one that says it runs with its
+  // clock; for a design or a contract of one, the design's face, which the phone's sheet leads with; for a contract, its doc
+  // mark's tint; and for an epic, its host, its commands and the note a command that did not land leaves.
+  const heldHead: HeldHead = {
+    parent:
+      heldOwner === undefined ? undefined : { title: designName(heldOwner.id), onGo: navigated(() => openDesign(heldOwner.id)) },
+    face: design !== undefined ? designDots(design) : contract !== undefined && heldOwner !== undefined ? designDots(heldOwner) : undefined,
+    ...(design !== undefined
+      ? { pills: designPills(design, designRecords.get(design.id)?.get ?? null, now, heldDesignEnded) }
+      : contract !== undefined
+        ? {
+            pills: contractPills(contract, heldGet, heldContract, now),
+            tone: contractTone(contract, heldGet, heldContract),
+          }
+        : runningThing !== null
+          ? { pills: [runningPill(runningThing, now)] }
+          : openThing?.kind === "epic" && epicEntry !== null && epicDetail !== undefined
+          ? {
+              pills: epicPills(epicDetail, now),
+              host: epicDetail.epic?.host ?? "",
+              note: epicCommandLine,
+              commands: (
+                <EpicHeadCommands
+                  key={epicEntry.id}
+                  detail={epicDetail}
+                  commands={epicCommands(clients, epicEntry.id, setEpicCommandLine, () => rereadEpic(epicEntry.id))}
+                  steer={() => epicSteerOf(epicEntry, epicDetail)(closedSteerSheet)}
+                />
+              ),
+            }
+          : {}),
+  };
   // heldBodyOf draws the page the card or the sheet holds: the design's card, the contract's page or the epic's section. live is
   // passed on to the epic's section, as epicPageSection takes it.
   const heldBodyOf = (live: boolean): JSX.Element | null =>
@@ -3215,11 +3627,33 @@ export function App({
       ? designPage
       : contract !== undefined
         ? contractPage
-        : epicEntry !== null
-          ? epicPageSection(epicEntry, epicDetail, live)
-          : null;
+        : runningThing !== null
+          ? <RunningCard thing={runningThing} now={now} />
+          : openThing?.kind === "designs"
+            ? listConvo === undefined
+              ? null
+              : (
+                  <DesignsList
+                    convo={listConvo}
+                    now={now}
+                    recordOf={(id) => designRecords.get(id)?.get ?? null}
+                    onOpen={openFromList}
+                  />
+                )
+          : epicEntry !== null
+            ? epicPageSection(epicEntry, epicDetail, live)
+            : null;
   // closeHeld is what the card's Fold back and the sheet's X do: they close the thing and leave the conversation alone.
-  const closeHeld = design !== undefined ? closeDesign : contract !== undefined ? closeContract : closePanel;
+  const closeHeld =
+    design !== undefined
+      ? closeDesign
+      : contract !== undefined
+        ? closeContract
+        : runningThing !== null
+          ? closeRunning
+          : openThing?.kind === "designs"
+            ? closeDesignsList
+          : closePanel;
   // shownHeld is the thing the card or the sheet holds on this width: the desk's held thing, or the phone's open thing while its
   // sheet holds it.
   const shownHeld: HeldThing | null = wide ? heldThing : sheetHeld ? openThing : null;
@@ -3233,7 +3667,7 @@ export function App({
     const place = deskPlace(panes);
     const before = shownDesk.current;
     shownDesk.current = {
-      parts: shownHeld === null ? null : { thing: shownHeld, title: heldTitle, mark: heldMark, body: heldBodyOf },
+      parts: shownHeld === null ? null : { thing: shownHeld, title: heldTitle, head: heldHead, mark: heldMark, body: heldBodyOf },
       sheet: !wide,
       chatLeft: place.chatLeft,
       aim: place.aim,
@@ -3315,28 +3749,43 @@ export function App({
   const leaving = drawn.card;
   const leavingCard =
     leaving !== null && !leaving.sheet ? (
-      <HeldCard thing={leaving.thing} title={leaving.title} move="leave" mark={leaving.mark} onFoldBack={leavingPress}>
+      <HeldCard
+        {...leaving.head}
+        thing={leaving.thing}
+        title={leaving.title}
+        move="leave"
+        mark={leaving.mark}
+        onFoldBack={leavingPress}
+      >
         {leaving.body(false)}
       </HeldCard>
     ) : null;
   const leavingSheet =
     leaving !== null && leaving.sheet ? (
-      <HeldSheet thing={leaving.thing} title={leaving.title} move="leave" mark={leaving.mark} onClose={leavingPress}>
+      <HeldSheet
+        {...leaving.head}
+        thing={leaving.thing}
+        title={leaving.title}
+        move="leave"
+        mark={leaving.mark}
+        onClose={leavingPress}
+      >
         {leaving.body(false)}
       </HeldSheet>
     ) : null;
-  // heldCard is the held thing's card at the desk, carrying the move. The card folding away comes before it in deskCards, so the
-  // held card keeps its place among the children of the column.
+  // heldCard is the held thing's card at the desk, carrying the move, with its head. The card folding away comes before it in
+  // deskCards, so the held card keeps its place among the children of the column.
   const heldCard =
     heldThing === null ? null : (
-      <HeldCard thing={heldThing} title={heldTitle} move={drawn.move} mark={heldMark} onFoldBack={closeHeld}>
+      <HeldCard {...heldHead} thing={heldThing} title={heldTitle} move={drawn.move} mark={heldMark} onFoldBack={closeHeld}>
         {heldBodyOf(true)}
       </HeldCard>
     );
-  // sheet is the thing the phone's sheet holds under its conversation's head, when sheetHeld says it does. Its X is closeHeld.
+  // sheet is the thing the phone's sheet holds under its conversation's head, when sheetHeld says it does, with its head. Its X
+  // is closeHeld.
   const heldSheet =
     sheetHeld && openThing !== null ? (
-      <HeldSheet thing={openThing} title={heldTitle} move={drawn.move} mark={heldMark} onClose={closeHeld}>
+      <HeldSheet {...heldHead} thing={openThing} title={heldTitle} move={drawn.move} mark={heldMark} onClose={closeHeld}>
         {heldBodyOf(true)}
       </HeldSheet>
     ) : null;
@@ -3368,8 +3817,7 @@ export function App({
       hidden={headHidden}
       onHide={hideHeader}
       onShow={showHeader}
-      onOpenEpic={navigated(openEpic)}
-      onBack={navigated(wide ? focusCursorRow : backToInbox)}
+      onBack={wide ? undefined : navigated(backToInbox)}
       finding={cursorFinding}
       matches={cursorMatches}
       current={cursorCurrent}
@@ -3396,7 +3844,14 @@ export function App({
       steps={visitedSteps}
       stepInputs={stepInputs}
       ended={dockStandInOf}
-      activity={<ActivityLines lines={activityLines} now={now} open={listShown} onOpen={openActivity} />}
+      activity={
+        <ActivityLines
+          lines={activityLines}
+          now={now}
+          open={runningThing === null ? null : runningId}
+          onOpen={openActivity}
+        />
+      }
       held={columnHolds ? deskCards : undefined}
       holds={heldThing !== null}
       sheet={sheetCards}
@@ -3424,7 +3879,7 @@ export function App({
         ref={panesRef}
         class={`panes${pinned !== null ? " split" : ""}${overlay ? " overlay" : ""}`}
         data-inbox={railed ? "collapsed" : "expanded"}
-        data-side={heldThing !== null ? "held" : listShown !== null || usageShown ? "panel" : "rail"}
+        data-side={heldThing !== null ? "held" : usageShown ? "panel" : "rail"}
         onAnimationEnd={endMove}
       >
         {railed && (
@@ -3604,7 +4059,6 @@ export function App({
             hidden={headHidden}
             onHide={hideHeader}
             onShow={showHeader}
-            onOpenEpic={navigated(openEpic)}
             onBack={closePin}
             finding={pinnedFinding}
             matches={pinnedMatches}
@@ -3630,16 +4084,6 @@ export function App({
           <div class="epic-read">{epicPageSection(epicEntry, epicDetail)}</div>
         )}
         {contract !== undefined && !wide && !noticesPage && !sheetHeld && <div class="epic-read">{contractPage}</div>}
-        {listShown !== null && wide && (
-          <SidePanel label={listHead(listShown)} tone={listTone} href={shownForm} onClose={closeList}>
-            <ListPanel kind={listShown} tasks={listTasks} now={now} />
-          </SidePanel>
-        )}
-        {listShown !== null && !wide && (
-          <Sheet title={listHead(listShown)} onClose={closeList}>
-            <ListPanel kind={listShown} tasks={listTasks} now={now} headless />
-          </Sheet>
-        )}
         {usageShown && wide && (
           <SidePanel label="Usage" tone="quiet" href={shownForm} onClose={closeUsage}>
             <UsagePanel totals={usageTotals} />
@@ -3754,10 +4198,11 @@ function readAsSeen(row: Row, written: Map<string, number>): Row {
   return row.unseen && writtenAt !== undefined && row.changed <= writtenAt ? { ...row, unseen: false } : row;
 }
 
-// HeldParts is what a held card or sheet draws, as a render drew it: the thing, its title and mark, and its body.
+// HeldParts is what a held card or sheet draws, as a render drew it: the thing, its title, its head, its mark, and its body.
 interface HeldParts {
   thing: HeldThing;
   title: string;
+  head: HeldHead;
   mark: MarkDetail | null;
   // body draws the card's page. A copy that folds away is drawn with live false, which takes no pageRef.
   body: (live: boolean) => JSX.Element | null;
@@ -3781,6 +4226,10 @@ interface HeldMotion {
 }
 
 const noMotion: HeldMotion = { move: "", next: "", card: null, tree: null };
+
+// closedSteerSheet is the steering sheet a held card's head draws its steering control through: at the desk the control is
+// its own menu, so the sheet is never open.
+const closedSteerSheet: SteerSheet = { open: false, onClose: () => undefined };
 
 // DeskShown is what the held layout drew at the last commit: the parts of the held card or sheet, whether it was the phone's
 // sheet, and where the cursor's column and the open row stood.
@@ -3837,9 +4286,11 @@ const leavingTreeSelector = '[data-held][data-move="leave"]';
 // element but the tab, .convo-block[data-held="tab"].
 const leavingNeckSelector = '[data-held][data-move="leave"]:not(.convo-block[data-held="tab"])';
 // columnMarkSelector is the column that carries a move, and columnFadeSelector the parts of it whose animations run on their own,
-// as style.css draws them: the chat's reader and send box, which move or fade, and the head's crumbs, which fade.
+// as style.css draws them: the chat's reader and send box, which move or fade, and the head's crumbs and machine band, which
+// fade.
 const columnMarkSelector = ".read[data-move]";
-const columnFadeSelector = ".read[data-move] > .reader, .read[data-move] > .send, .read[data-move] .convo-head .crumbs";
+const columnFadeSelector =
+  ".read[data-move] > .reader, .read[data-move] > .send, .read[data-move] .convo-head .crumbs, .read[data-move] .convo-head .machine-band";
 
 // animating says whether an element under root that matches selector runs an animation now, on the element itself or on its
 // ::before or ::after, where a neck draws back. An element's own getAnimations leaves out its pseudo-elements, so the animations
@@ -4019,16 +4470,29 @@ function markUnreachable(rows: Row[], reach: HostReach): Row[] {
   return rows.map((row) => (hostDown(reach, row.host) ? { ...row, unreachable: true } : row));
 }
 
-// stripHost is the host a page's strip names. A pane or headless session row names the host it runs on, and a row with no
-// host, such as a Sessions.List row, and any other page name the serving host. With no status there is no host part.
+// stripHost is the host a page's strip names, with the meters the head's machine band draws for it (round 8, D7). A pane or
+// headless session row names the host it runs on: on another host that host, with its load and memory from its entry in
+// the status while it answers, and no meters while it does not or the status lists none; a row with no host, such as a
+// Sessions.List row, and any other page name the serving host, with its stats. With no status there is no host part.
 export function stripHost(row: Row | null, host: HostStatusResponse | null): StripHost | null {
   if (host === null) {
     return null;
   }
   if (row !== null && row.host !== "" && row.host !== host.host) {
-    return { host: row.host };
+    const entry = host.hosts.find((candidate) => candidate.name === row.host);
+    return { host: row.host, stats: entry === undefined || !entry.reachable ? [] : hostEntryStats(entry) };
   }
-  return { host: host.host };
+  return { host: host.host, stats: host.stats };
+}
+
+// hostEntryStats are the meters a host's entry in Host.Status draws: its load and its memory, each its percent rounded to a
+// whole number, with its bar filled to that number up to 100, as the hosts view draws them. An entry has no warn or crit
+// level, so its meters take the ok level.
+function hostEntryStats(entry: HostStatusResponse["hosts"][number]): MeterStat[] {
+  return [
+    { label: "load", value: `${Math.round(entry.loadPercent)}%`, percent: Math.min(Math.round(entry.loadPercent), 100), level: "ok" },
+    { label: "memory", value: `${Math.round(entry.memoryPercent)}%`, percent: Math.min(Math.round(entry.memoryPercent), 100), level: "ok" },
+  ];
 }
 
 // failureReason is why a call failed, as a page's note says it: that the server did not answer, for a call that never
@@ -4199,16 +4663,15 @@ function workConversation(row: Row, conversation: Conversation | null): WorkConv
   };
 }
 
-// shownEntry is the entry App's address names for the cursor's entry: a row or step by its id, a session by its id and
-// the list panel open on it, and an epic by its id and its open sub-page. An epic whose page is closed has no entry,
-// and neither has a cursor on nothing.
-function shownEntry(item: Item | null, epicPage: EpicPageState, list: ListPanelKind | null): Entry | null {
+// shownEntry is the entry App's address names for the cursor's entry: a row, a session or a step by its id, and an epic by
+// its id and its open sub-page. An epic whose page is closed has no entry, and neither has a cursor on nothing.
+function shownEntry(item: Item | null, epicPage: EpicPageState): Entry | null {
   if (item === null) {
     return null;
   }
   switch (item.kind) {
     case "session":
-      return list === null ? { kind: "session", id: item.id } : { kind: "session", id: item.id, panel: list };
+      return { kind: "session", id: item.id };
     case "pane":
       return { kind: "pane", host: item.host, pane: item.id };
     case "step":

@@ -1,5 +1,4 @@
-import { waitsOnYou } from "./rows";
-import { type Convo, type Hung, type Project, waits } from "./tree";
+import { type Convo, type DesignNode, designWaits, type Hung, type Project, rowWaits, waits } from "./tree";
 
 // Narrow is the chip the tree is narrowed by: none, what waits on you, or what is new (unseen).
 export type Narrow = "" | "waiting" | "new";
@@ -27,15 +26,19 @@ export function projectWaiting(project: Project): number {
 }
 
 // narrow keeps what the chip names: the projects with a counted thing, each keeping its waiting conversations and only
-// the hung things that wait; or the projects with an unseen row, each keeping its unseen conversations with nothing hung.
-// Either way no ended line is kept, and no ended epic folded under a conversation. "" keeps every project as it is.
+// the hung things that wait, a design's among them; or the projects with an unseen row, each keeping its unseen
+// conversations with nothing hung and no design. Either way no ended line is kept, and no ended epic folded under a
+// conversation. "" keeps every project as it is.
 export function narrow(projects: readonly Project[], by: Narrow): Project[] {
   if (by === "") {
     return [...projects];
   }
   const kept: Project[] = [];
   for (const project of projects) {
-    const convos = by === "waiting" ? waitingConvos(project) : freshConvos(project).map((convo) => ({ ...convo, folded: [], hung: [] }));
+    const convos =
+      by === "waiting"
+        ? waitingConvos(project)
+        : freshConvos(project).map((convo) => ({ ...convo, folded: [], hung: [], designs: [] }));
     if (convos.length > 0) {
       kept.push({ ...project, convos, ended: [] });
     }
@@ -69,15 +72,23 @@ export function search(projects: readonly Project[], words: readonly string[]): 
 }
 
 // countedOf is the things of a conversation that wait on you, each once (DL27): the conversation itself when its row
-// waits on you, each hung epic that raises a need of its own, and each hung proposed contract unless its conversation's
-// own row waits on you. An archived conversation counts nothing.
+// waits on you, which it does too while a design it works has questions open; with no row, the design it is, while that
+// design has questions open; each hung epic that raises a need of its own; and each hung proposed contract unless its
+// conversation's own row waits on you. An archived conversation counts nothing.
 function countedOf(convo: Convo): Counted[] {
   if (convo.row?.archived) {
     return [];
   }
   const counted: Counted[] = [];
-  if (convo.row !== null && waitsOnYou(convo.row)) {
+  if (convo.row !== null && rowWaits(convo)) {
     counted.push({ key: convo.row.key, changed: convo.row.changed });
+  }
+  if (convo.row === null) {
+    for (const node of convo.designs ?? []) {
+      if (designWaits(node)) {
+        counted.push({ key: node.key, changed: Number(node.design.created) });
+      }
+    }
   }
   for (const hung of convo.hung) {
     if (countsHung(convo, hung)) {
@@ -94,7 +105,7 @@ function countsHung(convo: Convo, hung: Hung): boolean {
     return true;
   }
   const proposed = hung.kind === "contract" ? hung.contract.state === "proposed" : hung.contract?.state === "proposed";
-  return proposed && (convo.row === null || !waitsOnYou(convo.row));
+  return proposed && (convo.row === null || !rowWaits(convo));
 }
 
 // changedOf is when a hung thing last changed: its epic's listed change, or its contract's.
@@ -115,11 +126,20 @@ export function freshConvos(project: Project): Convo[] {
 }
 
 // waitingConvos is each conversation of a project that has a counted thing, keeping only the hung things that wait, and
-// none of the ended epics folded under it.
+// none of the ended epics folded under it. Each design under it is kept with only its children that wait, while it waits
+// of itself or one of them does, so a design stays under its conversation with its waiting contracts under it.
 function waitingConvos(project: Project): Convo[] {
   return project.convos
     .filter((convo) => countedOf(convo).length > 0)
-    .map((convo) => ({ ...convo, folded: [], hung: convo.hung.filter((hung) => waits(hung)) }));
+    .map((convo) => ({
+      ...convo,
+      folded: [],
+      hung: convo.hung.filter((hung) => waits(hung)),
+      designs: (convo.designs ?? []).flatMap((node): DesignNode[] => {
+        const hung = node.hung.filter((child) => waits(child));
+        return designWaits(node) || hung.length > 0 ? [{ ...node, hung }] : [];
+      }),
+    }));
 }
 
 function byOldest(left: Counted, right: Counted): number {
@@ -132,15 +152,27 @@ function byOldest(left: Counted, right: Counted): number {
   return left.key < right.key ? -1 : 1;
 }
 
-// searchConvos keeps each conversation that matches itself or has a hung or folded thing that matches, with the things it
-// keeps, the hung ones and the folded ones alike.
+// searchConvos keeps each conversation that matches itself or has a design, or a hung or folded thing, that matches, with
+// the things it keeps, the hung ones and the folded ones alike. A design that matches by its name or title keeps all its
+// children; any other keeps the children that match, and is kept only while one does.
 function searchConvos(convos: readonly Convo[], place: string[], needles: string[]): Convo[] {
   return convos.flatMap((convo) => {
     const self = convo.row !== null && matches([convo.row.label, convo.row.state, convo.row.host, ...place], needles);
     const keeps = (item: Hung) => matches(textOf(item, place), needles);
-    const hung = self ? convo.hung : convo.hung.filter(keeps);
+    const nodes = convo.designs ?? [];
+    const designed = new Set(nodes.flatMap((node) => node.hung.map((hung) => hung.key)));
+    const designs = self
+      ? nodes
+      : nodes.flatMap((node): DesignNode[] => {
+          const named = matches([node.design.id, node.design.title, ...place], needles);
+          const hung = named ? node.hung : node.hung.filter(keeps);
+          return named || hung.length > 0 ? [{ ...node, hung }] : [];
+        });
+    const hung = self
+      ? convo.hung
+      : [...convo.hung.filter((item) => !designed.has(item.key) && keeps(item)), ...designs.flatMap((node) => node.hung)];
     const folded = self ? convo.folded : convo.folded.filter(keeps);
-    return self || hung.length > 0 || folded.length > 0 ? [{ ...convo, folded, hung }] : [];
+    return self || hung.length > 0 || folded.length > 0 || designs.length > 0 ? [{ ...convo, folded, hung, designs }] : [];
   });
 }
 
