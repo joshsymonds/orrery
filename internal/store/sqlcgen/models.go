@@ -287,6 +287,7 @@ type DueResume struct {
 	Stuck   int64
 	Told    int64
 	Account string
+	Chain   int64
 }
 
 type EnginePromptFailed struct {
@@ -701,6 +702,9 @@ type EpicStall struct {
 	Runs    int64
 	Actions int64
 	Parked  int64
+	Park    int64
+	Base    string
+	Halted  int64
 }
 
 type EpicTask struct {
@@ -1078,7 +1082,6 @@ type NoticeHistory struct {
 	Pane     string
 	Session  string
 	Epic     string
-	LimitKey string
 	Alert    string
 	State    string
 	Title    string
@@ -1112,7 +1115,6 @@ type PendingNotice struct {
 	Source      []byte
 	Silent      bool
 	Epic        string
-	LimitKey    string
 	Host        string
 }
 
@@ -1167,11 +1169,6 @@ type PushedAlertNotice struct {
 type PushedEpicNotice struct {
 	Epic string
 	Time int64
-}
-
-type PushedLimitNotice struct {
-	LimitKey string
-	Time     int64
 }
 
 type PushedNotice struct {

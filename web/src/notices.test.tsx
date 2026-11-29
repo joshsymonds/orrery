@@ -309,16 +309,6 @@ function stateNotice(pane: string, title: string, state: string): InAppNotice {
   return create(InAppNoticeSchema, { key: paneKey(pane), state, title, body: `${title} body` });
 }
 
-// limitNotice is a usage limit's notice, which has no open control.
-function limitNotice(title: string): InAppNotice {
-  return create(InAppNoticeSchema, {
-    key: create(NoticeKeySchema, { limit: "five-hour@1800000000" }),
-    state: "limited",
-    title,
-    body: `${title} body`,
-  });
-}
-
 // StackHandlers are the calls a stack makes that a test records.
 interface StackHandlers {
   onOpen?: (notice: InAppNotice) => void;
@@ -475,16 +465,16 @@ test("NoticeStack: Mark read takes its row off at once, calls onRead with its no
   });
 });
 
-test("NoticeStack: a limit notice has Mark read as its only control", async (t) => {
+test("NoticeStack: an alert notice has Mark read as its only control", async (t) => {
   mockTimers(t, ["setTimeout"]);
   await withContainer(async (container) => {
     await act(() => {
-      drawStack(container, [limitNotice("limit reached")]);
+      drawStack(container, [alertNotice("disk-full", "disk nearly full")]);
     });
     assert.deepEqual(
       [...rowsOf(container)[0].querySelectorAll("button")].map((button) => button.textContent),
       ["Mark read"],
-      "a limit notice has an open control",
+      "an alert notice has an open control",
     );
   });
 });
@@ -847,19 +837,14 @@ test("NoticeStack: a pane's or session's notice is led by its state glyph, which
   });
 });
 
-test("NoticeStack: an alert's and a limit's lead is an icon, and the icon is the head's", async () => {
+test("NoticeStack: an alert's lead is an icon, drawn as the head's icon", async () => {
   await withContainer(async (container) => {
     await act(() => {
       drawNotice(container, { head: { lead: { kind: "icon", icon: "bell" }, dir: "", what: "a bell alert" } });
     });
     const bell = noticeRoot(container).firstElementChild;
     assert.equal(bell?.getAttribute("class"), "icon", "the lead is not an icon");
-    const bellPath = bell?.querySelector("path")?.getAttribute("d");
-    await act(() => {
-      drawNotice(container, { head: { lead: { kind: "icon", icon: "clock" }, dir: "", what: "a limit" } });
-    });
-    const clockPath = noticeRoot(container).firstElementChild?.querySelector("path")?.getAttribute("d");
-    assert.ok(bellPath && clockPath && bellPath !== clockPath, "the bell and the clock draw the same icon");
+    assert.ok(bell?.querySelector("path")?.getAttribute("d"), "the icon draws no path");
   });
 });
 
@@ -889,12 +874,12 @@ test("NoticeStack: a head with no directory draws its words alone", async () => 
   await withContainer(async (container) => {
     await act(() => {
       drawNotice(container, {
-        head: { lead: { kind: "icon", icon: "clock" }, dir: "", what: "halyard usage limit reached" },
+        head: { lead: { kind: "icon", icon: "bell" }, dir: "", what: "halyard disk nearly full" },
       });
     });
     const title = noticeRoot(container).querySelector(".t");
     assertNone(title?.querySelector(".dirn"), "an empty directory is drawn");
-    assert.equal(title?.textContent, "halyard usage limit reached");
+    assert.equal(title?.textContent, "halyard disk nearly full");
   });
 });
 
@@ -950,7 +935,7 @@ test("NoticeStack: Open is an ordinary control, not the primary one", async () =
 test("NoticeStack: a notice with no act has Mark read as its only control", async () => {
   await withContainer(async (container) => {
     await act(() => {
-      drawNotice(container, { head: { lead: { kind: "icon", icon: "clock" }, dir: "", what: "a limit" }, act: null });
+      drawNotice(container, { head: { lead: { kind: "icon", icon: "bell" }, dir: "", what: "an alert" }, act: null });
     });
     assert.deepEqual(controlTexts(noticeRoot(container)), ["Mark read"]);
   });

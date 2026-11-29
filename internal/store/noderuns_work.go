@@ -386,6 +386,18 @@ func notParkedRefusal(ctx context.Context, queries *sqlcgen.Queries, epic, node 
 	return RefusalError(fmt.Sprintf("node %s of epic %s is not parked; %s", node, epic, strings.Join(instead, "; ")))
 }
 
+// RetryableRuns returns what a retry of epic can rerun, as the refusal of a retry with nothing to rerun names it
+// (retryableRuns): each run a retry by its path reruns, as `<path> (parked)` or `<path> (failed integrate)`, and the path
+// of each parked loop run a retry of the epic with no node grants a round.
+func (s *Store) RetryableRuns(ctx context.Context, epic string) (rerun, loops []string, err error) {
+	queries := sqlcgen.New(s.read)
+	runs, err := readNodeRuns(ctx, queries, epic)
+	if err != nil {
+		return nil, nil, err
+	}
+	return retryableRuns(ctx, queries, epic, runs)
+}
+
 // retryableRuns returns what a retry of epic can rerun, from runs in the order they list them. rerun holds each run a
 // retry by its path reruns: a parked run that is neither the release's, which only ReleaseEpic resumes, nor a loop's,
 // as `<path> (parked)`, and the latest integrate run of each integrate node when it ended failed (latestIntegrateRun),

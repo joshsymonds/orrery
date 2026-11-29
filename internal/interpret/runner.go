@@ -122,6 +122,9 @@ type Store interface {
 	WakeStall(ctx context.Context, epic, cause string, mark store.StallMark, at time.Time) error
 	ParkStall(ctx context.Context, epic, reason string, mark store.StallMark, at time.Time) error
 	Step(ctx context.Context, id string) (store.StepRow, error)
+	StallsOfPark(ctx context.Context, epic string, park int64) ([]store.EpicStall, error)
+	HaltStall(ctx context.Context, epic, tell string, mark store.StallMark, at time.Time) error
+	RetryableRuns(ctx context.Context, epic string) (rerun, loops []string, err error)
 }
 
 // Checks runs the check of a gate or command node run under a holder, once per id. *enginehost.NodeChecks satisfies it.

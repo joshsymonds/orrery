@@ -2,6 +2,7 @@ package planner
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -200,5 +201,110 @@ func TestAttentionTellsAStuckLimitOnce(t *testing.T) {
 	attentionOver(s, router).pass(ctx)
 	if len(router.notices) != 1 {
 		t.Errorf("notices after the same limit is stuck again = %d, want still one", len(router.notices))
+	}
+}
+
+// stuckStep stores a step id labeled with epic, an empty epic for none, limited with no known reset, resumes it blind
+// with no turn end after, and limits it again, so its second probe row is stuck on acct-stuck-invented.
+func stuckStep(t *testing.T, s *store.Store, id, epic string) {
+	t.Helper()
+	ctx := context.Background()
+	apply := func(ops ...store.EngineOp) {
+		t.Helper()
+		if err := s.ApplyEngine(ctx, ops, claimedAt()); err != nil {
+			t.Fatalf("ApplyEngine: %v", err)
+		}
+	}
+	apply(store.StepAdd{
+		ID: id, Agent: "implementer", Prompt: "synthetic prompt", Schema: "{}", Workspace: runnerRepo,
+		ReadOnly: true, DoneValue: "done", Epic: epic,
+	}, store.StepLoop{ID: id, Limited: true})
+	rows, err := s.DueResumes(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("due rows = %+v, %v; want the step's probe row", rows, err)
+	}
+	if err = s.MarkProbeBlind(ctx, rows[0].ID, "acct-stuck-invented"); err != nil {
+		t.Fatalf("MarkProbeBlind: %v", err)
+	}
+	apply(store.StepDueResumesClosed{ID: id}, store.StepLoop{ID: id})
+	apply(store.StepLoop{ID: id, Limited: true})
+}
+
+// TestAttentionKeepsAStuckStepLimitNoticeOfARunningEpic: an epic that is not paused, whose step holds a stuck limit, needs
+// its owner for that limit, so the notice routed on the first pass is not seen on the second: the epic's need holds
+// while the stuck row is due.
+func TestAttentionKeepsAStuckStepLimitNoticeOfARunningEpic(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openRunnerStore(t)
+	createRunnerEpic(t, s)
+	endWorkTurn(t, s, claimedAt())
+	stuckStep(t, s, "step-stuck", runnerEpicID)
+	router := &fakeAttentionRouter{}
+	attention := attentionOver(s, router)
+
+	attention.pass(ctx)
+	attention.pass(ctx)
+
+	if len(router.notices) != 1 {
+		t.Fatalf("notices = %d, want the one stuck limit notice", len(router.notices))
+	}
+	for _, seen := range router.seens {
+		if seen.key.Epic == runnerEpicID {
+			t.Errorf("seen reports = %+v, want none for the epic while its step's limit is stuck", router.seens)
+		}
+	}
+}
+
+// TestAttentionTellsAStuckLimitOfAStepWithNoEpicAsTheStepsNotice: a stuck limit of a step held under no epic, which no
+// epic's attention reads, is routed once as the step's own notice, keyed by its session, and seen once the step no
+// longer holds it.
+func TestAttentionTellsAStuckLimitOfAStepWithNoEpicAsTheStepsNotice(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openRunnerStore(t)
+	createRunnerEpic(t, s)
+	stuckStep(t, s, "step-alone", "")
+	desk := &postedDesk{}
+	router := storedRouter(t, s, desk)
+	attention := attentionOver(s, router)
+
+	attention.pass(ctx)
+	router.Wait()
+	attention.pass(ctx)
+	router.Wait()
+
+	if len(desk.posted) != 1 {
+		t.Fatalf("notices posted = %d, want the step's one stuck limit notice", len(desk.posted))
+	}
+	want := "usage limit on acct-stuck-invented with no known reset: its last resume met it again with no reading " +
+		"showing the account usable, so waiting does not clear it; step step-alone is held; orrery step resume " +
+		"step-alone resumes it once the account is usable"
+	if got := desk.posted[0]; got.Body != want || got.Title != "step step-alone" {
+		t.Errorf("step notice = %+v, want title step step-alone and body %q", got, want)
+	}
+	if err := s.ApplyEngine(ctx, []store.EngineOp{
+		store.StepDueResumesClosed{ID: "step-alone"}, store.StepLoop{ID: "step-alone", Round: 1},
+	}, claimedAt()); err != nil {
+		t.Fatalf("resume the step: %v", err)
+	}
+	seen := &fakeAttentionRouter{}
+	attentionOver(s, seen).pass(ctx)
+	if len(seen.seens) != 1 || seen.seens[0].key.Session != "step-alone" {
+		t.Errorf("seen reports after the step resumed = %+v, want the step's notice seen", seen.seens)
+	}
+}
+
+// TestStuckLimitBodyCountsTheChainNotTheLifetimeAttempt: a stuck row's body counts the resumes of its own chain, the
+// blind resumes that met the limit again, and not every probe row its target has had.
+func TestStuckLimitBodyCountsTheChainNotTheLifetimeAttempt(t *testing.T) {
+	t.Parallel()
+	row := store.DueResume{Kind: "epic", Target: runnerEpicID, Account: "acct-a", Attempt: 9, Chain: 2, Stuck: true}
+	if got := stuckLimitBody(runnerEpicID, row); !strings.Contains(got, ": its last resume met it again") {
+		t.Errorf("body of a chain of 2 at attempt 9 = %q, want its last resume", got)
+	}
+	row.Chain = 4
+	if got := stuckLimitBody(runnerEpicID, row); !strings.Contains(got, ": each of its last 3 resumes met it again") {
+		t.Errorf("body of a chain of 4 at attempt 9 = %q, want each of its last 3 resumes", got)
 	}
 }

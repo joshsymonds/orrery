@@ -10,5 +10,16 @@ UPDATE epic_tells SET audience = 'none'
 WHERE question = 0 AND (text GLOB 'T[0-9]* implementer moved *' OR text GLOB 'workflow node * moved *');
 UPDATE epic_tells SET audience = 'steerer' WHERE question = 0 AND text GLOB 'planner turn [0-9]* failed: *';
 
+-- Nothing writes a limit notice any more (00132_due_probe.sql), so the notice history keeps no limit key: the rows of
+-- limit notices go with the column.
+DELETE FROM notice_history WHERE limit_key <> '';
+DROP INDEX notice_history_key;
+ALTER TABLE notice_history DROP COLUMN limit_key;
+CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, alert, id);
+
 -- +goose Down
+-- The deleted limit notice history is not restored.
+DROP INDEX notice_history_key;
+ALTER TABLE notice_history ADD COLUMN limit_key TEXT NOT NULL DEFAULT '';
+CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, limit_key, alert, id);
 ALTER TABLE epic_tells DROP COLUMN audience;

@@ -67,8 +67,8 @@ func seedNoticeHistory(t *testing.T, st *store.Store) {
 			Block: "question", BlockRef: "Q3", Time: now - 3600,
 		},
 		{
-			Key:   store.NoticeHistoryKey{Limit: "usage@1700100000"},
-			State: "limited", Title: "synthetic limit title", Body: "synthetic limit body",
+			Key:   store.NoticeHistoryKey{Alert: "synthetic-alert"},
+			State: "waiting", Title: "synthetic alert title", Body: "synthetic alert body",
 			Time: now - 13*secondsPerDay,
 		},
 		{
@@ -105,8 +105,8 @@ func wantHistoryWindow(read func(*v1.NoticeKey) bool) []*v1.ListedNotice {
 			Block: &v1.NoticeBlock{Kind: "release_step", Ref: "2"}, Time: now - secondsPerDay,
 		},
 		{
-			Key:   &v1.NoticeKey{Limit: "usage@1700100000"},
-			State: "limited", Title: "synthetic limit title", Body: "synthetic limit body",
+			Key:   &v1.NoticeKey{Alert: "synthetic-alert"},
+			State: "waiting", Title: "synthetic alert title", Body: "synthetic alert body",
 			Time: now - 13*secondsPerDay,
 		},
 	}

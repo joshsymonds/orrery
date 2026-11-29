@@ -674,6 +674,10 @@ func (s *Store) CompleteTurn(ctx context.Context, epic string, turn int64, plan 
 		if rows == 0 {
 			return fmt.Errorf("turn %d of epic %s: %w", turn, epic, ErrTurnNotRunning)
 		}
+		// The turn returned, so its planner got past any limit: a blind resume of the epic's probe rows made progress.
+		if clearErr := clearProbeBlind(ctx, queries, dueKindEpic, epic); clearErr != nil {
+			return clearErr
+		}
 		return storePlanRows(ctx, queries, epic, turn, plan, at)
 	})
 }
@@ -1088,6 +1092,10 @@ func (s *Store) FailTurn(ctx context.Context, epic string, turn int64, reason st
 		stored := CapTurnText(reason)
 		if err := endTurn(ctx, queries, epic, turn, "failed", stored, at); err != nil {
 			return err
+		}
+		// A turn that failed ran its planner past any limit, so a blind resume of the epic's probe rows made progress.
+		if clearErr := clearProbeBlind(ctx, queries, dueKindEpic, epic); clearErr != nil {
+			return clearErr
 		}
 		return insertTellTo(
 			ctx,

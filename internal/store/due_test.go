@@ -155,7 +155,7 @@ func TestStepLoopWithUnknownResetAddsOneProbeRow(t *testing.T) {
 	}
 	want := []DueResume{{
 		ID: probeDueID(dueKindStep, "s1", 1), Kind: dueKindStep, Target: "s1", Probe: true,
-		Since: time.Unix(engineNowAt().Unix(), 0), Attempt: 1,
+		Since: time.Unix(engineNowAt().Unix(), 0), Attempt: 1, Chain: 1,
 	}}
 	if !reflect.DeepEqual(rows, want) {
 		t.Fatalf("due rows for an unknown reset and no limit = %+v, want %+v", rows, want)
@@ -344,5 +344,45 @@ func TestProbeRowAfterABlindResumeIsStuck(t *testing.T) {
 	}
 	if fourth := limitS1Again(t, s); fourth.Stuck || fourth.Told {
 		t.Errorf("row after a resume that was not blind = %+v, want a fresh chain", fourth)
+	}
+}
+
+// TestProbeChainCountsBlindResumesAndProgressEndsIt: each limit after a blind resume with no turn end between is one
+// more in its chain, which the backoff and the notice read, and a turn end the step makes after a blind resume, a round
+// past the stored one, clears the blind mark, so the next limit starts a chain of one, neither stuck nor told.
+func TestProbeChainCountsBlindResumesAndProgressEndsIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openDueStore(t)
+	applyDue(t, s, StepLoop{ID: "s1", Limited: true})
+	for want := int64(2); want <= 3; want++ {
+		rows, err := s.DueResumes(ctx)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("due rows = %+v, %v; want one probe row", rows, err)
+		}
+		if err = s.MarkProbeBlind(ctx, rows[0].ID, "acct-a"); err != nil {
+			t.Fatalf("MarkProbeBlind: %v", err)
+		}
+		if again := limitS1Again(t, s); again.Chain != want || !again.Stuck {
+			t.Fatalf("limit after %d blind resumes = %+v, want a stuck row of chain %d", want-1, again, want)
+		}
+	}
+	rows, err := s.DueResumes(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("due rows = %+v, %v; want one probe row", rows, err)
+	}
+	if err = s.MarkProbeBlind(ctx, rows[0].ID, "acct-a"); err != nil {
+		t.Fatalf("MarkProbeBlind: %v", err)
+	}
+	// The chain was told, so a limit inherited the told mark while the chain went on.
+	if err = s.MarkDueResumeTold(ctx, rows[0].ID); err != nil {
+		t.Fatalf("MarkDueResumeTold: %v", err)
+	}
+	applyDue(t, s, StepDueResumesClosed{ID: "s1"}, StepLoop{ID: "s1"})
+	applyDue(t, s, StepLoop{ID: "s1", Round: 1})
+	applyDue(t, s, StepLoop{ID: "s1", Round: 1, Limited: true})
+	rows, err = s.DueResumes(ctx)
+	if err != nil || len(rows) != 1 || rows[0].Stuck || rows[0].Told || rows[0].Chain != 1 {
+		t.Errorf("limit after a turn end past a blind resume = %+v, %v; want a fresh chain of one", rows, err)
 	}
 }

@@ -40,6 +40,7 @@ type DueResume struct {
 	Account string
 	Stuck   bool
 	Told    bool
+	Chain   int64
 }
 
 // StepDueResumesClosed marks every due row of step ID done. It appends no event.
@@ -70,7 +71,7 @@ func dueResumeOf(row sqlcgen.DueResume) DueResume {
 	if row.Probe != 0 {
 		due.Probe, due.Resets = true, time.Time{}
 		due.Since, due.Attempt = time.Unix(row.Since, 0), row.Attempt
-		due.Account, due.Stuck, due.Told = row.Account, row.Stuck != 0, row.Told != 0
+		due.Account, due.Stuck, due.Told, due.Chain = row.Account, row.Stuck != 0, row.Told != 0, max(row.Chain, 1)
 	}
 	return due
 }
@@ -87,6 +88,28 @@ func (s *Store) MarkProbeBlind(ctx context.Context, id, account string) error {
 		}
 		return nil
 	})
+}
+
+// clearProbeBlind records, in the caller's write, that the step or epic of kind and target made progress after a blind
+// resume of its probe rows: a turn ended past the limit. A limit after it starts a chain of its own, neither stuck nor
+// told.
+func clearProbeBlind(ctx context.Context, queries *sqlcgen.Queries, kind, target string) error {
+	if err := queries.ClearProbeDueResumeBlind(ctx, sqlcgen.ClearProbeDueResumeBlindParams{
+		Kind: kind, Target: target,
+	}); err != nil {
+		return fmt.Errorf("clear blind probe resumes of %s %s: %w", kind, target, err)
+	}
+	return nil
+}
+
+// StuckStepLimits returns the stuck due rows still due of the steps that are held under no epic, by step, which no
+// epic's attention reads, so the owner is told of them as the step's own notice.
+func (s *Store) StuckStepLimits(ctx context.Context) ([]DueResume, error) {
+	rows, err := sqlcgen.New(s.read).ListStuckStepDueResumesWithoutEpic(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list stuck limits of steps with no epic: %w", err)
+	}
+	return mapInOrder(rows, dueResumeOf), nil
 }
 
 // MarkDueResumeTold records, in one write, that the owner was told of the stuck due row id.
@@ -137,11 +160,14 @@ func insertProbeDueResume(ctx context.Context, queries *sqlcgen.Queries, kind, t
 			return fmt.Errorf("read the latest probe due resume of %s %s: %w", kind, target, latestErr)
 		}
 		if previous.Blind != 0 {
-			params.Stuck, params.Account = 1, previous.Account
+			params.Stuck, params.Account, params.Chain = 1, previous.Account, max(previous.Chain, 1)+1
 			if previous.Stuck != 0 {
 				params.Told = previous.Told
 			}
 		}
+	}
+	if params.Chain == 0 {
+		params.Chain = 1
 	}
 	if err = queries.InsertProbeDueResume(ctx, params); err != nil {
 		return fmt.Errorf("insert probe due resume of %s %s: %w", kind, target, err)

@@ -265,7 +265,7 @@ func (d *DuePass) probeReadings(ctx context.Context, rows []store.DueResume) []l
 // reading refuses the account and one that rejected it named a reset that has since passed. When a reading refuses the
 // account and names a reset to come, whenever it was observed, the moment is the latest such reset plus dueGrace, as a
 // row with that reset would wait. Otherwise, with no account, no reading since the limit, or a refusal with no reset,
-// the moment is the limit's time plus callRetryWait of the row's attempt, the backoff of a call that failed that many
+// the moment is the limit's time plus callRetryWait of the row's chain, the backoff of a call that failed that many
 // times in a row, and that resume is blind. A failed account read is logged and leaves the row to its backoff.
 func (d *DuePass) probeMoment(
 	ctx context.Context,
@@ -273,7 +273,7 @@ func (d *DuePass) probeMoment(
 	readings []ledger.Reading,
 	now time.Time,
 ) (time.Time, bool, string) {
-	backoff := row.Since.Add(callRetryWait(int(max(row.Attempt, 1))))
+	backoff := row.Since.Add(callRetryWait(int(max(row.Chain, 1))))
 	if d.cfg.Accounts == nil || readings == nil {
 		return backoff, true, ""
 	}

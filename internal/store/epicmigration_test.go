@@ -135,7 +135,7 @@ func epicTableColumns() map[string][]string {
 			"passed", "reason", "at",
 		},
 		"epic_tells":  {"epic", "seq", "text", "at", "told", "question", "steerer_delivered", "audience"},
-		"epic_stalls": {"epic", "seq", "at", "tasks", "runs", "actions", "parked"},
+		"epic_stalls": {"epic", "seq", "at", "tasks", "runs", "actions", "parked", "park", "base", "halted"},
 		"epic_questions": {
 			"epic", "seq", "turn", "text", "state", "label", "choices", "recommended", "why", "confidence", "replaces",
 			"replaced_by", "choice",
@@ -1247,7 +1247,7 @@ func TestPlannerControlsDefaultOnRowsStoredAtVersion16(t *testing.T) {
 		},
 		"epic_turns":      {int64(0), int64(0), int64(0)},
 		"epic_decisions":  {int64(0), "", "", ""},
-		"pending_notices": {"", "", ""},
+		"pending_notices": {"", ""},
 	}
 	for _, table := range tables {
 		want := make([][]any, len(before[table]))

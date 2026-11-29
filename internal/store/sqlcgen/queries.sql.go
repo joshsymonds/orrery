@@ -274,6 +274,20 @@ func (q *Queries) ClearEpicTaskBatch(ctx context.Context, arg ClearEpicTaskBatch
 	return err
 }
 
+const clearProbeDueResumeBlind = `-- name: ClearProbeDueResumeBlind :exec
+UPDATE due_resumes SET blind = 0 WHERE kind = ? AND target = ? AND probe = 1 AND blind = 1
+`
+
+type ClearProbeDueResumeBlindParams struct {
+	Kind   string
+	Target string
+}
+
+func (q *Queries) ClearProbeDueResumeBlind(ctx context.Context, arg ClearProbeDueResumeBlindParams) error {
+	_, err := q.db.ExecContext(ctx, clearProbeDueResumeBlind, arg.Kind, arg.Target)
+	return err
+}
+
 const closeDueResume = `-- name: CloseDueResume :exec
 UPDATE due_resumes SET state = 'done' WHERE id = ?
 `
@@ -487,19 +501,30 @@ SELECT
     CAST((SELECT COUNT(*) + COALESCE(SUM(epic_node_runs.attempt), 0) FROM epic_node_runs
         WHERE epic_node_runs.epic = ?1) AS INTEGER) AS runs,
     CAST((SELECT COUNT(*) FROM planner_actions WHERE planner_actions.epic = ?1)
-        + (SELECT COUNT(*) FROM epic_actions WHERE epic_actions.epic = ?1) AS INTEGER) AS actions
+        + (SELECT COUNT(*) FROM epic_actions WHERE epic_actions.epic = ?1) AS INTEGER) AS actions,
+    CAST((SELECT COALESCE(MAX(epic_parks.seq), 0) FROM epic_parks WHERE epic_parks.epic = ?1) AS INTEGER)
+        AS park,
+    CAST((SELECT epics.stored_base FROM epics WHERE epics.id = ?1) AS TEXT) AS base
 `
 
 type CountEpicStallMarkRow struct {
 	Tasks   int64
 	Runs    int64
 	Actions int64
+	Park    int64
+	Base    string
 }
 
 func (q *Queries) CountEpicStallMark(ctx context.Context, epic string) (CountEpicStallMarkRow, error) {
 	row := q.db.QueryRowContext(ctx, countEpicStallMark, epic)
 	var i CountEpicStallMarkRow
-	err := row.Scan(&i.Tasks, &i.Runs, &i.Actions)
+	err := row.Scan(
+		&i.Tasks,
+		&i.Runs,
+		&i.Actions,
+		&i.Park,
+		&i.Base,
+	)
 	return i, err
 }
 
@@ -756,16 +781,15 @@ func (q *Queries) CountSessionPrompts(ctx context.Context, sessionID string) (in
 
 const countUnreadNoticeHistory = `-- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND read = 0
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND read = 0
 `
 
 type CountUnreadNoticeHistoryParams struct {
-	Host     string
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
+	Host    string
+	Pane    string
+	Session string
+	Epic    string
+	Alert   string
 }
 
 func (q *Queries) CountUnreadNoticeHistory(ctx context.Context, arg CountUnreadNoticeHistoryParams) (int64, error) {
@@ -774,7 +798,6 @@ func (q *Queries) CountUnreadNoticeHistory(ctx context.Context, arg CountUnreadN
 		arg.Pane,
 		arg.Session,
 		arg.Epic,
-		arg.LimitKey,
 		arg.Alert,
 	)
 	var count int64
@@ -1015,15 +1038,6 @@ DELETE FROM pushed_epic_notices WHERE epic = ?
 
 func (q *Queries) DeletePushedEpicNotice(ctx context.Context, epic string) error {
 	_, err := q.db.ExecContext(ctx, deletePushedEpicNotice, epic)
-	return err
-}
-
-const deletePushedLimitNotice = `-- name: DeletePushedLimitNotice :exec
-DELETE FROM pushed_limit_notices WHERE limit_key = ?
-`
-
-func (q *Queries) DeletePushedLimitNotice(ctx context.Context, limitKey string) error {
-	_, err := q.db.ExecContext(ctx, deletePushedLimitNotice, limitKey)
 	return err
 }
 
@@ -1764,7 +1778,7 @@ func (q *Queries) GetDesignQuestion(ctx context.Context, arg GetDesignQuestionPa
 }
 
 const getDueResume = `-- name: GetDueResume :one
-SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account FROM due_resumes WHERE id = ?
+SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account, chain FROM due_resumes WHERE id = ?
 `
 
 func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error) {
@@ -1783,6 +1797,7 @@ func (q *Queries) GetDueResume(ctx context.Context, id string) (DueResume, error
 		&i.Stuck,
 		&i.Told,
 		&i.Account,
+		&i.Chain,
 	)
 	return i, err
 }
@@ -2540,7 +2555,7 @@ func (q *Queries) GetLatestEpicParkOf(ctx context.Context, arg GetLatestEpicPark
 }
 
 const getLatestProbeDueResumeOf = `-- name: GetLatestProbeDueResumeOf :one
-SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1 ORDER BY attempt DESC LIMIT 1
+SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account, chain FROM due_resumes WHERE kind = ? AND target = ? AND probe = 1 ORDER BY attempt DESC LIMIT 1
 `
 
 type GetLatestProbeDueResumeOfParams struct {
@@ -2564,6 +2579,7 @@ func (q *Queries) GetLatestProbeDueResumeOf(ctx context.Context, arg GetLatestPr
 		&i.Stuck,
 		&i.Told,
 		&i.Account,
+		&i.Chain,
 	)
 	return i, err
 }
@@ -4628,7 +4644,8 @@ func (q *Queries) InsertEpicReviewer(ctx context.Context, arg InsertEpicReviewer
 }
 
 const insertEpicStall = `-- name: InsertEpicStall :exec
-INSERT INTO epic_stalls (epic, seq, at, tasks, runs, actions, parked) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_stalls (epic, seq, at, tasks, runs, actions, parked, park, base, halted)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertEpicStallParams struct {
@@ -4639,6 +4656,9 @@ type InsertEpicStallParams struct {
 	Runs    int64
 	Actions int64
 	Parked  int64
+	Park    int64
+	Base    string
+	Halted  int64
 }
 
 func (q *Queries) InsertEpicStall(ctx context.Context, arg InsertEpicStallParams) error {
@@ -4650,6 +4670,9 @@ func (q *Queries) InsertEpicStall(ctx context.Context, arg InsertEpicStallParams
 		arg.Runs,
 		arg.Actions,
 		arg.Parked,
+		arg.Park,
+		arg.Base,
+		arg.Halted,
 	)
 	return err
 }
@@ -5491,8 +5514,8 @@ func (q *Queries) InsertLLMAccount(ctx context.Context, arg InsertLLMAccountPara
 }
 
 const insertNoticeHistory = `-- name: InsertNoticeHistory :exec
-INSERT INTO notice_history (host, pane, session, epic, limit_key, alert, state, title, body, block, block_ref, time)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notice_history (host, pane, session, epic, alert, state, title, body, block, block_ref, time)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertNoticeHistoryParams struct {
@@ -5500,7 +5523,6 @@ type InsertNoticeHistoryParams struct {
 	Pane     string
 	Session  string
 	Epic     string
-	LimitKey string
 	Alert    string
 	State    string
 	Title    string
@@ -5516,7 +5538,6 @@ func (q *Queries) InsertNoticeHistory(ctx context.Context, arg InsertNoticeHisto
 		arg.Pane,
 		arg.Session,
 		arg.Epic,
-		arg.LimitKey,
 		arg.Alert,
 		arg.State,
 		arg.Title,
@@ -5624,9 +5645,9 @@ func (q *Queries) InsertPlannerUnresolvable(ctx context.Context, arg InsertPlann
 }
 
 const insertProbeDueResume = `-- name: InsertProbeDueResume :exec
-INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account)
+INSERT INTO due_resumes (id, kind, target, resets, state, probe, since, attempt, stuck, told, account, chain)
 SELECT ?1, ?2, ?3, 0, 'due', 1, ?4, ?5,
-    ?6, ?7, ?8
+    ?6, ?7, ?8, ?9
 WHERE NOT EXISTS (
     SELECT 1 FROM due_resumes
     WHERE due_resumes.kind = ?2 AND due_resumes.target = ?3 AND due_resumes.state = 'due'
@@ -5642,6 +5663,7 @@ type InsertProbeDueResumeParams struct {
 	Stuck   int64
 	Told    int64
 	Account string
+	Chain   int64
 }
 
 func (q *Queries) InsertProbeDueResume(ctx context.Context, arg InsertProbeDueResumeParams) error {
@@ -5654,6 +5676,7 @@ func (q *Queries) InsertProbeDueResume(ctx context.Context, arg InsertProbeDueRe
 		arg.Stuck,
 		arg.Told,
 		arg.Account,
+		arg.Chain,
 	)
 	return err
 }
@@ -5986,7 +6009,7 @@ func (q *Queries) LatestEpicPass(ctx context.Context, epic string) (int64, error
 }
 
 const latestEpicStall = `-- name: LatestEpicStall :one
-SELECT epic, seq, at, tasks, runs, actions, parked FROM epic_stalls WHERE epic = ? ORDER BY seq DESC LIMIT 1
+SELECT epic, seq, at, tasks, runs, actions, parked, park, base, halted FROM epic_stalls WHERE epic = ? ORDER BY seq DESC LIMIT 1
 `
 
 func (q *Queries) LatestEpicStall(ctx context.Context, epic string) (EpicStall, error) {
@@ -6000,6 +6023,9 @@ func (q *Queries) LatestEpicStall(ctx context.Context, epic string) (EpicStall, 
 		&i.Runs,
 		&i.Actions,
 		&i.Parked,
+		&i.Park,
+		&i.Base,
+		&i.Halted,
 	)
 	return i, err
 }
@@ -7310,7 +7336,7 @@ func (q *Queries) ListDesigns(ctx context.Context) ([]Design, error) {
 }
 
 const listDueResumes = `-- name: ListDueResumes :many
-SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account FROM due_resumes WHERE state = 'due' ORDER BY resets, id
+SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account, chain FROM due_resumes WHERE state = 'due' ORDER BY resets, id
 `
 
 func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
@@ -7335,6 +7361,7 @@ func (q *Queries) ListDueResumes(ctx context.Context) ([]DueResume, error) {
 			&i.Stuck,
 			&i.Told,
 			&i.Account,
+			&i.Chain,
 		); err != nil {
 			return nil, err
 		}
@@ -9155,6 +9182,49 @@ func (q *Queries) ListEpicSessions(ctx context.Context, epic string) ([]ListEpic
 			&i.Call,
 			&i.At,
 			&i.Creator,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEpicStallsOfPark = `-- name: ListEpicStallsOfPark :many
+SELECT epic, seq, at, tasks, runs, actions, parked, park, base, halted FROM epic_stalls WHERE epic = ? AND park = ? ORDER BY seq
+`
+
+type ListEpicStallsOfParkParams struct {
+	Epic string
+	Park int64
+}
+
+func (q *Queries) ListEpicStallsOfPark(ctx context.Context, arg ListEpicStallsOfParkParams) ([]EpicStall, error) {
+	rows, err := q.db.QueryContext(ctx, listEpicStallsOfPark, arg.Epic, arg.Park)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EpicStall
+	for rows.Next() {
+		var i EpicStall
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Seq,
+			&i.At,
+			&i.Tasks,
+			&i.Runs,
+			&i.Actions,
+			&i.Parked,
+			&i.Park,
+			&i.Base,
+			&i.Halted,
 		); err != nil {
 			return nil, err
 		}
@@ -11396,7 +11466,7 @@ func (q *Queries) ListLoneContracts(ctx context.Context) ([]ListLoneContractsRow
 }
 
 const listNoticeHistorySince = `-- name: ListNoticeHistorySince :many
-SELECT id, pane, session, epic, limit_key, alert, state, title, body, block, block_ref, time, read, host FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC
+SELECT id, pane, session, epic, alert, state, title, body, block, block_ref, time, read, host FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC
 `
 
 func (q *Queries) ListNoticeHistorySince(ctx context.Context, time int64) ([]NoticeHistory, error) {
@@ -11413,7 +11483,6 @@ func (q *Queries) ListNoticeHistorySince(ctx context.Context, time int64) ([]Not
 			&i.Pane,
 			&i.Session,
 			&i.Epic,
-			&i.LimitKey,
 			&i.Alert,
 			&i.State,
 			&i.Title,
@@ -12209,7 +12278,7 @@ func (q *Queries) ListPendingCallerSteps(ctx context.Context, caller string) ([]
 }
 
 const listPendingNotices = `-- name: ListPendingNotices :many
-SELECT id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, limit_key, host FROM pending_notices ORDER BY id
+SELECT id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host FROM pending_notices ORDER BY id
 `
 
 func (q *Queries) ListPendingNotices(ctx context.Context) ([]PendingNotice, error) {
@@ -12235,7 +12304,6 @@ func (q *Queries) ListPendingNotices(ctx context.Context) ([]PendingNotice, erro
 			&i.Source,
 			&i.Silent,
 			&i.Epic,
-			&i.LimitKey,
 			&i.Host,
 		); err != nil {
 			return nil, err
@@ -12493,33 +12561,6 @@ func (q *Queries) ListPushedEpicNotices(ctx context.Context) ([]PushedEpicNotice
 	for rows.Next() {
 		var i PushedEpicNotice
 		if err := rows.Scan(&i.Epic, &i.Time); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPushedLimitNotices = `-- name: ListPushedLimitNotices :many
-SELECT limit_key, time FROM pushed_limit_notices ORDER BY limit_key
-`
-
-func (q *Queries) ListPushedLimitNotices(ctx context.Context) ([]PushedLimitNotice, error) {
-	rows, err := q.db.QueryContext(ctx, listPushedLimitNotices)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PushedLimitNotice
-	for rows.Next() {
-		var i PushedLimitNotice
-		if err := rows.Scan(&i.LimitKey, &i.Time); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -13614,7 +13655,7 @@ func (q *Queries) ListStepNodeChecks(ctx context.Context, step string) ([]EpicNo
 }
 
 const listStuckDueResumesOfEpic = `-- name: ListStuckDueResumesOfEpic :many
-SELECT due_resumes.id, due_resumes.kind, due_resumes.target, due_resumes.resets, due_resumes.state, due_resumes.probe, due_resumes.since, due_resumes.attempt, due_resumes.blind, due_resumes.stuck, due_resumes.told, due_resumes.account FROM due_resumes
+SELECT due_resumes.id, due_resumes.kind, due_resumes.target, due_resumes.resets, due_resumes.state, due_resumes.probe, due_resumes.since, due_resumes.attempt, due_resumes.blind, due_resumes.stuck, due_resumes.told, due_resumes.account, due_resumes.chain FROM due_resumes
 WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND (
     (due_resumes.kind = 'epic' AND due_resumes.target = ?1)
     OR (due_resumes.kind = 'step' AND due_resumes.target IN (SELECT steps.id FROM steps WHERE steps.epic = ?1))
@@ -13644,6 +13685,51 @@ func (q *Queries) ListStuckDueResumesOfEpic(ctx context.Context, epic string) ([
 			&i.Stuck,
 			&i.Told,
 			&i.Account,
+			&i.Chain,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStuckStepDueResumesWithoutEpic = `-- name: ListStuckStepDueResumesWithoutEpic :many
+SELECT due_resumes.id, due_resumes.kind, due_resumes.target, due_resumes.resets, due_resumes.state, due_resumes.probe, due_resumes.since, due_resumes.attempt, due_resumes.blind, due_resumes.stuck, due_resumes.told, due_resumes.account, due_resumes.chain FROM due_resumes
+WHERE due_resumes.state = 'due' AND due_resumes.stuck = 1 AND due_resumes.kind = 'step'
+  AND due_resumes.target IN (SELECT steps.id FROM steps WHERE steps.epic = '')
+ORDER BY due_resumes.target
+`
+
+func (q *Queries) ListStuckStepDueResumesWithoutEpic(ctx context.Context) ([]DueResume, error) {
+	rows, err := q.db.QueryContext(ctx, listStuckStepDueResumesWithoutEpic)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DueResume
+	for rows.Next() {
+		var i DueResume
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Target,
+			&i.Resets,
+			&i.State,
+			&i.Probe,
+			&i.Since,
+			&i.Attempt,
+			&i.Blind,
+			&i.Stuck,
+			&i.Told,
+			&i.Account,
+			&i.Chain,
 		); err != nil {
 			return nil, err
 		}
@@ -13853,17 +13939,16 @@ func (q *Queries) ListUnfinishedEngineText(ctx context.Context) ([]EngineText, e
 }
 
 const listUnreadNoticeHistoryKeys = `-- name: ListUnreadNoticeHistoryKeys :many
-SELECT DISTINCT host, pane, session, epic, limit_key, alert FROM notice_history
-WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert
+SELECT DISTINCT host, pane, session, epic, alert FROM notice_history
+WHERE read = 0 ORDER BY host, pane, session, epic, alert
 `
 
 type ListUnreadNoticeHistoryKeysRow struct {
-	Host     string
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
+	Host    string
+	Pane    string
+	Session string
+	Epic    string
+	Alert   string
 }
 
 func (q *Queries) ListUnreadNoticeHistoryKeys(ctx context.Context) ([]ListUnreadNoticeHistoryKeysRow, error) {
@@ -13880,7 +13965,6 @@ func (q *Queries) ListUnreadNoticeHistoryKeys(ctx context.Context) ([]ListUnread
 			&i.Pane,
 			&i.Session,
 			&i.Epic,
-			&i.LimitKey,
 			&i.Alert,
 		); err != nil {
 			return nil, err
@@ -14185,17 +14269,16 @@ func (q *Queries) MarkEvidenceCaptureDelivered(ctx context.Context, id string) e
 
 const markNoticeHistoryRead = `-- name: MarkNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND time <= ?
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND time <= ?
 `
 
 type MarkNoticeHistoryReadParams struct {
-	Host     string
-	Pane     string
-	Session  string
-	Epic     string
-	LimitKey string
-	Alert    string
-	Time     int64
+	Host    string
+	Pane    string
+	Session string
+	Epic    string
+	Alert   string
+	Time    int64
 }
 
 func (q *Queries) MarkNoticeHistoryRead(ctx context.Context, arg MarkNoticeHistoryReadParams) error {
@@ -14204,7 +14287,6 @@ func (q *Queries) MarkNoticeHistoryRead(ctx context.Context, arg MarkNoticeHisto
 		arg.Pane,
 		arg.Session,
 		arg.Epic,
-		arg.LimitKey,
 		arg.Alert,
 		arg.Time,
 	)
@@ -16527,7 +16609,7 @@ const updateUnreadNoticeHistory = `-- name: UpdateUnreadNoticeHistory :execrows
 UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?
 WHERE id = (
     SELECT newest.id FROM notice_history AS newest
-    WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ? AND newest.limit_key = ?
+    WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ?
         AND newest.alert = ?
     ORDER BY newest.id DESC LIMIT 1
 ) AND read = 0
@@ -16544,7 +16626,6 @@ type UpdateUnreadNoticeHistoryParams struct {
 	Pane     string
 	Session  string
 	Epic     string
-	LimitKey string
 	Alert    string
 }
 
@@ -16560,7 +16641,6 @@ func (q *Queries) UpdateUnreadNoticeHistory(ctx context.Context, arg UpdateUnrea
 		arg.Pane,
 		arg.Session,
 		arg.Epic,
-		arg.LimitKey,
 		arg.Alert,
 	)
 	if err != nil {
@@ -16770,12 +16850,12 @@ func (q *Queries) UpsertEpicSession(ctx context.Context, arg UpsertEpicSessionPa
 }
 
 const upsertPendingNotice = `-- name: UpsertPendingNotice :exec
-INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, limit_key, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session, state = excluded.state,
     time = excluded.time, phase = excluded.phase, due = excluded.due, delay_served = excluded.delay_served,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
-    silent = excluded.silent, epic = excluded.epic, limit_key = excluded.limit_key, host = excluded.host
+    silent = excluded.silent, epic = excluded.epic, host = excluded.host
 `
 
 type UpsertPendingNoticeParams struct {
@@ -16792,7 +16872,6 @@ type UpsertPendingNoticeParams struct {
 	Source      []byte
 	Silent      bool
 	Epic        string
-	LimitKey    string
 	Host        string
 }
 
@@ -16811,7 +16890,6 @@ func (q *Queries) UpsertPendingNotice(ctx context.Context, arg UpsertPendingNoti
 		arg.Source,
 		arg.Silent,
 		arg.Epic,
-		arg.LimitKey,
 		arg.Host,
 	)
 	return err
@@ -16844,21 +16922,6 @@ type UpsertPushedEpicNoticeParams struct {
 
 func (q *Queries) UpsertPushedEpicNotice(ctx context.Context, arg UpsertPushedEpicNoticeParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPushedEpicNotice, arg.Epic, arg.Time)
-	return err
-}
-
-const upsertPushedLimitNotice = `-- name: UpsertPushedLimitNotice :exec
-INSERT INTO pushed_limit_notices (limit_key, time) VALUES (?, ?)
-ON CONFLICT (limit_key) DO UPDATE SET time = excluded.time
-`
-
-type UpsertPushedLimitNoticeParams struct {
-	LimitKey string
-	Time     int64
-}
-
-func (q *Queries) UpsertPushedLimitNotice(ctx context.Context, arg UpsertPushedLimitNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, upsertPushedLimitNotice, arg.LimitKey, arg.Time)
 	return err
 }
 

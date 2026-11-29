@@ -380,6 +380,13 @@ func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, no
 	}); err != nil {
 		return fmt.Errorf("update loop of step %s: %w", op.ID, err)
 	}
+	// A round past the stored one is a turn end the step made past its limit, so a blind resume of its probe rows made
+	// progress, and the next limit starts a chain of its own.
+	if op.Round > int(row.LoopRound) {
+		if clearErr := clearProbeBlind(ctx, queries, dueKindStep, op.ID); clearErr != nil {
+			return clearErr
+		}
+	}
 	// StepEnd closed the due rows of an ended step, so a limit that arrives after the end stores none. A limit with no
 	// known reset stores a probe row, which a limit reading or the backoff resumes.
 	switch {

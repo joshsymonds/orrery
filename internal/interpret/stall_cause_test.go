@@ -105,3 +105,43 @@ func TestHoldTextOfAParkedBuildNamesWhoAnswersThePark(t *testing.T) {
 		t.Errorf("hold under a question park = %q, want %q", got, want)
 	}
 }
+
+// retryableStore is a Store whose RetryableRuns answers rerun and loops, as the store names what a retry moves.
+type retryableStore struct {
+	Store
+	rerun, loops []string
+}
+
+func (s retryableStore) RetryableRuns(context.Context, string) ([]string, []string, error) {
+	return s.rerun, s.loops, nil
+}
+
+// TestPlanStartTextOffersOnlyTheRetriesTheEngineCarriesOut: with no plan run running, the stall cause names where the
+// walk waits, and offers retry_node only for the runs a retry by path reruns, and retry_epic only for parked loops, as
+// the store names them; a failed run no retry reruns gets no action.
+func TestPlanStartTextOffersOnlyTheRetriesTheEngineCarriesOut(t *testing.T) {
+	t.Parallel()
+	flow := store.EpicFlow{
+		Epic: store.EpicRow{ID: "orrery-0a1b2c3/stalled"},
+		Runs: []store.NodeRun{
+			{Path: "check", Kind: "gate", State: store.NodeParked},
+			{Path: "verify", Kind: "gate", State: store.NodeEnded, Outcome: "failed"},
+		},
+	}
+	runner := &Runner{store: retryableStore{rerun: []string{"check (parked)"}, loops: []string{"fix"}}}
+	got, err := runner.planStartText(context.Background(), flow)
+	if err != nil {
+		t.Fatalf("planStartText: %v", err)
+	}
+	want := "no plan run is running, and one starts only when the walk reaches a plan node; the walk waits at: " +
+		"check (gate, parked), verify (gate, ended failed); retry_node of one of these paths reruns it: " +
+		"check (parked); retry_epic grants one more round to the parked loop fix"
+	if got != want {
+		t.Errorf("plan start text = %q, want %q", got, want)
+	}
+	runner = &Runner{store: retryableStore{}}
+	if got, err = runner.planStartText(context.Background(), flow); err != nil ||
+		!strings.HasSuffix(got, "; no run there is one a retry reruns, so no retry moves the walk") {
+		t.Errorf("plan start text with nothing to retry = %q, %v, want it to offer no retry", got, err)
+	}
+}

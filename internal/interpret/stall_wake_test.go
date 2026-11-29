@@ -158,7 +158,7 @@ func TestEpicStallWakesIdleEpicGetsOneStallTriggerThePlannerClaims(t *testing.T)
 	if err != nil || !ok {
 		t.Fatalf("LatestStall = %v, %v; want the stall the pass wrote", ok, err)
 	}
-	wantStall := store.EpicStall{Seq: 1, At: runClock(), Mark: store.StallMark{Runs: 1}}
+	wantStall := store.EpicStall{Seq: 1, At: runClock(), Mark: store.StallMark{Runs: 1, Base: runBase}}
 	if !reflect.DeepEqual(latest, wantStall) {
 		t.Errorf("LatestStall = %+v, want %+v", latest, wantStall)
 	}

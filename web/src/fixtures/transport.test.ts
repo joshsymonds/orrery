@@ -547,7 +547,7 @@ test("FixtureTransport answers Notices.List with the shipped history, newest fir
   const fixture = createFixtureTransport();
   const list = await fixture.clients.notices.list({});
   const rows = list.notices.map((notice) => [
-    notice.key?.session || notice.key?.epic || notice.key?.limit,
+    notice.key?.session || notice.key?.epic || notice.key?.alert,
     notice.title,
     notice.state,
     notice.time,
@@ -558,7 +558,7 @@ test("FixtureTransport answers Notices.List with the shipped history, newest fir
     ["lighthouse/rota-export", "lighthouse/rota-export", "waiting", at("@14:39"), false],
     ["orrery/holder-scopes", "orrery/holder-scopes", "waiting", at("@09:52"), true],
     ["tidepool/offline-tables", "tidepool/offline-tables", "waiting", at("@09:31"), true],
-    [`weekly@${at("@15:10")}`, "usage limit", "limited", at("@08:47"), true],
+    ["disk-full", "disk nearly full", "failed", at("@08:47"), true],
     ["8b0e5d21-6c4a-4f19-a7e3-2d9c1b5f0a47", "orchard · session 8b0e5d21", "done", at("@-1d 18:20"), true],
     ["c41f9a07-2e8b-4d63-9a15-7f0b3e6c2d98", "kelp · session c41f9a07", "failed", at("@-1d 16:02"), true],
   ]);
@@ -603,7 +603,7 @@ test("FixtureTransport sends the five shown Notices.Watch changes of noticeStack
   }
   assert.deepEqual(
     titles,
-    ["tidepool · session sess-bea", "lighthouse/rota-export", "orrery/holder-scopes", "tidepool/offline-tables", "usage limit"],
+    ["tidepool · session sess-bea", "lighthouse/rota-export", "orrery/holder-scopes", "tidepool/offline-tables", "disk nearly full"],
     "the five notices are in the order the stack draws them",
   );
   const sixth = changes.next();

@@ -54,13 +54,12 @@ import java.time.ZoneId
 /** How long the notice history waits between reads while the screen is started, in milliseconds. */
 private const val LIST_EVERY_MILLIS = 60_000L
 
-/** The view boxes the bell and clock icons are drawn in, and their stroke, in those units. */
+/** The view box the bell icon is drawn in, and its stroke, in those units. */
 private const val ICON_VIEW = 16f
 private const val ICON_STROKE = 1.5f
 
 private const val UNREAD_WORDS = "unread"
 private const val BELL_WORDS = "notice"
-private const val CLOCK_WORDS = "limit"
 private const val LOADING_WORDS = "loading…"
 private const val FAILED_WORDS = "The notices could not be read."
 private const val EMPTY_WORDS = "No notices."
@@ -112,7 +111,7 @@ internal fun rememberNoticeRows(client: OrreryClient): NoticeRowsState {
 /**
  * The notice history by day: the head with Back, the title and Mark all read while any row is unread; then each day's
  * head and its rows, newest first, each led and worded as its notice says. A tap sends Seen for the row and hands it to
- * [onOpen], except a limit or an alert, which opens nothing. A read follows each Seen and ReadAll. [now] is in unix
+ * [onOpen], except an alert, which opens nothing. A read follows each Seen and ReadAll. [now] is in unix
  * seconds.
  */
 @Composable
@@ -201,7 +200,7 @@ fun NoticesScreen(
                                 onTap = {
                                     scope.launch {
                                         answered { client.noticeRowSeen(row) }
-                                        if (row.limit.isEmpty() && row.alert.isEmpty()) onOpen(row)
+                                        if (row.alert.isEmpty()) onOpen(row)
                                         notices.relist()
                                     }
                                 },
@@ -286,7 +285,6 @@ internal fun NoticeLeadMark(lead: NoticeLead, epicId: String) {
         is NoticeLead.Mark -> EpicMark(epicId, lead.mark, OrreryTokens.Size.gauge)
         is NoticeLead.State -> StateGlyph(lead.state, Modifier.padding(top = OrreryTokens.Space.four))
         NoticeLead.Bell -> BellMark()
-        NoticeLead.Clock -> ClockMark()
     }
 }
 
@@ -312,29 +310,6 @@ private fun BellMark() {
     }
 }
 
-// A clock: a ring with its hands at the time.
-@Composable
-private fun ClockMark() {
-    Canvas(modifier = Modifier.size(OrreryTokens.Size.glyph).semantics { contentDescription = CLOCK_WORDS }) {
-        val stroke = Stroke(width = iconPx(ICON_STROKE), cap = StrokeCap.Round)
-        drawCircle(OrreryTokens.Ink.two, iconPx(6.25f), Offset(iconPx(8f), iconPx(8f)), style = stroke)
-        drawLine(
-            OrreryTokens.Ink.two,
-            Offset(iconPx(8f), iconPx(4.5f)),
-            Offset(iconPx(8f), iconPx(8f)),
-            strokeWidth = stroke.width,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            OrreryTokens.Ink.two,
-            Offset(iconPx(8f), iconPx(8f)),
-            Offset(iconPx(10.5f), iconPx(9.5f)),
-            strokeWidth = stroke.width,
-            cap = StrokeCap.Round,
-        )
-    }
-}
-
 private fun DrawScope.iconPx(view: Float): Float = view * size.width / ICON_VIEW
 
 /**
@@ -345,7 +320,7 @@ private fun DrawScope.iconPx(view: Float): Float = view * size.width / ICON_VIEW
 internal fun noticeKeys(rows: List<NoticeRow>): List<String> {
     val seen = HashMap<String, Int>()
     return rows.map { row ->
-        val base = listOf(row.host, row.pane, row.session, row.epic, row.limit, row.alert).joinToString("|") + "@${row.time}"
+        val base = listOf(row.host, row.pane, row.session, row.epic, row.alert).joinToString("|") + "@${row.time}"
         val occurrence = seen.getOrDefault(base, 0)
         seen[base] = occurrence + 1
         if (occurrence == 0) base else "$base#$occurrence"

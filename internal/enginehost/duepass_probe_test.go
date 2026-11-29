@@ -90,6 +90,37 @@ func TestDuePassResumesAProbeRowAfterItsBackoffWhenNoReadingShowsTheAccount(t *t
 	}
 }
 
+// TestDuePassBacksOffByTheChainNotTheLifetimeAttempt: a step that met limits with no known reset three times before,
+// each cleared by a turn past it, waits only the backoff of a first failure for its fourth: its probe row's attempt is
+// 4, but its chain is 1, and the backoff reads the chain.
+func TestDuePassBacksOffByTheChainNotTheLifetimeAttempt(t *testing.T) {
+	t.Parallel()
+	st, _ := openStore(t)
+	since := time.Unix(duePassStamp, 0)
+	addProbeStep(t, st, duePassStep, since)
+	for round := 1; round <= 3; round++ {
+		since = since.Add(time.Hour)
+		if err := st.ApplyEngine(t.Context(), []store.EngineOp{
+			store.StepDueResumesClosed{ID: duePassStep},
+			store.StepLoop{ID: duePassStep, Round: round},
+			store.StepLoop{ID: duePassStep, Round: round, Limited: true},
+		}, since); err != nil {
+			t.Fatalf("limit the step again at round %d: %v", round, err)
+		}
+	}
+	rows, err := st.DueResumes(t.Context())
+	if err != nil || len(rows) != 1 || rows[0].Attempt != 4 || rows[0].Chain != 1 {
+		t.Fatalf("due rows = %+v, %v; want one probe row at attempt 4 and chain 1", rows, err)
+	}
+	steps := &scriptedDueSteps{}
+	at := since.Add(callRetryWait(1))
+	probePass(st, steps, &at, &fixedReadings{readings: []ledger.Reading{}}).Pass(t.Context())
+	want := dueStepCall{id: duePassStep, resets: since.Unix(), probe: true}
+	if len(steps.calls) != 1 || steps.calls[0] != want {
+		t.Fatalf("resumes at the first backoff = %+v, want one probe resume %+v", steps.calls, want)
+	}
+}
+
 // TestDuePassResumesAProbeRowOnTheFirstReadingThatShowsTheAccountUsable: a reading of the step's account observed after
 // the limit, with no claim rejected, resumes the step at once, long before its backoff, and a pass before any such
 // reading resumes nothing.
