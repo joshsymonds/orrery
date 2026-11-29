@@ -264,7 +264,11 @@ function discoveryReturn(verdict: string): string {
       "Every alert starts from one record of one change, so the office and the pilots can never be told different things about the same table.",
     strongest_alternative: "Polling each table once a minute needs no change record at all. It wins if the publisher’s write cannot be followed.",
     findings: [],
-    evidence_and_coverage: "Read tables/, config/office.toml and push/send.go, and the four drafts.",
+    // A blocked pass names in its coverage the part it could not evaluate (internal/stage/steelman.md).
+    evidence_and_coverage:
+      verdict === "BLOCKED"
+        ? "pilot-push has no rows under “What leaves this machine or can’t be undone”."
+        : "Read tables/, config/office.toml and push/send.go, and the four drafts.",
   });
 }
 

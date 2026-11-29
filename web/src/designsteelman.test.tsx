@@ -125,7 +125,11 @@ test("Steelman: a blocked or failed pass's cell is red and says the pass is stil
     const cell = cellOf(container, "discovery");
     assert.ok(cell.classList.contains("bad"), "a blocked cell is not red");
     assert.equal(textOf(cell.querySelector(".ds")), "came back blocked · still 1 left");
-    assert.equal(textOf(container.querySelector(".inote.error")), "Discovery came back blocked: it examined nothing.");
+    assert.equal(
+      textOf(container.querySelector(".inote.error")),
+      "Blocked on: pilot-push has no rows under “What leaves this machine or can’t be undone”.",
+      "a blocked pass does not say what blocked it",
+    );
     assert.ok(
       [...container.querySelectorAll(".inote")].some((note) => textOf(note) === "Nothing was examined, so the pass is still left."),
       "it does not say the pass is still left",
@@ -138,6 +142,13 @@ test("Steelman: a blocked or failed pass's cell is red and says the pass is stil
   });
   await withSteelman({ stage: stage({ steps: [discoveryStep("", "s0"), discoveryStep(null)] }) }, (container) => {
     assert.ok(cellOf(container, "discovery").classList.contains("live"), "a pass running again is not live");
+    assert.equal(textOf(container.querySelector(".inote.error")), "The discovery step failed: it ended with no return.");
+    assert.ok(
+      [...container.querySelectorAll(".inote")].some(
+        (note) => textOf(note) === "Nothing was examined, so the pass is still left. The Director has started it again.",
+      ),
+      "a pass running again does not say the Director started it again",
+    );
   });
 });
 

@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
 import { contractSlug, type RowAbout } from "./contracts";
 import { ByMark, IdChip } from "./designmarks";
 import {
+  blockedVerdict,
   clockOf,
   closureItemsOf,
   discoveryItemsOf,
@@ -17,6 +18,7 @@ import {
   skipLineOf,
   steelmanNoteOf,
   steelmanReturnOf,
+  stepEndOf,
   verdictWord,
   verdictWords,
 } from "./designwords";
@@ -164,17 +166,28 @@ function Coverage({ text }: { text: string }): JSX.Element | null {
   );
 }
 
-// NotUsed draws a pass that examined nothing, in red: that it came back blocked, or that its step failed with no return;
-// that the pass is still left; and that the Director started it again, once a later step of it runs.
+// NotUsed draws a pass whose step examined nothing, in red: that it came back blocked, and what blocked it, which the
+// steelman names in its return's evidence and coverage; or that its step failed with no return. Then that the pass is
+// still left, and, once a later step of it runs, that the Director started it again. It draws the newest step's end, or
+// the end of the step before the one running again.
 function NotUsed({ stage, pass, stand }: { stage: DesignStage; pass: Pass; stand: PassStand }): JSX.Element | null {
-  if (stand.kind !== "blocked" && stand.kind !== "failed") {
+  const before =
+    stand.kind === "blocked" || stand.kind === "failed"
+      ? stand.step
+      : stand.kind === "running" && stand.again !== ""
+        ? passStepsOf(stage, pass).at(-2)
+        : undefined;
+  if (before === undefined) {
     return null;
   }
-  const again = passStepsOf(stage, pass).at(-1) !== stand.step;
-  const what =
-    stand.kind === "blocked"
+  const blocked = before.verdict === blockedVerdict || stepEndOf(before) === "blocked";
+  const blockedOn = blocked ? (steelmanReturnOf(before.report)?.evidenceAndCoverage ?? "") : "";
+  const what = !blocked
+    ? `The ${pass} step failed: it ended with no return.`
+    : blockedOn === ""
       ? `${passNames[pass]} came back blocked: it examined nothing.`
-      : `The ${pass} step failed: it ended with no return.`;
+      : `Blocked on: ${blockedOn}`;
+  const again = stand.kind === "running" ? " The Director has started it again." : "";
   return (
     <>
       <p class="inote error">
@@ -182,7 +195,7 @@ function NotUsed({ stage, pass, stand }: { stage: DesignStage; pass: Pass; stand
         <span>{what}</span>
       </p>
       <p class="inote">
-        <span>{`Nothing was ${pass === "discovery" ? "examined" : "checked"}, so the pass is still left.${again ? " The Director has started it again." : ""}`}</span>
+        <span>{`Nothing was ${pass === "discovery" ? "examined" : "checked"}, so the pass is still left.${again}`}</span>
       </p>
     </>
   );
