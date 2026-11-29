@@ -1212,7 +1212,9 @@ button.subj:hover { background: var(--o-surface-raised); }
 @media (width < 760px) {
   .title-row .icon { width: var(--o-size-control-touch); height: var(--o-size-control-touch); min-height: var(--o-size-control-touch); }
   .subj { flex-wrap: wrap; min-height: var(--o-size-control-touch); }
-  .subj .st { white-space: normal; }
+  /* A band line wraps on the phone, to two lines at most, so a long question or park reason never pushes the
+     conversation and the composer off the screen. */
+  .subj .st { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
   .page-note { padding: var(--o-space-4) 0; }
   .notices { right: var(--o-space-8); width: calc(100% - var(--o-space-16)); }
   /* The head sticks to the top of its column while the page scrolls under it, so the folded line stays in view. */

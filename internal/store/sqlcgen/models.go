@@ -138,6 +138,7 @@ type Design struct {
 	Title        string
 	Conversation string
 	Created      int64
+	Host         string
 }
 
 type DesignApproach struct {
@@ -502,6 +503,7 @@ type EpicNodeCheck struct {
 	Created      int64
 	Ended        int64
 	KeyLines     string
+	OnController int64
 }
 
 type EpicNodeRun struct {
@@ -573,6 +575,14 @@ type EpicQuestion struct {
 	EscalationMaker   string
 	EscalationSession string
 	EscalationTold    int64
+}
+
+type EpicQuestionCall struct {
+	Epic     string
+	Question int64
+	Turn     int64
+	Call     string
+	Reason   string
 }
 
 type EpicReleaseRun struct {
@@ -1124,7 +1134,6 @@ type PlannerAction struct {
 	Task        int64
 	CloseKind   string
 	ByEpic      string
-	UndoNone    string
 	Reason      string
 	State       string
 	Refusal     string

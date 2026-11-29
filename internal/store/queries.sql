@@ -1364,6 +1364,12 @@ UPDATE epic_questions SET state = 'replaced', replaced_by = ? WHERE epic = ? AND
 -- name: SetEpicQuestionOvertaken :execrows
 UPDATE epic_questions SET state = 'overtaken' WHERE epic = ? AND seq = ? AND state = 'open';
 
+-- name: InsertEpicQuestionCall :exec
+INSERT INTO epic_question_calls (epic, question, turn, call, reason) VALUES (?, ?, ?, ?, ?);
+
+-- name: ListEpicQuestionCalls :many
+SELECT * FROM epic_question_calls WHERE epic = ? ORDER BY question, turn;
+
 -- name: EscalateEpicQuestion :execrows
 UPDATE epic_questions SET escalated = ?, escalation_reason = ?, escalation_maker = ?, escalation_session = ?
 WHERE epic = ? AND seq = ? AND state = 'open' AND escalated = 0;
@@ -1594,8 +1600,9 @@ UPDATE due_resumes SET state = 'done' WHERE id = ?;
 UPDATE due_resumes SET state = 'done' WHERE kind = ? AND target = ?;
 
 -- name: InsertEpicNodeCheck :exec
-INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO epic_node_checks (id, epic, path, revision, argv, limit_seconds, needs, state, not_run, created, ended,
+    on_controller)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO NOTHING;
 
 -- name: GetEpicNodeCheck :one
@@ -1750,10 +1757,10 @@ SELECT epic, at FROM epic_seen;
 
 -- name: InsertPlannerAction :exec
 INSERT INTO planner_actions (
-    epic, turn, position, kind, node, task, close_kind, by_epic, undo_none, reason, state, refusal, requirement, item,
+    epic, turn, position, kind, node, task, close_kind, by_epic, reason, state, refusal, requirement, item,
     deliverable, files, remove_files, reviewer, split_tasks
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListPendingPlannerActions :many
 SELECT * FROM planner_actions WHERE state = 'pending' ORDER BY epic, turn, position;
@@ -2211,7 +2218,10 @@ ORDER BY states.at, states.contract, states.seq;
 SELECT CAST(COUNT(*) AS INTEGER) FROM designs WHERE id = ?;
 
 -- name: InsertDesign :exec
-INSERT INTO designs (id, title, conversation, created) VALUES (?, ?, ?, ?);
+INSERT INTO designs (id, title, conversation, created, host) VALUES (?, ?, ?, ?, ?);
+
+-- name: NameUnhostedDesigns :execrows
+UPDATE designs SET host = sqlc.arg(host) WHERE host = '';
 
 -- name: GetDesign :one
 SELECT * FROM designs WHERE id = ?;

@@ -176,8 +176,11 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.WaitingMessage
 import io.github.joshsymonds.orrery.gen.orrery.v1.WithdrawRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import org.json.JSONException
@@ -662,6 +665,7 @@ data class EpicRow(
  * One notice in the notice history, from List. [pane], [session], [epic], [limit] and [alert] are the notice's key: exactly
  * one is set. [blockKind] and [blockRef] name the block of the epic's page the notice opens on, empty when it opens the
  * epic view. [time] is when the router delivered the notice, in unix seconds; [read] is whether the owner has read it.
+ * [host] is the host the key's pane or session is on, empty for the controller's own.
  */
 data class NoticeRow(
     val pane: String,
@@ -676,6 +680,7 @@ data class NoticeRow(
     val blockRef: String,
     val time: Long,
     val read: Boolean,
+    val host: String = "",
 )
 
 /**
@@ -1396,7 +1401,12 @@ class OrreryClient(
         )
     }
 
-    /** Sends [request] on [stream], then hands each message of the answer to [onDelta] as a delta. */
+    /**
+     * Sends [request] on [stream], then hands each message of the answer to [onDelta] as a delta, in the caller's
+     * context. The send and the closing cancel run on the IO dispatcher whatever thread calls: once OkHttp has joined
+     * the request body to its HTTP/2 connection, both write to the socket on the calling thread, and on the main thread
+     * that throws NetworkOnMainThreadException and kills the app.
+     */
     internal suspend fun <Req : Any, Resp : Any> streamDeltas(
         stream: ServerOnlyStreamInterface<Req, Resp>,
         request: Req,
@@ -1406,7 +1416,7 @@ class OrreryClient(
         val responses = stream.responseChannel()
         // The finally also covers the send, so a cancel or a failure while the request is sent closes the stream.
         try {
-            stream.sendAndClose(request).onFailure {
+            withContext(Dispatchers.IO) { stream.sendAndClose(request) }.onFailure {
                 throw if (it is IllegalStateException) closedFailure(responses) else streamFailure(it)
             }
             for (message in responses) {
@@ -1415,7 +1425,7 @@ class OrreryClient(
         } catch (e: ConnectException) {
             throw failure(e, write = false)
         } finally {
-            responses.cancel()
+            withContext(NonCancellable + Dispatchers.IO) { responses.cancel() }
         }
     }
 
@@ -1860,6 +1870,7 @@ class OrreryClient(
                 .setEpic(row.epic)
                 .setLimit(row.limit)
                 .setAlert(row.alert)
+                .setHost(row.host)
                 .build(),
         )
     }
@@ -1911,12 +1922,11 @@ class OrreryClient(
     }
 
     /**
-     * Releases the orreryd epic [id], running its release steps. [undoNone] names the positions, from 1, of its
-     * undo-none release steps to run again; empty names none. A refused release answers [StepCallResult.Refused], and
+     * Releases the orreryd epic [id], running its release steps. A refused release answers [StepCallResult.Refused], and
      * any other failure throws.
      */
-    fun releaseEpic(id: String, undoNone: List<Int>): StepCallResult {
-        val request = EpicsReleaseRequest.newBuilder().setId(id).addAllUndoNone(undoNone).build()
+    fun releaseEpic(id: String): StepCallResult {
+        val request = EpicsReleaseRequest.newBuilder().setId(id).build()
         return stepCall { call(write = true) { standard.epics.release(request, CLIENT_HEADERS) } }
     }
 
@@ -2044,6 +2054,7 @@ class OrreryClient(
             epic = key.epic,
             limit = key.limit,
             alert = key.alert,
+            host = key.host,
             state = state,
             title = title,
             body = body,

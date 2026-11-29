@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -49,6 +50,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -483,6 +485,30 @@ class MainActivityTest {
         assertEquals("example-host", request.host)
         assertEquals("/home/user/alpha", request.dir)
         assertTrue(ID_FORM.matches(request.id))
+    }
+
+    @Test
+    fun rotatingKeepsTheOpenSession() {
+        serveSessions(headlessSession(SESSION_ALPHA, "alpha-session"))
+        val controller = launch()
+        awaitNode(hasTestTag("convo:session:$SESSION_ALPHA"))
+        composeRule.onNodeWithTag("convo:session:$SESSION_ALPHA").performClick()
+        awaitNode(titled("alpha-session"))
+        val activity = controller.get()
+
+        for (orientation in listOf(Configuration.ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_PORTRAIT)) {
+            val turned = Configuration(activity.resources.configuration).apply {
+                this.orientation = orientation
+                val width = screenWidthDp
+                screenWidthDp = screenHeightDp
+                screenHeightDp = width
+            }
+            controller.configurationChange(turned)
+
+            assertSame(activity, controller.get())
+            awaitNode(titled("alpha-session"))
+            assertAbsent(hasTestTag("convo:pane:example-host:%1"))
+        }
     }
 
     @Test

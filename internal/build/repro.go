@@ -15,21 +15,21 @@ import (
 func (r *Runner) reproduce(ctx context.Context, epic store.EpicRow, view View, action Action) bool {
 	seq := view.Task.Seq
 	if r.checks == nil {
-		r.report(ctx, epic.ID, seq, "run reproduction", errors.New("the runner has no checks to run a reproduction"))
+		r.failed(ctx, epic.ID, seq, "run reproduction", errors.New("the runner has no checks to run a reproduction"))
 		return false
 	}
 	item := view.Task.Evidence
 	ref := refsOrreryPrefix + Slug(epic.ID) + "/repro/" + action.ID
 	host, err := r.hostOf(epic)
 	if err != nil {
-		r.report(ctx, epic.ID, seq, "make reproduction overlay", err)
+		r.failed(ctx, epic.ID, seq, "make reproduction overlay", err)
 		return false
 	}
 	overlay, err := compose.Overlay(
 		ctx, host, epic.Repository, view.Task.Build.Base, action.Revision, item.Tests, ref,
 	)
 	if err != nil {
-		r.report(ctx, epic.ID, seq, "make reproduction overlay", err)
+		r.failed(ctx, epic.ID, seq, "make reproduction overlay", err)
 		return false
 	}
 	_, err = r.checks.Run(ctx, store.NodeCheck{

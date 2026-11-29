@@ -437,3 +437,10 @@ test("EpicPageLook: at the desk the epic page's sections sit 32 apart", () => {
 test("EpicPageLook: under 760px the epic page's sections sit 24 apart", () => {
   assert.equal(declaredValue(rulesOf(outsideDesk(css)), ".epic-page", "gap"), "var(--o-space-24)");
 });
+
+test("SubjectBand: at phone width a band line wraps to two lines and is cut there, so a long ask never pushes the composer off the screen", () => {
+  assert.equal(declaredValue(phone, ".subj .st", "white-space"), "normal");
+  assert.equal(declaredValue(phone, ".subj .st", "-webkit-line-clamp"), "2");
+  assert.equal(declaredValue(phone, ".subj .st", "display"), "-webkit-box");
+  assert.equal(declaredValue(rules, ".subj .st", "overflow"), "hidden");
+});

@@ -162,10 +162,33 @@ func TestReleaseReviewerHoldsLetStepOneStart(t *testing.T) {
 	}
 }
 
-// TestReleaseReviewerRefusalStopsAsOwnerStop: a release reviewer that refuses the candidate, or that cannot start, records
+// requireRefusalPlannerPark fails unless the park of runEpic is the planner's release_step park with reason: the epic holds
+// no question, and a pending trigger wakes the planner with reason.
+func requireRefusalPlannerPark(t *testing.T, s *store.Store, reason string) {
+	t.Helper()
+	ctx := context.Background()
+	epic := epicOf(t, s)
+	if epic.Parked != reason || epic.ParkClass != store.ParkClassReleaseStep {
+		t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, store.ParkClassReleaseStep, reason)
+	}
+	if len(epic.Questions) != 0 {
+		t.Errorf("questions = %+v, want none: the planner answers a refused review's stop", epic.Questions)
+	}
+	triggers, err := s.TurnTriggers(ctx, runEpic, 0)
+	if err != nil {
+		t.Fatalf("TurnTriggers: %v", err)
+	}
+	if !slices.ContainsFunc(triggers, func(trigger store.EpicTrigger) bool {
+		return strings.HasPrefix(trigger.ID, "park:") && trigger.Cause == reason
+	}) {
+		t.Errorf("triggers = %+v, want a park trigger that wakes the planner with %q", triggers, reason)
+	}
+}
+
+// TestReleaseReviewerRefusalStopsAsPlannerPark: a release reviewer that refuses the candidate, or that cannot start, records
 // its review failed with its reason. In a workflow with no plan that can make a change to the candidate, the release stops
-// there as an owner stop naming that reason, and the first step does not start.
-func TestReleaseReviewerRefusalStopsAsOwnerStop(t *testing.T) {
+// there as the planner's release_step park naming that reason, with no park question, and the first step does not start.
+func TestReleaseReviewerRefusalStopsAsPlannerPark(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name   string
@@ -218,7 +241,7 @@ func TestReleaseReviewerRefusalStopsAsOwnerStop(t *testing.T) {
 			if phase := w.flowOf(runEpic).Epic.Phase; phase != store.PhaseStopped {
 				t.Errorf("epic phase = %q, want stopped", phase)
 			}
-			requireQuestionPark(t, w.s, store.ParkClassReleaseOwnerStop, tc.reason)
+			requireRefusalPlannerPark(t, w.s, tc.reason)
 			for _, call := range w.fakes.steps.calls {
 				if call.ID == w.stepID(1) {
 					t.Errorf("step starts = %+v, want the first release step never started", w.fakes.steps.calls)
@@ -245,8 +268,9 @@ func (w replanWorld) refuseReview() {
 // TestReleaseReviewerRefusalReplans: in a workflow with a plan that can make the change, a release reviewer that refused
 // the candidate with findings sends the release back to planning with its reason, and the first release step never
 // starts. The candidate is the clean merge of origin's main the release integrator made. The replan records the epic's
-// branch tip the candidate was made from, so once a replan leaves that branch where it was, the reviewer's refusal of
-// the candidate the integrator makes again stops the release.
+// branch tip the candidate was made from, and a refusal of the candidate the integrator makes again from that same tip
+// replans again, since no rule stops a repeat. A review that fails with no findings still stops the release with its
+// reason, after both replans.
 func TestReleaseReviewerRefusalReplans(t *testing.T) {
 	t.Parallel()
 	const refusal = "the release reviewer refused the candidate: " + releaseClaim
@@ -265,7 +289,24 @@ func TestReleaseReviewerRefusalReplans(t *testing.T) {
 	}
 	w.integrateClean(w.integratorID())
 	w.refuseReview()
-	w.requireReleaseStopped(refusal+"; the epic's branch has not moved since the last replan", 1)
+	if flow := w.flowOf(runEpic); flow.Epic.Phase != "correcting" || !slices.ContainsFunc(flow.Releases,
+		func(r store.ReleaseRun) bool {
+			return r.Part == store.ReleasePartReplan && r.Attempt == 1 && r.Head == w.tip && r.Reason == refusal
+		}) {
+		t.Fatalf(
+			"epic phase %q release runs = %+v, want correcting with a replan of attempt 1 holding %s and the refusal",
+			flow.Epic.Phase, flow.Releases, w.tip,
+		)
+	}
+
+	turn, _ = w.claimReplanTurn()
+	w.completeReplanTurn(turn, "complete")
+	w.integrateClean(w.integratorID())
+	w.endStep(w.reviewID(), "stopped", "", map[string]any{})
+	if logged := w.pass(); logged != "" {
+		t.Fatalf("pass logged: %s", logged)
+	}
+	w.requireReleaseStopped("review ended stopped", 2)
 	firstSteps := []string{store.NodeWorkID(again.ID, 0, "release 1"), store.NodeWorkID(again.ID, 1, "release 1")}
 	for _, call := range w.fakes.steps.calls {
 		if slices.Contains(firstSteps, call.ID) {
@@ -347,7 +388,7 @@ func TestReleaseReviewerRunsAgainOnRetry(t *testing.T) {
 	w.pass()
 	w.stopAtFirstStep()
 
-	if err := w.s.ReleaseEpic(w.t.Context(), runEpic, nil, store.Maker{}, runClock()); err != nil {
+	if err := w.s.ReleaseEpic(w.t.Context(), runEpic, store.Maker{}, runClock()); err != nil {
 		t.Fatalf("ReleaseEpic: %v", err)
 	}
 	w.pass()

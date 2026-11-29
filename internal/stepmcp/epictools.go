@@ -20,6 +20,7 @@ type epicCreateArgs struct {
 	Base      string             `json:"base,omitempty"      jsonschema:"the commit the epic starts from, in the contract's repository; optional: omitted, the epic starts at the base that accepting the contract stored, and a named base that differs from it is recorded as a decision"`
 	Decisions []epicDecisionArgs `json:"decisions,omitempty"`
 	Workflow  string             `json:"workflow,omitempty"  jsonschema:"the workflow the epic pins, read at base: a repository file .orrery/workflows/<name>.yaml, else the built-in of that name; omit it to pin epic"`
+	Host      string             `json:"host,omitempty"      jsonschema:"the host the epic runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused"`
 }
 
 // epicDecisionArgs is one decision of epic_create's decisions.
@@ -72,11 +73,9 @@ type epicKickArgs struct {
 	Text string `json:"text" jsonschema:"the caller's words, which the planner reads at the epic's next plan run"`
 }
 
-// epicReleaseArgs is the arguments of epic_release, described for its input schema. UndoNone names the 1-based positions
-// of the undo-none release steps to run again; omitted, none runs again.
+// epicReleaseArgs is the arguments of epic_release, described for its input schema.
 type epicReleaseArgs struct {
-	ID       string `json:"id"`
-	UndoNone []int  `json:"undoNone,omitempty" jsonschema:"the 1-based positions of the undo-none release steps to run again; omit to name none"`
+	ID string `json:"id"`
 }
 
 // epicCloseArgs is the arguments of epic_close, described for its input schema. By names the epic that replaces the
@@ -171,7 +170,9 @@ func epicRecordTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 				"accepted version's words. base is the commit the epic starts from and is optional: omitted, the " +
 				"epic starts at the base that accepting the contract stored, and a named base that differs from it " +
 				"is recorded as a decision. decisions seeds the epic's " +
-				"recorded decisions. workflow names the workflow the epic pins, epic by default. Returns a short " +
+				"recorded decisions. workflow names the workflow the epic pins, epic by default. host names the " +
+				"host the epic runs on: omitted, hosts.toml's default, else the controller; an unknown or " +
+				"unreachable host is refused. Returns a short " +
 				"acknowledgement, not the stored epic: the epic id, its phase and one line naming what changed. " +
 				"Lint findings come back as warnings: a warning line for each, naming its field and reason, and the " +
 				"epic is still stored. A refusal names the field that failed.",
@@ -273,10 +274,10 @@ func epicControlTools(epics enginev1connect.EpicsClient, in epicInputs) []Tool {
 		},
 		{
 			Name: "epic_release",
-			Description: "Release an epic by id. A stopped release resumes at its first unfinished step, and undoNone names the 1-based positions of undo-none release steps to run again. " +
-				"An epic that ended with gaps is released on the caller's word, logged as a decision made by the caller, so undoNone must be empty for it. " +
+			Description: "Release an epic by id. A stopped release resumes at its first unfinished step. " +
+				"An epic that ended with gaps is released on the caller's word, logged as a decision made by the caller. " +
 				"Returns a short acknowledgement, not the stored epic: the epic id, its phase and one line naming " +
-				"what changed. Refused unless the release is stopped or the epic ended with gaps, and each position is undo-none.",
+				"what changed. Refused unless the release is stopped or the epic ended with gaps.",
 			InputSchema: in.release,
 			Handler:     epicReleaseHandler(epics),
 		},
@@ -590,7 +591,7 @@ func epicReleaseHandler(epics enginev1connect.EpicsClient) ToolHandler {
 		if err != nil {
 			return toolFailure(err), nil
 		}
-		change := releaseChange(req.GetUndoNone())
+		change := releaseChange()
 		return epicAck(released.Msg.GetEpic(), req.GetId(), change), nil
 	}
 }

@@ -186,7 +186,7 @@ func releaseRun(run store.NodeRun, rows Rows) Action {
 // first step starts from a candidate passed at an earlier attempt, the interpreter checks that origin's main is in it, and
 // a candidate that is not is not reused: it is prepared again at this attempt.
 func currentCandidate(run store.NodeRun, rows Rows) (string, bool) {
-	replanned := lastReplan(rows.Releases)
+	replanned := store.LastReplan(rows.Releases)
 	for _, candidate := range slices.Backward(rows.Releases) {
 		if candidate.Part != store.ReleasePartCandidate || !candidate.Passed || candidate.Attempt <= replanned {
 			continue
@@ -197,17 +197,6 @@ func currentCandidate(run store.NodeRun, rows Rows) (string, bool) {
 		return candidate.Head, true
 	}
 	return "", false
-}
-
-// lastReplan returns the highest attempt among runs' replan release runs, or -1 when there is none.
-func lastReplan(runs []store.ReleaseRun) int64 {
-	last := int64(-1)
-	for _, run := range runs {
-		if run.Part == store.ReleasePartReplan {
-			last = max(last, run.Attempt)
-		}
-	}
-	return last
 }
 
 // staleAt reports whether a verify run of attempt found origin's main not in the candidate head.
@@ -275,15 +264,15 @@ func prepareRelease(result ReleaseResult, rows Rows) Action {
 	return Action{Kind: ActStop, Output: result.Error}
 }
 
-// walkSteps decides a releasing epic whose candidate passed at candidate. Each release step in order passes at any
-// attempt or is decided by stepAction from the head of the last step before it, and the judge follows the last step.
+// walkSteps decides a releasing epic whose candidate passed at candidate. Each release step in order passes at an
+// attempt after the last replan or is decided by stepAction from the head of the last step before it, and the judge
+// follows the last step. A step passed before the last replan runs again, since the replan starts the steps over.
 func walkSteps(run store.NodeRun, rows Rows, candidate string) Action {
 	start := candidate
+	since := store.LastReplan(rows.Releases)
 	for i, step := range rows.Epic.ReleaseSteps {
 		position := int64(i + 1)
-		passed, ok := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
-			return r.Part == store.ReleasePartStep && r.Position == position && r.Passed
-		})
+		passed, ok := stepPassed(rows.Releases, position, since)
 		if !ok {
 			return stepAction(run, rows, position, step, start)
 		}
@@ -292,19 +281,24 @@ func walkSteps(run store.NodeRun, rows Rows, candidate string) Action {
 	return judgeAction(run, rows, candidate)
 }
 
+// stepPassed returns the run that passed release step position at an attempt above since, the last replan, and false
+// when the step has none: a step passed at or before a replan runs again.
+func stepPassed(runs []store.ReleaseRun, position, since int64) (store.ReleaseRun, bool) {
+	return firstMatch(runs, func(r store.ReleaseRun) bool {
+		return r.Part == store.ReleasePartStep && r.Position == position && r.Passed && r.Attempt > since
+	})
+}
+
 // stepAction decides release step position, which has not passed, from start. It stops on a step that failed at this
 // attempt, and records a step whose work has ended (releaseWork). Otherwise it waits while that work runs, or starts it
-// when it has none, unless the owner stopped the release at this attempt, is paused, the step's undo is none after an
-// earlier failure, or the first step's candidate is not yet held by the release reviewers (releaseReviewGate).
+// when it has none, unless the owner stopped the release at this attempt, is paused, or the first step's candidate is
+// not yet held by the release reviewers (releaseReviewGate).
 func stepAction(run store.NodeRun, rows Rows, position int64, step store.EpicReleaseStep, start string) Action {
 	failed, ok := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
 		return r.Part == store.ReleasePartStep && r.Position == position && !r.Passed && r.Attempt == run.Attempt
 	})
 	if ok {
-		return Action{
-			Kind:   ActStop,
-			Output: fmt.Sprintf("release step %d (%s) failed: %s", position, step.Step, failed.Reason),
-		}
+		return Action{Kind: ActStop, Output: stepStopOutput(rows, position, step, failed)}
 	}
 	label := fmt.Sprintf("release %d", position)
 	id := store.ReleaseStepWorkID(run, rows.Releases, position)
@@ -323,21 +317,41 @@ func stepAction(run store.NodeRun, rows Rows, position int64, step store.EpicRel
 	if rows.Epic.Paused {
 		return Action{Kind: ActNone}
 	}
-	if undoNoneStopped(run, rows, position, step) {
-		return Action{
-			Kind: ActStop,
-			Output: fmt.Sprintf(
-				"release step %d (%s) failed at an earlier attempt with undo none, so it runs again only when named",
-				position, step.Step,
-			),
-		}
-	}
 	if position == 1 {
 		if act, held := releaseReviewGate(run, rows, start); !held {
 			return act
 		}
 	}
 	return Action{Kind: ActStep, IDs: []string{id}, Items: []string{label, start}}
+}
+
+// stepStopOutput is the stop of release step position, whose step is step and whose failed run ended it. Its first line
+// names the step by number and target, not by its text. Then come the steps whose passed run counts at this attempt, one
+// line each with its number, target and undo, or `landed: none`. Then comes the failed run's reason. A cut from the end
+// loses only the reason's output lines.
+func stepStopOutput(rows Rows, position int64, step store.EpicReleaseStep, failed store.ReleaseRun) string {
+	lines := []string{fmt.Sprintf("release step %d (target %s) failed:", position, step.Target)}
+	since := store.LastReplan(rows.Releases)
+	var landed []string
+	for i, landedStep := range rows.Epic.ReleaseSteps {
+		number := int64(i + 1)
+		if _, ok := stepPassed(rows.Releases, number, since); ok {
+			landed = append(
+				landed,
+				fmt.Sprintf("- step %d (target %s), undo: %s", number, landedStep.Target, landedStep.Undo),
+			)
+		}
+	}
+	if len(landed) == 0 {
+		lines = append(lines, "landed: none")
+	} else {
+		lines = append(lines, "landed:")
+		lines = append(lines, landed...)
+	}
+	if failed.Reason != "" {
+		lines = append(lines, failed.Reason)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // releaseWork decides the work stored under id for step, and reports whether any is. A step that names a kind runs as a
@@ -398,17 +412,12 @@ func releaseReviewGate(run store.NodeRun, rows Rows, candidate string) (Action, 
 // reviewRefused decides the release whose reviewer, whose step is row, recorded review failed for candidate. A reviewer
 // that refused the candidate with findings (ReleaseRefusalClaims) sends the release back to planning as ActReplan: its
 // output and reason are the review's reason, and its items name the epic's branch tip the candidate was made from as the
-// replan's head. Once per tip: when an earlier replan already recorded that tip, the planner left the branch where it was,
-// and the release stops with the review's reason and a note saying so. Any other failed review stops it with its reason.
+// replan's head. Every such refusal replans, even one of a candidate made from a tip an earlier replan already recorded:
+// no rule stops a repeat, and the planner judges what the change is. Any other failed review stops it with its reason.
 func reviewRefused(rows Rows, row store.StepRow, review store.ReleaseRun, candidate string) Action {
 	tip, ok := CandidateTip(rows.Releases, candidate)
 	if !ok || len(ReleaseRefusalClaims(row)) == 0 {
 		return Action{Kind: ActStop, Output: review.Reason}
-	}
-	if _, replanned := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
-		return r.Part == store.ReleasePartReplan && r.Head == tip
-	}); replanned {
-		return Action{Kind: ActStop, Output: review.Reason + "; the epic's branch has not moved since the last replan"}
 	}
 	return Action{
 		Kind: ActReplan, Output: review.Reason, Reason: review.Reason,
@@ -442,21 +451,6 @@ func ReleaseRefusalClaims(row store.StepRow) []string {
 		claims = append(claims, finding["claim"])
 	}
 	return claims
-}
-
-// undoNoneStopped reports whether step at position has undo none, failed at an earlier attempt, and has no run named at
-// this attempt, so that it must not run again.
-func undoNoneStopped(run store.NodeRun, rows Rows, position int64, step store.EpicReleaseStep) bool {
-	if !strings.EqualFold(strings.TrimSpace(step.Undo), "none") {
-		return false
-	}
-	_, failed := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
-		return r.Part == store.ReleasePartStep && r.Position == position && !r.Passed && r.Attempt < run.Attempt
-	})
-	_, named := firstMatch(rows.Releases, func(r store.ReleaseRun) bool {
-		return r.Part == store.ReleasePartNamed && r.Position == position && r.Attempt == run.Attempt
-	})
-	return failed && !named
 }
 
 // judgeAction decides the judge after the last release step, from the candidate. A release whose every step names a kind

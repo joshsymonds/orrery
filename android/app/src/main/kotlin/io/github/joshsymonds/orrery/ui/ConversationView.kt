@@ -153,13 +153,24 @@ fun ConversationView(
     // accessibility service's jump to a position, or code. A move is told by the first visible item's key
     // and offset, compared with the last seen, never by watching a scroll start and end: an instant jump
     // starts and ends within one step and would go unseen. Only the view's own follow scrolls, changes
-    // of the content (a new reply, the window sliding past older entries) and changes of the top padding
-    // (the head above growing or folding) move the list without the reader, so none is taken as leaving the end.
+    // of the content (a new reply, the window sliding past older entries) and changes of the geometry (the
+    // head above growing or folding, as top padding or as the list's height) move the list without the
+    // reader, so none is taken as leaving the end. A reader's move toward the newest line never stops the
+    // following: the head opens when the end comes into view, and a drag that goes on toward the end while
+    // the list makes room for it is still the reader heading for the end.
     val ownScroll = remember { OwnScroll() }
     val contentKeys by rememberUpdatedState(keys)
     LaunchedEffect(listState) {
         var seen: ListPlace? = null
-        snapshotFlow { ListPlace(listState.anchor(), contentKeys, listState.layoutInfo.beforeContentPadding) }.collect { place ->
+        snapshotFlow {
+            ListPlace(
+                anchor = listState.anchor(),
+                position = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+                keys = contentKeys,
+                padding = listState.layoutInfo.beforeContentPadding,
+                height = listState.layoutInfo.viewportSize.height,
+            )
+        }.collect { place ->
             val previous = seen
             seen = place
             // Where the view's own last scroll left the list counts as its own only until the list is seen
@@ -167,9 +178,15 @@ fun ConversationView(
             val ownPlace = place.anchor == ownScroll.leftAt
             if (!ownPlace) ownScroll.leftAt = null
             val readerMoved = previous != null && place.keys === previous.keys && place.padding == previous.padding &&
-                place.anchor != previous.anchor &&
+                place.height == previous.height && place.anchor != previous.anchor &&
                 ownScroll.running == 0 && !ownPlace
-            if (readerMoved) followBottom = listState.layoutInfo.isAtEnd()
+            if (readerMoved && previous != null) {
+                followBottom = followAfterReaderMove(
+                    following = followBottom,
+                    towardEnd = compareValuesBy(place, previous, { it.position.first }, { it.position.second }) > 0,
+                    atEnd = listState.layoutInfo.isAtEnd(),
+                )
+            }
         }
     }
     LaunchedEffect(entries, lastIndex) {
@@ -187,9 +204,13 @@ fun ConversationView(
     }
     val currentLast by rememberUpdatedState(lastIndex)
     LaunchedEffect(listState) {
-        snapshotFlow { listState.layoutInfo.let { it.viewportSize.height to it.beforeContentPadding } }
-            .collect { (height, _) ->
-                if (height > 0 && followBottom && currentLast >= 0 && !listState.isScrollInProgress) {
+        // The geometry, and whether a scroll is in progress: a head that opened under the reader's drag leaves the end
+        // short of the view, and the end is followed into view once the drag or its fling stops.
+        snapshotFlow {
+            Triple(listState.layoutInfo.viewportSize.height, listState.layoutInfo.beforeContentPadding, listState.isScrollInProgress)
+        }
+            .collect { (height, _, scrolling) ->
+                if (height > 0 && followBottom && currentLast >= 0 && !scrolling) {
                     ownScroll.around(listState) { listState.followEnd(currentLast) }
                 }
             }
@@ -677,8 +698,24 @@ private fun readingEntries(info: LazyListLayoutInfo, entries: List<ConvoEntry>, 
 private fun LazyListState.anchor(): Pair<Any, Int>? =
     layoutInfo.visibleItemsInfo.firstOrNull()?.let { it.key to firstVisibleItemScrollOffset }
 
-/** The list's place and the content it was laid out from, as the follow decision compares them. */
-private data class ListPlace(val anchor: Pair<Any, Int>?, val keys: Any, val padding: Int)
+/**
+ * The list's place and the content and geometry it was laid out in, as the follow decision compares them: the first
+ * visible item's key and offset, its index and offset, the entries' keys, the top padding and the viewport's height.
+ */
+private data class ListPlace(
+    val anchor: Pair<Any, Int>?,
+    val position: Pair<Int, Int>,
+    val keys: Any,
+    val padding: Int,
+    val height: Int,
+)
+
+/**
+ * Whether the view follows the newest line after the reader moved the list: always once the end is in view, and still
+ * when it was following and the move was toward the end. Only a move away from the end, short of it, stops following.
+ */
+internal fun followAfterReaderMove(following: Boolean, towardEnd: Boolean, atEnd: Boolean): Boolean =
+    atEnd || (towardEnd && following)
 
 /**
  * The view's own scrolls: how many are running, and where the last one left the list. The follow decision

@@ -16,6 +16,7 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/agents"
 	"github.com/joshsymonds/orrery/internal/enginehost"
+	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/kinds"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -619,15 +620,36 @@ func endedRow(rows []store.StepRow) (store.StepRow, bool) {
 	return store.StepRow{}, false
 }
 
-// refuse settles turn seq of epic whose planner step did not start, by the error of its start. An agent that does not resolve, or is not a valid agent name, frees the turn and parks
-// the epic with the error text. Any other error fails the turn with its text.
+// refuse settles turn seq of epic whose planner step did not start, by the error of its start. An agent that does not
+// resolve, or is not a valid agent name, frees the turn and parks the epic with the error text. A start that fails as the
+// turn before it failed, other than for a host that does not answer, frees the turn and parks the epic for the owner
+// with that error, since the planner cannot run to decide anything (see failedAlike). A host that does not answer is
+// left to come back. Any other error fails the turn with its text.
 func (r *Runner) refuse(ctx context.Context, epic string, seq int64, err error) {
 	switch {
 	case errors.Is(err, agents.ErrUnresolved), errors.Is(err, enginehost.ErrBadAgent):
 		r.release(ctx, epic, seq, store.TurnFree{Reason: err.Error(), Park: err.Error()})
+	case !errors.Is(err, holderhost.ErrUnreachable) && r.failedAlike(ctx, epic, seq, err.Error()):
+		reason := "the planner cannot start: its turn failed to start again as the turn before it did: " + err.Error()
+		r.release(ctx, epic, seq, store.TurnFree{Reason: reason, Park: reason})
 	default:
 		r.fail(ctx, epic, seq, err.Error())
 	}
+}
+
+// failedAlike reports whether the turn of epic before turn seq failed with reason, as the store keeps a turn's reason.
+// A second start that fails as the first did makes no progress, and failing it would hand its triggers straight to a
+// third turn that fails the same way. An epic that cannot be read is logged and reports false.
+func (r *Runner) failedAlike(ctx context.Context, epic string, seq int64, reason string) bool {
+	row, err := r.store.Epic(ctx, epic)
+	if err != nil {
+		r.logger.ErrorContext(ctx, "read epic for its last failed turn", "epic", epic, "err", err)
+		return false
+	}
+	stored := store.CapTurnText(reason)
+	return slices.ContainsFunc(row.Turns, func(turn store.EpicTurn) bool {
+		return turn.Seq == seq-1 && turn.State == turnFailed && turn.Reason == stored
+	})
 }
 
 // settle settles turn seq of epic, whose step id ended as ended. A kept rejected rate limit of the step frees the turn
@@ -672,7 +694,7 @@ func (r *Runner) settle(ctx context.Context, epic string, seq int64, id string, 
 }
 
 // complete completes turn seq of epic with the plan that result holds. A result that does not parse fails the turn, and
-// so does a plan with a question the store refuses, with the refusal as the reason.
+// so does a plan with a question or a question call the store refuses, with the refusal as the reason.
 func (r *Runner) complete(ctx context.Context, epic string, seq int64, result string) error {
 	ret, err := Parse(json.RawMessage(result))
 	if err != nil {
@@ -762,7 +784,7 @@ func planOf(ret Return) store.EpicPlan {
 		actions = append(actions, store.EpicActionInput{
 			Kind: action.Kind, Node: action.Node, Task: action.Task, Close: action.Close, By: action.By,
 			Requirement: action.Requirement, Item: action.Item, Deliverable: action.Deliverable,
-			Files: action.Files, Remove: action.Remove, Reviewer: action.Reviewer, UndoNone: action.UndoNone,
+			Files: action.Files, Remove: action.Remove, Reviewer: action.Reviewer,
 			Split: splitTasksOf(action.Split), Reason: action.Reason,
 		})
 	}
@@ -772,9 +794,13 @@ func planOf(ret Return) store.EpicPlan {
 			Gap: entry.Gap, Reason: entry.Reason, Recommended: entry.Recommended,
 		})
 	}
+	calls := make([]store.QuestionCallInput, 0, len(ret.QuestionCalls))
+	for _, call := range ret.QuestionCalls {
+		calls = append(calls, store.QuestionCallInput{Question: call.Question, Call: call.Call, Reason: call.Reason})
+	}
 	return store.EpicPlan{
 		Decisions: ret.Decisions, Tasks: tasks, Outline: ret.Outline, Questions: questions, Outcome: ret.Outcome,
-		Actions: actions, Unresolvable: unresolvable,
+		Actions: actions, Unresolvable: unresolvable, QuestionCalls: calls,
 	}
 }
 
@@ -820,7 +846,8 @@ func questionInputOf(question Question) store.EpicQuestionInput {
 // epic's phase and the findings of review that the next closure round checks, then those of checkSpentGaps against
 // gapTurns, the planner turns each gap of the epic was given before the checked turn, for the rerun_review actions that
 // name a reviewer whose gap has spent its turns, then those of checkCall, by bound, whether the park epic holds is at
-// the bound of its chain and waits on the planner's call. Coverage and the spent lines are not refusals: the prompt names
+// the bound of its chain and waits on the planner's call, then those of checkQuestionCalls against the epic's questions,
+// so each open question a planner turn asked takes its call. Coverage and the spent lines are not refusals: the prompt names
 // them. When epic holds a planner-class park that is not at the bound, a return with no action and no question gets one
 // more line from checkPark, which names the park reason; at the bound, checkCall refuses that return instead. A question
 // park is not checked, since its park question answers it. The gate resolves under ctx without its cancellation, so the
@@ -860,6 +887,7 @@ func returnCheck(
 		refusals = append(refusals, checkCloses(ret, epic.Phase, open)...)
 		refusals = append(refusals, checkSpentGaps(ret, gapTurns)...)
 		refusals = append(refusals, checkCall(ret, bound)...)
+		refusals = append(refusals, checkQuestionCalls(ret, epic.Questions)...)
 		if bound {
 			return refusals
 		}

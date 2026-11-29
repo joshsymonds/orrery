@@ -84,16 +84,23 @@ func createStoppedRelease(t *testing.T, s *Store, epic string) {
 // publish, which has none. epic starts its release while clean.
 func stopReleaseAfter(t *testing.T, s *Store, epic, reason string, runs ...ReleaseRun) {
 	t.Helper()
-	ctx := context.Background()
-	at := closeAt()
 	row := fullEpic(epic)
 	row.ReleaseSteps = []EpicReleaseStep{
 		{Step: "push tag", Target: "origin", Undo: "delete tag"},
 		{Step: "publish", Target: "registry", Undo: "none"},
 	}
-	run := NodeRun{Path: "release", ID: "id-" + epic, Node: "release", Kind: "release", Attempt: 1}
 	row.Phase = PhaseClean
 	createEpic(t, s, row)
+	stopReleaseOf(t, s, epic, reason, runs...)
+}
+
+// stopReleaseOf is stopReleaseAfter for an epic already stored in phase clean: it starts the release of epic, records runs
+// under attempt 1 of its release node run and stops it there with reason, as the release kind stops it.
+func stopReleaseOf(t *testing.T, s *Store, epic, reason string, runs ...ReleaseRun) {
+	t.Helper()
+	ctx := context.Background()
+	at := closeAt()
+	run := NodeRun{Path: "release", ID: "id-" + epic, Node: "release", Kind: "release", Attempt: 1}
 	if err := s.StartRelease(ctx, epic, at); err != nil {
 		t.Fatalf("StartRelease of epic %s: %v", epic, err)
 	}
@@ -115,6 +122,34 @@ func stopReleaseAfter(t *testing.T, s *Store, epic, reason string, runs ...Relea
 // summary is how the action is named.
 func requireRefusedAction(t *testing.T, s *Store, action PlannerAction, summary, refusal string) {
 	t.Helper()
+	requireRefusalRecorded(t, s, action, summary, refusal)
+	id := fmt.Sprintf("action-%d-%d-refused", action.Turn, action.Position)
+	if gotState, cause := triggerRow(t, s, action.Epic, id); gotState != "pending" ||
+		cause != "planner "+summary+" refused: "+refusal {
+		t.Errorf("trigger %s = state %q cause %q, want pending with the refusal", id, gotState, cause)
+	}
+}
+
+// requireRefusedWithoutTrigger checks that action is refused with refusal and its decision, as requireRefusedAction
+// does, and that no trigger was added for it: its epic is in a final phase, where no planner turn runs.
+func requireRefusedWithoutTrigger(t *testing.T, s *Store, action PlannerAction, summary, refusal string) {
+	t.Helper()
+	requireRefusalRecorded(t, s, action, summary, refusal)
+	id := fmt.Sprintf("action-%d-%d-refused", action.Turn, action.Position)
+	var triggers int
+	if err := s.db.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM epic_triggers WHERE epic = ? AND id = ?`, action.Epic, id).Scan(&triggers); err != nil {
+		t.Fatalf("count trigger %s of epic %s: %v", id, action.Epic, err)
+	}
+	if triggers != 0 {
+		t.Errorf("epic %s holds trigger %s, want none for a refusal on an epic in a final phase", action.Epic, id)
+	}
+}
+
+// requireRefusalRecorded checks that action is stored refused with refusal, and that its decision holds the summary,
+// the refusal and the planner's reason.
+func requireRefusalRecorded(t *testing.T, s *Store, action PlannerAction, summary, refusal string) {
+	t.Helper()
 	var state, stored string
 	if err := s.db.QueryRowContext(context.Background(),
 		`SELECT state, refusal FROM planner_actions WHERE epic = ? AND turn = ? AND position = ?`,
@@ -130,10 +165,6 @@ func requireRefusedAction(t *testing.T, s *Store, action PlannerAction, summary,
 	if got, want := decisionNamed(t, s, action.Epic, id).Text,
 		"planner "+summary+" refused: "+refusal+". Its reason: "+action.Reason; got != want {
 		t.Errorf("decision %s text = %q, want %q", id, got, want)
-	}
-	if gotState, cause := triggerRow(t, s, action.Epic, id); gotState != "pending" ||
-		cause != "planner "+summary+" refused: "+refusal {
-		t.Errorf("trigger %s = state %q cause %q, want pending with the refusal", id, gotState, cause)
 	}
 }
 
@@ -343,8 +374,7 @@ func TestOrchestratorActionFailTaskClimbsTheOpenTask(t *testing.T) {
 }
 
 // TestOrchestratorActionResumeReleaseResumesAStoppedRelease checks that a resume_release action resumes a release
-// stopped at a failed step that can be undone, with no undo-none step named, and records it as a decision that holds
-// its reason.
+// stopped at a failed step, and records it as a decision that holds its reason.
 func TestOrchestratorActionResumeReleaseResumesAStoppedRelease(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -363,6 +393,76 @@ func TestOrchestratorActionResumeReleaseResumesAStoppedRelease(t *testing.T) {
 	if got, want := decisionNamed(t, s, actionEpic, "action-1-1").Text,
 		"planner resume release: the push tag can be undone and run again"; got != want {
 		t.Errorf("decision of resume_release = %q, want %q", got, want)
+	}
+}
+
+// TestAnyStopReplansResumeIgnoresUndo checks that a release stopped at a failed step whose undo is none resumes at that
+// step through ReleaseEpic and through a planner's resume_release, with no refusal and no name, and that the step's
+// release node run starts its next attempt.
+func TestAnyStopReplansResumeIgnoresUndo(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		resume func(t *testing.T, s *Store)
+	}{
+		{
+			name: "ReleaseEpic",
+			resume: func(t *testing.T, s *Store) {
+				t.Helper()
+				err := s.ReleaseEpic(context.Background(), actionEpic, Maker{By: MakerOwner}, closeAt())
+				if err != nil {
+					t.Fatalf("ReleaseEpic of epic %s: %v", actionEpic, err)
+				}
+			},
+		},
+		{
+			name: "resume_release",
+			resume: func(t *testing.T, s *Store) {
+				t.Helper()
+				action := storeActions(t, s, actionEpic, EpicActionInput{
+					Kind: ActionResumeRelease, Reason: "the publish step can run again",
+				})[0]
+				if _, err := s.CarryOutAction(context.Background(), action, closeAt()); err != nil {
+					t.Fatalf("CarryOutAction of resume_release: %v", err)
+				}
+			},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			s := openEpicStore(t)
+			stopReleaseAfter(t, s, actionEpic, "publish rejected",
+				ReleaseRun{
+					Part: ReleasePartStep, Position: 1, Attempt: 1, Step: "push tag", Evidence: "run-push-tag",
+					Passed: true, At: closeAt(),
+				},
+				ReleaseRun{
+					Part: ReleasePartStep, Position: 2, Attempt: 1, Step: "publish", Evidence: "run-publish",
+					Reason: "rejected", At: closeAt(),
+				},
+			)
+			if park := closeRow(t, s, actionEpic).ParkClass; park != ParkClassReleaseStep {
+				t.Fatalf("park class of epic %s = %q, want %q", actionEpic, park, ParkClassReleaseStep)
+			}
+
+			c.resume(t, s)
+			if phase := closeRow(t, s, actionEpic).Phase; phase != PhaseReleasing {
+				t.Fatalf("phase of epic %s after the resume = %q, want %q", actionEpic, phase, PhaseReleasing)
+			}
+			runs, err := s.NodeRuns(ctx, actionEpic)
+			if err != nil {
+				t.Fatalf("NodeRuns of epic %s: %v", actionEpic, err)
+			}
+			want := []NodeRun{{
+				Path: "release", ID: "id-" + actionEpic, Node: "release", Kind: "release", State: NodeRunning,
+				Attempt: 2, Started: closeAt(),
+			}}
+			if !reflect.DeepEqual(runs, want) {
+				t.Errorf("NodeRuns of epic %s = %+v, want %+v", actionEpic, runs, want)
+			}
+		})
 	}
 }
 
@@ -501,30 +601,25 @@ func TestOrchestratorActionRefusalIsRecordedWithItsTrigger(t *testing.T) {
 		refusal string
 	}{
 		{
-			name: "retry_epic on a stopped epic",
+			name: "retry_epic on a stopped epic whose retry already replanned its release",
 			epic: actionEpic,
 			setup: func(t *testing.T, s *Store) {
 				t.Helper()
 				createStoppedRelease(t, s, actionEpic)
+				if err := s.RetryEpic(
+					context.Background(),
+					actionEpic,
+					Maker{By: MakerOwner},
+					closeAt(),
+				); err != nil {
+					t.Fatalf("RetryEpic of epic %s: %v", actionEpic, err)
+				}
 			},
 			action: EpicActionInput{
 				Kind: ActionRetryEpic, Reason: "the release can go on",
 			},
 			summary: "retry epic",
-			refusal: "epic " + actionEpic + " is stopped; retry ends a stopped release only when its release integrator or reviewer stopped it",
-		},
-		{
-			name: "resume that names an undo-none step",
-			epic: actionEpic,
-			setup: func(t *testing.T, s *Store) {
-				t.Helper()
-				createStoppedRelease(t, s, actionEpic)
-			},
-			action: EpicActionInput{
-				Kind: ActionResumeRelease, UndoNone: []int64{2}, Reason: "the publish step must run again",
-			},
-			summary: "resume release",
-			refusal: "epic " + actionEpic + ": a planner resume names no undo-none step; only the owner names one",
+			refusal: "epic " + actionEpic + " has no parked release run",
 		},
 		{
 			name: "resume of a stopped epic whose owner stopped its release",
@@ -547,23 +642,6 @@ func TestOrchestratorActionRefusalIsRecordedWithItsTrigger(t *testing.T) {
 			summary: "resume release",
 			refusal: "epic " + actionOther + ": its owner stopped the release; only the owner resumes it",
 		},
-		{
-			name: "close on a closed epic",
-			epic: actionEpic,
-			setup: func(t *testing.T, s *Store) {
-				t.Helper()
-				createEpic(t, s, fullEpic(actionEpic))
-				if _, err := s.CloseEpic(context.Background(), actionEpic, "abandoned", "", CloserOwner,
-					Maker{By: MakerOwner}, closeAt()); err != nil {
-					t.Fatalf("CloseEpic: %v", err)
-				}
-			},
-			action: EpicActionInput{
-				Kind: ActionCloseEpic, Close: "abandoned", Reason: "the work is dropped",
-			},
-			summary: "close epic as abandoned",
-			refusal: "epic " + actionEpic + " is closed",
-		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -580,4 +658,34 @@ func TestOrchestratorActionRefusalIsRecordedWithItsTrigger(t *testing.T) {
 			requireRefusedAction(t, s, action, c.summary, c.refusal)
 		})
 	}
+}
+
+// TestOrchestratorActionRefusedOnAClosedEpicWakesNoTurn checks that an action on a closed epic, such as one a planner
+// close left behind it, is refused and recorded with its decision, and adds no trigger: no planner turn runs for an
+// epic in a final phase, so a trigger there would be claimed by none.
+func TestOrchestratorActionRefusedOnAClosedEpicWakesNoTurn(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openEpicStore(t)
+	createEpic(t, s, fullEpic(actionEpic))
+	if _, err := s.CloseEpic(
+		ctx,
+		actionEpic,
+		"abandoned",
+		"",
+		CloserOwner,
+		Maker{By: MakerOwner},
+		closeAt(),
+	); err != nil {
+		t.Fatalf("CloseEpic: %v", err)
+	}
+	action := storeActions(t, s, actionEpic, EpicActionInput{
+		Kind: ActionCloseEpic, Close: "abandoned", Reason: "the work is dropped",
+	})[0]
+
+	stop, err := s.CarryOutAction(ctx, action, closeAt())
+	if err != nil || stop != nil {
+		t.Fatalf("CarryOutAction = %v, %v; want no steps and no error for a refusal", stop, err)
+	}
+	requireRefusedWithoutTrigger(t, s, action, "close epic as abandoned", "epic "+actionEpic+" is closed")
 }
