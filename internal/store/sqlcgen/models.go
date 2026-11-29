@@ -503,6 +503,7 @@ type EpicNodeCheck struct {
 	Created      int64
 	Ended        int64
 	KeyLines     string
+	OnController int64
 }
 
 type EpicNodeRun struct {
@@ -1133,7 +1134,6 @@ type PlannerAction struct {
 	Task        int64
 	CloseKind   string
 	ByEpic      string
-	UndoNone    string
 	Reason      string
 	State       string
 	Refusal     string
