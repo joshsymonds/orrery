@@ -120,7 +120,7 @@ func (n *Notifier) Seen(ctx context.Context, session string, seen time.Time) {
 // notifies reports whether a session in state gets a notification.
 func notifies(state string) bool {
 	switch state {
-	case string(protocol.StateWaiting), string(protocol.StateDone), stateFailed, stateInterrupted:
+	case string(protocol.StateWaiting), string(protocol.StateDone), stateFailed, stateInterrupted, stateLost:
 		return true
 	}
 	return false

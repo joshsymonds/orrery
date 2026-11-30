@@ -4,7 +4,46 @@ import (
 	"context"
 
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/store"
 )
+
+// stateLost is the state of an engine row whose session's process was lost with its holder while its host answered. A
+// lost session is interrupted, not failed.
+const stateLost = "lost"
+
+// lossClass is how a session whose holder ended with no exit record is recorded: its state, interrupted or lost, and
+// the reason the row and the owner are given.
+type lossClass struct {
+	state  string
+	reason string
+}
+
+// lostExit is the exit of a live session whose holder ended with no exit record. row is the session's row as it was
+// before the exit, and class is how the exit is recorded.
+type lostExit struct {
+	row   store.EngineRow
+	class lossClass
+}
+
+// rowReachable reports whether the host row names reads reachable now. A host that names no host this controller runs
+// sessions on reads unreachable.
+func (m *Manager) rowReachable(row store.EngineRow) bool {
+	place, err := m.hostOf(row)
+	return err == nil && hostReachable(place.host)
+}
+
+// changes returns the state change a lost exit writes: its state and reason, and no question, as a restart's
+// interruption writes it.
+func (l lostExit) changes() store.EngineChanges {
+	question := ""
+	return store.EngineChanges{State: &l.class.state, Question: &question, Reason: &l.class.reason}
+}
+
+// settleLoss tells the owner of row, the session of a lost exit, its state and reason in class. It is the one place a
+// loss notice is sent, so a recovery that replaces the notice is made here. A step is told nothing (see tellOwner).
+func (m *Manager) settleLoss(ctx context.Context, row store.EngineRow, class lossClass) {
+	m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
+}
 
 // LossChoice is what a LossJudge decides to do with a lost session.
 type LossChoice string
