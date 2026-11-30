@@ -43,6 +43,8 @@ private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val CONTRACTS_LIST_PATH = "/orrery.v1.Contracts/List"
 private const val CONTRACT_GET_PATH = "/orrery.v1.Contracts/Get"
 private const val CONTRACT_TITLE = "Synthetic contract title"
+/** The start of the accept bar's note while the contract's conversation has ended (round 8, design-convo-ended). */
+private const val ENDED_NOTE = "Its conversation has ended"
 private const val TREE_ROW_TAG = "hung:contract:$RECORD_ID"
 
 @RunWith(RobolectricTestRunner::class)
@@ -130,9 +132,9 @@ class ContractAddressTreeTest {
         )
     }
 
-    /** Waits until the contract screen has read its record and drawn the record's title. */
+    /** Waits until the contract screen has read its record and drawn round 8's page with the record's title. */
     private fun awaitContractScreen() {
-        awaitNode(hasTestTag("contract-record"))
+        awaitNode(hasTestTag(CONTRACT_PAGE_TAG))
         awaitNode(hasText(CONTRACT_TITLE))
     }
 
@@ -146,11 +148,11 @@ class ContractAddressTreeTest {
 
         awaitContractScreen()
         awaitNode(hasTestTag("contract-talk:R1"))
-        assertAbsent(hasTestTag("contract-no-live"))
+        assertAbsent(hasText(ENDED_NOTE, substring = true))
 
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNode(hasTestTag(TREE_ROW_TAG))
-        awaitNone(hasTestTag("contract-record"))
+        awaitNone(hasTestTag(CONTRACT_PAGE_TAG))
     }
 
     @Test
@@ -162,7 +164,7 @@ class ContractAddressTreeTest {
         composeRule.onNodeWithTag(TREE_ROW_TAG).performClick()
 
         awaitContractScreen()
-        awaitNode(hasTestTag("contract-no-live"))
+        awaitNode(hasText(ENDED_NOTE, substring = true))
         assertAbsent(hasTestTag("contract-talk:R1"))
     }
 
@@ -178,8 +180,8 @@ class ContractAddressTreeTest {
         composeRule.onNodeWithTag("contract-talk:R1").performClick()
 
         awaitNode(hasTestTag("dock-about"))
-        awaitNode(hasText("about R1", substring = true))
-        awaitNone(hasTestTag("contract-record"))
+        awaitNode(hasText("about synthetic-contract R1", substring = true))
+        awaitNone(hasTestTag(CONTRACT_PAGE_TAG))
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNode(hasTestTag(TREE_ROW_TAG))
     }

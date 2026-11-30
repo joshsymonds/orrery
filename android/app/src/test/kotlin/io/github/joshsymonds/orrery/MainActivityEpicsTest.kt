@@ -549,7 +549,7 @@ class MainActivityEpicsTest {
         composeRule.onNodeWithTag("epic-door-contract").performClick()
 
         awaitNode(hasTestTag("contract-screen"))
-        awaitNode(hasTestTag("contract-heading:0").and(hasText("WHAT YOU ASKED FOR")))
+        awaitNode(hasText("WHAT YOU ASKED FOR").and(hasAnyAncestor(hasTestTag("contract-section:intent"))))
         awaitNone(hasTestTag("epic-summary"))
         composeRule.onNodeWithTag("crumb:0").assertTextEquals("orrery")
         composeRule.onNodeWithTag("crumb:1").assertTextEquals(EPIC_SLUG)

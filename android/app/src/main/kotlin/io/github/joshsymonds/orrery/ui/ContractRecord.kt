@@ -41,7 +41,7 @@ import java.time.ZoneId
 // reads it again after each.
 
 /** What the Director is doing to a row while it writes the next version: revising it, writing it, or removing it. */
-internal enum class Pending { CHANGING, ADDING, REMOVING }
+internal enum class RowPending { CHANGING, ADDING, REMOVING }
 
 /**
  * The body the page draws: a stored version's, or the [working] copy the Director is writing over [version]: its
@@ -66,7 +66,7 @@ internal data class DocMarks(
     val read: Boolean = false,
     val changedRows: Set<String> = emptySet(),
     val version: Long = 0L,
-    val pending: Map<String, Pending> = emptyMap(),
+    val pending: Map<String, RowPending> = emptyMap(),
     val refused: Map<String, String> = emptyMap(),
 )
 
@@ -221,18 +221,18 @@ private fun withRemoved(working: DrawnBody, newest: DrawnBody, removed: Set<Stri
  * [changed] are being revised, the rows only the copy has are being written, and the rows only the newest has are being
  * removed.
  */
-private fun pendingOf(working: DrawnBody, newest: DrawnBody?, changed: List<String>): Map<String, Pending> {
-    val pending = LinkedHashMap<String, Pending>()
+private fun pendingOf(working: DrawnBody, newest: DrawnBody?, changed: List<String>): Map<String, RowPending> {
+    val pending = LinkedHashMap<String, RowPending>()
     val before = newest?.let(::rowIds).orEmpty().toSet()
     val after = rowIds(working).toSet()
     for (id in after) {
         if (id !in before && newest != null) {
-            pending[id] = Pending.ADDING
+            pending[id] = RowPending.ADDING
         } else if (id in changed) {
-            pending[id] = Pending.CHANGING
+            pending[id] = RowPending.CHANGING
         }
     }
-    for (id in before) if (id !in after) pending[id] = Pending.REMOVING
+    for (id in before) if (id !in after) pending[id] = RowPending.REMOVING
     return pending
 }
 
@@ -352,13 +352,13 @@ internal fun contractViewOf(input: ContractInput): ContractView {
         zone,
     ).filterIsInstance<AdditionDecision.Struck>().flatMap { it.removed }
     var drawn = shown
-    var pending: Map<String, Pending> = emptyMap()
+    var pending: Map<String, RowPending> = emptyMap()
     if (shown != null && shown.working) {
         pending = pendingOf(shown, newestBody, record.stage.working?.changedRows.orEmpty())
-        val removed = pending.filterValues { it == Pending.REMOVING }.keys
+        val removed = pending.filterValues { it == RowPending.REMOVING }.keys
         drawn = if (newestBody == null) shown else withRemoved(shown, newestBody, removed)
     } else if (attending) {
-        pending = struckRemoving.associateWith { Pending.REMOVING }
+        pending = struckRemoving.associateWith { RowPending.REMOVING }
     }
     val changedRows = if (shown == null || shown.working) {
         emptyList()
@@ -653,21 +653,28 @@ internal fun ContractRecord(
         ),
     )
 
+    // accept re-reads the contract at the press. While it is still proposed at the version drawn, it sends one Accept with
+    // no words. Otherwise it sends nothing and draws the answer: a newer version, kept beside the one read, or a contract
+    // decided elsewhere, read whole.
     val accept: () -> Unit = {
-        val drawn = view.body?.version ?: 0L
-        accepting = true
-        send("Not accepted") {
-            val reread = withContext(Dispatchers.IO) { client.contract(id) } ?: throw IOException(CONTRACT_UNAVAILABLE)
-            when (val step = acceptStep(drawn, reread)) {
-                is AcceptStep.Redraw -> {
-                    read = RecordRead.Read(step.record, epic)
-                    picked = drawn
-                    val arrived = newestVersion(step.record)?.version ?: drawn
-                    newer = if (arrived == drawn) null else drawn to arrived
-                }
-                AcceptStep.Send -> {
-                    landed(withContext(Dispatchers.IO) { client.acceptContract(id) })
-                    reload()
+        if (!sending) {
+            val drawn = view.body?.version ?: 0L
+            accepting = true
+            send("Not accepted") {
+                val reread = withContext(Dispatchers.IO) { client.contract(id) } ?: throw IOException(CONTRACT_UNAVAILABLE)
+                when (val step = acceptStep(drawn, reread)) {
+                    is AcceptStep.Redraw -> if (step.record.contract.state == "proposed") {
+                        read = RecordRead.Read(step.record, epic)
+                        picked = drawn
+                        val arrived = newestVersion(step.record)?.version ?: drawn
+                        newer = if (arrived == drawn) null else drawn to arrived
+                    } else {
+                        reload()
+                    }
+                    AcceptStep.Send -> {
+                        landed(withContext(Dispatchers.IO) { client.acceptContract(id) })
+                        reload()
+                    }
                 }
             }
         }

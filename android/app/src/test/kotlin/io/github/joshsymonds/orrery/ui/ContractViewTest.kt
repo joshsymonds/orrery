@@ -218,7 +218,7 @@ class ContractViewTest {
 
         val view = cvView(record)
 
-        assertEquals(mapOf("F1" to Pending.CHANGING, "F3" to Pending.ADDING, "F2" to Pending.REMOVING), view.marks.pending)
+        assertEquals(mapOf("F1" to RowPending.CHANGING, "F3" to RowPending.ADDING, "F2" to RowPending.REMOVING), view.marks.pending)
         assertEquals(listOf("F1", "F3", "F2"), view.body?.contract?.failures?.map { it.id })
         assertEquals(FootState.Revising(1), view.foot)
         assertFalse(view.keeping)
@@ -238,7 +238,7 @@ class ContractViewTest {
         val struck = view.additions.single() as AdditionDecision.Struck
         assertEquals(listOf("R1"), struck.removed)
         assertEquals(Who.YOU, struck.by.who)
-        assertEquals(mapOf("R1" to Pending.REMOVING), view.marks.pending)
+        assertEquals(mapOf("R1" to RowPending.REMOVING), view.marks.pending)
         assertEquals(FootState.Revising(1), view.foot)
     }
 

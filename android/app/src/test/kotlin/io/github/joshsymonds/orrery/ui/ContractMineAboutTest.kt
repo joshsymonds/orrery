@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import io.github.joshsymonds.orrery.MainActivity
 import io.github.joshsymonds.orrery.ServerSettings
@@ -51,6 +52,8 @@ private const val CONTRACT_GET_PATH = "/orrery.v1.Contracts/Get"
 private const val DESIGNS_LIST_PATH = "/orrery.v1.Designs/List"
 private const val DESIGN_ID = "synthetic-design"
 private const val ABOUT_ROW = "R1"
+/** The row named across its design, by its contract, as round 8 names a row in an About (contract-talk). */
+private const val ABOUT_NAME = "synthetic-contract $ABOUT_ROW"
 private const val ABOUT_TEXT = "Synthetic requirement text"
 private const val DRAFT = "Synthetic draft"
 
@@ -167,9 +170,11 @@ class ContractMineAboutTest {
         awaitNode(hasTestTag("work-link:contract:$RECORD_ID"))
         composeRule.onNodeWithTag("work-link:contract:$RECORD_ID").performClick()
         awaitNode(hasTestTag("contract-talk:$ABOUT_ROW"))
+        // Round 8's page is taller than the sheet: the row is scrolled into view before its control is pressed.
+        composeRule.onNodeWithTag(CONTRACT_PAGE_TAG).performScrollToNode(hasTestTag("contract-talk:$ABOUT_ROW"))
         composeRule.onNodeWithTag("contract-talk:$ABOUT_ROW").performClick()
         awaitNode(hasTestTag("dock-about"))
-        awaitNone(hasTestTag("contract-record"))
+        awaitNone(hasTestTag(CONTRACT_PAGE_TAG))
     }
 
     private fun editField(): EditText =
@@ -198,7 +203,7 @@ class ContractMineAboutTest {
 
         pressRowControlFromTheContract()
 
-        composeRule.onNodeWithTag("dock-about").assertTextEquals("about $ABOUT_ROW $ABOUT_TEXT")
+        composeRule.onNodeWithTag("dock-about").assertTextEquals("about $ABOUT_NAME $ABOUT_TEXT")
     }
 
     @Test
@@ -209,7 +214,7 @@ class ContractMineAboutTest {
 
         typeAndSend(DRAFT)
 
-        composeRule.awaitUntil { said() == listOf("About $ABOUT_ROW: $ABOUT_TEXT\n\n$DRAFT") }
+        composeRule.awaitUntil { said() == listOf("About $ABOUT_NAME: $ABOUT_TEXT\n\n$DRAFT") }
         awaitNone(hasTestTag("dock-about"))
     }
 

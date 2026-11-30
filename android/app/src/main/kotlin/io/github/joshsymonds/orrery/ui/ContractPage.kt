@@ -771,9 +771,9 @@ private fun RowLead(view: ContractView, id: String, text: String, struck: Boolea
         view.marks.pending[id]?.let { pending ->
             Chip(
                 when (pending) {
-                    Pending.CHANGING -> "being revised"
-                    Pending.ADDING -> "being written"
-                    Pending.REMOVING -> "being removed"
+                    RowPending.CHANGING -> "being revised"
+                    RowPending.ADDING -> "being written"
+                    RowPending.REMOVING -> "being removed"
                 },
                 ChipTone.Live,
                 Modifier.testTag(CONTRACT_PENDING_TAG_PREFIX + id),

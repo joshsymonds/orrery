@@ -34,13 +34,13 @@ internal const val WORK_DOOR_TAG = "work-door"
 internal const val WORK_ROW_TAG_PREFIX = "work-row:"
 
 /** Semantics key: where the work on a requirement stands, on its row's state chip. */
-internal val ReachedKey = SemanticsPropertyKey<Reached>("Reached")
+internal val ReachedKey = SemanticsPropertyKey<WorkReached>("WorkReached")
 
 /**
  * Where the work on a requirement stands: the five states an epic's rim is toned by (DECISIONS C6), so a segment of the
  * rim and a row of the work are the same fact. Each has its [word], [tone] and [glyph] (contract.js RSTATE).
  */
-internal enum class Reached(val word: String, val tone: ChipTone, val glyph: Glyph?) {
+internal enum class WorkReached(val word: String, val tone: ChipTone, val glyph: Glyph?) {
     PROVEN("proven", ChipTone.Ok, Glyph.CHECK),
     FLIGHT("being worked", ChipTone.Live, null),
     HELD("held on you", ChipTone.Attention, Glyph.QUESTION),
@@ -52,13 +52,13 @@ internal enum class Reached(val word: String, val tone: ChipTone, val glyph: Gly
  * Where a requirement stands: from the epic's detail when it holds the requirement, which alone says it is held on the
  * owner, and else from the state serve gives its work.
  */
-internal fun reachedOf(work: ContractRequirementWorkRow, requirement: EpicRequirementRow?): Reached =
+internal fun workReachedOf(work: ContractRequirementWorkRow, requirement: EpicRequirementRow?): WorkReached =
     when (requirement?.state?.takeIf { it.isNotEmpty() } ?: work.state) {
-        "proven" -> Reached.PROVEN
-        "in_flight", "being worked" -> Reached.FLIGHT
-        "held" -> Reached.HELD
-        "failed" -> Reached.FAILED
-        else -> Reached.NOT_REACHED
+        "proven" -> WorkReached.PROVEN
+        "in_flight", "being worked" -> WorkReached.FLIGHT
+        "held" -> WorkReached.HELD
+        "failed" -> WorkReached.FAILED
+        else -> WorkReached.NOT_REACHED
     }
 
 /**
@@ -66,13 +66,13 @@ internal fun reachedOf(work: ContractRequirementWorkRow, requirement: EpicRequir
  * started, in that order, the states with none left out. "One requirement is proven, two are being worked on, and one has
  * not started."
  */
-internal fun workSentence(states: List<Reached>): String {
+internal fun workSentence(states: List<WorkReached>): String {
     val parts = listOf(
-        Triple(states.count { it == Reached.PROVEN }, "is proven", "are proven"),
-        Triple(states.count { it == Reached.FLIGHT }, "is being worked on", "are being worked on"),
-        Triple(states.count { it == Reached.HELD }, "waits on you", "wait on you"),
-        Triple(states.count { it == Reached.FAILED }, "failed", "failed"),
-        Triple(states.count { it == Reached.NOT_REACHED }, "has not started", "have not started"),
+        Triple(states.count { it == WorkReached.PROVEN }, "is proven", "are proven"),
+        Triple(states.count { it == WorkReached.FLIGHT }, "is being worked on", "are being worked on"),
+        Triple(states.count { it == WorkReached.HELD }, "waits on you", "wait on you"),
+        Triple(states.count { it == WorkReached.FAILED }, "failed", "failed"),
+        Triple(states.count { it == WorkReached.NOT_REACHED }, "has not started", "have not started"),
     )
     val said = parts.filter { it.first > 0 }.mapIndexed { index, (count, one, many) ->
         val subject = if (index == 0) "${numberWord(count)} ${if (count == 1) "requirement" else "requirements"}" else numberWord(count)
@@ -145,8 +145,8 @@ internal fun ContractWork(
 ) {
     val requirementOf: (String) -> EpicRequirementRow? = { id -> detail?.requirements?.firstOrNull { it.id == id } }
     val tasks = detail?.let(::recordTasksOf).orEmpty()
-    val states = work.map { reachedOf(it, requirementOf(it.id)) }
-    val proven = states.count { it == Reached.PROVEN }
+    val states = work.map { workReachedOf(it, requirementOf(it.id)) }
+    val proven = states.count { it == WorkReached.PROVEN }
     val held = detail?.let(::blockerOf)?.let { if (it.since > 0L) "${it.text} · ${durationText(now - it.since)}" else it.text }
     val open = epic?.onOpen
     Column(
@@ -160,7 +160,7 @@ internal fun ContractWork(
             WorkRow(
                 row = row,
                 state = state,
-                note = if (state == Reached.HELD) held else null,
+                note = if (state == WorkReached.HELD) held else null,
                 requirement = requirementOf(row.id),
                 tasks = tasks,
                 onOpen = open,
@@ -216,14 +216,14 @@ private fun WorkDoor(epic: WorkEpic, detail: EpicDetail?, sentence: String) {
 @Composable
 private fun WorkRow(
     row: ContractRequirementWorkRow,
-    state: Reached,
+    state: WorkReached,
     note: String?,
     requirement: EpicRequirementRow?,
     tasks: List<RecordTask>,
     onOpen: (() -> Unit)?,
 ) {
     RecordRow(
-        if (state == Reached.HELD) RowRail.ATTENTION else RowRail.NONE,
+        if (state == WorkReached.HELD) RowRail.ATTENTION else RowRail.NONE,
         Modifier
             .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
             .testTag(WORK_ROW_TAG_PREFIX + row.id),

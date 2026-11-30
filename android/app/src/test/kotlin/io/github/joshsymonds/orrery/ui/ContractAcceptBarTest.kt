@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import io.github.joshsymonds.orrery.MainThreadComposeRule
 import io.github.joshsymonds.orrery.mainThreadComposeRule
@@ -46,6 +48,14 @@ class ContractAcceptBarTest {
     val composeRule = mainThreadComposeRule()
 
     private val pressed = mutableListOf<String>()
+
+    /**
+     * Presses the sheet's control tagged [tag] through its click action. The set-aside sheet slides up as it opens, so a
+     * touch at the control's place on the screen can miss it; the action reaches the control wherever it is drawn.
+     */
+    private fun pressOnSheet(tag: String) {
+        composeRule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+    }
 
     private fun actions(talk: Boolean = true) = FootActions(
         onTalk = if (talk) ({ pressed += "talk" }) else null,
@@ -198,7 +208,8 @@ class ContractAcceptBarTest {
         composeRule.onNodeWithTag(SET_ASIDE_SENTENCE_TAG).assertTextEquals("Nothing is built from it. alert-history starts after it.")
         composeRule.onNodeWithTag(SET_ASIDE_CONFIRM_TAG).assertIsNotEnabled()
         composeRule.onNodeWithTag(SET_ASIDE_WORDS_TAG).performTextInput("not now")
-        composeRule.onNodeWithTag(SET_ASIDE_CONFIRM_TAG).assertIsEnabled().performClick()
+        composeRule.onNodeWithTag(SET_ASIDE_CONFIRM_TAG).assertIsEnabled()
+        pressOnSheet(SET_ASIDE_CONFIRM_TAG)
 
         assertEquals(listOf("not now"), sent)
     }
@@ -214,7 +225,7 @@ class ContractAcceptBarTest {
         )
 
         composeRule.onNodeWithTag(ACCEPT_BAR_ERROR_TAG).assertTextEquals("Not set aside: refused. Nothing changed.")
-        composeRule.onNodeWithTag(SET_ASIDE_KEEP_TAG).performClick()
+        pressOnSheet(SET_ASIDE_KEEP_TAG)
 
         assertTrue(cancelled)
     }
