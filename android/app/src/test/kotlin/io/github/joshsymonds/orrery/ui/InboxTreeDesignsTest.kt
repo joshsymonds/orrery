@@ -81,7 +81,8 @@ class InboxTreeDesignsTest {
         id = id,
         title = id,
         repository = repository,
-        state = "proposed",
+        // A contract has an epic only once it is accepted; until then it is proposed.
+        state = if (epic.isEmpty()) "proposed" else "accepted",
         position = position,
         after = emptyList(),
         epic = epic,

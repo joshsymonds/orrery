@@ -69,7 +69,7 @@ internal fun runningPill(thing: RunningThing, now: Long): HeldPill = HeldPill("r
 /** The note under a running thing's brief: what started it, and when, at the clock of [zone]. */
 internal fun startedWords(thing: RunningThing, zone: ZoneId): String {
     val verb = if (thing.kind == RunKind.SHELL) "Left running by" else "Started by"
-    return "$verb ${thing.starter} at ${noticeClockOf(thing.started, zone)}."
+    return "$verb ${thing.starter} at ${contractClock(thing.started, zone)}."
 }
 
 /**

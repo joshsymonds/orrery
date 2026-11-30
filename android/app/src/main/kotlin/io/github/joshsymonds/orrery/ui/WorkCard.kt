@@ -297,7 +297,7 @@ internal fun designCardOf(block: DesignBlock, now: Long): DesignCardWords {
     val count = if (contracts.size == 1) "1 contract" else "${contracts.size} contracts"
     return DesignCardWords(
         key = block.key,
-        name = slugOf(design.id),
+        name = contractSlug(design.id),
         tone = when {
             asks.isNotEmpty() -> DesignTone.ATTENTION
             live -> DesignTone.LIVE

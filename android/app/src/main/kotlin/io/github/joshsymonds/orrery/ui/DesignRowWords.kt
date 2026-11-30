@@ -16,9 +16,6 @@ private const val SET_ASIDE = "set_aside"
 // The phase of an epic that waits on its design's start order: the contracts it starts after have not all shipped.
 private const val HELD_PHASE = "held"
 
-// The phases an epic ends in having shipped, as the server's design state reads them.
-private val SHIPPED_PHASES = setOf("released", "done", "closed_shipped")
-
 // The phases an epic ends in without shipping, each with the words that say so after the contract's name.
 private val LOST_PHASE_WORDS = mapOf(
     "ended_with_gaps" to "ended with gaps",
@@ -43,9 +40,6 @@ private val STEP_WHO = mapOf(
 // The server's phrases for a design that is done: every contract shipped, or every one set aside. Such a design runs no
 // step and asks nothing, so the inbox reads no record of it.
 private val FINISHED_STATES = setOf("released", "set aside")
-
-/** Whether an epic's phase is one it ends in having shipped. */
-internal fun shippedPhase(phase: String): Boolean = phase in SHIPPED_PHASES
 
 /** Whether the inbox reads [design]'s record: it is not finished, so it may run a step or ask something. */
 internal fun readsRecord(design: DesignRow): Boolean = design.state !in FINISHED_STATES

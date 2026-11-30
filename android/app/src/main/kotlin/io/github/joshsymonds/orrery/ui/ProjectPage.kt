@@ -351,7 +351,7 @@ private fun OwnDesignLine(convo: Convo, block: DesignBlock, now: Long, onOpen: (
         DesignTone.OK -> "done"
         DesignTone.NONE -> "idle"
     }
-    PageLine(convo.key, glyph, slugOf(block.design.id), block.design.created, now, onOpen) {}
+    PageLine(convo.key, glyph, contractSlug(block.design.id), block.design.created, now, onOpen) {}
 }
 
 // One line of the page's Conversations: its glyph, its title over what [said] draws, its age, and a chevron.

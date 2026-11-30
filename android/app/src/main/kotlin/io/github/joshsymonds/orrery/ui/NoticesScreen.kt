@@ -205,7 +205,7 @@ fun NoticesScreen(
                             NoticeRowItem(
                                 row = row,
                                 words = noticeWordsOf(row, tree, now()),
-                                clock = noticeClockOf(row.time, zone),
+                                clock = contractClock(row.time, zone),
                                 parted = index > 0,
                                 onTap = {
                                     scope.launch {

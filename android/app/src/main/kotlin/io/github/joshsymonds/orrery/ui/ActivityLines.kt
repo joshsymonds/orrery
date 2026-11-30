@@ -134,7 +134,7 @@ internal fun runningThingOf(
     if (liveStep != null && (line == null || line.kind == RunKind.STEP)) {
         val (design, record) = liveStep
         val (who, what) = stepWords(record, design)
-        val name = slugOf(design)
+        val name = contractSlug(design)
         return RunningThing(
             key = "$RUNNING_KEY_PREFIX${record.step}",
             kind = RunKind.STEP,
@@ -157,7 +157,7 @@ internal fun runningThingOf(
         brief = call?.input?.ifEmpty { null } ?: line.what,
         started = line.started,
         doing = line.doing,
-        starter = if (line.kind == RunKind.STEP) "the design ${slugOf(line.design)}" else "this conversation’s turn",
+        starter = if (line.kind == RunKind.STEP) "the design ${contractSlug(line.design)}" else "this conversation’s turn",
         design = line.design,
     )
 }

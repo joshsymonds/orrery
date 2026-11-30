@@ -27,7 +27,10 @@ data class RowAbout(val id: String, val text: String)
 /** A row's name across its design: its contract's short name, then its id, as "office-alerts R4". */
 fun rowName(contractId: String, row: String): String = "${contractSlug(contractId)} $row"
 
-/** A contract's id past its last slash: "tidepool/tide-alerts" is "tide-alerts". A design's short name is read the same way. */
+/**
+ * A contract's or a design's short name, its id past its last slash, as round 8 names it in a line (D22):
+ * "tidepool/tide-alerts" is "tide-alerts".
+ */
 fun contractSlug(id: String): String = id.substringAfterLast('/')
 
 /** The last of a record's versions, which come oldest first. */
@@ -153,8 +156,11 @@ fun passWords(pass: VersionPass): String = when (pass) {
     VersionPass.NONE -> "no pass read it"
 }
 
-/** A change's time as the clock reads it in [zone]: no time reads as nothing. */
-internal fun contractClock(time: Long, zone: ZoneId): String =
+/**
+ * A record's time, a contract's change, a design's line or a notice's, as the clock reads it in [zone], "13:04": no time
+ * reads as nothing.
+ */
+internal fun contractClock(time: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     if (time <= 0L) "" else Instant.ofEpochSecond(time).atZone(zone).format(CLOCK_TIME)
 
 /** The last change of [states], oldest first, to [state]. */

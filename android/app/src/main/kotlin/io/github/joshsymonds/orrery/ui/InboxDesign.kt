@@ -37,7 +37,7 @@ private val NAME_AT: Dp = OrreryTokens.Space.four + OrreryTokens.Size.gauge + Or
 private val FOOT_CURVE: Dp = OrreryTokens.Space.eight
 
 /** The words a design's head is named by for the reader: a press on it opens the design. */
-internal fun designHeadWords(design: DesignRow): String = "Open the design ${design.title.ifBlank { slugOf(design.id) }}"
+internal fun designHeadWords(design: DesignRow): String = "Open the design ${design.title.ifBlank { contractSlug(design.id) }}"
 
 /**
  * A design in the inbox's tree, as round 8 draws it (D13, D17, D18, D22): a block a step in from its conversation's, on
@@ -159,7 +159,7 @@ private fun DesignTab(design: DesignRow) {
                     GlyphIcon(Glyph.DESIGN, OrreryTokens.Ink.two)
                 }
                 Text(
-                    slugOf(design.id),
+                    contractSlug(design.id),
                     modifier = Modifier.weight(1f, fill = false).testTag("design-name:${design.id}"),
                     style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
                     color = OrreryTokens.Role.ref,

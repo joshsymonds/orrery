@@ -630,7 +630,7 @@ private fun thingViewOf(subject: SheetSubject.Thing, record: SheetRecord): Sheet
             val design = designBlocksOf(record.conversation, record.designs, record.held, record.contracts)
                 .firstOrNull { it.key == link.key }?.design ?: return null
             val pills = designPills(design, loadedRecordOf(record, design.id), record.now, record.ended)
-            SheetView(subject, SheetHead(WorkFace.Design(designDots(design)), link.key, link.id, null, slugOf(design.id), pills), null)
+            SheetView(subject, SheetHead(WorkFace.Design(designDots(design)), link.key, link.id, null, contractSlug(design.id), pills), null)
         }
         WorkKind.EPIC -> {
             val detail = record.held.details[link.id]

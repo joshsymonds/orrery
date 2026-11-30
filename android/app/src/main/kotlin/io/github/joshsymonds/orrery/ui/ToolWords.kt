@@ -89,7 +89,7 @@ private fun valueWords(field: Field): String {
     if (field.value == "false") return ""
     if (field.value == "true") return capital.replace(field.key) { " ${it.value.lowercase()}" }
     val value = when {
-        field.key == "design" -> slugOf(field.value)
+        field.key == "design" -> contractSlug(field.value)
         field.key in idFields -> contractSlug(field.value)
         else -> field.value
     }

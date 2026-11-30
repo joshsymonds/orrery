@@ -214,7 +214,7 @@ private fun passPills(pass: Pass, stand: PassStand, stage: DesignStageRow, now: 
 // when it started, at the clock of [zone].
 private fun researchPills(stage: DesignStageRow, created: Long, now: Long, zone: ZoneId): List<HeldPill> {
     val research = stage.steps.filter { it.kind == "research" || it.kind == "reproduce" }
-    if (research.isEmpty()) return listOf(HeldPill("started ${noticeClockOf(created, zone)}", WordTone.LIVE))
+    if (research.isEmpty()) return listOf(HeldPill("started ${contractClock(created, zone)}", WordTone.LIVE))
     val pills = mutableListOf<HeldPill>()
     if (research.any { stepEndOf(it) == ResearchEnd.RUNNING }) {
         pills += HeldPill("research · ${ageWords(research.minOf { it.created }, now)}", WordTone.LIVE)

@@ -148,5 +148,3 @@ internal fun dayHeadOf(day: LocalDate, today: LocalDate): String = when (day) {
     else -> DAY_HEAD.format(day)
 }
 
-/** The clock of a notice at [time], in unix seconds, in [zone], as HH:mm. */
-internal fun noticeClockOf(time: Long, zone: ZoneId): String = Instant.ofEpochSecond(time).atZone(zone).format(CLOCK_TIME)

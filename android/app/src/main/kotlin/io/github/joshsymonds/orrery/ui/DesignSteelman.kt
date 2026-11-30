@@ -106,7 +106,7 @@ internal fun DesignSteelman(
     val found = (discovery as? PassStand.Used)?.let { steelmanReturnOf(it.step.report) }
     val closed = (closure as? PassStand.Used)?.let { steelmanReturnOf(it.step.report) }
     val findings = discoveryItemsOf(stage)
-    val talk: ((DesignLedgerItemRow) -> Unit)? = onAbout?.let { about -> { item -> about(RowAbout("${slugOf(design)} ${item.id}", item.impact)) } }
+    val talk: ((DesignLedgerItemRow) -> Unit)? = onAbout?.let { about -> { item -> about(RowAbout("${contractSlug(design)} ${item.id}", item.impact)) } }
     DesignSection(
         name = ANCHOR_STEELMAN,
         glyph = Glyph.STEEL,
@@ -344,11 +344,11 @@ private fun frozenWhy(stage: DesignStageRow, log: List<DesignLogRow>): String {
     val skip = skipLineOf(log)
     if (stage.closureSkipped && skip != null) {
         val by = if (whoOf(skip.maker) == WHO_YOU) "you" else "the Director"
-        return "frozen ${recordClock(skip.time)}, when $by skipped closure"
+        return "frozen ${contractClock(skip.time)}, when $by skipped closure"
     }
     val closure = passStepsOf(stage, Pass.CLOSURE).firstOrNull()
     val started = closure?.let { lineOfWhat(log, "steelman started", it.step) }
-    return if (started == null) "frozen when closure started" else "frozen ${recordClock(started.time)}, when closure started"
+    return if (started == null) "frozen when closure started" else "frozen ${contractClock(started.time)}, when closure started"
 }
 
 // Ledger draws the steelman's findings under their own head (Ledger): a lock and "Ledger, frozen" once frozen, the count
@@ -449,7 +449,7 @@ private fun Finding(
             Chip(look.word, look.tone, glyph = look.glyph)
         }
         if (settled) {
-            ByMark(who = who, verb = capital(look.word), at = disposed?.let { recordClock(it.time) }.orEmpty())
+            ByMark(who = who, verb = capital(look.word), at = disposed?.let { contractClock(it.time) }.orEmpty())
             whyOf(item).forEach { Text(it, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small) }
         }
         if (open) FindingBody(item)
@@ -478,7 +478,7 @@ private fun FindingBody(item: DesignLedgerItemRow) {
         if (item.contract.isNotEmpty()) {
             FindingField("Affects") {
                 when {
-                    '/' in item.contract -> Chip(slugOf(item.contract), ChipTone.Neutral, glyph = Glyph.DOC)
+                    '/' in item.contract -> Chip(contractSlug(item.contract), ChipTone.Neutral, glyph = Glyph.DOC)
                     ROW_ID.matches(item.contract) -> IdChip(item.contract)
                     else -> Text(item.contract, color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small)
                 }

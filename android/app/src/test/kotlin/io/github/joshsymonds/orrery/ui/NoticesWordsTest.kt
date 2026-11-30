@@ -363,7 +363,7 @@ class NoticesWordsTest {
     fun theClockIsHoursAndMinutesInTheGivenZone() {
         val time = LocalDateTime.of(2026, 11, 16, 14, 31).toEpochSecond(ZoneOffset.UTC)
 
-        assertEquals("14:31", noticeClockOf(time, ZoneOffset.UTC))
-        assertEquals("23:31", noticeClockOf(time, ZoneId.of("Asia/Tokyo")))
+        assertEquals("14:31", contractClock(time, ZoneOffset.UTC))
+        assertEquals("23:31", contractClock(time, ZoneId.of("Asia/Tokyo")))
     }
 }

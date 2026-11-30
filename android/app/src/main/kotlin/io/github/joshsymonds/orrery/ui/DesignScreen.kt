@@ -37,7 +37,7 @@ internal fun DesignScreen(
     val stages = remember(client, designId) { DesignStages(client, scope) }
     LaunchedEffect(designId) { stages.start(designId) }
     Column(modifier = Modifier.fillMaxSize().testTag(DESIGN_SCREEN_TAG)) {
-        TitleRow(crumbs = listOf(Crumb(slugOf(designId))), onBack = onBack)
+        TitleRow(crumbs = listOf(Crumb(contractSlug(designId))), onBack = onBack)
         val note = Modifier.padding(OrreryTokens.Space.sixteen)
         when (val load = stages.loadOf(designId)) {
             is DesignLoad.Loaded -> DesignPage(

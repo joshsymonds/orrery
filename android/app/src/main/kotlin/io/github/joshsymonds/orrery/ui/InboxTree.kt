@@ -376,7 +376,7 @@ private fun kidsOf(design: DesignRow, items: List<Item>, taken: Set<String>): Li
     val kids = mutableListOf<Item>()
     val shipped = mutableListOf<Item>()
     for (contract in design.contracts.sortedBy { it.position }) {
-        val into = if (shippedPhase(contract.epicPhase)) shipped else kids
+        val into = if (standOf(contract, design.contracts).key == StandKey.RELEASED) shipped else kids
         for (id in listOf(contract.id, contract.epic)) {
             for (item in items) {
                 val drawn = item in kids || item in shipped

@@ -65,15 +65,8 @@ private fun sentenceOf(clauses: List<String>): String =
 
 private fun isAre(count: Int): String = if (count == 1) "is" else "are"
 
-/** A contract's or a design's short name: its id past the last slash, as round 8 names it in a line (D22). */
-internal fun slugOf(id: String): String = id.substringAfterLast('/')
-
 /** A text's first line, which names a question in a line of its own. */
 internal fun firstLine(text: String): String = text.substringBefore('\n')
-
-/** A record's time as the clock reads it in the device's zone, "13:04", or "" for a time that is not set. */
-internal fun recordClock(time: Long): String =
-    if (time <= 0L) "" else Instant.ofEpochSecond(time).atZone(ZoneId.systemDefault()).format(CLOCK_TIME)
 
 /**
  * Where the owner said a log line's thing: in the conversation when a session logged it, and in Orrery when none did,
@@ -436,7 +429,7 @@ internal fun standOf(
 ): Stand {
     var key = standKeyOf(contract, gets[contract.id])
     val predecessors = contract.after.mapNotNull { id -> contracts.firstOrNull { it.id == id } }
-        .map { slugOf(it.id) to standKeyOf(it, gets[it.id]) }
+        .map { contractSlug(it.id) to standKeyOf(it, gets[it.id]) }
     val broken = predecessors.firstOrNull { it.second in BROKEN_STANDS }
     var blocker = ""
     if (broken != null && (key == StandKey.WAITING || key == StandKey.PROPOSED || key == StandKey.READY)) {
@@ -469,7 +462,7 @@ internal fun afterChipsOf(contract: DesignContractRow, contracts: List<DesignCon
     val predecessor = contracts.firstOrNull { it.id == id }
     // Only an accepted or set-aside contract is met or broken, and neither reads its Get, so none is needed.
     val key = predecessor?.let { standKeyOf(it, null) } ?: StandKey.PROPOSED
-    AfterChip(id, slugOf(id), met = key == StandKey.RELEASED, broken = key in BROKEN_STANDS)
+    AfterChip(id, contractSlug(id), met = key == StandKey.RELEASED, broken = key in BROKEN_STANDS)
 }
 
 /** Whether every one of a design's contracts is accepted: the design is done, and has one at least. */
@@ -760,7 +753,7 @@ internal data class DesignNeed(val glyph: Glyph, val ids: List<String>, val bold
 // contractNeedOf is what a proposed contract waits on the owner for, from what its Contracts.Get leaves. One the stage is
 // revising, or whose write the checks refused, waits on the Director, not him.
 private fun contractNeedOf(contract: DesignContractRow, get: ContractRecordRow?, questions: List<DesignQuestionRow>): DesignNeed? {
-    val name = slugOf(contract.id)
+    val name = contractSlug(contract.id)
     val go = NeedGo.Contract(contract.id)
     if (get == null) return DesignNeed(Glyph.DOC, emptyList(), name, " is proposed: read it", "Read", go)
     val left = get.stage.left
@@ -802,7 +795,7 @@ internal fun needsOf(facts: DesignFacts): List<DesignNeed> = buildList {
     val open = openQuestionsOf(facts.stage)
     val only = open.singleOrNull()
     if (only != null) {
-        val bold = if (only.contract.isEmpty()) "" else slugOf(only.contract)
+        val bold = if (only.contract.isEmpty()) "" else contractSlug(only.contract)
         val text = if (only.contract.isEmpty()) firstLine(only.text) else ": ${firstLine(only.text)}"
         add(DesignNeed(Glyph.QUESTION, listOf(only.key), bold, text, "Go to it", NeedGo.Anchor(only.key)))
     } else if (open.size > 1) {
@@ -933,9 +926,9 @@ private fun proposedSentence(facts: DesignFacts): String {
     val contracts = facts.contracts
     val proposed = contracts.filter { it.state == "proposed" }
     val accepted = contracts.count { it.state == "accepted" }
-    val aside = contracts.filter { it.state == "set_aside" }.map { slugOf(it.id) }
+    val aside = contracts.filter { it.state == "set_aside" }.map { contractSlug(it.id) }
     val lead = when {
-        contracts.size == 1 && proposed.size == 1 -> "${slugOf(proposed.first().id)} is proposed."
+        contracts.size == 1 && proposed.size == 1 -> "${contractSlug(proposed.first().id)} is proposed."
         accepted == 0 && aside.isEmpty() -> "All ${countWord(contracts.size)} contracts are proposed."
         else -> "${capital(countWord(accepted))} of ${countWord(contracts.size)} contracts ${isAre(accepted)} accepted."
     }
@@ -946,7 +939,7 @@ private fun proposedSentence(facts: DesignFacts): String {
 
 private fun doneSentence(facts: DesignFacts): String {
     val contracts = facts.contracts
-    fun named(vararg keys: StandKey) = contracts.filter { standOf(it, contracts, facts.gets).key in keys }.map { slugOf(it.id) }
+    fun named(vararg keys: StandKey) = contracts.filter { standOf(it, contracts, facts.gets).key in keys }.map { contractSlug(it.id) }
     val released = named(StandKey.RELEASED)
     if (released.size == contracts.size) return "Every contract of this design has released."
     fun verb(names: List<String>, one: String, many: String) = "${listWords(names)} ${if (names.size == 1) one else many}"
@@ -1017,7 +1010,7 @@ internal sealed interface Phrase {
 /** A log line as round 8 draws it: who made it, its sentence, and its reason under it. */
 internal data class LogLineWords(val who: String, val sentence: List<Phrase>, val reason: String)
 
-private fun slugsOf(ids: List<String>): String = listWords(ids.map(::slugOf))
+private fun slugsOf(ids: List<String>): String = listWords(ids.map(::contractSlug))
 
 private fun boldIds(ids: List<String>): List<Phrase> = buildList {
     ids.forEachIndexed { index, id ->

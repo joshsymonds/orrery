@@ -704,16 +704,16 @@ internal fun refusedLook(design: String): RecordLook = RecordLook(
     tone = BlockTone.Bad,
     mark = Glyph.CROSS,
     label = "Design",
-    text = "This conversation cannot change ${slugOf(design)}: another conversation works it.",
+    text = "This conversation cannot change ${contractSlug(design)}: another conversation works it.",
     more = "",
-    ref = slugOf(design),
+    ref = contractSlug(design),
     link = RecordLink.Design(design),
 )
 
 // refOf is a link's words: a contract's slug, a question's id, or the design's short name.
 private fun refOf(link: RecordLink): String = when (link) {
     is RecordLink.Contract -> contractSlug(link.id)
-    is RecordLink.Design -> link.anchor.ifEmpty { slugOf(link.design) }
+    is RecordLink.Design -> link.anchor.ifEmpty { contractSlug(link.design) }
 }
 
 /**

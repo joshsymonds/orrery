@@ -253,7 +253,7 @@ private const val UNAVAILABLE_WORDS = "The server could not read this design’s
  */
 @Composable
 internal fun DesignLoadingNote(design: String, modifier: Modifier = Modifier) {
-    InlineNote("Loading ${slugOf(design)}…", NoteTone.Quiet, modifier.testTag(DESIGN_READ_NOTE_TAG))
+    InlineNote("Loading ${contractSlug(design)}…", NoteTone.Quiet, modifier.testTag(DESIGN_READ_NOTE_TAG))
 }
 
 /**
@@ -513,7 +513,7 @@ private fun DesignContractRowBlock(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         buildAnnotatedString {
-                            withStyle(BOLD_SPAN_STYLE) { append(slugOf(contract.id)) }
+                            withStyle(BOLD_SPAN_STYLE) { append(contractSlug(contract.id)) }
                             if (listed != null) append(" v${listed.version}")
                         },
                         color = if (aside) OrreryTokens.Ink.three else OrreryTokens.Ink.one,
@@ -644,7 +644,7 @@ private fun DesignApproaches(approaches: List<DesignApproachRow>, choice: Design
             ApproachCard(approach, chosen = choice?.approach == approach.seq, lost = choice != null && choice.approach != approach.seq, steps = steps)
         }
         if (choice == null) {
-            val asked = recordClock(approaches.maxOf { it.time })
+            val asked = contractClock(approaches.maxOf { it.time })
             Text(
                 "Put to you in the conversation${if (asked.isEmpty()) "" else " $asked"}. The Director goes on with the recommended one " +
                     "unless you say otherwise.",
@@ -658,7 +658,7 @@ private fun DesignApproaches(approaches: List<DesignApproachRow>, choice: Design
             ByMark(
                 who = who,
                 verb = "Chosen",
-                at = recordClock(choice.time),
+                at = contractClock(choice.time),
                 words = if (who == WHO_DIRECTOR) choice.maker?.reason.orEmpty() else choice.words,
                 modifier = Modifier.testTag(DESIGN_CHOSEN_TAG),
             )
@@ -820,7 +820,7 @@ private fun ResearchRow(step: DesignStepRow, steps: List<DesignStepRow>, now: Lo
                 }
                 if (startedAgain(step, steps)) Chip("started again", ChipTone.Live)
                 Text(
-                    if (end == ResearchEnd.RUNNING) clockOf(step, now) else recordClock(step.created),
+                    if (end == ResearchEnd.RUNNING) clockOf(step, now) else contractClock(step.created),
                     color = OrreryTokens.Ink.three,
                     style = OrreryTokens.Type.code,
                 )
@@ -1045,7 +1045,7 @@ private fun DesignLogLine(line: DesignLogRow, record: DesignRecordRow) {
         verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-            Text(recordClock(line.time), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.code)
+            Text(contractClock(line.time), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.code)
             WhoTag(words.who)
         }
         Text(sentenceText(words.sentence), color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small)

@@ -165,7 +165,7 @@ private fun OpenHead(question: DesignQuestionRow, messages: List<DesignLogRow>, 
         }
     }
     Text(
-        dotted("the Director", recordClock(question.asked), if (question.contract.isEmpty()) "" else slugOf(question.contract)),
+        dotted("the Director", contractClock(question.asked), if (question.contract.isEmpty()) "" else contractSlug(question.contract)),
         modifier = Modifier.testTag(QUESTION_ASKED_TAG),
         color = OrreryTokens.Ink.three,
         style = OrreryTokens.Type.small,
@@ -222,7 +222,7 @@ private fun ThreadMessages(messages: List<DesignLogRow>) {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
                     WhoTag(who)
-                    Text(dotted(recordClock(line.time), whereOfLog(line)), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
+                    Text(dotted(contractClock(line.time), whereOfLog(line)), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
                 }
                 Text(codeSpans(line.words.ifEmpty { line.what }), color = OrreryTokens.Ink.one, style = OrreryTokens.Type.body)
             }
@@ -368,7 +368,7 @@ private fun SettledThread(question: DesignQuestionRow, messages: List<DesignLogR
                     append(firstLine(question.text))
                     append(" ")
                     withStyle(BOLD_SPAN_STYLE) { append(question.answer) }
-                    if (question.answered > 0L) append(" · ${recordClock(question.answered)}")
+                    if (question.answered > 0L) append(" · ${contractClock(question.answered)}")
                 },
                 style = OrreryTokens.Type.small,
                 color = OrreryTokens.Ink.one,

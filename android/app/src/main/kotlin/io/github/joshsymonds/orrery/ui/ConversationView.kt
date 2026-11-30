@@ -643,7 +643,7 @@ private const val STEP_RUNNING = "running"
  */
 internal fun recordSubjectOf(link: RecordLink): SheetSubject = when (link) {
     is RecordLink.Design ->
-        SheetSubject.Thing(WorkLink("design:${link.design}", WorkKind.DESIGN, link.design, slugOf(link.design), WorkFace.Design(emptyList())))
+        SheetSubject.Thing(WorkLink("design:${link.design}", WorkKind.DESIGN, link.design, contractSlug(link.design), WorkFace.Design(emptyList())))
     is RecordLink.Contract -> SheetSubject.Thing(
         WorkLink("contract:${link.id}", WorkKind.CONTRACT, link.id, contractSlug(link.id), WorkFace.Contract(ContractTone.ATTENTION)),
     )

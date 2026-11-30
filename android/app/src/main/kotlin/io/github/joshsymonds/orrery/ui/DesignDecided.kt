@@ -65,7 +65,7 @@ internal data class DelegatedView(val delegations: List<DelegationMark>, val did
 internal fun designDelegatedOf(record: DesignRecordRow): DelegatedView? {
     if (record.delegations.isEmpty()) return null
     val marks = record.delegations.map { delegation ->
-        DelegationMark(delegation.seq, MadeBy(WHO_YOU, "Delegated", recordClock(delegation.time), where = "", words = delegation.message, via = ""))
+        DelegationMark(delegation.seq, MadeBy(WHO_YOU, "Delegated", contractClock(delegation.time), where = "", words = delegation.message, via = ""))
     }
     return DelegatedView(marks, delegatedDidOf(record))
 }
@@ -143,7 +143,7 @@ internal fun decidedRowOf(decision: DesignDecisionRow, record: DesignRecordRow):
             DecidedRow(
                 id = decision.ref,
                 what = question?.let { firstLine(it.text) } ?: decision.ref,
-                of = question?.contract?.takeIf { it.isNotEmpty() }?.let(::slugOf).orEmpty(),
+                of = question?.contract?.takeIf { it.isNotEmpty() }?.let(::contractSlug).orEmpty(),
                 choice = decision.text,
                 why = why,
                 go = DecidedGo.Anchor(decision.ref),
@@ -156,17 +156,17 @@ internal fun decidedRowOf(decision: DesignDecisionRow, record: DesignRecordRow):
         "keep", "strike" -> DecidedRow(decision.ref, "an added row", "", if (decision.kind == "keep") "Kept" else "Struck", why, null)
         "accept" -> DecidedRow(
             "",
-            slugOf(decision.ref),
+            contractSlug(decision.ref),
             "",
-            if (decision.time == 0L) "Accepted" else "Accepted ${recordClock(decision.time)}",
+            if (decision.time == 0L) "Accepted" else "Accepted ${contractClock(decision.time)}",
             why,
             DecidedGo.Contract(decision.ref),
         )
         "set_aside" -> DecidedRow(
             "",
-            slugOf(decision.ref),
+            contractSlug(decision.ref),
             "",
-            if (decision.time == 0L) "Set aside" else "Set aside ${recordClock(decision.time)}",
+            if (decision.time == 0L) "Set aside" else "Set aside ${contractClock(decision.time)}",
             why,
             DecidedGo.Contract(decision.ref),
         )
