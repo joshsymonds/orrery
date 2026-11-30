@@ -487,7 +487,7 @@ func (c *Captures) readoptGranted(
 	item evidence.Item,
 	own string,
 ) (store.EvidenceCapture, error) {
-	captures := c.captures.onHost(key.host, host)
+	captures := c.captures.onHost(key.host, host).forEpic(capture.Epic)
 	_, err := host.Lstat(ctx, own)
 	switch {
 	case err == nil:
@@ -539,7 +539,9 @@ func (c *Captures) runTurn(
 		launched = true
 		return nil
 	}
-	end, err := c.captures.onHost(key.host, host).run(ctx, key.repository, capture.Commit, capture.ID, item, started)
+	end, err := c.captures.onHost(key.host, host).forEpic(capture.Epic).run(
+		ctx, key.repository, capture.Commit, capture.ID, item, started,
+	)
 	if !errors.Is(err, errGateDetach) {
 		release()
 	}
