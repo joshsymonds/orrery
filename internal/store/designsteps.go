@@ -65,7 +65,7 @@ func designStepsOf(rows []sqlcgen.DesignStep) []DesignStep {
 	for _, row := range rows {
 		steps = append(steps, DesignStep{
 			Step: row.Step, Design: row.Design, Kind: row.Kind, Subject: row.Subject, Repository: row.Repository,
-			Revision: row.Revision, Delta: row.Delta, Created: time.Unix(row.Created, 0),
+			Revision: row.Revision, Delta: row.Delta, Doing: row.Doing, Created: time.Unix(row.Created, 0),
 		})
 	}
 	return steps

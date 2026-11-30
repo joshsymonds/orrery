@@ -2561,6 +2561,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 -- name: GetDesignStep :one
 SELECT * FROM design_steps WHERE step = ?;
 
+-- name: SetDesignStepDoing :exec
+UPDATE design_steps SET doing = ? WHERE step = ?;
+
 -- name: ListDesignSteps :many
 SELECT * FROM design_steps WHERE design = ? ORDER BY created, step;
 
@@ -2675,8 +2678,8 @@ DELETE FROM contract_working WHERE contract = ?;
 
 -- name: InsertContractRowWrite :exec
 INSERT INTO contract_row_writes (contract, seq, version, row, action, depends, words, maker, quote, maker_reason,
-                                 delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                 delegation, session, at, step, value, rated)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListContractRowWrites :many
 SELECT * FROM contract_row_writes WHERE contract = ? ORDER BY seq;

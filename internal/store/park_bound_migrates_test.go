@@ -289,6 +289,10 @@ func TestParkBoundMigrates(t *testing.T) {
 		seedParkBoundEpic(t, db, "held", phaseAccepted, "the node failed", "node")
 		seedParkBoundPark(t, db, "held", 1, "node", "bound", "the node failed")
 		parkBoundMigrate(t, provider)
+		// The store is at the newest version, 00171 above 00170, so Down of 00171 runs first and Down of 00170 second.
+		if _, err := provider.Down(context.Background()); err != nil {
+			t.Fatalf("Down of 00171: %v", err)
+		}
 		if _, err := provider.Down(context.Background()); err != nil {
 			t.Fatalf("Down of 00170: %v", err)
 		}

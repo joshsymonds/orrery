@@ -89,12 +89,14 @@ type ContractWorking struct {
 
 // ContractRowWrite is one write to a row of a contract, numbered by Seq within Contract. Version is the version it
 // belongs to, and 0 for a draft. Action is one of the RowAction constants. Maker is "" when the writing session made the
-// write on its own account. At is unix seconds.
+// write on its own account. Step is the research or reproduce step the row came from, "" for none. Value is the row's
+// value the write left, and Rated is true when the write set an F row's rating. At is unix seconds.
 type ContractRowWrite struct {
-	Contract, Row, Action, Depends, Words, Maker string
-	Seq, Version                                 int64
-	Quote, MakerReason, Delegation, Session      string
-	At                                           int64
+	Contract, Row, Action, Depends, Words, Maker, Step, Value string
+	Seq, Version                                              int64
+	Quote, MakerReason, Delegation, Session                   string
+	Rated                                                     bool
+	At                                                        int64
 }
 
 // ContractRefusal is a propose the store refused, numbered by Seq within Contract. Version is the version the refused

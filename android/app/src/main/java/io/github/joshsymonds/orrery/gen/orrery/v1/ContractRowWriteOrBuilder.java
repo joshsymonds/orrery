@@ -138,4 +138,24 @@ public interface ContractRowWriteOrBuilder extends
    * @return The time.
    */
   long getTime();
+
+  /**
+   * <pre>
+   * The research or reproduce step of the contract's design the row came from, empty for none.
+   * </pre>
+   *
+   * <code>string step = 9 [json_name = "step"];</code>
+   * @return The step.
+   */
+  java.lang.String getStep();
+  /**
+   * <pre>
+   * The research or reproduce step of the contract's design the row came from, empty for none.
+   * </pre>
+   *
+   * <code>string step = 9 [json_name = "step"];</code>
+   * @return The bytes for step.
+   */
+  com.google.protobuf.ByteString
+      getStepBytes();
 }
