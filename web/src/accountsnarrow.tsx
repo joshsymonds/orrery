@@ -1,5 +1,5 @@
 // AccountsNarrow draws the accounts and routes page under 760px, as round 8's section F draws its phone page: the Accounts
-// list, each account by its name and its plan, token hash and the contexts that use it, with a ⋯ that opens its sheet; the
+// list, each account by its name and its plan and token hash, with a ⋯ that opens its sheet; the
 // Contexts list, each context by its id and its default seat; and the Seats summary, the count of seats and of each kind.
 // The page head's + opens the Add account form in a sheet. An account's sheet holds Rename and Remove, which act as the wide
 // table's do: Remove asks first. The writes are the wide sections' own, through renameAccount and removeAccount, so a refusal
@@ -10,7 +10,7 @@ import { useState } from "preact/hooks";
 
 import { AccountAdd } from "./accountadd";
 import { type Note, removeAccount, renameAccount } from "./accountstable";
-import { hashOf, usedBy } from "./accountswrite";
+import { hashOf } from "./accountswrite";
 import type { createClients } from "./client";
 import type { Account, RouteRegistry } from "./gen/orrery/v1/accounts_pb";
 import { Icon } from "./glyphs";
@@ -40,11 +40,9 @@ export interface AccountsNarrowProps {
   closeAdd: (note: string | null) => void;
 }
 
-// factsOf is an account's line on the Accounts list: its plan, its token hash, and the contexts that use it, when any do.
-function factsOf(account: Account, registry: RouteRegistry): string {
-  return [account.plan, hashOf(account.fingerprint), usedBy(registry, account.id).join(", ")]
-    .filter((part) => part !== "")
-    .join(" · ");
+// factsOf is an account's line on the Accounts list: its plan and its token hash.
+function factsOf(account: Account): string {
+  return [account.plan, hashOf(account.fingerprint)].filter((part) => part !== "").join(" · ");
 }
 
 // seatsOf is the Seats summary's two lines: the count of seats, and the count of each kind that has any, such as
@@ -118,7 +116,7 @@ export function AccountsNarrow({
           {accounts.map((account) => (
             <div key={account.id} class="phli" data-account={account.id}>
               <span class="a">{account.name}</span>
-              <span class="b">{factsOf(account, registry)}</span>
+              <span class="b">{factsOf(account)}</span>
               <button
                 type="button"
                 class="btn quiet icon-only"

@@ -20,9 +20,9 @@ const clients = createFixtureTransport().clients;
 const workDefault = create(RouteRegistrySchema, {
   defaultContext: "work",
   contexts: [
-    { id: "personal", defaultSeat: "anthropic", account: "max-1" },
-    { id: "work", defaultSeat: "work-bedrock", account: "" },
-    { id: "tiltyard", defaultSeat: "anthropic", models: { "example-haiku": "anthropic-haiku" }, account: "max-2" },
+    { id: "personal", defaultSeat: "anthropic" },
+    { id: "work", defaultSeat: "work-bedrock" },
+    { id: "tiltyard", defaultSeat: "anthropic", models: { "example-haiku": "anthropic-haiku" } },
   ],
 });
 

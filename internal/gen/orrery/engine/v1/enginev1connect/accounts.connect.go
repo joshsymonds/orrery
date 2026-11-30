@@ -62,9 +62,6 @@ const (
 	AccountsAnswerLimitProcedure = "/orrery.engine.v1.Accounts/AnswerLimit"
 	// AccountsReplaceRoutesProcedure is the fully-qualified name of the Accounts's ReplaceRoutes RPC.
 	AccountsReplaceRoutesProcedure = "/orrery.engine.v1.Accounts/ReplaceRoutes"
-	// AccountsSetContextAccountProcedure is the fully-qualified name of the Accounts's
-	// SetContextAccount RPC.
-	AccountsSetContextAccountProcedure = "/orrery.engine.v1.Accounts/SetContextAccount"
 )
 
 // AccountsClient is a client for the orrery.engine.v1.Accounts service.
@@ -101,8 +98,6 @@ type AccountsClient interface {
 	AnswerLimit(context.Context, *connect.Request[v1.AnswerLimitRequest]) (*connect.Response[v1.AnswerLimitResponse], error)
 	// ReplaceRoutes stores the route registry given in place of the one stored and returns it as stored.
 	ReplaceRoutes(context.Context, *connect.Request[v1.ReplaceRoutesRequest]) (*connect.Response[v1.ReplaceRoutesResponse], error)
-	// SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-	SetContextAccount(context.Context, *connect.Request[v1.SetContextAccountRequest]) (*connect.Response[v1.SetContextAccountResponse], error)
 }
 
 // NewAccountsClient constructs a client for the orrery.engine.v1.Accounts service. By default, it
@@ -200,32 +195,25 @@ func NewAccountsClient(httpClient connect.HTTPClient, baseURL string, opts ...co
 			connect.WithSchema(accountsMethods.ByName("ReplaceRoutes")),
 			connect.WithClientOptions(opts...),
 		),
-		setContextAccount: connect.NewClient[v1.SetContextAccountRequest, v1.SetContextAccountResponse](
-			httpClient,
-			baseURL+AccountsSetContextAccountProcedure,
-			connect.WithSchema(accountsMethods.ByName("SetContextAccount")),
-			connect.WithClientOptions(opts...),
-		),
 	}
 }
 
 // accountsClient implements AccountsClient.
 type accountsClient struct {
-	addAccount        *connect.Client[v1.AddAccountRequest, v1.AddAccountResponse]
-	renameAccount     *connect.Client[v1.RenameAccountRequest, v1.RenameAccountResponse]
-	removeAccount     *connect.Client[v1.RemoveAccountRequest, v1.RemoveAccountResponse]
-	addGroup          *connect.Client[v1.AddGroupRequest, v1.AddGroupResponse]
-	renameGroup       *connect.Client[v1.RenameGroupRequest, v1.RenameGroupResponse]
-	recolourGroup     *connect.Client[v1.RecolourGroupRequest, v1.RecolourGroupResponse]
-	orderGroups       *connect.Client[v1.OrderGroupsRequest, v1.OrderGroupsResponse]
-	removeGroup       *connect.Client[v1.RemoveGroupRequest, v1.RemoveGroupResponse]
-	setAccountGroup   *connect.Client[v1.SetAccountGroupRequest, v1.SetAccountGroupResponse]
-	setDefault        *connect.Client[v1.SetDefaultRequest, v1.SetDefaultResponse]
-	putPin            *connect.Client[v1.PutPinRequest, v1.PutPinResponse]
-	removePin         *connect.Client[v1.RemovePinRequest, v1.RemovePinResponse]
-	answerLimit       *connect.Client[v1.AnswerLimitRequest, v1.AnswerLimitResponse]
-	replaceRoutes     *connect.Client[v1.ReplaceRoutesRequest, v1.ReplaceRoutesResponse]
-	setContextAccount *connect.Client[v1.SetContextAccountRequest, v1.SetContextAccountResponse]
+	addAccount      *connect.Client[v1.AddAccountRequest, v1.AddAccountResponse]
+	renameAccount   *connect.Client[v1.RenameAccountRequest, v1.RenameAccountResponse]
+	removeAccount   *connect.Client[v1.RemoveAccountRequest, v1.RemoveAccountResponse]
+	addGroup        *connect.Client[v1.AddGroupRequest, v1.AddGroupResponse]
+	renameGroup     *connect.Client[v1.RenameGroupRequest, v1.RenameGroupResponse]
+	recolourGroup   *connect.Client[v1.RecolourGroupRequest, v1.RecolourGroupResponse]
+	orderGroups     *connect.Client[v1.OrderGroupsRequest, v1.OrderGroupsResponse]
+	removeGroup     *connect.Client[v1.RemoveGroupRequest, v1.RemoveGroupResponse]
+	setAccountGroup *connect.Client[v1.SetAccountGroupRequest, v1.SetAccountGroupResponse]
+	setDefault      *connect.Client[v1.SetDefaultRequest, v1.SetDefaultResponse]
+	putPin          *connect.Client[v1.PutPinRequest, v1.PutPinResponse]
+	removePin       *connect.Client[v1.RemovePinRequest, v1.RemovePinResponse]
+	answerLimit     *connect.Client[v1.AnswerLimitRequest, v1.AnswerLimitResponse]
+	replaceRoutes   *connect.Client[v1.ReplaceRoutesRequest, v1.ReplaceRoutesResponse]
 }
 
 // AddAccount calls orrery.engine.v1.Accounts.AddAccount.
@@ -298,11 +286,6 @@ func (c *accountsClient) ReplaceRoutes(ctx context.Context, req *connect.Request
 	return c.replaceRoutes.CallUnary(ctx, req)
 }
 
-// SetContextAccount calls orrery.engine.v1.Accounts.SetContextAccount.
-func (c *accountsClient) SetContextAccount(ctx context.Context, req *connect.Request[v1.SetContextAccountRequest]) (*connect.Response[v1.SetContextAccountResponse], error) {
-	return c.setContextAccount.CallUnary(ctx, req)
-}
-
 // AccountsHandler is an implementation of the orrery.engine.v1.Accounts service.
 type AccountsHandler interface {
 	// AddAccount stores a new account from the name, provider, plan and token given, or from the seat given for a billed
@@ -337,8 +320,6 @@ type AccountsHandler interface {
 	AnswerLimit(context.Context, *connect.Request[v1.AnswerLimitRequest]) (*connect.Response[v1.AnswerLimitResponse], error)
 	// ReplaceRoutes stores the route registry given in place of the one stored and returns it as stored.
 	ReplaceRoutes(context.Context, *connect.Request[v1.ReplaceRoutesRequest]) (*connect.Response[v1.ReplaceRoutesResponse], error)
-	// SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-	SetContextAccount(context.Context, *connect.Request[v1.SetContextAccountRequest]) (*connect.Response[v1.SetContextAccountResponse], error)
 }
 
 // NewAccountsHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -432,12 +413,6 @@ func NewAccountsHandler(svc AccountsHandler, opts ...connect.HandlerOption) (str
 		connect.WithSchema(accountsMethods.ByName("ReplaceRoutes")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accountsSetContextAccountHandler := connect.NewUnaryHandler(
-		AccountsSetContextAccountProcedure,
-		svc.SetContextAccount,
-		connect.WithSchema(accountsMethods.ByName("SetContextAccount")),
-		connect.WithHandlerOptions(opts...),
-	)
 	return "/orrery.engine.v1.Accounts/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AccountsAddAccountProcedure:
@@ -468,8 +443,6 @@ func NewAccountsHandler(svc AccountsHandler, opts ...connect.HandlerOption) (str
 			accountsAnswerLimitHandler.ServeHTTP(w, r)
 		case AccountsReplaceRoutesProcedure:
 			accountsReplaceRoutesHandler.ServeHTTP(w, r)
-		case AccountsSetContextAccountProcedure:
-			accountsSetContextAccountHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -533,8 +506,4 @@ func (UnimplementedAccountsHandler) AnswerLimit(context.Context, *connect.Reques
 
 func (UnimplementedAccountsHandler) ReplaceRoutes(context.Context, *connect.Request[v1.ReplaceRoutesRequest]) (*connect.Response[v1.ReplaceRoutesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Accounts.ReplaceRoutes is not implemented"))
-}
-
-func (UnimplementedAccountsHandler) SetContextAccount(context.Context, *connect.Request[v1.SetContextAccountRequest]) (*connect.Response[v1.SetContextAccountResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Accounts.SetContextAccount is not implemented"))
 }

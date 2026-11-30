@@ -159,18 +159,6 @@ func TestAccountServiceAddRefusals(t *testing.T) {
 	}
 }
 
-// TestAccountServiceSetContextAccountUnimplemented checks that the retired SetContextAccount rpc, which the proto still
-// declares, answers CodeUnimplemented naming the rpc, since the embedded Unimplemented handler serves it.
-func TestAccountServiceSetContextAccountUnimplemented(t *testing.T) {
-	stored, _ := openStore(t)
-	client := accountTestServe(t, &Accounts{Store: stored, Now: accountTestNow, NewID: accountTestNewID})
-	_, err := client.SetContextAccount(t.Context(), connect.NewRequest(&v1.SetContextAccountRequest{
-		Context: "ctx-work", Account: accountTestID,
-	}))
-	wantConnectError(t, err, connect.CodeUnimplemented,
-		"orrery.engine.v1.Accounts.SetContextAccount is not implemented")
-}
-
 func TestAccountServiceUnavailableWithoutStore(t *testing.T) {
 	client := accountTestServe(t, nil)
 	calls := []struct {

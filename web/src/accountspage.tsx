@@ -158,7 +158,6 @@ export function AccountsPage({ clients, narrow, onBack }: AccountsPageProps): VN
               </div>
               <AccountsTable
                 accounts={read.held.accounts}
-                registry={read.held.registry}
                 clients={clients}
                 changeAccounts={changeAccounts}
                 reread={reread}

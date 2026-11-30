@@ -22,10 +22,8 @@ const routesReadMessage = "read routes"
 // routesServer answers orrery.v1.Routes. Get reads the store reader, and a nil reader answers it unavailable. Replace
 // forwards to commands with no caller headers, so orreryd records the owner as the one who made each change. A nil
 // commands answers it unavailable. Each forwarded call runs under timeout and is retried only while
-// rpcretry.NeverConnected accepts its error, as the contract commands are. The rpc SetContextAccount is still declared,
-// so the embedded Unimplemented handler answers it CodeUnimplemented, naming the rpc.
+// rpcretry.NeverConnected accepts its error, as the contract commands are.
 type routesServer struct {
-	orreryv1connect.UnimplementedRoutesHandler
 	reader   *store.Reader
 	commands enginev1connect.AccountsClient
 	timeout  time.Duration

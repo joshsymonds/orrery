@@ -111,14 +111,6 @@ test("AccountsFixture: Remove deletes an account no context uses, which the next
   assert.deepEqual(await listedIds(accounts), ["max-1", "max-2", "pro-1"]);
 });
 
-test("AccountsFixture: Remove refuses an account a context uses with FailedPrecondition, naming the context, and changes nothing", async () => {
-  const { accounts } = served();
-  const error = await rejection(accounts.remove({ id: "max-1" }));
-  assert.equal(error.code, Code.FailedPrecondition);
-  assert.equal(error.rawMessage, "account: in use by context personal");
-  assert.deepEqual(await listedIds(accounts), ["max-1", "max-2", "max-3", "pro-1"]);
-});
-
 test("AccountsFixture: Rename, Remove and SetDefault refuse an unknown id with NotFound, and change nothing", async () => {
   const { accounts } = served();
   assert.equal((await rejection(accounts.rename({ id: "max-9", name: "x" }))).code, Code.NotFound);

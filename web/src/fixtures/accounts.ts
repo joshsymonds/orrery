@@ -65,8 +65,7 @@ export const accounts: readonly Account[] = [
   }),
 ];
 
-// registry is the invented route registry the fixture starts from: the seats, and two contexts. personal is the default,
-// and sends its forward seats the account max-1; work has no account, so its seats send the session's own login.
+// registry is the invented route registry the fixture starts from: the seats, and two contexts. personal is the default.
 export const registry: RouteRegistry = create(RouteRegistrySchema, {
   defaultContext: "personal",
   seats: [
@@ -104,9 +103,8 @@ export const registry: RouteRegistry = create(RouteRegistrySchema, {
       defaultSeat: "anthropic",
       models: { "example-haiku": "anthropic-haiku", "example-luna": "chatgpt-luna" },
       subagents: { defaultSeat: "anthropic", agentTypes: { Explore: "anthropic-haiku" } },
-      account: "max-1",
     },
-    { id: "work", defaultSeat: "work-bedrock", account: "" },
+    { id: "work", defaultSeat: "work-bedrock" },
   ],
 });
 
@@ -243,13 +241,9 @@ export function accountsServe(seed: AccountsSeed): AccountsServe {
     return create(AccountsRenameResponseSchema, { account: clone(AccountSchema, account) });
   };
 
-  // remove fails FailedPrecondition, naming the first context in registry order, when a context uses the account.
+  // remove deletes the account named, and answers NotFound for an id no account holds.
   const remove = (request: AccountsRemoveRequest) => {
     const account = accountNamed(request.id);
-    const user = registry.contexts.find((context) => context.account === account.id);
-    if (user !== undefined) {
-      throw new ConnectError(`account: in use by context ${user.id}`, Code.FailedPrecondition);
-    }
     accounts = accounts.filter((candidate) => candidate !== account);
     return create(AccountsRemoveResponseSchema);
   };

@@ -1382,107 +1382,6 @@ func (x *ReplaceRoutesResponse) GetRegistry() *v1.RouteRegistry {
 	return nil
 }
 
-// SetContextAccountRequest names the context and the account its forward seats send.
-type SetContextAccountRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The context's id.
-	Context string `protobuf:"bytes,1,opt,name=context,proto3" json:"context,omitempty"`
-	// The id of the account whose token the context's forward seats send; empty means the caller's own login.
-	Account       string `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SetContextAccountRequest) Reset() {
-	*x = SetContextAccountRequest{}
-	mi := &file_orrery_engine_v1_accounts_proto_msgTypes[28]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SetContextAccountRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SetContextAccountRequest) ProtoMessage() {}
-
-func (x *SetContextAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_accounts_proto_msgTypes[28]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SetContextAccountRequest.ProtoReflect.Descriptor instead.
-func (*SetContextAccountRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_accounts_proto_rawDescGZIP(), []int{28}
-}
-
-func (x *SetContextAccountRequest) GetContext() string {
-	if x != nil {
-		return x.Context
-	}
-	return ""
-}
-
-func (x *SetContextAccountRequest) GetAccount() string {
-	if x != nil {
-		return x.Account
-	}
-	return ""
-}
-
-// SetContextAccountResponse carries the route registry as it stands after the account was set.
-type SetContextAccountResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The route registry.
-	Registry      *v1.RouteRegistry `protobuf:"bytes,1,opt,name=registry,proto3" json:"registry,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SetContextAccountResponse) Reset() {
-	*x = SetContextAccountResponse{}
-	mi := &file_orrery_engine_v1_accounts_proto_msgTypes[29]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SetContextAccountResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SetContextAccountResponse) ProtoMessage() {}
-
-func (x *SetContextAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_engine_v1_accounts_proto_msgTypes[29]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SetContextAccountResponse.ProtoReflect.Descriptor instead.
-func (*SetContextAccountResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_engine_v1_accounts_proto_rawDescGZIP(), []int{29}
-}
-
-func (x *SetContextAccountResponse) GetRegistry() *v1.RouteRegistry {
-	if x != nil {
-		return x.Registry
-	}
-	return nil
-}
-
 var File_orrery_engine_v1_accounts_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_accounts_proto_rawDesc = "" +
@@ -1551,12 +1450,8 @@ const file_orrery_engine_v1_accounts_proto_rawDesc = "" +
 	"\x14ReplaceRoutesRequest\x124\n" +
 	"\bregistry\x18\x01 \x01(\v2\x18.orrery.v1.RouteRegistryR\bregistry\"M\n" +
 	"\x15ReplaceRoutesResponse\x124\n" +
-	"\bregistry\x18\x01 \x01(\v2\x18.orrery.v1.RouteRegistryR\bregistry\"N\n" +
-	"\x18SetContextAccountRequest\x12\x18\n" +
-	"\acontext\x18\x01 \x01(\tR\acontext\x12\x18\n" +
-	"\aaccount\x18\x02 \x01(\tR\aaccount\"Q\n" +
-	"\x19SetContextAccountResponse\x124\n" +
-	"\bregistry\x18\x01 \x01(\v2\x18.orrery.v1.RouteRegistryR\bregistry2\x80\v\n" +
+	"\bregistry\x18\x01 \x01(\v2\x18.orrery.v1.RouteRegistryR\bregistry2\x92\n" +
+	"\n" +
 	"\bAccounts\x12W\n" +
 	"\n" +
 	"AddAccount\x12#.orrery.engine.v1.AddAccountRequest\x1a$.orrery.engine.v1.AddAccountResponse\x12`\n" +
@@ -1573,8 +1468,7 @@ const file_orrery_engine_v1_accounts_proto_rawDesc = "" +
 	"\x06PutPin\x12\x1f.orrery.engine.v1.PutPinRequest\x1a .orrery.engine.v1.PutPinResponse\x12T\n" +
 	"\tRemovePin\x12\".orrery.engine.v1.RemovePinRequest\x1a#.orrery.engine.v1.RemovePinResponse\x12Z\n" +
 	"\vAnswerLimit\x12$.orrery.engine.v1.AnswerLimitRequest\x1a%.orrery.engine.v1.AnswerLimitResponse\x12`\n" +
-	"\rReplaceRoutes\x12&.orrery.engine.v1.ReplaceRoutesRequest\x1a'.orrery.engine.v1.ReplaceRoutesResponse\x12l\n" +
-	"\x11SetContextAccount\x12*.orrery.engine.v1.SetContextAccountRequest\x1a+.orrery.engine.v1.SetContextAccountResponseB\xcd\x01\n" +
+	"\rReplaceRoutes\x12&.orrery.engine.v1.ReplaceRoutesRequest\x1a'.orrery.engine.v1.ReplaceRoutesResponseB\xcd\x01\n" +
 	"\x14com.orrery.engine.v1B\rAccountsProtoP\x01ZDgithub.com/joshsymonds/orrery/internal/gen/orrery/engine/v1;enginev1\xa2\x02\x03OEX\xaa\x02\x10Orrery.Engine.V1\xca\x02\x10Orrery\\Engine\\V1\xe2\x02\x1cOrrery\\Engine\\V1\\GPBMetadata\xea\x02\x12Orrery::Engine::V1b\x06proto3"
 
 var (
@@ -1589,90 +1483,85 @@ func file_orrery_engine_v1_accounts_proto_rawDescGZIP() []byte {
 	return file_orrery_engine_v1_accounts_proto_rawDescData
 }
 
-var file_orrery_engine_v1_accounts_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_orrery_engine_v1_accounts_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_orrery_engine_v1_accounts_proto_goTypes = []any{
-	(*AddAccountRequest)(nil),         // 0: orrery.engine.v1.AddAccountRequest
-	(*AddAccountResponse)(nil),        // 1: orrery.engine.v1.AddAccountResponse
-	(*RenameAccountRequest)(nil),      // 2: orrery.engine.v1.RenameAccountRequest
-	(*RenameAccountResponse)(nil),     // 3: orrery.engine.v1.RenameAccountResponse
-	(*RemoveAccountRequest)(nil),      // 4: orrery.engine.v1.RemoveAccountRequest
-	(*RemoveAccountResponse)(nil),     // 5: orrery.engine.v1.RemoveAccountResponse
-	(*AddGroupRequest)(nil),           // 6: orrery.engine.v1.AddGroupRequest
-	(*AddGroupResponse)(nil),          // 7: orrery.engine.v1.AddGroupResponse
-	(*RenameGroupRequest)(nil),        // 8: orrery.engine.v1.RenameGroupRequest
-	(*RenameGroupResponse)(nil),       // 9: orrery.engine.v1.RenameGroupResponse
-	(*RecolourGroupRequest)(nil),      // 10: orrery.engine.v1.RecolourGroupRequest
-	(*RecolourGroupResponse)(nil),     // 11: orrery.engine.v1.RecolourGroupResponse
-	(*OrderGroupsRequest)(nil),        // 12: orrery.engine.v1.OrderGroupsRequest
-	(*OrderGroupsResponse)(nil),       // 13: orrery.engine.v1.OrderGroupsResponse
-	(*RemoveGroupRequest)(nil),        // 14: orrery.engine.v1.RemoveGroupRequest
-	(*RemoveGroupResponse)(nil),       // 15: orrery.engine.v1.RemoveGroupResponse
-	(*SetAccountGroupRequest)(nil),    // 16: orrery.engine.v1.SetAccountGroupRequest
-	(*SetAccountGroupResponse)(nil),   // 17: orrery.engine.v1.SetAccountGroupResponse
-	(*SetDefaultRequest)(nil),         // 18: orrery.engine.v1.SetDefaultRequest
-	(*SetDefaultResponse)(nil),        // 19: orrery.engine.v1.SetDefaultResponse
-	(*PutPinRequest)(nil),             // 20: orrery.engine.v1.PutPinRequest
-	(*PutPinResponse)(nil),            // 21: orrery.engine.v1.PutPinResponse
-	(*RemovePinRequest)(nil),          // 22: orrery.engine.v1.RemovePinRequest
-	(*RemovePinResponse)(nil),         // 23: orrery.engine.v1.RemovePinResponse
-	(*AnswerLimitRequest)(nil),        // 24: orrery.engine.v1.AnswerLimitRequest
-	(*AnswerLimitResponse)(nil),       // 25: orrery.engine.v1.AnswerLimitResponse
-	(*ReplaceRoutesRequest)(nil),      // 26: orrery.engine.v1.ReplaceRoutesRequest
-	(*ReplaceRoutesResponse)(nil),     // 27: orrery.engine.v1.ReplaceRoutesResponse
-	(*SetContextAccountRequest)(nil),  // 28: orrery.engine.v1.SetContextAccountRequest
-	(*SetContextAccountResponse)(nil), // 29: orrery.engine.v1.SetContextAccountResponse
-	(*v1.Account)(nil),                // 30: orrery.v1.Account
-	(*v1.AccountGroup)(nil),           // 31: orrery.v1.AccountGroup
-	(*v1.Pin)(nil),                    // 32: orrery.v1.Pin
-	(*v1.RouteRegistry)(nil),          // 33: orrery.v1.RouteRegistry
+	(*AddAccountRequest)(nil),       // 0: orrery.engine.v1.AddAccountRequest
+	(*AddAccountResponse)(nil),      // 1: orrery.engine.v1.AddAccountResponse
+	(*RenameAccountRequest)(nil),    // 2: orrery.engine.v1.RenameAccountRequest
+	(*RenameAccountResponse)(nil),   // 3: orrery.engine.v1.RenameAccountResponse
+	(*RemoveAccountRequest)(nil),    // 4: orrery.engine.v1.RemoveAccountRequest
+	(*RemoveAccountResponse)(nil),   // 5: orrery.engine.v1.RemoveAccountResponse
+	(*AddGroupRequest)(nil),         // 6: orrery.engine.v1.AddGroupRequest
+	(*AddGroupResponse)(nil),        // 7: orrery.engine.v1.AddGroupResponse
+	(*RenameGroupRequest)(nil),      // 8: orrery.engine.v1.RenameGroupRequest
+	(*RenameGroupResponse)(nil),     // 9: orrery.engine.v1.RenameGroupResponse
+	(*RecolourGroupRequest)(nil),    // 10: orrery.engine.v1.RecolourGroupRequest
+	(*RecolourGroupResponse)(nil),   // 11: orrery.engine.v1.RecolourGroupResponse
+	(*OrderGroupsRequest)(nil),      // 12: orrery.engine.v1.OrderGroupsRequest
+	(*OrderGroupsResponse)(nil),     // 13: orrery.engine.v1.OrderGroupsResponse
+	(*RemoveGroupRequest)(nil),      // 14: orrery.engine.v1.RemoveGroupRequest
+	(*RemoveGroupResponse)(nil),     // 15: orrery.engine.v1.RemoveGroupResponse
+	(*SetAccountGroupRequest)(nil),  // 16: orrery.engine.v1.SetAccountGroupRequest
+	(*SetAccountGroupResponse)(nil), // 17: orrery.engine.v1.SetAccountGroupResponse
+	(*SetDefaultRequest)(nil),       // 18: orrery.engine.v1.SetDefaultRequest
+	(*SetDefaultResponse)(nil),      // 19: orrery.engine.v1.SetDefaultResponse
+	(*PutPinRequest)(nil),           // 20: orrery.engine.v1.PutPinRequest
+	(*PutPinResponse)(nil),          // 21: orrery.engine.v1.PutPinResponse
+	(*RemovePinRequest)(nil),        // 22: orrery.engine.v1.RemovePinRequest
+	(*RemovePinResponse)(nil),       // 23: orrery.engine.v1.RemovePinResponse
+	(*AnswerLimitRequest)(nil),      // 24: orrery.engine.v1.AnswerLimitRequest
+	(*AnswerLimitResponse)(nil),     // 25: orrery.engine.v1.AnswerLimitResponse
+	(*ReplaceRoutesRequest)(nil),    // 26: orrery.engine.v1.ReplaceRoutesRequest
+	(*ReplaceRoutesResponse)(nil),   // 27: orrery.engine.v1.ReplaceRoutesResponse
+	(*v1.Account)(nil),              // 28: orrery.v1.Account
+	(*v1.AccountGroup)(nil),         // 29: orrery.v1.AccountGroup
+	(*v1.Pin)(nil),                  // 30: orrery.v1.Pin
+	(*v1.RouteRegistry)(nil),        // 31: orrery.v1.RouteRegistry
 }
 var file_orrery_engine_v1_accounts_proto_depIdxs = []int32{
-	30, // 0: orrery.engine.v1.AddAccountResponse.account:type_name -> orrery.v1.Account
-	30, // 1: orrery.engine.v1.RenameAccountResponse.account:type_name -> orrery.v1.Account
-	31, // 2: orrery.engine.v1.AddGroupResponse.group:type_name -> orrery.v1.AccountGroup
-	31, // 3: orrery.engine.v1.RenameGroupResponse.group:type_name -> orrery.v1.AccountGroup
-	31, // 4: orrery.engine.v1.RecolourGroupResponse.group:type_name -> orrery.v1.AccountGroup
-	31, // 5: orrery.engine.v1.OrderGroupsResponse.groups:type_name -> orrery.v1.AccountGroup
-	30, // 6: orrery.engine.v1.SetAccountGroupResponse.account:type_name -> orrery.v1.Account
-	32, // 7: orrery.engine.v1.PutPinResponse.pin:type_name -> orrery.v1.Pin
-	33, // 8: orrery.engine.v1.ReplaceRoutesRequest.registry:type_name -> orrery.v1.RouteRegistry
-	33, // 9: orrery.engine.v1.ReplaceRoutesResponse.registry:type_name -> orrery.v1.RouteRegistry
-	33, // 10: orrery.engine.v1.SetContextAccountResponse.registry:type_name -> orrery.v1.RouteRegistry
-	0,  // 11: orrery.engine.v1.Accounts.AddAccount:input_type -> orrery.engine.v1.AddAccountRequest
-	2,  // 12: orrery.engine.v1.Accounts.RenameAccount:input_type -> orrery.engine.v1.RenameAccountRequest
-	4,  // 13: orrery.engine.v1.Accounts.RemoveAccount:input_type -> orrery.engine.v1.RemoveAccountRequest
-	6,  // 14: orrery.engine.v1.Accounts.AddGroup:input_type -> orrery.engine.v1.AddGroupRequest
-	8,  // 15: orrery.engine.v1.Accounts.RenameGroup:input_type -> orrery.engine.v1.RenameGroupRequest
-	10, // 16: orrery.engine.v1.Accounts.RecolourGroup:input_type -> orrery.engine.v1.RecolourGroupRequest
-	12, // 17: orrery.engine.v1.Accounts.OrderGroups:input_type -> orrery.engine.v1.OrderGroupsRequest
-	14, // 18: orrery.engine.v1.Accounts.RemoveGroup:input_type -> orrery.engine.v1.RemoveGroupRequest
-	16, // 19: orrery.engine.v1.Accounts.SetAccountGroup:input_type -> orrery.engine.v1.SetAccountGroupRequest
-	18, // 20: orrery.engine.v1.Accounts.SetDefault:input_type -> orrery.engine.v1.SetDefaultRequest
-	20, // 21: orrery.engine.v1.Accounts.PutPin:input_type -> orrery.engine.v1.PutPinRequest
-	22, // 22: orrery.engine.v1.Accounts.RemovePin:input_type -> orrery.engine.v1.RemovePinRequest
-	24, // 23: orrery.engine.v1.Accounts.AnswerLimit:input_type -> orrery.engine.v1.AnswerLimitRequest
-	26, // 24: orrery.engine.v1.Accounts.ReplaceRoutes:input_type -> orrery.engine.v1.ReplaceRoutesRequest
-	28, // 25: orrery.engine.v1.Accounts.SetContextAccount:input_type -> orrery.engine.v1.SetContextAccountRequest
-	1,  // 26: orrery.engine.v1.Accounts.AddAccount:output_type -> orrery.engine.v1.AddAccountResponse
-	3,  // 27: orrery.engine.v1.Accounts.RenameAccount:output_type -> orrery.engine.v1.RenameAccountResponse
-	5,  // 28: orrery.engine.v1.Accounts.RemoveAccount:output_type -> orrery.engine.v1.RemoveAccountResponse
-	7,  // 29: orrery.engine.v1.Accounts.AddGroup:output_type -> orrery.engine.v1.AddGroupResponse
-	9,  // 30: orrery.engine.v1.Accounts.RenameGroup:output_type -> orrery.engine.v1.RenameGroupResponse
-	11, // 31: orrery.engine.v1.Accounts.RecolourGroup:output_type -> orrery.engine.v1.RecolourGroupResponse
-	13, // 32: orrery.engine.v1.Accounts.OrderGroups:output_type -> orrery.engine.v1.OrderGroupsResponse
-	15, // 33: orrery.engine.v1.Accounts.RemoveGroup:output_type -> orrery.engine.v1.RemoveGroupResponse
-	17, // 34: orrery.engine.v1.Accounts.SetAccountGroup:output_type -> orrery.engine.v1.SetAccountGroupResponse
-	19, // 35: orrery.engine.v1.Accounts.SetDefault:output_type -> orrery.engine.v1.SetDefaultResponse
-	21, // 36: orrery.engine.v1.Accounts.PutPin:output_type -> orrery.engine.v1.PutPinResponse
-	23, // 37: orrery.engine.v1.Accounts.RemovePin:output_type -> orrery.engine.v1.RemovePinResponse
-	25, // 38: orrery.engine.v1.Accounts.AnswerLimit:output_type -> orrery.engine.v1.AnswerLimitResponse
-	27, // 39: orrery.engine.v1.Accounts.ReplaceRoutes:output_type -> orrery.engine.v1.ReplaceRoutesResponse
-	29, // 40: orrery.engine.v1.Accounts.SetContextAccount:output_type -> orrery.engine.v1.SetContextAccountResponse
-	26, // [26:41] is the sub-list for method output_type
-	11, // [11:26] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	28, // 0: orrery.engine.v1.AddAccountResponse.account:type_name -> orrery.v1.Account
+	28, // 1: orrery.engine.v1.RenameAccountResponse.account:type_name -> orrery.v1.Account
+	29, // 2: orrery.engine.v1.AddGroupResponse.group:type_name -> orrery.v1.AccountGroup
+	29, // 3: orrery.engine.v1.RenameGroupResponse.group:type_name -> orrery.v1.AccountGroup
+	29, // 4: orrery.engine.v1.RecolourGroupResponse.group:type_name -> orrery.v1.AccountGroup
+	29, // 5: orrery.engine.v1.OrderGroupsResponse.groups:type_name -> orrery.v1.AccountGroup
+	28, // 6: orrery.engine.v1.SetAccountGroupResponse.account:type_name -> orrery.v1.Account
+	30, // 7: orrery.engine.v1.PutPinResponse.pin:type_name -> orrery.v1.Pin
+	31, // 8: orrery.engine.v1.ReplaceRoutesRequest.registry:type_name -> orrery.v1.RouteRegistry
+	31, // 9: orrery.engine.v1.ReplaceRoutesResponse.registry:type_name -> orrery.v1.RouteRegistry
+	0,  // 10: orrery.engine.v1.Accounts.AddAccount:input_type -> orrery.engine.v1.AddAccountRequest
+	2,  // 11: orrery.engine.v1.Accounts.RenameAccount:input_type -> orrery.engine.v1.RenameAccountRequest
+	4,  // 12: orrery.engine.v1.Accounts.RemoveAccount:input_type -> orrery.engine.v1.RemoveAccountRequest
+	6,  // 13: orrery.engine.v1.Accounts.AddGroup:input_type -> orrery.engine.v1.AddGroupRequest
+	8,  // 14: orrery.engine.v1.Accounts.RenameGroup:input_type -> orrery.engine.v1.RenameGroupRequest
+	10, // 15: orrery.engine.v1.Accounts.RecolourGroup:input_type -> orrery.engine.v1.RecolourGroupRequest
+	12, // 16: orrery.engine.v1.Accounts.OrderGroups:input_type -> orrery.engine.v1.OrderGroupsRequest
+	14, // 17: orrery.engine.v1.Accounts.RemoveGroup:input_type -> orrery.engine.v1.RemoveGroupRequest
+	16, // 18: orrery.engine.v1.Accounts.SetAccountGroup:input_type -> orrery.engine.v1.SetAccountGroupRequest
+	18, // 19: orrery.engine.v1.Accounts.SetDefault:input_type -> orrery.engine.v1.SetDefaultRequest
+	20, // 20: orrery.engine.v1.Accounts.PutPin:input_type -> orrery.engine.v1.PutPinRequest
+	22, // 21: orrery.engine.v1.Accounts.RemovePin:input_type -> orrery.engine.v1.RemovePinRequest
+	24, // 22: orrery.engine.v1.Accounts.AnswerLimit:input_type -> orrery.engine.v1.AnswerLimitRequest
+	26, // 23: orrery.engine.v1.Accounts.ReplaceRoutes:input_type -> orrery.engine.v1.ReplaceRoutesRequest
+	1,  // 24: orrery.engine.v1.Accounts.AddAccount:output_type -> orrery.engine.v1.AddAccountResponse
+	3,  // 25: orrery.engine.v1.Accounts.RenameAccount:output_type -> orrery.engine.v1.RenameAccountResponse
+	5,  // 26: orrery.engine.v1.Accounts.RemoveAccount:output_type -> orrery.engine.v1.RemoveAccountResponse
+	7,  // 27: orrery.engine.v1.Accounts.AddGroup:output_type -> orrery.engine.v1.AddGroupResponse
+	9,  // 28: orrery.engine.v1.Accounts.RenameGroup:output_type -> orrery.engine.v1.RenameGroupResponse
+	11, // 29: orrery.engine.v1.Accounts.RecolourGroup:output_type -> orrery.engine.v1.RecolourGroupResponse
+	13, // 30: orrery.engine.v1.Accounts.OrderGroups:output_type -> orrery.engine.v1.OrderGroupsResponse
+	15, // 31: orrery.engine.v1.Accounts.RemoveGroup:output_type -> orrery.engine.v1.RemoveGroupResponse
+	17, // 32: orrery.engine.v1.Accounts.SetAccountGroup:output_type -> orrery.engine.v1.SetAccountGroupResponse
+	19, // 33: orrery.engine.v1.Accounts.SetDefault:output_type -> orrery.engine.v1.SetDefaultResponse
+	21, // 34: orrery.engine.v1.Accounts.PutPin:output_type -> orrery.engine.v1.PutPinResponse
+	23, // 35: orrery.engine.v1.Accounts.RemovePin:output_type -> orrery.engine.v1.RemovePinResponse
+	25, // 36: orrery.engine.v1.Accounts.AnswerLimit:output_type -> orrery.engine.v1.AnswerLimitResponse
+	27, // 37: orrery.engine.v1.Accounts.ReplaceRoutes:output_type -> orrery.engine.v1.ReplaceRoutesResponse
+	24, // [24:38] is the sub-list for method output_type
+	10, // [10:24] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_orrery_engine_v1_accounts_proto_init() }
@@ -1686,7 +1575,7 @@ func file_orrery_engine_v1_accounts_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_engine_v1_accounts_proto_rawDesc), len(file_orrery_engine_v1_accounts_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -21,9 +21,4 @@ public interface RoutesClientInterface {
    *  Replace stores the route registry given in place of the one stored and returns it as stored.
    */
   public suspend fun replace(request: RoutesReplaceRequest, headers: Headers = emptyMap()): ResponseMessage<RoutesReplaceResponse>
-
-  /**
-   *  SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-   */
-  public suspend fun setContextAccount(request: RoutesSetContextAccountRequest, headers: Headers = emptyMap()): ResponseMessage<RoutesSetContextAccountResponse>
 }

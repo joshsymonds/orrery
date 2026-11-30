@@ -58,9 +58,6 @@ service Routes {
 
   // Replace stores the route registry given in place of the one stored and returns it as stored.
   rpc Replace(RoutesReplaceRequest) returns (RoutesReplaceResponse);
-
-  // SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-  rpc SetContextAccount(RoutesSetContextAccountRequest) returns (RoutesSetContextAccountResponse);
 }
 
 // Pins keeps the directory pins: the account each directory sends its requests to, and the answers that resolve a
@@ -395,8 +392,11 @@ message RouteSubagents {
   map<string, string> models = 3;
 }
 
-// RouteContext chooses the seats a request goes through, by the model it names and by the account it sends.
+// RouteContext chooses the seats a request goes through, by the model it names.
 message RouteContext {
+  reserved 5;
+  reserved "account";
+
   // The context's id.
   string id = 1;
 
@@ -408,9 +408,6 @@ message RouteContext {
 
   // How the context's subagents are sent, or unset when they follow the context's own choices.
   RouteSubagents subagents = 4;
-
-  // The id of the account whose token the context's forward seats send; empty means the caller's own login.
-  string account = 5;
 }
 
 // RouteRegistry is the whole route registry: the seats and the contexts that choose among them.
@@ -442,21 +439,6 @@ message RoutesReplaceRequest {
 
 // RoutesReplaceResponse carries the route registry as it was stored.
 message RoutesReplaceResponse {
-  // The route registry.
-  RouteRegistry registry = 1;
-}
-
-// RoutesSetContextAccountRequest names the context and the account its forward seats send.
-message RoutesSetContextAccountRequest {
-  // The context's id.
-  string context = 1;
-
-  // The id of the account whose token the context's forward seats send; empty means the caller's own login.
-  string account = 2;
-}
-
-// RoutesSetContextAccountResponse carries the route registry as it stands after the account was set.
-message RoutesSetContextAccountResponse {
   // The route registry.
   RouteRegistry registry = 1;
 }

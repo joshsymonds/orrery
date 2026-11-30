@@ -67,9 +67,6 @@ const (
 	RoutesGetProcedure = "/orrery.v1.Routes/Get"
 	// RoutesReplaceProcedure is the fully-qualified name of the Routes's Replace RPC.
 	RoutesReplaceProcedure = "/orrery.v1.Routes/Replace"
-	// RoutesSetContextAccountProcedure is the fully-qualified name of the Routes's SetContextAccount
-	// RPC.
-	RoutesSetContextAccountProcedure = "/orrery.v1.Routes/SetContextAccount"
 	// PinsListProcedure is the fully-qualified name of the Pins's List RPC.
 	PinsListProcedure = "/orrery.v1.Pins/List"
 	// PinsPutProcedure is the fully-qualified name of the Pins's Put RPC.
@@ -502,8 +499,6 @@ type RoutesClient interface {
 	Get(context.Context, *connect.Request[v1.RoutesGetRequest]) (*connect.Response[v1.RoutesGetResponse], error)
 	// Replace stores the route registry given in place of the one stored and returns it as stored.
 	Replace(context.Context, *connect.Request[v1.RoutesReplaceRequest]) (*connect.Response[v1.RoutesReplaceResponse], error)
-	// SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-	SetContextAccount(context.Context, *connect.Request[v1.RoutesSetContextAccountRequest]) (*connect.Response[v1.RoutesSetContextAccountResponse], error)
 }
 
 // NewRoutesClient constructs a client for the orrery.v1.Routes service. By default, it uses the
@@ -529,20 +524,13 @@ func NewRoutesClient(httpClient connect.HTTPClient, baseURL string, opts ...conn
 			connect.WithSchema(routesMethods.ByName("Replace")),
 			connect.WithClientOptions(opts...),
 		),
-		setContextAccount: connect.NewClient[v1.RoutesSetContextAccountRequest, v1.RoutesSetContextAccountResponse](
-			httpClient,
-			baseURL+RoutesSetContextAccountProcedure,
-			connect.WithSchema(routesMethods.ByName("SetContextAccount")),
-			connect.WithClientOptions(opts...),
-		),
 	}
 }
 
 // routesClient implements RoutesClient.
 type routesClient struct {
-	get               *connect.Client[v1.RoutesGetRequest, v1.RoutesGetResponse]
-	replace           *connect.Client[v1.RoutesReplaceRequest, v1.RoutesReplaceResponse]
-	setContextAccount *connect.Client[v1.RoutesSetContextAccountRequest, v1.RoutesSetContextAccountResponse]
+	get     *connect.Client[v1.RoutesGetRequest, v1.RoutesGetResponse]
+	replace *connect.Client[v1.RoutesReplaceRequest, v1.RoutesReplaceResponse]
 }
 
 // Get calls orrery.v1.Routes.Get.
@@ -555,19 +543,12 @@ func (c *routesClient) Replace(ctx context.Context, req *connect.Request[v1.Rout
 	return c.replace.CallUnary(ctx, req)
 }
 
-// SetContextAccount calls orrery.v1.Routes.SetContextAccount.
-func (c *routesClient) SetContextAccount(ctx context.Context, req *connect.Request[v1.RoutesSetContextAccountRequest]) (*connect.Response[v1.RoutesSetContextAccountResponse], error) {
-	return c.setContextAccount.CallUnary(ctx, req)
-}
-
 // RoutesHandler is an implementation of the orrery.v1.Routes service.
 type RoutesHandler interface {
 	// Get returns the route registry as it stands.
 	Get(context.Context, *connect.Request[v1.RoutesGetRequest]) (*connect.Response[v1.RoutesGetResponse], error)
 	// Replace stores the route registry given in place of the one stored and returns it as stored.
 	Replace(context.Context, *connect.Request[v1.RoutesReplaceRequest]) (*connect.Response[v1.RoutesReplaceResponse], error)
-	// SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-	SetContextAccount(context.Context, *connect.Request[v1.RoutesSetContextAccountRequest]) (*connect.Response[v1.RoutesSetContextAccountResponse], error)
 }
 
 // NewRoutesHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -589,20 +570,12 @@ func NewRoutesHandler(svc RoutesHandler, opts ...connect.HandlerOption) (string,
 		connect.WithSchema(routesMethods.ByName("Replace")),
 		connect.WithHandlerOptions(opts...),
 	)
-	routesSetContextAccountHandler := connect.NewUnaryHandler(
-		RoutesSetContextAccountProcedure,
-		svc.SetContextAccount,
-		connect.WithSchema(routesMethods.ByName("SetContextAccount")),
-		connect.WithHandlerOptions(opts...),
-	)
 	return "/orrery.v1.Routes/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RoutesGetProcedure:
 			routesGetHandler.ServeHTTP(w, r)
 		case RoutesReplaceProcedure:
 			routesReplaceHandler.ServeHTTP(w, r)
-		case RoutesSetContextAccountProcedure:
-			routesSetContextAccountHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -618,10 +591,6 @@ func (UnimplementedRoutesHandler) Get(context.Context, *connect.Request[v1.Route
 
 func (UnimplementedRoutesHandler) Replace(context.Context, *connect.Request[v1.RoutesReplaceRequest]) (*connect.Response[v1.RoutesReplaceResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Routes.Replace is not implemented"))
-}
-
-func (UnimplementedRoutesHandler) SetContextAccount(context.Context, *connect.Request[v1.RoutesSetContextAccountRequest]) (*connect.Response[v1.RoutesSetContextAccountResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Routes.SetContextAccount is not implemented"))
 }
 
 // PinsClient is a client for the orrery.v1.Pins service.
