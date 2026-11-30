@@ -1721,6 +1721,15 @@ WHERE steps.epic = sqlc.arg(epic) AND steps.caller <> ''
   AND NOT EXISTS (SELECT 1 FROM steps AS own WHERE own.id = steps.caller AND own.epic = sqlc.arg(epic))
 ORDER BY steps.caller;
 
+-- name: ListStepEpicsOfClaudeSessions :many
+SELECT DISTINCT sessions.claude_session, steps.epic
+FROM steps JOIN sessions ON sessions.id = steps.id
+WHERE sessions.claude_session IN (sqlc.slice(claude_sessions))
+ORDER BY sessions.claude_session, steps.epic;
+
+-- name: ListBilledAccountSeats :many
+SELECT id, seat FROM llm_accounts WHERE kind = 'billed' AND seat <> '' ORDER BY id;
+
 -- name: InsertCallerEvent :exec
 INSERT INTO caller_events (event, session, at)
 SELECT sqlc.arg(event), sqlc.arg(session), sqlc.arg(at)
