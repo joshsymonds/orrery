@@ -497,6 +497,106 @@ func waitWakeCause(wait Wait, condition int, phase string, at time.Time) string 
 	)
 }
 
+// The readings a ref condition of a standing wait keeps as its seen reading, which a check's cause quotes. A reading that
+// holds the condition, or says it could not be read, wakes the planner once: a read that makes such a reading wakes it
+// only when the wait's last reading was neither (ReadingWakes). A reading that does not hold wakes nothing.
+const (
+	readingHolds   = "holds: "
+	readingNotHeld = "does not hold: "
+	readingUnread  = "cannot be read: "
+)
+
+// HeldReading is the reading of a ref condition that holds. detail names the ref and the commit it holds at.
+func HeldReading(detail string) string {
+	return readingHolds + detail
+}
+
+// NotHeldReading is the reading of a ref condition that does not hold. detail says what the read saw.
+func NotHeldReading(detail string) string {
+	return readingNotHeld + detail
+}
+
+// UnreadReading is the reading of a ref condition that could not be read. reason says why.
+func UnreadReading(reason string) string {
+	return readingUnread + reason
+}
+
+// ReadingWakes reports whether reading holds a ref condition or says it could not be read, the readings that wake the
+// planner.
+func ReadingWakes(reading string) bool {
+	return strings.HasPrefix(reading, readingHolds) || ReadingUnread(reading)
+}
+
+// ReadingUnread reports whether reading says a ref condition could not be read. A wait reads no more for such a condition.
+func ReadingUnread(reading string) bool {
+	return strings.HasPrefix(reading, readingUnread)
+}
+
+// WakeWaitRef records reading as the seen reading of ref condition condition, the index in Until, of the standing wait seq
+// of epic, in one write. When wake is set, the write also adds the pending trigger wait:<seq>:<n> that wakes the planner of
+// epic, with n the wait's wakes plus one, and counts the wake. Its cause names the wait's words, the condition, what the
+// reading says and the time left to the deadline. The write writes nothing when the wait is no longer standing or is not
+// seq, or when reading is the one the wait keeps and wake is not set. A condition that names an epic is an error.
+func (s *Store) WakeWaitRef(
+	ctx context.Context, epic string, seq int64, condition int, reading string, wake bool, at time.Time,
+) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		wait, found, err := standingWaitIn(ctx, queries, epic)
+		if err != nil || !found || wait.Seq != seq {
+			return err
+		}
+		if condition < 0 || condition >= len(wait.Until) || wait.Until[condition].Epic != "" {
+			return fmt.Errorf("condition %d of wait %d of epic %s names no ref", condition, seq, epic)
+		}
+		if !wake && condition < len(wait.Seen) && wait.Seen[condition] == reading {
+			return nil
+		}
+		seen := make([]string, len(wait.Until))
+		copy(seen, wait.Seen)
+		seen[condition] = reading
+		encoded, err := json.Marshal(seen)
+		if err != nil {
+			return fmt.Errorf("encode seen of wait %d of epic %s: %w", seq, epic, err)
+		}
+		wakes := wait.Wakes
+		if wake {
+			wakes++
+		}
+		if err = queries.SetEpicWaitWake(ctx, sqlcgen.SetEpicWaitWakeParams{
+			Seen: string(encoded), Wakes: wakes, Epic: epic, Seq: seq,
+		}); err != nil {
+			return fmt.Errorf("record reading of wait %d of epic %s: %w", seq, epic, err)
+		}
+		if !wake {
+			return nil
+		}
+		id := fmt.Sprintf("wait:%d:%d", seq, wakes)
+		return insertTrigger(ctx, queries, epic, id, refWakeCause(wait, condition, reading, at), at)
+	})
+}
+
+// refWakeCause is the cause of the trigger that wakes the planner for ref condition condition of wait, whose reading is
+// reading: the condition as its repository and ref, what the reading says, and the time left to the wait's deadline.
+func refWakeCause(wait Wait, condition int, reading string, at time.Time) string {
+	left := max(wait.Deadline.Sub(at), 0)
+	ref := wait.Until[condition]
+	return fmt.Sprintf(
+		"Waiting for %q, and its condition {repository: %s, ref: %s} %s. %s left to the deadline.",
+		wait.For, ref.Repository, ref.Ref, reading, left.Round(time.Second),
+	)
+}
+
+// PassedReleaseRuns returns how many release runs of every epic passed. It moves when a release step passes, and the
+// interpreter then reads the ref conditions of the standing waits again (see passRefs).
+func (s *Store) PassedReleaseRuns(ctx context.Context) (int64, error) {
+	var passed int64
+	row := s.read.QueryRowContext(ctx, "SELECT COUNT(*) FROM epic_release_runs WHERE passed")
+	if err := row.Scan(&passed); err != nil {
+		return 0, fmt.Errorf("count passed release runs: %w", err)
+	}
+	return passed, nil
+}
+
 // standingWaitIn returns the standing wait epic holds, as the caller's write reads it, and false when it holds none.
 func standingWaitIn(ctx context.Context, queries *sqlcgen.Queries, epic string) (Wait, bool, error) {
 	row, err := queries.GetStandingEpicWait(ctx, epic)
