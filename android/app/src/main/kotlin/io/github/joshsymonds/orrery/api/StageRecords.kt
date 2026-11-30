@@ -20,7 +20,9 @@ data class RecordMakerRow(
  * One step a design's stage started, oldest first, as the design's Research and Steelman sections list it (O.researchList
  * and O.steelman in design.js). [step] is the step's id and [kind] the stage tool that started it. [subject] is what the
  * step looks into. [created] is when it started, in unix seconds. [status] and [report] are empty until it returns, [verdict]
- * is set only for a steelman pass, and [counted] is whether it counts toward the design's budget of passes.
+ * is set only for a steelman pass, and [counted] is whether it counts toward the design's budget of passes. [ended] is when
+ * the step ended, in unix seconds, 0 while it runs; [reason] is why it failed or ended without a return, empty while it runs
+ * and when it returned; [reads] are the contracts its stage read it over, empty while it runs.
  */
 data class DesignStepRow(
     val step: String = "",
@@ -31,6 +33,15 @@ data class DesignStepRow(
     val report: String = "",
     val verdict: String = "",
     val counted: Boolean = false,
+    val ended: Long = 0L,
+    val reason: String = "",
+    val reads: List<DesignStepReadRow> = emptyList(),
+)
+
+/** A contract a design step was read over: its [contract] id and the [version] of it the step read, 0 for a draft. */
+data class DesignStepReadRow(
+    val contract: String = "",
+    val version: Long = 0L,
 )
 
 /**

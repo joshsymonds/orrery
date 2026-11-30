@@ -164,12 +164,15 @@ private fun rowCountOf(detail: EpicDetail, now: Long): String {
 
 private const val PROVEN = "proven"
 
-// The state word of an epic: ended with gaps once its outcome says so, live or not; shipped or ended short once it has
-// ended; paused by you or on a usage limit, then parked; then the part of its track its phase is in. An epic with no
-// detail has none while it is live.
+// The state word of an epic: ended with gaps once its outcome says so, live or not; once it has ended, released and the
+// version it released (shipped when it holds no release tag) or ended short; paused by you or on a usage limit, then
+// parked; then the part of its track its phase is in. An epic with no detail has none while it is live.
 private fun stateWordOf(listed: EpicRow, detail: EpicDetail?): String {
     if (listed.outcome == ENDED_WITH_GAPS) return "ended with gaps"
-    if (!listed.live) return if (listed.outcome == RELEASED) "shipped" else "ended short"
+    if (!listed.live) {
+        if (listed.outcome != RELEASED) return "ended short"
+        return if (listed.releaseTag.isEmpty()) "shipped" else releasedWordsOf(listed.releaseTag)
+    }
     if (listed.paused) return if (listed.pauseSource == PAUSED_BY_LIMIT) "paused on a usage limit" else "paused by you"
     if (listed.parked.isNotEmpty()) return "parked"
     return if (detail == null) "" else trackPartOf(listed.outcome, detail) ?: ""

@@ -53,6 +53,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DesignChoice as DesignChoicePr
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract as DesignContractProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDecision as DesignDecisionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDelegation as DesignDelegationProto
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft as DesignDraftProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLedgerItem as DesignLedgerItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLogLine as DesignLogLineProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion as DesignQuestionProto
@@ -650,6 +651,8 @@ data class StepRow(
  * repository path. [paused] and [pauseSource] say whether, and why, the epic is paused. [parked] is why the epic is
  * parked, empty when it is not. [openQuestions] counts the questions still open. [host] is the orrery name of the host
  * the epic lives on, empty when none. [created] is when the epic was created, in unix seconds; 0 when unknown.
+ * [releaseTag] is the tag the epic's release tag step names, as stored, whether it pushed it or found it already holding
+ * the candidate; empty until such a step passed.
  */
 data class EpicRow(
     val id: String,
@@ -671,6 +674,7 @@ data class EpicRow(
     val openQuestions: Int = 0,
     val host: String = "",
     val created: Long = 0L,
+    val releaseTag: String = "",
 )
 
 /**
@@ -731,7 +735,10 @@ data class DesignContractRow(
 /**
  * One design as Designs.List serves it: its [conversation] that works it, its [created] time in unix seconds, its
  * [state] phrase, and its [contracts] in the order served. [ofOne] is true for a design of one: the contract that reads
- * as it was proposed with no design.
+ * as it was proposed with no design. [idea] is what was asked, as the Director wrote it, empty for a design created
+ * before the idea was recorded and for a design of one; [ideaMessages] are the unix seconds of the owner's messages it
+ * came from, [ideaWriter] the session that wrote it and [ideaTime] when it was written. [drafts] are the contracts its
+ * stage is writing and has not yet proposed, apart from [contracts], by when each was first written.
  */
 data class DesignRow(
     val id: String,
@@ -741,6 +748,25 @@ data class DesignRow(
     val ofOne: Boolean,
     val state: String,
     val contracts: List<DesignContractRow>,
+    val idea: String = "",
+    val ideaMessages: List<Long> = emptyList(),
+    val ideaWriter: String = "",
+    val ideaTime: Long = 0L,
+    val drafts: List<DesignDraftRow> = emptyList(),
+)
+
+/**
+ * A contract a design's stage is writing and has not yet proposed, as Designs.List serves it in the design's drafts: its
+ * [id], [title], the [repository] it changes and its level of [care], empty until it is rated. [created] is when it was
+ * first written and [updated] when it was last written, in unix seconds.
+ */
+data class DesignDraftRow(
+    val id: String,
+    val title: String = "",
+    val repository: String = "",
+    val care: String = "",
+    val created: Long = 0L,
+    val updated: Long = 0L,
 )
 
 /** One decision a contract's version asks the owner to answer. [answer] is "" while the decision is open. */
@@ -2135,6 +2161,7 @@ class OrreryClient(
             openQuestions = openQuestions,
             host = host,
             created = created,
+            releaseTag = releaseTag,
         )
 
     private fun ContractProto.toContractRow(): ContractRow =
@@ -2160,7 +2187,15 @@ class OrreryClient(
             ofOne = ofOne,
             state = state,
             contracts = contractsList.map { it.toDesignContractRow() },
+            idea = idea,
+            ideaMessages = ideaMessagesList.toList(),
+            ideaWriter = ideaWriter,
+            ideaTime = ideaTime,
+            drafts = draftsList.map { it.toDesignDraftRow() },
         )
+
+    private fun DesignDraftProto.toDesignDraftRow(): DesignDraftRow =
+        DesignDraftRow(id = id, title = title, repository = repository, care = care, created = created, updated = updated)
 
     private fun DesignContractProto.toDesignContractRow(): DesignContractRow =
         DesignContractRow(
@@ -2281,6 +2316,9 @@ class OrreryClient(
             report = report,
             verdict = verdict,
             counted = counted,
+            ended = ended,
+            reason = reason,
+            reads = readsList.map { DesignStepReadRow(contract = it.contract, version = it.version) },
         )
 
     private fun DesignQuestionProto.toDesignQuestionRow(designId: String): DesignQuestionRow =

@@ -164,7 +164,8 @@ internal data class ContractView(
  * designs list holds it, [listed]; the Gets of the design's other proposed contracts, [siblings]; the version the owner
  * [picked] to read, null for the newest; whether its conversation is [live]; whether a press is [sending] and whether that
  * press is an Accept, [accepting]; the [newer] version an Accept found, as the version read and the newest; whether the
- * contract has an epic, [epic], with the epic's detail when read; and the conversation's name, [writer].
+ * contract has an epic, [epic], with the epic's detail when read; and the conversation's name, [writer]. [rimOf] and
+ * [releaseTagOf] are the rim and the release tag of an epic, by its id, that the band's chips read.
  */
 internal data class ContractInput(
     val record: ContractRecordRow,
@@ -181,6 +182,7 @@ internal data class ContractInput(
     val writer: String? = null,
     val zone: ZoneId = ZoneId.systemDefault(),
     val rimOf: (String) -> EpicMarkModel? = { null },
+    val releaseTagOf: (String) -> String = { "" },
 )
 
 /** Each stored version as a body, oldest first. */
@@ -310,19 +312,23 @@ private fun delegatedOf(design: DesignRecordRow?, contract: String, zone: ZoneId
     return DelegatedView(marks, "Under it the Director ${listWords(parts)}.")
 }
 
-/** The band of the [listed] design's contracts in start order, with [id] current; each proposed one stands by its Get. */
+/**
+ * The band of the [listed] design's contracts in start order, with [id] current; each proposed one stands by its Get, and
+ * a released one says the release tag its epic holds ([releaseTagOf], by the epic's id).
+ */
 private fun bandOf(
     listed: DesignRow?,
     id: String,
     record: ContractRecordRow?,
     siblings: Map<String, ContractRecordRow>,
     rimOf: (String) -> EpicMarkModel?,
+    releaseTagOf: (String) -> String,
 ): List<BandChip> {
     // The stand-in of a contract proposed with no design is no design: its contract has no band (audit 1 H12).
     val design = listed?.takeUnless(::isStandIn) ?: return emptyList()
     val gets = if (record == null) siblings else siblings + (id to record)
     return inStartOrder(design).map { contract ->
-        val stand = standOf(contract, design.contracts, gets)
+        val stand = standOf(contract, design.contracts, gets, contract.epic.takeIf { it.isNotEmpty() }?.let(releaseTagOf).orEmpty())
         val rim = contract.epic.takeIf { it.isNotEmpty() }?.let { epic -> rimOf(epic) ?: epicMarkOf(emptyList(), "") }
         BandChip(contract.id, contractSlug(contract.id), stand.words, stand.tone, contract.id == id, rim)
     }
@@ -352,6 +358,8 @@ internal fun contractViewOf(input: ContractInput): ContractView {
     val steps = input.design?.stage?.steps.orEmpty()
     val delegations = input.design?.delegations.orEmpty()
     val member = input.listed?.contracts?.firstOrNull { it.id == contract.id }
+    // An epic's release tag: the contract's own epic's from its detail when read, any other's as the caller holds it.
+    val releaseTagOf: (String) -> String = { epic -> input.epic?.epic?.takeIf { it.id == epic }?.releaseTag ?: input.releaseTagOf(epic) }
 
     val struckRemoving = decisionsOfAdditions(
         record.stage.writes,
@@ -469,7 +477,7 @@ internal fun contractViewOf(input: ContractInput): ContractView {
         foot = foot,
         canSetAside = isNewest && (proposed || (accepted && !input.hasEpic)) && newest != null,
         canReopen = isNewest && contract.state == "set_aside",
-        band = bandOf(input.listed, contract.id, record, input.siblings, input.rimOf),
+        band = bandOf(input.listed, contract.id, record, input.siblings, input.rimOf, releaseTagOf),
         delegated = delegatedOf(input.design, contract.id, zone),
     )
 }
@@ -483,7 +491,7 @@ private fun reopenedWords(reopened: Reopened, zone: ZoneId): String {
 
 /**
  * The epic's words in the decision line: where it stands, by its design's listing, with how many of its requirements are
- * proven, or, for a contract its design does not list, the epic's own state.
+ * proven, or, for a contract its design does not list, the epic's own state; a released epic with the release tag it holds.
  */
 private fun epicLineWords(
     member: DesignContractRow?,
@@ -493,11 +501,12 @@ private fun epicLineWords(
 ): String {
     val requirements = epic?.requirements.orEmpty()
     val proven = if (requirements.isEmpty()) "" else " · ${requirements.count { it.state == "proven" }} of ${requirements.size} proven"
+    val releaseTag = epic?.epic?.releaseTag.orEmpty()
     if (member == null || listed == null) {
         val state = epic?.let(::epicStateOf).orEmpty()
-        return "${state.ifEmpty { "accepted" }}$proven"
+        return "${if (state == "released") releasedWordsOf(releaseTag) else state.ifEmpty { "accepted" }}$proven"
     }
-    val state = standOf(member, listed.contracts, mapOf(member.id to record)).words
+    val state = standOf(member, listed.contracts, mapOf(member.id to record), releaseTag).words
     return if (state.startsWith("waits")) state else "$state$proven"
 }
 
@@ -551,7 +560,7 @@ internal class RecordWays(
  * its id, and is called off the main thread. [now], in unix seconds, is what a held requirement's wait reads. [missing],
  * when given, is drawn in place of the not-proposed note for a contract Contracts.Get does not hold. [onRead] is given each
  * Get as it lands, so what holds the contract's head reads the same one. [rimOf] is the rim of an epic, by its id, that
- * a band chip leads with, when the caller holds its detail.
+ * a band chip leads with, when the caller holds its detail, and [releaseTagOf] the release tag that epic holds.
  *
  * Accept re-reads the contract at the press and sends one Accept only while it is still proposed at the version drawn; a
  * newer version sends nothing and says so. Set aside, Reopen, Keep and Strike each send one call, nothing shows done until
@@ -574,6 +583,7 @@ internal fun ContractRecord(
     missing: (@Composable () -> Unit)? = null,
     onRead: (ContractRecordRow) -> Unit = {},
     rimOf: (String) -> EpicMarkModel? = { null },
+    releaseTagOf: (String) -> String = { "" },
 ) {
     val scope = rememberCoroutineScope()
     var read by remember(id) { mutableStateOf<RecordRead>(RecordRead.Loading) }
@@ -641,7 +651,7 @@ internal fun ContractRecord(
     }
     if (current !is RecordRead.Read) {
         // The band is read from the design's listing, so it stands while the contract is read, or cannot be.
-        val band = bandOf(listed, id, null, siblings, rimOf)
+        val band = bandOf(listed, id, null, siblings, rimOf, releaseTagOf)
         val note: @Composable (Modifier) -> Unit = { noteModifier ->
             if (current == RecordRead.Missing && missing != null) missing() else ContractPageNote(current, noteModifier, ways.onTalk)
         }
@@ -673,6 +683,7 @@ internal fun ContractRecord(
             epic = epic,
             writer = writer,
             rimOf = rimOf,
+            releaseTagOf = releaseTagOf,
         ),
     )
 

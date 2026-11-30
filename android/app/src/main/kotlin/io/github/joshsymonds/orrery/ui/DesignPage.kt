@@ -43,9 +43,11 @@ import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.DesignApproachRow
 import io.github.joshsymonds.orrery.api.DesignChoiceRow
 import io.github.joshsymonds.orrery.api.DesignContractRow
+import io.github.joshsymonds.orrery.api.DesignDraftRow
 import io.github.joshsymonds.orrery.api.DesignLogRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
+import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
@@ -79,11 +81,17 @@ internal const val DESIGN_NOW_TAG = "design-now"
 /** The tag prefix of a need line under Now, followed by its place in the list, counted from 0 (O.needs in design.js). */
 internal const val DESIGN_NEED_TAG_PREFIX = "design-need:"
 
+/** The tag of the lede's idea: what the owner asked for, as the Director wrote it (O.designBody's idea in design.js). */
+internal const val DESIGN_IDEA_TAG = "design-idea"
+
 /** The tag of the lede's door to the conversation that works the design. */
 internal const val DESIGN_DOOR_TAG = "design-door"
 
 /** The tag prefix of a contract's row, followed by the contract's id. Tapping the row opens the contract. */
 internal const val DESIGN_CONTRACT_TAG_PREFIX = "design-contract:"
+
+/** The tag prefix of a draft's row, being drafted, followed by the draft's id. Tapping the row opens the contract. */
+internal const val DESIGN_DRAFT_TAG_PREFIX = "design-draft:"
 
 /** The tag prefix of the well under an accepted contract's row that holds its epic's row, followed by the contract's id. */
 internal const val DESIGN_EPIC_WELL_TAG_PREFIX = "design-epic-well:"
@@ -147,9 +155,9 @@ internal class DesignCardFacts(
 
 /**
  * A design's page, the record round 8 draws for a design (O.designPage and O.designBody in design.js), in its order: the
- * delegation's banner and the door to the conversation that works it; the stage strip with the phone's line under it;
- * Now, with its sentence and what waits on the owner; what the Director decided for him; the contracts in start order;
- * the steelman; the approach; the questions; the research; the log. A part the record does not hold is not drawn. [record]
+ * delegation's banner, what the owner asked for, and the door to the conversation that works it; the stage strip with the phone's line under it;
+ * Now, with its sentence and what waits on the owner; what the Director decided for him; the contracts in start order,
+ * then the drafts being drafted; the steelman; the approach; the questions; the research; the log. A part the record does not hold is not drawn. [record]
  * is the design and what it holds, read at [now] in unix seconds. [thread] draws a question's thread, [onOpenContract]
  * opens a contract by its id, [card] is what the contracts' rows draw beside it, [door] the conversation that works it,
  * [continuation] the way on once that conversation has ended (null while it runs or when the design is not open), and
@@ -196,6 +204,7 @@ internal fun DesignPage(
                 val decided = record.delegations.any { it.decisions.isNotEmpty() }
                 DelegatedBanner(delegated, onDecided = if (decided) ({ goTo(ANCHOR_DECIDED) }) else null)
             }
+            if (record.design.idea.isNotEmpty()) IdeaBlock(record.design)
             if (door != null) DesignDoorLine(door, now)
             if (stage == null) {
                 Text(STAGE_NOT_SERVED, modifier = Modifier.testTag(DESIGN_STAGE_NOTE_TAG), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
@@ -220,7 +229,7 @@ internal fun DesignPage(
                 }
             }
             DecidedForYou(record, anchors, onOpenContract = onOpenContract, onGo = goTo)
-            DesignContracts(contracts, card, now, anchors, onOpenContract)
+            DesignContracts(record.design, card, now, anchors, onOpenContract)
             if (stage != null) DesignSteelman(stage, record.log, now, anchors, record.design.id, onAbout)
             DesignApproaches(record.approaches, record.choice, shownStage.steps, anchors)
             if (stage != null) DesignQuestions(stage.questions, anchors, thread)
@@ -449,19 +458,55 @@ private fun EndedHint(continuation: DesignContinuation) {
     (continuation.send as? ThreadSend.Failed)?.let { InlineNote(it.reason, NoteTone.Error, icon = true) }
 }
 
+// ---------- what was asked ----------
+
+/**
+ * When a design's idea was written, for its why line: the newest of the owner's messages it came from, or the time it was
+ * written when it names no message (ideaTimeOf in web/src/designpage.tsx).
+ */
+internal fun ideaTimeOf(design: DesignRow): Long = design.ideaMessages.maxOrNull() ?: design.ideaTime
+
+// IdeaBlock draws a design's idea in the lede (round 8, the idea block): on the owner's rail, its label, what was asked,
+// with its code drawn as code, and a why line that says the Director wrote it from this conversation, and when.
+@Composable
+private fun IdeaBlock(design: DesignRow) {
+    RailRow(rail = Rail.YOU, modifier = Modifier.testTag(DESIGN_IDEA_TAG).semantics(mergeDescendants = true) {}) {
+        Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+            Text("What you asked for".inLabelCase(), color = OrreryTokens.Role.you, style = OrreryTokens.Type.label)
+            Text(codeSpans(design.idea), color = OrreryTokens.Ink.one, style = OrreryTokens.Type.body)
+            Text(
+                "written by the Director from this conversation, ${contractClock(ideaTimeOf(design))}",
+                color = OrreryTokens.Ink.three,
+                style = OrreryTokens.Type.small,
+            )
+        }
+    }
+}
+
 // ---------- the contracts ----------
 
+/**
+ * The contracts section's note: the contracts counted by their state, then the drafts as being drafted (round 8's
+ * contractsNote), each part left out when there are none of it.
+ */
+internal fun contractsSectionNoteOf(design: DesignRow, gets: Map<String, ContractRecordRow>): String = dotted(
+    if (design.contracts.isEmpty()) "" else contractsNoteOf(design.contracts, gets),
+    if (design.drafts.isEmpty()) "" else "${design.drafts.size} being drafted",
+)
+
 // DesignContracts draws the design's contracts in start order (round 8, "Contracts and their epics"): each a short block
-// on the phone, with no heads, then the order note. An accepted contract's row heads its epic's row in a well.
+// on the phone, with no heads, then the design's drafts, each a row being drafted, then the order note. An accepted
+// contract's row heads its epic's row in a well. A design with neither contracts nor drafts draws no section.
 @Composable
 private fun DesignContracts(
-    contracts: List<DesignContractRow>,
+    design: DesignRow,
     card: DesignCardFacts,
     now: Long,
     anchors: PageAnchors,
     onOpenContract: (String) -> Unit,
 ) {
-    if (contracts.isEmpty()) return
+    val contracts = design.contracts
+    if (contracts.isEmpty() && design.drafts.isEmpty()) return
     val ordered = contracts.sortedBy { it.position }
     DesignSection(
         name = "contracts",
@@ -469,11 +514,12 @@ private fun DesignContracts(
         hue = SectionHue.FOUR,
         title = if (contracts.any { it.epic.isNotEmpty() }) "Contracts and their epics" else "Contracts",
         anchors = anchors,
-        note = AnnotatedString(contractsNoteOf(contracts, card.gets)),
+        note = AnnotatedString(contractsSectionNoteOf(design, card.gets)),
     ) {
         ordered.forEach { contract ->
             DesignContractRowBlock(contract, ordered, card, now, onOpenContract)
         }
+        design.drafts.forEach { draft -> DraftRowBlock(draft, onOpenContract) }
         Text(
             "The Director set this division and this order. To change either, say so in the conversation.",
             modifier = Modifier.testTag(DESIGN_ORDER_NOTE_TAG),
@@ -495,9 +541,9 @@ private fun DesignContractRowBlock(
     now: Long,
     onOpenContract: (String) -> Unit,
 ) {
-    val stand = standOf(contract, ordered, card.gets)
-    val listed = card.listed.firstOrNull { it.id == contract.id } ?: card.gets[contract.id]?.contract
     val epic = if (contract.epic.isEmpty()) null else card.epicOf(contract.epic)
+    val stand = standOf(contract, ordered, card.gets, epic?.epic?.releaseTag.orEmpty())
+    val listed = card.listed.firstOrNull { it.id == contract.id } ?: card.gets[contract.id]?.contract
     val length = card.gets[contract.id]?.stage?.length?.let(::lengthStatOf)
     val aside = stand.key == StandKey.ASIDE
     Column {
@@ -567,6 +613,45 @@ private fun DesignContractRowBlock(
             ) {
                 HungRow(epic, now, onOpen = card.onOpenEpic, onLongPress = {}, inDesign = true)
             }
+        }
+    }
+}
+
+// DraftRowBlock is one draft's row (round 8's drafting row): its document mark in the fourth ink, its short id in bold and
+// its title, and its foot, when it was first written and that it is not proposed yet; its level of care, or not yet rated;
+// then "being drafted" as a live pill with a chevron. It has no start-order position and no after-edges. It opens its
+// contract as a contract's row does.
+@Composable
+private fun DraftRowBlock(draft: DesignDraftRow, onOpenContract: (String) -> Unit) {
+    RailRow(
+        rail = Rail.NONE,
+        modifier = Modifier.testTag(DESIGN_DRAFT_TAG_PREFIX + draft.id).semantics(mergeDescendants = true) {},
+        onClick = { onOpenContract(draft.id) },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight), verticalAlignment = Alignment.Top) {
+            GlyphIcon(Glyph.DOC, OrreryTokens.Ink.four)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    contractSlug(draft.id),
+                    color = OrreryTokens.Ink.one,
+                    style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                )
+                if (draft.title.isNotEmpty()) Text(draft.title, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                Text(
+                    "being drafted since ${contractClock(draft.created)} · not proposed yet",
+                    color = OrreryTokens.Ink.three,
+                    style = OrreryTokens.Type.small,
+                )
+            }
+        }
+        if (draft.care.isEmpty()) {
+            Text("not yet rated", color = OrreryTokens.Ink.four, style = OrreryTokens.Type.small)
+        } else {
+            Chip(draft.care, careToneOf(draft.care))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+            Chip("being drafted", ChipTone.Live)
+            GlyphIcon(Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.three)
         }
     }
 }
@@ -768,9 +853,13 @@ internal data class Reproduction(val exit: String, val output: String)
 internal fun reproductionOf(report: String): Reproduction =
     if ('\n' in report) Reproduction(report.substringBefore('\n'), report.substringAfter('\n')) else Reproduction(report, "")
 
+// endClockOf is when a research or reproduce step ended, as the page draws a time; a step the record holds no end for shows
+// when it started.
+private fun endClockOf(step: DesignStepRow): String = contractClock(if (step.ended > 0L) step.ended else step.created)
+
 // DesignResearch draws the research as the phone's table (O.researchList): one row per research or reproduce step, oldest
 // first, each a press with its state glyph, the question in bold (a reproduction's command in code) and its second line,
-// its end chips, its running clock or the time it started, and a chevron. One row opens at a time, lit, to its report.
+// its end chips, its running clock or the time it ended, and a chevron. One row opens at a time, lit, to its report.
 @Composable
 private fun DesignResearch(stage: DesignStageRow, now: Long, anchors: PageAnchors) {
     val steps = researchStepsOf(stage)
@@ -820,7 +909,7 @@ private fun ResearchRow(step: DesignStepRow, steps: List<DesignStepRow>, now: Lo
                 }
                 if (startedAgain(step, steps)) Chip("started again", ChipTone.Live)
                 Text(
-                    if (end == ResearchEnd.RUNNING) clockOf(step, now) else contractClock(step.created),
+                    if (end == ResearchEnd.RUNNING) clockOf(step, now) else endClockOf(step),
                     color = OrreryTokens.Ink.three,
                     style = OrreryTokens.Type.code,
                 )
@@ -832,7 +921,8 @@ private fun ResearchRow(step: DesignStepRow, steps: List<DesignStepRow>, now: Lo
 }
 
 // ResearchLine is a research step's second line: what it is doing while it runs (live), that it is blocked and why
-// (attention), that it failed (bad), NOT FOUND (attention) and what was not found, or its answer in a line.
+// (attention), that it failed or ended with no return and why (bad), NOT FOUND (attention) and what was not found, or its
+// answer in a line.
 @Composable
 private fun ResearchLine(step: DesignStepRow, end: ResearchEnd, report: ScoutReport?) {
     val style = OrreryTokens.Type.small
@@ -841,7 +931,8 @@ private fun ResearchLine(step: DesignStepRow, end: ResearchEnd, report: ScoutRep
             Text(if (step.kind == "reproduce") "running" else "reading", color = OrreryTokens.Role.live, style = OrreryTokens.Type.code)
         end == ResearchEnd.BLOCKED ->
             Text("Blocked: ${report?.answer?.ifEmpty { null } ?: BLOCKED_WORDS}", color = OrreryTokens.Role.attention, style = style)
-        end == ResearchEnd.FAILED -> Text("The step failed: no report", color = OrreryTokens.Role.bad, style = style)
+        end == ResearchEnd.FAILED ->
+            Text("The step failed: ${step.reason.ifEmpty { "no report" }}", color = OrreryTokens.Role.bad, style = style)
         step.kind == "reproduce" -> Text(reproductionOf(step.report).exit, color = OrreryTokens.Ink.two, style = style)
         report == null -> Text(firstLine(step.report), color = OrreryTokens.Ink.two, style = style)
         report.answer.startsWith(NOT_FOUND) -> Text(

@@ -623,10 +623,26 @@ private fun answeredHow(record: DesignRecordRow?, id: String): Pair<String, Bool
     }
 }
 
+// verdictToneOf is the tone a steelman pass's return draws in, by its verdict: attention when it needs the owner's decision,
+// bad when it is blocked, and the engine's otherwise.
+private fun verdictToneOf(verdict: String): BlockTone = when (verdict) {
+    "NEEDS_DECISION" -> BlockTone.Attention
+    BLOCKED_VERDICT -> BlockTone.Bad
+    else -> BlockTone.Engine
+}
+
+// isSplit says whether an ordering record is its design's split into contracts: the first ordered line of the held
+// record's log, logged at the record's time with its ids.
+private fun isSplit(entry: ConvoEntry.DesignRecord, record: DesignRecordRow?): Boolean {
+    val first = record?.log?.firstOrNull { it.what == "ordered" } ?: return false
+    return first.time == entry.time && first.ids == entry.ids
+}
+
 /**
  * How a design record's line reads, from what was done, the ids it touched, its words, and its design's [record] where
- * that says more: how a question was settled, an approach's name, a pass's kind, a finding's disposition. A record of a
- * what it does not know reads its what and ids, with its words after them. As the web's recordLook reads it.
+ * that says more: how a question was settled, an approach's name, a pass's kind and verdict, a finding's disposition, the
+ * contracts an ordering split the design into. A record of a what it does not know reads its what and ids, with its words
+ * after them. As the web's recordLook reads it.
  */
 internal fun designRecordLook(entry: ConvoEntry.DesignRecord, record: DesignRecordRow?): RecordLook {
     val design = entry.design
@@ -684,6 +700,28 @@ internal fun designRecordLook(entry: ConvoEntry.DesignRecord, record: DesignReco
         "row written" -> look(BlockTone.Engine, Glyph.DOC, "Recorded", "Wrote $id.", words)
         "row removed" -> look(BlockTone.Engine, Glyph.DOC, "Recorded", "Removed $id.", words)
         "continued" -> look(BlockTone.Engine, Glyph.DESIGN, "Design", "This conversation works the design now.")
+        "created" -> look(BlockTone.Engine, Glyph.DESIGN, "Design", "Started a design from this conversation.")
+        "idea written" -> look(BlockTone.Quiet, Glyph.DESIGN, "Design", "The Director rewrote what you asked for.", words)
+        "ordered" -> if (isSplit(entry, record)) {
+            val names = record?.design?.contracts.orEmpty().map { contractSlug(it.id) }
+            look(BlockTone.Engine, Glyph.DESIGN, "Design", "Split into ${names.size} contracts.", names.joinToString(" · "))
+        } else {
+            val afters = ids.drop(1).map(::contractSlug)
+            val text = if (afters.isEmpty()) "Ordered $slug." else "Ordered $slug after ${afters.joinToString(" and ")}."
+            look(BlockTone.Engine, Glyph.DESIGN, "Design", text, link = contract)
+        }
+        "research returned" -> look(BlockTone.Quiet, Glyph.DESIGN, "Design", "The scout came back.", words)
+        "reproduce returned" -> look(BlockTone.Quiet, Glyph.DESIGN, "Design", "The reproduction came back.", words)
+        "discovery returned", "closure returned" -> {
+            val pass = if (entry.what == "closure returned") "Closure" else "Discovery"
+            val verdict = record?.stage?.steps?.firstOrNull { it.step == id }?.verdict.orEmpty()
+            val text = if (verdict.isEmpty()) "$pass returned." else "$pass returned: ${verdictWord(verdict)}."
+            look(verdictToneOf(verdict), Glyph.STEEL, "Steelman", text, words)
+        }
+        "research ended" -> look(BlockTone.Bad, Glyph.CROSS, "Design", "The scout ended without a return.", words)
+        "reproduce ended" -> look(BlockTone.Bad, Glyph.CROSS, "Design", "The reproduction ended without a return.", words)
+        "discovery ended" -> look(BlockTone.Bad, Glyph.CROSS, "Steelman", "Discovery ended without a return.", words)
+        "closure ended" -> look(BlockTone.Bad, Glyph.CROSS, "Steelman", "Closure ended without a return.", words)
         else -> {
             val revised = revisedPattern.find(entry.what)?.groupValues?.get(1)
             if (revised != null) {

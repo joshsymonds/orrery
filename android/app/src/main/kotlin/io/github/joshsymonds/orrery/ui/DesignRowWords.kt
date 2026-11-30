@@ -172,14 +172,18 @@ private fun brokenAs(key: StandKey): String = when (key) {
     else -> "was closed"
 }
 
+/** Whether a contract's card words say it released, with or without the release tag its epic holds. */
+internal fun isReleasedWords(words: String): Boolean = words == "released" || words.startsWith("released ")
+
 /**
  * Where one contract of [design] stands on its card, as standOf reads it: proposed; accepted, before its epic is made;
  * then its epic: what the start order holds it for ("cannot start: pilot-push ended with gaps", "waits for ‹names›"),
- * building, releasing, released, ended with gaps, stopped, or, for an epic closed without shipping, that it was
- * superseded or abandoned; and set aside.
+ * building, releasing, released with the [releaseTag] its epic holds (empty when it holds none or the caller does not know
+ * it), ended with gaps, stopped, or, for an epic closed without shipping, that it was superseded or abandoned; and set
+ * aside.
  */
-internal fun childState(design: DesignRow, contract: DesignContractRow): ChildState {
-    val stand = standOf(contract, design.contracts)
+internal fun childState(design: DesignRow, contract: DesignContractRow, releaseTag: String = ""): ChildState {
+    val stand = standOf(contract, design.contracts, releaseTag = releaseTag)
     val words = when (stand.key) {
         StandKey.BLOCKED -> stand.broken?.let { (name, key) -> "cannot start: $name ${brokenAs(key)}" } ?: stand.words
         StandKey.CLOSED -> LOST_PHASE_WORDS[contract.epicPhase] ?: stand.words
@@ -204,7 +208,7 @@ internal fun designStateWords(design: DesignRow, record: DesignRecordRow?, now: 
     if (proposed == design.contracts.size) return if (proposed == 1) "1 contract proposed" else "$proposed contracts proposed"
     val waits = states.count { it.startsWith("waits") }
     return listOf(
-        states.count { it == "released" } to "released",
+        states.count(::isReleasedWords) to "released",
         states.count { it == "building" } to "building",
         states.count { it == "releasing" } to "releasing",
         states.count { it == "ended with gaps" } to "ended with gaps",
@@ -235,7 +239,7 @@ internal fun designNowSentence(design: DesignRow, record: DesignRecordRow?): Str
     val contracts = inStartOrder(design)
     fun named(match: (String) -> Boolean) =
         contracts.filter { match(childState(design, it).words) }.map { contractSlug(it.id) }
-    val released = named { it == "released" }
+    val released = named(::isReleasedWords)
     val building = named { it == "building" }
     val gaps = named { it == "ended with gaps" }
     if (released.isNotEmpty()) clauses += "${listWords(released)} released"
