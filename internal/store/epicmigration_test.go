@@ -19,7 +19,7 @@ import (
 // 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079 and 00081
 // create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
-// 00083, 00085, 00157 and 00161 add to epic tables.
+// 00083, 00085, 00157, 00161 and 00163 add to epic tables.
 func epicTableColumns() map[string][]string {
 	return map[string][]string{
 		"epics": {
@@ -133,6 +133,8 @@ func epicTableColumns() map[string][]string {
 		"epic_node_checks": {
 			"id", "epic", "path", "revision", "argv", "limit_seconds", "needs", "state", "grant_id", "holder", "exit",
 			"timed_out", "not_run", "stdout", "stderr", "created", "ended", "key_lines", "on_controller", "step",
+			// cpu_usec and peak_bytes, the gate's cost, are 00163_gate_cost.sql.
+			"cpu_usec", "peak_bytes",
 		},
 		"epic_release_runs": {
 			"epic", "part", "position", "attempt", "step", "start", "head", "finish", "commits", "evidence",
