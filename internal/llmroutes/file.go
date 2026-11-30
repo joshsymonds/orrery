@@ -16,7 +16,6 @@ const (
 	fieldSeats                  = "seats"
 	fieldContexts               = "contexts"
 	fieldDefaultSeat            = "default_seat"
-	fieldAccount                = "account"
 	fieldModels                 = "models"
 	fieldSubagents              = "subagents"
 	fieldAgentTypes             = "agent_types"
@@ -41,7 +40,8 @@ const (
 // come out in id order. ParseFile checks the document's shape and no rule of the registry: Validate holds the result to
 // those when it is stored. It refuses a document that repeats a member name within one object, that has data after
 // the document, that lacks a required member, that gives a member the wrong type, or that names a member orrery does
-// not store, such as extra_body, max_output_tokens or capture_bodies. Each refusal names the member at fault.
+// not store, such as extra_body, max_output_tokens, capture_bodies or a context's account. Each refusal names the member
+// at fault.
 func ParseFile(data []byte) (Registry, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	var raw json.RawMessage
@@ -150,13 +150,13 @@ func parseContext(id string, raw json.RawMessage) (Context, error) {
 	if err != nil {
 		return Context{}, err
 	}
-	allowed := []string{fieldDefaultSeat, fieldAccount, fieldModels, fieldSubagents}
+	allowed := []string{fieldDefaultSeat, fieldModels, fieldSubagents}
 	err = checkMembers(fields, allowed, []string{fieldDefaultSeat, fieldModels})
 	if err != nil {
 		return Context{}, err
 	}
 	ctx := Context{ID: id}
-	scalars := map[string]any{fieldDefaultSeat: &ctx.DefaultSeat, fieldAccount: &ctx.Account}
+	scalars := map[string]any{fieldDefaultSeat: &ctx.DefaultSeat}
 	err = decodeMembers(fields, scalars)
 	if err != nil {
 		return Context{}, err

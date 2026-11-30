@@ -19,9 +19,8 @@ import (
 )
 
 // proxyRegistry is the route registry the forward tests serve, with invented seat ids and hosts. Its main context is
-// the default: it forwards through alpha with the caller's own credential, binds model-one to bravo, which injects a
-// key, and sends a subagent of type explorer to bravo too. Its work context forwards through alpha and sends the token
-// of the account example-account.
+// the default: it forwards through alpha, binds model-one to bravo, which injects a key, and sends a subagent of type
+// explorer to bravo too. Its work context forwards through alpha too.
 func proxyRegistry() llmroutes.Registry {
 	return llmroutes.Registry{
 		DefaultContext: "main",
@@ -40,7 +39,7 @@ func proxyRegistry() llmroutes.Registry {
 					AgentTypes:  map[string]string{"explorer": "bravo"},
 				},
 			},
-			{ID: "work", DefaultSeat: "alpha", Account: "example-account"},
+			{ID: "work", DefaultSeat: "alpha"},
 		},
 	}
 }
@@ -56,9 +55,14 @@ func (f fakeRoutes) RoutesSnapshot(context.Context) (store.RoutesSnapshot, error
 	return f.snapshot, f.err
 }
 
-// routesWithTokens returns a RoutesReader that reads proxyRegistry and the given account tokens.
+// routesWithTokens returns a RoutesReader that reads proxyRegistry and the given account tokens, with no default account.
 func routesWithTokens(tokens map[string]string) fakeRoutes {
-	return fakeRoutes{snapshot: store.RoutesSnapshot{Routes: proxyRegistry(), Tokens: tokens}}
+	return fakeRoutes{snapshot: store.RoutesSnapshot{Routes: proxyRegistry(), AccountTokens: tokens}}
+}
+
+// routesWithDefault returns a RoutesReader that reads proxyRegistry, the given account tokens and the default account.
+func routesWithDefault(account string, tokens map[string]string) fakeRoutes {
+	return fakeRoutes{snapshot: store.RoutesSnapshot{Routes: proxyRegistry(), Default: account, AccountTokens: tokens}}
 }
 
 // fakeRecorder is a Recorder that keeps no records, since ledger recording is not part of the forward path these tests

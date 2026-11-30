@@ -276,7 +276,7 @@ func (g *Gateway) listModels(
 		}
 	}
 
-	listing := g.upstreamModels(r, res.Context.Account, snap.Tokens)
+	listing := g.upstreamModels(r, snap.Default, snap.AccountTokens)
 
 	for _, entry := range listing.Data {
 		id := entryID(entry)
@@ -337,7 +337,7 @@ func (g *Gateway) showModel(
 	}
 
 	if answersFromAnthropic(res.Seat) {
-		g.relayModel(w, r, snap.Tokens, res.Context.Account, route.rest)
+		g.relayModel(w, r, snap.AccountTokens, snap.Default, route.rest)
 		return
 	}
 
@@ -416,8 +416,8 @@ func (g *Gateway) readModelMap(envName string) (map[string]string, error) {
 	return mapping, nil
 }
 
-// relayModel asks the upstream about one model with the credentials the context's account grants, or the caller's own
-// when it names none, and relays the upstream's status, content type and body untouched: the upstream's own answer
+// relayModel asks the upstream about one model with the credentials the default account grants, or the caller's own
+// when no default is set, and relays the upstream's status, content type and body untouched: the upstream's own answer
 // about its own models is the honest one. An upstream that cannot be reached, or whose body is too large to hold, is
 // answered by the gateway in Anthropic's error shape.
 func (g *Gateway) relayModel(
@@ -470,8 +470,8 @@ func (g *Gateway) relayModel(
 	g.writeBody(ctx, w, body)
 }
 
-// upstreamModels fetches the listing the context's credentials can see: the account's token when the context names an
-// account, and the caller's own credentials otherwise. Every way it can go wrong returns no entries and logs why. The
+// upstreamModels fetches the listing the credentials can see: the default account's token when one is set, and the
+// caller's own credentials otherwise. Every way it can go wrong returns no entries and logs why. The
 // caller is never told: a gateway that cannot reach Anthropic still knows its own public bindings.
 func (g *Gateway) upstreamModels(r *http.Request, account string, tokens map[string]string) upstreamListing {
 	ctx, cancel := context.WithTimeout(r.Context(), modelsFetchTimeout)

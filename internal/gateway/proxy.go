@@ -45,7 +45,7 @@ const (
 	msgCallerKeyRefused  = "gateway: the request does not present the caller key the seat requires"
 	msgSeatUpstreamBad   = "gateway: the seat's upstream is not an absolute http or https URL"
 	msgAPIKeyUnavailable = "gateway: the seat's API key could not be read"
-	msgAccountNoToken    = "gateway: the account the context names has no token"
+	msgAccountNoToken    = "gateway: the default account has no token"
 	msgRequestBuild      = "gateway: the upstream request could not be built"
 	msgUpstreamFailed    = "gateway: the upstream request failed"
 )
@@ -105,14 +105,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// An account pin is judged before the seat is served, so that a pin no loopback peer makes, or one that names no
 	// stored account or a seat other than forward, is refused before anything is sent upstream. A refused pin is empty,
-	// so the request is recorded under its context's account.
+	// so the request is recorded under the default account.
 	pin, pinRefused := pinnedToken(r, res.Seat, snap.AccountTokens)
 
 	// A request that resolved to its seat is recorded in the ledger, including one the gateway refuses below: its row is
 	// started before anything is sent upstream, and finished once the answer is served. The answer goes through capture,
 	// which keeps it so that its usage can be read.
 	ledgerCtx := context.WithoutCancel(r.Context())
-	rec := g.startRecord(ledgerCtx, r.Header, body, res, pin)
+	rec := g.startRecord(ledgerCtx, r.Header, body, res, pin, snap.Default)
 	capture := &answerCapture{ResponseWriter: w}
 	defer g.finishRecord(ledgerCtx, rec, capture)
 
@@ -139,7 +139,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.abort(r.Context(), capture, failure.status, failure.errType, failure.message, failure.err)
 			return
 		}
-		g.forward(capture, r, res.Seat, res.Context.Account, snap.Tokens, pin, rewritten)
+		g.forward(capture, r, res.Seat, snap.Default, snap.AccountTokens, pin, rewritten)
 	case llmroutes.AuthInject:
 		g.inject(capture, r, res.Seat, body)
 	case llmroutes.AuthSigV4:
@@ -152,7 +152,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // forward sends the request to the upstream a forward seat reaches and relays the upstream's answer. The caller's own
 // credential passes through untouched unless an account is named, whose token replaces it: the account the request
-// pinned, when it pinned one, and otherwise the account the context names.
+// pinned, when it pinned one, and otherwise the default account.
 func (g *Gateway) forward(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -218,8 +218,8 @@ func (g *Gateway) exchange(
 	g.relay(r.Context(), w, resp)
 }
 
-// accountToken returns the token of the account a context names, or the empty string when the context names none. It
-// refuses an account with no token, rather than falling back to the caller's credential.
+// accountToken returns the token of account, or the empty string when account is "", the caller's own login. It refuses
+// an account with no token, rather than falling back to the caller's credential.
 func accountToken(account string, tokens map[string]string) (string, error) {
 	if account == "" {
 		return "", nil

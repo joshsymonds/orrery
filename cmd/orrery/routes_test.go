@@ -46,7 +46,6 @@ const routesImportEveryField = `{
   "contexts": {
     "ctx-main": {
       "default_seat": "seat-forward",
-      "account": "acct-synthetic",
       "models": {"claude-synthetic-model": "seat-forward", "synthetic-model": "seat-inject"},
       "subagents": {
         "default_seat": "seat-inject",
@@ -102,7 +101,7 @@ func routesImportEveryFieldWant() llmroutes.Registry {
 				Models: map[string]string{"synthetic-batch-model": "seat-batch"},
 			},
 			{
-				ID: "ctx-main", DefaultSeat: "seat-forward", Account: routesTestAccount,
+				ID: "ctx-main", DefaultSeat: "seat-forward",
 				Models: map[string]string{"claude-synthetic-model": "seat-forward", "synthetic-model": "seat-inject"},
 				Subagents: &llmroutes.Subagents{
 					DefaultSeat: "seat-inject",
@@ -210,8 +209,9 @@ func TestRoutesImportStoresEveryStoredField(t *testing.T) {
 	checkStoredRoutes(t, st, routesImportEveryFieldWant())
 }
 
-// TestRoutesImportRefusesUnknownAccountAndKeepsRoutes checks that a file whose context names an account the store does
-// not hold is refused, prints the refusal and exits non-zero, and leaves the stored routes as they were.
+// TestRoutesImportRefusesUnknownAccountAndKeepsRoutes checks that a file whose context names an account is refused,
+// since a routes file names no account and orrery stores none of its members, prints the refusal and exits non-zero,
+// and leaves the stored routes as they were.
 func TestRoutesImportRefusesUnknownAccountAndKeepsRoutes(t *testing.T) {
 	t.Parallel()
 	st, daemon := startRoutesRig(t)
@@ -229,7 +229,7 @@ func TestRoutesImportRefusesUnknownAccountAndKeepsRoutes(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("stdout = %q, want nothing", stdout)
 	}
-	if want := `account "acct-missing" is not one of the accounts`; !strings.Contains(stderr, want) {
+	if want := `field "account" is not one orrery stores`; !strings.Contains(stderr, want) {
 		t.Errorf("stderr = %q, want it to name the refusal %q", stderr, want)
 	}
 	checkStoredRoutes(t, st, routesTestBaseline())

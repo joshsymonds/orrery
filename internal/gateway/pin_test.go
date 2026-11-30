@@ -20,10 +20,9 @@ const (
 	remotePeer    = "198.51.100.7:41000"
 )
 
-// pinRegistry is the registry the pin tests serve. Its main context forwards through alpha, with the caller's own
-// credential, and binds model-inject to the inject seat bravo and model-sigv4 to the sigv4 seat charlie. Its work
-// context forwards through alpha and sends the token of the account example-account. The inject seat sends to upstream,
-// so that a request reaching it would reach the fake Anthropic.
+// pinRegistry is the registry the pin tests serve. Its main context forwards through alpha, and binds model-inject to
+// the inject seat bravo and model-sigv4 to the sigv4 seat charlie. Its work context forwards through alpha too. The
+// inject seat sends to upstream, so that a request reaching it would reach the fake Anthropic.
 func pinRegistry(upstream string) llmroutes.Registry {
 	return llmroutes.Registry{
 		DefaultContext: "main",
@@ -43,7 +42,7 @@ func pinRegistry(upstream string) llmroutes.Registry {
 				ID: "main", DefaultSeat: "alpha",
 				Models: map[string]string{"model-inject": "bravo", "model-sigv4": "charlie"},
 			},
-			{ID: "work", DefaultSeat: "alpha", Account: "example-account"},
+			{ID: "work", DefaultSeat: "alpha"},
 		},
 	}
 }
@@ -55,7 +54,7 @@ func newPinGateway(t *testing.T, upstream string) *gateway.Gateway {
 
 	routes := fakeRoutes{snapshot: store.RoutesSnapshot{
 		Routes:        pinRegistry(upstream),
-		Tokens:        map[string]string{"example-account": accountGrant},
+		Default:       "example-account",
 		AccountTokens: map[string]string{"example-account": accountGrant, pinnedAccount: pinnedGrant},
 	}}
 	gw, err := gateway.New(gateway.Config{
@@ -94,8 +93,8 @@ func TestGatewayProbeAccountLoopbackPinSendsAccountToken(t *testing.T) {
 		name   string
 		target string
 	}{
-		{name: "context names no account", target: "/v1/messages"},
-		{name: "context names another account", target: "/ctx/work/v1/messages"},
+		{name: "default context", target: "/v1/messages"},
+		{name: "other context", target: "/ctx/work/v1/messages"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

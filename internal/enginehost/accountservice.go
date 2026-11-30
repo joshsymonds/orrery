@@ -29,9 +29,6 @@ const (
 	accountAPIRefusalMessage  = "That is an API key, not a setup-token. A setup-token starts sk-ant-oat."
 	accountNotSetupMessage    = "That is not a setup-token. A setup-token starts sk-ant-oat."
 	accountUnknownMessage     = "account: unknown id"
-	accountUnknownContext     = "context: unknown id"
-	accountInUseMessage       = "account: in use"
-	accountInUsePrefix        = "account: in use by context "
 	routesRefusedPrefix       = "routes: "
 )
 
@@ -47,7 +44,6 @@ type AccountStore interface {
 	RenameAccount(ctx context.Context, id, name string) (store.Account, error)
 	RemoveAccount(ctx context.Context, id string) error
 	ReplaceRoutes(ctx context.Context, reg llmroutes.Registry) error
-	SetContextAccount(ctx context.Context, contextID, account string) error
 	Routes(ctx context.Context) (llmroutes.Registry, error)
 }
 
@@ -61,8 +57,8 @@ type Accounts struct {
 }
 
 // accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable. The group,
-// pin, default and limit RPCs are not served yet, so the embedded Unimplemented handler answers each of them
-// CodeUnimplemented, naming the rpc.
+// pin, default and limit RPCs, and SetContextAccount, which is retired, are not served, so the embedded Unimplemented
+// handler answers each of them CodeUnimplemented, naming the rpc.
 type accountService struct {
 	enginev1connect.UnimplementedAccountsHandler
 	accounts *Accounts
@@ -126,8 +122,7 @@ func (s *accountService) RenameAccount(
 	return connect.NewResponse(&v1.RenameAccountResponse{Account: accountOf(account)}), nil
 }
 
-// RemoveAccount deletes the account named by the request's id. A route context that names the account holds it, so
-// its removal is refused.
+// RemoveAccount deletes the account named by the request's id.
 func (s *accountService) RemoveAccount(
 	ctx context.Context,
 	req *connect.Request[v1.RemoveAccountRequest],
@@ -136,9 +131,6 @@ func (s *accountService) RemoveAccount(
 		return nil, err
 	}
 	err := s.accounts.Store.RemoveAccount(ctx, req.Msg.GetId())
-	if errors.Is(err, store.ErrAccountInUse) {
-		return nil, s.inUseRefusal(ctx, req.Msg.GetId())
-	}
 	if err != nil {
 		return nil, accountStoreError(err)
 	}
@@ -170,51 +162,12 @@ func (s *accountService) ReplaceRoutes(
 	return connect.NewResponse(&v1.ReplaceRoutesResponse{Registry: reg}), nil
 }
 
-// SetContextAccount sets the account the request's context's forward seats send, and answers the registry as it stands.
-// An empty account makes the context send its caller's own login.
-func (s *accountService) SetContextAccount(
-	ctx context.Context,
-	req *connect.Request[v1.SetContextAccountRequest],
-) (*connect.Response[v1.SetContextAccountResponse], error) {
-	if err := s.ready(); err != nil {
-		return nil, err
-	}
-	err := s.accounts.Store.SetContextAccount(ctx, req.Msg.GetContext(), req.Msg.GetAccount())
-	if errors.Is(err, store.ErrNoRouteContext) {
-		return nil, refuseEpic(connect.CodeNotFound, accountUnknownContext)
-	}
-	if err != nil {
-		return nil, accountStoreError(err)
-	}
-	reg, err := s.storedRoutes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&v1.SetContextAccountResponse{Registry: reg}), nil
-}
-
 // ready returns the refusal every Accounts RPC gets when there is no account store.
 func (s *accountService) ready() error {
 	if s.accounts == nil {
 		return refuseEpic(connect.CodeUnavailable, accountUnavailableMessage)
 	}
 	return nil
-}
-
-// inUseRefusal answers a removal the store refused because a route context names the account. It names the first such
-// context in id order, which the route registry reads in. The context can change between the two reads, so when none
-// names the account any more, the refusal says only that the account is in use.
-func (s *accountService) inUseRefusal(ctx context.Context, id string) error {
-	reg, err := s.accounts.Store.Routes(ctx)
-	if err != nil {
-		return accountStoreError(err)
-	}
-	for _, route := range reg.Contexts {
-		if route.Account == id {
-			return refuseEpic(connect.CodeFailedPrecondition, accountInUsePrefix+route.ID)
-		}
-	}
-	return refuseEpic(connect.CodeFailedPrecondition, accountInUseMessage)
 }
 
 // storedRoutes returns the route registry the store holds, in its protobuf form.

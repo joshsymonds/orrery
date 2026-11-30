@@ -289,7 +289,7 @@ func TestGatewayAccountForwardSendsContextAccountToken(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeAnthropic(t, replyWith(t, http.StatusOK))
-	routes := routesWithTokens(map[string]string{"example-account": accountGrant})
+	routes := routesWithDefault("example-account", map[string]string{"example-account": accountGrant})
 	gw := newGateway(t, routes, fake.url(), discardLogger())
 
 	req := newProxyRequest(t, http.MethodPost, "/ctx/work/v1/messages", forwardBody)
@@ -334,7 +334,7 @@ func TestGatewayAccountForwardMissingTokenRefused(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeAnthropic(t, replyWith(t, http.StatusOK))
-	gw := newGateway(t, routesWithTokens(nil), fake.url(), discardLogger())
+	gw := newGateway(t, routesWithDefault("example-account", nil), fake.url(), discardLogger())
 
 	req := newProxyRequest(t, http.MethodPost, "/ctx/work/v1/messages", forwardBody)
 	req.Header.Set("Authorization", callerAuthorization)
@@ -355,7 +355,7 @@ func TestGatewayAccountForwardKeepsTokenOutOfErrorsAndLogs(t *testing.T) {
 	dead.Close()
 
 	logs := &bytes.Buffer{}
-	routes := routesWithTokens(map[string]string{"example-account": accountGrant})
+	routes := routesWithDefault("example-account", map[string]string{"example-account": accountGrant})
 	gw := newGateway(t, routes, deadURL, slog.New(slog.NewTextHandler(logs, nil)))
 
 	rec := httptest.NewRecorder()

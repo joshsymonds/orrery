@@ -88,7 +88,7 @@ func ledgerClaimTexts() []string {
 
 // ledgerRegistry is the route registry the ledger tests serve. Its main context is the default: it forwards through
 // alpha, binds ledgerRequested to charlie, another forward seat, sends the subagent type explorer to charlie too, and
-// binds ledgerInjectModel to delta, an inject seat. Its work context forwards through alpha under ledgerContextAccount.
+// binds ledgerInjectModel to delta, an inject seat. Its work context forwards through alpha.
 func ledgerRegistry() llmroutes.Registry {
 	return llmroutes.Registry{
 		DefaultContext: "main",
@@ -111,15 +111,21 @@ func ledgerRegistry() llmroutes.Registry {
 					AgentTypes:  map[string]string{ledgerAgentType: "charlie"},
 				},
 			},
-			{ID: "work", DefaultSeat: "alpha", Account: ledgerContextAccount},
+			{ID: "work", DefaultSeat: "alpha"},
 		},
 	}
 }
 
-// ledgerRoutes returns a RoutesReader that reads ledgerRegistry and the given account tokens. Every account the test
-// stores is both a context's account and a pinnable one, as the store reads them.
+// ledgerRoutes returns a RoutesReader that reads ledgerRegistry and the given account tokens, with no default account.
 func ledgerRoutes(tokens map[string]string) fakeRoutes {
-	return fakeRoutes{snapshot: store.RoutesSnapshot{Routes: ledgerRegistry(), Tokens: tokens, AccountTokens: tokens}}
+	return fakeRoutes{snapshot: store.RoutesSnapshot{Routes: ledgerRegistry(), AccountTokens: tokens}}
+}
+
+// ledgerRoutesDefault returns ledgerRoutes(tokens) with ledgerContextAccount as its default account.
+func ledgerRoutesDefault(tokens map[string]string) fakeRoutes {
+	routes := ledgerRoutes(tokens)
+	routes.snapshot.Default = ledgerContextAccount
+	return routes
 }
 
 // ledgerClock is the Clock of a ledger test. Each Now answers the next of its times, and the last repeats, so a test
@@ -372,7 +378,7 @@ func TestGatewayLedgerAccountFromContext(t *testing.T) {
 
 	recorder := &recordingLedger{}
 	fake := newFakeAnthropic(t, ledgerAnswer(t, http.StatusOK, nil, upstreamReply))
-	routes := ledgerRoutes(map[string]string{ledgerContextAccount: accountGrant})
+	routes := ledgerRoutesDefault(map[string]string{ledgerContextAccount: accountGrant})
 	gw := newLedgerGateway(t, routes, fake.url(), recorder, newLedgerClock(), discardLogger())
 
 	gw.ServeHTTP(httptest.NewRecorder(),
@@ -380,7 +386,7 @@ func TestGatewayLedgerAccountFromContext(t *testing.T) {
 
 	start, _ := requireOneStartAndFinish(t, recorder)
 	if start.Account != ledgerContextAccount {
-		t.Errorf("Start.Account = %q; want the context's account %q", start.Account, ledgerContextAccount)
+		t.Errorf("Start.Account = %q; want the default account %q", start.Account, ledgerContextAccount)
 	}
 }
 
@@ -389,7 +395,7 @@ func TestGatewayLedgerAccountFromPinHeader(t *testing.T) {
 
 	recorder := &recordingLedger{}
 	fake := newFakeAnthropic(t, ledgerAnswer(t, http.StatusOK, nil, upstreamReply))
-	routes := ledgerRoutes(map[string]string{
+	routes := ledgerRoutesDefault(map[string]string{
 		ledgerContextAccount: accountGrant,
 		ledgerPinnedAccount:  ledgerPinnedGrant,
 	})
@@ -404,7 +410,7 @@ func TestGatewayLedgerAccountFromPinHeader(t *testing.T) {
 	start, _ := requireOneStartAndFinish(t, recorder)
 	if start.Account != ledgerPinnedAccount {
 		t.Errorf(
-			"Start.Account = %q; want the pinned account %q, which beats the context's",
+			"Start.Account = %q; want the pinned account %q, which beats the default's",
 			start.Account,
 			ledgerPinnedAccount,
 		)
@@ -423,7 +429,7 @@ func TestGatewayLedgerAccountFromCallerAccountUUID(t *testing.T) {
 
 	start, _ := requireOneStartAndFinish(t, recorder)
 	if start.Account != "" {
-		t.Errorf("Start.Account = %q; want empty, as the context names no account", start.Account)
+		t.Errorf("Start.Account = %q; want empty, as no default account is set", start.Account)
 	}
 	if start.CallerAccount != ledgerCallerAccount {
 		t.Errorf(
@@ -705,7 +711,7 @@ func TestGatewayLedgerRefusedAfterResolutionIsFinished(t *testing.T) {
 	}{
 		{
 			// httptest's default peer is not a loopback address, so the pin is refused, and the request is recorded under
-			// its context's account, since the pin did not apply.
+			// the default account, since the pin did not apply.
 			name:        "account pin from off the machine",
 			path:        "/ctx/work/v1/messages",
 			model:       ledgerUnboundModel,
@@ -720,6 +726,7 @@ func TestGatewayLedgerRefusedAfterResolutionIsFinished(t *testing.T) {
 			path:        "/v1/messages",
 			model:       ledgerInjectModel,
 			wantStatus:  http.StatusUnauthorized,
+			wantAccount: ledgerContextAccount,
 			wantSeat:    "delta",
 			wantContext: "main",
 		},
@@ -730,7 +737,7 @@ func TestGatewayLedgerRefusedAfterResolutionIsFinished(t *testing.T) {
 
 			recorder := &recordingLedger{}
 			fake := newFakeAnthropic(t, ledgerAnswer(t, http.StatusOK, nil, upstreamReply))
-			routes := ledgerRoutes(map[string]string{ledgerPinnedAccount: ledgerPinnedGrant})
+			routes := ledgerRoutesDefault(map[string]string{ledgerPinnedAccount: ledgerPinnedGrant})
 			gw := newLedgerGateway(t, routes, fake.url(), recorder, newLedgerClock(), discardLogger())
 
 			req := newProxyRequest(t, http.MethodPost, tc.path, ledgerBody(t, tc.model, ""))
@@ -815,7 +822,7 @@ func TestGatewayLedgerRecordsClaimsAsLimitReadings(t *testing.T) {
 		}
 	})
 	fake := newFakeAnthropic(t, ledgerAnswer(t, http.StatusOK, ledgerClaims(), upstreamReply))
-	routes := ledgerRoutes(map[string]string{ledgerContextAccount: accountGrant})
+	routes := ledgerRoutesDefault(map[string]string{ledgerContextAccount: accountGrant})
 	gw := newLedgerGateway(t, routes, fake.url(), l, newLedgerClock(), discardLogger())
 
 	gw.ServeHTTP(httptest.NewRecorder(),
@@ -828,7 +835,7 @@ func TestGatewayLedgerRecordsClaimsAsLimitReadings(t *testing.T) {
 	got := make([]string, 0, len(readings))
 	for _, reading := range readings {
 		if reading.Account != ledgerContextAccount || reading.Observed != ledgerCompleted || reading.Dropped {
-			t.Errorf("reading %+v; want the context's account, observed at completion, and not dropped", reading)
+			t.Errorf("reading %+v; want the default account, observed at completion, and not dropped", reading)
 		}
 		got = append(got, claimText(reading.Claim, reading.Utilization, reading.Reset, reading.Status))
 	}

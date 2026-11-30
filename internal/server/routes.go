@@ -20,10 +20,12 @@ import (
 const routesReadMessage = "read routes"
 
 // routesServer answers orrery.v1.Routes. Get reads the store reader, and a nil reader answers it unavailable. Replace
-// and SetContextAccount forward to commands with no caller headers, so orreryd records the owner as the one who made
-// each change. A nil commands answers them unavailable. Each forwarded call runs under timeout and is retried only
-// while rpcretry.NeverConnected accepts its error, as the contract commands are.
+// forwards to commands with no caller headers, so orreryd records the owner as the one who made each change. A nil
+// commands answers it unavailable. Each forwarded call runs under timeout and is retried only while
+// rpcretry.NeverConnected accepts its error, as the contract commands are. The rpc SetContextAccount is still declared,
+// so the embedded Unimplemented handler answers it CodeUnimplemented, naming the rpc.
 type routesServer struct {
+	orreryv1connect.UnimplementedRoutesHandler
 	reader   *store.Reader
 	commands enginev1connect.AccountsClient
 	timeout  time.Duration
@@ -66,31 +68,6 @@ func (r routesServer) Replace(
 		return nil, err
 	}
 	return connect.NewResponse(&orreryv1.RoutesReplaceResponse{Registry: reply.Msg.GetRegistry()}), nil
-}
-
-// SetContextAccount forwards the account of the named context to orreryd, and answers the registry as it stands after.
-func (r routesServer) SetContextAccount(
-	ctx context.Context,
-	req *connect.Request[orreryv1.RoutesSetContextAccountRequest],
-) (*connect.Response[orreryv1.RoutesSetContextAccountResponse], error) {
-	reply, err := forwardAccount(
-		ctx,
-		r.commands,
-		r.timeout,
-		r.clock,
-		"set context account",
-		func(ctx context.Context, c enginev1connect.AccountsClient) (*connect.Response[enginev1.SetContextAccountResponse], error) {
-			return c.SetContextAccount(ctx, connect.NewRequest(&enginev1.SetContextAccountRequest{
-				Context: req.Msg.GetContext(), Account: req.Msg.GetAccount(),
-			}))
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-	return connect.NewResponse(&orreryv1.RoutesSetContextAccountResponse{
-		Registry: reply.Msg.GetRegistry(),
-	}), nil
 }
 
 // newRoutesHandler returns the path and handler of the Routes service, reading the registry from reader and forwarding

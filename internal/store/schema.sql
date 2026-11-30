@@ -812,7 +812,7 @@ CREATE TABLE llm_accounts (
     token TEXT NOT NULL,
     fingerprint TEXT NOT NULL,
     created INTEGER NOT NULL
-);
+, kind TEXT NOT NULL DEFAULT 'subscription' CHECK (kind IN ('subscription', 'billed')), seat TEXT NOT NULL DEFAULT '', group_id TEXT NOT NULL DEFAULT '');
 CREATE TABLE route_registry (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     default_context TEXT NOT NULL
@@ -838,7 +838,6 @@ CREATE TABLE route_seats (
 CREATE TABLE route_contexts (
     id TEXT PRIMARY KEY,
     default_seat TEXT NOT NULL,
-    account TEXT NOT NULL DEFAULT '',
     has_subagents INTEGER NOT NULL DEFAULT 0 CHECK (has_subagents IN (0, 1)),
     subagent_default_seat TEXT NOT NULL DEFAULT ''
 );
@@ -1237,6 +1236,22 @@ CREATE TABLE epic_question_calls (
     reason TEXT NOT NULL,
     PRIMARY KEY (epic, question, turn)
 );
+CREATE TABLE account_groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    colour TEXT NOT NULL CHECK (colour IN ('blue', 'teal', 'green', 'lavender', 'maroon', 'rosewater')),
+    position INTEGER NOT NULL
+);
+CREATE TABLE account_pins (
+    dir TEXT PRIMARY KEY,
+    account TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE TABLE account_default (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    account TEXT NOT NULL
+);
+CREATE INDEX sessions_claude_session ON sessions (claude_session);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1270,6 +1285,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,127,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,128,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
