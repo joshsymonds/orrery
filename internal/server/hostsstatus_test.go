@@ -98,22 +98,49 @@ func saveReport(t *testing.T, s *store.Store, report storedReport) {
 }
 
 // seedReports writes a store at a temporary path with each of reports stored as its host's last report, and returns the
-// path.
+// path. The store is a copy of an image that holds the same reports, which the test binary makes once for each set of
+// reports, so a test that stores reports another test stored too does not write them again.
 func seedReports(t *testing.T, reports ...storedReport) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	storetest.Seed(t, path)
-	s, err := store.Open(t.Context(), path, storetest.NoSync())
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	for _, report := range reports {
-		saveReport(t, s, report)
-	}
-	if err = s.Close(); err != nil {
-		t.Fatalf("Close store: %v", err)
-	}
+	storetest.SeedFilled(t, path, reportsKey(t, reports), reportFill(t, reports))
 	return path
+}
+
+// reportFill returns the fill that stores each of reports as its host's last report, for storetest.SeedFilled.
+func reportFill(t *testing.T, reports []storedReport) func(context.Context, *store.Store) error {
+	t.Helper()
+	return func(ctx context.Context, s *store.Store) error {
+		for _, report := range reports {
+			if err := s.SaveHostReport(ctx, report.host, report.heard, heartbeatBytes(t, report)); err != nil {
+				return fmt.Errorf("SaveHostReport of %s: %w", report.host, err)
+			}
+		}
+		return nil
+	}
+}
+
+// reportsKey returns the key of the store image of reports: each host, the unix nanosecond it was heard at, and the
+// bytes of its heartbeat. Calls that store the same reports share a key, and calls that store different ones do not.
+func reportsKey(t *testing.T, reports []storedReport) string {
+	t.Helper()
+	var key strings.Builder
+	key.WriteString("server stored reports")
+	for _, report := range reports {
+		fmt.Fprintf(&key, "\n%s %d %x", report.host, report.heard.UnixNano(), heartbeatBytes(t, report))
+	}
+	return key.String()
+}
+
+// heartbeatBytes returns the encoding of the heartbeat of report, deterministically, so one set of reports always has
+// one key.
+func heartbeatBytes(t *testing.T, report storedReport) []byte {
+	t.Helper()
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(report.heartbeat)
+	if err != nil {
+		t.Fatalf("marshal the heartbeat of %s: %v", report.host, err)
+	}
+	return data
 }
 
 // statusPanes is the node.HostPanes of a test agent, whose Load answers load. Its handler and watch are routingPanes',

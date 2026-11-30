@@ -54,16 +54,19 @@ const libChanged = "package lib\n\n// Hello changed.\nfunc Hello() {}\n"
 // otherChanged is the text of internal/other/other.go after a change to a file no build of the package reads.
 const otherChanged = "package other\n\n// Changed.\n"
 
-// hostsRepo returns a world whose repository holds the fixture's files in commits on main, and the commit that holds
-// them all, the build a host runs before any change.
+// hostsRepo returns a world whose repository holds the fixture's files in one commit on main, and that commit, the
+// build a host runs before any change. The hosts step reads only the repository it runs in, never origin, so the
+// repository is a plain one: it has no signing key, origin or push, which newWorld makes for the other steps.
 func hostsRepo(t *testing.T) (*world, string) {
 	t.Helper()
-	w := newWorld(t)
-	var build string
+	w := &world{repo: t.TempDir()}
+	gitIn(t, w.repo, "init", "-q", "-b", "main")
 	for _, file := range fixtureFiles() {
-		build = commitFile(t, w.repo, file[0], file[1])
+		writeFile(t, w.repo, file[0], file[1])
 	}
-	return w, build
+	gitIn(t, w.repo, "add", "--all")
+	gitIn(t, w.repo, "commit", "-q", "-m", "fixture")
+	return w, gitIn(t, w.repo, "rev-parse", "HEAD")
 }
 
 // candidateWorktree checks commit out detached in a worktree of w's repository, and returns the worktree's directory:
