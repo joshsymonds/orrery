@@ -74,7 +74,8 @@ type HostProcesses interface {
 // broker asks for no expectation. Sample reads the state of host, which the broker reads for each host a request with a Kind
 // waits on or a settling run is on; nil means the broker reads no host state, and then it admits by the pool rules alone.
 // Hosts holds the hosts other than Host whose pools and processes the broker follows, by host name: a request from one of
-// them may use the pools that name it, and a grant of one of them follows its processes (see lastsOf).
+// them may use the pools that name it, and a grant of one of them follows its processes (see lastsOf). Wake is called
+// with each warden wake, outside the broker's lock, and nil means there is no warden.
 type Config struct {
 	Host        string
 	Hosts       map[string]HostProcesses
@@ -89,6 +90,7 @@ type Config struct {
 	AfterFunc   func(d time.Duration, f func()) (stop func() bool)
 	Expect      func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
 	Sample      func(ctx context.Context, host string) (HostState, error)
+	Wake        func(WardenWake)
 }
 
 // storeRetry is how long the broker waits before it settles again after the store refused a write.
@@ -118,7 +120,9 @@ const remoteAskBound = 15 * time.Second
 // names a grant to reclaim. Command is the argv of the command the grant is for, stored with the grant. Host is the host
 // the request's processes run on, stored with the grant, and empty or the broker's own host for a local request. A
 // request from another host may use the pools that name that host, and its grant follows that host's processes. Kind is
-// what the request runs for, and empty for a request orreryd did not launch.
+// what the request runs for, and empty for a request orreryd did not launch. Epic is the epic the request runs for, and
+// Ref is its unit: a capture id, a step id or a node check id. Epic and Ref are empty for a request orreryd did not
+// launch.
 type Request struct {
 	Project   string
 	Pools     []pools.Pool
@@ -129,6 +133,8 @@ type Request struct {
 	Command   []string
 	Host      string
 	Kind      Kind
+	Epic      string
+	Ref       string
 }
 
 // Grant holds Members until the Acquire that granted it returns. Expected is what the request's command was expected to

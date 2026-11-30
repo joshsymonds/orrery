@@ -221,6 +221,10 @@ const (
 // capture's end gives it.
 const notCapturedKilled = "killed at its limit"
 
+// NotCapturedWardenCancel is the prefix of the NotCaptured of a capture that the warden cancels. The warden's reason
+// follows it after the prefix.
+const NotCapturedWardenCancel = "cancelled by the warden: "
+
 // artifactMissing is the state of an artifact a run names that its capture kept no file of.
 const artifactMissing = "missing"
 
