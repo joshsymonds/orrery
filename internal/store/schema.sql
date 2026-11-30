@@ -1277,7 +1277,7 @@ CREATE TABLE put_off_questions (
     host TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (kind, host, session_id, question)
 );
-CREATE TABLE "grant_members" (
+CREATE TABLE grant_members (
     host TEXT NOT NULL,
     member TEXT NOT NULL,
     grant_id TEXT NOT NULL,
@@ -1285,7 +1285,7 @@ CREATE TABLE "grant_members" (
     position INTEGER NOT NULL,
     PRIMARY KEY (host, member)
 );
-CREATE TABLE "holds" (
+CREATE TABLE holds (
     host TEXT NOT NULL,
     member TEXT NOT NULL,
     since INTEGER NOT NULL,
