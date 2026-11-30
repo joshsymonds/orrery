@@ -9,6 +9,8 @@ import (
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/node"
+	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // lossRoomInterval is how long a lost row waits between two readings of its host's load (see waitForRoom).
@@ -28,10 +30,27 @@ type lossWait struct {
 	stop    func() bool
 }
 
-// settleLost settles the loss of lost.row, an engine row whose turn was working and whose resumable check passed, whose
-// holder ended with no exit record on a host that answered. The first loss of a row, and a loss after a turn of its
-// session has ended since the manager last resumed it, resumes the row at once, once live's pump has ended. Any other
-// loss asks the LossJudge (see judgeAfterPump). Without a judge the owner is told of the loss now.
+// resumableOf reports whether row, an engine row whose turn was running, is resumed when its loss is told as class. A
+// lost row is checked by lostResumable: the manager's own resume leaves resumePrompt as the row's last prompt, so
+// resumable's check of that prompt would refuse every repeated loss before it could be judged. The manager's memory of
+// its resumes (see lostResumed) decides instead. Any other row is checked by resumable.
+func (m *Manager) resumableOf(ctx context.Context, row store.EngineRow, class lossClass) bool {
+	if class.state == stateLost {
+		return m.lostResumable(row)
+	}
+	return m.resumable(ctx, row)
+}
+
+// lostResumable reports whether the lost row is resumable: its turn was working, its session has a Claude id to resume,
+// and Reconcile does not hold it from resume (see resumable).
+func (m *Manager) lostResumable(row store.EngineRow) bool {
+	return row.State == string(protocol.StateWorking) && row.ClaudeSession != "" && !m.resumeHeld(row.ID)
+}
+
+// settleLost settles the loss of lost.row, an engine row whose turn was working and that resumableOf accepts, whose holder
+// ended with no exit record on a host that answered. The first loss of a row, and a loss after a turn of its session has
+// ended since the manager last resumed it, resumes the row at once, once live's pump has ended. Any other loss asks the
+// LossJudge (see judgeAfterPump). Without a judge the owner is told of the loss now, with how it ended.
 func (m *Manager) settleLost(ctx context.Context, live *liveSession, place placedHost, lost lostExit) {
 	m.mu.Lock()
 	turnEnded, resumed := m.lostResumed[lost.row.ID]
@@ -42,12 +61,15 @@ func (m *Manager) settleLost(ctx context.Context, live *liveSession, place place
 		return
 	}
 	if m.lossJudge == nil {
-		m.notify(ctx, lost.row.ID, lost.row.Dir, lost.class.state, lost.class.reason)
+		m.notifyNoVerdict(ctx, lost, errNoLossJudge)
 		return
 	}
 	m.resumes.Add(1)
 	go m.judgeAfterPump(context.WithoutCancel(ctx), live.done, place, lost)
 }
+
+// errNoLossJudge is why a loss that needs a judgement has none when Config.LossJudge is nil.
+var errNoLossJudge = errors.New("no loss judge is configured")
 
 // judgeAfterPump asks the LossJudge what happens to lost.row once live's pump has ended, which closes done: until then the
 // session is still live. It carries out the verdict. A resume_now resumes the row as a first loss does (see
@@ -81,12 +103,12 @@ func (m *Manager) judgeAfterPump(ctx context.Context, done <-chan struct{}, plac
 	}
 }
 
-// notifyNoVerdict tells the owner of lost, when the LossJudge gives no verdict the engine can carry out, its state and how
-// its holder ended, with the error the judge returned.
-func (m *Manager) notifyNoVerdict(ctx context.Context, lost lostExit, err error) {
-	m.logger.WarnContext(ctx, "loss judge gave no verdict", "session", lost.row.ID, "err", err)
+// notifyNoVerdict tells the owner of lost, when the LossJudge gives no verdict the engine can carry out (or there is no
+// judge), its state, how its holder ended, and why there is no verdict: the error the judge returned, or why it is absent.
+func (m *Manager) notifyNoVerdict(ctx context.Context, lost lostExit, why error) {
+	m.logger.WarnContext(ctx, "loss judge gave no verdict", "session", lost.row.ID, "err", why)
 	m.notify(ctx, lost.row.ID, lost.row.Dir, lost.class.state,
-		fmt.Sprintf("%s; the loss judge gave no verdict: %v", lost.class.reason, err))
+		fmt.Sprintf("%s; %s; the loss judge gave no verdict: %v", lost.class.reason, lost.ended, why))
 }
 
 // lossFacts returns what the LossJudge is shown of lost: how its holder ended, the latest load and memory of its host or

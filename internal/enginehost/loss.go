@@ -42,14 +42,14 @@ func (l lostExit) changes() store.EngineChanges {
 
 // settleLoss tells the owner of lost.row, the session of a lost exit that live ran, its state and reason in lost.class.
 // It is the one place a loss notice is sent, so a recovery that replaces the notice is made here. A step is told nothing
-// (see tellOwner). A session whose turn was working, and that resumable accepts, is recovered. A lost one is settled by
-// settleLost. An interrupted one, interrupted by its host's absence, is resumed once live's pump has ended when the host
-// reads reachable now. Otherwise it is held pending on the host until the host's reach returns (see holdHostBack), and
-// the owner is told of the interruption now.
+// (see tellOwner). A session whose turn was working, and that resumableOf accepts, is recovered. A lost one is settled
+// by settleLost. An interrupted one, interrupted by its host's absence, is resumed once live's pump has ended when the
+// host reads reachable now. Otherwise it is held pending on the host until the host's reach returns (see holdHostBack),
+// and the owner is told of the interruption now.
 func (m *Manager) settleLoss(ctx context.Context, live *liveSession, lost lostExit) {
 	row, class := lost.row, lost.class
 	place, err := m.hostOf(row)
-	if err != nil || !m.resumable(ctx, row) {
+	if err != nil || !m.resumableOf(ctx, row, class) {
 		m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
 		return
 	}

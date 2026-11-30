@@ -84,18 +84,18 @@ func (m *Manager) resumeAfterPump(
 }
 
 // resumeHostBack resumes row, an engine row whose turn was running when its session was lost, on place. class is how the
-// loss is told: the state and reason a row held on its host is noticed with, or those of a lost row. A row that resumable
-// refuses, since its session is quiet or its last prompt is resumePrompt already, is left as it is and no longer pending,
-// and the owner is told of class unless told says the owner has been told already. Otherwise the resume sends
-// resumePrompt, the row is no longer pending, and the owner is told the loss was resumed (see resumedBodyOf). A resume
-// that fails leaves the row interrupted, naming its host, and held pending on the host, so that the host's reach returning
-// resumes it again: a resume refused because the host still does not answer is one such. A row that is already pending
-// stays pending, and its notice stands. A resume whose spawn or send fails records the session failed and notifies that
-// failure itself, so the row is no longer pending and no notice follows it.
+// loss is told: the state and reason a row held on its host is noticed with, or those of a lost row. A row that
+// resumableOf refuses, since its session is quiet or, when it is not lost, its last prompt is resumePrompt already, is
+// left as it is and no longer pending, and the owner is told of class unless told says the owner has been told already.
+// Otherwise the resume sends resumePrompt, the row is no longer pending, and the owner is told the loss was resumed (see
+// resumedBodyOf). A resume that fails leaves the row interrupted, naming its host, and held pending on the host, so that
+// the host's reach returning resumes it again: a resume refused because the host still does not answer is one such. A row
+// that is already pending stays pending, and its notice stands. A resume whose spawn or send fails records the session
+// failed and notifies that failure itself, so the row is no longer pending and no notice follows it.
 func (m *Manager) resumeHostBack(
 	ctx context.Context, place placedHost, row store.EngineRow, class lossClass, told bool,
 ) {
-	if !m.resumable(ctx, row) {
+	if !m.resumableOf(ctx, row, class) {
 		m.dropHostPending(row.ID)
 		if !told {
 			m.notify(ctx, row.ID, row.Dir, class.state, class.reason)

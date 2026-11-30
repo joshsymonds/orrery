@@ -244,21 +244,6 @@ func addReply(t *testing.T, rig lostRig) {
 	}
 }
 
-// addOwnerPrompt stores the owner's prompt text for chosenID, with a write id so that the holder's prompts list it, and makes
-// the row working again, as a Say to the session does before its turn runs. It is how a row that a turn ended becomes one
-// a later loss finds working with its last prompt.
-func addOwnerPrompt(t *testing.T, rig lostRig, text string) {
-	t.Helper()
-	working := "working"
-	ops := []store.EngineOp{
-		store.EnginePrompt{ID: chosenID, Text: text, WriteID: "owner-" + text},
-		store.EngineSet{ID: chosenID, Changes: store.EngineChanges{State: &working}},
-	}
-	if err := rig.store.ApplyEngine(t.Context(), ops, fixedClock()); err != nil {
-		t.Fatalf("store the prompt of session %s: %v", chosenID, err)
-	}
-}
-
 // loseWith ends the process of live, the session of chosenID, with the exit error err and the stderr stderr, as the pump
 // records the exit.
 func loseWith(t *testing.T, m *Manager, live *liveSession, err error, stderr string) {
@@ -274,36 +259,55 @@ func endedPump() chan struct{} {
 	return done
 }
 
-// seedResumed records, as the manager's memory of an earlier loss resume, that it resumed chosenID and no turn of its session
-// has ended since. The next loss of the row is then one the judge decides.
+// seedResumed leaves chosenID in the state an earlier loss resume leaves it in: its resume prompt is the row's last prompt,
+// and the manager remembers that it resumed the row, with no turn of its session ended since. The next loss of the row is
+// then one the judge decides.
 func seedResumed(t *testing.T, rig lostRig) {
 	t.Helper()
+	ops := []store.EngineOp{store.EnginePrompt{ID: chosenID, Text: resumePrompt, WriteID: "resume-seed"}}
+	if err := rig.store.ApplyEngine(t.Context(), ops, fixedClock()); err != nil {
+		t.Fatalf("store the resume prompt of session %s: %v", chosenID, err)
+	}
 	rig.manager.mu.Lock()
 	defer rig.manager.mu.Unlock()
 	rig.manager.lostResumed[chosenID] = false
 }
 
-// resumePromptCount counts the prompts of resumePrompt the store holds for chosenID.
-func resumePromptCount(t *testing.T, rig lostRig) int {
+// setWorking makes chosenID working again, as a turn that its Claude session starts by itself does, with no prompt of the
+// owner's.
+func setWorking(t *testing.T, rig lostRig) {
 	t.Helper()
-	prompts, err := rig.store.HolderPrompts(t.Context(), chosenID)
-	if err != nil {
-		t.Fatalf("read prompts of session %s: %v", chosenID, err)
+	working := "working"
+	ops := []store.EngineOp{store.EngineSet{ID: chosenID, Changes: store.EngineChanges{State: &working}}}
+	if err := rig.store.ApplyEngine(t.Context(), ops, fixedClock()); err != nil {
+		t.Fatalf("set session %s working: %v", chosenID, err)
 	}
+}
+
+// resumesSent counts the prompts of resumePrompt the writer has stored for chosenID: the resumes the manager sent. A batch
+// the store refused stores nothing, so it is not counted. A launch resets the holder's prompts, so the store's list would
+// not show every resume; the writes do.
+func resumesSent(rig lostRig) int {
+	rig.applier.mu.Lock()
+	defer rig.applier.mu.Unlock()
 	n := 0
-	for _, p := range prompts {
-		if p.Text == resumePrompt {
-			n++
+	for _, result := range rig.applier.results {
+		if result.err != nil {
+			continue
+		}
+		for _, op := range result.ops {
+			if isPromptOf(resumePrompt)(op) {
+				n++
+			}
 		}
 	}
 	return n
 }
 
-// waitResumePrompts waits until the store holds at least n prompts of resumePrompt for chosenID. It waits on the applier's
-// signal, so it has no deadline of its own.
-func waitResumePrompts(t *testing.T, rig lostRig, n int) {
-	t.Helper()
-	for resumePromptCount(t, rig) < n {
+// waitResumePrompts waits until the writer has stored at least n resumes of chosenID. It waits on the applier's signal, so
+// it has no deadline of its own.
+func waitResumePrompts(rig lostRig, n int) {
+	for resumesSent(rig) < n {
 		<-rig.applier.signal
 	}
 }
@@ -369,8 +373,8 @@ func TestLostRecoversResumesAtOnce(t *testing.T) {
 	waitNotice(t, rig.sink, lostHomeResumed)
 	// The first loss is one notice, the resume's, and no judge is asked of it.
 	onlyNotice(t, rig.sink.fakeSink, dir, stateLost, lostHomeResumed)
-	if n := resumePromptCount(t, rig); n != 1 {
-		t.Fatalf("resume prompts stored = %d, want 1", n)
+	if n := resumesSent(rig); n != 1 {
+		t.Fatalf("resumes sent = %d, want 1", n)
 	}
 	if n := len(rig.judge.asked); n != 0 {
 		t.Fatalf("the judge was asked %d times about a first loss, want none", n)
@@ -391,20 +395,21 @@ func TestLostRecoversAgainAfterTurn(t *testing.T) {
 	waitEnded(t, rig.noExit(), stateLost, lostHomeReason)
 	close(live.done)
 
-	waitResumePrompts(t, rig, 1)
+	waitResumePrompts(rig, 1)
 	waitNoticeCount(t, rig.sink, lostHomeResumed, 1)
 
 	// The resumed session answers its prompt, and the pump records the turn's end before the store holds it.
 	waitApplied(t, rig.applier, "the turn end of the resumed session", isTurnEnd)
-	// The owner's next prompt makes the row working again, so a second loss finds a working row.
-	addOwnerPrompt(t, rig, "again")
+	// The session starts a turn of its own, so the row is working again when the second loss finds it. No prompt of the
+	// owner's is sent, so the resume prompt is still the row's last.
+	setWorking(t, rig)
 	second := readoptLive(t, &fakeProcess{})
 	second.dir = dir
 	second.done = endedPump()
 
 	loseWith(t, rig.manager, second, holder.NoExitRecordError{Host: hostBackHome}, "")
 
-	waitResumePrompts(t, rig, 2)
+	waitResumePrompts(rig, 2)
 	waitNoticeCount(t, rig.sink, lostHomeResumed, 2)
 	if n := len(rig.judge.asked); n != 0 {
 		t.Fatalf("the judge was asked %d times, but a turn ended since the last resume, want none", n)
@@ -433,8 +438,8 @@ func TestLostRecoversJudgeResumeNow(t *testing.T) {
 	waitApplied(t, rig.applier, "the resume prompt", isPromptOf(resumePrompt))
 	waitNotice(t, rig.sink, lostHomeResumed)
 	onlyNotice(t, rig.sink.fakeSink, dir, stateLost, lostHomeResumed)
-	if n := resumePromptCount(t, rig); n != 1 {
-		t.Fatalf("resume prompts stored = %d, want 1", n)
+	if n := resumesSent(rig); n != 1 {
+		t.Fatalf("resumes sent = %d, want 1: the verdict's one resume", n)
 	}
 }
 
@@ -470,8 +475,8 @@ func TestLostRecoversJudgeWhenRoom(t *testing.T) {
 	// The first reading is above the bounds, so the row stays lost and the next reading is taken one interval on.
 	first.fire()
 	second := rig.clock.waitTimer(time.Minute)
-	if n := resumePromptCount(t, rig); n != 0 {
-		t.Fatalf("resume prompts stored = %d while the host is above its bounds, want none", n)
+	if n := resumesSent(rig); n != 0 {
+		t.Fatalf("resumes sent = %d while the host is above its bounds, want none", n)
 	}
 
 	second.fire()
@@ -512,8 +517,50 @@ func TestLostRecoversJudgeTellsOwner(t *testing.T) {
 	if n := rig.clock.armedCount(time.Minute); n != 0 {
 		t.Fatalf("room timers armed = %d, want none: the owner was told, nothing waits", n)
 	}
-	if n := resumePromptCount(t, rig); n != 0 {
-		t.Fatalf("resume prompts stored = %d, want none", n)
+	if n := resumesSent(rig); n != 0 {
+		t.Fatalf("resumes sent = %d, want none: the owner is told, and the row is not resumed", n)
+	}
+}
+
+func TestLostRecoversJudgeErrorTellsOwner(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		// judged is whether the rig has a judge; a judge that is asked fails with judgeErr.
+		judged   bool
+		judgeErr error
+		// why is the error the owner's notice gives for the missing verdict.
+		why string
+	}{
+		{name: "failed judge call", judged: true, judgeErr: errors.New("the judge is unreachable"),
+			why: "the judge is unreachable"},
+		{name: "no judge", judged: false, why: "no loss judge is configured"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rig := newLostRig(t)
+			dir := t.TempDir()
+			addLostRow(t, rig, hostBackHome, dir)
+			seedResumed(t, rig)
+			rig.judge.err = tc.judgeErr
+			if !tc.judged {
+				rig.manager.lossJudge = nil
+			}
+			live := readoptLive(t, &fakeProcess{})
+			live.dir = dir
+			live.done = endedPump()
+
+			loseWith(t, rig.manager, live, holder.NoExitRecordError{Host: hostBackHome}, "boom\n")
+
+			// The owner is told the loss with how its holder ended, and why there is no verdict.
+			body := lostHomeReason + "; " + lostHomeEnded + "; the loss judge gave no verdict: " + tc.why
+			waitNotice(t, rig.sink, body)
+			onlyNotice(t, rig.sink.fakeSink, dir, stateLost, body)
+			if n := resumesSent(rig); n != 0 {
+				t.Fatalf("resumes sent = %d, want none: no verdict resumes nothing", n)
+			}
+		})
 	}
 }
 
@@ -544,8 +591,8 @@ func TestLostRecoversUnansweredHostInterrupts(t *testing.T) {
 	if !hostPendingHas(rig.manager) {
 		t.Fatalf("session %s is not pending on its host after its resume was refused", chosenID)
 	}
-	if n := resumePromptCount(t, rig); n != 0 {
-		t.Fatalf("resume prompts stored = %d, want none", n)
+	if n := resumesSent(rig); n != 0 {
+		t.Fatalf("resumes sent = %d, want none: the host refused the resume", n)
 	}
 
 	// The host answers again, and the pending row resumes.
@@ -605,8 +652,8 @@ func TestLostRecoversResumeAndSay(t *testing.T) {
 			if n := rig.loads.count(); n != 1 {
 				t.Fatalf("host load reads = %d after the owner's %s, want 1: the judge's facts only", n, tc.name)
 			}
-			if n := resumePromptCount(t, rig); n != tc.resumes {
-				t.Fatalf("resume prompts stored = %d, want %d", n, tc.resumes)
+			if n := resumesSent(rig); n != tc.resumes {
+				t.Fatalf("resumes sent = %d, want %d", n, tc.resumes)
 			}
 		})
 	}
