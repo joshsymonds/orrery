@@ -15,6 +15,7 @@ import io.github.joshsymonds.orrery.push.PushNotifier.Companion.CHANNEL_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_DIR
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_EPIC
+import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_HOST
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_NOTIFICATION_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_PANE
@@ -114,6 +115,7 @@ class PushNotifierTest {
         val intent = intentOf(pending)
         assertEquals(MainActivity::class.java.name, intent.component?.className)
         assertEquals(pane, intent.getStringExtra(EXTRA_PANE))
+        assertEquals(host, intent.getStringExtra(EXTRA_HOST))
         assertTrue(shadowOf(pending).flags and PendingIntent.FLAG_IMMUTABLE != 0)
     }
 
@@ -151,6 +153,7 @@ class PushNotifierTest {
             assertEquals(ACTION_KEY, intent.action)
             assertEquals(context.packageName, intent.`package`)
             assertEquals(pane, intent.getStringExtra(EXTRA_PANE))
+            assertEquals(host, intent.getStringExtra(EXTRA_HOST))
             assertEquals(key, intent.getStringExtra(EXTRA_KEY))
             assertEquals(questionEvent.questionHash, intent.getStringExtra(EXTRA_QUESTION_HASH))
             assertEquals(notificationId(host, pane), intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
@@ -279,6 +282,7 @@ class PushNotifierTest {
             assertEquals(ACTION_KEY, intent.action)
             assertEquals(context.packageName, intent.`package`)
             assertEquals(pane, intent.getStringExtra(EXTRA_PANE))
+            assertEquals(host, intent.getStringExtra(EXTRA_HOST))
             assertEquals(key, intent.getStringExtra(EXTRA_KEY))
             assertEquals(questionEvent.questionHash, intent.getStringExtra(EXTRA_QUESTION_HASH))
             assertEquals(notificationId(host, pane), intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))

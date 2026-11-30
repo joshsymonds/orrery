@@ -1,6 +1,6 @@
 // Package migrations reads the goose SQL migrations of a directory a project declares, at a commit, and finds the new
-// migrations of one side whose versions origin's main already uses for a different file, with the numbers each new
-// migration is renumbered to. It reads the trees with git plumbing, so it needs no worktree and reads the same at every
+// migrations of one side whose versions origin's main, or the epic's tree they land in, already uses for a different
+// file, with the numbers each new migration is renumbered to. It reads the trees with git plumbing, so it needs no worktree and reads the same at every
 // run.
 package migrations
 
@@ -32,11 +32,20 @@ func (f File) Name() string {
 	return path.Base(f.Path)
 }
 
-// Collision is a new migration of one side whose version origin's main uses for a different file: the new migration's
-// path, the path of origin's file, and the version both have.
+// Collision is a new migration of one side whose version another file already uses: the new migration's path, the path
+// of the other file, and the version both have. Origin is the path when origin's main holds the other file; Epic is the
+// path when the epic's own tree the migration lands in holds it, such as a batch base or a candidate; the other is "".
 type Collision struct {
-	Path, Origin string
-	Version      int64
+	Path, Origin, Epic string
+	Version            int64
+}
+
+// with returns how a collision's text names the other file of a collision, by name: origin's or the epic's.
+func (c Collision) with(name func(string) string) string {
+	if c.Origin != "" {
+		return "origin's " + name(c.Origin)
+	}
+	return "the epic's " + name(c.Epic)
 }
 
 // Rename is the move of a new migration to its free number: From is its path, To the path it takes.
@@ -101,10 +110,10 @@ func List(ctx context.Context, host hostexec.Host, repo, commit, dir string) ([]
 	return Parse(paths), nil
 }
 
-// Check returns what own's new migrations collide with on origin. A new migration is one of own whose name neither
-// origin nor also holds: also is the other tree the new migrations land in, such as the candidate a task merges into,
-// whose own migrations stay where they are. A new migration collides when origin holds a different file of its
-// version. When one does, every new migration is renamed, in version order, to the versions after the newest that
+// Check returns what own's new migrations collide with. A new migration is one of own whose name neither origin nor also
+// holds: also is the other tree the new migrations land in, such as the batch base a task composes on or the candidate
+// it merges into, whose own migrations stay where they are. A new migration collides when origin holds a different file
+// of its version, or else when also does, since goose refuses a tree with two files of one version. When one does, every new migration is renamed, in version order, to the versions after the newest that
 // origin, also and the rest of own use, so the new migrations keep their order and all run after origin's. Each
 // rename keeps its name past its digits and the count of its digits. A plan with no collision renames nothing.
 func Check(own, origin, also []File) Plan {
@@ -121,13 +130,7 @@ func Check(own, origin, also []File) Plan {
 			continue
 		}
 		moving = append(moving, file)
-		for _, theirs := range origin {
-			if theirs.Version == file.Version {
-				plan.Collisions = append(plan.Collisions, Collision{
-					Path: file.Path, Origin: theirs.Path, Version: file.Version,
-				})
-			}
-		}
+		plan.Collisions = append(plan.Collisions, collisionsOf(file, origin, also)...)
 	}
 	if len(plan.Collisions) == 0 {
 		return Plan{}
@@ -143,8 +146,28 @@ func Check(own, origin, also []File) Plan {
 	return plan
 }
 
+// collisionsOf returns the collisions of the new migration file: each file of origin of its version, or, when origin
+// holds none, each file of also of its version.
+func collisionsOf(file File, origin, also []File) []Collision {
+	var found []Collision
+	for _, theirs := range origin {
+		if theirs.Version == file.Version {
+			found = append(found, Collision{Path: file.Path, Origin: theirs.Path, Version: file.Version})
+		}
+	}
+	if len(found) > 0 {
+		return found
+	}
+	for _, theirs := range also {
+		if theirs.Version == file.Version {
+			found = append(found, Collision{Path: file.Path, Epic: theirs.Path, Version: file.Version})
+		}
+	}
+	return found
+}
+
 // Summary returns the plan in one line, for a reason or a log: each collision as `<name> collides with origin's
-// <name>`, joined with `, `, then `; renumber <side>'s new migrations to <versions> in order`, where side names whose
+// <name>`, or `the epic's <name>` for a file the epic's tree holds, joined with `, `, then `; renumber <side>'s new migrations to <versions> in order`, where side names whose
 // migrations they are, such as "the candidate". A plan with no collision returns "".
 func (p Plan) Summary(side string) string {
 	if len(p.Collisions) == 0 {
@@ -152,8 +175,8 @@ func (p Plan) Summary(side string) string {
 	}
 	collisions := make([]string, 0, len(p.Collisions))
 	for _, collision := range p.Collisions {
-		collisions = append(collisions, fmt.Sprintf("%s collides with origin's %s", path.Base(collision.Path),
-			path.Base(collision.Origin)))
+		collisions = append(collisions, fmt.Sprintf("%s collides with %s", path.Base(collision.Path),
+			collision.with(path.Base)))
 	}
 	versions := make([]string, 0, len(p.Renames))
 	for _, rename := range p.Renames {
@@ -165,7 +188,7 @@ func (p Plan) Summary(side string) string {
 }
 
 // Lines returns the plan as the lines of an integrator's prompt: each collision as `- <path> collides with origin's
-// <path>: both are version <n>`, then `Renumber <side>'s new migrations, in order:` and each rename as
+// <path>: both are version <n>`, or `the epic's <path>` for a file the epic's tree holds, then `Renumber <side>'s new migrations, in order:` and each rename as
 // `- <path> to <path>`, and last what a renumber carries with it. A plan with no collision returns none.
 func (p Plan) Lines(side string) []string {
 	if len(p.Collisions) == 0 {
@@ -173,8 +196,8 @@ func (p Plan) Lines(side string) []string {
 	}
 	lines := make([]string, 0, len(p.Collisions)+len(p.Renames)+2)
 	for _, collision := range p.Collisions {
-		lines = append(lines, fmt.Sprintf("- %s collides with origin's %s: both are version %d", collision.Path,
-			collision.Origin, collision.Version))
+		lines = append(lines, fmt.Sprintf("- %s collides with %s: both are version %d", collision.Path,
+			collision.with(keepPath), collision.Version))
 	}
 	lines = append(lines, fmt.Sprintf("Renumber %s's new migrations, in order:", side))
 	for _, rename := range p.Renames {
@@ -184,7 +207,8 @@ func (p Plan) Lines(side string) []string {
 		"again what the repository generates from its migrations, and list each changed path in other_changes.")
 }
 
-// Failure returns the line a commit whose own migrations still collide with origin's fails on, as an integrator's return
+// Failure returns the line a commit whose own migrations still collide with origin's, or with the epic's tree they land
+// in, fails on, as an integrator's return
 // check names it, or "" when none collides.
 func (p Plan) Failure() string {
 	if len(p.Collisions) == 0 {
@@ -192,7 +216,12 @@ func (p Plan) Failure() string {
 	}
 	collisions := make([]string, 0, len(p.Collisions))
 	for _, collision := range p.Collisions {
-		collisions = append(collisions, fmt.Sprintf("%s collides with origin's %s", collision.Path, collision.Origin))
+		collisions = append(collisions, fmt.Sprintf("%s collides with %s", collision.Path, collision.with(keepPath)))
 	}
 	return "migrations: " + strings.Join(collisions, ", ") + "; renumber them as the prompt's Migration collisions says"
+}
+
+// keepPath names a file by its whole path.
+func keepPath(full string) string {
+	return full
 }

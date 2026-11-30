@@ -30,24 +30,24 @@ func PaneQuestionKey(hash string, changed int64) string {
 	return hash + "@" + strconv.FormatInt(changed, 10)
 }
 
-// PutOffMark is the owner's put-off mark on one question: the kind, the session the question belongs to, the question
-// and the time it was put off.
+// PutOffMark is the owner's put-off mark on one question: the kind, the host a pane runs on ("" for a headless
+// session), the session the question belongs to, the question and the time it was put off.
 type PutOffMark struct {
-	Kind, Session, Question string
-	At                      time.Time
+	Kind, Host, Session, Question string
+	At                            time.Time
 }
 
-// PutOffQuestion marks the question of kind in session as put off at at, replacing the time an earlier PutOffQuestion
-// stored for it. A kind other than headless or pane is ErrBadPutOffKind, and an empty session or question is
-// ErrEmptyPutOffID; a refused call writes nothing. It does not judge whether the question is open: a mark on a closed
-// question is inert.
-func (s *Store) PutOffQuestion(ctx context.Context, kind, session, question string, at time.Time) error {
+// PutOffQuestion marks the question of kind in session on host as put off at at, replacing the time an earlier
+// PutOffQuestion stored for it. host is the orrery name of a pane's host, and "" for a headless session. A kind other
+// than headless or pane is ErrBadPutOffKind, and an empty session or question is ErrEmptyPutOffID; a refused call
+// writes nothing. It does not judge whether the question is open: a mark on a closed question is inert.
+func (s *Store) PutOffQuestion(ctx context.Context, kind, host, session, question string, at time.Time) error {
 	if err := checkPutOffKey(kind, session, question); err != nil {
 		return err
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := queries.UpsertPutOffQuestion(ctx, sqlcgen.UpsertPutOffQuestionParams{
-			Kind: kind, SessionID: session, Question: question, PutOffAt: at.Unix(),
+			Kind: kind, Host: host, SessionID: session, Question: question, PutOffAt: at.Unix(),
 		}); err != nil {
 			return fmt.Errorf("put off %s question of %s: %w", kind, session, err)
 		}
@@ -55,15 +55,15 @@ func (s *Store) PutOffQuestion(ctx context.Context, kind, session, question stri
 	})
 }
 
-// BringBackQuestion deletes the put-off mark on the question of kind in session. A mark that is absent is not an
-// error, so a second BringBackQuestion of the same question returns nil. The refusals are those of PutOffQuestion.
-func (s *Store) BringBackQuestion(ctx context.Context, kind, session, question string) error {
+// BringBackQuestion deletes the put-off mark on the question of kind in session on host. A mark that is absent is not
+// an error, so a second BringBackQuestion of the same question returns nil. The refusals are those of PutOffQuestion.
+func (s *Store) BringBackQuestion(ctx context.Context, kind, host, session, question string) error {
 	if err := checkPutOffKey(kind, session, question); err != nil {
 		return err
 	}
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := queries.DeletePutOffQuestion(ctx, sqlcgen.DeletePutOffQuestionParams{
-			Kind: kind, SessionID: session, Question: question,
+			Kind: kind, Host: host, SessionID: session, Question: question,
 		}); err != nil {
 			return fmt.Errorf("bring back %s question of %s: %w", kind, session, err)
 		}
@@ -85,7 +85,7 @@ func checkPutOffKey(kind, session, question string) error {
 	return nil
 }
 
-// PutOffQuestions returns every put-off mark, ordered by kind, session and question. It does the read in one read
+// PutOffQuestions returns every put-off mark, ordered by kind, host, session and question. It does the read in one read
 // transaction on a connection it opens and closes. It returns an error that matches ErrUnavailable when the file is
 // missing or the database is busy. It never creates the file and never writes the database.
 func (r *Reader) PutOffQuestions(ctx context.Context) ([]PutOffMark, error) {
@@ -122,7 +122,8 @@ func readPutOffQuestions(ctx context.Context, db *sql.DB) ([]PutOffMark, error) 
 	marks := make([]PutOffMark, 0, len(rows))
 	for _, row := range rows {
 		marks = append(marks, PutOffMark{
-			Kind: row.Kind, Session: row.SessionID, Question: row.Question, At: time.Unix(row.PutOffAt, 0),
+			Kind: row.Kind, Host: row.Host, Session: row.SessionID, Question: row.Question,
+			At: time.Unix(row.PutOffAt, 0),
 		})
 	}
 	return marks, nil

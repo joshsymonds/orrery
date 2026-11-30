@@ -151,7 +151,6 @@ class ArchiveToastTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = {},
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     now = { NOW },
@@ -284,7 +283,7 @@ class ArchiveToastTest {
     }
 
     private fun mountPane(server: FakeOrreryServer, showing: MutableState<Boolean> = mutableStateOf(true)) {
-        mountPage(server, showing) { client -> PaneScreen(TMUX_PANE, client, clock = { NOW }) }
+        mountPage(server, showing) { client -> PaneScreen(TMUX_PANE, host = "", client = client, clock = { NOW }) }
     }
 
     private fun mountSession(server: FakeOrreryServer, showing: MutableState<Boolean> = mutableStateOf(true)) {
@@ -565,7 +564,7 @@ class ArchiveToastTest {
         FakeOrreryServer().use { server ->
             val paneId = mutableStateOf(TMUX_PANE)
             servePage(server, stalePane())
-            mountPage(server, mutableStateOf(true)) { client -> PaneScreen(paneId.value, client, clock = { NOW }) }
+            mountPage(server, mutableStateOf(true)) { client -> PaneScreen(paneId.value, host = "", client = client, clock = { NOW }) }
             archiveFromAsk()
             awaitTag("archive-toast")
 

@@ -63,11 +63,11 @@ type batchLeftOut struct {
 // epic's batch base (batchBase), and holds, with the tasks act names, each task whose work a failed batch composed and
 // the batch base does not hold (strandedTasks), so that work is composed again or left out with its reason, never
 // lost. The tasks compose in the order composeOrder gives: a producer before its consumer, and otherwise in seq order.
-// A task that adds a migration whose version origin's main uses for another file is left out for its task integrator
-// to renumber (batchMigrationsOf, collidingTasks). It claims the batch with the candidate, the refs as they are now and
-// the result compose made, and claims every task of the batch: the tasks act names, and each stranded task, whose
-// claim on its failed batch the claim moves to this one, so a failed batch never holds a task that a later batch
-// composed.
+// A task that adds a migration whose version origin's main or the batch base uses for another file is left out for its
+// task integrator to renumber (batchMigrationsOf, collidingTasks). It claims the batch with the candidate, the refs as
+// they are now and the result compose made, and claims every task of the batch: the tasks act names, and each stranded
+// task, whose claim on its failed batch the claim moves to this one, so a failed batch never holds a task that a later
+// batch composed.
 func (r *Runner) prepareBatch(ctx context.Context, epic store.EpicRow, act Action) error {
 	host, err := r.hostOf(epic)
 	if err != nil {

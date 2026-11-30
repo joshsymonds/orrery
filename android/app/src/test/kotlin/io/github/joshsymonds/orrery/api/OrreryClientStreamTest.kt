@@ -171,7 +171,7 @@ class OrreryClientStreamTest {
             server.route(WATCH_CONVERSATION) { Reply.Stream(emptyList(), StreamEnd.Clean) }
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchConversation("%3", "example-transcript", 42L) { }
+                OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 42L) { }
             }
 
             val request = server.requests.single()
@@ -182,6 +182,7 @@ class OrreryClientStreamTest {
 
             val sent = WatchConversationRequest.parseFrom(decodeEnvelope(request.body))
             assertEquals("%3", sent.pane)
+            assertEquals("example-host", sent.host)
             assertEquals(50, sent.limit)
             assertEquals("example-transcript", sent.transcript)
             assertEquals(42L, sent.after)
@@ -197,7 +198,7 @@ class OrreryClientStreamTest {
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchConversation("%3", "example-transcript", 0L) { received.add(it) }
+                OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
             }
 
             assertEquals(listOf(expectedFirstDelta, expectedSecondDelta, expectedThirdDelta), received)
@@ -211,7 +212,7 @@ class OrreryClientStreamTest {
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchConversation("%3", "example-transcript", 0L) { received.add(it) }
+                OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
             }
 
             assertEquals(emptyList<ConversationDelta>(), received)
@@ -228,7 +229,7 @@ class OrreryClientStreamTest {
 
             val error = assertThrows(OrreryCallException::class.java) {
                 runBlocking {
-                    OrreryClient(server.baseUrl).watchConversation("%3", "example-transcript", 0L) { received.add(it) }
+                    OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
                 }
             }
 
@@ -246,7 +247,7 @@ class OrreryClientStreamTest {
 
             assertThrows(SocketTimeoutException::class.java) {
                 runBlocking {
-                    client.watchConversation("%3", "example-transcript", 0L) { received.add(it) }
+                    client.watchConversation("%3", "example-host", "example-transcript", 0L) { received.add(it) }
                 }
             }
 
@@ -263,7 +264,7 @@ class OrreryClientStreamTest {
             runBlocking {
                 val firstDelta = CompletableDeferred<Unit>()
                 val job = launch(Dispatchers.IO) {
-                    client.watchConversation("%3", "example-transcript", 0L) { firstDelta.complete(Unit) }
+                    client.watchConversation("%3", "example-host", "example-transcript", 0L) { firstDelta.complete(Unit) }
                 }
                 Quiescence.awaitUntil("the first delta") { firstDelta.isCompleted }
 
@@ -282,7 +283,7 @@ class OrreryClientStreamTest {
 
         val error = assertThrows(IOException::class.java) {
             runBlocking {
-                OrreryClient(baseUrl).watchConversation("%3", "example-transcript", 0L) { }
+                OrreryClient(baseUrl).watchConversation("%3", "example-host", "example-transcript", 0L) { }
             }
         }
 

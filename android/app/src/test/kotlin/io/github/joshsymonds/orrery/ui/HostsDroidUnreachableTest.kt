@@ -202,7 +202,7 @@ class HostsDroidUnreachableTest {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
-                PaneScreen(PANE_ID, client, clock = { NOW })
+                PaneScreen(PANE_ID, host = "", client = client, clock = { NOW })
             }
         }
     }
@@ -505,7 +505,6 @@ class HostsDroidUnreachableTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = {},
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     now = { NOW },

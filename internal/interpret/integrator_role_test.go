@@ -123,8 +123,8 @@ func TestIntegratorRoleRunsTheDoneGatesUnlessASkipIsShown(t *testing.T) {
 			"repository checks and how.",
 		"Run heavy commands, such as builds and test suites, where the repository's own instructions say they run: " +
 			"its CLAUDE.md, AGENTS.md or CONTRIBUTING.md names the wrapper, the remote machine or the recipe for them.",
-		"return done only when every command you ran passed on the merged tree, or failed for a cause you showed " +
-			"the merge did not bring, as above.",
+		"Return done only when every command you ran passed on the committed merge, or failed for a cause you " +
+			"showed the merge did not bring, as above.",
 		"checks: each command you ran on the merged tree, with command and result; a done return lists at least one. " +
 			"The Done gates you ran are among them.",
 		"gates: one entry for each Done gate, with gate, its name; run, true when you ran it on the merged tree and " +
@@ -270,5 +270,35 @@ func TestTaskIntegratorRoleClashesOnAnyReasonOfTheSameWeight(t *testing.T) {
 	}
 	if strings.Contains(taskIntegratorRole, "Return clash when any of these holds.") {
 		t.Error("task integrator role still gives a closed list of reasons to clash")
+	}
+}
+
+// TestIntegratorRoleChecksTheCommittedMerge: the release integrator commits the merge before it runs its checks, and
+// runs them on the commit, since a check that compares the tree with HEAD, as a check that generated files are committed
+// does, reads the release tip on a merge in progress and never passes there. A fix a check calls for amends the merge
+// commit, which keeps its parents, so the commit's shape holds.
+func TestIntegratorRoleChecksTheCommittedMerge(t *testing.T) {
+	t.Parallel()
+	commit := strings.Index(integratorRole, "Then commit the merge")
+	verify := strings.Index(integratorRole, "Done gates lists the epic's Done gates")
+	if commit < 0 || verify < 0 || commit > verify {
+		t.Errorf(
+			"role text commits at %d and lists the Done gates at %d, want the commit before the checks",
+			commit,
+			verify,
+		)
+	}
+	for _, want := range []string{
+		"The checks run on the committed merge, not on the merge in progress",
+		"Then commit, and run the checks you chose on the commit.",
+		"passed on the committed merge",
+		"goes into the same commit with `git commit --amend`, which keeps its parents and its message",
+	} {
+		if !strings.Contains(integratorRole, want) {
+			t.Errorf("role text lacks %q", want)
+		}
+	}
+	if strings.Contains(integratorRole, "passed on the merged tree") {
+		t.Errorf("role text still asks for checks that passed on the uncommitted merged tree")
 	}
 }

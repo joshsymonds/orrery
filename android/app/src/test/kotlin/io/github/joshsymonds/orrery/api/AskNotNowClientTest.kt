@@ -17,6 +17,7 @@ class AskNotNowClientTest {
             val result = OrreryClient(server.baseUrl).notNow(
                 kind = "pane",
                 id = "example-pane",
+                host = "example-host",
                 requestId = "",
                 questionHash = "example-hash",
                 changed = 1700000000L,
@@ -28,6 +29,7 @@ class AskNotNowClientTest {
             val sent = NotNowRequest.parseFrom(request.body)
             assertEquals("pane", sent.kind)
             assertEquals("example-pane", sent.id)
+            assertEquals("example-host", sent.host)
             assertEquals("", sent.requestId)
             assertEquals("example-hash", sent.questionHash)
             assertEquals(1700000000L, sent.changed)
@@ -42,6 +44,7 @@ class AskNotNowClientTest {
             val result = OrreryClient(server.baseUrl).notNow(
                 kind = "headless",
                 id = SESSION_ID,
+                host = "",
                 requestId = "example-request",
                 questionHash = "",
                 changed = 0L,
@@ -65,6 +68,7 @@ class AskNotNowClientTest {
             val result = OrreryClient(server.baseUrl).notNow(
                 kind = "headless",
                 id = SESSION_ID,
+                host = "",
                 requestId = "example-request",
                 questionHash = "",
                 changed = 0L,
@@ -82,6 +86,7 @@ class AskNotNowClientTest {
             val result = OrreryClient(server.baseUrl).bringBack(
                 kind = "pane",
                 id = "example-pane",
+                host = "example-host",
                 requestId = "",
                 questionHash = "example-hash",
                 changed = 1700000000L,
@@ -93,6 +98,7 @@ class AskNotNowClientTest {
             val sent = BringBackRequest.parseFrom(request.body)
             assertEquals("pane", sent.kind)
             assertEquals("example-pane", sent.id)
+            assertEquals("example-host", sent.host)
             assertEquals("", sent.requestId)
             assertEquals("example-hash", sent.questionHash)
             assertEquals(1700000000L, sent.changed)
@@ -107,6 +113,7 @@ class AskNotNowClientTest {
             val result = OrreryClient(server.baseUrl).bringBack(
                 kind = "headless",
                 id = SESSION_ID,
+                host = "",
                 requestId = "example-request",
                 questionHash = "",
                 changed = 0L,
@@ -132,6 +139,7 @@ class AskNotNowClientTest {
             val result = OrreryClient(server.baseUrl).bringBack(
                 kind = "headless",
                 id = SESSION_ID,
+                host = "",
                 requestId = "example-request",
                 questionHash = "",
                 changed = 0L,

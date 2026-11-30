@@ -176,7 +176,6 @@ internal class TreeData(
 fun PaneListScreen(
     client: OrreryClient,
     onOpenPane: (Pane) -> Unit,
-    onOpenPaneId: (String) -> Unit,
     onStartedSession: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,

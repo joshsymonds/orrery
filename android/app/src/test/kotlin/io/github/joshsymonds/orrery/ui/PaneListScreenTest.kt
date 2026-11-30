@@ -65,7 +65,6 @@ class PaneListScreenTest {
     val composeRule = mainThreadComposeRule()
 
     private var openedPane: Pane? = null
-    private val openedPaneId = AtomicReference<String?>(null)
     private val startedSession = AtomicReference<String?>(null)
     private var settingsOpened = 0
 
@@ -142,7 +141,6 @@ class PaneListScreenTest {
             PaneListScreen(
                 client = client,
                 onOpenPane = { openedPane = it },
-                onOpenPaneId = { openedPaneId.set(it) },
                 onStartedSession = { startedSession.set(it) },
                 onOpenSettings = { settingsOpened++ },
                 now = { NOW },
@@ -226,7 +224,6 @@ class PaneListScreenTest {
 
             assertEquals(HEADLESS_ID, openedPane?.id)
             assertEquals(true, openedPane?.headless)
-            assertNull(openedPaneId.get())
         }
     }
 
@@ -360,7 +357,6 @@ class PaneListScreenTest {
             composeRule.awaitUntil { startedSession.get() != null }
 
             assertEquals(STARTED_ID, startedSession.get())
-            assertNull(openedPaneId.get())
             assertEquals(0, countNodes(hasTestTag("picker-text")))
         }
     }

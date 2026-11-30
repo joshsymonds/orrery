@@ -1262,6 +1262,7 @@ type PutOffQuestion struct {
 	SessionID string
 	Question  string
 	PutOffAt  int64
+	Host      string
 }
 
 type ReproRuling struct {

@@ -523,6 +523,10 @@ message DeclineRequest {
 
   // The pane's Pane.question_hash. Empty for headless.
   string question_hash = 4;
+
+  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // controller's own host.
+  string host = 5;
 }
 
 // DeclineResponse is the reply to a Decline.
@@ -591,6 +595,10 @@ message NotNowRequest {
 
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
+
+  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // controller's own host.
+  string host = 6;
 }
 
 // NotNowResponse acknowledges a not-now mark. It has no fields.
@@ -612,6 +620,10 @@ message BringBackRequest {
 
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
+
+  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // controller's own host.
+  string host = 6;
 }
 
 // BringBackResponse acknowledges a bring-back. It has no fields.

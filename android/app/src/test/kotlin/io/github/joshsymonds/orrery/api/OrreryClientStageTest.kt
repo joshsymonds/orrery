@@ -1046,7 +1046,7 @@ class OrreryClientStageTest {
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val items = requireNotNull(OrreryClient(server.baseUrl).conversation("%3")).items
+            val items = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items
 
             val design = items[0]
             assertEquals("example-design-1", design.design)

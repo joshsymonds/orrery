@@ -17,11 +17,12 @@ root="$(mktemp -d)"
 # Every run a case starts leads a session of its own (spawn below) and is recorded here, so the cleanup can end it with
 # everything it started before the fixture goes.
 runs=()
-# Ends each run's process group (TERM, then KILL once 10 s pass) and waits for the group to empty, ends what the scope
+# Ends each run's process group (TERM, then KILL once its processes have ended or 10 s pass) and waits for the group to
+# empty, ends what the scope
 # cases left running on purpose, and only then removes the fixture. A process still naming the fixture after that has
 # outlived its run: it is listed and killed, and the test fails.
 cleanup() {
-    local status=$? p f i leaked
+    local status=$? p f group leaked
     if [ -n "$guard" ]; then
         pkill -P "$guard" 2>/dev/null || true
         kill "$guard" 2>/dev/null || true
@@ -31,10 +32,9 @@ cleanup() {
     done
     for p in "${runs[@]}"; do
         wait "$p" 2>/dev/null || true
-        for ((i = 0; i < 100; i++)); do
-            kill -0 -- "-$p" 2>/dev/null || break
-            sleep 0.1
-        done
+        group="$(pgrep -g "$p" || true)"
+        # shellcheck disable=SC2086 # one word per pid
+        [ -z "$group" ] || waitpid -e -t 10 $group 2>/dev/null || true
         kill -KILL -- "-$p" 2>/dev/null || true
     done
     for f in "$root"/orphan*; do
@@ -301,12 +301,41 @@ gate() {
     wait "$spawned" || rc=$?
 }
 
-# appears <file> [pattern]: true once the file exists (and holds a line matching the pattern); what writes it runs in
-# the background, so wait for it, bounded only by the guard.
-appears() {
-    until [ -e "$1" ] && { [ -z "${2:-}" ] || grep -qE -- "$2" "$1"; }; do
-        sleep 0.1
+# await <dir>... -- <command...>: true once the command succeeds. The command is tried once inotify watches every dir,
+# and again after each change inotify reports in one (a file made, written, opened, moved or removed), so the wait
+# follows what the fixture does, never a clock, and only the guard bounds it. It fails when the watch ends, as it does
+# when a watched dir is removed.
+await() {
+    local dirs=() line
+    while [ "$1" != -- ]; do
+        dirs+=("$1")
+        shift
     done
+    shift
+    coproc AWAIT { exec inotifywait -m -e create,modify,close_write,open,moved_to,moved_from,delete,attrib "${dirs[@]}" 2>&1; }
+    local events="${AWAIT[0]}" watcher="$AWAIT_PID"
+    while IFS= read -r line <&"$events"; do
+        [ "$line" != "Watches established." ] || break
+    done
+    local held=0
+    until "$@"; do
+        if ! IFS= read -r line <&"$events"; then
+            held=1
+            break
+        fi
+    done
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    return "$held"
+}
+# holds <file> [pattern]: the file exists, and holds a line matching the pattern when one is given.
+holds() {
+    [ -e "$1" ] && { [ -z "${2:-}" ] || grep -qE -- "$2" "$1"; }
+}
+# appears <file> [pattern]: true once the file exists (and holds a line matching the pattern); what writes it runs in
+# the background, so wait on its directory's events.
+appears() {
+    await "$(dirname -- "$1")" -- holds "$1" "${2:-}"
 }
 # ends <pid>: once the run, a child of this shell, has ended, its status is in $rc; a run that never ends is the guard's.
 ends() {
@@ -434,11 +463,11 @@ expect_line "$root/out" '^cached-ran$' "a cached run's output comes back"
 expect_line "$root/box-cache.calls" "^run $root/fleet\$" "a box with a cache root runs the command under box-cache.sh run"
 rm "$work/scripts/box-cache.sh"
 
-# gone <pid>: true once the process has ended; the scope's stop signals it, so wait for it, bounded only by the guard.
+# gone <pid>: true once the process has ended; the scope's stop signals it, so wait for its exit with waitpid, which
+# watches the process itself, bounded only by the guard.
 gone() {
-    while kill -0 "$1" 2>/dev/null; do
-        sleep 0.1
-    done
+    waitpid -e "$1" 2>/dev/null || true
+    ! kill -0 "$1" 2>/dev/null
 }
 
 # The command runs in its own scope, which is stopped when the run ends: a child the command left behind ends with it,
@@ -630,11 +659,13 @@ box_procs() {
         echo "$p $(tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | cut -c1-120)"
     done
 }
-# box_idle: true once nothing runs on the fake box, waiting like appears; what still runs when the guard ends the test
-# is listed by the cleanup.
+# box_idle: true once nothing runs on the fake box: it waits with waitpid for what runs there to end, and looks again
+# for what started meanwhile. What still runs when the guard ends the test is listed by the cleanup.
 box_idle() {
-    until [ -z "$(box_procs)" ]; do
-        sleep 0.1
+    local pids
+    while pids="$(box_procs | awk '{ print $1 }')"; [ -n "$pids" ]; do
+        # shellcheck disable=SC2086 # one word per pid
+        waitpid -e $pids 2>/dev/null || true
     done
 }
 
@@ -953,14 +984,19 @@ wait "$pid_a" || rc=$?
 expect "the full check that waited on a dead holder ends with its status" test "$rc" -eq 0
 expect "no slot waiter outlives the waits" test -z "$(pgrep -f "$root/box/gate/slots/full-" || true)"
 
-# waiter_group: the process group of the queued run's slot waiters, once one of them is in flock on its slot file
-# (waiting like appears).
+# waiter_pid: a slot waiter of the queued run, a flock on its slot file, or nothing.
+waiter_pid() {
+    pgrep -f "^flock $root/box/gate/slots/full-" | head -n 1 || true
+}
+# waiting: a slot waiter runs.
+waiting() {
+    [ -n "$(waiter_pid)" ]
+}
+# waiter_group: the process group of the queued run's slot waiters, once one of them is in flock on its slot file. flock
+# opens that file, so the wait follows the slot directory's events.
 waiter_group() {
-    local p=""
-    until p="$(pgrep -f "^flock $root/box/gate/slots/full-" | head -n 1 || true)"; [ -n "$p" ]; do
-        sleep 0.1
-    done
-    ps -o pgid= -p "$p" | tr -d ' '
+    await "$root/box/gate/slots" -- waiting
+    ps -o pgid= -p "$(waiter_pid)" | tr -d ' '
 }
 
 # queue_behind_holder: a full check from work holds the one slot and one from work2 queues behind it; their pids go in
@@ -1028,13 +1064,16 @@ fi
 EOF
 chmod +x "$store/hooks/pre-receive"
 mkfifo "$root/push-release"
-# other_push_settled: the push that is not held has finished (a tag is in the store) or waits for the push lock (a
-# second flock on it runs), waiting like appears.
+# push_settled: the push that is not held has finished (a tag is in the store) or waits for the push lock (a second
+# flock on it runs).
+push_settled() {
+    git -C "$store" rev-parse -q --verify refs/tags/v0.0.1 >/dev/null \
+        || [ "$(pgrep -fc 'flock -o gate/objects.lock git-receive-pack' || true)" -ge 2 ]
+}
+# other_push_settled: true once push_settled holds. The tag lands in the store's refs/tags and the flock opens the push
+# lock in gate, so the wait follows those two directories' events.
 other_push_settled() {
-    until git -C "$store" rev-parse -q --verify refs/tags/v0.0.1 >/dev/null \
-        || [ "$(pgrep -fc 'flock -o gate/objects.lock git-receive-pack' || true)" -ge 2 ]; do
-        sleep 0.1
-    done
+    await "$store/refs/tags" "$root/box/gate" -- push_settled
 }
 pair=()
 for tree in work work2; do
