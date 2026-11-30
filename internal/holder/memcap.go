@@ -89,6 +89,56 @@ func (m memoryCap) limit() string {
 	return strings.TrimSpace(string(data))
 }
 
+// cost reads what the holder's scope has cost: the usage_usec of its cpu.stat, the CPU time it used, and its memory.peak,
+// the most memory it reached. Both are read from the scope's directory. It returns why the cost cannot be read, and a zero
+// GateCost: the holder runs in no holder scope, or one of the files is missing or malformed. Otherwise the reason is empty.
+func (m memoryCap) cost() (GateCost, string) {
+	dir, ok := m.dir()
+	if !ok {
+		return GateCost{}, "no holder scope"
+	}
+	cpu, ok := readCPUUsec(filepath.Clean(filepath.Join(dir, "cpu.stat")))
+	if !ok {
+		return GateCost{}, "cpu.stat missing or malformed"
+	}
+	peak, ok := readCount(filepath.Clean(filepath.Join(dir, "memory.peak")))
+	if !ok {
+		return GateCost{}, "memory.peak missing or malformed"
+	}
+	return GateCost{CPUUsec: cpu, PeakBytes: peak}, ""
+}
+
+// readCPUUsec returns the usage_usec line of the cpu.stat file at path, and false when the file cannot be read or has no
+// such line holding a count.
+func readCPUUsec(path string) (int64, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	for line := range strings.Lines(string(data)) {
+		value, found := strings.CutPrefix(line, "usage_usec ")
+		if found {
+			return parseCount(value)
+		}
+	}
+	return 0, false
+}
+
+// readCount returns the count the file at path holds, and false when the file cannot be read or holds no count.
+func readCount(path string) (int64, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	return parseCount(string(data))
+}
+
+// parseCount returns the non-negative decimal count in s, and false when s holds no such count.
+func parseCount(s string) (int64, bool) {
+	count, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
+	return count, err == nil && count >= 0
+}
+
 // memoryCapLine is the line the holder adds to the exit record's stderr when the scope's memory cap killed kills
 // processes while the child ran. limit is the scope's memory.max.
 func memoryCapLine(kills int, limit string) string {
