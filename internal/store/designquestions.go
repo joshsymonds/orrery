@@ -38,7 +38,7 @@ func (s *Store) AskDesignQuestion(ctx context.Context, question DesignQuestion) 
 		if insertErr := queries.InsertDesignQuestion(ctx, sqlcgen.InsertDesignQuestionParams{
 			Design: question.Design, Seq: next, Contract: question.Contract, Text: question.Text, Options: options,
 			Recommendation: question.Recommendation, Asker: question.Asker, Asked: question.Asked.Unix(),
-			Choices: choices, Reason: question.Reason, Concerns: concerns,
+			Choices: choices, Reason: question.Reason, Concerns: concerns, Finding: question.Finding,
 		}); insertErr != nil {
 			return fmt.Errorf("insert question %d of design %s: %w", next, question.Design, insertErr)
 		}
@@ -60,6 +60,7 @@ func (s *Store) AskDesignQuestion(ctx context.Context, question DesignQuestion) 
 		Asker:          question.Asker,
 		Asked:          question.Asked,
 		Concerns:       question.Concerns,
+		Finding:        question.Finding,
 	}, nil
 }
 
@@ -155,7 +156,7 @@ func designQuestionOf(row sqlcgen.DesignQuestion) (DesignQuestion, error) {
 	question := DesignQuestion{
 		Design: row.Design, Seq: row.Seq, Contract: row.Contract, Text: row.Text, Options: options,
 		Choices: choices, Recommendation: row.Recommendation, Reason: row.Reason, Asker: row.Asker,
-		Asked: time.Unix(row.Asked, 0), Concerns: concerns,
+		Asked: time.Unix(row.Asked, 0), Concerns: concerns, Finding: row.Finding,
 	}
 	if row.Answered == 0 {
 		return question, nil

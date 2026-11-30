@@ -2538,8 +2538,8 @@ ORDER BY design_steps.created, design_steps.step;
 
 -- name: InsertDesignQuestion :exec
 INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked, choices, reason,
-                              concerns)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                              concerns, finding)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: NextDesignQuestionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_questions WHERE design = ?;
@@ -2558,8 +2558,8 @@ SELECT * FROM design_questions WHERE design = ? ORDER BY seq;
 
 -- name: InsertDesignDisposition :exec
 INSERT INTO design_dispositions (design, seq, item, disposition, reason, boundary, maker, quote, maker_reason,
-                                 delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                 delegation, session, at, revised)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: NextDesignDispositionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_dispositions WHERE design = ?;

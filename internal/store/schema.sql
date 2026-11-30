@@ -887,7 +887,7 @@ CREATE TABLE design_questions (
     maker_reason TEXT NOT NULL DEFAULT '',
     delegation TEXT NOT NULL DEFAULT '',
     answerer TEXT NOT NULL DEFAULT '',
-    answered INTEGER NOT NULL DEFAULT 0, choices TEXT NOT NULL DEFAULT '[]', reason TEXT NOT NULL DEFAULT '', concerns TEXT NOT NULL DEFAULT '[]', place TEXT NOT NULL DEFAULT '' CHECK (place IN ('', 'design', 'contract', 'phone')),
+    answered INTEGER NOT NULL DEFAULT 0, choices TEXT NOT NULL DEFAULT '[]', reason TEXT NOT NULL DEFAULT '', concerns TEXT NOT NULL DEFAULT '[]', place TEXT NOT NULL DEFAULT '' CHECK (place IN ('', 'design', 'contract', 'phone')), finding TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (design, seq)
 );
 CREATE TABLE design_dispositions (
@@ -903,7 +903,7 @@ CREATE TABLE design_dispositions (
     maker_reason TEXT NOT NULL,
     delegation TEXT NOT NULL,
     session TEXT NOT NULL,         -- a sessions row id; no reference to sessions
-    at INTEGER NOT NULL,
+    at INTEGER NOT NULL, revised TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (design, seq)
 );
 CREATE TABLE design_closure_skips (
@@ -1348,6 +1348,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (147,15
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (148,159,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (149,160,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (150,162,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
