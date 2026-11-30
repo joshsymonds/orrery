@@ -105,9 +105,9 @@ func (b *Background) Feed(line []byte) {
 	}
 	ts := unixSeconds(entry.Timestamp)
 	switch entry.Type {
-	case "assistant":
+	case assistantType:
 		b.startTools(entry.Message.Content, ts)
-	case "user":
+	case userType:
 		text, blocks := splitContent(entry.Message.Content)
 		b.finishTools(entry.ToolUseResult, blocks)
 		b.notify(entry.Origin.Kind, text, ts)
