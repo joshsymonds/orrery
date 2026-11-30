@@ -174,6 +174,9 @@ func TestUsageDirectoryTotals(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DirectoryTotals: %v", err)
 		}
+		for _, total := range got.Msg.GetDirectories() {
+			t.Logf("directory %q: %v", total.GetDirectory(), total)
+		}
 		want := []*orreryv1.UsageDirectoryTotal{
 			{
 				Directory: "", Requests: 1, InputTokens: 40, OutputTokens: 4, CacheReadTokens: 400,

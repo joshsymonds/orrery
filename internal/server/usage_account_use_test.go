@@ -274,7 +274,11 @@ func TestUsageAccountUse(t *testing.T) {
 	client := accountUseClient(t, storePath, ledgerPath)
 
 	t.Run("accounts over the half-open span", func(t *testing.T) {
-		requireAccountUses(t, accountUseSpan(t, client, accountUseFrom, accountUseTo), wantAccountUses())
+		got := accountUseSpan(t, client, accountUseFrom, accountUseTo)
+		for _, use := range got {
+			t.Logf("account %q: directories %v, epics %v", use.GetAccount(), use.GetDirectories(), use.GetEpics())
+		}
+		requireAccountUses(t, got, wantAccountUses())
 	})
 
 	t.Run("query plan", func(t *testing.T) {
