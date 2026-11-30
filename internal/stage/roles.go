@@ -160,6 +160,9 @@ func DecodeSteelman(result string) (SteelmanReturn, error) {
 		{"ledger", &ret.Ledger},
 		{"concerns", &ret.Concerns},
 		{"evidence_and_coverage", &ret.EvidenceAndCoverage},
+		{"not_inspected", &ret.NotInspected},
+		{"asks_for", &ret.AsksFor},
+		{"blocked_on", &ret.BlockedOn},
 	}
 	for _, target := range targets {
 		raw, ok := fields[target.name]

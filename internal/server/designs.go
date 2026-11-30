@@ -257,22 +257,93 @@ func designStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 }
 
 // designStepMessages converts each step of a design's stage to its DesignStep, in the order given, with when it ended,
-// why, and the records it read.
+// why, the records it read, and a steelman step's typed return.
 func designStepMessages(steps []*enginev1.StageStep) []*orreryv1.DesignStep {
 	messages := make([]*orreryv1.DesignStep, 0, len(steps))
 	for _, step := range steps {
 		messages = append(messages, &orreryv1.DesignStep{
-			Step:    step.GetStep(),
-			Kind:    step.GetKind(),
-			Subject: step.GetSubject(),
-			Status:  step.GetStatus(),
-			Report:  step.GetReport(),
-			Verdict: step.GetVerdict(),
-			Counted: step.GetCounted(),
-			Created: step.GetCreated(),
-			Ended:   step.GetEnded(),
-			Reason:  step.GetReason(),
-			Reads:   designStepReadMessages(step.GetReads()),
+			Step:     step.GetStep(),
+			Kind:     step.GetKind(),
+			Subject:  step.GetSubject(),
+			Status:   step.GetStatus(),
+			Report:   step.GetReport(),
+			Verdict:  step.GetVerdict(),
+			Counted:  step.GetCounted(),
+			Created:  step.GetCreated(),
+			Ended:    step.GetEnded(),
+			Reason:   step.GetReason(),
+			Reads:    designStepReadMessages(step.GetReads()),
+			Steelman: designSteelmanMessage(step.GetSteelman()),
+		})
+	}
+	return messages
+}
+
+// designSteelmanMessage converts a steelman step's typed return to its DesignSteelmanReturn, every field as it is, or
+// nil for a step that keeps no return.
+func designSteelmanMessage(ret *enginev1.StageSteelmanReturn) *orreryv1.DesignSteelmanReturn {
+	if ret == nil {
+		return nil
+	}
+	return &orreryv1.DesignSteelmanReturn{
+		Status:               ret.GetStatus(),
+		Pass:                 ret.GetPass(),
+		Verdict:              ret.GetVerdict(),
+		StrongestCase:        ret.GetStrongestCase(),
+		StrongestAlternative: ret.GetStrongestAlternative(),
+		EvidenceAndCoverage:  ret.GetEvidenceAndCoverage(),
+		NotInspected:         ret.GetNotInspected(),
+		AsksFor:              ret.GetAsksFor(),
+		BlockedOn:            ret.GetBlockedOn(),
+		Findings:             designSteelmanFindingMessages(ret.GetFindings()),
+		Ledger:               designSteelmanWordMessages(ret.GetLedger()),
+		Concerns:             designSteelmanConcernMessages(ret.GetConcerns()),
+	}
+}
+
+// designSteelmanFindingMessages converts each finding of a steelman return to its DesignSteelmanFinding, in the order
+// given.
+func designSteelmanFindingMessages(findings []*enginev1.StageSteelmanFinding) []*orreryv1.DesignSteelmanFinding {
+	messages := make([]*orreryv1.DesignSteelmanFinding, 0, len(findings))
+	for _, finding := range findings {
+		messages = append(messages, &orreryv1.DesignSteelmanFinding{
+			Id:       finding.GetId(),
+			Contract: finding.GetContract(),
+			Impact:   finding.GetImpact(),
+			Evidence: finding.GetEvidence(),
+			Change:   finding.GetChange(),
+			Affects:  designRowRefMessages(finding.GetAffects()),
+		})
+	}
+	return messages
+}
+
+// designSteelmanWordMessages converts each ledger word of a steelman return to its DesignSteelmanWord, in the order
+// given.
+func designSteelmanWordMessages(words []*enginev1.StageSteelmanWord) []*orreryv1.DesignSteelmanWord {
+	messages := make([]*orreryv1.DesignSteelmanWord, 0, len(words))
+	for _, word := range words {
+		messages = append(messages, &orreryv1.DesignSteelmanWord{
+			Id:   word.GetId(),
+			Word: word.GetWord(),
+			Note: word.GetNote(),
+		})
+	}
+	return messages
+}
+
+// designSteelmanConcernMessages converts each concern of a steelman return to its DesignSteelmanConcern, in the order
+// given.
+func designSteelmanConcernMessages(concerns []*enginev1.StageSteelmanConcern) []*orreryv1.DesignSteelmanConcern {
+	messages := make([]*orreryv1.DesignSteelmanConcern, 0, len(concerns))
+	for _, concern := range concerns {
+		messages = append(messages, &orreryv1.DesignSteelmanConcern{
+			Id:       concern.GetId(),
+			Contract: concern.GetContract(),
+			Text:     concern.GetText(),
+			Evidence: concern.GetEvidence(),
+			Change:   concern.GetChange(),
+			Affects:  designRowRefMessages(concern.GetAffects()),
 		})
 	}
 	return messages
