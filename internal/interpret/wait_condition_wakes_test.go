@@ -63,18 +63,18 @@ func (t *refsTally) await(n int) {
 	}
 }
 
-// refsStore is the store a ref test gives the runner: a WakeWaitRef that has returned counts a reading, so a test waits for
-// the reading a read wrote.
+// refsStore is the store a ref test gives the runner: a WakeWait that has returned counts a reading, so a test waits for
+// the reading a read wrote. The ref tests name no epic condition, so every WakeWait is a reading.
 type refsStore struct {
 	Store
 	reads *refsTally
 }
 
-// WakeWaitRef writes the reading through the store, then counts it.
-func (s refsStore) WakeWaitRef(
-	ctx context.Context, epic string, seq int64, condition int, reading string, wake bool, at time.Time,
+// WakeWait writes the reading through the store, then counts it.
+func (s refsStore) WakeWait(
+	ctx context.Context, epic string, seq int64, condition int, sight string, wake bool, at time.Time,
 ) error {
-	err := s.Store.WakeWaitRef(ctx, epic, seq, condition, reading, wake, at)
+	err := s.Store.WakeWait(ctx, epic, seq, condition, sight, wake, at)
 	s.reads.add()
 	return err
 }

@@ -447,53 +447,87 @@ func clockOf(second int64) string {
 	return time.Unix(second, 0).UTC().Format(time.RFC3339)
 }
 
-// WakeWait adds the pending trigger that wakes the planner of epic for condition, the index in until of the standing
-// wait seq, which names an epic now in phase, and records that sight, in one write. The trigger is wait:<seq>:<n>, with
-// n the wait's wakes plus one, and the wait counts the wake. The wait stays standing until the planner acts. The write
-// writes nothing when the wait is no longer standing or is not seq, when the named epic is no longer in phase, or when
-// the wait has woken the planner for that sight already. An unknown epic is ErrNoEpic, and a condition that names no
-// epic is an error.
-func (s *Store) WakeWait(ctx context.Context, epic string, seq int64, condition int, phase string, at time.Time) error {
+// WakeWait records what condition, the index in until of the standing wait seq of epic, saw, in one write. sight is the
+// phase the condition's epic is in, for an epic condition, or the reading of a ref condition (see HeldReading). The wait
+// keeps sight as the one it last saw, and when wake is set, the write also adds the pending trigger wait:<seq>:<n> that
+// wakes the planner of epic, with n the wait's wakes plus one, and counts the wake. The wait stays standing until the
+// planner acts. The trigger's cause names the wait's words, the condition, what it saw and the time left to the deadline.
+// The write writes nothing when the wait is no longer standing or is not seq, when sight is the one the wait already keeps
+// for the condition, or when an epic condition's epic is no longer in sight's phase. An epic condition's epic that no store
+// holds is ErrNoEpic.
+func (s *Store) WakeWait(
+	ctx context.Context, epic string, seq int64, condition int, sight string, wake bool, at time.Time,
+) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		wait, found, err := standingWaitIn(ctx, queries, epic)
 		if err != nil || !found || wait.Seq != seq {
 			return err
 		}
-		if condition < 0 || condition >= len(wait.Until) || wait.Until[condition].Epic == "" {
-			return fmt.Errorf("condition %d of wait %d of epic %s names no epic", condition, seq, epic)
+		if condition < 0 || condition >= len(wait.Until) {
+			return fmt.Errorf("condition %d of wait %d of epic %s is none of its conditions", condition, seq, epic)
 		}
-		head, err := epicHead(ctx, queries, wait.Until[condition].Epic)
-		if err != nil {
+		current, err := sightIsCurrent(ctx, queries, wait, condition, sight)
+		if err != nil || !current {
 			return err
 		}
-		if head.Phase != phase || wait.SawPhase(condition, phase) {
+		if condition < len(wait.Seen) && wait.Seen[condition] == sight {
 			return nil
 		}
 		seen := make([]string, len(wait.Until))
 		copy(seen, wait.Seen)
-		seen[condition] = phase
+		seen[condition] = sight
 		encoded, err := json.Marshal(seen)
 		if err != nil {
 			return fmt.Errorf("encode seen of wait %d of epic %s: %w", seq, epic, err)
 		}
-		wakes := wait.Wakes + 1
+		wakes := wait.Wakes
+		if wake {
+			wakes++
+		}
 		if err = queries.SetEpicWaitWake(ctx, sqlcgen.SetEpicWaitWakeParams{
 			Seen: string(encoded), Wakes: wakes, Epic: epic, Seq: seq,
 		}); err != nil {
 			return fmt.Errorf("record wake of wait %d of epic %s: %w", seq, epic, err)
 		}
+		if !wake {
+			return nil
+		}
 		id := fmt.Sprintf("wait:%d:%d", seq, wakes)
-		return insertTrigger(ctx, queries, epic, id, waitWakeCause(wait, condition, phase, at), at)
+		return insertTrigger(ctx, queries, epic, id, wakeCause(wait, condition, sight, at), at)
 	})
 }
 
-// waitWakeCause returns the cause of the trigger that wakes the planner for condition of wait, which the named epic
-// showed at phase at at: the wait's words, the condition, what was seen and the time left to the wait's deadline.
-func waitWakeCause(wait Wait, condition int, phase string, at time.Time) string {
+// sightIsCurrent reports whether sight, what condition of wait saw, is still what the store holds: an epic condition's
+// epic is still in sight's phase. A ref condition's sight is a reading, which is current as it was read.
+func sightIsCurrent(
+	ctx context.Context, queries *sqlcgen.Queries, wait Wait, condition int, sight string,
+) (bool, error) {
+	named := wait.Until[condition].Epic
+	if named == "" {
+		return true, nil
+	}
+	head, err := epicHead(ctx, queries, named)
+	if err != nil {
+		return false, err
+	}
+	return head.Phase == sight, nil
+}
+
+// wakeCause returns the cause of the trigger that wakes the planner for condition of wait, which saw sight at at: the
+// wait's words, the condition, what it saw and the time left to the wait's deadline. An epic condition names its epic and
+// the phase the epic is in. A ref condition names its repository and ref, and sight is what its read saw.
+func wakeCause(wait Wait, condition int, sight string, at time.Time) string {
 	left := max(wait.Deadline.Sub(at), 0)
+	cond := wait.Until[condition]
+	if cond.Epic != "" {
+		return fmt.Sprintf(
+			"Waiting for %q, and its condition {epic: %s} holds: the epic is %s. %s left to the deadline.",
+			wait.For, cond.Epic, sight, left.Round(time.Second),
+		)
+	}
 	return fmt.Sprintf(
-		"Waiting for %q, and its condition {epic: %s} holds: the epic is %s. %s left to the deadline.",
-		wait.For, wait.Until[condition].Epic, phase, left.Round(time.Second),
+		"Waiting for %q, and its condition {repository: %s, ref: %s} %s. %s left to the deadline.",
+		wait.For, cond.Repository, cond.Ref, sight, left.Round(time.Second),
 	)
 }
 
@@ -530,60 +564,6 @@ func ReadingWakes(reading string) bool {
 // ReadingUnread reports whether reading says a ref condition could not be read. A wait reads no more for such a condition.
 func ReadingUnread(reading string) bool {
 	return strings.HasPrefix(reading, readingUnread)
-}
-
-// WakeWaitRef records reading as the seen reading of ref condition condition, the index in Until, of the standing wait seq
-// of epic, in one write. When wake is set, the write also adds the pending trigger wait:<seq>:<n> that wakes the planner of
-// epic, with n the wait's wakes plus one, and counts the wake. Its cause names the wait's words, the condition, what the
-// reading says and the time left to the deadline. The write writes nothing when the wait is no longer standing or is not
-// seq, or when reading is the one the wait keeps and wake is not set. A condition that names an epic is an error.
-func (s *Store) WakeWaitRef(
-	ctx context.Context, epic string, seq int64, condition int, reading string, wake bool, at time.Time,
-) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		wait, found, err := standingWaitIn(ctx, queries, epic)
-		if err != nil || !found || wait.Seq != seq {
-			return err
-		}
-		if condition < 0 || condition >= len(wait.Until) || wait.Until[condition].Epic != "" {
-			return fmt.Errorf("condition %d of wait %d of epic %s names no ref", condition, seq, epic)
-		}
-		if !wake && condition < len(wait.Seen) && wait.Seen[condition] == reading {
-			return nil
-		}
-		seen := make([]string, len(wait.Until))
-		copy(seen, wait.Seen)
-		seen[condition] = reading
-		encoded, err := json.Marshal(seen)
-		if err != nil {
-			return fmt.Errorf("encode seen of wait %d of epic %s: %w", seq, epic, err)
-		}
-		wakes := wait.Wakes
-		if wake {
-			wakes++
-		}
-		if err = queries.SetEpicWaitWake(ctx, sqlcgen.SetEpicWaitWakeParams{
-			Seen: string(encoded), Wakes: wakes, Epic: epic, Seq: seq,
-		}); err != nil {
-			return fmt.Errorf("record reading of wait %d of epic %s: %w", seq, epic, err)
-		}
-		if !wake {
-			return nil
-		}
-		id := fmt.Sprintf("wait:%d:%d", seq, wakes)
-		return insertTrigger(ctx, queries, epic, id, refWakeCause(wait, condition, reading, at), at)
-	})
-}
-
-// refWakeCause is the cause of the trigger that wakes the planner for ref condition condition of wait, whose reading is
-// reading: the condition as its repository and ref, what the reading says, and the time left to the wait's deadline.
-func refWakeCause(wait Wait, condition int, reading string, at time.Time) string {
-	left := max(wait.Deadline.Sub(at), 0)
-	ref := wait.Until[condition]
-	return fmt.Sprintf(
-		"Waiting for %q, and its condition {repository: %s, ref: %s} %s. %s left to the deadline.",
-		wait.For, ref.Repository, ref.Ref, reading, left.Round(time.Second),
-	)
 }
 
 // PassedReleaseRuns returns how many release runs of every epic passed. It moves when a release step passes, and the

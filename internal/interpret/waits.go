@@ -48,7 +48,7 @@ func (r *Runner) passWaits(ctx context.Context) {
 			if !known || !waitHolds(phase) || wait.SawPhase(i, phase) {
 				continue
 			}
-			if err = r.store.WakeWait(ctx, wait.Epic, wait.Seq, i, phase, r.now()); err != nil {
+			if err = r.store.WakeWait(ctx, wait.Epic, wait.Seq, i, phase, true, r.now()); err != nil {
 				r.logger.ErrorContext(ctx, "wake the planner for a standing wait", "epic", wait.Epic, "err", err)
 			}
 		}
@@ -107,6 +107,8 @@ func (r *Runner) passRefs(ctx context.Context, waits []store.Wait, epics []store
 		if waitUnread(wait) {
 			continue
 		}
+		// The read's context is not cancelled with the pass's, so a shutdown does not cut a read short and record the cut as
+		// the condition's failure, which would stop the reads of that wait for good.
 		go r.readWait(context.WithoutCancel(ctx), epic, wait)
 	}
 	for key := range r.refChecks {
@@ -125,7 +127,7 @@ func (r *Runner) readWait(ctx context.Context, epic store.EpicRow, wait store.Wa
 	}
 }
 
-// readRef reads the ref condition at index i of the wait seq of epic, and records what the read saw (Store.WakeWaitRef).
+// readRef reads the ref condition at index i of the wait seq of epic, and records what the read saw (Store.WakeWait).
 // The read holds the lock of its checkout, so two reads of one checkout run one after the other, and it takes the wait as
 // the store holds it then: a wait that is no longer standing, or that a read made unreadable, is not read. A reading that
 // holds the condition, or says it could not be read, wakes the planner when the wait's last reading was neither.
@@ -147,7 +149,7 @@ func (r *Runner) readRef(ctx context.Context, epic store.EpicRow, seq int64, i i
 	sight, readErr := r.waitRefs.Read(ctx, epic, condition)
 	reading, holdsOrUnread := refReadingOf(sight, readErr)
 	wake := holdsOrUnread && !store.ReadingWakes(prev)
-	if err = r.store.WakeWaitRef(ctx, epic.ID, seq, i, reading, wake, r.now()); err != nil {
+	if err = r.store.WakeWait(ctx, epic.ID, seq, i, reading, wake, r.now()); err != nil {
 		r.logger.ErrorContext(ctx, "record the reading of a ref condition", "epic", epic.ID, "seq", seq, "err", err)
 	}
 }

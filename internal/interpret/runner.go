@@ -120,10 +120,7 @@ type Store interface {
 	ParkStall(ctx context.Context, epic, reason string, mark store.StallMark, at time.Time) error
 	StandingWaits(ctx context.Context) ([]store.Wait, error)
 	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
-	WakeWait(ctx context.Context, epic string, seq int64, condition int, phase string, at time.Time) error
-	WakeWaitRef(
-		ctx context.Context, epic string, seq int64, condition int, reading string, wake bool, at time.Time,
-	) error
+	WakeWait(ctx context.Context, epic string, seq int64, condition int, sight string, wake bool, at time.Time) error
 	PassedReleaseRuns(ctx context.Context) (int64, error)
 }
 
