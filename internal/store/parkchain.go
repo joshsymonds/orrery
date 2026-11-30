@@ -8,20 +8,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// ParkChain is the chain of the planner park an epic holds, whatever state the park's row is in: whether the park is
-// the same problem as an earlier park of the chain, back with no progress, or a new one. Seq and Park are the seq and
-// reason of the held park. Earlier holds the reason of each earlier park of the chain, in park order. Actions holds one
-// line for each planner action taken or refused on the chain, as actionLines gives it. Changes holds what moved in the
-// epic since the chain's previous park, as changeLines gives it, and is empty when the chain has no earlier park. Bound
-// reports whether the park is at the bound of its chain and waits on the planner's call (waitsAtBound). The zero
-// ParkChain is no planner park.
+// ParkChain is the chain of the planner park an epic holds: Seq and Park are the seq and reason of the held park. Earlier
+// holds the reason of each earlier park of the chain, in park order. Actions holds one line for each planner action taken
+// or refused on the chain, as actionLines gives it. Changes holds what moved in the epic since the chain's previous park,
+// as changeLines gives it, and is empty when the chain has no earlier park. The zero ParkChain is no planner park.
 type ParkChain struct {
 	Seq     int64
 	Park    string
 	Earlier []string
 	Actions []string
 	Changes []string
-	Bound   bool
 }
 
 // ParkChain returns the chain of the planner park epic holds, or the zero ParkChain when it holds none. An unknown epic
@@ -36,11 +32,18 @@ func (s *Store) ParkChain(ctx context.Context, epic string) (ParkChain, error) {
 	if err != nil || !found {
 		return ParkChain{}, err
 	}
+	return readParkChain(ctx, queries, epic, held)
+}
+
+// readParkChain returns the chain of held, a planner park row of epic, as ParkChain describes it.
+func readParkChain(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, held sqlcgen.EpicPark,
+) (ParkChain, error) {
 	parks, err := queries.ListEpicChainParks(ctx, sqlcgen.ListEpicChainParksParams{Epic: epic, Chain: held.Chain})
 	if err != nil {
 		return ParkChain{}, fmt.Errorf("list parks of chain %d of epic %s: %w", held.Chain, epic, err)
 	}
-	chain := ParkChain{Seq: held.Seq, Park: held.Reason, Bound: waitsAtBound(held)}
+	chain := ParkChain{Seq: held.Seq, Park: held.Reason}
 	var previous sqlcgen.EpicPark
 	for _, park := range parks {
 		if park.Seq < held.Seq {

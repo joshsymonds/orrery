@@ -32,7 +32,7 @@ func TestChainOnEveryPark(t *testing.T) {
 		parkChainNode(t, s, 1)
 		chain := epicParkChain(t, s)
 		if chain.Seq != 1 || chain.Park != parkChainReason(1) || len(chain.Earlier) != 0 ||
-			len(chain.Actions) != 0 || len(chain.Changes) != 0 || chain.Bound {
+			len(chain.Actions) != 0 || len(chain.Changes) != 0 {
 			t.Errorf("park chain of the first park = %+v, want park 1 with no earlier park, action or change", chain)
 		}
 	})
@@ -70,13 +70,13 @@ func TestChainOnEveryPark(t *testing.T) {
 		s := openEpicStore(t)
 		createEpic(t, s, fullEpic(claimEpic))
 		parkChainNode(t, s, 1)
-		answerPark(t, s, EpicActionInput{Kind: ActionParkRecurs, Reason: "a call on a park off the bound"})
+		answerPark(t, s, EpicActionInput{Kind: ActionRetryNode, Node: "other", Reason: "a node that is not parked"})
 		answerPark(t, s, retryEpicAction("the check runs again"))
 		parkChainNode(t, s, 2)
 
 		chain := epicParkChain(t, s)
 		want := []string{
-			"park recurs: a call on a park off the bound (refused: " + noCallRefusal(claimEpic).Error() + ")",
+			"retry node other: a node that is not parked (refused: node other of epic " + claimEpic + " is not parked)",
 			"retry epic: the check runs again (taken)",
 		}
 		earlier := []string{parkChainReason(1)}
