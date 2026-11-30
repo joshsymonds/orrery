@@ -16,6 +16,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/engine/session"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/holderhost"
+	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
 // DefaultBound is how long a Client waits for an agent's answer to one op, when its ClientConfig sets no Bound.
@@ -211,6 +212,42 @@ func (c *Client) hostCall(ctx context.Context, req Request) (Response, error) {
 	}
 }
 
+// hostCommand runs the program run call describes on the remote machine, and returns its stdout untrimmed, as Local does. A
+// program that exits non-zero, or is killed, returns a *hostexec.CommandError with the stdout and stderr it wrote. A program
+// that could not start returns an error that is not one.
+func (c *Client) hostCommand(ctx context.Context, call hostexec.CommandCall) ([]byte, error) {
+	spec := CommandSpec{Dir: call.Dir, Argv: call.Argv}
+	resp, err := c.hostCall(ctx, Request{Version: Version, Op: OpCommand, Command: &spec})
+	if err != nil {
+		return nil, err
+	}
+	res := resp.Command
+	switch {
+	case res == nil:
+		return nil, fmt.Errorf("node: command on %s: the answer names no command result", c.cfg.Name)
+	case !res.Started:
+		return nil, fmt.Errorf("node: command on %s could not start: %s", c.cfg.Name, resp.Message)
+	case res.ExitCode != 0:
+		return res.Stdout, &hostexec.CommandError{
+			Argv:     call.Argv,
+			ExitCode: res.ExitCode,
+			Stdout:   res.Stdout,
+			Stderr:   res.Stderr,
+			Err:      commandCause(res.ExitCode),
+		}
+	}
+	return res.Stdout, nil
+}
+
+// commandCause returns the cause that a CommandError of the agent's run carries. The agent reports the exit code only, so the
+// cause names the code, or says that a signal ended the program when the code is -1.
+func commandCause(code int) error {
+	if code < 0 {
+		return errors.New("command was killed by a signal")
+	}
+	return fmt.Errorf("exit status %d", code)
+}
+
 // pause waits one retry interval on the clock, and returns nil. It returns ctx's error instead when ctx has ended.
 func (c *Client) pause(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
@@ -237,10 +274,10 @@ func (c *Client) call(parent context.Context, req Request) (Response, error) {
 }
 
 // request sends req on a new connection, and returns the Response that answers it. Dial, answer and the connection's
-// close are all bounded by Bound on the clock, except the answer to a git op, which requestGit describes.
+// close are all bounded by Bound on the clock, except the answer to a git or command op, which requestUnbounded describes.
 func (c *Client) request(parent context.Context, req Request) (Response, error) {
-	if req.Op == OpGit {
-		return c.requestGit(parent, req)
+	if req.Op == OpGit || req.Op == OpCommand {
+		return c.requestUnbounded(parent, req)
 	}
 	ctx, cancel := c.bound(parent)
 	defer cancel()
@@ -256,11 +293,11 @@ func (c *Client) request(parent context.Context, req Request) (Response, error) 
 	return resp, nil
 }
 
-// requestGit sends the git op req on a new connection, and returns the Response that answers it. Dial and the send of req
-// are bounded by Bound on the clock, as the other ops are. The answer is not: git runs as long as its work takes, and Local
-// waits for git as long as ctx lives, so the answer waits under parent alone. A parent that ends closes the connection,
+// requestUnbounded sends the git or command op req on a new connection, and returns the Response that answers it. Dial and
+// the send of req are bounded by Bound on the clock, as the other ops are. The answer is not: a git or command runs as long as
+// its work takes, and Local waits for it as long as ctx lives, so the answer waits under parent alone. A parent that ends closes the connection,
 // and returns its error. A connection lost before the answer is unreachable, so the call is sent again.
-func (c *Client) requestGit(parent context.Context, req Request) (Response, error) {
+func (c *Client) requestUnbounded(parent context.Context, req Request) (Response, error) {
 	ctx, cancel := c.bound(parent)
 	defer cancel()
 	conn, err := c.dial(ctx)
