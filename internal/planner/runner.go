@@ -327,11 +327,12 @@ func (r *Runner) startStep(ctx context.Context, epic string, turn store.EpicTurn
 	if err != nil {
 		return "", fmt.Errorf("read the park chain of epic %s: %w", epic, err)
 	}
-	_, waiting, err := r.store.StandingWait(ctx, epic)
+	wait, waiting, err := r.store.StandingWait(ctx, epic)
 	if err != nil {
 		return "", fmt.Errorf("read the standing wait of epic %s: %w", epic, err)
 	}
-	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, Held{Chain: chain, Gaps: gaps})
+	held := Held{Chain: chain, Wait: wait, Waiting: waiting, At: r.now(), Gaps: gaps}
+	prompt, err := Prompt(row, turn.Seq, triggers, follows, spent, held)
 	if err != nil {
 		return "", fmt.Errorf("render prompt of turn %d of epic %s: %w", turn.Seq, epic, err)
 	}

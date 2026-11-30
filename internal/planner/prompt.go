@@ -30,22 +30,24 @@ const (
 
 // Held is what an epic holds when its planner turn is prompted. Chain is the chain of the planner park the epic holds,
 // the zero ParkChain when it holds none. Wait is the standing wait the epic holds, and Waiting is set when it holds one.
-// Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them.
+// At is the time the turn is prompted, from which the Wait section gives the time left to the next check and the
+// deadline. Gaps are the lines of the gap turns the turn was woken for, as GapHistory gives them.
 type Held struct {
 	Chain   store.ParkChain
 	Wait    store.Wait
 	Waiting bool
+	At      time.Time
 	Gaps    []string
 }
 
 // Prompt renders the prompt of the planner turn turn of epic: the role text, then the reading section that names the
 // read command of epic, then the contract, the decisions, the new notes, the open questions, the advice followed, the
-// tasks, the Requirements no live task claims, the evidence amendments, the triggers, the gap turns the turn was woken
-// for when there are any, the park chain when the epic holds a planner park, the spent lines and the failed turns that
-// ran before turn. epic is read after the turn is claimed, so its Turns include turn, and triggers are the triggers turn
-// claimed. follows are the store's follow counts per label, spent are the spent lines of failed tasks (spentLines), and
-// held is what the epic holds (Held). It returns an error when a gate, a Requirement's evidence item, a task's evidence
-// item or an amendment's item cannot be encoded.
+// tasks, the Requirements no live task claims, the evidence amendments, the triggers, the wait the turn was woken for
+// by a wait's trigger, the gap turns the turn was woken for when there are any, the planner park when the epic holds
+// one and its park chain, the spent lines and the failed turns that ran before turn. epic is read after the turn is
+// claimed, so its Turns include turn, and triggers are the triggers turn claimed. follows are the store's follow counts
+// per label, spent are the spent lines of failed tasks (spentLines), and held is what the epic holds (Held). It returns
+// an error when a gate, a Requirement's evidence item, a task's evidence item or an amendment's item cannot be encoded.
 func Prompt(
 	epic store.EpicRow,
 	turn int64,
@@ -79,8 +81,14 @@ func Prompt(
 	}
 	WriteSection(&out, "Evidence amendments", amendments)
 	WriteSection(&out, "Triggers", triggerLines(triggers))
+	if waitWoken(triggers) {
+		WriteSection(&out, "Wait", waitSectionLines(held, triggers))
+	}
 	if len(held.Gaps) > 0 {
 		WriteSection(&out, "Gap turns", held.Gaps)
+	}
+	if plannerPark(epic) {
+		WriteSection(&out, "Planner park", plannerParkLines(epic))
 	}
 	if held.Chain.Seq != 0 {
 		WriteSection(&out, "Park chain", chainLines(held.Chain))
@@ -707,6 +715,113 @@ func triggerLines(triggers []store.EpicTrigger) []string {
 		lines = append(lines, fmt.Sprintf("- %s: %s", trigger.ID, trigger.Cause))
 	}
 	return lines
+}
+
+// The labels of the triggers a standing wait adds: wait:<seq>:<n> when a condition wakes the planner, and
+// wait-check:<seq>:<n> at each check (see store.WakeWait and store.CheckWait).
+const (
+	waitWakeLabel  = "wait"
+	waitCheckLabel = "wait-check"
+)
+
+// waitWoken reports whether one of triggers is a wait's, a condition's wake or a check, so the turn is woken by a wait.
+func waitWoken(triggers []store.EpicTrigger) bool {
+	return slices.ContainsFunc(triggers, func(trigger store.EpicTrigger) bool {
+		return strings.HasPrefix(trigger.ID, waitWakeLabel+":") ||
+			strings.HasPrefix(trigger.ID, waitCheckLabel+":")
+	})
+}
+
+// waitSectionLines returns the lines of the Wait section of a turn a wait woke: what the wait waits for, each condition
+// as it was last read, what changed since the last check, the checks and wakes so far, and the next check and the time
+// left to the deadline, measured from held.At. When no wait stands, the section says so.
+func waitSectionLines(held Held, triggers []store.EpicTrigger) []string {
+	if !held.Waiting {
+		return []string{"No wait stands for this epic: the wait this turn was woken for has ended."}
+	}
+	wait := held.Wait
+	lines := make([]string, 0, 8)
+	lines = append(lines, "Waits for: "+wait.For+".")
+	lines = append(lines, ListLines("Conditions as last read", bulletItems(conditionReadings(wait)))...)
+	changed := waitWakeCauses(triggers)
+	if len(changed) == 0 {
+		changed = []string{"none: no condition's reading woke the planner this turn"}
+	}
+	lines = append(lines, ListLines("Changed since the last check", bulletItems(changed))...)
+	lines = append(lines,
+		fmt.Sprintf("Checks: %d; wakes: %d.", wait.Checks, wait.Wakes),
+		fmt.Sprintf("Next check at %s. Time left to it: %s.",
+			clockText(wait.NextCheck), timeLeft(wait.NextCheck, held.At)),
+		fmt.Sprintf("Deadline at %s. Time left to it: %s.",
+			clockText(wait.Deadline), timeLeft(wait.Deadline, held.At)),
+	)
+	return lines
+}
+
+// conditionReadings returns each condition of wait with the reading it last showed, in the order of wait.Until: a
+// condition with no reading yet is not read yet.
+func conditionReadings(wait store.Wait) []string {
+	readings := make([]string, 0, len(wait.Until))
+	for i, condition := range wait.Until {
+		reading := "not read yet"
+		if i < len(wait.Seen) && wait.Seen[i] != "" {
+			reading = fmt.Sprintf("last read %q", wait.Seen[i])
+		}
+		readings = append(readings, conditionText(condition)+": "+reading)
+	}
+	return readings
+}
+
+// conditionText names a condition of a wait: the epic it holds for, or the ref of a repository and what the ref shows.
+func conditionText(condition store.WaitCondition) string {
+	if condition.Epic != "" {
+		return "epic " + condition.Epic
+	}
+	ref := fmt.Sprintf("ref %s of %s", condition.Ref, condition.Repository)
+	switch {
+	case condition.Contains != "":
+		return fmt.Sprintf("%s contains %s", ref, condition.Contains)
+	case condition.Text != "":
+		return fmt.Sprintf("%s, path %s, text %q", ref, condition.Path, condition.Text)
+	default:
+		return fmt.Sprintf("%s, path %s", ref, condition.Path)
+	}
+}
+
+// waitWakeCauses returns the cause of each trigger a condition's wake added to the turn, in trigger order.
+func waitWakeCauses(triggers []store.EpicTrigger) []string {
+	causes := make([]string, 0, len(triggers))
+	for _, trigger := range triggers {
+		if strings.HasPrefix(trigger.ID, waitWakeLabel+":") {
+			causes = append(causes, trigger.Cause)
+		}
+	}
+	return causes
+}
+
+// clockText returns when as the UTC time a prompt names.
+func clockText(when time.Time) string {
+	return when.UTC().Format(time.RFC3339)
+}
+
+// timeLeft returns how long is left from now until when, or overdue once when has passed.
+func timeLeft(when, now time.Time) string {
+	left := when.Sub(now)
+	if left <= 0 {
+		return "overdue"
+	}
+	return left.Round(time.Second).String()
+}
+
+// plannerPark reports whether epic holds a planner park: a park whose class the planner answers, rather than the owner
+// or a steerer's question (see store.ParkClass.OpensQuestion).
+func plannerPark(epic store.EpicRow) bool {
+	return epic.Parked != "" && !epic.ParkClass.OpensQuestion()
+}
+
+// plannerParkLines returns the Planner park section's lines: the class of the park the planner answers and its reason.
+func plannerParkLines(epic store.EpicRow) []string {
+	return []string{"Class: " + string(epic.ParkClass), "Reason: " + epic.Parked}
 }
 
 // failureLines returns the failed turns that ran before turn, as `- turn n: reason` in turn order: the latest turns before
