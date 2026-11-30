@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -27,12 +28,20 @@ const (
 const poolsUnavailable = "pools unavailable"
 
 // poolRow is one member row of the pools view: a member of a pool in use, or a hold on a member
-// of no pool in use. heldSince is 0 when the member is not held.
+// of no pool in use. host is the host whose pool the member belongs to: the pools of two hosts
+// are two pools, so a member is named by its host and its name. heldSince is 0 when the member is
+// not held.
 type poolRow struct {
+	host      string
 	name      string
 	state     string
 	holder    *v1.PoolHolder
 	heldSince int64
+}
+
+// id names the row's member among every row: its host and its name.
+func (r poolRow) id() string {
+	return r.host + " " + r.name
 }
 
 // memberStatus describes what keeps a member from being free: the word that names it, the color
@@ -57,9 +66,10 @@ func (r poolRow) status() memberStatus {
 	}
 }
 
-// memberRow returns the row of a member of a pool in use.
-func memberRow(member *v1.PoolMemberStatus) poolRow {
+// memberRow returns the row of a member of a pool in use on host.
+func memberRow(host string, member *v1.PoolMemberStatus) poolRow {
 	return poolRow{
+		host:      host,
 		name:      member.GetName(),
 		state:     member.GetState(),
 		holder:    member.GetHolder(),
@@ -67,20 +77,37 @@ func memberRow(member *v1.PoolMemberStatus) poolRow {
 	}
 }
 
-// outsideHolds returns the owner holds on members of no pool in use, in the order Status sends them.
+// holdRow returns the row of an owner hold on a member of no pool in use.
+func holdRow(hold *v1.PoolHold) poolRow {
+	return poolRow{host: hold.GetHost(), name: hold.GetMember(), heldSince: hold.GetSince()}
+}
+
+// outsideHolds returns the owner holds on members of no pool in use, grouped by host in the order
+// Status first names each host, and in the order Status sends them within a host. A hold on a
+// member of one host's pool in use is not outside, and a hold on the member of that name on
+// another host is.
 func (m model) outsideHolds() []*v1.PoolHold {
 	inPool := make(map[string]bool)
 	for _, pool := range m.poolStatus.GetPools() {
 		for _, member := range pool.GetMembers() {
-			inPool[member.GetName()] = true
+			inPool[memberRow(pool.GetHost(), member).id()] = true
 		}
 	}
 	var holds []*v1.PoolHold
 	for _, hold := range m.poolStatus.GetHolds() {
-		if !inPool[hold.GetMember()] {
+		if !inPool[holdRow(hold).id()] {
 			holds = append(holds, hold)
 		}
 	}
+	var hosts []string
+	for _, hold := range holds {
+		if !slices.Contains(hosts, hold.GetHost()) {
+			hosts = append(hosts, hold.GetHost())
+		}
+	}
+	slices.SortStableFunc(holds, func(a, b *v1.PoolHold) int {
+		return slices.Index(hosts, a.GetHost()) - slices.Index(hosts, b.GetHost())
+	})
 	return holds
 }
 
@@ -90,11 +117,11 @@ func (m model) poolRows() []poolRow {
 	var rows []poolRow
 	for _, pool := range m.poolStatus.GetPools() {
 		for _, member := range pool.GetMembers() {
-			rows = append(rows, memberRow(member))
+			rows = append(rows, memberRow(pool.GetHost(), member))
 		}
 	}
 	for _, hold := range m.outsideHolds() {
-		rows = append(rows, poolRow{name: hold.GetMember(), heldSince: hold.GetSince()})
+		rows = append(rows, holdRow(hold))
 	}
 	return rows
 }
@@ -103,7 +130,7 @@ func (m model) poolRows() []poolRow {
 // member is still shown, else the cursor's index clamped to the last row. rows must not be empty.
 func (m model) poolLocate(rows []poolRow) int {
 	for i, row := range rows {
-		if row.name == m.poolCursorID {
+		if row.id() == m.poolCursorID {
 			return i
 		}
 	}
@@ -117,7 +144,7 @@ func (m model) poolsMove(step int) model {
 		return m
 	}
 	m.poolCursor = min(max(m.poolLocate(rows)+step, 0), len(rows)-1)
-	m.poolCursorID = rows[m.poolCursor].name
+	m.poolCursorID = rows[m.poolCursor].id()
 	return m
 }
 
@@ -170,17 +197,19 @@ func (m model) holdMember() (model, tea.Cmd) {
 	}
 }
 
-// setHold frees row's member when row is held, and holds it otherwise. Its error names the call
-// that failed.
+// setHold frees row's member of its host when row is held, and holds it otherwise. Its error names
+// the call that failed.
 func setHold(pools enginev1connect.PoolsClient, row poolRow) error {
 	ctx := context.Background()
 	if row.heldSince != 0 {
-		if _, err := pools.Free(ctx, connect.NewRequest(&v1.PoolsFreeRequest{Member: row.name})); err != nil {
+		free := &v1.PoolsFreeRequest{Member: row.name, Host: row.host}
+		if _, err := pools.Free(ctx, connect.NewRequest(free)); err != nil {
 			return fmt.Errorf("pools free: %w", err)
 		}
 		return nil
 	}
-	if _, err := pools.Hold(ctx, connect.NewRequest(&v1.PoolsHoldRequest{Member: row.name})); err != nil {
+	hold := &v1.PoolsHoldRequest{Member: row.name, Host: row.host}
+	if _, err := pools.Hold(ctx, connect.NewRequest(hold)); err != nil {
 		return fmt.Errorf("pools hold: %w", err)
 	}
 	return nil
@@ -219,9 +248,9 @@ func (m model) togglePools() (model, tea.Cmd) {
 	return m, m.loadPools()
 }
 
-// poolLines renders the pools view: each pool in use with its cap, its members, and its waiters,
-// then the holds outside every pool. Without a Pools client it shows only that the view is
-// unavailable.
+// poolLines renders the pools view: each pool in use with its host, its cap, its members, and its
+// waiters, then the holds outside every pool, under the host they hold a member of. Without a
+// Pools client it shows only that the view is unavailable.
 func (m model) poolLines() []string {
 	if m.pools == nil {
 		return []string{poolsUnavailable}
@@ -232,15 +261,15 @@ func (m model) poolLines() []string {
 	rows := m.poolRows()
 	cursor := ""
 	if len(rows) > 0 {
-		cursor = rows[m.poolLocate(rows)].name
+		cursor = rows[m.poolLocate(rows)].id()
 	}
 	var lines []string
 	for _, pool := range m.poolStatus.GetPools() {
 		lines = append(lines, palette.Fg(palette.Mauve, pool.GetName())+"  "+
-			palette.Fg(palette.Overlay0, fmt.Sprintf("cap %d", pool.GetCap())))
+			palette.Fg(palette.Overlay0, fmt.Sprintf("on %s  cap %d", pool.GetHost(), pool.GetCap())))
 		for _, member := range pool.GetMembers() {
-			row := memberRow(member)
-			lines = append(lines, m.poolRowLine(row, row.name == cursor))
+			row := memberRow(pool.GetHost(), member)
+			lines = append(lines, m.poolRowLine(row, row.id() == cursor))
 		}
 		if len(pool.GetWaiters()) > 0 {
 			lines = append(lines, palette.Fg(palette.Overlay0, "  waiting"))
@@ -249,14 +278,16 @@ func (m model) poolLines() []string {
 			}
 		}
 	}
-	if holds := m.outsideHolds(); len(holds) > 0 {
-		lines = append(lines, palette.Fg(palette.Mauve, "holds"))
-		for _, hold := range holds {
-			row := poolRow{name: hold.GetMember(), heldSince: hold.GetSince()}
-			lines = append(lines, m.poolRowLine(row, row.name == cursor))
+	holds := m.outsideHolds()
+	for i, hold := range holds {
+		row := holdRow(hold)
+		if i == 0 || row.host != holds[i-1].GetHost() {
+			lines = append(lines, palette.Fg(palette.Mauve, "holds")+"  "+
+				palette.Fg(palette.Overlay0, "on "+row.host))
 		}
+		lines = append(lines, m.poolRowLine(row, row.id() == cursor))
 	}
-	if len(m.poolStatus.GetPools()) == 0 && len(m.outsideHolds()) == 0 {
+	if len(m.poolStatus.GetPools()) == 0 && len(holds) == 0 {
 		lines = append(lines, "No pools in use.")
 	}
 	return lines

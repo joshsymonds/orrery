@@ -43,10 +43,10 @@ func TestHoldStopsTheHoldersGrantUntilItsCallEnds(t *testing.T) {
 		t.Fatal("holder got no grant")
 	}
 
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	assertStop(t, holder.next(t), Member{Pool: "p", Name: "m1"})
+	assertStop(t, holder.next(t), Member{Host: testHost, Pool: "p", Name: "m1"})
 	if _, held := memberOf(t, b, "p", "m1"); held != grant.ID {
 		t.Fatalf("m1 held by %q after the stop, want the grant %s still holding it", held, grant.ID)
 	}
@@ -82,7 +82,7 @@ func TestHoldStopsTheHoldersGrantUntilItsCallEnds(t *testing.T) {
 		t.Fatalf("queued = %v while m1 is held, want both still waiting", got)
 	}
 
-	if err := b.Free(t.Context(), "m1"); err != nil {
+	if err := b.Free(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Free: %v", err)
 	}
 	regranted := reclaim.next(t).Grant
@@ -111,10 +111,10 @@ func TestReclaimRacingTheStoppedStreamWaitsThenQueues(t *testing.T) {
 	holder := start(ctx, b, request("a", p, 1))
 	holder.next(t)
 	grant := holder.next(t).Grant
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	assertStop(t, holder.next(t), Member{Pool: "p", Name: "m1"})
+	assertStop(t, holder.next(t), Member{Host: testHost, Pool: "p", Name: "m1"})
 
 	reclaimCtx, cancelReclaim := context.WithCancel(t.Context())
 	reclaim := start(reclaimCtx, b, Request{Project: "a", ClientPID: 4242, GrantID: grant.ID})
@@ -125,7 +125,7 @@ func TestReclaimRacingTheStoppedStreamWaitsThenQueues(t *testing.T) {
 	if e := reclaim.next(t); e.Position != 1 {
 		t.Fatalf("reclaim event = %+v, want position 1 once the stopped stream has ended", e)
 	}
-	if err := b.Free(t.Context(), "m1"); err != nil {
+	if err := b.Free(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Free: %v", err)
 	}
 	regranted := reclaim.next(t).Grant
@@ -148,10 +148,10 @@ func TestReclaimThatEndsWhileQueuedKeepsItsPlace(t *testing.T) {
 	holder := start(ctx, b, request("a", p, 1))
 	holder.next(t)
 	grant := holder.next(t).Grant
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	assertStop(t, holder.next(t), Member{Pool: "p", Name: "m1"})
+	assertStop(t, holder.next(t), Member{Host: testHost, Pool: "p", Name: "m1"})
 	cancel()
 	if err := holder.finish(t); !errors.Is(err, context.Canceled) {
 		t.Fatalf("holder Acquire = %v, want context.Canceled", err)
@@ -222,14 +222,14 @@ func TestRequeuedRequestIsNotPassedByLaterRequests(t *testing.T) {
 	var freed []Member
 	for _, name := range p.Members {
 		if state, owner := memberOf(t, b, "p", name); state == Admitted && owner == "" {
-			freed = append(freed, Member{Pool: "p", Name: name})
+			freed = append(freed, Member{Host: testHost, Pool: "p", Name: name})
 		}
 	}
 	if len(freed) != 1 {
 		t.Fatalf("admitted free members = %+v, want exactly one", freed)
 	}
 	free := freed[0]
-	if err := b.Hold(t.Context(), held.Name); err != nil {
+	if err := b.Hold(t.Context(), "", held.Name); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
 	assertStop(t, holder.next(t), held)
@@ -276,7 +276,7 @@ func TestRestoredGrantWhoseMemberWasHeldGetsStopAtReattach(t *testing.T) {
 	p := awakePool(t, "p", 1, "m1")
 	before := brokerOn(t, s, nil)
 	grant, blocked := grantTo(t, before, p, "a", livePID)
-	if err := before.Hold(t.Context(), "m1"); err != nil {
+	if err := before.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
 	closeWithBlockedCalls(t, before, blocked)
@@ -291,7 +291,7 @@ func TestRestoredGrantWhoseMemberWasHeldGetsStopAtReattach(t *testing.T) {
 	if e := reclaim.next(t); e.Grant == nil || e.Grant.ID != grant.ID {
 		t.Fatalf("reclaim event = %+v, want the restored grant %s", e, grant.ID)
 	}
-	assertStop(t, reclaim.next(t), Member{Pool: "p", Name: "m1"})
+	assertStop(t, reclaim.next(t), Member{Host: testHost, Pool: "p", Name: "m1"})
 	cancelReclaim()
 	if err := reclaim.finish(t); !errors.Is(err, context.Canceled) {
 		t.Fatalf("reclaim Acquire = %v, want context.Canceled", err)
@@ -308,14 +308,14 @@ func TestRestoredGrantWhoseMemberWasHeldGetsStopAtReattach(t *testing.T) {
 	if rows, err := s.Grants(t.Context()); err != nil || len(rows) != 0 {
 		t.Fatalf("stored grants = %+v, %v while m1 is held, want none", rows, err)
 	}
-	if err := after.Free(t.Context(), "m1"); err != nil {
+	if err := after.Free(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Free: %v", err)
 	}
 	regranted := again.next(t).Grant
 	if regranted == nil || regranted.ID == grant.ID {
 		t.Fatalf("second reclaim got %+v, want a new grant once m1 is free", regranted)
 	}
-	if want := []Member{{Pool: "p", Name: "m1"}}; !slices.Equal(regranted.Members, want) {
+	if want := []Member{{Host: testHost, Pool: "p", Name: "m1"}}; !slices.Equal(regranted.Members, want) {
 		t.Fatalf("new grant members = %v, want %v", regranted.Members, want)
 	}
 	rows, err := s.Grants(t.Context())
@@ -345,10 +345,10 @@ func TestRequeuedRequestOfDeadClientEndsOnTick(t *testing.T) {
 	if grant == nil {
 		t.Fatal("holder got no grant")
 	}
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	assertStop(t, holder.next(t), Member{Pool: "p", Name: "m1"})
+	assertStop(t, holder.next(t), Member{Host: testHost, Pool: "p", Name: "m1"})
 	cancel()
 	if err := holder.finish(t); !errors.Is(err, context.Canceled) {
 		t.Fatalf("holder Acquire = %v, want context.Canceled", err)
@@ -403,10 +403,10 @@ func TestCommandSurvivesARestart(t *testing.T) {
 	if e := reclaim.next(t); e.Grant == nil {
 		t.Fatalf("reclaim event = %+v, want the restored grant", e)
 	}
-	if err := after.Hold(t.Context(), "m1"); err != nil {
+	if err := after.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	assertStop(t, reclaim.next(t), Member{Pool: "p", Name: "m1"})
+	assertStop(t, reclaim.next(t), Member{Host: testHost, Pool: "p", Name: "m1"})
 	cancelReclaim()
 	if err := reclaim.finish(t); !errors.Is(err, context.Canceled) {
 		t.Fatalf("reclaim Acquire = %v, want context.Canceled", err)

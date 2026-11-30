@@ -278,6 +278,7 @@ func TestMCPServesStepToolsOverDaemon(t *testing.T) {
 		"design_idea",
 		"design_list",
 		"design_order",
+		"design_reply",
 		"design_reproduce",
 		"design_research",
 		"design_stage",

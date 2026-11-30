@@ -74,16 +74,6 @@ CREATE TABLE grants (
     pools TEXT NOT NULL,
     granted INTEGER NOT NULL
 , command TEXT NOT NULL DEFAULT '[]', holder TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
-CREATE TABLE grant_members (
-    member TEXT PRIMARY KEY,
-    grant_id TEXT NOT NULL,
-    pool TEXT NOT NULL,
-    position INTEGER NOT NULL
-);
-CREATE TABLE holds (
-    member TEXT PRIMARY KEY,
-    since INTEGER NOT NULL
-);
 CREATE TABLE pending_notices (
     id INTEGER PRIMARY KEY,
     pane TEXT NOT NULL,
@@ -121,7 +111,7 @@ CREATE TABLE epic_failures (
     id TEXT NOT NULL,
     text TEXT NOT NULL,
     rating TEXT NOT NULL,
-    response TEXT NOT NULL,
+    response TEXT NOT NULL, verb TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_additions (
@@ -147,7 +137,7 @@ CREATE TABLE epic_premises (
     position INTEGER NOT NULL,
     id TEXT NOT NULL,
     text TEXT NOT NULL,
-    if_wrong TEXT NOT NULL,
+    if_wrong TEXT NOT NULL, survives INTEGER,
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_exclusions (
@@ -855,7 +845,7 @@ CREATE TABLE design_edges (
     design TEXT NOT NULL REFERENCES designs (id),
     contract TEXT NOT NULL,
     after TEXT NOT NULL,
-    created INTEGER NOT NULL,
+    created INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (contract, after)
 );
 CREATE TABLE contract_drafts (
@@ -897,7 +887,7 @@ CREATE TABLE design_questions (
     maker_reason TEXT NOT NULL DEFAULT '',
     delegation TEXT NOT NULL DEFAULT '',
     answerer TEXT NOT NULL DEFAULT '',
-    answered INTEGER NOT NULL DEFAULT 0,
+    answered INTEGER NOT NULL DEFAULT 0, choices TEXT NOT NULL DEFAULT '[]', reason TEXT NOT NULL DEFAULT '', concerns TEXT NOT NULL DEFAULT '[]', place TEXT NOT NULL DEFAULT '' CHECK (place IN ('', 'design', 'contract', 'phone')),
     PRIMARY KEY (design, seq)
 );
 CREATE TABLE design_dispositions (
@@ -980,7 +970,7 @@ CREATE TABLE design_log (
     session TEXT NOT NULL,         -- a sessions row id; no reference to sessions
     what TEXT NOT NULL,
     ids TEXT NOT NULL,             -- JSON array of strings
-    words TEXT NOT NULL,
+    words TEXT NOT NULL, place TEXT NOT NULL DEFAULT '' CHECK (place IN ('', 'design', 'contract', 'phone')),
     PRIMARY KEY (design, seq)
 );
 CREATE TABLE design_step_reads (
@@ -1287,6 +1277,20 @@ CREATE TABLE put_off_questions (
     host TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (kind, host, session_id, question)
 );
+CREATE TABLE grant_members (
+    host TEXT NOT NULL,
+    member TEXT NOT NULL,
+    grant_id TEXT NOT NULL,
+    pool TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (host, member)
+);
+CREATE TABLE holds (
+    host TEXT NOT NULL,
+    member TEXT NOT NULL,
+    since INTEGER NOT NULL,
+    PRIMARY KEY (host, member)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1339,7 +1343,10 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (142,14
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (143,146,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (144,155,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (145,156,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (146,158,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (146,157,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (147,158,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (148,159,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (149,160,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);

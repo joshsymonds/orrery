@@ -22,8 +22,10 @@ const (
 	Unavailable
 )
 
-// Member names one member of one pool.
+// Member names one member of one pool. Host is the host the pool's definition names: pools of two hosts are two pools,
+// and their members two members, even when they share a name.
 type Member struct {
+	Host string
 	Pool string
 	Name string
 }
@@ -37,16 +39,19 @@ type MemberView struct {
 	Project string
 }
 
-// PoolView is a pool with its cap on the members one project may hold from it at once, and its members in declared
-// order.
+// PoolView is a pool, named by its host and its name, with its cap on the members one project may hold from it at once,
+// and its members in declared order.
 type PoolView struct {
+	Host    string
 	Name    string
 	Cap     int
 	Members []MemberView
 }
 
-// Need asks for Count members of the pool named Pool.
+// Need asks for Count members of the pool named Pool on Host. A request names its pool by name alone, and the broker
+// sets Host from the request's definition of that pool.
 type Need struct {
+	Host  string
 	Pool  string
 	Count int
 }
@@ -72,8 +77,15 @@ type Decision struct {
 
 // poolProject keys the members one project has reserved from one pool during a Plan call.
 type poolProject struct {
-	pool    string
+	pool    poolKey
 	project string
+}
+
+// poolKey names a pool: the host its definition names, and its name. Pools of two hosts are two pools, each with its own
+// members, even when they share a name.
+type poolKey struct {
+	host string
+	name string
 }
 
 // Plan decides which waiting requests are granted members and which members to prepare, given the pools and the
@@ -85,24 +97,25 @@ type poolProject struct {
 // reserved awake and asleep members. Unknown and unavailable members are never reserved, and a pool absent from pools
 // has no members and a cap of zero.
 func Plan(pools []PoolView, waiting []Waiting) Decision {
-	byName := make(map[string]PoolView, len(pools))
+	byKey := make(map[poolKey]PoolView, len(pools))
 	for _, p := range pools {
-		byName[p.Name] = p
+		byKey[poolKey{host: p.Host, name: p.Name}] = p
 	}
 	reserved := make(map[Member]bool)
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
 	for _, request := range waiting {
-		if overCap(byName, request, reservedFor) {
+		if overCap(byKey, request, reservedFor) {
 			continue
 		}
 		var members, prepare []Member
 		granted := true
 		for _, needed := range request.Needs {
-			picked := pick(byName[needed.Pool], size(needed), reserved)
+			pool := poolKey{host: needed.Host, name: needed.Pool}
+			picked := pick(byKey[pool], size(needed), reserved)
 			admitted := 0
 			for _, mv := range picked {
-				member := Member{Pool: needed.Pool, Name: mv.Name}
+				member := Member{Host: needed.Host, Pool: needed.Pool, Name: mv.Name}
 				members = append(members, member)
 				switch mv.State {
 				case Admitted:
@@ -117,7 +130,7 @@ func Plan(pools []PoolView, waiting []Waiting) Decision {
 			if admitted < size(needed) {
 				granted = false
 			}
-			key := poolProject{pool: needed.Pool, project: request.Project}
+			key := poolProject{pool: pool, project: request.Project}
 			reservedFor[key] += len(picked)
 		}
 		if granted {
@@ -131,14 +144,14 @@ func Plan(pools []PoolView, waiting []Waiting) Decision {
 
 // overCap reports whether the project of request, counting the members it holds from each pool and the members
 // reserved for it earlier in the call, would pass a pool's cap with the counts of request's needs.
-func overCap(pools map[string]PoolView, request Waiting, reservedFor map[poolProject]int) bool {
-	demand := make(map[string]int, len(request.Needs))
+func overCap(pools map[poolKey]PoolView, request Waiting, reservedFor map[poolProject]int) bool {
+	demand := make(map[poolKey]int, len(request.Needs))
 	for _, needed := range request.Needs {
-		demand[needed.Pool] += size(needed)
+		demand[poolKey{host: needed.Host, name: needed.Pool}] += size(needed)
 	}
-	for name, want := range demand {
-		view := pools[name]
-		key := poolProject{pool: name, project: request.Project}
+	for pool, want := range demand {
+		view := pools[pool]
+		key := poolProject{pool: pool, project: request.Project}
 		total := heldBy(view, request.Project) + reservedFor[key] + want
 		if total > view.Cap {
 			return true
@@ -173,7 +186,7 @@ func pick(view PoolView, n int, reserved map[Member]bool) []MemberView {
 			if len(picked) == n {
 				return picked
 			}
-			member := Member{Pool: view.Name, Name: mv.Name}
+			member := Member{Host: view.Host, Pool: view.Name, Name: mv.Name}
 			if !slices.Contains(states, mv.State) || mv.Grant != "" || reserved[member] {
 				continue
 			}

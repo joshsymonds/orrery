@@ -178,7 +178,7 @@ function OrderMap(props: {
 // ---------- the rows ----------
 
 // AfterChips draws what a contract starts after: "starts first", or "after" and a chip per contract, met (it released)
-// with a check in ok, broken (it will not release) in attention.
+// with a check in ok, broken (it will not release) in attention. A chip with a reason has it as its tip.
 function AfterChips({ chips }: { chips: AfterChip[] }): JSX.Element {
   if (chips.length === 0) {
     return (
@@ -191,7 +191,11 @@ function AfterChips({ chips }: { chips: AfterChip[] }): JSX.Element {
     <span class="afters">
       <span class="ink-3">after</span>
       {chips.map((chip) => (
-        <span key={chip.id} class={chip.met ? "chip after ok" : chip.broken ? "chip after attention" : "chip after"}>
+        <span
+          key={chip.id}
+          class={chip.met ? "chip after ok" : chip.broken ? "chip after attention" : "chip after"}
+          title={chip.reason === "" ? undefined : chip.reason}
+        >
           <Icon name={chip.met ? "check" : "after"} />
           {chip.name}
         </span>

@@ -1009,7 +1009,7 @@
   },
   {
     "name": "design_order",
-    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after. The edge takes effect when the contract's epic is created, and no tool removes an edge. Returns the design with the edge.",
+    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after, with reason, why it starts after it, when given. Ordering an edge that is already stored replaces its reason when reason is given. The edge takes effect when the contract's epic is created, and no tool removes an edge. Returns the design with the edge and its reason.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1023,6 +1023,10 @@
         },
         "design": {
           "description": "the id of the design both contracts belong to",
+          "type": "string"
+        },
+        "reason": {
+          "description": "why the contract starts after the other, optional; given on an edge already stored, it replaces that edge's reason",
           "type": "string"
         }
       },
@@ -1120,6 +1124,49 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "choices": {
+          "description": "the options the owner may choose between, each with its description; give either options or choices, not both",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "description": "what the option means for the design",
+                "type": "string"
+              },
+              "label": {
+                "description": "the option's label, as the owner picks it",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "concerns": {
+          "description": "the contract rows the question concerns, each by its contract and row id",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "contract": {
+                "description": "the id of the contract the row belongs to",
+                "type": "string"
+              },
+              "row": {
+                "description": "the row's id within the contract",
+                "type": "string"
+              }
+            },
+            "required": [
+              "contract",
+              "row"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "contract": {
           "description": "the contract the question concerns, or empty",
           "type": "string"
@@ -1129,11 +1176,15 @@
           "type": "string"
         },
         "options": {
-          "description": "the options the owner may choose between",
+          "description": "the options the owner may choose between, as bare labels; give either options or choices, not both",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "reason": {
+          "description": "why the planner recommends the recommendation",
+          "type": "string"
         },
         "recommendation": {
           "description": "the option the planner recommends",
@@ -1147,7 +1198,6 @@
       "required": [
         "design",
         "text",
-        "options",
         "recommendation"
       ],
       "type": "object"
@@ -1155,7 +1205,7 @@
   },
   {
     "name": "design_answer",
-    "description": "Store an answer to a question of design, with the maker it came from: owner_serve for the owner through serve, owner_conversation for the owner in the conversation with quote, or conversation for the owner with reason and delegation. accept answers with the recommendation. Returns the question with its answer.",
+    "description": "Store an answer to a question of design, with the maker it came from: owner_serve for the owner through serve, owner_conversation for the owner in the conversation with quote, or conversation for the owner with reason and delegation. accept answers with the recommendation. line settles the question from a said line of its thread, by that line's seq. Returns the question with its answer.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1174,6 +1224,10 @@
         "design": {
           "description": "the design or contract the question is on",
           "type": "string"
+        },
+        "line": {
+          "description": "the seq of a said line in the question's thread that the answer settles from, or 0",
+          "type": "integer"
         },
         "maker": {
           "description": "owner_serve, owner_conversation or conversation",
@@ -1196,6 +1250,33 @@
         "design",
         "question",
         "maker"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "design_reply",
+    "description": "Store the conversation's reply in an open question's thread on design, to the owner's words there. It does not settle the question; design_answer does. Returns the thread line it logged.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "design": {
+          "description": "the design or contract the question is on",
+          "type": "string"
+        },
+        "question": {
+          "description": "the question id design_ask gave",
+          "type": "integer"
+        },
+        "words": {
+          "description": "the conversation's reply to the owner's words in the question's thread",
+          "type": "string"
+        }
+      },
+      "required": [
+        "design",
+        "question",
+        "words"
       ],
       "type": "object"
     }

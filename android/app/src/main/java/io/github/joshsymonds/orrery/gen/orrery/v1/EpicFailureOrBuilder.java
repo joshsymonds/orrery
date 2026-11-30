@@ -89,4 +89,26 @@ public interface EpicFailureOrBuilder extends
    */
   com.google.protobuf.ByteString
       getResponseBytes();
+
+  /**
+   * <pre>
+   * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+   * response then holds the rows and any further clause.
+   * </pre>
+   *
+   * <code>string verb = 5 [json_name = "verb"];</code>
+   * @return The verb.
+   */
+  java.lang.String getVerb();
+  /**
+   * <pre>
+   * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+   * response then holds the rows and any further clause.
+   * </pre>
+   *
+   * <code>string verb = 5 [json_name = "verb"];</code>
+   * @return The bytes for verb.
+   */
+  com.google.protobuf.ByteString
+      getVerbBytes();
 }

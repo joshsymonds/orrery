@@ -69,4 +69,25 @@ public interface EpicPremiseOrBuilder extends
    */
   com.google.protobuf.ByteString
       getIfWrongBytes();
+
+  /**
+   * <pre>
+   * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+   * Unset when the contract does not say.
+   * </pre>
+   *
+   * <code>optional bool survives = 4 [json_name = "survives"];</code>
+   * @return Whether the survives field is set.
+   */
+  boolean hasSurvives();
+  /**
+   * <pre>
+   * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+   * Unset when the contract does not say.
+   * </pre>
+   *
+   * <code>optional bool survives = 4 [json_name = "survives"];</code>
+   * @return The survives.
+   */
+  boolean getSurvives();
 }

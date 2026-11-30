@@ -50,7 +50,7 @@ func appendDesignLogLine(ctx context.Context, queries *sqlcgen.Queries, line Des
 	}
 	if err = queries.InsertDesignLogLine(insertCtx, sqlcgen.InsertDesignLogLineParams{
 		Design: line.Design, Seq: next, At: line.At, Maker: line.Maker, Session: line.Session, What: line.What,
-		Ids: ids, Words: line.Words,
+		Ids: ids, Words: line.Words, Place: line.Place,
 	}); err != nil {
 		return fmt.Errorf("insert log line %d of design %s: %w", next, line.Design, err)
 	}
@@ -121,7 +121,7 @@ func readDesignLog(ctx context.Context, queries *sqlcgen.Queries, design string)
 		}
 		lines = append(lines, DesignLogLine{
 			Design: row.Design, Seq: row.Seq, At: row.At, Maker: row.Maker, Session: row.Session, What: row.What,
-			IDs: ids, Words: row.Words,
+			IDs: ids, Words: row.Words, Place: row.Place,
 		})
 	}
 	return lines, nil

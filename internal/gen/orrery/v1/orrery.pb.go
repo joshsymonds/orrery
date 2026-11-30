@@ -7130,9 +7130,9 @@ func (*PoolsStatusRequest) Descriptor() ([]byte, []int) {
 // PoolsStatusResponse carries the pools in use and the owner holds.
 type PoolsStatusResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The pools in use, sorted by name.
+	// The pools in use, sorted by name, then by host.
 	Pools []*PoolStatus `protobuf:"bytes,1,rep,name=pools,proto3" json:"pools,omitempty"`
-	// Every owner hold, sorted by member. It covers holds on members of no pool in use.
+	// Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
 	Holds         []*PoolHold `protobuf:"bytes,2,rep,name=holds,proto3" json:"holds,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -7182,7 +7182,7 @@ func (x *PoolsStatusResponse) GetHolds() []*PoolHold {
 	return nil
 }
 
-// PoolStatus is one pool in use: its cap, its members, and the requests waiting for it.
+// PoolStatus is one pool in use: its host, its cap, its members, and the requests waiting for it.
 type PoolStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The pool's name.
@@ -7192,7 +7192,10 @@ type PoolStatus struct {
 	// The pool's members, in the order its definition declares them.
 	Members []*PoolMemberStatus `protobuf:"bytes,3,rep,name=members,proto3" json:"members,omitempty"`
 	// The requests waiting for the pool, in queue order.
-	Waiters       []*PoolWaiter `protobuf:"bytes,4,rep,name=waiters,proto3" json:"waiters,omitempty"`
+	Waiters []*PoolWaiter `protobuf:"bytes,4,rep,name=waiters,proto3" json:"waiters,omitempty"`
+	// The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+	// a name.
+	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7253,6 +7256,13 @@ func (x *PoolStatus) GetWaiters() []*PoolWaiter {
 		return x.Waiters
 	}
 	return nil
+}
+
+func (x *PoolStatus) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
 }
 
 // PoolMemberStatus is one member of a pool in use.
@@ -7483,13 +7493,15 @@ func (x *PoolWaiter) GetSince() int64 {
 	return 0
 }
 
-// PoolHold is one owner hold: a member that no grant may take.
+// PoolHold is one owner hold: a member of a host that no grant may take.
 type PoolHold struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The held member's name.
 	Member string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
 	// The unix seconds the member was held.
-	Since         int64 `protobuf:"varint,2,opt,name=since,proto3" json:"since,omitempty"`
+	Since int64 `protobuf:"varint,2,opt,name=since,proto3" json:"since,omitempty"`
+	// The host whose pool the member belongs to. The hold leaves the member of that name on another host alone.
+	Host          string `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7538,11 +7550,20 @@ func (x *PoolHold) GetSince() int64 {
 	return 0
 }
 
-// PoolsHoldRequest asks for a member to be held.
+func (x *PoolHold) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+// PoolsHoldRequest asks for a member of a host to be held.
 type PoolsHoldRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The member's name, of the form [A-Za-z0-9][A-Za-z0-9._-]*.
-	Member        string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	Member string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	// The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+	Host          string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7584,6 +7605,13 @@ func (x *PoolsHoldRequest) GetMember() string {
 	return ""
 }
 
+func (x *PoolsHoldRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
 // PoolsHoldResponse is the reply to a Hold. It has no fields.
 type PoolsHoldResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -7621,11 +7649,13 @@ func (*PoolsHoldResponse) Descriptor() ([]byte, []int) {
 	return file_orrery_v1_orrery_proto_rawDescGZIP(), []int{104}
 }
 
-// PoolsFreeRequest asks for a held member to be freed.
+// PoolsFreeRequest asks for a held member of a host to be freed.
 type PoolsFreeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The member's name, of the form [A-Za-z0-9][A-Za-z0-9._-]*.
-	Member        string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	Member string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	// The host whose pool the member belongs to, as PoolsHoldRequest names it.
+	Host          string `protobuf:"bytes,2,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7663,6 +7693,13 @@ func (*PoolsFreeRequest) Descriptor() ([]byte, []int) {
 func (x *PoolsFreeRequest) GetMember() string {
 	if x != nil {
 		return x.Member
+	}
+	return ""
+}
+
+func (x *PoolsFreeRequest) GetHost() string {
+	if x != nil {
+		return x.Host
 	}
 	return ""
 }
@@ -8399,13 +8436,14 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x12PoolsStatusRequest\"m\n" +
 	"\x13PoolsStatusResponse\x12+\n" +
 	"\x05pools\x18\x01 \x03(\v2\x15.orrery.v1.PoolStatusR\x05pools\x12)\n" +
-	"\x05holds\x18\x02 \x03(\v2\x13.orrery.v1.PoolHoldR\x05holds\"\x9a\x01\n" +
+	"\x05holds\x18\x02 \x03(\v2\x13.orrery.v1.PoolHoldR\x05holds\"\xae\x01\n" +
 	"\n" +
 	"PoolStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
 	"\x03cap\x18\x02 \x01(\x05R\x03cap\x125\n" +
 	"\amembers\x18\x03 \x03(\v2\x1b.orrery.v1.PoolMemberStatusR\amembers\x12/\n" +
-	"\awaiters\x18\x04 \x03(\v2\x15.orrery.v1.PoolWaiterR\awaiters\"\x8a\x01\n" +
+	"\awaiters\x18\x04 \x03(\v2\x15.orrery.v1.PoolWaiterR\awaiters\x12\x12\n" +
+	"\x04host\x18\x05 \x01(\tR\x04host\"\x8a\x01\n" +
 	"\x10PoolMemberStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12-\n" +
@@ -8424,15 +8462,18 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x18\n" +
 	"\acommand\x18\x03 \x03(\tR\acommand\x12\x14\n" +
 	"\x05count\x18\x04 \x01(\x05R\x05count\x12\x14\n" +
-	"\x05since\x18\x05 \x01(\x03R\x05since\"8\n" +
+	"\x05since\x18\x05 \x01(\x03R\x05since\"L\n" +
 	"\bPoolHold\x12\x16\n" +
 	"\x06member\x18\x01 \x01(\tR\x06member\x12\x14\n" +
-	"\x05since\x18\x02 \x01(\x03R\x05since\"*\n" +
+	"\x05since\x18\x02 \x01(\x03R\x05since\x12\x12\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\">\n" +
 	"\x10PoolsHoldRequest\x12\x16\n" +
-	"\x06member\x18\x01 \x01(\tR\x06member\"\x13\n" +
-	"\x11PoolsHoldResponse\"*\n" +
+	"\x06member\x18\x01 \x01(\tR\x06member\x12\x12\n" +
+	"\x04host\x18\x02 \x01(\tR\x04host\"\x13\n" +
+	"\x11PoolsHoldResponse\">\n" +
 	"\x10PoolsFreeRequest\x12\x16\n" +
-	"\x06member\x18\x01 \x01(\tR\x06member\"\x13\n" +
+	"\x06member\x18\x01 \x01(\tR\x06member\x12\x12\n" +
+	"\x04host\x18\x02 \x01(\tR\x04host\"\x13\n" +
 	"\x11PoolsFreeResponse\"\xb9\x01\n" +
 	"\x15PresenceReportRequest\x12 \n" +
 	"\finput_age_ms\x18\x01 \x01(\x03R\n" +

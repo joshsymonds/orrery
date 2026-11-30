@@ -1458,14 +1458,14 @@ func (UnimplementedPickerHandler) Propose(context.Context, *connect.Request[v1.P
 
 // PoolsClient is a client for the orrery.v1.Pools service.
 type PoolsClient interface {
-	// Status returns the pools in use, each with its members and waiting requests, and every owner hold.
+	// Status returns the pools in use, each with its host, its members and waiting requests, and every owner hold.
 	Status(context.Context, *connect.Request[v1.PoolsStatusRequest]) (*connect.Response[v1.PoolsStatusResponse], error)
-	// Hold holds a member by name. A held member is never granted. A hold on a granted member stops its grant, and a
-	// hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's since. A
-	// member name outside [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Hold is
-	// unavailable.
+	// Hold holds a member of a host by name. A held member is never granted. A hold on a granted member stops its grant,
+	// and a hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's
+	// since. A member name outside [A-Za-z0-9][A-Za-z0-9._-]*, or a host that is neither orreryd's own nor one it serves,
+	// is invalid_argument. With no store to keep holds in, Hold is unavailable.
 	Hold(context.Context, *connect.Request[v1.PoolsHoldRequest]) (*connect.Response[v1.PoolsHoldResponse], error)
-	// Free releases a held member. Free of a member not held is not_found. A member name outside
+	// Free releases a held member of a host. Free of a member not held on that host is not_found. A member name outside
 	// [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Free is unavailable.
 	Free(context.Context, *connect.Request[v1.PoolsFreeRequest]) (*connect.Response[v1.PoolsFreeResponse], error)
 }
@@ -1526,14 +1526,14 @@ func (c *poolsClient) Free(ctx context.Context, req *connect.Request[v1.PoolsFre
 
 // PoolsHandler is an implementation of the orrery.v1.Pools service.
 type PoolsHandler interface {
-	// Status returns the pools in use, each with its members and waiting requests, and every owner hold.
+	// Status returns the pools in use, each with its host, its members and waiting requests, and every owner hold.
 	Status(context.Context, *connect.Request[v1.PoolsStatusRequest]) (*connect.Response[v1.PoolsStatusResponse], error)
-	// Hold holds a member by name. A held member is never granted. A hold on a granted member stops its grant, and a
-	// hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's since. A
-	// member name outside [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Hold is
-	// unavailable.
+	// Hold holds a member of a host by name. A held member is never granted. A hold on a granted member stops its grant,
+	// and a hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's
+	// since. A member name outside [A-Za-z0-9][A-Za-z0-9._-]*, or a host that is neither orreryd's own nor one it serves,
+	// is invalid_argument. With no store to keep holds in, Hold is unavailable.
 	Hold(context.Context, *connect.Request[v1.PoolsHoldRequest]) (*connect.Response[v1.PoolsHoldResponse], error)
-	// Free releases a held member. Free of a member not held is not_found. A member name outside
+	// Free releases a held member of a host. Free of a member not held on that host is not_found. A member name outside
 	// [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Free is unavailable.
 	Free(context.Context, *connect.Request[v1.PoolsFreeRequest]) (*connect.Response[v1.PoolsFreeResponse], error)
 }

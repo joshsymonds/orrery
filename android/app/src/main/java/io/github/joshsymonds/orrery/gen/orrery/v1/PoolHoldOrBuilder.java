@@ -39,4 +39,24 @@ public interface PoolHoldOrBuilder extends
    * @return The since.
    */
   long getSince();
+
+  /**
+   * <pre>
+   * The host whose pool the member belongs to. The hold leaves the member of that name on another host alone.
+   * </pre>
+   *
+   * <code>string host = 3 [json_name = "host"];</code>
+   * @return The host.
+   */
+  java.lang.String getHost();
+  /**
+   * <pre>
+   * The host whose pool the member belongs to. The hold leaves the member of that name on another host alone.
+   * </pre>
+   *
+   * <code>string host = 3 [json_name = "host"];</code>
+   * @return The bytes for host.
+   */
+  com.google.protobuf.ByteString
+      getHostBytes();
 }

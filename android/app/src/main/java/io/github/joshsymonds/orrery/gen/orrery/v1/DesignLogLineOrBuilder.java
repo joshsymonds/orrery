@@ -149,4 +149,26 @@ public interface DesignLogLineOrBuilder extends
    */
   com.google.protobuf.ByteString
       getWordsBytes();
+
+  /**
+   * <pre>
+   * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+   * were given, or when they were given before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 8 [json_name = "place"];</code>
+   * @return The place.
+   */
+  java.lang.String getPlace();
+  /**
+   * <pre>
+   * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+   * were given, or when they were given before places were recorded.
+   * </pre>
+   *
+   * <code>string place = 8 [json_name = "place"];</code>
+   * @return The bytes for place.
+   */
+  com.google.protobuf.ByteString
+      getPlaceBytes();
 }

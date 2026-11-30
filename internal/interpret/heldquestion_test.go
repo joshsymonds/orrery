@@ -36,7 +36,7 @@ func heldNoEpicWorld(t *testing.T, s *store.Store, accept, setAside bool) {
 		}
 	}
 	heldStartAccepted(t, s, heldStartEpic)
-	if err := s.AddDesignEdge(ctx, heldStartDesign, heldStartEpic, heldStartPredecessor, runClock()); err != nil {
+	if err := s.AddDesignEdge(ctx, heldStartDesign, heldStartEpic, heldStartPredecessor, "", runClock()); err != nil {
 		t.Fatalf("AddDesignEdge after %s: %v", heldStartPredecessor, err)
 	}
 	if setAside {

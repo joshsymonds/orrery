@@ -175,6 +175,10 @@ message EpicFailure {
 
   // What the epic does about the failure.
   string response = 4;
+
+  // How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+  // response then holds the rows and any further clause.
+  string verb = 5;
 }
 
 // EpicAddition is one thing the epic adds that the owner did not ask for.
@@ -428,6 +432,10 @@ message EpicPremise {
 
   // What changes if the assumption is wrong.
   string if_wrong = 3;
+
+  // Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+  // Unset when the contract does not say.
+  optional bool survives = 4;
 }
 
 // EpicAlternative is one approach considered and not chosen.

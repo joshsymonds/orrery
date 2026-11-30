@@ -386,8 +386,9 @@ func runningCounts(running []*enginev1.Step, ended int32) epicStepCounts {
 }
 
 // epicRequirementMessages converts each requirement of a contract to its EpicRequirement, in order. A requirement with
-// an item carries the item's conclusion and the runs whose item is its id, in the order runs lists them. A requirement
-// with no item, a legacy one, carries no conclusion and no runs.
+// an item carries the item's conclusion, its capture command, its test files and the runs whose item is its id, in the
+// order runs lists them. A requirement with no item, a legacy one, carries no conclusion, no capture, no tests and no
+// runs.
 func epicRequirementMessages(
 	requirements []*enginev1.EpicRequirement,
 	runs []*enginev1.EvidenceRun,
@@ -406,6 +407,8 @@ func epicRequirementMessages(
 		}
 		if item := req.GetItem(); item != nil {
 			msg.Conclusion = item.GetConclusion()
+			msg.Capture = item.GetCapture()
+			msg.Tests = item.GetTests()
 			msg.Runs = epicRunMessages(runsByItem[req.GetId()])
 		}
 		out = append(out, msg)
@@ -530,6 +533,7 @@ func epicFailureMessages(failures []*enginev1.EpicFailure) []*orreryv1.EpicFailu
 			Text:     failure.GetText(),
 			Rating:   failure.GetRating(),
 			Response: failure.GetResponse(),
+			Verb:     failure.GetVerb(),
 		})
 	}
 	return out
@@ -554,9 +558,10 @@ func epicPremiseMessages(premises []*enginev1.EpicPremise) []*orreryv1.EpicPremi
 	out := make([]*orreryv1.EpicPremise, 0, len(premises))
 	for _, premise := range premises {
 		out = append(out, &orreryv1.EpicPremise{
-			Id:      premise.GetId(),
-			Text:    premise.GetText(),
-			IfWrong: premise.GetIfWrong(),
+			Id:       premise.GetId(),
+			Text:     premise.GetText(),
+			IfWrong:  premise.GetIfWrong(),
+			Survives: premise.Survives,
 		})
 	}
 	return out

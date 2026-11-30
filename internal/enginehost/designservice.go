@@ -26,7 +26,7 @@ type DesignStore interface {
 	CreateDesign(ctx context.Context, design store.Design) error
 	Design(ctx context.Context, id string) (store.DesignRecord, error)
 	Designs(ctx context.Context) ([]store.DesignRecord, error)
-	AddDesignEdge(ctx context.Context, designID, contract, after string, at time.Time) error
+	AddDesignEdge(ctx context.Context, designID, contract, after, reason string, at time.Time) error
 	SetDesignIdea(ctx context.Context, id string, idea store.DesignIdea) error
 	AppendDesignLog(ctx context.Context, line store.DesignLogLine) error
 }
@@ -142,8 +142,9 @@ func (s *designService) ListDesigns(
 	return connect.NewResponse(&v1.ListDesignsResponse{Designs: epicMap(records, storedDesignOf)}), nil
 }
 
-// OrderDesign adds a starts-after edge from the contract to each contract in after, all of the design. The design, the
-// contract and each after id must not be blank. The reply is the design read back.
+// OrderDesign adds a starts-after edge from the contract to each contract in after, all of the design, each with the
+// reason given. An edge already stored has its reason replaced when a reason is given. The design, the contract and
+// each after id must not be blank. The reply is the design read back.
 func (s *designService) OrderDesign(
 	ctx context.Context,
 	req *connect.Request[v1.OrderDesignRequest],
@@ -152,6 +153,7 @@ func (s *designService) OrderDesign(
 		return nil, err
 	}
 	design, contract, afters := req.Msg.GetDesign(), req.Msg.GetContract(), req.Msg.GetAfter()
+	reason := req.Msg.GetReason()
 	if isBlank(design) {
 		return nil, refuseBlank("design")
 	}
@@ -164,7 +166,7 @@ func (s *designService) OrderDesign(
 		}
 	}
 	for _, after := range afters {
-		if err := s.designs.Store.AddDesignEdge(ctx, design, contract, after, s.designs.Now()); err != nil {
+		if err := s.designs.Store.AddDesignEdge(ctx, design, contract, after, reason, s.designs.Now()); err != nil {
 			return nil, orderRefusal(err)
 		}
 	}
@@ -345,5 +347,8 @@ func storedDesignContractOf(contract store.DesignContract) *v1.StoredDesignContr
 		After:      contract.After,
 		Epic:       contract.Epic,
 		EpicPhase:  contract.EpicPhase,
+		StartsAfter: epicMap(contract.StartsAfter, func(edge store.DesignEdgeReason) *v1.StoredDesignEdge {
+			return &v1.StoredDesignEdge{After: edge.After, Reason: edge.Reason}
+		}),
 	}
 }

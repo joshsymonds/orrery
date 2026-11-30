@@ -151,7 +151,8 @@ func NewHandler(cfg ServeConfig) http.Handler {
 			epics: cfg.Epics, steps: cfg.Steps, steering: cfg.Steering, hosts: cfg.Hosts, host: cfg.Host,
 			placement: cfg.Placement, roots: cfg.Roots,
 		}, opts...)
-	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(&poolService{pools: cfg.Pools}, opts...)
+	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(
+		&poolService{pools: cfg.Pools, callerHost: cfg.CallerHost}, opts...)
 	evidencePath, evidenceHandler := enginev1connect.NewEvidenceHandler(
 		&evidenceService{evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher}, opts...)
 	noticesPath, noticesHandler := enginev1connect.NewNoticesHandler(&noticesService{notices: cfg.Notices}, opts...)

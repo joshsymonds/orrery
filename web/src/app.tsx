@@ -2950,16 +2950,18 @@ export function App({
       readDesignAt(heldDesignId, heldDesignKey);
     }
   }, [heldDesignId, heldDesignKey, refetchDesign]);
-  // answerDesign sends the owner's answer to a question of a design, from the design's page or from a conversation's thread:
-  // Accept sends accept, and the question's box its words. A refused answer rejects, so the question's thread shows the
-  // refusal. An answer that lands reads the design again.
+  // answerDesign sends the owner's words to a question of a design, or his accept, from the design's page, the contract's
+  // page or a conversation's thread. The box's words are said in the question's thread and leave it open (Designs.Say);
+  // Accept answers it with the recommendation (Designs.Answer). place is where the owner gave them: "design", "contract",
+  // or "" when none is said. A refused call rejects, so the question's thread shows the refusal. A call that lands reads
+  // the design again.
   const answerDesign = useCallback(
-    async (designId: string, question: bigint, answer: QuestionAnswer): Promise<void> => {
-      await clients.designs.answer(
-        "words" in answer
-          ? { design: designId, question, answer: answer.words }
-          : { design: designId, question, accept: true },
-      );
+    async (designId: string, question: bigint, answer: QuestionAnswer, place = ""): Promise<void> => {
+      if ("words" in answer) {
+        await clients.designs.say({ design: designId, question, words: answer.words, place });
+      } else {
+        await clients.designs.answer({ design: designId, question, accept: true, place });
+      }
       await refetchDesign(designId);
     },
     [clients, refetchDesign],
@@ -3035,7 +3037,7 @@ export function App({
       log: record?.log ?? [],
       steps: record?.stage?.steps ?? [],
       delegations: record?.delegations ?? [],
-      onAnswer: (question, answer) => answerDesign(holder.id, question, answer),
+      onAnswer: (question, answer) => answerDesign(holder.id, question, answer, "contract"),
     };
   };
   // contractEpicOf is the epic made from a contract, as the inbox's tree holds it: its row's words and its detail. It is
@@ -3110,7 +3112,7 @@ export function App({
             navigated(openContractPanel)(id);
           }
         }}
-        onAnswer={(question, answer) => answerDesign(design.id, question, answer)}
+        onAnswer={(question, answer) => answerDesign(design.id, question, answer, "design")}
         now={now}
         onRetry={() => void refetchDesign(design.id)}
         contractGets={designContractGets}

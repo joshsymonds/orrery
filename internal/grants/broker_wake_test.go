@@ -165,7 +165,7 @@ func TestBrokerWakeEndsDetachedGrantWhenItsClientExits(t *testing.T) {
 	client.kill()
 	exits.signal(t, clientKey(livePID))
 	granted := waiter.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("waiter got %+v, want m1, the member of the client that exited (grant %s)", granted, live.ID)
 	}
 	if !exits.stopped(t, clientKey(livePID)) {
@@ -194,15 +194,15 @@ func TestBrokerWakeEndsRequeuedRequestWhenItsClientExits(t *testing.T) {
 	if grant == nil {
 		t.Fatal("holder got no grant")
 	}
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	assertStop(t, holder.next(t), Member{Pool: "p", Name: "m1"})
+	assertStop(t, holder.next(t), Member{Host: testHost, Pool: "p", Name: "m1"})
 	cancel()
 	if err := holder.finish(t); !errors.Is(err, context.Canceled) {
 		t.Fatalf("holder Acquire = %v, want context.Canceled", err)
 	}
-	if err := b.Free(t.Context(), "m1"); err != nil {
+	if err := b.Free(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Free: %v", err)
 	}
 	behind := start(t.Context(), b, request("b", p, 1))
@@ -216,7 +216,7 @@ func TestBrokerWakeEndsRequeuedRequestWhenItsClientExits(t *testing.T) {
 	client.kill()
 	exits.signal(t, clientKey(livePID))
 	granted := behind.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("behind got %+v, want m1 once the requeued request of the exited client ends", granted)
 	}
 	if got := queuedProjects(b); len(got) != 0 {
@@ -269,7 +269,7 @@ func TestBrokerWakeEndsGrantOnlyOnceItsHolderExits(t *testing.T) {
 	holders.setAlive(holderOne, false)
 	exits.signal(t, holderKey(holderOne))
 	granted := waiter.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("waiter got %+v, want m1 once the holder is gone", granted)
 	}
 	if !exits.stopped(t, holderKey(holderOne)) {

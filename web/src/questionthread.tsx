@@ -12,7 +12,8 @@ import { whereOfLog, whoOf } from "./stagewho";
 // QuestionPlace is where a question's block is drawn: in its design, or in the conversation that asked it.
 export type QuestionPlace = "design" | "conversation";
 
-// QuestionAnswer is what a question's box or Accept sends: the box's words, or accept, which takes the recommendation.
+// QuestionAnswer is what a question's box or Accept sends: the box's words, which are said in the question's thread and
+// leave it open, or accept, which answers it with the recommendation.
 export type QuestionAnswer = { accept: true } | { words: string };
 
 export interface QuestionThreadProps {
@@ -82,23 +83,36 @@ function stateChip(messages: DesignLogLine[]): JSX.Element | null {
   );
 }
 
+// placeWords says where a question was settled, by its place: in the design, on the contract, or else in the
+// conversation, which is where an answer with no place is taken to have been given.
+function placeWords(place: string): string {
+  if (place === "design") {
+    return "in the design";
+  }
+  if (place === "contract") {
+    return "on the contract";
+  }
+  return "in the conversation";
+}
+
 // settledHow says how a settled question was settled: the Director's reason for one it settled; that you accepted the
-// recommendation, and where; or your words, quoted, and where you gave them: in Orrery through its own call, or in your
-// reply in the conversation.
+// recommendation, and where; or your words, quoted, and where you gave them. A reply in the conversation with no place
+// reads as your reply there; any other answer reads as your answer where its place says.
 function settledHow(question: DesignQuestion, maker: RecordMaker | undefined): string {
   const kind = maker?.kind ?? "";
   if (kind === "conversation") {
     return maker?.reason ?? "";
   }
-  const where = kind === "owner_conversation" ? "in the conversation" : "in Orrery";
+  const where = placeWords(question.place);
   if (question.accepted) {
     return `you accepted the recommendation, ${where}`;
   }
-  if (kind === "owner_conversation") {
-    const quote = maker?.quote ?? "";
-    return `from your reply in the conversation: “${quote === "" ? question.answer : quote}”`;
+  const quote = maker?.quote ?? "";
+  const words = kind === "owner_conversation" && quote !== "" ? quote : question.answer;
+  if (kind === "owner_conversation" && question.place === "") {
+    return `from your reply in the conversation: “${words}”`;
   }
-  return `from your answer ${where}: “${question.answer}”`;
+  return `from your answer ${where}: “${words}”`;
 }
 
 // Settled draws a settled question as one line on the ok rail (DECISIONS.md F2): who settled it, its id, its question,
@@ -131,12 +145,25 @@ function Settled(props: { question: DesignQuestion; messages: DesignLogLine[]; i
   );
 }
 
+// optionRow is one option an open question draws: its label, and the description it was given, empty when it has none.
+type OptionRow = { label: string; description: string };
+
+// optionRowsOf are the options an open question draws: its choices with their descriptions when it has any, and its bare
+// labels otherwise.
+function optionRowsOf(question: DesignQuestion): OptionRow[] {
+  if (question.choices.length > 0) {
+    return question.choices.map((choice) => ({ label: choice.label, description: choice.description }));
+  }
+  return question.options.map((label) => ({ label, description: "" }));
+}
+
 // QuestionThread draws one design question as its own small conversation (DECISIONS.md F2), the same block in the design
 // and in the conversation that asked it. While it is open its head says it asks you, its id, who asked and when, and the
-// contract it concerns, then how its back and forth stands and, where it is carried out, the way to the other place. Then
-// the question; each option as a row with its key cap, its name and the recommended one marked; the thread; and its foot:
-// a one-line box, an icon-only Send that is the primary control only with a draft, and "Accept: ‹recommendation›", which
-// is primary while the box is empty. A press on an option's row puts that option in the box. Once it is settled it draws
+// contract it concerns, then how its back and forth stands, a chip for each row it concerns, and, where it is carried out,
+// the way to the other place. Then the question; each option as a row with its key cap, its name and the recommended one
+// marked, its description under it, and under the recommended one its reason as "Why:"; the thread; and its foot: a
+// one-line box, an icon-only Send that is the primary control only with a draft, and "Accept: ‹recommendation›", which is
+// primary while the box is empty. A press on an option's row puts that option in the box. Once it is settled it draws
 // one line.
 export function QuestionThread({ question, lines, place, onAnswer, onOther }: QuestionThreadProps): JSX.Element {
   const [words, setWords] = useState("");
@@ -149,7 +176,8 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
   const draft = words.trim();
 
   // answer sends one answer and holds the box and both buttons until the call settles. A refused call shows its
-  // message, and the box keeps its words.
+  // message, and the box keeps its words. Words that were said land in the thread, so the box empties once they have
+  // been said, unless the owner has typed on since.
   async function answer(call: QuestionAnswer): Promise<void> {
     if (sending) {
       return;
@@ -158,6 +186,9 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
     setFailure("");
     try {
       await onAnswer(call);
+      if ("words" in call) {
+        setWords((current) => (current.trim() === call.words ? "" : current));
+      }
     } catch (error) {
       setFailure(error instanceof Error && error.message !== "" ? error.message : answerFailedLine);
     }
@@ -176,6 +207,7 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
     .filter((part) => part !== "")
     .join(" · ");
   const recommended = question.recommendation;
+  const rows = optionRowsOf(question);
   return (
     <section class="ask qthread" aria-label={`question ${id}`} id={anchor}>
       <div class="head">
@@ -184,6 +216,9 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
         <span class="cut">{asker}</span>
         <span class="end">
           {stateChip(messages)}
+          {question.concerns.map((row, index) => (
+            <span key={index} class="chip">{`concerns ${row.row}`}</span>
+          ))}
           {onOther !== undefined && (
             <button type="button" class="link qt-other" onClick={onOther}>
               {place === "design" ? "also in the conversation" : "also in the design"}
@@ -192,27 +227,40 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
         </span>
       </div>
       <p class="q">{question.text}</p>
-      {question.options.length > 0 && (
+      {rows.length > 0 && (
         <div class="opts qopts">
-          {question.options.map((option, index) => (
-            <button key={index} type="button" class="opt" title={`Answers ${id} with this`} onClick={() => setWords(option)}>
-              <kbd class="attn">{optionKeys.charAt(index)}</kbd>
-              <span class="nm">{option}</span>
-              {option === recommended && <span class="chip">recommended</span>}
-            </button>
-          ))}
+          {rows.map((row, index) => {
+            const isRecommended = row.label === recommended;
+            return (
+              <button
+                key={index}
+                type="button"
+                class="opt"
+                title={`Puts this in the box to send to ${id}`}
+                onClick={() => setWords(row.label)}
+              >
+                <span class="opt-head">
+                  <kbd class="attn">{optionKeys.charAt(index)}</kbd>
+                  <span class="nm">{row.label}</span>
+                  {isRecommended && <span class="chip">recommended</span>}
+                </span>
+                {row.description !== "" && <span class="ds">{row.description}</span>}
+                {isRecommended && question.reason !== "" && <span class="ds">{`Why: ${question.reason}`}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
       {messages.length > 0 && <Thread lines={messages} id={id} />}
       <div class="qt-foot">
         <div class="field qt-box">
-          {/* The box answers the question, and only that: the server stores whatever is sent here as the answer, which
-              settles it. Asking back in a thread is decided (orrery-0668c87/round8-server-gaps, Q1) but has no call
-              that settles nothing yet, so the box says "Answer Q‹n›" and not "or ask about it": every choice the page
-              offers is one it carries out. */}
+          {/* The box asks back: what is sent here is said in the question's thread, and the question stays open until
+              an answer settles it. Accept is the one control that answers. The box's accessible name stays "answer" for
+              the controls that find it by that name; its description says what the box is for. */}
           <input
             aria-label="answer"
-            placeholder={`Answer ${id}`}
+            aria-description={`Answer ${id}, or ask about it`}
+            placeholder={`Answer ${id}, or ask about it`}
             value={words}
             onInput={(event) => setWords(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -227,7 +275,7 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
           type="button"
           class={draft === "" ? "btn icon-only send" : "btn icon-only send primary"}
           aria-label="Send"
-          title={`Send as your answer to ${id}`}
+          title={`Say this to ${id}. It stays open until you answer it.`}
           disabled={sending || draft === ""}
           onClick={() => void answer({ words: draft })}
         >
@@ -238,7 +286,7 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
             type="button"
             class={draft === "" ? "btn primary accept" : "btn accept"}
             disabled={sending}
-            title="Takes the recommendation. The same as typing it."
+            title={`Answers ${id} with the recommendation.`}
             onClick={() => void answer({ accept: true })}
           >
             <Icon name="check" />

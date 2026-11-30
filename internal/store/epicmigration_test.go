@@ -19,7 +19,7 @@ import (
 // 00019, 00028, 00030, 00035, 00036, 00037, 00038, 00040, 00041, 00043, 00044, 00049, 00051, 00052, 00079 and 00081
 // create, and of the columns those migrations and 00020, 00021, 00022, 00025, 00029, 00033, 00034, 00035, 00039, 00040,
 // 00042, 00044, 00045, 00048, 00050, 00051, 00052, 00053, 00054, 00057, 00065, 00070, 00078, 00079, 00080, 00081,
-// 00083 and 00085 add to epic tables.
+// 00083, 00085 and 00157 add to epic tables.
 func epicTableColumns() map[string][]string {
 	return map[string][]string{
 		"epics": {
@@ -38,11 +38,13 @@ func epicTableColumns() map[string][]string {
 		},
 		// Each epic's revision, which 00072_epic_revisions_table.sql moves out of epics.
 		"epic_revisions": {"epic", "revision"},
-		"epic_failures":  {"epic", "position", "id", "text", "rating", "response"},
+		// verb, how the epic answers a failure, and survives, whether a premise's ask survives it being wrong, are
+		// 00157_contract_fields.sql.
+		"epic_failures":  {"epic", "position", "id", "text", "rating", "response", "verb"},
 		"epic_additions": {"epic", "position", "location", "what", "why", "cost"},
 		// dropped_by, which 00044_met_at_base_question.sql added, is dropped by 00155_drop_met_at_base_park.sql.
 		"epic_requirements":  {"epic", "position", "id", "text", "evidence", "kind", "item"},
-		"epic_premises":      {"epic", "position", "id", "text", "if_wrong"},
+		"epic_premises":      {"epic", "position", "id", "text", "if_wrong", "survives"},
 		"epic_exclusions":    {"epic", "position", "text"},
 		"epic_alternatives":  {"epic", "position", "alternative", "why_not", "reconsider"},
 		"epic_release_steps": {"epic", "position", "step", "target", "undo", "kind", "params"},

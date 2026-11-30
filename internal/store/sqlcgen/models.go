@@ -304,6 +304,7 @@ type DesignEdge struct {
 	Contract string
 	After    string
 	Created  int64
+	Reason   string
 }
 
 type DesignLog struct {
@@ -315,6 +316,7 @@ type DesignLog struct {
 	What    string
 	Ids     string
 	Words   string
+	Place   string
 }
 
 type DesignQuestion struct {
@@ -334,6 +336,10 @@ type DesignQuestion struct {
 	Delegation     string
 	Answerer       string
 	Answered       int64
+	Choices        string
+	Reason         string
+	Concerns       string
+	Place          string
 }
 
 type DesignStep struct {
@@ -515,6 +521,7 @@ type EpicFailure struct {
 	Text     string
 	Rating   string
 	Response string
+	Verb     string
 }
 
 type EpicGapTurn struct {
@@ -635,6 +642,7 @@ type EpicPremise struct {
 	ID       string
 	Text     string
 	IfWrong  string
+	Survives sql.NullInt64
 }
 
 type EpicQuestion struct {
@@ -1119,6 +1127,7 @@ type Grant struct {
 }
 
 type GrantMember struct {
+	Host     string
 	Member   string
 	GrantID  string
 	Pool     string
@@ -1126,6 +1135,7 @@ type GrantMember struct {
 }
 
 type Hold struct {
+	Host   string
 	Member string
 	Since  int64
 }

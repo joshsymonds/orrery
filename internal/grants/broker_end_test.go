@@ -108,7 +108,7 @@ func TestEndedGrantTheStoreRefusesKeepsItsMembersUntilASettleRemovesIt(t *testin
 	lock.release(t)
 	timers.fire(t)
 	next := second.next(t).Grant
-	if next == nil || !slices.Equal(next.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if next == nil || !slices.Equal(next.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("second request got %+v, want m1 once the ended grant's row is removed", next)
 	}
 	if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != next.ID {
@@ -142,7 +142,7 @@ func TestGrantTheStoreRefusesBusyKeepsTheRequestQueuedUntilASettleStoresIt(t *te
 	lock.release(t)
 	timers.fire(t)
 	granted := c.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("request got %+v, want m1 once the store takes the grant", granted)
 	}
 	if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != granted.ID {
@@ -176,7 +176,7 @@ func TestRestoreKeepsADeadGrantTheStoreRefusesToEndUntilASettleRemovesIt(t *test
 	waiter := start(t.Context(), after, request("c", p, 1))
 	waiter.next(t)
 	granted := waiter.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("waiter got %+v, want m1 once the dead grant's row is removed", granted)
 	}
 	if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != granted.ID {

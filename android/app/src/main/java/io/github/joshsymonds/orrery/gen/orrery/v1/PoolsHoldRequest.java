@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * PoolsHoldRequest asks for a member to be held.
+ * PoolsHoldRequest asks for a member of a host to be held.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.PoolsHoldRequest}
@@ -20,6 +20,7 @@ public  final class PoolsHoldRequest extends
     PoolsHoldRequestOrBuilder {
   private PoolsHoldRequest() {
     member_ = "";
+    host_ = "";
   }
   public static final int MEMBER_FIELD_NUMBER = 1;
   private java.lang.String member_;
@@ -85,6 +86,73 @@ public  final class PoolsHoldRequest extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     member_ = value.toStringUtf8();
+
+  }
+
+  public static final int HOST_FIELD_NUMBER = 2;
+  private java.lang.String host_;
+  /**
+   * <pre>
+   * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+   * </pre>
+   *
+   * <code>string host = 2 [json_name = "host"];</code>
+   * @return The host.
+   */
+  @java.lang.Override
+  public java.lang.String getHost() {
+    return host_;
+  }
+  /**
+   * <pre>
+   * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+   * </pre>
+   *
+   * <code>string host = 2 [json_name = "host"];</code>
+   * @return The bytes for host.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getHostBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(host_);
+  }
+  /**
+   * <pre>
+   * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+   * </pre>
+   *
+   * <code>string host = 2 [json_name = "host"];</code>
+   * @param value The host to set.
+   */
+  private void setHost(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    host_ = value;
+  }
+  /**
+   * <pre>
+   * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+   * </pre>
+   *
+   * <code>string host = 2 [json_name = "host"];</code>
+   */
+  private void clearHost() {
+
+    host_ = getDefaultInstance().getHost();
+  }
+  /**
+   * <pre>
+   * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+   * </pre>
+   *
+   * <code>string host = 2 [json_name = "host"];</code>
+   * @param value The bytes for host to set.
+   */
+  private void setHostBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    host_ = value.toStringUtf8();
 
   }
 
@@ -173,7 +241,7 @@ public  final class PoolsHoldRequest extends
 
   /**
    * <pre>
-   * PoolsHoldRequest asks for a member to be held.
+   * PoolsHoldRequest asks for a member of a host to be held.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.PoolsHoldRequest}
@@ -258,6 +326,75 @@ public  final class PoolsHoldRequest extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+     * </pre>
+     *
+     * <code>string host = 2 [json_name = "host"];</code>
+     * @return The host.
+     */
+    @java.lang.Override
+    public java.lang.String getHost() {
+      return instance.getHost();
+    }
+    /**
+     * <pre>
+     * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+     * </pre>
+     *
+     * <code>string host = 2 [json_name = "host"];</code>
+     * @return The bytes for host.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getHostBytes() {
+      return instance.getHostBytes();
+    }
+    /**
+     * <pre>
+     * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+     * </pre>
+     *
+     * <code>string host = 2 [json_name = "host"];</code>
+     * @param value The host to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHost(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setHost(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+     * </pre>
+     *
+     * <code>string host = 2 [json_name = "host"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHost() {
+      copyOnWrite();
+      instance.clearHost();
+      return this;
+    }
+    /**
+     * <pre>
+     * The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+     * </pre>
+     *
+     * <code>string host = 2 [json_name = "host"];</code>
+     * @param value The bytes for host to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHostBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setHostBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.PoolsHoldRequest)
   }
   @java.lang.Override
@@ -275,9 +412,11 @@ public  final class PoolsHoldRequest extends
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
             "member_",
+            "host_",
           };
           java.lang.String info =
-              "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0000\u0000\u0001\u0208";
+              "\u0000\u0002\u0000\u0000\u0001\u0002\u0002\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

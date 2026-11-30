@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// This file checks migration 00158_design_idea.sql, which adds the idea columns to designs. A store at version 156
+// This file checks migration 00160_design_idea.sql, which adds the idea columns to designs. A store at version 156
 // holds an invented design with one contract, a draft, a step whose steps row has ended and read that contract, and two
 // lines of the design's log. Open migrates it to the newest version, and the design, its contract, its draft, its step,
 // the step's read and its log read back as they were, with the idea empty.
@@ -174,7 +174,7 @@ func keptLines() []DesignLogLine {
 	}
 }
 
-// TestDesignRecordsMigrateServesDesigns checks that a store from before 00158_design_idea.sql opens, migrates and
+// TestDesignRecordsMigrateServesDesigns checks that a store from before 00160_design_idea.sql opens, migrates and
 // serves its design through the Reader, both by Design and by Designs, as the design was before the migration, with
 // its idea empty.
 func TestDesignRecordsMigrateServesDesigns(t *testing.T) {
@@ -202,7 +202,7 @@ func TestDesignRecordsMigrateServesDesigns(t *testing.T) {
 	}
 }
 
-// TestDesignRecordsMigrateKeepsRecords checks that a store from before 00158_design_idea.sql opens, migrates and serves
+// TestDesignRecordsMigrateKeepsRecords checks that a store from before 00160_design_idea.sql opens, migrates and serves
 // the rows the design's steps, log, drafts and step reads hold, as they were before the migration.
 func TestDesignRecordsMigrateKeepsRecords(t *testing.T) {
 	t.Parallel()

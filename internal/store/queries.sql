@@ -471,10 +471,10 @@ INSERT INTO grants (id, project, client_pid, client_start, pools, command, grant
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertGrantMember :exec
-INSERT INTO grant_members (member, grant_id, pool, position) VALUES (?, ?, ?, ?);
+INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, ?, ?, ?, ?);
 
 -- name: CountMemberGrants :one
-SELECT COUNT(*) FROM grant_members WHERE member = ?;
+SELECT COUNT(*) FROM grant_members WHERE host = ? AND member = ?;
 
 -- name: DeleteGrantMembers :exec
 DELETE FROM grant_members WHERE grant_id = ?;
@@ -489,13 +489,19 @@ SELECT * FROM grants ORDER BY granted, id;
 SELECT * FROM grant_members ORDER BY grant_id, position;
 
 -- name: InsertHold :exec
-INSERT OR IGNORE INTO holds (member, since) VALUES (?, ?);
+INSERT OR IGNORE INTO holds (host, member, since) VALUES (?, ?, ?);
 
 -- name: DeleteHold :exec
-DELETE FROM holds WHERE member = ?;
+DELETE FROM holds WHERE host = ? AND member = ?;
 
 -- name: ListHolds :many
-SELECT * FROM holds ORDER BY member;
+SELECT * FROM holds ORDER BY member, host;
+
+-- name: ListUnhostedHolds :many
+SELECT member, since FROM holds WHERE host = '' ORDER BY member;
+
+-- name: DeleteUnhostedHolds :exec
+DELETE FROM holds WHERE host = '';
 
 -- name: UpsertPendingNotice :exec
 INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host)
@@ -708,7 +714,7 @@ WHERE epic = sqlc.arg(epic) AND state = 'running';
 UPDATE epic_triggers SET state = 'consumed' WHERE epic = ? AND state = 'pending';
 
 -- name: InsertEpicFailure :exec
-INSERT INTO epic_failures (epic, position, id, text, rating, response) VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO epic_failures (epic, position, id, text, rating, response, verb) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicFailures :many
 SELECT * FROM epic_failures WHERE epic = ? ORDER BY position;
@@ -729,7 +735,7 @@ SELECT * FROM epic_requirements WHERE epic = ? ORDER BY position;
 UPDATE epic_requirements SET item = sqlc.arg(item) WHERE epic = sqlc.arg(epic) AND id = sqlc.arg(id);
 
 -- name: InsertEpicPremise :exec
-INSERT INTO epic_premises (epic, position, id, text, if_wrong) VALUES (?, ?, ?, ?, ?);
+INSERT INTO epic_premises (epic, position, id, text, if_wrong, survives) VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListEpicPremises :many
 SELECT * FROM epic_premises WHERE epic = ? ORDER BY position;
@@ -2272,7 +2278,10 @@ ORDER BY members.position;
 SELECT * FROM design_edges WHERE design = ? ORDER BY created, contract, after;
 
 -- name: InsertDesignEdge :exec
-INSERT INTO design_edges (design, contract, after, created) VALUES (?, ?, ?, ?);
+INSERT INTO design_edges (design, contract, after, created, reason) VALUES (?, ?, ?, ?, ?);
+
+-- name: SetDesignEdgeReason :exec
+UPDATE design_edges SET reason = sqlc.arg(reason) WHERE contract = sqlc.arg(contract) AND after = sqlc.arg(after);
 
 -- name: ListContractPredecessors :many
 SELECT CAST(COALESCE(epics.phase, '') AS TEXT) AS epic_phase
@@ -2528,8 +2537,9 @@ WHERE steps.end_value = '' AND CAST(COALESCE(
 ORDER BY design_steps.created, design_steps.step;
 
 -- name: InsertDesignQuestion :exec
-INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked, choices, reason,
+                              concerns)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: NextDesignQuestionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_questions WHERE design = ?;
@@ -2537,7 +2547,7 @@ SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_questions WHERE de
 -- name: AnswerDesignQuestion :execrows
 UPDATE design_questions SET answer = sqlc.arg(answer), accepted = sqlc.arg(accepted), maker = sqlc.arg(maker),
     quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason), delegation = sqlc.arg(delegation),
-    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered)
+    answerer = sqlc.arg(answerer), answered = sqlc.arg(answered), place = sqlc.arg(place)
 WHERE design = sqlc.arg(design) AND seq = sqlc.arg(seq) AND answered = 0;
 
 -- name: GetDesignQuestion :one
@@ -2595,7 +2605,8 @@ SELECT * FROM design_conversations WHERE design = ? ORDER BY seq;
 SELECT * FROM design_conversations WHERE design = ? ORDER BY seq DESC LIMIT 1;
 
 -- name: InsertDesignLogLine :exec
-INSERT INTO design_log (design, seq, at, maker, session, what, ids, words) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO design_log (design, seq, at, maker, session, what, ids, words, place)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListDesignLog :many
 SELECT * FROM design_log WHERE design = ? ORDER BY seq;

@@ -16,8 +16,9 @@ import (
 // day is the largest unit poolAge reports.
 const day = 24 * time.Hour
 
-// PoolStatus writes the pools in use, each with its members and waiters, then the owner holds on members of no pool
-// in use. Ages are measured from now.
+// PoolStatus writes the pools in use, each with its host, its members and its waiters, then the owner holds on members
+// of no pool in use, each with its host. The pools of two hosts are two pools, even when they share a name. Ages are
+// measured from now.
 func PoolStatus(ctx context.Context, pools enginev1connect.PoolsClient, now time.Time, w io.Writer) error {
 	resp, err := pools.Status(ctx, connect.NewRequest(&v1.PoolsStatusRequest{}))
 	if err != nil {
@@ -35,14 +36,15 @@ func renderPoolStatus(status *v1.PoolsStatusResponse, now time.Time) string {
 	if len(status.GetPools()) == 0 {
 		out.WriteString("no pools in use\n")
 	}
-	inPool := make(map[string]bool)
+	// inPool holds each member of a pool in use, by its host and name: a hold names its member's host.
+	inPool := make(map[[2]string]bool)
 	for _, pool := range status.GetPools() {
 		if out.Len() > 0 {
 			out.WriteString("\n")
 		}
-		fmt.Fprintf(&out, "%s (cap %d)\n", pool.GetName(), pool.GetCap())
+		fmt.Fprintf(&out, "%s on %s (cap %d)\n", pool.GetName(), pool.GetHost(), pool.GetCap())
 		for _, member := range pool.GetMembers() {
-			inPool[member.GetName()] = true
+			inPool[[2]string{pool.GetHost(), member.GetName()}] = true
 			fmt.Fprintf(&out, "  %-12s %-12s %s\n", member.GetName(), member.GetState(), memberStatus(member, now))
 		}
 		if len(pool.GetWaiters()) > 0 {
@@ -55,8 +57,9 @@ func renderPoolStatus(status *v1.PoolsStatusResponse, now time.Time) string {
 	}
 	var outside []string
 	for _, hold := range status.GetHolds() {
-		if !inPool[hold.GetMember()] {
-			outside = append(outside, fmt.Sprintf("  %-12s held %s\n", hold.GetMember(), poolAge(now, hold.GetSince())))
+		if !inPool[[2]string{hold.GetHost(), hold.GetMember()}] {
+			outside = append(outside, fmt.Sprintf("  %-12s %-12s held %s\n",
+				hold.GetMember(), hold.GetHost(), poolAge(now, hold.GetSince())))
 		}
 	}
 	if len(outside) > 0 {

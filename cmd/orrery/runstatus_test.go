@@ -75,12 +75,13 @@ func statusTestNow() time.Time {
 	return time.Unix(1_700_000_000, 0)
 }
 
-// statusResponse is the status of one pool, builds, with builds-1 granted to a project 90 seconds before
+// statusResponse is the status of one pool, builds on host box, with builds-1 granted to a project 90 seconds before
 // statusTestNow and builds-2 free.
 func statusResponse() *v1.PoolsStatusResponse {
 	return &v1.PoolsStatusResponse{
 		Pools: []*v1.PoolStatus{{
 			Name: "builds",
+			Host: "box",
 			Cap:  2,
 			Members: []*v1.PoolMemberStatus{
 				{
@@ -115,8 +116,8 @@ func TestRunStatusPrintsPools(t *testing.T) {
 		t.Fatalf("pools received %d status calls, want 1", got)
 	}
 	lines := strings.Split(stdout.String(), "\n")
-	if !hasLine(lines, "builds (cap 2)") {
-		t.Errorf("stdout %q does not name the pool with its cap", stdout.String())
+	if !hasLine(lines, "builds on box (cap 2)") {
+		t.Errorf("stdout %q does not name the pool with its host and cap", stdout.String())
 	}
 	if !hasLineWith(lines, "  builds-1 ", "granted /work/app pid 42 make all 1m") {
 		t.Errorf("stdout %q does not show builds-1 granted to its holder", stdout.String())
@@ -136,7 +137,7 @@ func TestRunStatusReadsNoPoolFiles(t *testing.T) {
 	if res.code != 0 {
 		t.Fatalf("exit status %d, want 0; stderr %q", res.code, res.stderr)
 	}
-	if !strings.Contains(stdout.String(), "builds (cap 2)") {
+	if !strings.Contains(stdout.String(), "builds on box (cap 2)") {
 		t.Errorf("stdout %q does not print the pool status", stdout.String())
 	}
 }
