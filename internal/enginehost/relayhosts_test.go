@@ -88,7 +88,8 @@ func TestRelayRefusesHostsQueueUpdate(t *testing.T) {
 		t.Fatalf("QueueUpdate through the relay = code %v (%v), want %v", got, err, connect.CodeUnimplemented)
 	}
 	if hostsCalls, queueCalls := keeper.calls(); hostsCalls != 0 || queueCalls != 0 {
-		t.Errorf("keeper calls after a refused QueueUpdate: Hosts %d, QueueUpdate %d, want none", hostsCalls, queueCalls)
+		t.Errorf("keeper calls after a refused QueueUpdate: Hosts %d, QueueUpdate %d, want none",
+			hostsCalls, queueCalls)
 	}
 }
 
