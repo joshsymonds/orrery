@@ -716,23 +716,25 @@ func TestGatewayLedgerRefusedAfterResolutionIsFinished(t *testing.T) {
 		wantContext string
 	}{
 		{
-			// httptest's default peer is not a loopback address, so the pin is refused, and the request is recorded under
-			// the default account, since the pin did not apply.
+			// httptest's default peer is not a loopback address, so the pin is refused and no account's token is sent.
+			// The request is recorded under the caller's own account, which this body does not name.
 			name:        "account pin from off the machine",
 			path:        "/ctx/work/v1/messages",
 			model:       ledgerUnboundModel,
 			headers:     map[string]string{ledgerPinHeader: ledgerPinnedAccount},
 			wantStatus:  http.StatusForbidden,
-			wantAccount: ledgerContextAccount,
+			wantAccount: "",
 			wantSeat:    "alpha",
 			wantContext: "work",
 		},
 		{
+			// An inject seat sends its own key and no account's token, so the request is recorded under the caller's own
+			// account, which this body does not name.
 			name:        "inject seat without the caller key",
 			path:        "/v1/messages",
 			model:       ledgerInjectModel,
 			wantStatus:  http.StatusUnauthorized,
-			wantAccount: ledgerContextAccount,
+			wantAccount: "",
 			wantSeat:    "delta",
 			wantContext: "main",
 		},

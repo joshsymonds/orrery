@@ -118,22 +118,22 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, route, err := g.routeRequest(r, snap, body, res)
+	res, place, err := g.routeRequest(r, snap, body, res)
 	if err != nil {
 		g.abort(r.Context(), w, http.StatusServiceUnavailable, errorTypeAPI, msgAccountUnresolved, err)
 		return
 	}
 
 	// An account pin is judged before the seat is served, so that a pin no loopback peer makes, or one that names no
-	// stored account or a seat other than forward, is refused before anything is sent upstream. A refused pin is empty,
-	// so the request is recorded under the account its directory resolves to.
+	// stored account or a seat other than forward, is refused before anything is sent upstream. A refused pin is empty
+	// and sends no account's token, so the request is recorded under the caller's own account.
 	pin, pinRefused := pinnedToken(r, res.Seat, snap.AccountTokens)
 
 	// A request that resolved to its seat is recorded in the ledger, including one the gateway refuses below: its row is
 	// started before anything is sent upstream, and finished once the answer is served. The answer goes through capture,
 	// which keeps it so that its usage can be read.
 	ledgerCtx := context.WithoutCancel(r.Context())
-	rec := g.startRecord(ledgerCtx, r.Header, body, res, pin, route.Account)
+	rec := g.startRecord(ledgerCtx, r.Header, body, res, place, pin, snap)
 	capture := &answerCapture{ResponseWriter: w}
 	defer g.finishRecord(ledgerCtx, rec, capture)
 
@@ -160,7 +160,7 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 			g.abort(r.Context(), capture, failure.status, failure.errType, failure.message, failure.err)
 			return
 		}
-		g.forward(capture, r, res.Seat, route.Account, snap.AccountTokens, pin, rewritten)
+		g.forward(capture, r, res.Seat, place.route.Account, snap.AccountTokens, pin, rewritten)
 	case llmroutes.AuthInject:
 		g.inject(capture, r, res.Seat, body)
 	case llmroutes.AuthSigV4:
@@ -171,34 +171,38 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// routeRequest returns the seat a request is served through and the account its directory resolves to. A forward seat
-// is served through the seat of its account when that account is billed, since a billed account holds no token to send.
-// A request that pins an account itself keeps its forward seat, since the pinned account is the one it runs on. Any
-// other request keeps the seat its context chose. A failed directory read or a billed seat the registry does not define
-// is an error.
+// routeRequest returns the seat a request is served through and where the request is placed: the directory it resolves
+// to, and the account that directory uses with the pin that holds it. A forward seat is served through the seat of its
+// account when that account is billed, since a billed account holds no token to send. A request that pins an account
+// itself keeps its forward seat, since the pinned account is the one it runs on. Any other request keeps the seat its
+// context chose. A failed directory read or a billed seat the registry does not define is an error.
 func (g *Gateway) routeRequest(
 	r *http.Request,
 	snap *store.RoutesSnapshot,
 	body []byte,
 	res Resolution,
-) (Resolution, accountroute.Resolution, error) {
-	route, err := g.requestAccount(r, snap, body)
+) (Resolution, placement, error) {
+	dir, err := g.requestDirectory(r, snap, body)
 	if err != nil {
-		return res, route, err
+		return res, placement{}, err
+	}
+	place := placement{
+		directory: dir,
+		route:     accountroute.Resolve(snap.Pins, snap.Default, dir),
 	}
 
-	acct := snap.Accounts[route.Account]
+	acct := snap.Accounts[place.route.Account]
 	pinned := len(r.Header.Values(accountPinHeader)) > 0
 	if res.Seat.AuthMode != llmroutes.AuthForward || acct.Kind != store.KindBilled || pinned {
-		return res, route, nil
+		return res, place, nil
 	}
 
 	served, err := servedBy(snap.Routes, res, acct.Seat)
 	if err != nil {
-		return res, route, err
+		return res, place, err
 	}
 
-	return served, route, nil
+	return served, place, nil
 }
 
 // forward sends the request to the upstream a forward seat reaches and relays the upstream's answer. The caller's own
