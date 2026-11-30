@@ -434,7 +434,7 @@ test("QuestionThread: the head links to the other place only when the link is ca
 
 test("QuestionThread: a settled question is one line on the ok rail: you settled, its id, its question, the answer and when, and no box, option or Accept", () =>
   withThread(
-    { question: settled(create(RecordMakerSchema, { kind: "owner_serve" }), { accepted: true }), lines: [asked] },
+    { question: settled(create(RecordMakerSchema, { kind: "owner_serve" }), { accepted: true, place: "design" }), lines: [asked] },
     async (container) => {
       const section = block(container);
       assert.ok(section.classList.contains("folded") && section.classList.contains("qline"), "the settled block is not one line");
@@ -449,7 +449,7 @@ test("QuestionThread: a settled question is one line on the ok rail: you settled
       assert.equal(textOf(section.querySelector(".ink-3")), `· ${noticeClock(at("@14:02"))}`, "when it settled is not drawn");
       assert.equal(
         textOf(section.querySelector(".why")),
-        "you accepted the recommendation, in Orrery",
+        "you accepted the recommendation, in the design",
         "how it settled is not said",
       );
     },
@@ -468,18 +468,26 @@ test("QuestionThread: a settled question names it by its first line", () =>
   ));
 
 test("QuestionThread: how a settled question settled, for each maker: your answer quoted and where, your reply, your accept, the Director's reason", async () => {
-  const cases: [string, RecordMaker, boolean, string][] = [
-    ["an answer in Orrery", create(RecordMakerSchema, { kind: "owner_serve" }), false, "from your answer in Orrery: “Keep the pin”"],
+  const cases: [string, RecordMaker, boolean, string, string][] = [
+    [
+      "an answer in the design",
+      create(RecordMakerSchema, { kind: "owner_serve" }),
+      false,
+      "design",
+      "from your answer in the design: “Keep the pin”",
+    ],
     [
       "a reply in the conversation",
       create(RecordMakerSchema, { kind: "owner_conversation", quote: "Keep the pin, it is fine." }),
       false,
+      "",
       "from your reply in the conversation: “Keep the pin, it is fine.”",
     ],
     [
       "an accept in the conversation",
       create(RecordMakerSchema, { kind: "owner_conversation", quote: "Yes." }),
       true,
+      "",
       "you accepted the recommendation, in the conversation",
     ],
     [
@@ -490,11 +498,12 @@ test("QuestionThread: how a settled question settled, for each maker: your answe
         delegation: "decide the small ones",
       }),
       false,
+      "",
       "the Lisbon rule is not on any rota until March",
     ],
   ];
-  for (const [words, maker, accepted, how] of cases) {
-    await withThread({ question: settled(maker, { accepted }) }, async (container) => {
+  for (const [words, maker, accepted, place, how] of cases) {
+    await withThread({ question: settled(maker, { accepted, place }) }, async (container) => {
       assert.equal(textOf(block(container).querySelector(".why")), how, `${words} is not said as it settled`);
     });
   }

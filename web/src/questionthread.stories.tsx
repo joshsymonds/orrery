@@ -1,5 +1,6 @@
-// The stories of QuestionThread: a question open with its options and its box; the same question after the owner asked about
-// it in the conversation and the Director answered him in its thread; its box typed into, as the owner types in it; and the
+// The stories of QuestionThread: a question open with its options and its box; the same question with its options given
+// descriptions, its recommendation's reason and the rows it concerns; the same question after the owner asked about it in
+// the conversation and the Director answered him in its thread; its box typed into, as the owner types in it; and the
 // question settled, folded to one line, by him and by the Director. Every name and word is invented.
 
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
@@ -11,6 +12,7 @@ import { at } from "./fixtures/clock";
 import {
   DesignLogLineSchema,
   DesignQuestionSchema,
+  DesignRowRefSchema,
   RecordMakerSchema,
   type DesignLogLine,
   type DesignQuestion,
@@ -85,6 +87,22 @@ function Typed(): VNode {
 
 export const QuestionThread: Stories = {
   open: () => <drawing.QuestionThread question={question()} lines={[asked]} place="design" onAnswer={noop} />,
+  choices: () => (
+    <drawing.QuestionThread
+      question={question({
+        options: ["Keep the pin", "Allow the bump"],
+        choices: [
+          { label: "Keep the pin", description: "The rota reads Lisbon from the pinned copy until March." },
+          { label: "Allow the bump", description: "Takes the 2026 Lisbon rule now, and the rota is re-run." },
+        ],
+        reason: "Nothing schedules past March, so the pinned copy is enough for now.",
+        concerns: [create(DesignRowRefSchema, { contract: "rota/rota-export", row: "R1" })],
+      })}
+      lines={[asked]}
+      place="design"
+      onAnswer={noop}
+    />
+  ),
   "answered-you": () => (
     <drawing.QuestionThread question={question()} lines={[asked, said, replied]} place="design" onAnswer={noop} />
   ),
@@ -96,6 +114,7 @@ export const QuestionThread: Stories = {
         accepted: true,
         answered: at("@14:02"),
         maker: create(RecordMakerSchema, { kind: "owner_serve" }),
+        place: "design",
       })}
       lines={[asked, said, replied]}
       place="design"
