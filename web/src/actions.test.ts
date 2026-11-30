@@ -293,7 +293,7 @@ const nineOptions: Conversation = {
   }),
 };
 
-const paneTarget = { kind: "pane" as const, id: "%3", questionHash: "qh-1", changed: 40 };
+const paneTarget = { kind: "pane" as const, id: "%3", host: "box", questionHash: "qh-1", changed: 40 };
 const headlessTarget = { kind: "headless" as const, id: "s1", requestId: "req-7", options: ["Yes", "No", "Maybe"] };
 
 // refusal is the reply of a call the server refuses with failed_precondition and message.
@@ -364,12 +364,12 @@ test("AskAnswer: a digit past nine sends nothing to a headless session and resol
   assert.equal(calls.length, 0);
 });
 
-test("NotNow: notNow on a pane sends Control.NotNow with its kind, id, question hash and changed, and resolves empty", async () => {
+test("NotNow: notNow on a pane sends Control.NotNow with its kind, id, host, question hash and changed, and resolves empty", async () => {
   const { clients, calls } = fakeClients();
   assert.equal(await notNow(clients, paneTarget), "");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, "/orrery.v1.Control/NotNow");
-  assert.deepEqual(calls[0].body, { kind: "pane", id: "%3", questionHash: "qh-1", changed: "40" });
+  assert.deepEqual(calls[0].body, { kind: "pane", id: "%3", host: "box", questionHash: "qh-1", changed: "40" });
 });
 
 test("NotNow: notNow on a headless session sends Control.NotNow with its kind, id and request id, and no hash or changed", async () => {
@@ -380,12 +380,12 @@ test("NotNow: notNow on a headless session sends Control.NotNow with its kind, i
   assert.deepEqual(calls[0].body, { kind: "headless", id: "s1", requestId: "req-7" });
 });
 
-test("NotNow: bringBack on a pane sends Control.BringBack with its kind, id, question hash and changed, and resolves empty", async () => {
+test("NotNow: bringBack on a pane sends Control.BringBack with its kind, id, host, question hash and changed, and resolves empty", async () => {
   const { clients, calls } = fakeClients();
   assert.equal(await bringBack(clients, paneTarget), "");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, "/orrery.v1.Control/BringBack");
-  assert.deepEqual(calls[0].body, { kind: "pane", id: "%3", questionHash: "qh-1", changed: "40" });
+  assert.deepEqual(calls[0].body, { kind: "pane", id: "%3", host: "box", questionHash: "qh-1", changed: "40" });
 });
 
 test("NotNow: bringBack on a headless session sends Control.BringBack with its kind, id and request id, and resolves empty", async () => {
@@ -406,12 +406,12 @@ test("NotNow: a refused bringBack resolves the server's reason", async () => {
   assert.equal(await bringBack(clients, headlessTarget), "question is not put off");
 });
 
-test("Decline: decline on a pane sends Control.Decline with its kind, id and question hash, and no request id", async () => {
+test("Decline: decline on a pane sends Control.Decline with its kind, id, host and question hash, and no request id", async () => {
   const { clients, calls } = fakeClients();
   assert.equal(await decline(clients, paneTarget), "");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, "/orrery.v1.Control/Decline");
-  assert.deepEqual(calls[0].body, { id: "%3", kind: "pane", questionHash: "qh-1" });
+  assert.deepEqual(calls[0].body, { id: "%3", kind: "pane", host: "box", questionHash: "qh-1" });
 });
 
 test("Decline: decline on a headless session sends Control.Decline with its kind, id and request id", async () => {

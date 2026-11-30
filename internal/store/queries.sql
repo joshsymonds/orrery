@@ -1888,14 +1888,22 @@ ON CONFLICT (kind, id) DO UPDATE SET archived_at = 0, unarchived_at = excluded.u
 SELECT * FROM archived_rows ORDER BY kind, id;
 
 -- name: UpsertPutOffQuestion :exec
-INSERT INTO put_off_questions (kind, session_id, question, put_off_at) VALUES (?, ?, ?, ?)
-ON CONFLICT(kind, session_id, question) DO UPDATE SET put_off_at = excluded.put_off_at;
+INSERT INTO put_off_questions (kind, host, session_id, question, put_off_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(kind, host, session_id, question) DO UPDATE SET put_off_at = excluded.put_off_at;
 
 -- name: DeletePutOffQuestion :exec
-DELETE FROM put_off_questions WHERE kind = ? AND session_id = ? AND question = ?;
+DELETE FROM put_off_questions WHERE kind = ? AND host = ? AND session_id = ? AND question = ?;
 
 -- name: ListPutOffQuestions :many
-SELECT * FROM put_off_questions ORDER BY kind, session_id, question;
+SELECT * FROM put_off_questions ORDER BY kind, host, session_id, question;
+
+-- name: DeleteUnhostedPaneDuplicatePutOffs :exec
+DELETE FROM put_off_questions WHERE kind = 'pane' AND host = ''
+    AND EXISTS (SELECT 1 FROM put_off_questions AS named WHERE named.kind = 'pane' AND named.host = sqlc.arg(host)
+        AND named.session_id = put_off_questions.session_id AND named.question = put_off_questions.question);
+
+-- name: NameUnhostedPanePutOffs :execrows
+UPDATE put_off_questions SET host = sqlc.arg(host) WHERE kind = 'pane' AND host = '';
 
 -- name: InsertPaneSend :exec
 INSERT INTO pane_sends (pane, text, client, at) VALUES (?, ?, ?, ?);

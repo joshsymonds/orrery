@@ -1206,7 +1206,7 @@ func startSessions(
 			Store:       st,
 			Logger:      logger,
 			Metrics:     opts.metrics,
-			CronWake:    host.cron.Wake, PutOffs: st, Panes: controllerPaneQuestions(opts, router),
+			CronWake:    host.cron.Wake, PutOffs: st, Panes: controllerPaneQuestions(opts, router, clients),
 			EventWake: host.callerEvents.Wake, Hosts: holderHosts(clients),
 		})
 		host.startBroker(ctx, hostName, st, logger)

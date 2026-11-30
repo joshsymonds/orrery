@@ -182,7 +182,7 @@ func (c controlServer) Interrupt(
 }
 
 // Decline forwards a decline to the engine, unless it is a headless call whose id names a step. A pane's decline is not
-// checked against steps, since a step is never a pane. It forwards the kind and question_hash unchanged, and answers
+// checked against steps, since a step is never a pane. It forwards the kind, question_hash and host unchanged, and answers
 // with the texts the engine cancelled from the session's queue at the decline, in send order, which a pane's decline
 // leaves empty.
 func (c controlServer) Decline(
@@ -202,6 +202,7 @@ func (c controlServer) Decline(
 			RequestId:    req.Msg.GetRequestId(),
 			Kind:         req.Msg.GetKind(),
 			QuestionHash: req.Msg.GetQuestionHash(),
+			Host:         req.Msg.GetHost(),
 		}))
 		return wrapEngine("decline", callErr)
 	})
@@ -291,7 +292,8 @@ func (c controlServer) Withdraw(
 	return connect.NewResponse(&orreryv1.WithdrawResponse{Texts: texts}), nil
 }
 
-// NotNow forwards a not-now mark to the engine with every field unchanged, with no step check.
+// NotNow forwards a not-now mark to the engine with every field unchanged, the pane's host among them, with no step
+// check.
 func (c controlServer) NotNow(
 	ctx context.Context,
 	req *connect.Request[orreryv1.NotNowRequest],
@@ -303,6 +305,7 @@ func (c controlServer) NotNow(
 			RequestId:    req.Msg.GetRequestId(),
 			QuestionHash: req.Msg.GetQuestionHash(),
 			Changed:      req.Msg.GetChanged(),
+			Host:         req.Msg.GetHost(),
 		}))
 		return wrapEngine("not now", err)
 	})
@@ -312,7 +315,8 @@ func (c controlServer) NotNow(
 	return connect.NewResponse(&orreryv1.NotNowResponse{}), nil
 }
 
-// BringBack forwards a bring-back to the engine with every field unchanged, with no step check.
+// BringBack forwards a bring-back to the engine with every field unchanged, the pane's host among them, with no step
+// check.
 func (c controlServer) BringBack(
 	ctx context.Context,
 	req *connect.Request[orreryv1.BringBackRequest],
@@ -324,6 +328,7 @@ func (c controlServer) BringBack(
 			RequestId:    req.Msg.GetRequestId(),
 			QuestionHash: req.Msg.GetQuestionHash(),
 			Changed:      req.Msg.GetChanged(),
+			Host:         req.Msg.GetHost(),
 		}))
 		return wrapEngine("bring back", err)
 	})

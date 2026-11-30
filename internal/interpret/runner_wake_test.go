@@ -210,7 +210,14 @@ func TestFlowWakeWriteMovingNoEpicPassesNothing(t *testing.T) {
 	rig.awaitPass()
 	readsA, readsB := rig.reads.flowWakeReads(flowWakeA), rig.reads.flowWakeReads(flowWakeB)
 
-	if err := s.PutOffQuestion(ctx, store.PutOffPane, "wake-session", "wake-question", runClock()); err != nil {
+	if err := s.PutOffQuestion(
+		ctx,
+		store.PutOffPane,
+		"wake-host",
+		"wake-session",
+		"wake-question",
+		runClock(),
+	); err != nil {
 		t.Fatalf("PutOffQuestion: %v", err)
 	}
 	if err := s.SetEpicBranch(ctx, flowWakeB, "created"); err != nil {
