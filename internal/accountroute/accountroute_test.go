@@ -2,10 +2,12 @@ package accountroute
 
 import "testing"
 
-// routePins are the pins the resolver tests use: one on /home/ada/Work and a deeper one on /home/ada/Work/globex.
-var routePins = []Pin{
-	{Dir: "/home/ada/Work", Account: "acme", Created: 1},
-	{Dir: "/home/ada/Work/globex", Account: "globex", Created: 2},
+// routePins returns the pins the resolver tests use: one on /home/ada/Work and a deeper one on /home/ada/Work/globex.
+func routePins() []Pin {
+	return []Pin{
+		{Dir: "/home/ada/Work", Account: "acme", Created: 1},
+		{Dir: "/home/ada/Work/globex", Account: "globex", Created: 2},
+	}
 }
 
 func TestAccountRouteResolve(t *testing.T) {
@@ -15,15 +17,38 @@ func TestAccountRouteResolve(t *testing.T) {
 		dir  string
 		want Resolution
 	}{
-		{"deeper pin wins over the pin above it", "/home/ada/Work/globex/api", Resolution{Account: "globex", Pin: "/home/ada/Work/globex"}},
-		{"pin's own directory", "/home/ada/Work/globex", Resolution{Account: "globex", Pin: "/home/ada/Work/globex"}},
-		{"pin above holds a sibling", "/home/ada/Work/acme", Resolution{Account: "acme", Pin: "/home/ada/Work"}},
-		{"sibling by prefix only is the default", "/home/ada/Workshop", Resolution{Account: defaultAccount}},
-		{"unrelated directory is the default", "/home/ada/Personal/notes", Resolution{Account: defaultAccount}},
+		{
+			"deeper pin wins over the pin above it",
+			"/home/ada/Work/globex/api",
+			Resolution{Account: "globex", Pin: "/home/ada/Work/globex"},
+		},
+		{
+			"pin's own directory",
+			"/home/ada/Work/globex",
+			Resolution{Account: "globex", Pin: "/home/ada/Work/globex"},
+		},
+		{
+			"pin above holds a sibling",
+			"/home/ada/Work/acme",
+			Resolution{Account: "acme", Pin: "/home/ada/Work"},
+		},
+		{
+			"sibling by prefix only is the default",
+			"/home/ada/Workshop",
+			Resolution{Account: defaultAccount},
+		},
+		{
+			"unrelated directory is the default",
+			"/home/ada/Personal/notes",
+			Resolution{Account: defaultAccount},
+		},
 	}
+	inOrder := routePins()
+	reversed := routePins()
+	reversed[0], reversed[1] = reversed[1], reversed[0]
 	orders := map[string][]Pin{
-		"pins in order": routePins,
-		"pins reversed": {routePins[1], routePins[0]},
+		"pins in order": inOrder,
+		"pins reversed": reversed,
 	}
 	for orderName, pins := range orders {
 		for _, tt := range tests {
@@ -38,11 +63,12 @@ func TestAccountRouteResolve(t *testing.T) {
 
 func TestAccountRouteNoDefault(t *testing.T) {
 	for _, dir := range []string{"/home/ada/Workshop", "/home/ada/Personal/notes"} {
-		if got := Resolve(routePins, "", dir); got != (Resolution{}) {
+		if got := Resolve(routePins(), "", dir); got != (Resolution{}) {
 			t.Errorf("Resolve(%s) with no default = %+v, want the caller's own login with no pin", dir, got)
 		}
 	}
-	if got := Resolve(routePins, "", "/home/ada/Work/acme"); got != (Resolution{Account: "acme", Pin: "/home/ada/Work"}) {
+	want := Resolution{Account: "acme", Pin: "/home/ada/Work"}
+	if got := Resolve(routePins(), "", "/home/ada/Work/acme"); got != want {
 		t.Errorf("Resolve(/home/ada/Work/acme) with no default = %+v, want the pin's account", got)
 	}
 }
