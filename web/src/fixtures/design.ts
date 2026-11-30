@@ -27,6 +27,7 @@ import {
   DesignQuestionSchema,
   DesignSchema,
   DesignStepSchema,
+  type DesignStep,
   DesignsGetResponseSchema,
   type DesignsGetResponse,
   RecordMakerSchema,
@@ -229,6 +230,47 @@ export const researchSteps = {
   }),
 };
 
+// endedSteps are research and reproduce steps as the server holds them once they end: a scout that returned, a
+// reproduction that ran, a scout that failed with its reason, and a scout that ended with no return and no reason. Each
+// carries when it ended.
+export const endedSteps = {
+  returned: create(DesignStepSchema, {
+    step: "step-ended-hash",
+    kind: "research",
+    subject: "How is a table published, and what identifies one?",
+    status: "done",
+    created: at("@13:03"),
+    ended: at("@13:06"),
+    report: researchSteps.hash.report,
+  }),
+  replayed: create(DesignStepSchema, {
+    step: "step-ended-replay",
+    kind: "reproduce",
+    subject: "go test ./tables -run StaleAfterPublish",
+    status: "done",
+    created: at("@13:12"),
+    ended: at("@13:13"),
+    report: researchSteps.replay.report,
+  }),
+  failed: create(DesignStepSchema, {
+    step: "step-ended-volume",
+    kind: "research",
+    subject: "How many tables change on a normal day?",
+    status: "failed",
+    created: at("@13:11"),
+    ended: at("@13:12"),
+    reason: "the API refused the request",
+  }),
+  noReturn: create(DesignStepSchema, {
+    step: "step-ended-office",
+    kind: "research",
+    subject: "Where does the harbour office receive data today?",
+    status: "",
+    created: at("@13:08"),
+    ended: at("@13:14"),
+  }),
+};
+
 // ---------- questions ----------
 
 // The design's questions, open as asked.
@@ -343,6 +385,12 @@ export function closureStep(verdict: string | null, ledger: { id: string; word: 
     counted: verdict !== null && verdict !== "BLOCKED",
     created: at("@14:50"),
   });
+}
+
+// endedPass is a steelman pass's step as the server holds it once it ends at the time given: with the status given (its
+// own when none is), and, when it ended with no return, its reason. A pass that failed has the status failed.
+export function endedPass(step: DesignStep, ended: string, reason = "", status = step.status): DesignStep {
+  return create(DesignStepSchema, { ...step, status, ended: at(ended), reason });
 }
 
 // findings are discovery's six findings, open; ledgerOf settles them as given.
