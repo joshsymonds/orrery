@@ -62,6 +62,7 @@ type GathererStore interface {
 	Capture(ctx context.Context, id string) (store.Capture, error)
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	EvidenceRuns(ctx context.Context, epic string) ([]store.EvidenceRun, error)
+	BriefHistory(ctx context.Context, run string) (store.BriefHistory, error)
 	EpicHost(ctx context.Context, epic string) (string, error)
 }
 
@@ -519,7 +520,7 @@ func (g *Gatherers) briefText(ctx context.Context, row store.EpicRow, run store.
 }
 
 // block returns the block a gatherer is told of run, as briefBlock gives it: the brief, every capture at its commit in the
-// repository of row from every epic, and the runs of judged that earlierJudged gives for it.
+// repository of row from every epic, the runs of judged that earlierJudged gives for it, and the history of the brief.
 func (g *Gatherers) block(
 	ctx context.Context, row store.EpicRow, run store.EvidenceRun, judged []store.EvidenceRun,
 ) (string, error) {
@@ -535,7 +536,11 @@ func (g *Gatherers) block(
 	if err != nil {
 		return "", err
 	}
-	return strings.Join(briefBlock(run, lines, earlier), "\n"), nil
+	history, err := g.cfg.Store.BriefHistory(ctx, run.ID)
+	if err != nil {
+		return "", fmt.Errorf("history of brief %s: %w", run.ID, err)
+	}
+	return strings.Join(briefBlock(run, lines, earlier, history), "\n"), nil
 }
 
 // judgedRun is an earlier judged run of a brief's item, as the brief's block lists it: the run, and the argv its
@@ -611,11 +616,12 @@ func (g *Gatherers) prompt(ctx context.Context, row store.EpicRow, open []store.
 }
 
 // briefBlock returns the lines that tell a gatherer of run: its run id, item, phase, commit, capture argv, limit,
-// artifacts and conclusion, then each line of captures, which renderCaptureLines gives for every capture at its commit from
-// every epic, oldest first, or a line that there is none, then each run of earlier, with its id, revision, phase, the argv
-// its capture ran (its brief's capture argv when it names no capture), exit, verdict and judge reason, or a line that
-// there is none. A judge reason's later lines are indented under its run's line.
-func briefBlock(run store.EvidenceRun, captures []string, earlier []judgedRun) []string {
+// artifacts and conclusion, then the history of the brief (see briefHistoryLines), then each line of captures, which
+// renderCaptureLines gives for every capture at its commit from every epic, oldest first, or a line that there is none,
+// then each run of earlier, with its id, revision, phase, the argv its capture ran (its brief's capture argv when it names
+// no capture), exit, verdict and judge reason, or a line that there is none. A judge reason's later lines are indented
+// under its run's line.
+func briefBlock(run store.EvidenceRun, captures []string, earlier []judgedRun, history store.BriefHistory) []string {
 	lines := []string{
 		"Brief " + run.ID + ":",
 		"  item: " + run.Item,
@@ -625,8 +631,9 @@ func briefBlock(run store.EvidenceRun, captures []string, earlier []judgedRun) [
 		fmt.Sprintf("  limit: %d seconds", run.Spec.Limit),
 		"  artifacts: " + listOrNone(run.Spec.Artifacts),
 		"  conclusion: " + run.Spec.Conclusion,
-		"  captures at " + run.Revision + ", oldest first:",
 	}
+	lines = append(lines, briefHistoryLines(history)...)
+	lines = append(lines, "  captures at "+run.Revision+", oldest first:")
 	if len(captures) == 0 {
 		lines = append(lines, "    none")
 	}
@@ -646,6 +653,32 @@ func briefBlock(run store.EvidenceRun, captures []string, earlier []judgedRun) [
 			"    %s at %s, phase %s: %s, exit %d, verdict %s: %s",
 			prior.run.ID, prior.run.Revision, prior.run.Phase, argv, prior.run.Exit, prior.run.Verdict,
 			strings.ReplaceAll(prior.run.JudgeReason, "\n", "\n      "),
+		))
+	}
+	return lines
+}
+
+// briefHistoryLines returns the lines that tell of a brief's history: the earlier gatherers that held it, each with how
+// it ended, oldest first, then the captures of it that captured nothing, each with its reason. A list with nothing in it
+// is a line that there is none.
+func briefHistoryLines(history store.BriefHistory) []string {
+	lines := []string{"  earlier gatherers that held it, oldest first:"}
+	if len(history.Gatherers) == 0 {
+		lines = append(lines, "    none")
+	}
+	for _, gatherer := range history.Gatherers {
+		lines = append(lines, fmt.Sprintf(
+			"    %s ended: %s", gatherer.Step, strings.ReplaceAll(gatherer.EndReason, "\n", "\n      "),
+		))
+	}
+	lines = append(lines, "  earlier captures of it that captured nothing, oldest first:")
+	if len(history.Captures) == 0 {
+		lines = append(lines, "    none")
+	}
+	for _, capture := range history.Captures {
+		lines = append(lines, fmt.Sprintf(
+			"    %s by %s, argv %s: %s",
+			capture.ID, capture.Step, argvText(capture.Argv), strings.ReplaceAll(capture.NotCaptured, "\n", "\n      "),
 		))
 	}
 	return lines

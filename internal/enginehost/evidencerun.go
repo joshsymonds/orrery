@@ -60,14 +60,18 @@ type EvidenceSteps interface {
 	Subscribe(ctx context.Context, ids []string) (*StepSubscription, error)
 }
 
-// EvidenceBriefs is the set of brief operations that Attach, Settle and the judge read and write evidence runs with.
-// *store.Store satisfies it.
+// EvidenceBriefs is the set of brief operations that Attach, Leave, Settle and the judge read and write evidence runs
+// with. *store.Store satisfies it.
 type EvidenceBriefs interface {
 	AttachCapture(ctx context.Context, capture string, runs []string, at time.Time) ([]store.EvidenceRun, error)
 	SettleCaptureBriefs(ctx context.Context, capture string, at time.Time) ([]store.EvidenceRun, error)
 	Capture(ctx context.Context, id string) (store.Capture, error)
 	OpenBriefs(ctx context.Context, epic string) ([]store.EvidenceRun, error)
 	RunningEvidenceGatherer(ctx context.Context, epic string) (store.EvidenceGatherer, bool, error)
+	LeaveEvidenceBriefs(
+		ctx context.Context, epic, step, reason string, runs []string, at time.Time,
+	) ([]store.EvidenceRun, error)
+	MarkEvidenceGathererProgress(ctx context.Context, step string) error
 }
 
 // EvidenceGatherers is woken for an epic whose briefs wait for a gatherer. *Gatherers satisfies it.
