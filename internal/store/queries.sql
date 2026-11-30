@@ -2393,10 +2393,10 @@ SELECT * FROM gate_triages WHERE epic = ? ORDER BY created, check_id;
 INSERT INTO llm_accounts (id, name, provider, plan, token, fingerprint, created) VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetLLMAccount :one
-SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts WHERE id = ?;
+SELECT id, name, provider, plan, fingerprint, created, group_id FROM llm_accounts WHERE id = ?;
 
 -- name: ListLLMAccounts :many
-SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts ORDER BY created, id;
+SELECT id, name, provider, plan, fingerprint, created, group_id FROM llm_accounts ORDER BY created, id;
 
 -- name: CountLLMAccount :one
 SELECT CAST(COUNT(*) AS INTEGER) FROM llm_accounts WHERE id = ?;
@@ -2406,6 +2406,36 @@ UPDATE llm_accounts SET name = ? WHERE id = ?;
 
 -- name: DeleteLLMAccount :exec
 DELETE FROM llm_accounts WHERE id = ?;
+
+-- name: SetLLMAccountGroup :execrows
+UPDATE llm_accounts SET group_id = ? WHERE id = ?;
+
+-- name: ClearLLMAccountGroup :exec
+UPDATE llm_accounts SET group_id = '' WHERE group_id = ?;
+
+-- name: InsertAccountGroup :exec
+INSERT INTO account_groups (id, name, colour, position) VALUES (?, ?, ?, ?);
+
+-- name: GetAccountGroup :one
+SELECT id, name, colour FROM account_groups WHERE id = ?;
+
+-- name: ListAccountGroups :many
+SELECT id, name, colour FROM account_groups ORDER BY position, id;
+
+-- name: NextAccountGroupPosition :one
+SELECT CAST(COALESCE(MAX(position) + 1, 0) AS INTEGER) FROM account_groups;
+
+-- name: RenameAccountGroup :exec
+UPDATE account_groups SET name = ? WHERE id = ?;
+
+-- name: RecolourAccountGroup :exec
+UPDATE account_groups SET colour = ? WHERE id = ?;
+
+-- name: SetAccountGroupPosition :exec
+UPDATE account_groups SET position = ? WHERE id = ?;
+
+-- name: DeleteAccountGroup :exec
+DELETE FROM account_groups WHERE id = ?;
 
 -- name: GetAccountDefault :one
 SELECT account FROM account_default WHERE id = 1;

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
@@ -30,6 +31,10 @@ const (
 	accountNotSetupMessage    = "That is not a setup-token. A setup-token starts sk-ant-oat."
 	accountUnknownMessage     = "account: unknown id"
 	routesRefusedPrefix       = "routes: "
+	groupColourMessage        = "colour: want blue, teal, green, lavender, maroon or rosewater"
+	groupUnknownMessage       = "group: unknown id"
+	groupOrderMessage         = "ids: want every group once and no other"
+	groupTakenFormat          = "name: group %q has it"
 )
 
 // accountProvider is the one provider an account may be with.
@@ -43,6 +48,12 @@ type AccountStore interface {
 	AddAccount(ctx context.Context, account store.NewAccount) (store.Account, error)
 	RenameAccount(ctx context.Context, id, name string) (store.Account, error)
 	RemoveAccount(ctx context.Context, id string) error
+	AddAccountGroup(ctx context.Context, group store.NewAccountGroup) (store.AccountGroup, error)
+	RenameAccountGroup(ctx context.Context, id, name string) (store.AccountGroup, error)
+	RecolourAccountGroup(ctx context.Context, id, colour string) (store.AccountGroup, error)
+	OrderAccountGroups(ctx context.Context, ids []string) ([]store.AccountGroup, error)
+	RemoveAccountGroup(ctx context.Context, id string) error
+	SetAccountGroup(ctx context.Context, id, group string) (store.Account, error)
 	ReplaceRoutes(ctx context.Context, reg llmroutes.Registry) error
 	Routes(ctx context.Context) (llmroutes.Registry, error)
 }
@@ -56,8 +67,8 @@ type Accounts struct {
 	NewID func() string
 }
 
-// accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable. The group,
-// pin, default and limit RPCs, and SetContextAccount, which is retired, are not served, so the embedded Unimplemented
+// accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable. The pin,
+// default and limit RPCs, and SetContextAccount, which is retired, are not served, so the embedded Unimplemented
 // handler answers each of them CodeUnimplemented, naming the rpc.
 type accountService struct {
 	enginev1connect.UnimplementedAccountsHandler
@@ -137,6 +148,116 @@ func (s *accountService) RemoveAccount(
 	return connect.NewResponse(&v1.RemoveAccountResponse{}), nil
 }
 
+// AddGroup stores a new group from the name and colour given, placed last in the order, and answers it as stored. The
+// name is checked as an account's is, then stored trimmed of surrounding whitespace, and the colour must be one of the
+// six a group may have. A name another group has, without regard to case, is refused, naming that group. The group's
+// id is minted as an account's is.
+func (s *accountService) AddGroup(
+	ctx context.Context,
+	req *connect.Request[v1.AddGroupRequest],
+) (*connect.Response[v1.AddGroupResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := checkAccountName(req.Msg.GetName()); err != nil {
+		return nil, err
+	}
+	if err := checkGroupColour(req.Msg.GetColour()); err != nil {
+		return nil, err
+	}
+	group, err := s.accounts.Store.AddAccountGroup(ctx, store.NewAccountGroup{
+		ID: mintAccountID(), Name: strings.TrimSpace(req.Msg.GetName()), Colour: req.Msg.GetColour(),
+	})
+	if err != nil {
+		return nil, groupStoreError(err)
+	}
+	return connect.NewResponse(&v1.AddGroupResponse{Group: groupOf(group)}), nil
+}
+
+// RenameGroup gives the group named by the request's id the request's name, and answers the group as it stands. The
+// name is refused as AddGroup refuses one.
+func (s *accountService) RenameGroup(
+	ctx context.Context,
+	req *connect.Request[v1.RenameGroupRequest],
+) (*connect.Response[v1.RenameGroupResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := checkAccountName(req.Msg.GetName()); err != nil {
+		return nil, err
+	}
+	group, err := s.accounts.Store.RenameAccountGroup(ctx, req.Msg.GetId(), strings.TrimSpace(req.Msg.GetName()))
+	if err != nil {
+		return nil, groupStoreError(err)
+	}
+	return connect.NewResponse(&v1.RenameGroupResponse{Group: groupOf(group)}), nil
+}
+
+// RecolourGroup gives the group named by the request's id the request's colour, and answers the group as it stands. The
+// colour is refused as AddGroup refuses one.
+func (s *accountService) RecolourGroup(
+	ctx context.Context,
+	req *connect.Request[v1.RecolourGroupRequest],
+) (*connect.Response[v1.RecolourGroupResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := checkGroupColour(req.Msg.GetColour()); err != nil {
+		return nil, err
+	}
+	group, err := s.accounts.Store.RecolourAccountGroup(ctx, req.Msg.GetId(), req.Msg.GetColour())
+	if err != nil {
+		return nil, groupStoreError(err)
+	}
+	return connect.NewResponse(&v1.RecolourGroupResponse{Group: groupOf(group)}), nil
+}
+
+// OrderGroups puts the groups in the order of the request's ids, and answers them in that order. The ids must name
+// every group exactly once; any other list is refused.
+func (s *accountService) OrderGroups(
+	ctx context.Context,
+	req *connect.Request[v1.OrderGroupsRequest],
+) (*connect.Response[v1.OrderGroupsResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	groups, err := s.accounts.Store.OrderAccountGroups(ctx, req.Msg.GetIds())
+	if err != nil {
+		return nil, groupStoreError(err)
+	}
+	return connect.NewResponse(&v1.OrderGroupsResponse{Groups: groupsOf(groups)}), nil
+}
+
+// RemoveGroup deletes the group named by the request's id. Its accounts are left in no group and their pins stay.
+func (s *accountService) RemoveGroup(
+	ctx context.Context,
+	req *connect.Request[v1.RemoveGroupRequest],
+) (*connect.Response[v1.RemoveGroupResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := s.accounts.Store.RemoveAccountGroup(ctx, req.Msg.GetId()); err != nil {
+		return nil, groupStoreError(err)
+	}
+	return connect.NewResponse(&v1.RemoveGroupResponse{}), nil
+}
+
+// SetAccountGroup puts the account named in the request in the group named, or in no group when the group is empty, and
+// answers the account as it stands. A group or an account that is unknown is refused.
+func (s *accountService) SetAccountGroup(
+	ctx context.Context,
+	req *connect.Request[v1.SetAccountGroupRequest],
+) (*connect.Response[v1.SetAccountGroupResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	account, err := s.accounts.Store.SetAccountGroup(ctx, req.Msg.GetAccount(), req.Msg.GetGroup())
+	if err != nil {
+		return nil, groupStoreError(err)
+	}
+	return connect.NewResponse(&v1.SetAccountGroupResponse{Account: accountOf(account)}), nil
+}
+
 // ReplaceRoutes stores the request's route registry in place of the one stored, and answers the registry as stored. A
 // registry the gateway refuses is an InvalidArgument that carries the validation error.
 func (s *accountService) ReplaceRoutes(
@@ -211,6 +332,31 @@ func accountStoreError(err error) error {
 	return refuseEpic(connect.CodeInternal, accountStoreMessage)
 }
 
+// checkGroupColour refuses a colour that is not one of the six a group may have.
+func checkGroupColour(colour string) error {
+	if !store.ValidGroupColour(colour) {
+		return refuseEpic(connect.CodeInvalidArgument, groupColourMessage)
+	}
+	return nil
+}
+
+// groupStoreError maps an error from a group write to its refusal: a name another group has is refused naming that
+// group, an unknown group and an order that does not name every group are refused as the request's own fault, and
+// anything else is refused as accountStoreError refuses it.
+func groupStoreError(err error) error {
+	var taken store.GroupNameTakenError
+	switch {
+	case errors.As(err, &taken):
+		return refuseEpic(connect.CodeInvalidArgument, fmt.Sprintf(groupTakenFormat, taken.Holder.Name))
+	case errors.Is(err, store.ErrNoGroup):
+		return refuseEpic(connect.CodeNotFound, groupUnknownMessage)
+	case errors.Is(err, store.ErrGroupOrder):
+		return refuseEpic(connect.CodeInvalidArgument, groupOrderMessage)
+	default:
+		return accountStoreError(err)
+	}
+}
+
 // accountOf returns the protobuf form of account, which holds no token.
 func accountOf(account store.Account) *orreryv1.Account {
 	return &orreryv1.Account{
@@ -220,5 +366,20 @@ func accountOf(account store.Account) *orreryv1.Account {
 		Plan:        account.Plan,
 		Fingerprint: account.Fingerprint,
 		Created:     account.Created,
+		Group:       account.GroupID,
 	}
+}
+
+// groupOf returns the protobuf form of group.
+func groupOf(group store.AccountGroup) *orreryv1.AccountGroup {
+	return &orreryv1.AccountGroup{Id: group.ID, Name: group.Name, Colour: group.Colour}
+}
+
+// groupsOf returns the protobuf form of groups, in their order.
+func groupsOf(groups []store.AccountGroup) []*orreryv1.AccountGroup {
+	out := make([]*orreryv1.AccountGroup, 0, len(groups))
+	for _, group := range groups {
+		out = append(out, groupOf(group))
+	}
+	return out
 }

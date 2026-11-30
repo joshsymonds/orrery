@@ -26,10 +26,10 @@ const accountCommandsUnavailable = "account command service unavailable"
 const accountsReadMessage = "read accounts"
 
 // accountsServer answers orrery.v1.Accounts. List reads the store reader, and a nil reader answers it unavailable. Add,
-// Rename and Remove forward to commands with no caller headers, so orreryd records the owner as the one who made each
-// change. A nil commands answers them unavailable. Each forwarded call runs under timeout and is retried only while
-// rpcretry.NeverConnected accepts its error, as the contract commands are. The group, default and limit rpcs are not
-// served yet, so the embedded Unimplemented handler answers each of them CodeUnimplemented, naming the rpc.
+// Rename, Remove and the group rpcs forward to commands with no caller headers, so orreryd records the owner as the one
+// who made each change. A nil commands answers them unavailable. Each forwarded call runs under timeout and is retried
+// only while rpcretry.NeverConnected accepts its error, as the contract commands are. The default and limit rpcs are
+// not served yet, so the embedded Unimplemented handler answers each of them CodeUnimplemented, naming the rpc.
 type accountsServer struct {
 	orreryv1connect.UnimplementedAccountsHandler
 	reader   *store.Reader
@@ -38,7 +38,8 @@ type accountsServer struct {
 	clock    rpcretry.Clock
 }
 
-// List answers every stored account, created ascending and then by id, with no token.
+// List answers every stored account, created ascending and then by id, with its group and no token, the groups in their
+// order, and the default account.
 func (a accountsServer) List(
 	ctx context.Context,
 	_ *connect.Request[orreryv1.AccountsListRequest],
@@ -46,15 +47,21 @@ func (a accountsServer) List(
 	if a.reader == nil {
 		return nil, listError(connect.CodeUnavailable, accountStoreUnavailable)
 	}
-	stored, err := a.reader.Accounts(ctx)
+	listing, err := store.ReadAccountListing(ctx, a.reader)
 	if err != nil {
 		return nil, accountReadError(err, accountsReadMessage)
 	}
-	accounts := make([]*orreryv1.Account, 0, len(stored))
-	for _, account := range stored {
+	accounts := make([]*orreryv1.Account, 0, len(listing.Accounts))
+	for _, account := range listing.Accounts {
 		accounts = append(accounts, accountMessage(account))
 	}
-	return connect.NewResponse(&orreryv1.AccountsListResponse{Accounts: accounts}), nil
+	groups := make([]*orreryv1.AccountGroup, 0, len(listing.Groups))
+	for _, group := range listing.Groups {
+		groups = append(groups, accountGroupMessage(group))
+	}
+	return connect.NewResponse(&orreryv1.AccountsListResponse{
+		Accounts: accounts, Groups: groups, DefaultAccount: listing.Default,
+	}), nil
 }
 
 // Add forwards the new account's name, provider, plan and token to orreryd, and answers the account as orreryd stored
@@ -128,6 +135,141 @@ func (a accountsServer) Remove(
 	return connect.NewResponse(&orreryv1.AccountsRemoveResponse{}), nil
 }
 
+// AddGroup forwards the new group's name and colour to orreryd, and answers the group as orreryd stored it.
+func (a accountsServer) AddGroup(
+	ctx context.Context,
+	req *connect.Request[orreryv1.AccountsAddGroupRequest],
+) (*connect.Response[orreryv1.AccountsAddGroupResponse], error) {
+	reply, err := forwardAccount(
+		ctx,
+		a.commands,
+		a.timeout,
+		a.clock,
+		"add group",
+		func(ctx context.Context, c enginev1connect.AccountsClient) (*connect.Response[enginev1.AddGroupResponse], error) {
+			return c.AddGroup(ctx, connect.NewRequest(&enginev1.AddGroupRequest{
+				Name: req.Msg.GetName(), Colour: req.Msg.GetColour(),
+			}))
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.AccountsAddGroupResponse{Group: reply.Msg.GetGroup()}), nil
+}
+
+// RenameGroup forwards the rename of the named group to orreryd, and answers the group as orreryd stored it.
+func (a accountsServer) RenameGroup(
+	ctx context.Context,
+	req *connect.Request[orreryv1.AccountsRenameGroupRequest],
+) (*connect.Response[orreryv1.AccountsRenameGroupResponse], error) {
+	reply, err := forwardAccount(
+		ctx,
+		a.commands,
+		a.timeout,
+		a.clock,
+		"rename group",
+		func(ctx context.Context, c enginev1connect.AccountsClient) (*connect.Response[enginev1.RenameGroupResponse], error) {
+			return c.RenameGroup(ctx, connect.NewRequest(&enginev1.RenameGroupRequest{
+				Id: req.Msg.GetId(), Name: req.Msg.GetName(),
+			}))
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.AccountsRenameGroupResponse{Group: reply.Msg.GetGroup()}), nil
+}
+
+// RecolourGroup forwards the recolour of the named group to orreryd, and answers the group as orreryd stored it.
+func (a accountsServer) RecolourGroup(
+	ctx context.Context,
+	req *connect.Request[orreryv1.AccountsRecolourGroupRequest],
+) (*connect.Response[orreryv1.AccountsRecolourGroupResponse], error) {
+	reply, err := forwardAccount(
+		ctx,
+		a.commands,
+		a.timeout,
+		a.clock,
+		"recolour group",
+		func(ctx context.Context, c enginev1connect.AccountsClient) (*connect.Response[enginev1.RecolourGroupResponse], error) {
+			return c.RecolourGroup(ctx, connect.NewRequest(&enginev1.RecolourGroupRequest{
+				Id: req.Msg.GetId(), Colour: req.Msg.GetColour(),
+			}))
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.AccountsRecolourGroupResponse{Group: reply.Msg.GetGroup()}), nil
+}
+
+// OrderGroups forwards the order of the groups to orreryd, and answers the groups in the order orreryd stored them.
+func (a accountsServer) OrderGroups(
+	ctx context.Context,
+	req *connect.Request[orreryv1.AccountsOrderGroupsRequest],
+) (*connect.Response[orreryv1.AccountsOrderGroupsResponse], error) {
+	reply, err := forwardAccount(
+		ctx,
+		a.commands,
+		a.timeout,
+		a.clock,
+		"order groups",
+		func(ctx context.Context, c enginev1connect.AccountsClient) (*connect.Response[enginev1.OrderGroupsResponse], error) {
+			return c.OrderGroups(ctx, connect.NewRequest(&enginev1.OrderGroupsRequest{Ids: req.Msg.GetIds()}))
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.AccountsOrderGroupsResponse{Groups: reply.Msg.GetGroups()}), nil
+}
+
+// RemoveGroup forwards the removal of the named group to orreryd.
+func (a accountsServer) RemoveGroup(
+	ctx context.Context,
+	req *connect.Request[orreryv1.AccountsRemoveGroupRequest],
+) (*connect.Response[orreryv1.AccountsRemoveGroupResponse], error) {
+	_, err := forwardAccount(
+		ctx,
+		a.commands,
+		a.timeout,
+		a.clock,
+		"remove group",
+		func(ctx context.Context, c enginev1connect.AccountsClient) (*connect.Response[enginev1.RemoveGroupResponse], error) {
+			return c.RemoveGroup(ctx, connect.NewRequest(&enginev1.RemoveGroupRequest{Id: req.Msg.GetId()}))
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.AccountsRemoveGroupResponse{}), nil
+}
+
+// SetGroup forwards the move of the named account into the named group to orreryd, and answers the account as orreryd
+// stored it.
+func (a accountsServer) SetGroup(
+	ctx context.Context,
+	req *connect.Request[orreryv1.AccountsSetGroupRequest],
+) (*connect.Response[orreryv1.AccountsSetGroupResponse], error) {
+	reply, err := forwardAccount(
+		ctx,
+		a.commands,
+		a.timeout,
+		a.clock,
+		"set group",
+		func(ctx context.Context, c enginev1connect.AccountsClient) (*connect.Response[enginev1.SetAccountGroupResponse], error) {
+			return c.SetAccountGroup(ctx, connect.NewRequest(&enginev1.SetAccountGroupRequest{
+				Account: req.Msg.GetAccount(), Group: req.Msg.GetGroup(),
+			}))
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.AccountsSetGroupResponse{Account: reply.Msg.GetAccount()}), nil
+}
+
 // forwardAccount runs call against the accounts command client and returns orreryd's reply. A nil client answers
 // unavailable. A call whose connection was never made is retried under timeout while rpcretry.NeverConnected accepts
 // its error, on clock. A failed call's error is named op and translated as translateError does.
@@ -172,7 +314,13 @@ func accountMessage(account store.Account) *orreryv1.Account {
 		Plan:        account.Plan,
 		Fingerprint: account.Fingerprint,
 		Created:     account.Created,
+		Group:       account.GroupID,
 	}
+}
+
+// accountGroupMessage converts a stored group to its AccountGroup.
+func accountGroupMessage(group store.AccountGroup) *orreryv1.AccountGroup {
+	return &orreryv1.AccountGroup{Id: group.ID, Name: group.Name, Colour: group.Colour}
 }
 
 // newAccountsHandler returns the path and handler of the Accounts service, reading accounts from reader and forwarding

@@ -483,9 +483,11 @@ linters:
       locale: US
       # "cancelled" is the spelling the wire gives a command's lifecycle state; the session matches that string as sent.
       # "centre" is the epic's centre field the wire names, which the generated EpicsGetResponse.Centre carries as sent.
+      # "colour" is the account group's colour field the wire, the contract and the palette name, as the group RPCs carry it.
       ignore-rules:
         - cancelled
         - centre
+        - colour
 
   exclusions:
     warn-unused: false

@@ -20,10 +20,12 @@ var ErrRoutesRefused = errors.New("route registry refused")
 // fingerprintLen is how many hex characters of its token's SHA-256 an account fingerprint keeps.
 const fingerprintLen = 12
 
-// Account is an LLM account as orrery lists it. Fingerprint identifies the account's token without showing it.
+// Account is an LLM account as orrery lists it. Fingerprint identifies the account's token without showing it. GroupID
+// is the id of the group the account is in, or the empty string for none.
 type Account struct {
 	ID, Name, Provider, Plan, Fingerprint string
 	Created                               int64
+	GroupID                               string
 }
 
 // NewAccount is an LLM account to store. Token is the account's token, which orrery keeps in plain text and never
@@ -83,7 +85,7 @@ func (s *Store) RenameAccount(ctx context.Context, id, name string) (Account, er
 		}
 		account = Account{
 			ID: row.ID, Name: row.Name, Provider: row.Provider, Plan: row.Plan, Fingerprint: row.Fingerprint,
-			Created: row.Created,
+			Created: row.Created, GroupID: row.GroupID,
 		}
 		return nil
 	})
@@ -147,7 +149,7 @@ func readAccounts(ctx context.Context, queries *sqlcgen.Queries) ([]Account, err
 	for _, row := range rows {
 		accounts = append(accounts, Account{
 			ID: row.ID, Name: row.Name, Provider: row.Provider, Plan: row.Plan, Fingerprint: row.Fingerprint,
-			Created: row.Created,
+			Created: row.Created, GroupID: row.GroupID,
 		})
 	}
 	return accounts, nil
