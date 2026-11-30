@@ -2,25 +2,42 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/joshsymonds/orrery/internal/llmroutes"
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// RoutesSnapshot is the route registry with the default account and the token of each account. Default is the id of
-// the account a request uses when no pin holds its directory, or the empty string for the caller's own login.
-// AccountTokens maps the id of every stored account to its token, so that a caller may name any account.
+// RoutesSnapshot is the route registry with the default account, the token of each account and the directories the
+// gateway resolves requests by. Default is the id of the account a request uses when no pin holds its directory, or the
+// empty string for the caller's own login. AccountTokens maps the id of every stored account to its token, so that a
+// caller may name any account.
 type RoutesSnapshot struct {
 	Routes        llmroutes.Registry
 	Default       string
 	AccountTokens map[string]string
+
+	// Directories maps the Claude session of each stored orrery session to the directory the session works in: the
+	// stored dir of a pane or headless session, and the workspace of a step session, never its worktree. A session with
+	// no directory is left out. A Claude session that several rows carry takes the first row in id order.
+	Directories map[string]string
+
+	// StepWorkspaces maps the worktree of each step to the step's workspace. A request whose working directory is a
+	// step's worktree works in that step's workspace.
+	StepWorkspaces map[string]string
+
+	// SessionDirectory reads, at the call, the directory of the stored orrery session that carries claudeSession. It is
+	// the lookup for a session Directories does not map. It reports false when no stored session carries claudeSession
+	// with a directory.
+	SessionDirectory func(ctx context.Context, claudeSession string) (string, bool, error)
 }
 
-// RoutesSnapshot reads the route registry, the default account and the tokens of the accounts, in one read transaction.
-// It is the gateway's one token-bearing read, and it is Go-only: nothing else returns a token. It returns an error that
-// matches ErrUnavailable when the file is missing or the database is busy. It never creates the file or its directory,
-// and it never writes the database.
+// RoutesSnapshot reads the route registry, the default account, the tokens of the accounts and the session
+// directories, in one read transaction. It is the gateway's one token-bearing read, and it is Go-only: nothing else
+// returns a token. It returns an error that matches ErrUnavailable when the file is missing or the database is busy. It
+// never creates the file or its directory, and it never writes the database.
 func (r *Reader) RoutesSnapshot(ctx context.Context) (RoutesSnapshot, error) {
 	var snap RoutesSnapshot
 	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
@@ -28,11 +45,12 @@ func (r *Reader) RoutesSnapshot(ctx context.Context) (RoutesSnapshot, error) {
 		snap, readErr = readRoutesSnapshot(ctx, queries)
 		return readErr
 	})
+	snap.SessionDirectory = r.claudeSessionDirectory
 	return snap, err
 }
 
-// readRoutesSnapshot returns the route registry, the default account and the tokens of every stored account, read with
-// queries.
+// readRoutesSnapshot returns the route registry, the default account, the tokens of every stored account and the
+// session directories, read with queries.
 func readRoutesSnapshot(ctx context.Context, queries *sqlcgen.Queries) (RoutesSnapshot, error) {
 	routes, err := readRoutes(ctx, queries)
 	if err != nil {
@@ -50,5 +68,50 @@ func readRoutesSnapshot(ctx context.Context, queries *sqlcgen.Queries) (RoutesSn
 	for _, row := range rows {
 		accountTokens[row.ID] = row.Token
 	}
-	return RoutesSnapshot{Routes: routes, Default: defaultAccount, AccountTokens: accountTokens}, nil
+	directoryRows, err := queries.ListClaudeSessionDirectories(ctx)
+	if err != nil {
+		return RoutesSnapshot{}, fmt.Errorf("list claude session directories: %w", err)
+	}
+	directories := make(map[string]string, len(directoryRows))
+	for _, row := range directoryRows {
+		if _, known := directories[row.ClaudeSession]; !known {
+			directories[row.ClaudeSession] = row.Dir
+		}
+	}
+	worktreeRows, err := queries.ListStepWorkspaces(ctx)
+	if err != nil {
+		return RoutesSnapshot{}, fmt.Errorf("list step workspaces: %w", err)
+	}
+	stepWorkspaces := make(map[string]string, len(worktreeRows))
+	for _, row := range worktreeRows {
+		if _, known := stepWorkspaces[row.Worktree]; !known {
+			stepWorkspaces[row.Worktree] = row.Workspace
+		}
+	}
+	return RoutesSnapshot{
+		Routes:         routes,
+		Default:        defaultAccount,
+		AccountTokens:  accountTokens,
+		Directories:    directories,
+		StepWorkspaces: stepWorkspaces,
+	}, nil
+}
+
+// claudeSessionDirectory reads the directory of the stored orrery session that carries claude, in one read transaction
+// that uses the sessions_claude_session index. It reports false when no stored session carries claude with a directory.
+func (r *Reader) claudeSessionDirectory(ctx context.Context, claude string) (string, bool, error) {
+	var dir string
+	var found bool
+	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+		value, readErr := queries.GetClaudeSessionDirectory(ctx, claude)
+		if errors.Is(readErr, sql.ErrNoRows) {
+			return nil
+		}
+		if readErr != nil {
+			return fmt.Errorf("get claude session directory: %w", readErr)
+		}
+		dir, found = value, true
+		return nil
+	})
+	return dir, found, err
 }

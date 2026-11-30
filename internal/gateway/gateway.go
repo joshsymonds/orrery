@@ -148,6 +148,10 @@ type Gateway struct {
 	// refused with 503, until a read has succeeded.
 	snapshot atomic.Pointer[store.RoutesSnapshot]
 
+	// directories holds the directories read from the store for sessions the snapshot does not map. It is guarded by
+	// its own mutex, and it is reset whenever a request finds a newer snapshot than the one it was filled from.
+	directories sessionDirectories
+
 	// admission holds one permit for each request being served, so that no more than requestAdmissionCapacity are.
 	admission chan struct{}
 
