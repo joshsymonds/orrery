@@ -545,6 +545,24 @@ export const logLines = {
   delegated: line(13, "@13:58", "owner", "delegated", ["G1"], "I’m going to bed. Decide the findings the way I would."),
 };
 
+// lifeLines are the log lines of a design's start and its returns, oldest first: the conversation started the design and
+// wrote its idea, a scout returned and another ended with its reason, a reproduction returned, the first two contracts were
+// ordered (the first with no contract before it), the first contract was ordered again, and the discovery and closure
+// passes returned. Their steps are the
+// endedSteps, discoveryStep and closureStep of this file.
+export const lifeLines = {
+  created: line(1, "@13:02", "conversation", "created", []),
+  scoutReturned: line(2, "@13:06", "conversation", "research returned", ["step-ended-hash"]),
+  idea: line(3, "@13:07", "conversation", "idea written", []),
+  scoutEnded: line(4, "@13:12", "conversation", "research ended", ["step-ended-volume"], "the API refused the request"),
+  reproduceReturned: line(5, "@13:13", "conversation", "reproduce returned", ["step-ended-replay"]),
+  first: line(6, "@13:20", "conversation", "ordered", [feed]),
+  second: line(7, "@13:21", "conversation", "ordered", [office, feed]),
+  discoveryReturned: line(8, "@14:16", "conversation", "discovery returned", ["step-discovery"]),
+  reordered: line(9, "@14:30", "conversation", "ordered", [feed]),
+  closureReturned: line(10, "@14:52", "conversation", "closure returned", ["step-closure"]),
+};
+
 // ---------- approaches ----------
 
 // approaches are the three the Director weighed, the first recommended.
