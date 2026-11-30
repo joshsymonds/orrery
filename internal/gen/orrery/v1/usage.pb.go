@@ -435,8 +435,11 @@ type UsageSessionTotal struct {
 	ListCacheReadNanoUsd *int64 `protobuf:"varint,12,opt,name=list_cache_read_nano_usd,json=listCacheReadNanoUsd,proto3,oneof" json:"list_cache_read_nano_usd,omitempty"`
 	// The list cost of the tokens written to the prompt cache, in nano US dollars; unset when that cost is unknown.
 	ListCacheWriteNanoUsd *int64 `protobuf:"varint,13,opt,name=list_cache_write_nano_usd,json=listCacheWriteNanoUsd,proto3,oneof" json:"list_cache_write_nano_usd,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+	// on none.
+	Account       string `protobuf:"bytes,14,opt,name=account,proto3" json:"account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UsageSessionTotal) Reset() {
@@ -558,6 +561,13 @@ func (x *UsageSessionTotal) GetListCacheWriteNanoUsd() int64 {
 		return *x.ListCacheWriteNanoUsd
 	}
 	return 0
+}
+
+func (x *UsageSessionTotal) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
 }
 
 // UsageSessionTotalsResponse carries the totals of one session.
@@ -780,6 +790,612 @@ func (x *UsageSpendResponse) GetSeats() []*UsageSeatSpend {
 	return nil
 }
 
+// UsageAccountSpendRequest names the end of the windows whose spend is totalled.
+type UsageAccountSpendRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The end of the windows, in unix seconds, exclusive. Each window ends here and reaches 1, 7 or 31 days back.
+	To            int64 `protobuf:"varint,1,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageAccountSpendRequest) Reset() {
+	*x = UsageAccountSpendRequest{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageAccountSpendRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageAccountSpendRequest) ProtoMessage() {}
+
+func (x *UsageAccountSpendRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageAccountSpendRequest.ProtoReflect.Descriptor instead.
+func (*UsageAccountSpendRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *UsageAccountSpendRequest) GetTo() int64 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
+
+// UsageAccountSpend is what one account spent over the 1, 7 and 31 days before the request's end.
+type UsageAccountSpend struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The account the spend belongs to; empty for the requests that ran on none.
+	Account string `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	// The cost billed for the account's requests over the last day, in nano US dollars.
+	Billed_1DNanoUsd int64 `protobuf:"varint,2,opt,name=billed_1d_nano_usd,json=billed1dNanoUsd,proto3" json:"billed_1d_nano_usd,omitempty"`
+	// The cost billed for the account's requests over the last 7 days, in nano US dollars.
+	Billed_7DNanoUsd int64 `protobuf:"varint,3,opt,name=billed_7d_nano_usd,json=billed7dNanoUsd,proto3" json:"billed_7d_nano_usd,omitempty"`
+	// The cost billed for the account's requests over the last 31 days, in nano US dollars.
+	Billed_31DNanoUsd int64 `protobuf:"varint,4,opt,name=billed_31d_nano_usd,json=billed31dNanoUsd,proto3" json:"billed_31d_nano_usd,omitempty"`
+	// The number of the account's requests in the last 31 days whose cost is unknown.
+	UnknownCostRequests_31D int64 `protobuf:"varint,5,opt,name=unknown_cost_requests_31d,json=unknownCostRequests31d,proto3" json:"unknown_cost_requests_31d,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *UsageAccountSpend) Reset() {
+	*x = UsageAccountSpend{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageAccountSpend) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageAccountSpend) ProtoMessage() {}
+
+func (x *UsageAccountSpend) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageAccountSpend.ProtoReflect.Descriptor instead.
+func (*UsageAccountSpend) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *UsageAccountSpend) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *UsageAccountSpend) GetBilled_1DNanoUsd() int64 {
+	if x != nil {
+		return x.Billed_1DNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageAccountSpend) GetBilled_7DNanoUsd() int64 {
+	if x != nil {
+		return x.Billed_7DNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageAccountSpend) GetBilled_31DNanoUsd() int64 {
+	if x != nil {
+		return x.Billed_31DNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageAccountSpend) GetUnknownCostRequests_31D() int64 {
+	if x != nil {
+		return x.UnknownCostRequests_31D
+	}
+	return 0
+}
+
+// UsageAccountSpendResponse carries the spend of each account over the windows.
+type UsageAccountSpendResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The spend, one entry for each account a request ran on in the last 31 days, and one for the requests that ran on
+	// none.
+	Accounts      []*UsageAccountSpend `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageAccountSpendResponse) Reset() {
+	*x = UsageAccountSpendResponse{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageAccountSpendResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageAccountSpendResponse) ProtoMessage() {}
+
+func (x *UsageAccountSpendResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageAccountSpendResponse.ProtoReflect.Descriptor instead.
+func (*UsageAccountSpendResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *UsageAccountSpendResponse) GetAccounts() []*UsageAccountSpend {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
+}
+
+// UsageAccountUseRequest names the span whose use is totalled.
+type UsageAccountUseRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The span's start, in unix seconds, inclusive.
+	From int64 `protobuf:"varint,1,opt,name=from,proto3" json:"from,omitempty"`
+	// The span's end, in unix seconds, exclusive.
+	To            int64 `protobuf:"varint,2,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageAccountUseRequest) Reset() {
+	*x = UsageAccountUseRequest{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageAccountUseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageAccountUseRequest) ProtoMessage() {}
+
+func (x *UsageAccountUseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageAccountUseRequest.ProtoReflect.Descriptor instead.
+func (*UsageAccountUseRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *UsageAccountUseRequest) GetFrom() int64 {
+	if x != nil {
+		return x.From
+	}
+	return 0
+}
+
+func (x *UsageAccountUseRequest) GetTo() int64 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
+
+// UsageAccountUse is what one account's requests did over the span: the directories they ran in and the epics they
+// belonged to.
+type UsageAccountUse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The account the requests ran on; empty for the requests that ran on none.
+	Account string `protobuf:"bytes,1,opt,name=account,proto3" json:"account,omitempty"`
+	// The directories the requests ran in, one entry for each.
+	Directories []*UsageAccountDirectory `protobuf:"bytes,2,rep,name=directories,proto3" json:"directories,omitempty"`
+	// The ids of the epics whose sessions made the requests, <repo-id>/<slug>.
+	Epics         []string `protobuf:"bytes,3,rep,name=epics,proto3" json:"epics,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageAccountUse) Reset() {
+	*x = UsageAccountUse{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageAccountUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageAccountUse) ProtoMessage() {}
+
+func (x *UsageAccountUse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageAccountUse.ProtoReflect.Descriptor instead.
+func (*UsageAccountUse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *UsageAccountUse) GetAccount() string {
+	if x != nil {
+		return x.Account
+	}
+	return ""
+}
+
+func (x *UsageAccountUse) GetDirectories() []*UsageAccountDirectory {
+	if x != nil {
+		return x.Directories
+	}
+	return nil
+}
+
+func (x *UsageAccountUse) GetEpics() []string {
+	if x != nil {
+		return x.Epics
+	}
+	return nil
+}
+
+// UsageAccountDirectory is one directory an account's requests ran in, and how many sessions of it made them.
+type UsageAccountDirectory struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The directory the requests ran in; empty when the requests carry none.
+	Directory string `protobuf:"bytes,1,opt,name=directory,proto3" json:"directory,omitempty"`
+	// The number of sessions in the directory whose requests ran on the account.
+	Sessions      int64 `protobuf:"varint,2,opt,name=sessions,proto3" json:"sessions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageAccountDirectory) Reset() {
+	*x = UsageAccountDirectory{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageAccountDirectory) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageAccountDirectory) ProtoMessage() {}
+
+func (x *UsageAccountDirectory) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageAccountDirectory.ProtoReflect.Descriptor instead.
+func (*UsageAccountDirectory) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *UsageAccountDirectory) GetDirectory() string {
+	if x != nil {
+		return x.Directory
+	}
+	return ""
+}
+
+func (x *UsageAccountDirectory) GetSessions() int64 {
+	if x != nil {
+		return x.Sessions
+	}
+	return 0
+}
+
+// UsageAccountUseResponse carries the use of each account over the span.
+type UsageAccountUseResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The use, one entry for each account a request ran on in the span.
+	Accounts      []*UsageAccountUse `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageAccountUseResponse) Reset() {
+	*x = UsageAccountUseResponse{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageAccountUseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageAccountUseResponse) ProtoMessage() {}
+
+func (x *UsageAccountUseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageAccountUseResponse.ProtoReflect.Descriptor instead.
+func (*UsageAccountUseResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *UsageAccountUseResponse) GetAccounts() []*UsageAccountUse {
+	if x != nil {
+		return x.Accounts
+	}
+	return nil
+}
+
+// UsageDirectoryTotalsRequest names the span whose directory totals are read.
+type UsageDirectoryTotalsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The span's start, in unix seconds, inclusive.
+	From int64 `protobuf:"varint,1,opt,name=from,proto3" json:"from,omitempty"`
+	// The span's end, in unix seconds, exclusive.
+	To            int64 `protobuf:"varint,2,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageDirectoryTotalsRequest) Reset() {
+	*x = UsageDirectoryTotalsRequest{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageDirectoryTotalsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageDirectoryTotalsRequest) ProtoMessage() {}
+
+func (x *UsageDirectoryTotalsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageDirectoryTotalsRequest.ProtoReflect.Descriptor instead.
+func (*UsageDirectoryTotalsRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *UsageDirectoryTotalsRequest) GetFrom() int64 {
+	if x != nil {
+		return x.From
+	}
+	return 0
+}
+
+func (x *UsageDirectoryTotalsRequest) GetTo() int64 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
+
+// UsageDirectoryTotal is the requests and tokens a directory made over the span, with their costs.
+type UsageDirectoryTotal struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The directory the requests carry; empty for the requests that carry none.
+	Directory string `protobuf:"bytes,1,opt,name=directory,proto3" json:"directory,omitempty"`
+	// The number of requests.
+	Requests int64 `protobuf:"varint,2,opt,name=requests,proto3" json:"requests,omitempty"`
+	// The input tokens the requests used.
+	InputTokens int64 `protobuf:"varint,3,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	// The output tokens the requests produced.
+	OutputTokens int64 `protobuf:"varint,4,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	// The tokens the requests read from the prompt cache.
+	CacheReadTokens int64 `protobuf:"varint,5,opt,name=cache_read_tokens,json=cacheReadTokens,proto3" json:"cache_read_tokens,omitempty"`
+	// The tokens the requests wrote to the prompt cache.
+	CacheWriteTokens int64 `protobuf:"varint,6,opt,name=cache_write_tokens,json=cacheWriteTokens,proto3" json:"cache_write_tokens,omitempty"`
+	// The cost billed for the requests, in nano US dollars.
+	BilledCostNanoUsd int64 `protobuf:"varint,7,opt,name=billed_cost_nano_usd,json=billedCostNanoUsd,proto3" json:"billed_cost_nano_usd,omitempty"`
+	// The number of the requests whose billed or list cost is unknown.
+	UnknownCostRequests int64 `protobuf:"varint,8,opt,name=unknown_cost_requests,json=unknownCostRequests,proto3" json:"unknown_cost_requests,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *UsageDirectoryTotal) Reset() {
+	*x = UsageDirectoryTotal{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageDirectoryTotal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageDirectoryTotal) ProtoMessage() {}
+
+func (x *UsageDirectoryTotal) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageDirectoryTotal.ProtoReflect.Descriptor instead.
+func (*UsageDirectoryTotal) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *UsageDirectoryTotal) GetDirectory() string {
+	if x != nil {
+		return x.Directory
+	}
+	return ""
+}
+
+func (x *UsageDirectoryTotal) GetRequests() int64 {
+	if x != nil {
+		return x.Requests
+	}
+	return 0
+}
+
+func (x *UsageDirectoryTotal) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *UsageDirectoryTotal) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *UsageDirectoryTotal) GetCacheReadTokens() int64 {
+	if x != nil {
+		return x.CacheReadTokens
+	}
+	return 0
+}
+
+func (x *UsageDirectoryTotal) GetCacheWriteTokens() int64 {
+	if x != nil {
+		return x.CacheWriteTokens
+	}
+	return 0
+}
+
+func (x *UsageDirectoryTotal) GetBilledCostNanoUsd() int64 {
+	if x != nil {
+		return x.BilledCostNanoUsd
+	}
+	return 0
+}
+
+func (x *UsageDirectoryTotal) GetUnknownCostRequests() int64 {
+	if x != nil {
+		return x.UnknownCostRequests
+	}
+	return 0
+}
+
+// UsageDirectoryTotalsResponse carries the totals of each directory over the span.
+type UsageDirectoryTotalsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The totals, one entry for each directory a finalized request in the span carries.
+	Directories   []*UsageDirectoryTotal `protobuf:"bytes,1,rep,name=directories,proto3" json:"directories,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UsageDirectoryTotalsResponse) Reset() {
+	*x = UsageDirectoryTotalsResponse{}
+	mi := &file_orrery_v1_usage_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UsageDirectoryTotalsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UsageDirectoryTotalsResponse) ProtoMessage() {}
+
+func (x *UsageDirectoryTotalsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_usage_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UsageDirectoryTotalsResponse.ProtoReflect.Descriptor instead.
+func (*UsageDirectoryTotalsResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_usage_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *UsageDirectoryTotalsResponse) GetDirectories() []*UsageDirectoryTotal {
+	if x != nil {
+		return x.Directories
+	}
+	return nil
+}
+
 var File_orrery_v1_usage_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_usage_proto_rawDesc = "" +
@@ -807,7 +1423,7 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\x15UsageReadingsResponse\x123\n" +
 	"\breadings\x18\x01 \x03(\v2\x17.orrery.v1.UsageReadingR\breadings\"5\n" +
 	"\x19UsageSessionTotalsRequest\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\"\xb6\x05\n" +
+	"\asession\x18\x01 \x01(\tR\asession\"\xd0\x05\n" +
 	"\x11UsageSessionTotal\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x1d\n" +
 	"\n" +
@@ -823,7 +1439,8 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	" \x01(\x03H\x00R\x10listInputNanoUsd\x88\x01\x01\x124\n" +
 	"\x14list_output_nano_usd\x18\v \x01(\x03H\x01R\x11listOutputNanoUsd\x88\x01\x01\x12;\n" +
 	"\x18list_cache_read_nano_usd\x18\f \x01(\x03H\x02R\x14listCacheReadNanoUsd\x88\x01\x01\x12=\n" +
-	"\x19list_cache_write_nano_usd\x18\r \x01(\x03H\x03R\x15listCacheWriteNanoUsd\x88\x01\x01B\x16\n" +
+	"\x19list_cache_write_nano_usd\x18\r \x01(\x03H\x03R\x15listCacheWriteNanoUsd\x88\x01\x01\x12\x18\n" +
+	"\aaccount\x18\x0e \x01(\tR\aaccountB\x16\n" +
 	"\x14_list_input_nano_usdB\x17\n" +
 	"\x15_list_output_nano_usdB\x1b\n" +
 	"\x19_list_cache_read_nano_usdB\x1c\n" +
@@ -839,8 +1456,48 @@ const file_orrery_v1_usage_proto_rawDesc = "" +
 	"\x12list_cost_nano_usd\x18\x03 \x01(\x03R\x0flistCostNanoUsd\x122\n" +
 	"\x15unknown_cost_requests\x18\x04 \x01(\x03R\x13unknownCostRequests\"E\n" +
 	"\x12UsageSpendResponse\x12/\n" +
-	"\x05seats\x18\x01 \x03(\v2\x19.orrery.v1.UsageSeatSpendR\x05seats2\xcf\x02\n" +
-	"\x05Usage\x12S\n" +
+	"\x05seats\x18\x01 \x03(\v2\x19.orrery.v1.UsageSeatSpendR\x05seats\"*\n" +
+	"\x18UsageAccountSpendRequest\x12\x0e\n" +
+	"\x02to\x18\x01 \x01(\x03R\x02to\"\xf1\x01\n" +
+	"\x11UsageAccountSpend\x12\x18\n" +
+	"\aaccount\x18\x01 \x01(\tR\aaccount\x12+\n" +
+	"\x12billed_1d_nano_usd\x18\x02 \x01(\x03R\x0fbilled1dNanoUsd\x12+\n" +
+	"\x12billed_7d_nano_usd\x18\x03 \x01(\x03R\x0fbilled7dNanoUsd\x12-\n" +
+	"\x13billed_31d_nano_usd\x18\x04 \x01(\x03R\x10billed31dNanoUsd\x129\n" +
+	"\x19unknown_cost_requests_31d\x18\x05 \x01(\x03R\x16unknownCostRequests31d\"U\n" +
+	"\x19UsageAccountSpendResponse\x128\n" +
+	"\baccounts\x18\x01 \x03(\v2\x1c.orrery.v1.UsageAccountSpendR\baccounts\"<\n" +
+	"\x16UsageAccountUseRequest\x12\x12\n" +
+	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
+	"\x02to\x18\x02 \x01(\x03R\x02to\"\x85\x01\n" +
+	"\x0fUsageAccountUse\x12\x18\n" +
+	"\aaccount\x18\x01 \x01(\tR\aaccount\x12B\n" +
+	"\vdirectories\x18\x02 \x03(\v2 .orrery.v1.UsageAccountDirectoryR\vdirectories\x12\x14\n" +
+	"\x05epics\x18\x03 \x03(\tR\x05epics\"Q\n" +
+	"\x15UsageAccountDirectory\x12\x1c\n" +
+	"\tdirectory\x18\x01 \x01(\tR\tdirectory\x12\x1a\n" +
+	"\bsessions\x18\x02 \x01(\x03R\bsessions\"Q\n" +
+	"\x17UsageAccountUseResponse\x126\n" +
+	"\baccounts\x18\x01 \x03(\v2\x1a.orrery.v1.UsageAccountUseR\baccounts\"A\n" +
+	"\x1bUsageDirectoryTotalsRequest\x12\x12\n" +
+	"\x04from\x18\x01 \x01(\x03R\x04from\x12\x0e\n" +
+	"\x02to\x18\x02 \x01(\x03R\x02to\"\xd6\x02\n" +
+	"\x13UsageDirectoryTotal\x12\x1c\n" +
+	"\tdirectory\x18\x01 \x01(\tR\tdirectory\x12\x1a\n" +
+	"\brequests\x18\x02 \x01(\x03R\brequests\x12!\n" +
+	"\finput_tokens\x18\x03 \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\x04 \x01(\x03R\foutputTokens\x12*\n" +
+	"\x11cache_read_tokens\x18\x05 \x01(\x03R\x0fcacheReadTokens\x12,\n" +
+	"\x12cache_write_tokens\x18\x06 \x01(\x03R\x10cacheWriteTokens\x12/\n" +
+	"\x14billed_cost_nano_usd\x18\a \x01(\x03R\x11billedCostNanoUsd\x122\n" +
+	"\x15unknown_cost_requests\x18\b \x01(\x03R\x13unknownCostRequests\"`\n" +
+	"\x1cUsageDirectoryTotalsResponse\x12@\n" +
+	"\vdirectories\x18\x01 \x03(\v2\x1e.orrery.v1.UsageDirectoryTotalR\vdirectories2\xe3\x04\n" +
+	"\x05Usage\x12Y\n" +
+	"\fAccountSpend\x12#.orrery.v1.UsageAccountSpendRequest\x1a$.orrery.v1.UsageAccountSpendResponse\x12S\n" +
+	"\n" +
+	"AccountUse\x12!.orrery.v1.UsageAccountUseRequest\x1a\".orrery.v1.UsageAccountUseResponse\x12b\n" +
+	"\x0fDirectoryTotals\x12&.orrery.v1.UsageDirectoryTotalsRequest\x1a'.orrery.v1.UsageDirectoryTotalsResponse\x12S\n" +
 	"\n" +
 	"EpicTotals\x12!.orrery.v1.UsageEpicTotalsRequest\x1a\".orrery.v1.UsageEpicTotalsResponse\x12M\n" +
 	"\bReadings\x12\x1f.orrery.v1.UsageReadingsRequest\x1a .orrery.v1.UsageReadingsResponse\x12\\\n" +
@@ -862,20 +1519,30 @@ func file_orrery_v1_usage_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_usage_proto_rawDescData
 }
 
-var file_orrery_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_orrery_v1_usage_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_orrery_v1_usage_proto_goTypes = []any{
-	(*UsageEpicTotalsRequest)(nil),     // 0: orrery.v1.UsageEpicTotalsRequest
-	(*UsageEpicSession)(nil),           // 1: orrery.v1.UsageEpicSession
-	(*UsageEpicTotalsResponse)(nil),    // 2: orrery.v1.UsageEpicTotalsResponse
-	(*UsageReadingsRequest)(nil),       // 3: orrery.v1.UsageReadingsRequest
-	(*UsageReading)(nil),               // 4: orrery.v1.UsageReading
-	(*UsageReadingsResponse)(nil),      // 5: orrery.v1.UsageReadingsResponse
-	(*UsageSessionTotalsRequest)(nil),  // 6: orrery.v1.UsageSessionTotalsRequest
-	(*UsageSessionTotal)(nil),          // 7: orrery.v1.UsageSessionTotal
-	(*UsageSessionTotalsResponse)(nil), // 8: orrery.v1.UsageSessionTotalsResponse
-	(*UsageSpendRequest)(nil),          // 9: orrery.v1.UsageSpendRequest
-	(*UsageSeatSpend)(nil),             // 10: orrery.v1.UsageSeatSpend
-	(*UsageSpendResponse)(nil),         // 11: orrery.v1.UsageSpendResponse
+	(*UsageEpicTotalsRequest)(nil),       // 0: orrery.v1.UsageEpicTotalsRequest
+	(*UsageEpicSession)(nil),             // 1: orrery.v1.UsageEpicSession
+	(*UsageEpicTotalsResponse)(nil),      // 2: orrery.v1.UsageEpicTotalsResponse
+	(*UsageReadingsRequest)(nil),         // 3: orrery.v1.UsageReadingsRequest
+	(*UsageReading)(nil),                 // 4: orrery.v1.UsageReading
+	(*UsageReadingsResponse)(nil),        // 5: orrery.v1.UsageReadingsResponse
+	(*UsageSessionTotalsRequest)(nil),    // 6: orrery.v1.UsageSessionTotalsRequest
+	(*UsageSessionTotal)(nil),            // 7: orrery.v1.UsageSessionTotal
+	(*UsageSessionTotalsResponse)(nil),   // 8: orrery.v1.UsageSessionTotalsResponse
+	(*UsageSpendRequest)(nil),            // 9: orrery.v1.UsageSpendRequest
+	(*UsageSeatSpend)(nil),               // 10: orrery.v1.UsageSeatSpend
+	(*UsageSpendResponse)(nil),           // 11: orrery.v1.UsageSpendResponse
+	(*UsageAccountSpendRequest)(nil),     // 12: orrery.v1.UsageAccountSpendRequest
+	(*UsageAccountSpend)(nil),            // 13: orrery.v1.UsageAccountSpend
+	(*UsageAccountSpendResponse)(nil),    // 14: orrery.v1.UsageAccountSpendResponse
+	(*UsageAccountUseRequest)(nil),       // 15: orrery.v1.UsageAccountUseRequest
+	(*UsageAccountUse)(nil),              // 16: orrery.v1.UsageAccountUse
+	(*UsageAccountDirectory)(nil),        // 17: orrery.v1.UsageAccountDirectory
+	(*UsageAccountUseResponse)(nil),      // 18: orrery.v1.UsageAccountUseResponse
+	(*UsageDirectoryTotalsRequest)(nil),  // 19: orrery.v1.UsageDirectoryTotalsRequest
+	(*UsageDirectoryTotal)(nil),          // 20: orrery.v1.UsageDirectoryTotal
+	(*UsageDirectoryTotalsResponse)(nil), // 21: orrery.v1.UsageDirectoryTotalsResponse
 }
 var file_orrery_v1_usage_proto_depIdxs = []int32{
 	7,  // 0: orrery.v1.UsageEpicSession.totals:type_name -> orrery.v1.UsageSessionTotal
@@ -883,19 +1550,29 @@ var file_orrery_v1_usage_proto_depIdxs = []int32{
 	4,  // 2: orrery.v1.UsageReadingsResponse.readings:type_name -> orrery.v1.UsageReading
 	7,  // 3: orrery.v1.UsageSessionTotalsResponse.totals:type_name -> orrery.v1.UsageSessionTotal
 	10, // 4: orrery.v1.UsageSpendResponse.seats:type_name -> orrery.v1.UsageSeatSpend
-	0,  // 5: orrery.v1.Usage.EpicTotals:input_type -> orrery.v1.UsageEpicTotalsRequest
-	3,  // 6: orrery.v1.Usage.Readings:input_type -> orrery.v1.UsageReadingsRequest
-	6,  // 7: orrery.v1.Usage.SessionTotals:input_type -> orrery.v1.UsageSessionTotalsRequest
-	9,  // 8: orrery.v1.Usage.Spend:input_type -> orrery.v1.UsageSpendRequest
-	2,  // 9: orrery.v1.Usage.EpicTotals:output_type -> orrery.v1.UsageEpicTotalsResponse
-	5,  // 10: orrery.v1.Usage.Readings:output_type -> orrery.v1.UsageReadingsResponse
-	8,  // 11: orrery.v1.Usage.SessionTotals:output_type -> orrery.v1.UsageSessionTotalsResponse
-	11, // 12: orrery.v1.Usage.Spend:output_type -> orrery.v1.UsageSpendResponse
-	9,  // [9:13] is the sub-list for method output_type
-	5,  // [5:9] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	13, // 5: orrery.v1.UsageAccountSpendResponse.accounts:type_name -> orrery.v1.UsageAccountSpend
+	17, // 6: orrery.v1.UsageAccountUse.directories:type_name -> orrery.v1.UsageAccountDirectory
+	16, // 7: orrery.v1.UsageAccountUseResponse.accounts:type_name -> orrery.v1.UsageAccountUse
+	20, // 8: orrery.v1.UsageDirectoryTotalsResponse.directories:type_name -> orrery.v1.UsageDirectoryTotal
+	12, // 9: orrery.v1.Usage.AccountSpend:input_type -> orrery.v1.UsageAccountSpendRequest
+	15, // 10: orrery.v1.Usage.AccountUse:input_type -> orrery.v1.UsageAccountUseRequest
+	19, // 11: orrery.v1.Usage.DirectoryTotals:input_type -> orrery.v1.UsageDirectoryTotalsRequest
+	0,  // 12: orrery.v1.Usage.EpicTotals:input_type -> orrery.v1.UsageEpicTotalsRequest
+	3,  // 13: orrery.v1.Usage.Readings:input_type -> orrery.v1.UsageReadingsRequest
+	6,  // 14: orrery.v1.Usage.SessionTotals:input_type -> orrery.v1.UsageSessionTotalsRequest
+	9,  // 15: orrery.v1.Usage.Spend:input_type -> orrery.v1.UsageSpendRequest
+	14, // 16: orrery.v1.Usage.AccountSpend:output_type -> orrery.v1.UsageAccountSpendResponse
+	18, // 17: orrery.v1.Usage.AccountUse:output_type -> orrery.v1.UsageAccountUseResponse
+	21, // 18: orrery.v1.Usage.DirectoryTotals:output_type -> orrery.v1.UsageDirectoryTotalsResponse
+	2,  // 19: orrery.v1.Usage.EpicTotals:output_type -> orrery.v1.UsageEpicTotalsResponse
+	5,  // 20: orrery.v1.Usage.Readings:output_type -> orrery.v1.UsageReadingsResponse
+	8,  // 21: orrery.v1.Usage.SessionTotals:output_type -> orrery.v1.UsageSessionTotalsResponse
+	11, // 22: orrery.v1.Usage.Spend:output_type -> orrery.v1.UsageSpendResponse
+	16, // [16:23] is the sub-list for method output_type
+	9,  // [9:16] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_usage_proto_init() }
@@ -911,7 +1588,7 @@ func file_orrery_v1_usage_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_usage_proto_rawDesc), len(file_orrery_v1_usage_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

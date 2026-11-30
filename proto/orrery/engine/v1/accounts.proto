@@ -4,10 +4,11 @@ package orrery.engine.v1;
 
 import "orrery/v1/accounts.proto";
 
-// Accounts keeps the LLM accounts and the route registry in orreryd, which stores them. orreryd serves it on the
-// session socket, beside Contracts.
+// Accounts keeps the LLM accounts, their groups, the pins, the default account, the limit answers and the route registry
+// in orreryd, which stores them. orreryd serves it on the session socket, beside Contracts.
 service Accounts {
-  // AddAccount stores a new account from the name, provider, plan and token given, and returns it.
+  // AddAccount stores a new account from the name, provider, plan and token given, or from the seat given for a billed
+  // account, and returns it.
   rpc AddAccount(AddAccountRequest) returns (AddAccountResponse);
 
   // RenameAccount gives the account named by id a new name and returns it.
@@ -16,6 +17,39 @@ service Accounts {
   // RemoveAccount deletes the account named by id.
   rpc RemoveAccount(RemoveAccountRequest) returns (RemoveAccountResponse);
 
+  // AddGroup stores a new group from the name and colour given, placed last in the order, and returns it.
+  rpc AddGroup(AddGroupRequest) returns (AddGroupResponse);
+
+  // RenameGroup gives the group named by id a new name and returns it.
+  rpc RenameGroup(RenameGroupRequest) returns (RenameGroupResponse);
+
+  // RecolourGroup gives the group named by id a new colour and returns it.
+  rpc RecolourGroup(RecolourGroupRequest) returns (RecolourGroupResponse);
+
+  // OrderGroups puts the groups in the order of the ids given, and returns them in that order.
+  rpc OrderGroups(OrderGroupsRequest) returns (OrderGroupsResponse);
+
+  // RemoveGroup deletes the group named by id.
+  rpc RemoveGroup(RemoveGroupRequest) returns (RemoveGroupResponse);
+
+  // SetAccountGroup puts the account named in the group named, or in no group when the group is empty, and returns the
+  // account.
+  rpc SetAccountGroup(SetAccountGroupRequest) returns (SetAccountGroupResponse);
+
+  // SetDefault makes the account named the default account, or unsets the default when the account is empty.
+  rpc SetDefault(SetDefaultRequest) returns (SetDefaultResponse);
+
+  // PutPin pins the directory given to the account given, while the directory's pin still names from, and returns the
+  // pin.
+  rpc PutPin(PutPinRequest) returns (PutPinResponse);
+
+  // RemovePin deletes the pin of the directory named.
+  rpc RemovePin(RemovePinRequest) returns (RemovePinResponse);
+
+  // AnswerLimit stores the owner's answer to the question about the account's limit at reset: the account's requests run
+  // on the choice while the limit holds, or wait when the choice is empty.
+  rpc AnswerLimit(AnswerLimitRequest) returns (AnswerLimitResponse);
+
   // ReplaceRoutes stores the route registry given in place of the one stored and returns it as stored.
   rpc ReplaceRoutes(ReplaceRoutesRequest) returns (ReplaceRoutesResponse);
 
@@ -23,7 +57,7 @@ service Accounts {
   rpc SetContextAccount(SetContextAccountRequest) returns (SetContextAccountResponse);
 }
 
-// AddAccountRequest names the account to add and carries its token.
+// AddAccountRequest names the account to add and carries its token, or the seat a billed account names.
 message AddAccountRequest {
   // The account's name.
   string name = 1;
@@ -34,8 +68,11 @@ message AddAccountRequest {
   // The plan the account is on; may be empty.
   string plan = 3;
 
-  // The account's token, stored in plain text and never returned.
+  // The account's token, stored in plain text and never returned; empty for a billed account.
   string token = 4;
+
+  // The seat a billed account names, instead of a token; empty for a subscription account.
+  string seat = 5;
 }
 
 // AddAccountResponse carries the account as it was stored.
@@ -67,6 +104,138 @@ message RemoveAccountRequest {
 
 // RemoveAccountResponse acknowledges a removal. It has no fields.
 message RemoveAccountResponse {}
+
+// AddGroupRequest names the group to add and its colour.
+message AddGroupRequest {
+  // The group's name.
+  string name = 1;
+
+  // The group's colour: blue, teal, green, lavender, maroon or rosewater.
+  string colour = 2;
+}
+
+// AddGroupResponse carries the group as it was stored.
+message AddGroupResponse {
+  // The group.
+  orrery.v1.AccountGroup group = 1;
+}
+
+// RenameGroupRequest names the group to rename and its new name.
+message RenameGroupRequest {
+  // The group's id.
+  string id = 1;
+
+  // The group's new name.
+  string name = 2;
+}
+
+// RenameGroupResponse carries the group as it stands after the rename.
+message RenameGroupResponse {
+  // The group.
+  orrery.v1.AccountGroup group = 1;
+}
+
+// RecolourGroupRequest names the group to recolour and its new colour.
+message RecolourGroupRequest {
+  // The group's id.
+  string id = 1;
+
+  // The group's new colour: blue, teal, green, lavender, maroon or rosewater.
+  string colour = 2;
+}
+
+// RecolourGroupResponse carries the group as it stands after the recolour.
+message RecolourGroupResponse {
+  // The group.
+  orrery.v1.AccountGroup group = 1;
+}
+
+// OrderGroupsRequest names every group in the order wanted.
+message OrderGroupsRequest {
+  // The ids of every group, in the order wanted.
+  repeated string ids = 1;
+}
+
+// OrderGroupsResponse carries the groups in the order they now hold.
+message OrderGroupsResponse {
+  // The groups, in their order.
+  repeated orrery.v1.AccountGroup groups = 1;
+}
+
+// RemoveGroupRequest names the group to remove.
+message RemoveGroupRequest {
+  // The group's id.
+  string id = 1;
+}
+
+// RemoveGroupResponse acknowledges a removal. It has no fields.
+message RemoveGroupResponse {}
+
+// SetAccountGroupRequest names the account and the group it goes in.
+message SetAccountGroupRequest {
+  // The account's id.
+  string account = 1;
+
+  // The group's id; empty takes the account out of its group.
+  string group = 2;
+}
+
+// SetAccountGroupResponse carries the account as it stands after the move.
+message SetAccountGroupResponse {
+  // The account.
+  orrery.v1.Account account = 1;
+}
+
+// SetDefaultRequest names the account to make the default account.
+message SetDefaultRequest {
+  // The account's id; empty unsets the default, which makes the caller's own login the default.
+  string account = 1;
+}
+
+// SetDefaultResponse acknowledges the change. It has no fields.
+message SetDefaultResponse {}
+
+// PutPinRequest names the directory to pin, the account to pin it to and the account it is pinned to now.
+message PutPinRequest {
+  // The directory to pin: an absolute, clean path.
+  string dir = 1;
+
+  // The id of the account to pin the directory to.
+  string account = 2;
+
+  // The id of the account the directory's pin names now; empty when the directory has no pin of its own.
+  string from = 3;
+}
+
+// PutPinResponse carries the pin as it was stored.
+message PutPinResponse {
+  // The pin.
+  orrery.v1.Pin pin = 1;
+}
+
+// RemovePinRequest names the directory whose pin is removed.
+message RemovePinRequest {
+  // The directory whose pin is removed: an absolute, clean path.
+  string dir = 1;
+}
+
+// RemovePinResponse acknowledges a removal. It has no fields.
+message RemovePinResponse {}
+
+// AnswerLimitRequest names the limit question answered and the answer.
+message AnswerLimitRequest {
+  // The id of the limited account the question is about.
+  string account = 1;
+
+  // The limit's reset, in unix seconds; 0 when the limit names no reset.
+  int64 reset = 2;
+
+  // The id of the account the limited account's requests run on while the limit holds; empty to wait.
+  string choice = 3;
+}
+
+// AnswerLimitResponse acknowledges the answer. It has no fields.
+message AnswerLimitResponse {}
 
 // ReplaceRoutesRequest carries the route registry to store in place of the one stored.
 message ReplaceRoutesRequest {

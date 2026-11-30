@@ -92,7 +92,8 @@ public interface AccountOrBuilder extends
 
   /**
    * <pre>
-   * The fingerprint of the account's token, which tells the token apart without showing it.
+   * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+   * without showing it, and is empty for a billed account until its seat's key has been read.
    * </pre>
    *
    * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -101,7 +102,8 @@ public interface AccountOrBuilder extends
   java.lang.String getFingerprint();
   /**
    * <pre>
-   * The fingerprint of the account's token, which tells the token apart without showing it.
+   * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+   * without showing it, and is empty for a billed account until its seat's key has been read.
    * </pre>
    *
    * <code>string fingerprint = 5 [json_name = "fingerprint"];</code>
@@ -119,4 +121,64 @@ public interface AccountOrBuilder extends
    * @return The created.
    */
   long getCreated();
+
+  /**
+   * <pre>
+   * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+   * </pre>
+   *
+   * <code>string kind = 7 [json_name = "kind"];</code>
+   * @return The kind.
+   */
+  java.lang.String getKind();
+  /**
+   * <pre>
+   * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+   * </pre>
+   *
+   * <code>string kind = 7 [json_name = "kind"];</code>
+   * @return The bytes for kind.
+   */
+  com.google.protobuf.ByteString
+      getKindBytes();
+
+  /**
+   * <pre>
+   * The seat a billed account names; empty on a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 8 [json_name = "seat"];</code>
+   * @return The seat.
+   */
+  java.lang.String getSeat();
+  /**
+   * <pre>
+   * The seat a billed account names; empty on a subscription account.
+   * </pre>
+   *
+   * <code>string seat = 8 [json_name = "seat"];</code>
+   * @return The bytes for seat.
+   */
+  com.google.protobuf.ByteString
+      getSeatBytes();
+
+  /**
+   * <pre>
+   * The id of the group the account is in; empty when it is in none.
+   * </pre>
+   *
+   * <code>string group = 9 [json_name = "group"];</code>
+   * @return The group.
+   */
+  java.lang.String getGroup();
+  /**
+   * <pre>
+   * The id of the group the account is in; empty when it is in none.
+   * </pre>
+   *
+   * <code>string group = 9 [json_name = "group"];</code>
+   * @return The bytes for group.
+   */
+  com.google.protobuf.ByteString
+      getGroupBytes();
 }

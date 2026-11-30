@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/llmroutes"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -59,8 +60,11 @@ type Accounts struct {
 	NewID func() string
 }
 
-// accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable.
+// accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable. The group,
+// pin, default and limit RPCs are not served yet, so the embedded Unimplemented handler answers each of them
+// CodeUnimplemented, naming the rpc.
 type accountService struct {
+	enginev1connect.UnimplementedAccountsHandler
 	accounts *Accounts
 }
 

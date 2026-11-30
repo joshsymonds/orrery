@@ -21,8 +21,8 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit and alert is set. host is set with
-// pane and only with pane.
+// NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit, alert and account is set. host is
+// set with pane and only with pane.
 type NoticeKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The tmux pane id, % followed by digits.
@@ -36,7 +36,10 @@ type NoticeKey struct {
 	// The alert's name.
 	Alert string `protobuf:"bytes,5,opt,name=alert,proto3" json:"alert,omitempty"`
 	// The orrery name of the pane's host. It is set with pane and only with pane.
-	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	Host string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	// The limit question's account, as <account id>@<reset>: the account's id, and the limit's reset in unix seconds, 0
+	// when the limit names none.
+	Account       string `protobuf:"bytes,7,opt,name=account,proto3" json:"account,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -109,6 +112,13 @@ func (x *NoticeKey) GetAlert() string {
 func (x *NoticeKey) GetHost() string {
 	if x != nil {
 		return x.Host
+	}
+	return ""
+}
+
+func (x *NoticeKey) GetAccount() string {
+	if x != nil {
+		return x.Account
 	}
 	return ""
 }
@@ -717,14 +727,15 @@ var File_orrery_engine_v1_notice_proto protoreflect.FileDescriptor
 
 const file_orrery_engine_v1_notice_proto_rawDesc = "" +
 	"\n" +
-	"\x1dorrery/engine/v1/notice.proto\x12\x10orrery.engine.v1\"\x8d\x01\n" +
+	"\x1dorrery/engine/v1/notice.proto\x12\x10orrery.engine.v1\"\xa7\x01\n" +
 	"\tNoticeKey\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x12\n" +
 	"\x04epic\x18\x03 \x01(\tR\x04epic\x12\x14\n" +
 	"\x05limit\x18\x04 \x01(\tR\x05limit\x12\x14\n" +
 	"\x05alert\x18\x05 \x01(\tR\x05alert\x12\x12\n" +
-	"\x04host\x18\x06 \x01(\tR\x04host\"3\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\x12\x18\n" +
+	"\aaccount\x18\a \x01(\tR\aaccount\"3\n" +
 	"\vNoticeBlock\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xb1\x01\n" +

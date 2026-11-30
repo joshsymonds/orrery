@@ -9,9 +9,28 @@ import com.connectrpc.ResponseMessage
 
 /**
  *  Usage answers from the LLM ledger orrery keeps, one record per request: the readings of the usage limits, the
- *  totals of one session's requests and the spend of each seat over a span of time.
+ *  totals of one session's requests, the spend of each seat and of each account, and the use of each account and
+ *  directory over a span of time.
  */
 public interface UsageClientInterface {
+  /**
+   *  AccountSpend returns what each account spent over the 1, 7 and 31 days before to, one entry for each account a
+   *  request ran on in the 31 days. A request that ran on no account is one entry with the account ''.
+   */
+  public suspend fun accountSpend(request: UsageAccountSpendRequest, headers: Headers = emptyMap()): ResponseMessage<UsageAccountSpendResponse>
+
+  /**
+   *  AccountUse returns, for each account a request ran on over the half-open span &#91;from, to), the directories its
+   *  requests ran in, with the number of sessions in each, and the epics they belonged to.
+   */
+  public suspend fun accountUse(request: UsageAccountUseRequest, headers: Headers = emptyMap()): ResponseMessage<UsageAccountUseResponse>
+
+  /**
+   *  DirectoryTotals returns, for each directory a finalized request in the half-open span &#91;from, to) carries, the
+   *  requests' count, tokens and costs. A request whose directory is '' is one entry with the directory ''.
+   */
+  public suspend fun directoryTotals(request: UsageDirectoryTotalsRequest, headers: Headers = emptyMap()): ResponseMessage<UsageDirectoryTotalsResponse>
+
   /**
    *  EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
    *  marked shared.

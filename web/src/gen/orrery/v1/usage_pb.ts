@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/usage.proto.
  */
 export const file_orrery_v1_usage: GenFile = /*@__PURE__*/
-  fileDesc("ChVvcnJlcnkvdjEvdXNhZ2UucHJvdG8SCW9ycmVyeS52MSImChZVc2FnZUVwaWNUb3RhbHNSZXF1ZXN0EgwKBGVwaWMYASABKAkiYQoQVXNhZ2VFcGljU2Vzc2lvbhIPCgdzZXNzaW9uGAEgASgJEg4KBnNoYXJlZBgCIAEoCBIsCgZ0b3RhbHMYAyADKAsyHC5vcnJlcnkudjEuVXNhZ2VTZXNzaW9uVG90YWwiSAoXVXNhZ2VFcGljVG90YWxzUmVzcG9uc2USLQoIc2Vzc2lvbnMYASADKAsyGy5vcnJlcnkudjEuVXNhZ2VFcGljU2Vzc2lvbiIWChRVc2FnZVJlYWRpbmdzUmVxdWVzdCKpAQoMVXNhZ2VSZWFkaW5nEg8KB2FjY291bnQYASABKAkSDQoFY2xhaW0YAiABKAkSGAoLdXRpbGl6YXRpb24YAyABKAFIAIgBARISCgVyZXNldBgEIAEoA0gBiAEBEg4KBnN0YXR1cxgFIAEoCRIQCghvYnNlcnZlZBgGIAEoAxIPCgdkcm9wcGVkGAcgASgIQg4KDF91dGlsaXphdGlvbkIICgZfcmVzZXQiQgoVVXNhZ2VSZWFkaW5nc1Jlc3BvbnNlEikKCHJlYWRpbmdzGAEgAygLMhcub3JyZXJ5LnYxLlVzYWdlUmVhZGluZyIsChlVc2FnZVNlc3Npb25Ub3RhbHNSZXF1ZXN0Eg8KB3Nlc3Npb24YASABKAki5gMKEVVzYWdlU2Vzc2lvblRvdGFsEg0KBW1vZGVsGAEgASgJEhIKCmFnZW50X3R5cGUYAiABKAkSEAoIcmVxdWVzdHMYAyABKAMSFAoMaW5wdXRfdG9rZW5zGAQgASgDEhUKDW91dHB1dF90b2tlbnMYBSABKAMSGQoRY2FjaGVfcmVhZF90b2tlbnMYBiABKAMSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAcgASgDEhwKFGJpbGxlZF9jb3N0X25hbm9fdXNkGAggASgDEhoKEmxpc3RfY29zdF9uYW5vX3VzZBgJIAEoAxIgChNsaXN0X2lucHV0X25hbm9fdXNkGAogASgDSACIAQESIQoUbGlzdF9vdXRwdXRfbmFub191c2QYCyABKANIAYgBARIlChhsaXN0X2NhY2hlX3JlYWRfbmFub191c2QYDCABKANIAogBARImChlsaXN0X2NhY2hlX3dyaXRlX25hbm9fdXNkGA0gASgDSAOIAQFCFgoUX2xpc3RfaW5wdXRfbmFub191c2RCFwoVX2xpc3Rfb3V0cHV0X25hbm9fdXNkQhsKGV9saXN0X2NhY2hlX3JlYWRfbmFub191c2RCHAoaX2xpc3RfY2FjaGVfd3JpdGVfbmFub191c2QiSgoaVXNhZ2VTZXNzaW9uVG90YWxzUmVzcG9uc2USLAoGdG90YWxzGAEgAygLMhwub3JyZXJ5LnYxLlVzYWdlU2Vzc2lvblRvdGFsIi0KEVVzYWdlU3BlbmRSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMidwoOVXNhZ2VTZWF0U3BlbmQSDAoEc2VhdBgBIAEoCRIcChRiaWxsZWRfY29zdF9uYW5vX3VzZBgCIAEoAxIaChJsaXN0X2Nvc3RfbmFub191c2QYAyABKAMSHQoVdW5rbm93bl9jb3N0X3JlcXVlc3RzGAQgASgDIj4KElVzYWdlU3BlbmRSZXNwb25zZRIoCgVzZWF0cxgBIAMoCzIZLm9ycmVyeS52MS5Vc2FnZVNlYXRTcGVuZDLPAgoFVXNhZ2USUwoKRXBpY1RvdGFscxIhLm9ycmVyeS52MS5Vc2FnZUVwaWNUb3RhbHNSZXF1ZXN0GiIub3JyZXJ5LnYxLlVzYWdlRXBpY1RvdGFsc1Jlc3BvbnNlEk0KCFJlYWRpbmdzEh8ub3JyZXJ5LnYxLlVzYWdlUmVhZGluZ3NSZXF1ZXN0GiAub3JyZXJ5LnYxLlVzYWdlUmVhZGluZ3NSZXNwb25zZRJcCg1TZXNzaW9uVG90YWxzEiQub3JyZXJ5LnYxLlVzYWdlU2Vzc2lvblRvdGFsc1JlcXVlc3QaJS5vcnJlcnkudjEuVXNhZ2VTZXNzaW9uVG90YWxzUmVzcG9uc2USRAoFU3BlbmQSHC5vcnJlcnkudjEuVXNhZ2VTcGVuZFJlcXVlc3QaHS5vcnJlcnkudjEuVXNhZ2VTcGVuZFJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChVvcnJlcnkvdjEvdXNhZ2UucHJvdG8SCW9ycmVyeS52MSImChZVc2FnZUVwaWNUb3RhbHNSZXF1ZXN0EgwKBGVwaWMYASABKAkiYQoQVXNhZ2VFcGljU2Vzc2lvbhIPCgdzZXNzaW9uGAEgASgJEg4KBnNoYXJlZBgCIAEoCBIsCgZ0b3RhbHMYAyADKAsyHC5vcnJlcnkudjEuVXNhZ2VTZXNzaW9uVG90YWwiSAoXVXNhZ2VFcGljVG90YWxzUmVzcG9uc2USLQoIc2Vzc2lvbnMYASADKAsyGy5vcnJlcnkudjEuVXNhZ2VFcGljU2Vzc2lvbiIWChRVc2FnZVJlYWRpbmdzUmVxdWVzdCKpAQoMVXNhZ2VSZWFkaW5nEg8KB2FjY291bnQYASABKAkSDQoFY2xhaW0YAiABKAkSGAoLdXRpbGl6YXRpb24YAyABKAFIAIgBARISCgVyZXNldBgEIAEoA0gBiAEBEg4KBnN0YXR1cxgFIAEoCRIQCghvYnNlcnZlZBgGIAEoAxIPCgdkcm9wcGVkGAcgASgIQg4KDF91dGlsaXphdGlvbkIICgZfcmVzZXQiQgoVVXNhZ2VSZWFkaW5nc1Jlc3BvbnNlEikKCHJlYWRpbmdzGAEgAygLMhcub3JyZXJ5LnYxLlVzYWdlUmVhZGluZyIsChlVc2FnZVNlc3Npb25Ub3RhbHNSZXF1ZXN0Eg8KB3Nlc3Npb24YASABKAki9wMKEVVzYWdlU2Vzc2lvblRvdGFsEg0KBW1vZGVsGAEgASgJEhIKCmFnZW50X3R5cGUYAiABKAkSEAoIcmVxdWVzdHMYAyABKAMSFAoMaW5wdXRfdG9rZW5zGAQgASgDEhUKDW91dHB1dF90b2tlbnMYBSABKAMSGQoRY2FjaGVfcmVhZF90b2tlbnMYBiABKAMSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAcgASgDEhwKFGJpbGxlZF9jb3N0X25hbm9fdXNkGAggASgDEhoKEmxpc3RfY29zdF9uYW5vX3VzZBgJIAEoAxIgChNsaXN0X2lucHV0X25hbm9fdXNkGAogASgDSACIAQESIQoUbGlzdF9vdXRwdXRfbmFub191c2QYCyABKANIAYgBARIlChhsaXN0X2NhY2hlX3JlYWRfbmFub191c2QYDCABKANIAogBARImChlsaXN0X2NhY2hlX3dyaXRlX25hbm9fdXNkGA0gASgDSAOIAQESDwoHYWNjb3VudBgOIAEoCUIWChRfbGlzdF9pbnB1dF9uYW5vX3VzZEIXChVfbGlzdF9vdXRwdXRfbmFub191c2RCGwoZX2xpc3RfY2FjaGVfcmVhZF9uYW5vX3VzZEIcChpfbGlzdF9jYWNoZV93cml0ZV9uYW5vX3VzZCJKChpVc2FnZVNlc3Npb25Ub3RhbHNSZXNwb25zZRIsCgZ0b3RhbHMYASADKAsyHC5vcnJlcnkudjEuVXNhZ2VTZXNzaW9uVG90YWwiLQoRVXNhZ2VTcGVuZFJlcXVlc3QSDAoEZnJvbRgBIAEoAxIKCgJ0bxgCIAEoAyJ3Cg5Vc2FnZVNlYXRTcGVuZBIMCgRzZWF0GAEgASgJEhwKFGJpbGxlZF9jb3N0X25hbm9fdXNkGAIgASgDEhoKEmxpc3RfY29zdF9uYW5vX3VzZBgDIAEoAxIdChV1bmtub3duX2Nvc3RfcmVxdWVzdHMYBCABKAMiPgoSVXNhZ2VTcGVuZFJlc3BvbnNlEigKBXNlYXRzGAEgAygLMhkub3JyZXJ5LnYxLlVzYWdlU2VhdFNwZW5kIiYKGFVzYWdlQWNjb3VudFNwZW5kUmVxdWVzdBIKCgJ0bxgBIAEoAyKcAQoRVXNhZ2VBY2NvdW50U3BlbmQSDwoHYWNjb3VudBgBIAEoCRIaChJiaWxsZWRfMWRfbmFub191c2QYAiABKAMSGgoSYmlsbGVkXzdkX25hbm9fdXNkGAMgASgDEhsKE2JpbGxlZF8zMWRfbmFub191c2QYBCABKAMSIQoZdW5rbm93bl9jb3N0X3JlcXVlc3RzXzMxZBgFIAEoAyJLChlVc2FnZUFjY291bnRTcGVuZFJlc3BvbnNlEi4KCGFjY291bnRzGAEgAygLMhwub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNwZW5kIjIKFlVzYWdlQWNjb3VudFVzZVJlcXVlc3QSDAoEZnJvbRgBIAEoAxIKCgJ0bxgCIAEoAyJoCg9Vc2FnZUFjY291bnRVc2USDwoHYWNjb3VudBgBIAEoCRI1CgtkaXJlY3RvcmllcxgCIAMoCzIgLm9ycmVyeS52MS5Vc2FnZUFjY291bnREaXJlY3RvcnkSDQoFZXBpY3MYAyADKAkiPAoVVXNhZ2VBY2NvdW50RGlyZWN0b3J5EhEKCWRpcmVjdG9yeRgBIAEoCRIQCghzZXNzaW9ucxgCIAEoAyJHChdVc2FnZUFjY291bnRVc2VSZXNwb25zZRIsCghhY2NvdW50cxgBIAMoCzIaLm9ycmVyeS52MS5Vc2FnZUFjY291bnRVc2UiNwobVXNhZ2VEaXJlY3RvcnlUb3RhbHNSZXF1ZXN0EgwKBGZyb20YASABKAMSCgoCdG8YAiABKAMi2wEKE1VzYWdlRGlyZWN0b3J5VG90YWwSEQoJZGlyZWN0b3J5GAEgASgJEhAKCHJlcXVlc3RzGAIgASgDEhQKDGlucHV0X3Rva2VucxgDIAEoAxIVCg1vdXRwdXRfdG9rZW5zGAQgASgDEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAUgASgDEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgGIAEoAxIcChRiaWxsZWRfY29zdF9uYW5vX3VzZBgHIAEoAxIdChV1bmtub3duX2Nvc3RfcmVxdWVzdHMYCCABKAMiUwocVXNhZ2VEaXJlY3RvcnlUb3RhbHNSZXNwb25zZRIzCgtkaXJlY3RvcmllcxgBIAMoCzIeLm9ycmVyeS52MS5Vc2FnZURpcmVjdG9yeVRvdGFsMuMECgVVc2FnZRJZCgxBY2NvdW50U3BlbmQSIy5vcnJlcnkudjEuVXNhZ2VBY2NvdW50U3BlbmRSZXF1ZXN0GiQub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFNwZW5kUmVzcG9uc2USUwoKQWNjb3VudFVzZRIhLm9ycmVyeS52MS5Vc2FnZUFjY291bnRVc2VSZXF1ZXN0GiIub3JyZXJ5LnYxLlVzYWdlQWNjb3VudFVzZVJlc3BvbnNlEmIKD0RpcmVjdG9yeVRvdGFscxImLm9ycmVyeS52MS5Vc2FnZURpcmVjdG9yeVRvdGFsc1JlcXVlc3QaJy5vcnJlcnkudjEuVXNhZ2VEaXJlY3RvcnlUb3RhbHNSZXNwb25zZRJTCgpFcGljVG90YWxzEiEub3JyZXJ5LnYxLlVzYWdlRXBpY1RvdGFsc1JlcXVlc3QaIi5vcnJlcnkudjEuVXNhZ2VFcGljVG90YWxzUmVzcG9uc2USTQoIUmVhZGluZ3MSHy5vcnJlcnkudjEuVXNhZ2VSZWFkaW5nc1JlcXVlc3QaIC5vcnJlcnkudjEuVXNhZ2VSZWFkaW5nc1Jlc3BvbnNlElwKDVNlc3Npb25Ub3RhbHMSJC5vcnJlcnkudjEuVXNhZ2VTZXNzaW9uVG90YWxzUmVxdWVzdBolLm9ycmVyeS52MS5Vc2FnZVNlc3Npb25Ub3RhbHNSZXNwb25zZRJECgVTcGVuZBIcLm9ycmVyeS52MS5Vc2FnZVNwZW5kUmVxdWVzdBodLm9ycmVyeS52MS5Vc2FnZVNwZW5kUmVzcG9uc2ViBnByb3RvMw");
 
 /**
  * UsageEpicTotalsRequest names the epic whose sessions are totalled.
@@ -305,6 +305,14 @@ export type UsageSessionTotal = Message<"orrery.v1.UsageSessionTotal"> & {
    * @generated from field: optional int64 list_cache_write_nano_usd = 13;
    */
   listCacheWriteNanoUsd?: bigint | undefined;
+
+  /**
+   * The account the requests ran on: the id of a stored account, or the caller's own account id when the requests ran
+   * on none.
+   *
+   * @generated from field: string account = 14;
+   */
+  account: string;
 };
 
 /**
@@ -427,12 +435,370 @@ export const UsageSpendResponseSchema: GenMessage<UsageSpendResponse> = /*@__PUR
   messageDesc(file_orrery_v1_usage, 11);
 
 /**
+ * UsageAccountSpendRequest names the end of the windows whose spend is totalled.
+ *
+ * @generated from message orrery.v1.UsageAccountSpendRequest
+ */
+export type UsageAccountSpendRequest = Message<"orrery.v1.UsageAccountSpendRequest"> & {
+  /**
+   * The end of the windows, in unix seconds, exclusive. Each window ends here and reaches 1, 7 or 31 days back.
+   *
+   * @generated from field: int64 to = 1;
+   */
+  to: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.UsageAccountSpendRequest.
+ * Use `create(UsageAccountSpendRequestSchema)` to create a new message.
+ */
+export const UsageAccountSpendRequestSchema: GenMessage<UsageAccountSpendRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 12);
+
+/**
+ * UsageAccountSpend is what one account spent over the 1, 7 and 31 days before the request's end.
+ *
+ * @generated from message orrery.v1.UsageAccountSpend
+ */
+export type UsageAccountSpend = Message<"orrery.v1.UsageAccountSpend"> & {
+  /**
+   * The account the spend belongs to; empty for the requests that ran on none.
+   *
+   * @generated from field: string account = 1;
+   */
+  account: string;
+
+  /**
+   * The cost billed for the account's requests over the last day, in nano US dollars.
+   *
+   * @generated from field: int64 billed_1d_nano_usd = 2;
+   */
+  billed1dNanoUsd: bigint;
+
+  /**
+   * The cost billed for the account's requests over the last 7 days, in nano US dollars.
+   *
+   * @generated from field: int64 billed_7d_nano_usd = 3;
+   */
+  billed7dNanoUsd: bigint;
+
+  /**
+   * The cost billed for the account's requests over the last 31 days, in nano US dollars.
+   *
+   * @generated from field: int64 billed_31d_nano_usd = 4;
+   */
+  billed31dNanoUsd: bigint;
+
+  /**
+   * The number of the account's requests in the last 31 days whose cost is unknown.
+   *
+   * @generated from field: int64 unknown_cost_requests_31d = 5;
+   */
+  unknownCostRequests31d: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.UsageAccountSpend.
+ * Use `create(UsageAccountSpendSchema)` to create a new message.
+ */
+export const UsageAccountSpendSchema: GenMessage<UsageAccountSpend> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 13);
+
+/**
+ * UsageAccountSpendResponse carries the spend of each account over the windows.
+ *
+ * @generated from message orrery.v1.UsageAccountSpendResponse
+ */
+export type UsageAccountSpendResponse = Message<"orrery.v1.UsageAccountSpendResponse"> & {
+  /**
+   * The spend, one entry for each account a request ran on in the last 31 days, and one for the requests that ran on
+   * none.
+   *
+   * @generated from field: repeated orrery.v1.UsageAccountSpend accounts = 1;
+   */
+  accounts: UsageAccountSpend[];
+};
+
+/**
+ * Describes the message orrery.v1.UsageAccountSpendResponse.
+ * Use `create(UsageAccountSpendResponseSchema)` to create a new message.
+ */
+export const UsageAccountSpendResponseSchema: GenMessage<UsageAccountSpendResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 14);
+
+/**
+ * UsageAccountUseRequest names the span whose use is totalled.
+ *
+ * @generated from message orrery.v1.UsageAccountUseRequest
+ */
+export type UsageAccountUseRequest = Message<"orrery.v1.UsageAccountUseRequest"> & {
+  /**
+   * The span's start, in unix seconds, inclusive.
+   *
+   * @generated from field: int64 from = 1;
+   */
+  from: bigint;
+
+  /**
+   * The span's end, in unix seconds, exclusive.
+   *
+   * @generated from field: int64 to = 2;
+   */
+  to: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.UsageAccountUseRequest.
+ * Use `create(UsageAccountUseRequestSchema)` to create a new message.
+ */
+export const UsageAccountUseRequestSchema: GenMessage<UsageAccountUseRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 15);
+
+/**
+ * UsageAccountUse is what one account's requests did over the span: the directories they ran in and the epics they
+ * belonged to.
+ *
+ * @generated from message orrery.v1.UsageAccountUse
+ */
+export type UsageAccountUse = Message<"orrery.v1.UsageAccountUse"> & {
+  /**
+   * The account the requests ran on; empty for the requests that ran on none.
+   *
+   * @generated from field: string account = 1;
+   */
+  account: string;
+
+  /**
+   * The directories the requests ran in, one entry for each.
+   *
+   * @generated from field: repeated orrery.v1.UsageAccountDirectory directories = 2;
+   */
+  directories: UsageAccountDirectory[];
+
+  /**
+   * The ids of the epics whose sessions made the requests, <repo-id>/<slug>.
+   *
+   * @generated from field: repeated string epics = 3;
+   */
+  epics: string[];
+};
+
+/**
+ * Describes the message orrery.v1.UsageAccountUse.
+ * Use `create(UsageAccountUseSchema)` to create a new message.
+ */
+export const UsageAccountUseSchema: GenMessage<UsageAccountUse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 16);
+
+/**
+ * UsageAccountDirectory is one directory an account's requests ran in, and how many sessions of it made them.
+ *
+ * @generated from message orrery.v1.UsageAccountDirectory
+ */
+export type UsageAccountDirectory = Message<"orrery.v1.UsageAccountDirectory"> & {
+  /**
+   * The directory the requests ran in; empty when the requests carry none.
+   *
+   * @generated from field: string directory = 1;
+   */
+  directory: string;
+
+  /**
+   * The number of sessions in the directory whose requests ran on the account.
+   *
+   * @generated from field: int64 sessions = 2;
+   */
+  sessions: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.UsageAccountDirectory.
+ * Use `create(UsageAccountDirectorySchema)` to create a new message.
+ */
+export const UsageAccountDirectorySchema: GenMessage<UsageAccountDirectory> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 17);
+
+/**
+ * UsageAccountUseResponse carries the use of each account over the span.
+ *
+ * @generated from message orrery.v1.UsageAccountUseResponse
+ */
+export type UsageAccountUseResponse = Message<"orrery.v1.UsageAccountUseResponse"> & {
+  /**
+   * The use, one entry for each account a request ran on in the span.
+   *
+   * @generated from field: repeated orrery.v1.UsageAccountUse accounts = 1;
+   */
+  accounts: UsageAccountUse[];
+};
+
+/**
+ * Describes the message orrery.v1.UsageAccountUseResponse.
+ * Use `create(UsageAccountUseResponseSchema)` to create a new message.
+ */
+export const UsageAccountUseResponseSchema: GenMessage<UsageAccountUseResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 18);
+
+/**
+ * UsageDirectoryTotalsRequest names the span whose directory totals are read.
+ *
+ * @generated from message orrery.v1.UsageDirectoryTotalsRequest
+ */
+export type UsageDirectoryTotalsRequest = Message<"orrery.v1.UsageDirectoryTotalsRequest"> & {
+  /**
+   * The span's start, in unix seconds, inclusive.
+   *
+   * @generated from field: int64 from = 1;
+   */
+  from: bigint;
+
+  /**
+   * The span's end, in unix seconds, exclusive.
+   *
+   * @generated from field: int64 to = 2;
+   */
+  to: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.UsageDirectoryTotalsRequest.
+ * Use `create(UsageDirectoryTotalsRequestSchema)` to create a new message.
+ */
+export const UsageDirectoryTotalsRequestSchema: GenMessage<UsageDirectoryTotalsRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 19);
+
+/**
+ * UsageDirectoryTotal is the requests and tokens a directory made over the span, with their costs.
+ *
+ * @generated from message orrery.v1.UsageDirectoryTotal
+ */
+export type UsageDirectoryTotal = Message<"orrery.v1.UsageDirectoryTotal"> & {
+  /**
+   * The directory the requests carry; empty for the requests that carry none.
+   *
+   * @generated from field: string directory = 1;
+   */
+  directory: string;
+
+  /**
+   * The number of requests.
+   *
+   * @generated from field: int64 requests = 2;
+   */
+  requests: bigint;
+
+  /**
+   * The input tokens the requests used.
+   *
+   * @generated from field: int64 input_tokens = 3;
+   */
+  inputTokens: bigint;
+
+  /**
+   * The output tokens the requests produced.
+   *
+   * @generated from field: int64 output_tokens = 4;
+   */
+  outputTokens: bigint;
+
+  /**
+   * The tokens the requests read from the prompt cache.
+   *
+   * @generated from field: int64 cache_read_tokens = 5;
+   */
+  cacheReadTokens: bigint;
+
+  /**
+   * The tokens the requests wrote to the prompt cache.
+   *
+   * @generated from field: int64 cache_write_tokens = 6;
+   */
+  cacheWriteTokens: bigint;
+
+  /**
+   * The cost billed for the requests, in nano US dollars.
+   *
+   * @generated from field: int64 billed_cost_nano_usd = 7;
+   */
+  billedCostNanoUsd: bigint;
+
+  /**
+   * The number of the requests whose billed or list cost is unknown.
+   *
+   * @generated from field: int64 unknown_cost_requests = 8;
+   */
+  unknownCostRequests: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.UsageDirectoryTotal.
+ * Use `create(UsageDirectoryTotalSchema)` to create a new message.
+ */
+export const UsageDirectoryTotalSchema: GenMessage<UsageDirectoryTotal> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 20);
+
+/**
+ * UsageDirectoryTotalsResponse carries the totals of each directory over the span.
+ *
+ * @generated from message orrery.v1.UsageDirectoryTotalsResponse
+ */
+export type UsageDirectoryTotalsResponse = Message<"orrery.v1.UsageDirectoryTotalsResponse"> & {
+  /**
+   * The totals, one entry for each directory a finalized request in the span carries.
+   *
+   * @generated from field: repeated orrery.v1.UsageDirectoryTotal directories = 1;
+   */
+  directories: UsageDirectoryTotal[];
+};
+
+/**
+ * Describes the message orrery.v1.UsageDirectoryTotalsResponse.
+ * Use `create(UsageDirectoryTotalsResponseSchema)` to create a new message.
+ */
+export const UsageDirectoryTotalsResponseSchema: GenMessage<UsageDirectoryTotalsResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_usage, 21);
+
+/**
  * Usage answers from the LLM ledger orrery keeps, one record per request: the readings of the usage limits, the
- * totals of one session's requests and the spend of each seat over a span of time.
+ * totals of one session's requests, the spend of each seat and of each account, and the use of each account and
+ * directory over a span of time.
  *
  * @generated from service orrery.v1.Usage
  */
 export const Usage: GenService<{
+  /**
+   * AccountSpend returns what each account spent over the 1, 7 and 31 days before to, one entry for each account a
+   * request ran on in the 31 days. A request that ran on no account is one entry with the account ''.
+   *
+   * @generated from rpc orrery.v1.Usage.AccountSpend
+   */
+  accountSpend: {
+    methodKind: "unary";
+    input: typeof UsageAccountSpendRequestSchema;
+    output: typeof UsageAccountSpendResponseSchema;
+  },
+  /**
+   * AccountUse returns, for each account a request ran on over the half-open span [from, to), the directories its
+   * requests ran in, with the number of sessions in each, and the epics they belonged to.
+   *
+   * @generated from rpc orrery.v1.Usage.AccountUse
+   */
+  accountUse: {
+    methodKind: "unary";
+    input: typeof UsageAccountUseRequestSchema;
+    output: typeof UsageAccountUseResponseSchema;
+  },
+  /**
+   * DirectoryTotals returns, for each directory a finalized request in the half-open span [from, to) carries, the
+   * requests' count, tokens and costs. A request whose directory is '' is one entry with the directory ''.
+   *
+   * @generated from rpc orrery.v1.Usage.DirectoryTotals
+   */
+  directoryTotals: {
+    methodKind: "unary";
+    input: typeof UsageDirectoryTotalsRequestSchema;
+    output: typeof UsageDirectoryTotalsResponseSchema;
+  },
   /**
    * EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
    * marked shared.
