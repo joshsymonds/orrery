@@ -365,6 +365,13 @@ type Manager struct {
 	watching map[string]context.CancelFunc
 	// watchers counts the goroutines that watch hosts. Close waits for each to end once it has cancelled them.
 	watchers sync.WaitGroup
+	// hostPending holds, by session id, the engine rows whose turn their host's absence interrupted, as each row was
+	// before its loss. Each is resumed when its host reads reachable again (see holdHostBack and resumeHostBacks), and
+	// an owner's Say drops it (see Say). It is guarded by mu.
+	hostPending map[string]store.EngineRow
+	// resumes counts the resumes that wait for the pump of their session to end (see resumeAfterPump). Close waits for
+	// each.
+	resumes sync.WaitGroup
 	// attemptMu guards attempts. attempts holds the keyed calls running now, by key: a Start that names a session id, or
 	// a Say that names a prompt id. A key's attempt is removed when it ends, so a later call with that key checks the
 	// store as an unkeyed call would. An attempt that failed after it stored its record stays, with its error, so a
@@ -420,6 +427,7 @@ func NewManager(cfg Config) *Manager {
 		kept:          map[string]*liveSession{},
 		unlisted:      map[string]bool{},
 		quiet:         map[string]struct{}{},
+		hostPending:   map[string]store.EngineRow{},
 		attempts:      map[attemptKey]*attempt{},
 		idleDue:       make(chan struct{}),
 		idleQuit:      make(chan struct{}),
@@ -762,8 +770,12 @@ type SayRequest struct {
 // state; the same write stores that prompt's failure marker, so a Say with that prompt id returns the stored reason and
 // does nothing else, even after a restart. It returns ErrEmptyPrompt for empty text, an error wrapping ErrNoSession when no
 // engine row has the id, and the errors of resumeSession when a live session cannot be started.
+//
+// The owner's Say drops the session from the rows that resume once their host reads reachable again (see holdHostBack),
+// whether or not the Say is then refused, so the owner's call is the one that acts on the row.
 func (m *Manager) Say(ctx context.Context, req SayRequest) error {
 	defer m.calls.enter()()
+	m.dropHostPending(req.ID)
 	if err := m.sayPrompt(ctx, req); err != nil {
 		return err
 	}
@@ -2024,6 +2036,8 @@ func (m *Manager) Close() {
 	m.pumps.Wait()
 	// Each host watcher ends at once, since Close cancelled it (see watchHost), and none starts after the close.
 	m.watchers.Wait()
+	// Each resume that waits for a pump ends with the pump, or with the close (see resumeAfterPump).
+	m.resumes.Wait()
 	// A session retired before the close, or released or idle-stopped (see beginStopLocked), is still being stopped, and its
 	// holder's directory is removed only once that stop returns. Close waits for those stops too, so no stop of this
 	// manager still touches a holder directory once Close returns.
@@ -2919,7 +2933,7 @@ func (m *Manager) tellOwner(ctx context.Context, live *liveSession, rec recorded
 		return
 	}
 	if rec.lost != nil {
-		m.settleLoss(ctx, rec.lost.row, rec.lost.class)
+		m.settleLoss(ctx, live, rec.lost.row, rec.lost.class)
 		return
 	}
 	if state, body, notify := eventNotice(rec.event, rec.reply, rec.interrupted); notify {
@@ -2979,8 +2993,7 @@ func (m *Manager) classifyLoss(row store.EngineRow, ev session.Exited) lossClass
 	var noRecord holder.NoExitRecordError
 	hostGone := errors.As(ev.ExitErr, &noRecord) && noRecord.HostGone
 	if hostGone || !m.rowReachable(row) {
-		reason := fmt.Sprintf("the host %s went away during the turn", row.Host)
-		return lossClass{state: stateInterrupted, reason: reason}
+		return lossClass{state: stateInterrupted, reason: hostAbsenceReason(row.Host)}
 	}
 	return lossClass{state: stateLost, reason: fmt.Sprintf("its holder ended with no exit record on %s", row.Host)}
 }
