@@ -57,8 +57,8 @@ type Accounts struct {
 }
 
 // accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable. The group,
-// pin, default and limit RPCs, and SetContextAccount, which is retired, are not served, so the embedded Unimplemented
-// handler answers each of them CodeUnimplemented, naming the rpc.
+// pin, default and limit RPCs are not served, so the embedded Unimplemented handler answers each of them
+// CodeUnimplemented, naming the rpc.
 type accountService struct {
 	enginev1connect.UnimplementedAccountsHandler
 	accounts *Accounts

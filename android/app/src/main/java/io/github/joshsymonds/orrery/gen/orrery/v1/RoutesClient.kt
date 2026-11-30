@@ -46,19 +46,4 @@ public class RoutesClient(
     ),
   )
 
-
-  /**
-   *  SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-   */
-  override suspend fun setContextAccount(request: RoutesSetContextAccountRequest, headers: Headers): ResponseMessage<RoutesSetContextAccountResponse> = client.unary(
-    request,
-    headers,
-    MethodSpec(
-    "orrery.v1.Routes/SetContextAccount",
-      io.github.joshsymonds.orrery.gen.orrery.v1.RoutesSetContextAccountRequest::class,
-      io.github.joshsymonds.orrery.gen.orrery.v1.RoutesSetContextAccountResponse::class,
-      StreamType.UNARY,
-    ),
-  )
-
 }

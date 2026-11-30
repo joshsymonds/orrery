@@ -228,8 +228,8 @@ type Config struct {
 	// StageCommands is orreryd's Stage client, which Designs.Answer and Designs.Continue forward to and Contracts.Keep,
 	// Strike and Shown forward to, or nil, which answers unavailable.
 	StageCommands enginev1connect.StageClient
-	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename and Remove and Routes.Replace and
-	// SetContextAccount forward the owner's commands to, or nil, which answers unavailable.
+	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename and Remove and Routes.Replace forward the
+	// owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
 	// Ledger is the reader of the LLM ledger the Usage API answers from, or nil, which answers every Usage read
 	// unavailable.

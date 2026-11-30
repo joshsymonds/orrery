@@ -28,8 +28,7 @@ const now = 1000;
 // longPollMs is a poll interval no test reaches, so only the page's own reads run.
 const longPollMs = 600_000;
 
-// seed is the fixture's accounts and registry: personal uses max-1, work uses no account, and the other accounts are used by no
-// context.
+// seed is the fixture's accounts and registry.
 const seed: AccountsSeed = { accounts: seedAccounts, registry: seedRegistry };
 
 // accountsAddress is the address of the accounts page.
@@ -244,7 +243,7 @@ test("AccountsWebWay: under 760 px the accounts page draws alone as section F, w
     assert.equal(listOf(container).hidden, true, "the inbox list is hidden while the page draws alone");
     assertNone(container.querySelector("table"), "the page draws no table under 760px");
     assert.deepEqual(accountRows(container), [
-      ["max-1", "Claude Max · #3f9a1c · personal"],
+      ["max-1", "Claude Max · #3f9a1c"],
       ["max-2", "Claude Max · #b0217e"],
       ["max-3", "Claude Max · #5d0c44"],
       ["pro-1", "Claude Pro · #e81f05"],
@@ -301,7 +300,7 @@ test("AccountsWebWay: under 760 px an account's ⋯ renames it: Rename turns the
     assert.deepEqual(renames(fake), [{ id: "max-2", name: "max-two" }]);
   }));
 
-test("AccountsWebWay: under 760 px an account's ⋯ removes it once its sheet asks, and a removal refused as in use names its contexts", (t) =>
+test("AccountsWebWay: under 760 px an account's ⋯ removes it once its sheet asks", (t) =>
   withApp(t, { width: narrowWidth, address: accountsAddress }, async (mounted) => {
     const { container, fake, settle } = mounted;
     await accountsDrawn(mounted);
@@ -317,15 +316,4 @@ test("AccountsWebWay: under 760 px an account's ⋯ removes it once its sheet as
     await settle(() => container.querySelector('[role="dialog"]') === null, "the sheet to close");
     await settle(() => accountRows(container).length === 3, "the removed account's row to go");
     assertNone(container.querySelector('[data-account="pro-1"]'), "pro-1 is gone from the list");
-
-    await press(buttonLabelled(container, "Actions for max-1"));
-    await press(buttonText(dialogOf(container), "Remove"));
-    await press(buttonText(dialogOf(container), "Remove"));
-    await settle(() => dialogOf(container).querySelector(".acc-note") !== null, "the refusal's note");
-    assert.equal(
-      dialogOf(container).querySelector(".acc-note")?.textContent,
-      "max-1 is in use by personal. Move them to another account first, then remove it. Nothing changed.",
-      "the refusal names the context that uses the account",
-    );
-    assert.ok(accountNamed(container, "max-1"), "max-1 stays in the list");
   }));

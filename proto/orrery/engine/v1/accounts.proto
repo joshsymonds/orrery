@@ -52,9 +52,6 @@ service Accounts {
 
   // ReplaceRoutes stores the route registry given in place of the one stored and returns it as stored.
   rpc ReplaceRoutes(ReplaceRoutesRequest) returns (ReplaceRoutesResponse);
-
-  // SetContextAccount sets the account a context's forward seats send, and returns the route registry as it stands.
-  rpc SetContextAccount(SetContextAccountRequest) returns (SetContextAccountResponse);
 }
 
 // AddAccountRequest names the account to add and carries its token, or the seat a billed account names.
@@ -245,21 +242,6 @@ message ReplaceRoutesRequest {
 
 // ReplaceRoutesResponse carries the route registry as it was stored.
 message ReplaceRoutesResponse {
-  // The route registry.
-  orrery.v1.RouteRegistry registry = 1;
-}
-
-// SetContextAccountRequest names the context and the account its forward seats send.
-message SetContextAccountRequest {
-  // The context's id.
-  string context = 1;
-
-  // The id of the account whose token the context's forward seats send; empty means the caller's own login.
-  string account = 2;
-}
-
-// SetContextAccountResponse carries the route registry as it stands after the account was set.
-message SetContextAccountResponse {
   // The route registry.
   orrery.v1.RouteRegistry registry = 1;
 }

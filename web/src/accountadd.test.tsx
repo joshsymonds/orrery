@@ -65,7 +65,7 @@ async function withPage(
   }
 }
 
-// seed is the fixture's accounts and registry: personal uses max-1, and the other accounts are used by no context.
+// seed is the fixture's accounts and registry.
 const seed: AccountsSeed = { accounts: seedAccounts, registry: seedRegistry };
 
 // oatToken is an invented setup-token, which the form takes. apiKeyToken is an invented API key, which orreryd refuses.
@@ -295,7 +295,7 @@ test("AccountsWebAdd: an answered Add closes the form with every field emptied, 
     await typeIn(form, "Token", oatToken);
     await press(buttonIn(form, "Add account"));
     await settle(() => formOf(container) === null && container.querySelector(`tr[data-account="${newId}"]`) !== null, "the closed form and the added row");
-    assert.deepEqual(cellsOf(rowOf(container, newId)), ["max-4", "Claude Max", "#f00d00", "none", "Nov 15"]);
+    assert.deepEqual(cellsOf(rowOf(container, newId)), ["max-4", "Claude Max", "#f00d00", "Nov 15"]);
     assert.equal(addNoteOf(container), null, "an answered Add draws no note");
     await press(headAddButton(container));
     const reopened = openedForm(container);
