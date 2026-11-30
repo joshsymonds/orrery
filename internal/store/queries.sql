@@ -2500,6 +2500,9 @@ DELETE FROM contract_drafts WHERE id = ?;
 INSERT INTO design_steps (step, design, kind, subject, repository, revision, delta, created)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
+-- name: GetDesignStep :one
+SELECT * FROM design_steps WHERE step = ?;
+
 -- name: ListDesignSteps :many
 SELECT * FROM design_steps WHERE design = ? ORDER BY created, step;
 

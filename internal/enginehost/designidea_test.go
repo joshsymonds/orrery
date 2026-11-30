@@ -169,10 +169,16 @@ func TestDesignIdeaStoredSetWritesLog(t *testing.T) {
 	)); err != nil {
 		t.Fatalf("SetDesignIdea: %v", err)
 	}
-	wantDesignLog(t, st, "design-log", []store.DesignLogLine{{
-		Design: "design-log", Seq: 1, At: designTestAt().Unix(), Maker: store.LogMakerConversation,
-		Session: contractTestHeadless, What: "idea written", IDs: []string{"design-log"}, Words: "Synthetic ask.",
-	}})
+	wantDesignLog(t, st, "design-log", []store.DesignLogLine{
+		{
+			Design: "design-log", Seq: 1, At: designTestAt().Unix(), Maker: store.LogMakerConversation,
+			Session: contractTestHeadless, What: "created", IDs: []string{"design-log"}, Words: designTestIdea,
+		},
+		{
+			Design: "design-log", Seq: 2, At: designTestAt().Unix(), Maker: store.LogMakerConversation,
+			Session: contractTestHeadless, What: "idea written", IDs: []string{"design-log"}, Words: "Synthetic ask.",
+		},
+	})
 }
 
 // TestDesignIdeaStoredSetRefuses checks that SetDesignIdea refuses a blank idea as InvalidArgument, naming the idea, and

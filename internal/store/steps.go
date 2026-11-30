@@ -446,15 +446,71 @@ func (op StepWatch) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 }
 
 func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
-	if _, err := requireStep(ctx, queries, op.ID); err != nil {
+	row, err := requireStep(ctx, queries, op.ID)
+	if err != nil {
 		return err
 	}
-	if err := queries.UpdateStepEnd(ctx, sqlcgen.UpdateStepEndParams{
+	if err = queries.UpdateStepEnd(ctx, sqlcgen.UpdateStepEndParams{
 		EndValue: op.End, Status: op.Status, Reason: op.Reason, Fault: op.Fault, Ended: now.Unix(), ID: op.ID,
 	}); err != nil {
 		return fmt.Errorf("update end of step %s: %w", op.ID, err)
 	}
+	// A step's first end is logged to its design, when the step is a design step. A repeated end logs nothing.
+	if row.EndValue == "" {
+		err = appendStepEndLine(ctx, queries, op, row, now)
+		if err != nil {
+			return err
+		}
+	}
 	return StepDueResumesClosed{ID: op.ID}.applyEngine(ctx, queries, now)
+}
+
+// appendStepEndLine appends the design log line of a step's end, as StepEnd applies it: when the step has a
+// design_steps row, it appends to that design's log, made by orreryd, one line at now. A step that kept a return logs
+// "<kind> returned", with the pass's verdict as its words for a discovery or closure pass; a step that kept none logs
+// "<kind> ended", with the end's reason as its words, or its end value when it has no reason. row is the step as it
+// was before the end was stored. It appends nothing when the step has no design_steps row.
+func appendStepEndLine(
+	ctx context.Context, queries *sqlcgen.Queries, op StepEnd, row sqlcgen.Step, now time.Time,
+) error {
+	designStep, err := queries.GetDesignStep(ctx, op.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read design step %s: %w", op.ID, err)
+	}
+	line := DesignLogLine{
+		Design: designStep.Design, At: now.Unix(), Maker: LogMakerOrreryd, What: designStep.Kind + " ended",
+		IDs: []string{op.ID}, Words: op.Reason,
+	}
+	if line.Words == "" {
+		line.Words = op.End
+	}
+	if row.Result != "" {
+		line.What, line.Words = designStep.Kind+" returned", returnVerdict(designStep.Kind, row.Result)
+	}
+	if err = appendDesignLogLine(ctx, queries, line); err != nil {
+		return fmt.Errorf("log end of step %s: %w", op.ID, err)
+	}
+	return nil
+}
+
+// returnVerdict returns the verdict of a kept return of a design step of kind, read from the return's JSON verdict
+// field. Only a discovery or closure pass has a verdict, so any other kind returns "" without reading result. A return
+// that does not decode as a JSON object, or a verdict that is absent or not text, returns "": the end still stands, and
+// its line names the return with no verdict.
+func returnVerdict(kind, result string) string {
+	if kind != StepDiscovery && kind != StepClosure {
+		return ""
+	}
+	var ret struct {
+		Verdict string `json:"verdict"`
+	}
+	if err := json.Unmarshal([]byte(result), &ret); err != nil {
+		return ""
+	}
+	return ret.Verdict
 }
 
 // Step returns the step row with id. It returns an error matching ErrNoStep when no step has that id.
