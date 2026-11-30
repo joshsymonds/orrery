@@ -376,9 +376,10 @@ data class PendingItem(val id: String, val kind: String, val waits: String)
 data class ConversationContext(val tokens: Long, val window: Long)
 
 /**
- * A background task a headless session reported. [type] is "agent" or "shell"; [status] is "running", "done", "failed"
- * or "stopped". [activity] is its latest activity, [subagentType] the sub-agent an agent task runs, and [started] and
- * [ended] are unix seconds, [ended] 0 while it runs.
+ * A background task a headless session reported. [type] is "agent", "shell", or "step" for a step of one of its designs'
+ * stages; [status] is "running", "done", "failed" or "stopped". [activity] is its latest activity, [subagentType] the
+ * sub-agent an agent task runs, and [started] and [ended] are unix seconds, [ended] 0 while it runs. [design] is the id of
+ * the design a step runs for, "" for any other task.
  */
 data class BackgroundTask(
     val id: String,
@@ -390,6 +391,7 @@ data class BackgroundTask(
     val activity: String = "",
     val started: Long = 0L,
     val ended: Long = 0L,
+    val design: String = "",
 )
 
 /**
@@ -2755,6 +2757,7 @@ class OrreryClient(
             activity = activity,
             started = started,
             ended = ended,
+            design = if (hasDesign()) design.design else "",
         )
 
     private fun ConversationStateProto.toConversationState(pane: Pane?, request: SessionRequest?): ConversationState =

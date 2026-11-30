@@ -1,5 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
+import io.github.joshsymonds.orrery.api.ContractLeftRow
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
@@ -8,15 +9,14 @@ import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.currentTool
 
 /**
- * What an epic or contract row says: its [name], its [count] (an epic's line count, a contract's version), its [proven]
- * count of requirements (empty for a contract), its state [words], its [blocker] (empty when nothing blocks it), its
- * [newest] sentence (empty when the server gives none, and for a contract), and its [mark], which a contract's row does
- * not draw.
+ * What an epic or contract row says: its [name], a contract's [version] (empty for an epic), an epic's [count] (empty
+ * with no detail, and for a contract), its state [words], its [blocker] (empty when nothing blocks it), its [newest]
+ * sentence (empty when the server gives none, and for a contract), and its [mark], which a contract's row does not draw.
  */
 internal data class EpicRowWords(
     val name: String,
+    val version: String,
     val count: String,
-    val proven: String,
     val words: String,
     val blocker: String,
     val newest: String,
@@ -25,7 +25,9 @@ internal data class EpicRowWords(
 
 private const val QUESTION_LEAD = "? "
 private const val CONTRACT_PROPOSED = "proposed"
-private const val WAITS_ON_ACCEPT = "waits to be read and accepted"
+private const val READY_TO_ACCEPT = "ready for you to read and accept"
+private const val SET_ASIDE = "set_aside"
+private const val ENDED_WITH_GAPS = "ended_with_gaps"
 private const val RELEASED = "released"
 private const val PAUSED_BY_LIMIT = "limit"
 private const val RELEASE_FAILED = "failed"
@@ -35,16 +37,27 @@ private const val TERMINAL_WORDS = "a terminal with no conversation"
 private const val WAITS_ON_YOU = "waits on you"
 private const val RELEASING = "releasing"
 
-/** What a row says of its epic or contract at [now], in unix seconds. A proposed contract draws as the contract. */
-internal fun epicRowWords(hung: Hung, now: Long): EpicRowWords = when (hung) {
-    is ContractNode -> contractWords(hung.contract, now)
-    is EpicNode -> hung.contract?.takeIf { it.state == CONTRACT_PROPOSED }?.let { contractWords(it, now) }
-        ?: epicWords(hung, now)
+/**
+ * What a row says of its epic or contract at [now], in unix seconds. A proposed contract draws as the contract, its
+ * blocker counting the [questions] of its design that concern it. Under a design, [orderWait] is what the design's start
+ * order holds an epic for: its second line says that in place of its state and its count, and its mark reaches no
+ * requirement, so its rim is grey until it starts.
+ */
+internal fun epicRowWords(hung: Hung, now: Long, questions: Int = 0, orderWait: String = ""): EpicRowWords = when (hung) {
+    is ContractNode -> contractWords(hung.contract, questions, hung.left)
+    is EpicNode -> hung.contract?.takeIf { it.state == CONTRACT_PROPOSED }?.let { contractWords(it, questions, hung.left) }
+        ?: epicWords(hung, now).let { words ->
+            if (orderWait.isEmpty()) {
+                words
+            } else {
+                words.copy(words = orderWait, count = "", mark = unreachedMarkOf(hung.detail))
+            }
+        }
 }
 
-/** A row's first line: an epic's slug with its proven count at its end; a contract's name, its count at the row's end. */
-internal fun titleLineOf(words: EpicRowWords): String =
-    if (words.mark == null) words.name else "${words.name} · ${words.proven}"
+/** A row's second line: its state words, then an epic's count after a middot. */
+internal fun secondLineOf(words: EpicRowWords): String =
+    listOf(words.words, words.count).filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** A row's third line: its blocker led by a question mark, else its newest sentence; empty when neither is there. */
 internal fun thirdLineOf(words: EpicRowWords): String =
@@ -54,14 +67,10 @@ internal fun thirdLineOf(words: EpicRowWords): String =
 internal const val UNBOUND_COMMAND = "claude --resume"
 internal const val UNBOUND_LINE = "Not bound to a conversation. Restart it with $UNBOUND_COMMAND."
 
-/** A design's name as its tab draws it: its title, or its id when the title is blank. */
+/** A design's name as a work link and the phone sheet's head draw it: its title, or its id when the title is blank. */
 internal fun designNameOf(design: DesignRow): String = design.title.ifBlank { design.id }
 
-/** A design's count beside its tab: "1 contract", or "N contracts" for any other number. */
-internal fun designCountOf(design: DesignRow): String =
-    if (design.contracts.size == 1) "1 contract" else "${design.contracts.size} contracts"
-
-/** A design's first line in its well: "design · " and its state as served. */
+/** A design's state line on the phone sheet's head: "design · " and its state as served. */
 internal fun designStateLineOf(design: DesignRow): String = "design · ${design.state}"
 
 /** A conversation's second line at [now], in unix seconds; a row with no pane has none, its own row draws its thing. */
@@ -79,18 +88,51 @@ internal fun convoLineOf(convo: Convo, now: Long): String {
 // A headless session's last words; a tmux pane's summary is its title, so a pane has none here.
 private fun lastWords(pane: Pane): String = if (pane.headless) pane.summary else ""
 
-// A contract reads its version, its state with its age, and while it is proposed, the ask it waits on.
-private fun contractWords(contract: ContractRow, now: Long): EpicRowWords {
-    val words = listOf("contract", contract.state, sinceText(contract.changed, now, live = false))
+// A contract reads its version, then "contract", its state and its level of care, and, while it is proposed, what it
+// leaves for its owner.
+private fun contractWords(contract: ContractRow, questions: Int, left: List<ContractLeftRow>?): EpicRowWords {
+    val state = if (contract.state == SET_ASIDE) "set aside" else contract.state
+    val care = if (contract.care.isEmpty()) "" else "${contract.care} care"
     return EpicRowWords(
         name = contract.id.substringAfter('/'),
-        count = "v${contract.version}",
-        proven = "",
-        words = words.filter { it.isNotEmpty() }.joinToString(" · "),
-        blocker = if (contract.state == CONTRACT_PROPOSED) WAITS_ON_ACCEPT else "",
+        version = "v${contract.version}",
+        count = "",
+        words = listOf("contract", state, care).filter { it.isNotEmpty() }.joinToString(" · "),
+        blocker = if (contract.state == CONTRACT_PROPOSED) contractLeftWords(contract, questions, left) else "",
         newest = "",
         mark = null,
     )
+}
+
+/**
+ * What a proposed [contract] leaves for its owner, as its row's blocker names it: its open decisions, the [questions] of
+ * its design that concern it, and, from what Contracts.Get says is [left], its additions neither kept nor struck, a step
+ * that cannot be undone and has not been shown, a refused write and a working copy not yet proposed, joined by middots:
+ * "1 decision · 1 added row · a step that cannot be undone". With none, it is ready to be read and accepted. A [left]
+ * not read yet names only the decisions and the questions.
+ */
+internal fun contractLeftWords(contract: ContractRow, questions: Int, left: List<ContractLeftRow>?): String {
+    fun count(kind: String): Int = left.orEmpty().count { it.kind == kind }
+    val decisions = contract.openDecisions.toInt()
+    val unshown = count("not_shown")
+    val refused = count("refused")
+    val parts = listOf(
+        if (decisions == 0) "" else thingsOf(decisions, "decision"),
+        if (questions == 0) "" else thingsOf(questions, "question"),
+        count("addition").let { if (it == 0) "" else thingsOf(it, "added row") },
+        when (unshown) {
+            0 -> ""
+            1 -> "a step that cannot be undone"
+            else -> "$unshown steps that cannot be undone"
+        },
+        when (refused) {
+            0 -> ""
+            1 -> "a refused write"
+            else -> "$refused refused writes"
+        },
+        if (count("revising") == 0) "" else "a working copy not yet proposed",
+    ).filter { it.isNotEmpty() }
+    return if (parts.isEmpty()) READY_TO_ACCEPT else parts.joinToString(" · ")
 }
 
 // An epic reads its line's count, its proven count, its state word with the time since its phase began, its blocker,
@@ -103,8 +145,8 @@ internal fun epicWords(node: EpicNode, now: Long): EpicRowWords {
     val blocker = blockerWordsOf(listed, detail, now)
     return EpicRowWords(
         name = listed.slug,
-        count = epicLineOf(detail, now).count,
-        proven = provenCountOf(detail),
+        version = "",
+        count = if (detail == null) "" else epicLineOf(detail, now).count,
         words = if (state.isEmpty()) "" else listOf(state, timed).filter { it.isNotEmpty() }.joinToString(" · "),
         blocker = blocker,
         newest = detail?.newest.orEmpty(),
@@ -112,9 +154,11 @@ internal fun epicWords(node: EpicNode, now: Long): EpicRowWords {
     )
 }
 
-// The state word of an epic: shipped or ended short once it has ended; paused by you or on a usage limit, then parked;
-// then the part of its track its phase is in. An epic with no detail has none while it is live.
+// The state word of an epic: ended with gaps once its outcome says so, live or not; shipped or ended short once it has
+// ended; paused by you or on a usage limit, then parked; then the part of its track its phase is in. An epic with no
+// detail has none while it is live.
 private fun stateWordOf(listed: EpicRow, detail: EpicDetail?): String {
+    if (listed.outcome == ENDED_WITH_GAPS) return "ended with gaps"
     if (!listed.live) return if (listed.outcome == RELEASED) "shipped" else "ended short"
     if (listed.paused) return if (listed.pauseSource == PAUSED_BY_LIMIT) "paused on a usage limit" else "paused by you"
     if (listed.parked.isNotEmpty()) return "parked"

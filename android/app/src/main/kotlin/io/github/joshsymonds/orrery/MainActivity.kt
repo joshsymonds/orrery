@@ -46,6 +46,7 @@ import io.github.joshsymonds.orrery.push.PushNotifier
 import io.github.joshsymonds.orrery.push.PushSetup
 import io.github.joshsymonds.orrery.ui.AccountsScreen
 import io.github.joshsymonds.orrery.ui.ContractScreen
+import io.github.joshsymonds.orrery.ui.DesignScreen
 import io.github.joshsymonds.orrery.ui.EpicOpening
 import io.github.joshsymonds.orrery.ui.EpicScreen
 import io.github.joshsymonds.orrery.ui.HostsView
@@ -61,9 +62,9 @@ import io.github.joshsymonds.orrery.ui.PoolsScreen
 import io.github.joshsymonds.orrery.ui.ProjectPageScreen
 import io.github.joshsymonds.orrery.ui.SessionScreen
 import io.github.joshsymonds.orrery.ui.SettingsScreen
+import io.github.joshsymonds.orrery.ui.SheetSubject
 import io.github.joshsymonds.orrery.ui.StepMode
 import io.github.joshsymonds.orrery.ui.WelcomeScreen
-import io.github.joshsymonds.orrery.ui.conversationLive
 import io.github.joshsymonds.orrery.ui.steererOf
 import io.github.joshsymonds.orrery.ui.theme.Move
 import io.github.joshsymonds.orrery.ui.theme.OrreryTheme
@@ -149,14 +150,9 @@ class MainActivity : ComponentActivity() {
                                         onStartedSession = { screen = Screen.Session(it) },
                                         onOpenEpic = { screen = Screen.Epic(it) },
                                         onOpenProject = { screen = Screen.Project(it) },
-                                        onOpenContract = { id, conversation ->
-                                            screen = Screen.Contract(
-                                                id,
-                                                back = Screen.Panes,
-                                                live = conversationLive(conversation),
-                                                talk = conversation?.let { paneScreen(it) } ?: Screen.Panes,
-                                            )
-                                        },
+                                        onOpenContract = { id -> screen = Screen.Contract(id, back = Screen.Panes) },
+                                        onOpenSheet = { pane, subject -> screen = paneScreen(pane, sheet = subject) },
+                                        onOpenDesign = { id -> screen = Screen.Design(id, back = Screen.Panes) },
                                         onOpenSettings = { screen = Screen.Settings },
                                         onOpenHosts = { screen = Screen.Hosts },
                                         onOpenPools = { screen = Screen.Pools },
@@ -177,14 +173,20 @@ class MainActivity : ComponentActivity() {
                                                 pickerDir = dir
                                             },
                                             onBack = { screen = Screen.Panes },
-                                            onOpenContract = { id, conversation ->
-                                                screen = Screen.Contract(
-                                                    id,
-                                                    back = current,
-                                                    live = conversationLive(conversation),
-                                                    talk = conversation?.let { paneScreen(it, current) } ?: current,
-                                                )
+                                            onOpenContract = { id -> screen = Screen.Contract(id, back = current) },
+                                            onOpenSheet = { pane, subject ->
+                                                screen = paneScreen(pane, back = current, sheet = subject)
                                             },
+                                            onOpenDesign = { id -> screen = Screen.Design(id, back = current) },
+                                        )
+                                    }
+                                    is Screen.Design -> {
+                                        BackHandler { screen = current.back }
+                                        DesignScreen(
+                                            client = client,
+                                            designId = current.id,
+                                            onBack = { screen = current.back },
+                                            onOpenContract = { id -> screen = Screen.Contract(id, back = current) },
                                         )
                                     }
                                     is Screen.Epic -> {
@@ -319,6 +321,7 @@ class MainActivity : ComponentActivity() {
                                             },
                                             listedSteerer = listedSteerer,
                                             onSteered = openSteerer,
+                                            openSheet = current.sheet,
                                         )
                                     }
                                     is Screen.Session -> {
@@ -341,6 +344,7 @@ class MainActivity : ComponentActivity() {
                                                 screen = Screen.Phase(epic, task, phase, back = current)
                                             },
                                             listedSteerer = listedSteerer,
+                                            openSheet = current.sheet,
                                         )
                                     }
                                     Screen.Hosts -> {
@@ -508,13 +512,13 @@ class MainActivity : ComponentActivity() {
 
     /**
      * The screen a conversation's pane opens: its session screen when headless, else its pane screen, returning to
-     * [back].
+     * [back], with [sheet] as its phone sheet when one is given.
      */
-    private fun paneScreen(pane: Pane, back: Screen = Screen.Panes): Screen =
+    private fun paneScreen(pane: Pane, back: Screen = Screen.Panes, sheet: SheetSubject? = null): Screen =
         if (pane.headless) {
-            Screen.Session(pane.id, reason = pane.summary, back = back)
+            Screen.Session(pane.id, reason = pane.summary, back = back, sheet = sheet)
         } else {
-            Screen.Pane(pane.id, pane.host, back = back)
+            Screen.Pane(pane.id, pane.host, back = back, sheet = sheet)
         }
 
     /** The screen a step's session opens from its [epic] at [step], returning to [back]. */
@@ -556,6 +560,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Pane -> back.depth + 1
             is Screen.Session -> back.depth + 1
             is Screen.Epic -> back.depth + 1
+            is Screen.Design -> back.depth + 1
             is Screen.Contract, is Screen.Phase, Screen.Accounts -> 2
             is Screen.Step -> back.depth + 1
         }
@@ -576,12 +581,24 @@ class MainActivity : ComponentActivity() {
         /**
          * A conversation's pane, the pane [id] on [host], reached from the home tree or a project's page: back returns
          * to [back]. Pane ids repeat across hosts, so the host names which pane it is; an empty host, as a notice of the
-         * controller's own pane gives, takes the pane listed first with [id].
+         * controller's own pane gives, takes the pane listed first with [id]. [sheet] is the phone sheet it opens on, as
+         * a press on a thing the conversation works opens it; null opens its chat.
          */
-        data class Pane(val id: String, val host: String, val back: Screen = Panes) : Screen
+        data class Pane(val id: String, val host: String, val back: Screen = Panes, val sheet: SheetSubject? = null) : Screen
 
-        /** A headless conversation, reached like [Pane]: back returns to [back]. */
-        data class Session(val id: String, val reason: String = "", val back: Screen = Panes) : Screen
+        /** A headless conversation, reached like [Pane]: back returns to [back], and [sheet] is as [Pane]'s. */
+        data class Session(
+            val id: String,
+            val reason: String = "",
+            val back: Screen = Panes,
+            val sheet: SheetSubject? = null,
+        ) : Screen
+
+        /**
+         * A design's own page, for a design the home tree or a project's page draws with no conversation that works it:
+         * back returns to [back].
+         */
+        data class Design(val id: String, val back: Screen) : Screen
 
         /** One project of the home tree as its page, reached from its name there: back returns to the tree. */
         data class Project(val key: String) : Screen

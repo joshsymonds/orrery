@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.EpicRequirementRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import kotlin.math.min
@@ -66,6 +67,15 @@ internal fun epicMarkOf(requirements: List<EpicRequirementRow>, centre: String):
         label = if (mark == null) count else "$count, ${mark.word}",
     )
 }
+
+/**
+ * The mark of an epic its design's start order holds: the same requirements and centre as [detail] gives, with no
+ * requirement reached, so its rim is grey until it starts.
+ */
+internal fun unreachedMarkOf(detail: EpicDetail?): EpicMarkModel =
+    epicMarkOf(detail?.requirements.orEmpty().map { it.copy(state = NOT_REACHED) }, detail?.centre.orEmpty())
+
+private const val NOT_REACHED = "not_reached"
 
 private fun markToneOf(state: String): RimTone = when (state) {
     PROVEN -> RimTone.OK

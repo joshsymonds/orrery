@@ -36,18 +36,19 @@ internal data class WorkLink(val key: String, val kind: WorkKind, val id: String
 private const val ALL_LIT = "all"
 
 /**
- * The work links of a conversation [conversationId], in order: each design the conversation works that is not a design
- * of one, then the contract of each design of one (as an epic link when that contract has an epic, else a contract
- * link), then each steered epic that no design of the conversation carries. An empty id names no conversation, so it
- * gives none.
+ * The work links of a conversation [conversationId], in order: each design the conversation works that is not the
+ * stand-in the server makes for a contract proposed with no design, then the contract of each stand-in (as an epic link
+ * when that contract has an epic, else a contract link), then each steered epic that no design of the conversation
+ * carries. A real design with one contract is a design like any other. An empty id names no conversation, so it gives
+ * none.
  */
 internal fun workLinksOf(conversationId: String, designs: List<DesignRow>, steered: List<EpicRow>): List<WorkLink> {
     if (conversationId.isEmpty()) return emptyList()
     val own = designs.filter { it.conversation == conversationId }
-    val designLinks = own.filterNot { it.ofOne }.map { design ->
+    val designLinks = own.filterNot { standIn(it) }.map { design ->
         WorkLink("design:${design.id}", WorkKind.DESIGN, design.id, designNameOf(design))
     }
-    val ofOneLinks = own.filter { it.ofOne }.flatMap { design -> design.contracts.map(::contractLinkOf) }
+    val ofOneLinks = own.filter { standIn(it) }.flatMap { design -> design.contracts.map(::contractLinkOf) }
     val carried = own.flatMap { design -> design.contracts.map { it.epic } }.toSet()
     val epicLinks = steered.filter { it.id !in carried }.map { epic ->
         WorkLink("epic:${epic.id}", WorkKind.EPIC, epic.id, epic.slug)

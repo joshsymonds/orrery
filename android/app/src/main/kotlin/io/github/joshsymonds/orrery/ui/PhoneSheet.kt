@@ -53,10 +53,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.joshsymonds.orrery.api.BackgroundTask
 import io.github.joshsymonds.orrery.api.ContractCallResult
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRequirementWorkRow
 import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.ConversationItem
 import io.github.joshsymonds.orrery.api.DesignContractRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRow
@@ -93,6 +95,14 @@ internal sealed interface SheetSubject {
     data object All : SheetSubject {
         override val key: String get() = WORK_ALL
     }
+
+    /**
+     * A thing running for the conversation or one of its designs, opened from its line above the composer or its row in
+     * the tree: the background task or design step [id], and the [design] a step runs for, "" when it is not known.
+     */
+    data class Running(val id: String, val design: String = "") : SheetSubject {
+        override val key: String get() = "$RUNNING_KEY_PREFIX$id"
+    }
 }
 
 /** The kind word the phone sheet's head draws before the thing's name, as round 8's recordPage draws "working on". */
@@ -102,7 +112,8 @@ internal const val SHEET_KIND_WORDS = "working on"
  * The content of the round 8 phone sheet's head, as round 8's recordPage draws it on touch: the [face] of the work link
  * (null for All, which draws the design glyph), the [faceKey] that names the face, the [up] name of the design the
  * thing belongs to (or null), the thing's [name] in bold under the kind word, and the [state] words on the second line,
- * empty for none.
+ * empty for none. A running thing's head draws its state [glyph] for its face, its own [kind] word, and its state in the
+ * live tone ([live]).
  */
 internal data class SheetHead(
     val face: WorkKind?,
@@ -110,6 +121,9 @@ internal data class SheetHead(
     val up: String?,
     val name: String,
     val state: String,
+    val glyph: String = "",
+    val kind: String = SHEET_KIND_WORDS,
+    val live: Boolean = false,
 )
 
 /** The phone sheet's root node: the test tag, and the pose its node carries as [SheetPoseKey]. */
@@ -318,7 +332,7 @@ internal fun PhoneSheet(
                         ) {
                             SheetFace(head)
                             Text(
-                                SHEET_KIND_WORDS,
+                                head.kind,
                                 modifier = Modifier.testTag(SHEET_KIND_TAG),
                                 style = OrreryTokens.Type.label,
                                 color = OrreryTokens.Ink.three,
@@ -350,7 +364,7 @@ internal fun PhoneSheet(
                                 head.state,
                                 modifier = Modifier.padding(top = OrreryTokens.Space.two).testTag(SHEET_STATE_TAG),
                                 style = OrreryTokens.Type.small,
-                                color = OrreryTokens.Ink.three,
+                                color = if (head.live) OrreryTokens.Role.live else OrreryTokens.Ink.three,
                             )
                         }
                     }
@@ -437,6 +451,10 @@ private fun SheetBodyBox(
 // The face of the head: the design's glyph for a design and for All, the contract's mark for an epic or a contract.
 @Composable
 private fun SheetFace(head: SheetHead) {
+    if (head.glyph.isNotEmpty()) {
+        StateGlyph(head.glyph)
+        return
+    }
     when (head.face) {
         null, WorkKind.DESIGN -> GlyphIcon(Glyph.DESIGN, OrreryTokens.Ink.one)
         WorkKind.EPIC, WorkKind.CONTRACT -> ContractMark(head.faceKey)
@@ -473,7 +491,8 @@ private fun SheetCloseButton(onClose: () -> Unit) {
 /**
  * The record a phone sheet draws its subjects from, as the conversation's screen holds it at [now] in unix seconds: the
  * conversation's [conversation] id, its [work] links, its [designs], the epics it steers with their details, and the
- * [contracts] listed. The designs are read, and their questions answered, through [stages].
+ * [contracts] listed. The designs are read, and their questions answered, through [stages]. [background] is what the
+ * conversation's stream says runs for it, and [items] its transcript, which a running thing's sheet reads.
  */
 internal class SheetRecord(
     val client: OrreryClient,
@@ -484,6 +503,8 @@ internal class SheetRecord(
     val contracts: List<ContractRow>,
     val now: Long,
     val stages: DesignStages,
+    val background: List<BackgroundTask> = emptyList(),
+    val items: List<ConversationItem> = emptyList(),
 )
 
 /**
@@ -504,6 +525,7 @@ internal fun sheetViewOf(subject: SheetSubject?, record: SheetRecord): SheetView
         up = null,
     )
     is SheetSubject.Thing -> thingViewOf(subject, record)
+    is SheetSubject.Running -> runningViewOf(subject, record)
 }
 
 // The view of a design, contract or epic: a design's name and state line from its block, an epic's slug and state from
@@ -547,11 +569,12 @@ private fun upLinkOf(link: WorkLink, record: SheetRecord): WorkLink? {
     return record.work.firstOrNull { it.kind == WorkKind.DESIGN && it.id == owner.id }
 }
 
-// The design of the conversation, not a design of one, that holds the contract or epic [link] names.
+// The design of the conversation, not the stand-in of a contract proposed with no design, that holds the contract or epic
+// [link] names.
 private fun owningDesignOf(link: WorkLink, record: SheetRecord): DesignRow? {
     if (link.kind == WorkKind.DESIGN) return null
     return record.designs.firstOrNull { design ->
-        design.conversation == record.conversation && !design.ofOne && design.contracts.any { contract ->
+        design.conversation == record.conversation && !standIn(design) && design.contracts.any { contract ->
             if (link.kind == WorkKind.EPIC) contract.epic == link.id else contract.id == link.id
         }
     }
@@ -602,6 +625,7 @@ internal fun SheetBody(subject: SheetSubject, record: SheetRecord, actions: Shee
         when (subject) {
             SheetSubject.All -> AllBody(record, actions)
             is SheetSubject.Thing -> ThingBody(subject.link, record, actions)
+            is SheetSubject.Running -> RunningBody(subject, record)
         }
     }
 }
@@ -664,7 +688,7 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
 // A design question's thread, which answers through the design stages: the owner's words, or the recommendation, sent for
 // the question of [design].
 @Composable
-private fun DesignQuestionThread(stages: DesignStages, design: String, question: DesignQuestionRow) {
+internal fun DesignQuestionThread(stages: DesignStages, design: String, question: DesignQuestionRow) {
     QuestionThread(
         question = question,
         place = ThreadPlace.DESIGN,

@@ -1,6 +1,8 @@
 package io.github.joshsymonds.orrery.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,24 +17,38 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
-/** The tab's share of the row at most: its name is cut with an ellipsis past it, so the count beside it has room. */
-private const val TAB_SHARE = 0.6f
-
 /** Where a child's mark begins: under the first letter of the design's name, past the tab's start and the mark's cell. */
 private val NAME_AT: Dp = OrreryTokens.Space.four + OrreryTokens.Size.gauge + OrreryTokens.Space.eight
 
+/** The small curve at the tab's right foot, where the tab opens into its page (D18). */
+private val FOOT_CURVE: Dp = OrreryTokens.Space.eight
+
+/** The words a design's head is named by for the reader: a press on it opens the design. */
+internal fun designHeadWords(design: DesignRow): String = "Open the design ${design.title.ifBlank { designShortName(design.id) }}"
+
 /**
- * A design in the inbox's tree, as round 8 draws it (D13, D17, D18): a block a step in from its conversation's, on the
- * well's ground. Its tab is the design's mark and its name in bold on the side's ground, with the count of its contracts
- * beside it; its page is the same ground under the tab, its state first, then its [block] kids: each a row under the
- * name, in regular weight. A tap or a long press on a kid behaves as it does in the conversation. The tab is not a
- * control.
+ * A design in the inbox's tree, as round 8 draws it (D13, D17, D18, D22): a block a step in from its conversation's, on
+ * the well's ground. Its head is two parts that open the design as one press target: the tab, which holds the design's
+ * mark, its short name in the link colour and the chevron that says it opens, and, under the tab with no gap, the first
+ * line of its page, the design's title, what it is building, on up to two lines across the well's width. A press on the
+ * head calls [onOpen] with the design's key. Under the summary is what the design asks of the owner, in attention and
+ * led by the question mark; a design that owns nothing says instead where it stands. Then its own running steps, each a
+ * small row whose press calls [onOpen] with its running:<id> key, then its [block] kids: each a row under the name, in
+ * regular weight, which a tap or a long press works as it does in the conversation. An epic the design's start order
+ * holds says what it waits for, and a contract's blocker counts the design's questions about it.
  */
 @Composable
 internal fun DesignBlockItem(
@@ -43,6 +59,10 @@ internal fun DesignBlockItem(
     modifier: Modifier = Modifier,
 ) {
     val design = block.design
+    val owns = block.kids.isNotEmpty()
+    val asks = if (owns) designAsks(design, block.record) else ""
+    val state = if (owns) emptyList() else ownsNothingState(design, block.record, now)
+    val steps = runningStepsOf(design.id, block.record)
     Column(
         modifier = modifier
             .testTag("design:${design.id}")
@@ -51,7 +71,32 @@ internal fun DesignBlockItem(
             .background(OrreryTokens.Surface.well, RoundedCornerShape(OrreryTokens.Radius.two))
             .padding(OrreryTokens.Space.four),
     ) {
-        DesignTab(design)
+        Column(
+            modifier = Modifier
+                .testTag("design-head:${design.id}")
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) { contentDescription = designHeadWords(design) }
+                .clickable(role = Role.Button, onClick = { onOpen(block.key) }),
+        ) {
+            DesignTab(design)
+            Text(
+                design.title,
+                modifier = Modifier
+                    .testTag("design-summary:${design.id}")
+                    .fillMaxWidth()
+                    .background(OrreryTokens.Surface.side)
+                    .padding(
+                        start = OrreryTokens.Space.four,
+                        top = OrreryTokens.Space.four,
+                        end = OrreryTokens.Space.eight,
+                        bottom = OrreryTokens.Space.four,
+                    ),
+                style = OrreryTokens.Type.small,
+                color = OrreryTokens.Ink.two,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Column(
             modifier = Modifier
                 .testTag("design-well:${design.id}")
@@ -60,31 +105,39 @@ internal fun DesignBlockItem(
                     OrreryTokens.Surface.side,
                     RoundedCornerShape(bottomStart = OrreryTokens.Radius.two, bottomEnd = OrreryTokens.Radius.two),
                 )
-                .padding(bottom = OrreryTokens.Space.four),
+                .padding(start = NAME_AT, end = OrreryTokens.Space.eight, bottom = OrreryTokens.Space.four),
         ) {
-            Text(
-                designStateLineOf(design),
-                modifier = Modifier.padding(
-                    start = NAME_AT,
-                    top = OrreryTokens.Space.two,
-                    bottom = OrreryTokens.Space.four,
-                ),
-                style = OrreryTokens.Type.small,
-                color = OrreryTokens.Ink.three,
-            )
+            if (asks.isNotEmpty()) DesignAsksLine(design.id, asks)
+            if (state.isNotEmpty()) DesignStateLine(design.id, state)
+            for (step in steps) RunRow(step, onOpen)
             for (kid in block.kids) {
-                HungRow(kid, now, onOpen, onLongPress, modifier = Modifier.padding(start = NAME_AT), inDesign = true)
+                HungRow(
+                    kid,
+                    now,
+                    onOpen,
+                    onLongPress,
+                    inDesign = true,
+                    orderWait = orderWaitOf(design, idOfHung(kid)),
+                    questions = designContractOf(design, idOfHung(kid))?.let { contractQuestionsOf(block.record, it.id) } ?: 0,
+                )
             }
         }
     }
 }
 
-// The tab and the count beside it, on the block's ground. The tab is as wide as its name, up to TAB_SHARE of the row.
+/** The id a hung thing is named by: an epic's id, or a contract's. */
+internal fun idOfHung(hung: Hung): String = when (hung) {
+    is EpicNode -> hung.epic.id
+    is ContractNode -> hung.contract.id
+}
+
+// The tab, on the block's ground: the design's mark, its short name in bold in the link colour, cut by an ellipsis, and
+// the chevron, as wide as its name up to the row's width less its foot's curve, which opens the tab into its page.
 @Composable
 private fun DesignTab(design: DesignRow) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val tabMost = maxWidth * TAB_SHARE
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val tabMost = maxWidth - FOOT_CURVE
+        Row(verticalAlignment = Alignment.Bottom) {
             Row(
                 modifier = Modifier
                     .testTag("design-tab:${design.id}")
@@ -103,23 +156,102 @@ private fun DesignTab(design: DesignRow) {
                 horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
             ) {
                 Box(modifier = Modifier.size(OrreryTokens.Size.gauge), contentAlignment = Alignment.Center) {
-                    GlyphIcon(Glyph.DESIGN, OrreryTokens.Ink.one)
+                    GlyphIcon(Glyph.DESIGN, OrreryTokens.Ink.two)
                 }
                 Text(
-                    designNameOf(design),
+                    designShortName(design.id),
+                    modifier = Modifier.weight(1f, fill = false).testTag("design-name:${design.id}"),
                     style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
-                    color = OrreryTokens.Ink.one,
+                    color = OrreryTokens.Role.ref,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                GlyphIcon(Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.three, Modifier.testTag("design-chevron:${design.id}"))
             }
-            Text(
-                designCountOf(design),
-                modifier = Modifier.padding(start = OrreryTokens.Space.twelve, end = OrreryTokens.Space.eight),
-                style = OrreryTokens.Type.small,
-                color = OrreryTokens.Ink.three,
-                maxLines = 1,
-            )
+            FootCurve()
         }
+    }
+}
+
+// The small inner curve at the tab's right foot: the page's ground in the corner where the tab meets the page, with the
+// block's ground cut from it by a quarter circle, so the tab's edge runs into the page's top by a curve.
+@Composable
+private fun FootCurve() {
+    val side = OrreryTokens.Surface.side
+    val well = OrreryTokens.Surface.well
+    Canvas(modifier = Modifier.size(FOOT_CURVE)) {
+        drawRect(side)
+        drawCircle(well, radius = size.width, center = Offset(size.width, 0f))
+    }
+}
+
+// What a design that owns something asks of the owner, in attention and led by the question mark, on up to two lines.
+@Composable
+private fun DesignAsksLine(id: String, asks: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("design-asks:$id").padding(bottom = OrreryTokens.Space.four),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        verticalAlignment = Alignment.Top,
+    ) {
+        GlyphIcon(Glyph.QUESTION, OrreryTokens.Role.attention, Modifier.padding(top = OrreryTokens.Space.two))
+        Text(
+            asks,
+            style = OrreryTokens.Type.small,
+            color = OrreryTokens.Role.attention,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+// Where a design that owns nothing stands: its parts joined by middots, a part that asks the owner in attention.
+@Composable
+private fun DesignStateLine(id: String, parts: List<StatePart>) {
+    Text(
+        buildAnnotatedString {
+            parts.forEachIndexed { index, part ->
+                if (index > 0) append(" · ")
+                if (part.asks) withStyle(SpanStyle(color = OrreryTokens.Role.attention)) { append(part.text) } else append(part.text)
+            }
+        },
+        modifier = Modifier.fillMaxWidth().testTag("design-state:$id").padding(vertical = OrreryTokens.Space.four),
+        style = OrreryTokens.Type.small,
+        color = OrreryTokens.Ink.three,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/**
+ * A running step of a design as a small row in its well, before its children (D11, D13, D18): the working glyph, who it
+ * is (scout, reproduce or steelman) and what it looks into, on one line. A press calls [onOpen] with its running:<id> key.
+ */
+@Composable
+internal fun RunRow(step: RunningStep, onOpen: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(step.key)
+            .clickable(role = Role.Button, onClick = { onOpen(step.key) })
+            .padding(vertical = OrreryTokens.Space.four),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StateGlyph("working")
+        Text(
+            step.who,
+            style = OrreryTokens.Type.small,
+            color = OrreryTokens.Ink.one,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            step.what,
+            modifier = Modifier.weight(1f),
+            style = OrreryTokens.Type.small,
+            color = OrreryTokens.Ink.three,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

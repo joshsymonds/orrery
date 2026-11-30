@@ -59,6 +59,16 @@ enum class Glyph(val path: String, val filled: Boolean = false) {
         "M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" +
             "M12.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 4h1.5c2 0 2 4 4.5 4M5 12h1.5c2 0 2-4 4.5-4",
     ),
+    /** Round 8's chevronDown, as web/src/glyphs.tsx draws it: an open fold. */
+    CHEVRON_DOWN("M3 6l5 5 5-5"),
+    /** Round 8's question icon: what something asks of the owner. */
+    QUESTION("M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3M8 11.3v.2"),
+    /** Round 8's chat icon: conversations. */
+    CHAT("M3 3h10v7H8l-3 3v-3H3z"),
+    /** Round 8's clock icon: a time, or what is doing something now. */
+    CLOCK("M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3l2 1.5"),
+    /** Round 8's goal icon: what a thing is for. */
+    GOAL("M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"),
 }
 
 /** [glyph] at the icon size, in [color]. Decorative: whatever holds it names it. */

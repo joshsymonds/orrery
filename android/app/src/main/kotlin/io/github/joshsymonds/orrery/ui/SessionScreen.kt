@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import io.github.joshsymonds.orrery.api.BackgroundTask
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
@@ -84,9 +83,9 @@ internal const val WORK_ALL = "all"
 
 /**
  * The design blocks [conversation] draws in its work sheet, in the order the server lists them: each design it works that
- * is not a design of one, with its kids in the order of their positions. A kid is the held epic its contract names, as the
- * inbox tree draws it, else the contract when Contracts.List holds it proposed, or accepted with no held epic of its id.
- * A contract that is neither is left out.
+ * is not the stand-in the server makes for a contract proposed with no design, with its kids in the order of their
+ * positions. A kid is the held epic its contract names, as the inbox tree draws it, else the contract when Contracts.List
+ * holds it proposed, or accepted with no held epic of its id. A contract that is neither is left out.
  */
 internal fun designBlocksOf(
     conversation: String,
@@ -96,7 +95,7 @@ internal fun designBlocksOf(
 ): List<DesignBlock> {
     if (conversation.isEmpty()) return emptyList()
     val heldIds = held.steered.map { it.id }.toSet()
-    return designs.filter { it.conversation == conversation && !it.ofOne }.map { design ->
+    return designs.filter { it.conversation == conversation && !standIn(it) }.map { design ->
         val kids: List<Hung> = design.contracts.sortedBy { it.position }.mapNotNull { contract ->
             val epic = held.steered.firstOrNull { it.id == contract.epic }
             if (epic != null) {
@@ -197,8 +196,10 @@ internal fun StepTitleRow(
  * [onOpenContract], and steer through [onSteered].
  * The conversation follows with each unfinished main-thread block after the items (a thinking block as a line, a text
  * block as a live reply), its background tasks, and each message it sent that the conversation does not hold yet as a
- * sending block, then the open request's Ask after the last item. Above the dock its running tasks are lines (a line opens
- * its task's list, "and N more running" every running task's). The head's epics, designs and host are read while the
+ * sending block, then the open request's Ask after the last item. Above the dock what runs for it are lines, its designs'
+ * steps first: a line opens its running thing as the phone sheet, and "and N more running" the first of the rest.
+ * [openSheet] is the sheet the screen opens on, as a press on a design, contract, epic or running step in the inbox's
+ * tree or on a project's page opens it over its conversation; null opens the chat. The head's epics, designs and host are read while the
  * screen is started, and the head folds as the pane screen's does. The dock under the
  * conversation says the session's state from the stream, with its controls and its queue; Send posts the
  * draft as a prompt through [SessionSender]. Reading the conversation marks the session seen.
@@ -218,7 +219,7 @@ internal fun StepTitleRow(
  * the bar settles on.
  */
 @Composable
-fun SessionScreen(
+internal fun SessionScreen(
     sessionId: String,
     client: OrreryClient,
     onBack: () -> Unit = {},
@@ -235,6 +236,7 @@ fun SessionScreen(
     onOpenPhase: (epic: String, task: String, phase: Phase) -> Unit = { _, _, _ -> },
     listedSteerer: (steering: String) -> Pane? = { _ -> null },
     onAbout: (RowAbout) -> Unit = {},
+    openSheet: SheetSubject? = null,
 ) {
     var streamed by remember(sessionId) { mutableStateOf<StreamedConversation?>(null) }
     var refreshFailed by remember(sessionId) { mutableStateOf(false) }
@@ -247,11 +249,9 @@ fun SessionScreen(
     // The designs the conversation works, as Designs.List serves them while the screen is started: its work links name them.
     var designs by remember(sessionId) { mutableStateOf<List<DesignRow>>(emptyList()) }
     // The phone sheet a work link opened: the thing it is open on, or All for the list "+N" opens. Null while it is closed.
-    var sheet by remember(sessionId) { mutableStateOf<SheetSubject?>(null) }
+    var sheet by remember(sessionId) { mutableStateOf(openSheet) }
     // Whether the phone sheet is drawn: it stays drawn while a close folds it away, and the chat returns after that.
     var sheetDrawn by remember(sessionId) { mutableStateOf(false) }
-    // The tasks an activity line opened: its one task, or every running task behind "and N more running".
-    var taskList by remember(sessionId) { mutableStateOf<List<BackgroundTask>?>(null) }
     // The find bar while it is open: its query, and the current match of the matches the transcript holds.
     var finding by remember(sessionId) { mutableStateOf<FindSession?>(null) }
     val searchCache = remember { MarkdownCache() }
@@ -440,7 +440,29 @@ fun SessionScreen(
     // The work links of the conversation, and the phone sheet one of them opened: the link it lights is lit while it is open.
     val work = workLinksOf(sessionId, designs, steered)
     val stages = remember(client, sessionId) { DesignStages(client, scope) }
-    val record = SheetRecord(client, sessionId, work, designs, headEpics, contracts, nowSeconds, stages)
+    val background = conversation?.background.orEmpty()
+    val record = SheetRecord(
+        client,
+        sessionId,
+        work,
+        designs,
+        headEpics,
+        contracts,
+        nowSeconds,
+        stages,
+        background,
+        conversation?.items.orEmpty(),
+    )
+    // The designs of the running steps, and of a running step the sheet opened on, are read so their lines and the sheet
+    // name each step by its record.
+    val running = sheet as? SheetSubject.Running
+    val stepDesigns = (background.map { it.design } + listOfNotNull(running?.design)).filter { it.isNotEmpty() }.toSet()
+    LaunchedEffect(stepDesigns) { stepDesigns.forEach(stages::start) }
+    val activity = activityOf(background, runningRecordsOf(running, record))
+    val openActivity: (String) -> Unit = { key ->
+        val line = activity.firstOrNull { it.key == key }
+        sheet = if (running?.id == key) null else SheetSubject.Running(key, line?.design.orEmpty())
+    }
     val view = sheetViewOf(sheet, record)
     val workLit = workLitOf(view, work)
     val openWork: (WorkLink) -> Unit = { link -> sheet = if (workLit == link.key) null else SheetSubject.Thing(link) }
@@ -608,10 +630,10 @@ fun SessionScreen(
                 )
             } else if (!stepEnded && (step == null || stepRead)) {
                 ActivityLines(
-                    tasks = conversation?.background.orEmpty(),
+                    lines = activity,
                     now = nowSeconds,
-                    onOpen = { task -> taskList = listOf(task) },
-                    onMore = { taskList = conversation?.background.orEmpty().filter { it.status == "running" } },
+                    open = running?.id,
+                    onOpen = openActivity,
                 )
                 Dock(
                     facts = dockFactsOf(
@@ -646,14 +668,6 @@ fun SessionScreen(
                     unreachableHost = screenHost.takeIf { unreachable },
                 )
             }
-        }
-        taskList?.let { tasks ->
-            WorkListSheet(
-                agents = tasks.all { it.type == "agent" },
-                tasks = tasks,
-                now = nowSeconds,
-                onDismiss = { taskList = null },
-            )
         }
         usage.SheetIfOpen()
     }
