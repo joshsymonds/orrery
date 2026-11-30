@@ -17,6 +17,8 @@ import {
   DesignsGetRequestSchema,
   DesignsGetResponseSchema,
   type DesignsGetResponse,
+  DesignsSayRequestSchema,
+  type DesignsSayRequest,
   type DesignQuestion,
   RecordMakerSchema,
 } from "./gen/orrery/v1/designs_pb";
@@ -35,6 +37,7 @@ const desk = 1600;
 const session = "sess-tide";
 const getPath = "/orrery.v1.Designs/Get";
 const answerPath = "/orrery.v1.Designs/Answer";
+const sayPath = "/orrery.v1.Designs/Say";
 const watchPath = "/orrery.v1.Panes/WatchConversation";
 const conversationRoot = ".reader";
 const designRoot = ".design-page";
@@ -159,12 +162,13 @@ function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 }
 
-// Fake is the server the App calls through. It records each Designs.Get's design id and each Designs.Answer's request, in
-// the order the calls came, and keeps the answers the owner has taken. Each conversation stream is held open until a test
-// writes a message into it with emit.
+// Fake is the server the App calls through. It records each Designs.Get's design id, each Designs.Answer's request and each
+// Designs.Say's request, in the order the calls came, and keeps the answers the owner has taken. Each conversation stream is
+// held open until a test writes a message into it with emit.
 class Fake {
   readonly gets: string[] = [];
   readonly answers: DesignsAnswerRequest[] = [];
+  readonly says: DesignsSayRequest[] = [];
   private readonly taken = new Map<bigint, DesignsAnswerRequest>();
   private readonly watches: ReadableStreamDefaultController<Uint8Array>[] = [];
   private readonly reads: Reads;
@@ -199,6 +203,11 @@ class Fake {
       const answer = fromJson(DesignsAnswerRequestSchema, JSON.parse(await request.text()));
       this.answers.push(answer);
       this.taken.set(answer.question, answer);
+      return json({});
+    }
+    if (path === sayPath) {
+      const said = fromJson(DesignsSayRequestSchema, JSON.parse(await request.text()));
+      this.says.push(said);
       return json({});
     }
     return json({});
@@ -316,6 +325,11 @@ function answerOf(answer: DesignsAnswerRequest) {
   return { design: answer.design, question: answer.question, answer: answer.answer, accept: answer.accept };
 }
 
+// sayOf is the words a Designs.Say call carries, as the checks compare them.
+function sayOf(said: DesignsSayRequest) {
+  return { design: said.design, question: said.question, words: said.words, place: said.place };
+}
+
 // asked writes the asked item into the conversation and waits until the question threads of both places are drawn.
 async function drawAsked(container: HTMLElement, fake: Fake, settle: Rig["settle"]): Promise<void> {
   await settle(() => fake.watchCount() > 0, "the conversation's stream is open");
@@ -357,7 +371,11 @@ test("QuestionThread: each asked question is its own thread, with its own box an
         const block = thread(container, root, id);
         assert.ok(block.classList.contains("qthread"), `${root} does not draw ${id} open`);
         const box = block.querySelector<HTMLInputElement>('input[aria-label="answer"]');
-        assert.equal(box?.getAttribute("placeholder"), `Answer ${id}`, `${root}'s ${id} has no one-line box of its own`);
+        assert.equal(
+          box?.getAttribute("placeholder"),
+          `Answer ${id}, or ask about it`,
+          `${root}'s ${id} has no one-line box of its own`,
+        );
         buttonNamed(block, "Accept: Keep the pin");
       }
     }
@@ -370,7 +388,7 @@ test("QuestionThread: each asked question is its own thread, with its own box an
     );
   }));
 
-test("QuestionThread: typing in Q1's box in the conversation answers Q1 once, and both places draw Q1 settled and Q2 open", (t) =>
+test("QuestionThread: typing in Q1's box in the conversation says it to Q1 once, and both places keep Q1 and Q2 open", (t) =>
   withApp(t, "record", async ({ container, fake, settle }) => {
     await holdTide(container);
     await drawAsked(container, fake, settle);
@@ -379,19 +397,20 @@ test("QuestionThread: typing in Q1's box in the conversation answers Q1 once, an
     await typeInto(box, "Keep the pin");
     await press(sendOf(thread(container, conversationRoot, "Q1")));
     await settle(
-      () =>
-        find(container, conversationRoot, "Q1")?.classList.contains("settled") === true &&
-        find(container, designRoot, "Q1")?.classList.contains("settled") === true,
-      "Q1 is drawn settled in both places",
+      () => find(container, conversationRoot, "Q1")?.querySelector<HTMLInputElement>('input[aria-label="answer"]')?.value === "",
+      "the words are said, and the box empties",
     );
     assert.deepEqual(
-      fake.answers.map(answerOf),
-      [{ design: "tide", question: 1n, answer: "Keep the pin", accept: false }],
-      "the answer in the conversation does not answer Q1 once, for Q1 only",
+      fake.says.map(sayOf),
+      [{ design: "tide", question: 1n, words: "Keep the pin", place: "" }],
+      "the box's words are not said to Q1 once, in the conversation",
     );
+    assert.deepEqual(fake.answers, [], "the box's words answered a question");
     for (const root of [conversationRoot, designRoot]) {
-      assert.ok(thread(container, root, "Q2").classList.contains("qthread"), `${root} does not draw Q2 open`);
-      buttonNamed(thread(container, root, "Q2"), "Accept: Keep the pin");
+      for (const id of ["Q1", "Q2"]) {
+        assert.ok(thread(container, root, id).classList.contains("qthread"), `${root} does not draw ${id} open`);
+        buttonNamed(thread(container, root, id), "Accept: Keep the pin");
+      }
     }
   }));
 

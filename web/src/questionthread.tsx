@@ -12,7 +12,8 @@ import { whereOfLog, whoOf } from "./stagewho";
 // QuestionPlace is where a question's block is drawn: in its design, or in the conversation that asked it.
 export type QuestionPlace = "design" | "conversation";
 
-// QuestionAnswer is what a question's box or Accept sends: the box's words, or accept, which takes the recommendation.
+// QuestionAnswer is what a question's box or Accept sends: the box's words, which are said in the question's thread and
+// leave it open, or accept, which answers it with the recommendation.
 export type QuestionAnswer = { accept: true } | { words: string };
 
 export interface QuestionThreadProps {
@@ -175,7 +176,8 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
   const draft = words.trim();
 
   // answer sends one answer and holds the box and both buttons until the call settles. A refused call shows its
-  // message, and the box keeps its words.
+  // message, and the box keeps its words. Words that were said land in the thread, so the box empties once they have
+  // been said, unless the owner has typed on since.
   async function answer(call: QuestionAnswer): Promise<void> {
     if (sending) {
       return;
@@ -184,6 +186,9 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
     setFailure("");
     try {
       await onAnswer(call);
+      if ("words" in call) {
+        setWords((current) => (current.trim() === call.words ? "" : current));
+      }
     } catch (error) {
       setFailure(error instanceof Error && error.message !== "" ? error.message : answerFailedLine);
     }
@@ -231,7 +236,7 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
                 key={index}
                 type="button"
                 class="opt"
-                title={`Answers ${id} with this`}
+                title={`Puts this in the box to send to ${id}`}
                 onClick={() => setWords(row.label)}
               >
                 <span class="opt-head">
@@ -249,13 +254,13 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
       {messages.length > 0 && <Thread lines={messages} id={id} />}
       <div class="qt-foot">
         <div class="field qt-box">
-          {/* The box answers the question, and only that: the server stores whatever is sent here as the answer, which
-              settles it. Asking back in a thread is decided (orrery-0668c87/round8-server-gaps, Q1) but has no call
-              that settles nothing yet, so the box says "Answer Q‹n›" and not "or ask about it": every choice the page
-              offers is one it carries out. */}
+          {/* The box asks back: what is sent here is said in the question's thread, and the question stays open until
+              an answer settles it. Accept is the one control that answers. The box's accessible name stays "answer" for
+              the controls that find it by that name; its description says what the box is for. */}
           <input
             aria-label="answer"
-            placeholder={`Answer ${id}`}
+            aria-description={`Answer ${id}, or ask about it`}
+            placeholder={`Answer ${id}, or ask about it`}
             value={words}
             onInput={(event) => setWords(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -270,7 +275,7 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
           type="button"
           class={draft === "" ? "btn icon-only send" : "btn icon-only send primary"}
           aria-label="Send"
-          title={`Send as your answer to ${id}`}
+          title={`Say this to ${id}. It stays open until you answer it.`}
           disabled={sending || draft === ""}
           onClick={() => void answer({ words: draft })}
         >
@@ -281,7 +286,7 @@ export function QuestionThread({ question, lines, place, onAnswer, onOther }: Qu
             type="button"
             class={draft === "" ? "btn primary accept" : "btn accept"}
             disabled={sending}
-            title="Takes the recommendation. The same as typing it."
+            title={`Answers ${id} with the recommendation.`}
             onClick={() => void answer({ accept: true })}
           >
             <Icon name="check" />

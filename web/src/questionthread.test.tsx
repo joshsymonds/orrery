@@ -241,13 +241,13 @@ test("QuestionThread: pressing an option's row puts that option in the box", () 
     assert.equal(boxOf(container).value, "partial", "pressing partial did not put it in the box");
   }));
 
-test("QuestionThread: the box is one line that says it answers the question, and offers no asking back", () =>
+test("QuestionThread: the box is one line that says it answers the question or asks about it", () =>
   withThread({}, async (container) => {
     assertNone(block(container).querySelector("textarea"), "the box is a text area, not one line");
     assert.equal(
       boxOf(container).placeholder,
-      "Answer Q3",
-      "the box offers more than an answer, though whatever it sends settles the question",
+      "Answer Q3, or ask about it",
+      "the box does not offer asking back about the question",
     );
   }));
 
@@ -358,6 +358,7 @@ test("QuestionThread: Send and Accept are disabled while a call is in flight, an
         release();
         await turn();
       });
+      await typeInto(container, "Allow the bump, again.");
       assert.equal(sendOf(container).disabled, false, "Send is still disabled once the call settled");
     },
   );
