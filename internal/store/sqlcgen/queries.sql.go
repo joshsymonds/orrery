@@ -1334,6 +1334,22 @@ func (q *Queries) EndRunningEpicNodeRuns(ctx context.Context, arg EndRunningEpic
 	return err
 }
 
+const endStandingEpicWait = `-- name: EndStandingEpicWait :exec
+UPDATE epic_waits SET state = 'ended', ended = ?1, ended_by = ?2
+WHERE epic = ?3 AND state = 'standing'
+`
+
+type EndStandingEpicWaitParams struct {
+	Ended   int64
+	EndedBy string
+	Epic    string
+}
+
+func (q *Queries) EndStandingEpicWait(ctx context.Context, arg EndStandingEpicWaitParams) error {
+	_, err := q.db.ExecContext(ctx, endStandingEpicWait, arg.Ended, arg.EndedBy, arg.Epic)
+	return err
+}
+
 const escalateEpicQuestion = `-- name: EscalateEpicQuestion :execrows
 UPDATE epic_questions SET escalated = ?, escalation_reason = ?, escalation_maker = ?, escalation_session = ?
 WHERE epic = ? AND seq = ? AND state = 'open' AND escalated = 0
@@ -15845,6 +15861,28 @@ type SetEpicTurnStopParams struct {
 
 func (q *Queries) SetEpicTurnStop(ctx context.Context, arg SetEpicTurnStopParams) error {
 	_, err := q.db.ExecContext(ctx, setEpicTurnStop, arg.Epic, arg.Seq)
+	return err
+}
+
+const setEpicWaitWake = `-- name: SetEpicWaitWake :exec
+UPDATE epic_waits SET seen = ?1, wakes = ?2
+WHERE epic = ?3 AND seq = ?4
+`
+
+type SetEpicWaitWakeParams struct {
+	Seen  string
+	Wakes int64
+	Epic  string
+	Seq   int64
+}
+
+func (q *Queries) SetEpicWaitWake(ctx context.Context, arg SetEpicWaitWakeParams) error {
+	_, err := q.db.ExecContext(ctx, setEpicWaitWake,
+		arg.Seen,
+		arg.Wakes,
+		arg.Epic,
+		arg.Seq,
+	)
 	return err
 }
 
