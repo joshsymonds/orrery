@@ -51,7 +51,8 @@ const releaseStopOutcome = "failed"
 // its part. Attempt is the attempt of the release node run it was recorded under. Step names the release step, or for a
 // review the release reviewer that ran it, Start, Head and End are the revisions it recorded, and Commits the commits it
 // made. Evidence names the evidence it ran, and Passed and Reason say whether it passed and why not. At is the time it
-// was recorded, stored at whole seconds.
+// was recorded, stored at whole seconds. Tag is the release tag a passed tag step named, which the epic stores as its
+// release tag, and "" for any other run.
 type ReleaseRun struct {
 	Part     string
 	Position int64
@@ -64,6 +65,7 @@ type ReleaseRun struct {
 	Evidence string
 	Passed   bool
 	Reason   string
+	Tag      string
 	At       time.Time
 }
 
@@ -75,7 +77,8 @@ func (s *Store) RecordRelease(ctx context.Context, epic string, run ReleaseRun) 
 	})
 }
 
-// recordRelease stores run as a release run of epic in the caller's write, as RecordRelease does.
+// recordRelease stores run as a release run of epic in the caller's write, as RecordRelease does. A run that names a
+// tag also stores it as the epic's release tag in that write.
 func recordRelease(ctx context.Context, queries *sqlcgen.Queries, epic string, run ReleaseRun) error {
 	commits, err := encodeList(run.Commits)
 	if err != nil {
@@ -87,6 +90,13 @@ func recordRelease(ctx context.Context, queries *sqlcgen.Queries, epic string, r
 		Passed: run.Passed, Reason: run.Reason, At: run.At.Unix(),
 	}); err != nil {
 		return fmt.Errorf("insert release run %s of epic %s: %w", run.Part, epic, err)
+	}
+	if run.Tag != "" {
+		if err = queries.SetEpicReleaseTag(ctx, sqlcgen.SetEpicReleaseTagParams{
+			ReleaseTag: run.Tag, ID: epic,
+		}); err != nil {
+			return fmt.Errorf("set release tag of epic %s: %w", epic, err)
+		}
 	}
 	return nil
 }

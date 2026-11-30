@@ -104,8 +104,11 @@ type EpicRow struct {
 	Summary      string
 	Steerer      string
 	Host         string
-	Report       EpicReport
-	Workflow     EpicWorkflow
+	// ReleaseTag is the tag the epic's release tag step named, whether it pushed it or found it already holding the
+	// candidate, and "" until such a step passed.
+	ReleaseTag string
+	Report     EpicReport
+	Workflow   EpicWorkflow
 
 	Failures     []EpicFailure
 	Additions    []EpicAddition
@@ -809,8 +812,8 @@ func readEpics(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow, error)
 
 // EpicListings returns every stored epic ordered by id, with only the fields a listing of epics reads: its id,
 // repository, title, phase, phase time, created and changed times, revision, seen mark, steerer and whether it is
-// heard, pause and its source, park reason and open question count. Every other field is zero, and no workflow node is read. The rows come from one
-// query.
+// heard, pause and its source, park reason, release tag and open question count. Every other field is zero, and no
+// workflow node is read. The rows come from one query.
 func (s *Store) EpicListings(ctx context.Context) ([]EpicRow, error) {
 	return readEpicListings(ctx, sqlcgen.New(s.read))
 }
@@ -837,6 +840,7 @@ func epicListingOf(listed sqlcgen.ListEpicListingsRow) EpicRow {
 		PhaseAt:       time.Unix(listed.PhaseAt, 0),
 		Revision:      listed.Revision,
 		Steerer:       listed.Steerer,
+		ReleaseTag:    listed.ReleaseTag,
 		Paused:        listed.Paused != 0,
 		PauseSource:   listed.PauseSource,
 		Parked:        listed.Parked,
@@ -1289,6 +1293,7 @@ func epicHeadOf(head sqlcgen.Epic) EpicRow {
 		Summary:      head.Summary,
 		Steerer:      head.Steerer,
 		Host:         head.Host,
+		ReleaseTag:   head.ReleaseTag,
 		Workflow: EpicWorkflow{
 			Name: head.Workflow, Text: head.WorkflowText, SHA256: head.WorkflowSha256,
 		},
