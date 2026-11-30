@@ -15,10 +15,14 @@ var ErrNoWorking = errors.New("no contract working copy")
 
 // ContractBody is the body a contract's draft or working copy holds: Body is the EpicContract in protobuf JSON, and is ""
 // for a draft no write has given a body yet, and Decisions are its decisions. Repository and Title are the ones the body
-// names, which a draft keeps as its own columns. A working copy keeps neither, so they are unset for it.
+// names, which a draft keeps as its own columns. A working copy keeps neither, so they are unset for it. RowValue is the
+// row's value the write leaves, and SetsRating is true when the write sets an F row's rating. An edit sets them on the
+// body it returns, and the store reads them from that returned body only; the body it is given leaves them unset.
 type ContractBody struct {
 	Body, Repository, Title string
 	Decisions               []ContractDecision
+	RowValue                string
+	SetsRating              bool
 }
 
 // ContractEdit changes the body a contract's draft or working copy holds for one row write. It returns the body the write
@@ -28,10 +32,11 @@ type ContractEdit func(current ContractBody) (ContractBody, error)
 
 // ContractRowChange is one write to a row of a contract. Design is the design a new draft joins, and a draft that exists
 // keeps its own. Action is RowActionWrite or RowActionRemove. Maker is the maker the write names, the zero StageMaker for
-// none, and Session is the sessions row id of the session that makes the write, "" for the owner. At is unix seconds.
+// none, and Session is the sessions row id of the session that makes the write, "" for the owner. Step is the research or
+// reproduce step the row came from, "" for none. At is unix seconds.
 type ContractRowChange struct {
 	Contract, Design, Row, Action string
-	Depends, Words                string
+	Depends, Words, Step          string
 	Maker                         StageMaker
 	Session                       string
 	At                            int64
@@ -159,7 +164,7 @@ func writeDraftRow(
 	}); err != nil {
 		return ContractRowWrite{}, "", fmt.Errorf("store draft %s: %w", change.Contract, err)
 	}
-	write, err := insertRowWrite(ctx, queries, change, 0)
+	write, err := insertEditedRowWrite(ctx, queries, change, next, 0)
 	if err != nil {
 		return ContractRowWrite{}, "", err
 	}
@@ -216,7 +221,7 @@ func writeWorkingRow(
 	}); err != nil {
 		return ContractRowWrite{}, "", fmt.Errorf("store working copy of %s: %w", listing.ID, err)
 	}
-	write, err := insertRowWrite(ctx, queries, change, working.Version)
+	write, err := insertEditedRowWrite(ctx, queries, change, next, working.Version)
 	if err != nil {
 		return ContractRowWrite{}, "", err
 	}
@@ -295,11 +300,23 @@ func readContractWorkingCopy(ctx context.Context, queries *sqlcgen.Queries, id s
 }
 
 // insertRowWrite stores change's row write against version, numbered as the contract's next row write, and returns it as
-// stored.
+// stored. The write has no value and sets no rating, as a keep or a strike leaves none.
 func insertRowWrite(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	change ContractRowChange,
+	version int64,
+) (ContractRowWrite, error) {
+	return insertEditedRowWrite(ctx, queries, change, ContractBody{}, version)
+}
+
+// insertEditedRowWrite stores change's row write against version as insertRowWrite does. body is the body the write's
+// edit returned: its RowValue and SetsRating are the value and rating the write stores.
+func insertEditedRowWrite(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	change ContractRowChange,
+	body ContractBody,
 	version int64,
 ) (ContractRowWrite, error) {
 	writes, err := readContractRowWrites(ctx, queries, change.Contract)
@@ -315,12 +332,14 @@ func insertRowWrite(
 	write := ContractRowWrite{
 		Contract: change.Contract, Seq: seq, Version: version, Row: change.Row, Action: change.Action,
 		Depends: change.Depends, Words: change.Words, Maker: change.Maker.Kind, Quote: change.Maker.Quote,
-		MakerReason: change.Maker.Reason, Delegation: change.Maker.Delegation, Session: change.Session, At: change.At,
+		MakerReason: change.Maker.Reason, Delegation: change.Maker.Delegation, Step: change.Step, Value: body.RowValue,
+		Rated: body.SetsRating, Session: change.Session, At: change.At,
 	}
 	if err = queries.InsertContractRowWrite(ctx, sqlcgen.InsertContractRowWriteParams{
 		Contract: write.Contract, Seq: write.Seq, Version: write.Version, Row: write.Row, Action: write.Action,
 		Depends: write.Depends, Words: write.Words, Maker: write.Maker, Quote: write.Quote,
 		MakerReason: write.MakerReason, Delegation: write.Delegation, Session: write.Session, At: write.At,
+		Step: write.Step, Value: write.Value, Rated: boolInt(write.Rated),
 	}); err != nil {
 		return ContractRowWrite{}, fmt.Errorf("insert row write %d of contract %s: %w", seq, change.Contract, err)
 	}
@@ -338,7 +357,8 @@ func readContractRowWrites(ctx context.Context, queries *sqlcgen.Queries, id str
 		writes = append(writes, ContractRowWrite{
 			Contract: row.Contract, Seq: row.Seq, Version: row.Version, Row: row.Row, Action: row.Action,
 			Depends: row.Depends, Words: row.Words, Maker: row.Maker, Quote: row.Quote, MakerReason: row.MakerReason,
-			Delegation: row.Delegation, Session: row.Session, At: row.At,
+			Delegation: row.Delegation, Step: row.Step, Value: row.Value, Rated: row.Rated != 0, Session: row.Session,
+			At: row.At,
 		})
 	}
 	return writes, nil

@@ -304,6 +304,46 @@ func roundTripContract(t *testing.T, s *Store) {
 	})
 }
 
+// insertRowWrite107SQL writes a row write with the columns 00107 gave contract_row_writes. Today's InsertContractRowWrite
+// names the columns 00171 adds, which a store at version 107 does not have.
+const insertRowWrite107SQL = `INSERT INTO contract_row_writes (contract, seq, version, row, action, depends, words, maker,
+	quote, maker_reason, delegation, session, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+// selectRowWrites107SQL reads the row writes of a contract with the columns 00107 gave contract_row_writes.
+const selectRowWrites107SQL = `SELECT contract, seq, version, "row", "action", depends, words, maker, quote, maker_reason,
+	delegation, session, at FROM contract_row_writes WHERE contract = ? ORDER BY seq`
+
+// insertRowWrite107 writes write with the columns 00107 gave contract_row_writes, as insertRowWrite107SQL does.
+func insertRowWrite107(ctx context.Context, s *Store, write sqlcgen.ContractRowWrite) error {
+	_, err := s.fixtureExec(ctx, insertRowWrite107SQL, write.Contract, write.Seq, write.Version, write.Row, write.Action,
+		write.Depends, write.Words, write.Maker, write.Quote, write.MakerReason, write.Delegation, write.Session, write.At)
+	return err
+}
+
+// listRowWrites107 reads the row writes of a contract with the columns 00107 gave contract_row_writes, oldest first. A
+// store at version 107 has no step, value or rated column, so each write reads with their zero values.
+func listRowWrites107(ctx context.Context, s *Store, contract string) ([]sqlcgen.ContractRowWrite, error) {
+	rows, err := s.db.QueryContext(ctx, selectRowWrites107SQL, contract)
+	if err != nil {
+		return nil, fmt.Errorf("query contract_row_writes: %w", err)
+	}
+	defer rows.Close()
+	var writes []sqlcgen.ContractRowWrite
+	for rows.Next() {
+		var write sqlcgen.ContractRowWrite
+		if err := rows.Scan(&write.Contract, &write.Seq, &write.Version, &write.Row, &write.Action, &write.Depends,
+			&write.Words, &write.Maker, &write.Quote, &write.MakerReason, &write.Delegation, &write.Session,
+			&write.At); err != nil {
+			return nil, fmt.Errorf("scan contract_row_writes: %w", err)
+		}
+		writes = append(writes, write)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read contract_row_writes: %w", err)
+	}
+	return writes, nil
+}
+
 // roundTripContractWrites checks contract_row_writes, contract_refusals and contract_shown.
 func roundTripContractWrites(t *testing.T, s *Store) {
 	t.Helper()
@@ -314,8 +354,8 @@ func roundTripContractWrites(t *testing.T, s *Store) {
 		Words: "Store the rows", Session: "claude-writer", At: 1700001300,
 	}
 	checkRoundTrip(t, "contract_row_writes",
-		func() error { return q.InsertContractRowWrite(ctx, sqlcgen.InsertContractRowWriteParams(write)) },
-		func() ([]sqlcgen.ContractRowWrite, error) { return q.ListContractRowWrites(ctx, "contract-one") },
+		func() error { return insertRowWrite107(ctx, s, write) },
+		func() ([]sqlcgen.ContractRowWrite, error) { return listRowWrites107(ctx, s, "contract-one") },
 		write)
 
 	refusal := sqlcgen.ContractRefusal{
@@ -367,9 +407,7 @@ func assertActionRefused(t *testing.T, s *Store) {
 	write := sqlcgen.ContractRowWrite{
 		Contract: "contract-one", Seq: 2, Row: "R2", Action: "bogus", Session: "claude-writer", At: 1700001600,
 	}
-	err := s.fixtureQueries().InsertContractRowWrite(context.Background(),
-		sqlcgen.InsertContractRowWriteParams(write))
-	assertCheckRefused(t, err)
+	assertCheckRefused(t, insertRowWrite107(context.Background(), s, write))
 }
 
 // assertMakerRefused checks that a state's maker no CHECK allows is refused, on the seeded state the migration altered.

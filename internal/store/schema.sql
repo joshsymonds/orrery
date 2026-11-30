@@ -869,7 +869,7 @@ CREATE TABLE design_steps (
     revision TEXT NOT NULL,
     delta TEXT NOT NULL,
     created INTEGER NOT NULL
-);
+, doing TEXT NOT NULL DEFAULT '');
 CREATE INDEX design_steps_design ON design_steps (design);
 CREATE TABLE design_questions (
     design TEXT NOT NULL,
@@ -1002,7 +1002,7 @@ CREATE TABLE contract_row_writes (
     maker_reason TEXT NOT NULL,
     delegation TEXT NOT NULL,
     session TEXT NOT NULL,         -- a sessions row id; no reference to sessions
-    at INTEGER NOT NULL,
+    at INTEGER NOT NULL, step TEXT NOT NULL DEFAULT '', value TEXT NOT NULL DEFAULT '', rated INTEGER NOT NULL DEFAULT 0 CHECK (rated IN (0, 1)),
     PRIMARY KEY (contract, seq)
 );
 CREATE TABLE contract_refusals (
@@ -1409,6 +1409,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (155,16
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (156,168,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (157,169,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (158,170,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (159,171,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);

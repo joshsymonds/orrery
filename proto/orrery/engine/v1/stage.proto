@@ -126,6 +126,13 @@ message StageStep {
 
   // The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
   StageSteelmanReturn steelman = 15;
+
+  // The contract rows the step became: the rows a research or reproduce step's report was written into, oldest first.
+  // Empty for the other kinds and while no row came from the step.
+  repeated StageStepBecame became = 16;
+
+  // What the step is doing now, in the words the running step reports; empty when it reports none.
+  string doing = 17;
 }
 
 // StageStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
@@ -135,6 +142,19 @@ message StageStepRead {
 
   // The contract's version the step was read over; 0 for a draft.
   int64 version = 2;
+}
+
+// StageStepBecame is a contract row a research or reproduce step became: the contract the row belongs to, the row, and
+// the row's text as the step wrote it.
+message StageStepBecame {
+  // The id of the contract the row belongs to.
+  string contract = 1;
+
+  // The F, R or P row the step became.
+  string row = 2;
+
+  // The row's text as the step wrote it.
+  string text = 3;
 }
 
 // StageOption is one option of a question, with what the option means for the design.
@@ -530,6 +550,9 @@ message StageRowWrite {
 
   // When the write was stored, in unix seconds.
   int64 at = 9;
+
+  // The research or reproduce step of the contract's design the row came from, empty for none.
+  string step = 10;
 }
 
 // DesignStage is the stage of one design: the steps it started, the questions it asked, the ledger of its findings and
@@ -879,6 +902,9 @@ message WriteRowRequest {
 
   // Who makes the write and the evidence it rests on.
   StageMaker maker = 8;
+
+  // The research or reproduce step of the contract's design the row came from, empty for none.
+  string step = 9;
 }
 
 // WriteRowResponse carries the write stored by WriteRow.
