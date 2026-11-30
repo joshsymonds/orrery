@@ -296,7 +296,7 @@ func New(cfg Config) (http.Handler, error) {
 	)
 	mux.Handle(controlPath, control)
 	epicsPath, evidencePath, contractsPath, designsPath := registerEpicServices(mux, cfg, now)
-	accountsPath, routesPath, usagePath := registerAccountServices(mux, cfg)
+	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg)
 	stepsPath, stepsService := newStepsHandler(
 		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
@@ -330,7 +330,8 @@ func New(cfg Config) (http.Handler, error) {
 	}
 	connectPaths := []string{
 		sessionsPath, eventsPath, controlPath, epicsPath, evidencePath, stepsPath, poolsPath, noticesPath, panesPath,
-		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, routesPath,
+		hostPath, pushPath, pickerPath, presencePath, contractsPath, usagePath, designsPath, accountsPath, pinsPath,
+		routesPath,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := allowed[r.Header.Get(HeaderLogin)]; !ok {
@@ -370,21 +371,23 @@ func registerEpicServices(mux *http.ServeMux, cfg Config, now func() time.Time) 
 	return epicsPath, evidencePath, contractsPath, designsPath
 }
 
-// registerAccountServices mounts the Accounts service and the Routes service on mux, reading the store reader of cfg and
-// forwarding their commands to cfg.AccountCommands, and the Usage service, reading cfg.Ledger and the store reader of
-// cfg, and returns their paths. Accounts and Routes time their retries on the system clock.
-func registerAccountServices(mux *http.ServeMux, cfg Config) (string, string, string) {
+// registerAccountServices mounts the Accounts service, the Pins service and the Routes service on mux, reading the store
+// reader of cfg and forwarding their commands to cfg.AccountCommands, and the Usage service, reading cfg.Ledger and the
+// store reader of cfg, and returns their paths. Accounts and Routes time their retries on the system clock.
+func registerAccountServices(mux *http.ServeMux, cfg Config) (string, string, string, string) {
 	accountsPath, accountsService := newAccountsHandler(
 		cfg.Sessions, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
 	mux.Handle(accountsPath, accountsService)
+	pinsPath, pinsService := newPinsHandler(cfg.HandlerOptions...)
+	mux.Handle(pinsPath, pinsService)
 	routesPath, routesService := newRoutesHandler(
 		cfg.Sessions, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
 	mux.Handle(routesPath, routesService)
 	usagePath, usageService := newUsageHandler(cfg.Ledger, cfg.Sessions, cfg.HandlerOptions...)
 	mux.Handle(usagePath, usageService)
-	return accountsPath, routesPath, usagePath
+	return accountsPath, pinsPath, routesPath, usagePath
 }
 
 // registerNotices mounts the Notices service on mux, forwarding to cfg.Notices with each Watch send bounded by

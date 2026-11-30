@@ -28,8 +28,10 @@ const accountsReadMessage = "read accounts"
 // accountsServer answers orrery.v1.Accounts. List reads the store reader, and a nil reader answers it unavailable. Add,
 // Rename and Remove forward to commands with no caller headers, so orreryd records the owner as the one who made each
 // change. A nil commands answers them unavailable. Each forwarded call runs under timeout and is retried only while
-// rpcretry.NeverConnected accepts its error, as the contract commands are.
+// rpcretry.NeverConnected accepts its error, as the contract commands are. The group, default and limit rpcs are not
+// served yet, so the embedded Unimplemented handler answers each of them CodeUnimplemented, naming the rpc.
 type accountsServer struct {
+	orreryv1connect.UnimplementedAccountsHandler
 	reader   *store.Reader
 	commands enginev1connect.AccountsClient
 	timeout  time.Duration

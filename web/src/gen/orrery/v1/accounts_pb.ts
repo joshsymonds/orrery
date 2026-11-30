@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/accounts.proto.
  */
 export const file_orrery_v1_accounts: GenFile = /*@__PURE__*/
-  fileDesc("ChhvcnJlcnkvdjEvYWNjb3VudHMucHJvdG8SCW9ycmVyeS52MSJpCgdBY2NvdW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcHJvdmlkZXIYAyABKAkSDAoEcGxhbhgEIAEoCRITCgtmaW5nZXJwcmludBgFIAEoCRIPCgdjcmVhdGVkGAYgASgDIlEKEkFjY291bnRzQWRkUmVxdWVzdBIMCgRuYW1lGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJEgwKBHBsYW4YAyABKAkSDQoFdG9rZW4YBCABKAkiOgoTQWNjb3VudHNBZGRSZXNwb25zZRIjCgdhY2NvdW50GAEgASgLMhIub3JyZXJ5LnYxLkFjY291bnQiFQoTQWNjb3VudHNMaXN0UmVxdWVzdCI8ChRBY2NvdW50c0xpc3RSZXNwb25zZRIkCghhY2NvdW50cxgBIAMoCzISLm9ycmVyeS52MS5BY2NvdW50IjEKFUFjY291bnRzUmVuYW1lUmVxdWVzdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIj0KFkFjY291bnRzUmVuYW1lUmVzcG9uc2USIwoHYWNjb3VudBgBIAEoCzISLm9ycmVyeS52MS5BY2NvdW50IiMKFUFjY291bnRzUmVtb3ZlUmVxdWVzdBIKCgJpZBgBIAEoCSIYChZBY2NvdW50c1JlbW92ZVJlc3BvbnNlIt0CCglSb3V0ZVNlYXQSCgoCaWQYASABKAkSEQoJYXV0aF9tb2RlGAIgASgJEhAKCHVwc3RyZWFtGAMgASgJEg0KBW1vZGVsGAQgASgJEhgKEGFwaV9rZXlfZW52X2ZpbGUYBSABKAkSEwoLYXdzX3Byb2ZpbGUYBiABKAkSEgoKYXdzX3JlZ2lvbhgHIAEoCRIaChJtb2RlbF9tYXBfZW52X2ZpbGUYCCABKAkSDwoHYmlsbGluZxgJIAEoCRINCgVzcGVlZBgKIAEoCRIRCgljYWNoZV90dGwYCyABKAkSEAoIaW5zZWN1cmUYDCABKAgSGwoTc3RyaXBfY2FjaGVfY29udHJvbBgNIAEoCBIgChhzdHJpY3Rfc3RydWN0dXJlZF9vdXRwdXQYDiABKAgSGAoQbWF4X2lucHV0X3Rva2VucxgPIAEoAxITCgtzdHJpcF9iZXRhcxgQIAMoCSL/AQoOUm91dGVTdWJhZ2VudHMSFAoMZGVmYXVsdF9zZWF0GAEgASgJEj4KC2FnZW50X3R5cGVzGAIgAygLMikub3JyZXJ5LnYxLlJvdXRlU3ViYWdlbnRzLkFnZW50VHlwZXNFbnRyeRI1CgZtb2RlbHMYAyADKAsyJS5vcnJlcnkudjEuUm91dGVTdWJhZ2VudHMuTW9kZWxzRW50cnkaMQoPQWdlbnRUeXBlc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaLQoLTW9kZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASLTAQoMUm91dGVDb250ZXh0EgoKAmlkGAEgASgJEhQKDGRlZmF1bHRfc2VhdBgCIAEoCRIzCgZtb2RlbHMYAyADKAsyIy5vcnJlcnkudjEuUm91dGVDb250ZXh0Lk1vZGVsc0VudHJ5EiwKCXN1YmFnZW50cxgEIAEoCzIZLm9ycmVyeS52MS5Sb3V0ZVN1YmFnZW50cxIPCgdhY2NvdW50GAUgASgJGi0KC01vZGVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEieAoNUm91dGVSZWdpc3RyeRIXCg9kZWZhdWx0X2NvbnRleHQYASABKAkSIwoFc2VhdHMYAiADKAsyFC5vcnJlcnkudjEuUm91dGVTZWF0EikKCGNvbnRleHRzGAMgAygLMhcub3JyZXJ5LnYxLlJvdXRlQ29udGV4dCISChBSb3V0ZXNHZXRSZXF1ZXN0Ij8KEVJvdXRlc0dldFJlc3BvbnNlEioKCHJlZ2lzdHJ5GAEgASgLMhgub3JyZXJ5LnYxLlJvdXRlUmVnaXN0cnkiQgoUUm91dGVzUmVwbGFjZVJlcXVlc3QSKgoIcmVnaXN0cnkYASABKAsyGC5vcnJlcnkudjEuUm91dGVSZWdpc3RyeSJDChVSb3V0ZXNSZXBsYWNlUmVzcG9uc2USKgoIcmVnaXN0cnkYASABKAsyGC5vcnJlcnkudjEuUm91dGVSZWdpc3RyeSJCCh5Sb3V0ZXNTZXRDb250ZXh0QWNjb3VudFJlcXVlc3QSDwoHY29udGV4dBgBIAEoCRIPCgdhY2NvdW50GAIgASgJIk0KH1JvdXRlc1NldENvbnRleHRBY2NvdW50UmVzcG9uc2USKgoIcmVnaXN0cnkYASABKAsyGC5vcnJlcnkudjEuUm91dGVSZWdpc3RyeTK3AgoIQWNjb3VudHMSRAoDQWRkEh0ub3JyZXJ5LnYxLkFjY291bnRzQWRkUmVxdWVzdBoeLm9ycmVyeS52MS5BY2NvdW50c0FkZFJlc3BvbnNlEkcKBExpc3QSHi5vcnJlcnkudjEuQWNjb3VudHNMaXN0UmVxdWVzdBofLm9ycmVyeS52MS5BY2NvdW50c0xpc3RSZXNwb25zZRJNCgZSZW5hbWUSIC5vcnJlcnkudjEuQWNjb3VudHNSZW5hbWVSZXF1ZXN0GiEub3JyZXJ5LnYxLkFjY291bnRzUmVuYW1lUmVzcG9uc2USTQoGUmVtb3ZlEiAub3JyZXJ5LnYxLkFjY291bnRzUmVtb3ZlUmVxdWVzdBohLm9ycmVyeS52MS5BY2NvdW50c1JlbW92ZVJlc3BvbnNlMoQCCgZSb3V0ZXMSQAoDR2V0Ehsub3JyZXJ5LnYxLlJvdXRlc0dldFJlcXVlc3QaHC5vcnJlcnkudjEuUm91dGVzR2V0UmVzcG9uc2USTAoHUmVwbGFjZRIfLm9ycmVyeS52MS5Sb3V0ZXNSZXBsYWNlUmVxdWVzdBogLm9ycmVyeS52MS5Sb3V0ZXNSZXBsYWNlUmVzcG9uc2USagoRU2V0Q29udGV4dEFjY291bnQSKS5vcnJlcnkudjEuUm91dGVzU2V0Q29udGV4dEFjY291bnRSZXF1ZXN0Gioub3JyZXJ5LnYxLlJvdXRlc1NldENvbnRleHRBY2NvdW50UmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("ChhvcnJlcnkvdjEvYWNjb3VudHMucHJvdG8SCW9ycmVyeS52MSKUAQoHQWNjb3VudBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhAKCHByb3ZpZGVyGAMgASgJEgwKBHBsYW4YBCABKAkSEwoLZmluZ2VycHJpbnQYBSABKAkSDwoHY3JlYXRlZBgGIAEoAxIMCgRraW5kGAcgASgJEgwKBHNlYXQYCCABKAkSDQoFZ3JvdXAYCSABKAkiOAoMQWNjb3VudEdyb3VwEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDgoGY29sb3VyGAMgASgJIl8KEkFjY291bnRzQWRkUmVxdWVzdBIMCgRuYW1lGAEgASgJEhAKCHByb3ZpZGVyGAIgASgJEgwKBHBsYW4YAyABKAkSDQoFdG9rZW4YBCABKAkSDAoEc2VhdBgFIAEoCSI6ChNBY2NvdW50c0FkZFJlc3BvbnNlEiMKB2FjY291bnQYASABKAsyEi5vcnJlcnkudjEuQWNjb3VudCIVChNBY2NvdW50c0xpc3RSZXF1ZXN0In4KFEFjY291bnRzTGlzdFJlc3BvbnNlEiQKCGFjY291bnRzGAEgAygLMhIub3JyZXJ5LnYxLkFjY291bnQSJwoGZ3JvdXBzGAIgAygLMhcub3JyZXJ5LnYxLkFjY291bnRHcm91cBIXCg9kZWZhdWx0X2FjY291bnQYAyABKAkiMQoVQWNjb3VudHNSZW5hbWVSZXF1ZXN0EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkiPQoWQWNjb3VudHNSZW5hbWVSZXNwb25zZRIjCgdhY2NvdW50GAEgASgLMhIub3JyZXJ5LnYxLkFjY291bnQiIwoVQWNjb3VudHNSZW1vdmVSZXF1ZXN0EgoKAmlkGAEgASgJIhgKFkFjY291bnRzUmVtb3ZlUmVzcG9uc2UiNwoXQWNjb3VudHNBZGRHcm91cFJlcXVlc3QSDAoEbmFtZRgBIAEoCRIOCgZjb2xvdXIYAiABKAkiQgoYQWNjb3VudHNBZGRHcm91cFJlc3BvbnNlEiYKBWdyb3VwGAEgASgLMhcub3JyZXJ5LnYxLkFjY291bnRHcm91cCI2ChpBY2NvdW50c1JlbmFtZUdyb3VwUmVxdWVzdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIkUKG0FjY291bnRzUmVuYW1lR3JvdXBSZXNwb25zZRImCgVncm91cBgBIAEoCzIXLm9ycmVyeS52MS5BY2NvdW50R3JvdXAiOgocQWNjb3VudHNSZWNvbG91ckdyb3VwUmVxdWVzdBIKCgJpZBgBIAEoCRIOCgZjb2xvdXIYAiABKAkiRwodQWNjb3VudHNSZWNvbG91ckdyb3VwUmVzcG9uc2USJgoFZ3JvdXAYASABKAsyFy5vcnJlcnkudjEuQWNjb3VudEdyb3VwIikKGkFjY291bnRzT3JkZXJHcm91cHNSZXF1ZXN0EgsKA2lkcxgBIAMoCSJGChtBY2NvdW50c09yZGVyR3JvdXBzUmVzcG9uc2USJwoGZ3JvdXBzGAEgAygLMhcub3JyZXJ5LnYxLkFjY291bnRHcm91cCIoChpBY2NvdW50c1JlbW92ZUdyb3VwUmVxdWVzdBIKCgJpZBgBIAEoCSIdChtBY2NvdW50c1JlbW92ZUdyb3VwUmVzcG9uc2UiOQoXQWNjb3VudHNTZXRHcm91cFJlcXVlc3QSDwoHYWNjb3VudBgBIAEoCRINCgVncm91cBgCIAEoCSI/ChhBY2NvdW50c1NldEdyb3VwUmVzcG9uc2USIwoHYWNjb3VudBgBIAEoCzISLm9ycmVyeS52MS5BY2NvdW50IiwKGUFjY291bnRzU2V0RGVmYXVsdFJlcXVlc3QSDwoHYWNjb3VudBgBIAEoCSIcChpBY2NvdW50c1NldERlZmF1bHRSZXNwb25zZSIfCh1BY2NvdW50c0xpbWl0UXVlc3Rpb25zUmVxdWVzdCJNCh5BY2NvdW50c0xpbWl0UXVlc3Rpb25zUmVzcG9uc2USKwoJcXVlc3Rpb25zGAEgAygLMhgub3JyZXJ5LnYxLkxpbWl0UXVlc3Rpb24iTAoaQWNjb3VudHNBbnN3ZXJMaW1pdFJlcXVlc3QSDwoHYWNjb3VudBgBIAEoCRINCgVyZXNldBgCIAEoAxIOCgZjaG9pY2UYAyABKAkiHQobQWNjb3VudHNBbnN3ZXJMaW1pdFJlc3BvbnNlImcKDUxpbWl0UXVlc3Rpb24SDwoHYWNjb3VudBgBIAEoCRINCgVjbGFpbRgCIAEoCRINCgVyZXNldBgDIAEoAxInCgdjaG9pY2VzGAQgAygLMhYub3JyZXJ5LnYxLkxpbWl0Q2hvaWNlIkgKC0xpbWl0Q2hvaWNlEgoKAmlkGAEgASgJEg8KB2FjY291bnQYAiABKAkSDgoGYmlsbGVkGAMgASgIEgwKBHdhaXQYBCABKAgi3QIKCVJvdXRlU2VhdBIKCgJpZBgBIAEoCRIRCglhdXRoX21vZGUYAiABKAkSEAoIdXBzdHJlYW0YAyABKAkSDQoFbW9kZWwYBCABKAkSGAoQYXBpX2tleV9lbnZfZmlsZRgFIAEoCRITCgthd3NfcHJvZmlsZRgGIAEoCRISCgphd3NfcmVnaW9uGAcgASgJEhoKEm1vZGVsX21hcF9lbnZfZmlsZRgIIAEoCRIPCgdiaWxsaW5nGAkgASgJEg0KBXNwZWVkGAogASgJEhEKCWNhY2hlX3R0bBgLIAEoCRIQCghpbnNlY3VyZRgMIAEoCBIbChNzdHJpcF9jYWNoZV9jb250cm9sGA0gASgIEiAKGHN0cmljdF9zdHJ1Y3R1cmVkX291dHB1dBgOIAEoCBIYChBtYXhfaW5wdXRfdG9rZW5zGA8gASgDEhMKC3N0cmlwX2JldGFzGBAgAygJIv8BCg5Sb3V0ZVN1YmFnZW50cxIUCgxkZWZhdWx0X3NlYXQYASABKAkSPgoLYWdlbnRfdHlwZXMYAiADKAsyKS5vcnJlcnkudjEuUm91dGVTdWJhZ2VudHMuQWdlbnRUeXBlc0VudHJ5EjUKBm1vZGVscxgDIAMoCzIlLm9ycmVyeS52MS5Sb3V0ZVN1YmFnZW50cy5Nb2RlbHNFbnRyeRoxCg9BZ2VudFR5cGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARotCgtNb2RlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBItMBCgxSb3V0ZUNvbnRleHQSCgoCaWQYASABKAkSFAoMZGVmYXVsdF9zZWF0GAIgASgJEjMKBm1vZGVscxgDIAMoCzIjLm9ycmVyeS52MS5Sb3V0ZUNvbnRleHQuTW9kZWxzRW50cnkSLAoJc3ViYWdlbnRzGAQgASgLMhkub3JyZXJ5LnYxLlJvdXRlU3ViYWdlbnRzEg8KB2FjY291bnQYBSABKAkaLQoLTW9kZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJ4Cg1Sb3V0ZVJlZ2lzdHJ5EhcKD2RlZmF1bHRfY29udGV4dBgBIAEoCRIjCgVzZWF0cxgCIAMoCzIULm9ycmVyeS52MS5Sb3V0ZVNlYXQSKQoIY29udGV4dHMYAyADKAsyFy5vcnJlcnkudjEuUm91dGVDb250ZXh0IhIKEFJvdXRlc0dldFJlcXVlc3QiPwoRUm91dGVzR2V0UmVzcG9uc2USKgoIcmVnaXN0cnkYASABKAsyGC5vcnJlcnkudjEuUm91dGVSZWdpc3RyeSJCChRSb3V0ZXNSZXBsYWNlUmVxdWVzdBIqCghyZWdpc3RyeRgBIAEoCzIYLm9ycmVyeS52MS5Sb3V0ZVJlZ2lzdHJ5IkMKFVJvdXRlc1JlcGxhY2VSZXNwb25zZRIqCghyZWdpc3RyeRgBIAEoCzIYLm9ycmVyeS52MS5Sb3V0ZVJlZ2lzdHJ5IkIKHlJvdXRlc1NldENvbnRleHRBY2NvdW50UmVxdWVzdBIPCgdjb250ZXh0GAEgASgJEg8KB2FjY291bnQYAiABKAkiTQofUm91dGVzU2V0Q29udGV4dEFjY291bnRSZXNwb25zZRIqCghyZWdpc3RyeRgBIAEoCzIYLm9ycmVyeS52MS5Sb3V0ZVJlZ2lzdHJ5IksKA1BpbhILCgNkaXIYASABKAkSDwoHYWNjb3VudBgCIAEoCRIPCgdjcmVhdGVkGAMgASgDEhUKDWNvbnZlcnNhdGlvbnMYBCABKAMiEQoPUGluc0xpc3RSZXF1ZXN0Ik8KEFBpbnNMaXN0UmVzcG9uc2USHAoEcGlucxgBIAMoCzIOLm9ycmVyeS52MS5QaW4SHQoVZGVmYXVsdF9jb252ZXJzYXRpb25zGAIgASgDIjwKDlBpbnNQdXRSZXF1ZXN0EgsKA2RpchgBIAEoCRIPCgdhY2NvdW50GAIgASgJEgwKBGZyb20YAyABKAkiLgoPUGluc1B1dFJlc3BvbnNlEhsKA3BpbhgBIAEoCzIOLm9ycmVyeS52MS5QaW4iIAoRUGluc1JlbW92ZVJlcXVlc3QSCwoDZGlyGAEgASgJIhQKElBpbnNSZW1vdmVSZXNwb25zZSJBChJQaW5zUmVzb2x2ZVJlcXVlc3QSCwoDZGlyGAEgASgJEg8KB3BhcmVudHMYAiADKAkSDQoFa25vd24YAyADKAkiQwoTUGluc1Jlc29sdmVSZXNwb25zZRIsCgdlbnRyaWVzGAEgAygLMhsub3JyZXJ5LnYxLlBpbnNSZXNvbHZlRW50cnkipgEKEFBpbnNSZXNvbHZlRW50cnkSCwoDZGlyGAEgASgJEg8KB2FjY291bnQYAiABKAkSCwoDcGluGAMgASgJEg4KBnBpbm5lZBgEIAEoCBINCgVtb3ZlcxgFIAEoCBIYChBmYWxsYmFja19hY2NvdW50GAYgASgJEhYKDmZhbGxiYWNrX2NsYWltGAcgASgJEhYKDmZhbGxiYWNrX3VudGlsGAggASgDMv8ICghBY2NvdW50cxJECgNBZGQSHS5vcnJlcnkudjEuQWNjb3VudHNBZGRSZXF1ZXN0Gh4ub3JyZXJ5LnYxLkFjY291bnRzQWRkUmVzcG9uc2USRwoETGlzdBIeLm9ycmVyeS52MS5BY2NvdW50c0xpc3RSZXF1ZXN0Gh8ub3JyZXJ5LnYxLkFjY291bnRzTGlzdFJlc3BvbnNlEk0KBlJlbmFtZRIgLm9ycmVyeS52MS5BY2NvdW50c1JlbmFtZVJlcXVlc3QaIS5vcnJlcnkudjEuQWNjb3VudHNSZW5hbWVSZXNwb25zZRJNCgZSZW1vdmUSIC5vcnJlcnkudjEuQWNjb3VudHNSZW1vdmVSZXF1ZXN0GiEub3JyZXJ5LnYxLkFjY291bnRzUmVtb3ZlUmVzcG9uc2USUwoIQWRkR3JvdXASIi5vcnJlcnkudjEuQWNjb3VudHNBZGRHcm91cFJlcXVlc3QaIy5vcnJlcnkudjEuQWNjb3VudHNBZGRHcm91cFJlc3BvbnNlElwKC1JlbmFtZUdyb3VwEiUub3JyZXJ5LnYxLkFjY291bnRzUmVuYW1lR3JvdXBSZXF1ZXN0GiYub3JyZXJ5LnYxLkFjY291bnRzUmVuYW1lR3JvdXBSZXNwb25zZRJiCg1SZWNvbG91ckdyb3VwEicub3JyZXJ5LnYxLkFjY291bnRzUmVjb2xvdXJHcm91cFJlcXVlc3QaKC5vcnJlcnkudjEuQWNjb3VudHNSZWNvbG91ckdyb3VwUmVzcG9uc2USXAoLT3JkZXJHcm91cHMSJS5vcnJlcnkudjEuQWNjb3VudHNPcmRlckdyb3Vwc1JlcXVlc3QaJi5vcnJlcnkudjEuQWNjb3VudHNPcmRlckdyb3Vwc1Jlc3BvbnNlElwKC1JlbW92ZUdyb3VwEiUub3JyZXJ5LnYxLkFjY291bnRzUmVtb3ZlR3JvdXBSZXF1ZXN0GiYub3JyZXJ5LnYxLkFjY291bnRzUmVtb3ZlR3JvdXBSZXNwb25zZRJTCghTZXRHcm91cBIiLm9ycmVyeS52MS5BY2NvdW50c1NldEdyb3VwUmVxdWVzdBojLm9ycmVyeS52MS5BY2NvdW50c1NldEdyb3VwUmVzcG9uc2USWQoKU2V0RGVmYXVsdBIkLm9ycmVyeS52MS5BY2NvdW50c1NldERlZmF1bHRSZXF1ZXN0GiUub3JyZXJ5LnYxLkFjY291bnRzU2V0RGVmYXVsdFJlc3BvbnNlEmUKDkxpbWl0UXVlc3Rpb25zEigub3JyZXJ5LnYxLkFjY291bnRzTGltaXRRdWVzdGlvbnNSZXF1ZXN0Gikub3JyZXJ5LnYxLkFjY291bnRzTGltaXRRdWVzdGlvbnNSZXNwb25zZRJcCgtBbnN3ZXJMaW1pdBIlLm9ycmVyeS52MS5BY2NvdW50c0Fuc3dlckxpbWl0UmVxdWVzdBomLm9ycmVyeS52MS5BY2NvdW50c0Fuc3dlckxpbWl0UmVzcG9uc2UyhAIKBlJvdXRlcxJACgNHZXQSGy5vcnJlcnkudjEuUm91dGVzR2V0UmVxdWVzdBocLm9ycmVyeS52MS5Sb3V0ZXNHZXRSZXNwb25zZRJMCgdSZXBsYWNlEh8ub3JyZXJ5LnYxLlJvdXRlc1JlcGxhY2VSZXF1ZXN0GiAub3JyZXJ5LnYxLlJvdXRlc1JlcGxhY2VSZXNwb25zZRJqChFTZXRDb250ZXh0QWNjb3VudBIpLm9ycmVyeS52MS5Sb3V0ZXNTZXRDb250ZXh0QWNjb3VudFJlcXVlc3QaKi5vcnJlcnkudjEuUm91dGVzU2V0Q29udGV4dEFjY291bnRSZXNwb25zZTKWAgoEUGlucxI/CgRMaXN0Ehoub3JyZXJ5LnYxLlBpbnNMaXN0UmVxdWVzdBobLm9ycmVyeS52MS5QaW5zTGlzdFJlc3BvbnNlEjwKA1B1dBIZLm9ycmVyeS52MS5QaW5zUHV0UmVxdWVzdBoaLm9ycmVyeS52MS5QaW5zUHV0UmVzcG9uc2USRQoGUmVtb3ZlEhwub3JyZXJ5LnYxLlBpbnNSZW1vdmVSZXF1ZXN0Gh0ub3JyZXJ5LnYxLlBpbnNSZW1vdmVSZXNwb25zZRJICgdSZXNvbHZlEh0ub3JyZXJ5LnYxLlBpbnNSZXNvbHZlUmVxdWVzdBoeLm9ycmVyeS52MS5QaW5zUmVzb2x2ZVJlc3BvbnNlYgZwcm90bzM");
 
 /**
  * Account is one stored LLM account. Its token is never part of an account.
@@ -47,7 +47,8 @@ export type Account = Message<"orrery.v1.Account"> & {
   plan: string;
 
   /**
-   * The fingerprint of the account's token, which tells the token apart without showing it.
+   * The fingerprint of the account's token, or for a billed account of its seat's key. It tells the token or key apart
+   * without showing it, and is empty for a billed account until its seat's key has been read.
    *
    * @generated from field: string fingerprint = 5;
    */
@@ -59,6 +60,27 @@ export type Account = Message<"orrery.v1.Account"> & {
    * @generated from field: int64 created = 6;
    */
   created: bigint;
+
+  /**
+   * The account's kind: subscription, which holds a token, or billed, which names a seat and holds no token.
+   *
+   * @generated from field: string kind = 7;
+   */
+  kind: string;
+
+  /**
+   * The seat a billed account names; empty on a subscription account.
+   *
+   * @generated from field: string seat = 8;
+   */
+  seat: string;
+
+  /**
+   * The id of the group the account is in; empty when it is in none.
+   *
+   * @generated from field: string group = 9;
+   */
+  group: string;
 };
 
 /**
@@ -69,7 +91,42 @@ export const AccountSchema: GenMessage<Account> = /*@__PURE__*/
   messageDesc(file_orrery_v1_accounts, 0);
 
 /**
- * AccountsAddRequest names the account to add and carries its token.
+ * AccountGroup is one group accounts sit in: a set its owner named, with a colour. The groups are listed in their order.
+ *
+ * @generated from message orrery.v1.AccountGroup
+ */
+export type AccountGroup = Message<"orrery.v1.AccountGroup"> & {
+  /**
+   * The group's id, which the group operations name it by.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The group's name, as its owner gave it.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The group's colour: blue, teal, green, lavender, maroon or rosewater.
+   *
+   * @generated from field: string colour = 3;
+   */
+  colour: string;
+};
+
+/**
+ * Describes the message orrery.v1.AccountGroup.
+ * Use `create(AccountGroupSchema)` to create a new message.
+ */
+export const AccountGroupSchema: GenMessage<AccountGroup> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 1);
+
+/**
+ * AccountsAddRequest names the account to add and carries its token, or the seat a billed account names.
  *
  * @generated from message orrery.v1.AccountsAddRequest
  */
@@ -96,11 +153,18 @@ export type AccountsAddRequest = Message<"orrery.v1.AccountsAddRequest"> & {
   plan: string;
 
   /**
-   * The account's token, stored in plain text and never returned.
+   * The account's token, stored in plain text and never returned; empty for a billed account.
    *
    * @generated from field: string token = 4;
    */
   token: string;
+
+  /**
+   * The seat a billed account names, instead of a token; empty for a subscription account.
+   *
+   * @generated from field: string seat = 5;
+   */
+  seat: string;
 };
 
 /**
@@ -108,7 +172,7 @@ export type AccountsAddRequest = Message<"orrery.v1.AccountsAddRequest"> & {
  * Use `create(AccountsAddRequestSchema)` to create a new message.
  */
 export const AccountsAddRequestSchema: GenMessage<AccountsAddRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 1);
+  messageDesc(file_orrery_v1_accounts, 2);
 
 /**
  * AccountsAddResponse carries the account as it was stored.
@@ -129,7 +193,7 @@ export type AccountsAddResponse = Message<"orrery.v1.AccountsAddResponse"> & {
  * Use `create(AccountsAddResponseSchema)` to create a new message.
  */
 export const AccountsAddResponseSchema: GenMessage<AccountsAddResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 2);
+  messageDesc(file_orrery_v1_accounts, 3);
 
 /**
  * AccountsListRequest asks for every stored account.
@@ -144,10 +208,10 @@ export type AccountsListRequest = Message<"orrery.v1.AccountsListRequest"> & {
  * Use `create(AccountsListRequestSchema)` to create a new message.
  */
 export const AccountsListRequestSchema: GenMessage<AccountsListRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 3);
+  messageDesc(file_orrery_v1_accounts, 4);
 
 /**
- * AccountsListResponse carries every stored account.
+ * AccountsListResponse carries every stored account, the groups and the default account.
  *
  * @generated from message orrery.v1.AccountsListResponse
  */
@@ -158,6 +222,20 @@ export type AccountsListResponse = Message<"orrery.v1.AccountsListResponse"> & {
    * @generated from field: repeated orrery.v1.Account accounts = 1;
    */
   accounts: Account[];
+
+  /**
+   * The groups, in their order.
+   *
+   * @generated from field: repeated orrery.v1.AccountGroup groups = 2;
+   */
+  groups: AccountGroup[];
+
+  /**
+   * The id of the default account; empty means the caller's own login.
+   *
+   * @generated from field: string default_account = 3;
+   */
+  defaultAccount: string;
 };
 
 /**
@@ -165,7 +243,7 @@ export type AccountsListResponse = Message<"orrery.v1.AccountsListResponse"> & {
  * Use `create(AccountsListResponseSchema)` to create a new message.
  */
 export const AccountsListResponseSchema: GenMessage<AccountsListResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 4);
+  messageDesc(file_orrery_v1_accounts, 5);
 
 /**
  * AccountsRenameRequest names the account to rename and its new name.
@@ -193,7 +271,7 @@ export type AccountsRenameRequest = Message<"orrery.v1.AccountsRenameRequest"> &
  * Use `create(AccountsRenameRequestSchema)` to create a new message.
  */
 export const AccountsRenameRequestSchema: GenMessage<AccountsRenameRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 5);
+  messageDesc(file_orrery_v1_accounts, 6);
 
 /**
  * AccountsRenameResponse carries the account as it stands after the rename.
@@ -214,7 +292,7 @@ export type AccountsRenameResponse = Message<"orrery.v1.AccountsRenameResponse">
  * Use `create(AccountsRenameResponseSchema)` to create a new message.
  */
 export const AccountsRenameResponseSchema: GenMessage<AccountsRenameResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 6);
+  messageDesc(file_orrery_v1_accounts, 7);
 
 /**
  * AccountsRemoveRequest names the account to remove.
@@ -235,7 +313,7 @@ export type AccountsRemoveRequest = Message<"orrery.v1.AccountsRemoveRequest"> &
  * Use `create(AccountsRemoveRequestSchema)` to create a new message.
  */
 export const AccountsRemoveRequestSchema: GenMessage<AccountsRemoveRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 7);
+  messageDesc(file_orrery_v1_accounts, 8);
 
 /**
  * AccountsRemoveResponse acknowledges a removal. It has no fields.
@@ -250,7 +328,487 @@ export type AccountsRemoveResponse = Message<"orrery.v1.AccountsRemoveResponse">
  * Use `create(AccountsRemoveResponseSchema)` to create a new message.
  */
 export const AccountsRemoveResponseSchema: GenMessage<AccountsRemoveResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 8);
+  messageDesc(file_orrery_v1_accounts, 9);
+
+/**
+ * AccountsAddGroupRequest names the group to add and its colour.
+ *
+ * @generated from message orrery.v1.AccountsAddGroupRequest
+ */
+export type AccountsAddGroupRequest = Message<"orrery.v1.AccountsAddGroupRequest"> & {
+  /**
+   * The group's name.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The group's colour: blue, teal, green, lavender, maroon or rosewater.
+   *
+   * @generated from field: string colour = 2;
+   */
+  colour: string;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsAddGroupRequest.
+ * Use `create(AccountsAddGroupRequestSchema)` to create a new message.
+ */
+export const AccountsAddGroupRequestSchema: GenMessage<AccountsAddGroupRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 10);
+
+/**
+ * AccountsAddGroupResponse carries the group as it was stored.
+ *
+ * @generated from message orrery.v1.AccountsAddGroupResponse
+ */
+export type AccountsAddGroupResponse = Message<"orrery.v1.AccountsAddGroupResponse"> & {
+  /**
+   * The group.
+   *
+   * @generated from field: orrery.v1.AccountGroup group = 1;
+   */
+  group?: AccountGroup | undefined;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsAddGroupResponse.
+ * Use `create(AccountsAddGroupResponseSchema)` to create a new message.
+ */
+export const AccountsAddGroupResponseSchema: GenMessage<AccountsAddGroupResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 11);
+
+/**
+ * AccountsRenameGroupRequest names the group to rename and its new name.
+ *
+ * @generated from message orrery.v1.AccountsRenameGroupRequest
+ */
+export type AccountsRenameGroupRequest = Message<"orrery.v1.AccountsRenameGroupRequest"> & {
+  /**
+   * The group's id, as List gave it.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The group's new name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsRenameGroupRequest.
+ * Use `create(AccountsRenameGroupRequestSchema)` to create a new message.
+ */
+export const AccountsRenameGroupRequestSchema: GenMessage<AccountsRenameGroupRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 12);
+
+/**
+ * AccountsRenameGroupResponse carries the group as it stands after the rename.
+ *
+ * @generated from message orrery.v1.AccountsRenameGroupResponse
+ */
+export type AccountsRenameGroupResponse = Message<"orrery.v1.AccountsRenameGroupResponse"> & {
+  /**
+   * The group.
+   *
+   * @generated from field: orrery.v1.AccountGroup group = 1;
+   */
+  group?: AccountGroup | undefined;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsRenameGroupResponse.
+ * Use `create(AccountsRenameGroupResponseSchema)` to create a new message.
+ */
+export const AccountsRenameGroupResponseSchema: GenMessage<AccountsRenameGroupResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 13);
+
+/**
+ * AccountsRecolourGroupRequest names the group to recolour and its new colour.
+ *
+ * @generated from message orrery.v1.AccountsRecolourGroupRequest
+ */
+export type AccountsRecolourGroupRequest = Message<"orrery.v1.AccountsRecolourGroupRequest"> & {
+  /**
+   * The group's id, as List gave it.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The group's new colour: blue, teal, green, lavender, maroon or rosewater.
+   *
+   * @generated from field: string colour = 2;
+   */
+  colour: string;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsRecolourGroupRequest.
+ * Use `create(AccountsRecolourGroupRequestSchema)` to create a new message.
+ */
+export const AccountsRecolourGroupRequestSchema: GenMessage<AccountsRecolourGroupRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 14);
+
+/**
+ * AccountsRecolourGroupResponse carries the group as it stands after the recolour.
+ *
+ * @generated from message orrery.v1.AccountsRecolourGroupResponse
+ */
+export type AccountsRecolourGroupResponse = Message<"orrery.v1.AccountsRecolourGroupResponse"> & {
+  /**
+   * The group.
+   *
+   * @generated from field: orrery.v1.AccountGroup group = 1;
+   */
+  group?: AccountGroup | undefined;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsRecolourGroupResponse.
+ * Use `create(AccountsRecolourGroupResponseSchema)` to create a new message.
+ */
+export const AccountsRecolourGroupResponseSchema: GenMessage<AccountsRecolourGroupResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 15);
+
+/**
+ * AccountsOrderGroupsRequest names every group in the order wanted.
+ *
+ * @generated from message orrery.v1.AccountsOrderGroupsRequest
+ */
+export type AccountsOrderGroupsRequest = Message<"orrery.v1.AccountsOrderGroupsRequest"> & {
+  /**
+   * The ids of every group, in the order wanted.
+   *
+   * @generated from field: repeated string ids = 1;
+   */
+  ids: string[];
+};
+
+/**
+ * Describes the message orrery.v1.AccountsOrderGroupsRequest.
+ * Use `create(AccountsOrderGroupsRequestSchema)` to create a new message.
+ */
+export const AccountsOrderGroupsRequestSchema: GenMessage<AccountsOrderGroupsRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 16);
+
+/**
+ * AccountsOrderGroupsResponse carries the groups in the order they now hold.
+ *
+ * @generated from message orrery.v1.AccountsOrderGroupsResponse
+ */
+export type AccountsOrderGroupsResponse = Message<"orrery.v1.AccountsOrderGroupsResponse"> & {
+  /**
+   * The groups, in their order.
+   *
+   * @generated from field: repeated orrery.v1.AccountGroup groups = 1;
+   */
+  groups: AccountGroup[];
+};
+
+/**
+ * Describes the message orrery.v1.AccountsOrderGroupsResponse.
+ * Use `create(AccountsOrderGroupsResponseSchema)` to create a new message.
+ */
+export const AccountsOrderGroupsResponseSchema: GenMessage<AccountsOrderGroupsResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 17);
+
+/**
+ * AccountsRemoveGroupRequest names the group to remove.
+ *
+ * @generated from message orrery.v1.AccountsRemoveGroupRequest
+ */
+export type AccountsRemoveGroupRequest = Message<"orrery.v1.AccountsRemoveGroupRequest"> & {
+  /**
+   * The group's id, as List gave it.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsRemoveGroupRequest.
+ * Use `create(AccountsRemoveGroupRequestSchema)` to create a new message.
+ */
+export const AccountsRemoveGroupRequestSchema: GenMessage<AccountsRemoveGroupRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 18);
+
+/**
+ * AccountsRemoveGroupResponse acknowledges a removal. It has no fields.
+ *
+ * @generated from message orrery.v1.AccountsRemoveGroupResponse
+ */
+export type AccountsRemoveGroupResponse = Message<"orrery.v1.AccountsRemoveGroupResponse"> & {
+};
+
+/**
+ * Describes the message orrery.v1.AccountsRemoveGroupResponse.
+ * Use `create(AccountsRemoveGroupResponseSchema)` to create a new message.
+ */
+export const AccountsRemoveGroupResponseSchema: GenMessage<AccountsRemoveGroupResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 19);
+
+/**
+ * AccountsSetGroupRequest names the account and the group it goes in.
+ *
+ * @generated from message orrery.v1.AccountsSetGroupRequest
+ */
+export type AccountsSetGroupRequest = Message<"orrery.v1.AccountsSetGroupRequest"> & {
+  /**
+   * The account's id, as List gave it.
+   *
+   * @generated from field: string account = 1;
+   */
+  account: string;
+
+  /**
+   * The group's id, as List gave it; empty takes the account out of its group.
+   *
+   * @generated from field: string group = 2;
+   */
+  group: string;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsSetGroupRequest.
+ * Use `create(AccountsSetGroupRequestSchema)` to create a new message.
+ */
+export const AccountsSetGroupRequestSchema: GenMessage<AccountsSetGroupRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 20);
+
+/**
+ * AccountsSetGroupResponse carries the account as it stands after the move.
+ *
+ * @generated from message orrery.v1.AccountsSetGroupResponse
+ */
+export type AccountsSetGroupResponse = Message<"orrery.v1.AccountsSetGroupResponse"> & {
+  /**
+   * The account.
+   *
+   * @generated from field: orrery.v1.Account account = 1;
+   */
+  account?: Account | undefined;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsSetGroupResponse.
+ * Use `create(AccountsSetGroupResponseSchema)` to create a new message.
+ */
+export const AccountsSetGroupResponseSchema: GenMessage<AccountsSetGroupResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 21);
+
+/**
+ * AccountsSetDefaultRequest names the account to make the default account.
+ *
+ * @generated from message orrery.v1.AccountsSetDefaultRequest
+ */
+export type AccountsSetDefaultRequest = Message<"orrery.v1.AccountsSetDefaultRequest"> & {
+  /**
+   * The account's id, as List gave it; empty unsets the default, which makes the caller's own login the default.
+   *
+   * @generated from field: string account = 1;
+   */
+  account: string;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsSetDefaultRequest.
+ * Use `create(AccountsSetDefaultRequestSchema)` to create a new message.
+ */
+export const AccountsSetDefaultRequestSchema: GenMessage<AccountsSetDefaultRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 22);
+
+/**
+ * AccountsSetDefaultResponse acknowledges the change. It has no fields.
+ *
+ * @generated from message orrery.v1.AccountsSetDefaultResponse
+ */
+export type AccountsSetDefaultResponse = Message<"orrery.v1.AccountsSetDefaultResponse"> & {
+};
+
+/**
+ * Describes the message orrery.v1.AccountsSetDefaultResponse.
+ * Use `create(AccountsSetDefaultResponseSchema)` to create a new message.
+ */
+export const AccountsSetDefaultResponseSchema: GenMessage<AccountsSetDefaultResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 23);
+
+/**
+ * AccountsLimitQuestionsRequest asks for the open limit questions. It has no fields.
+ *
+ * @generated from message orrery.v1.AccountsLimitQuestionsRequest
+ */
+export type AccountsLimitQuestionsRequest = Message<"orrery.v1.AccountsLimitQuestionsRequest"> & {
+};
+
+/**
+ * Describes the message orrery.v1.AccountsLimitQuestionsRequest.
+ * Use `create(AccountsLimitQuestionsRequestSchema)` to create a new message.
+ */
+export const AccountsLimitQuestionsRequestSchema: GenMessage<AccountsLimitQuestionsRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 24);
+
+/**
+ * AccountsLimitQuestionsResponse carries the open limit questions.
+ *
+ * @generated from message orrery.v1.AccountsLimitQuestionsResponse
+ */
+export type AccountsLimitQuestionsResponse = Message<"orrery.v1.AccountsLimitQuestionsResponse"> & {
+  /**
+   * The questions, in the order they were raised.
+   *
+   * @generated from field: repeated orrery.v1.LimitQuestion questions = 1;
+   */
+  questions: LimitQuestion[];
+};
+
+/**
+ * Describes the message orrery.v1.AccountsLimitQuestionsResponse.
+ * Use `create(AccountsLimitQuestionsResponseSchema)` to create a new message.
+ */
+export const AccountsLimitQuestionsResponseSchema: GenMessage<AccountsLimitQuestionsResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 25);
+
+/**
+ * AccountsAnswerLimitRequest names the limit question answered and the answer.
+ *
+ * @generated from message orrery.v1.AccountsAnswerLimitRequest
+ */
+export type AccountsAnswerLimitRequest = Message<"orrery.v1.AccountsAnswerLimitRequest"> & {
+  /**
+   * The id of the limited account the question is about.
+   *
+   * @generated from field: string account = 1;
+   */
+  account: string;
+
+  /**
+   * The limit's reset, in unix seconds; 0 when the limit names no reset.
+   *
+   * @generated from field: int64 reset = 2;
+   */
+  reset: bigint;
+
+  /**
+   * The id of the account the limited account's requests run on while the limit holds; empty to wait.
+   *
+   * @generated from field: string choice = 3;
+   */
+  choice: string;
+};
+
+/**
+ * Describes the message orrery.v1.AccountsAnswerLimitRequest.
+ * Use `create(AccountsAnswerLimitRequestSchema)` to create a new message.
+ */
+export const AccountsAnswerLimitRequestSchema: GenMessage<AccountsAnswerLimitRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 26);
+
+/**
+ * AccountsAnswerLimitResponse acknowledges the answer. It has no fields.
+ *
+ * @generated from message orrery.v1.AccountsAnswerLimitResponse
+ */
+export type AccountsAnswerLimitResponse = Message<"orrery.v1.AccountsAnswerLimitResponse"> & {
+};
+
+/**
+ * Describes the message orrery.v1.AccountsAnswerLimitResponse.
+ * Use `create(AccountsAnswerLimitResponseSchema)` to create a new message.
+ */
+export const AccountsAnswerLimitResponseSchema: GenMessage<AccountsAnswerLimitResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 27);
+
+/**
+ * LimitQuestion is the owner's question about a limited account that has no failover target.
+ *
+ * @generated from message orrery.v1.LimitQuestion
+ */
+export type LimitQuestion = Message<"orrery.v1.LimitQuestion"> & {
+  /**
+   * The id of the limited account.
+   *
+   * @generated from field: string account = 1;
+   */
+  account: string;
+
+  /**
+   * The claim the account is limited on.
+   *
+   * @generated from field: string claim = 2;
+   */
+  claim: string;
+
+  /**
+   * The limit's reset, in unix seconds; 0 when the limit names no reset.
+   *
+   * @generated from field: int64 reset = 3;
+   */
+  reset: bigint;
+
+  /**
+   * The choices the question offers.
+   *
+   * @generated from field: repeated orrery.v1.LimitChoice choices = 4;
+   */
+  choices: LimitChoice[];
+};
+
+/**
+ * Describes the message orrery.v1.LimitQuestion.
+ * Use `create(LimitQuestionSchema)` to create a new message.
+ */
+export const LimitQuestionSchema: GenMessage<LimitQuestion> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 28);
+
+/**
+ * LimitChoice is one answer a limit question offers.
+ *
+ * @generated from message orrery.v1.LimitChoice
+ */
+export type LimitChoice = Message<"orrery.v1.LimitChoice"> & {
+  /**
+   * The id of the account the choice sends the requests to, which AnswerLimit takes as its choice; empty for waiting.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The name of the account the choice sends the requests to; empty for waiting.
+   *
+   * @generated from field: string account = 2;
+   */
+  account: string;
+
+  /**
+   * Whether the account is billed, which the choices mark.
+   *
+   * @generated from field: bool billed = 3;
+   */
+  billed: boolean;
+
+  /**
+   * Whether the choice is to wait until the limit's reset.
+   *
+   * @generated from field: bool wait = 4;
+   */
+  wait: boolean;
+};
+
+/**
+ * Describes the message orrery.v1.LimitChoice.
+ * Use `create(LimitChoiceSchema)` to create a new message.
+ */
+export const LimitChoiceSchema: GenMessage<LimitChoice> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 29);
 
 /**
  * RouteSeat is one seat a request may be sent through: the upstream it reaches, how it authenticates there, and the
@@ -378,7 +936,7 @@ export type RouteSeat = Message<"orrery.v1.RouteSeat"> & {
  * Use `create(RouteSeatSchema)` to create a new message.
  */
 export const RouteSeatSchema: GenMessage<RouteSeat> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 9);
+  messageDesc(file_orrery_v1_accounts, 30);
 
 /**
  * RouteSubagents chooses the seat a context's subagents are sent through.
@@ -413,7 +971,7 @@ export type RouteSubagents = Message<"orrery.v1.RouteSubagents"> & {
  * Use `create(RouteSubagentsSchema)` to create a new message.
  */
 export const RouteSubagentsSchema: GenMessage<RouteSubagents> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 10);
+  messageDesc(file_orrery_v1_accounts, 31);
 
 /**
  * RouteContext chooses the seats a request goes through, by the model it names and by the account it sends.
@@ -462,7 +1020,7 @@ export type RouteContext = Message<"orrery.v1.RouteContext"> & {
  * Use `create(RouteContextSchema)` to create a new message.
  */
 export const RouteContextSchema: GenMessage<RouteContext> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 11);
+  messageDesc(file_orrery_v1_accounts, 32);
 
 /**
  * RouteRegistry is the whole route registry: the seats and the contexts that choose among them.
@@ -497,7 +1055,7 @@ export type RouteRegistry = Message<"orrery.v1.RouteRegistry"> & {
  * Use `create(RouteRegistrySchema)` to create a new message.
  */
 export const RouteRegistrySchema: GenMessage<RouteRegistry> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 12);
+  messageDesc(file_orrery_v1_accounts, 33);
 
 /**
  * RoutesGetRequest asks for the route registry.
@@ -512,7 +1070,7 @@ export type RoutesGetRequest = Message<"orrery.v1.RoutesGetRequest"> & {
  * Use `create(RoutesGetRequestSchema)` to create a new message.
  */
 export const RoutesGetRequestSchema: GenMessage<RoutesGetRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 13);
+  messageDesc(file_orrery_v1_accounts, 34);
 
 /**
  * RoutesGetResponse carries the route registry as it stands.
@@ -533,7 +1091,7 @@ export type RoutesGetResponse = Message<"orrery.v1.RoutesGetResponse"> & {
  * Use `create(RoutesGetResponseSchema)` to create a new message.
  */
 export const RoutesGetResponseSchema: GenMessage<RoutesGetResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 14);
+  messageDesc(file_orrery_v1_accounts, 35);
 
 /**
  * RoutesReplaceRequest carries the route registry to store in place of the one stored.
@@ -554,7 +1112,7 @@ export type RoutesReplaceRequest = Message<"orrery.v1.RoutesReplaceRequest"> & {
  * Use `create(RoutesReplaceRequestSchema)` to create a new message.
  */
 export const RoutesReplaceRequestSchema: GenMessage<RoutesReplaceRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 15);
+  messageDesc(file_orrery_v1_accounts, 36);
 
 /**
  * RoutesReplaceResponse carries the route registry as it was stored.
@@ -575,7 +1133,7 @@ export type RoutesReplaceResponse = Message<"orrery.v1.RoutesReplaceResponse"> &
  * Use `create(RoutesReplaceResponseSchema)` to create a new message.
  */
 export const RoutesReplaceResponseSchema: GenMessage<RoutesReplaceResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 16);
+  messageDesc(file_orrery_v1_accounts, 37);
 
 /**
  * RoutesSetContextAccountRequest names the context and the account its forward seats send.
@@ -603,7 +1161,7 @@ export type RoutesSetContextAccountRequest = Message<"orrery.v1.RoutesSetContext
  * Use `create(RoutesSetContextAccountRequestSchema)` to create a new message.
  */
 export const RoutesSetContextAccountRequestSchema: GenMessage<RoutesSetContextAccountRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 17);
+  messageDesc(file_orrery_v1_accounts, 38);
 
 /**
  * RoutesSetContextAccountResponse carries the route registry as it stands after the account was set.
@@ -624,17 +1182,325 @@ export type RoutesSetContextAccountResponse = Message<"orrery.v1.RoutesSetContex
  * Use `create(RoutesSetContextAccountResponseSchema)` to create a new message.
  */
 export const RoutesSetContextAccountResponseSchema: GenMessage<RoutesSetContextAccountResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_accounts, 18);
+  messageDesc(file_orrery_v1_accounts, 39);
 
 /**
- * Accounts keeps the LLM accounts orrery stores. An account's token is given once, when it is added, and is never
- * returned: every answer carries the account without it.
+ * Pin is a directory and the account its requests send to. It holds the directory and every directory under it.
+ *
+ * @generated from message orrery.v1.Pin
+ */
+export type Pin = Message<"orrery.v1.Pin"> & {
+  /**
+   * The directory the pin is on: an absolute, clean path.
+   *
+   * @generated from field: string dir = 1;
+   */
+  dir: string;
+
+  /**
+   * The id of the account the pin sends its requests to.
+   *
+   * @generated from field: string account = 2;
+   */
+  account: string;
+
+  /**
+   * When the pin was put, in unix seconds.
+   *
+   * @generated from field: int64 created = 3;
+   */
+  created: bigint;
+
+  /**
+   * The number of conversations on the serving host the pin holds: those whose directory it holds and that no longer
+   * pin holds.
+   *
+   * @generated from field: int64 conversations = 4;
+   */
+  conversations: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.Pin.
+ * Use `create(PinSchema)` to create a new message.
+ */
+export const PinSchema: GenMessage<Pin> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 40);
+
+/**
+ * PinsListRequest asks for every pin. It has no fields.
+ *
+ * @generated from message orrery.v1.PinsListRequest
+ */
+export type PinsListRequest = Message<"orrery.v1.PinsListRequest"> & {
+};
+
+/**
+ * Describes the message orrery.v1.PinsListRequest.
+ * Use `create(PinsListRequestSchema)` to create a new message.
+ */
+export const PinsListRequestSchema: GenMessage<PinsListRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 41);
+
+/**
+ * PinsListResponse carries every pin and the conversations the default account holds.
+ *
+ * @generated from message orrery.v1.PinsListResponse
+ */
+export type PinsListResponse = Message<"orrery.v1.PinsListResponse"> & {
+  /**
+   * The pins, ordered by directory.
+   *
+   * @generated from field: repeated orrery.v1.Pin pins = 1;
+   */
+  pins: Pin[];
+
+  /**
+   * The number of conversations on the serving host that no pin holds, so the default account holds them.
+   *
+   * @generated from field: int64 default_conversations = 2;
+   */
+  defaultConversations: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.PinsListResponse.
+ * Use `create(PinsListResponseSchema)` to create a new message.
+ */
+export const PinsListResponseSchema: GenMessage<PinsListResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 42);
+
+/**
+ * PinsPutRequest names the directory to pin, the account to pin it to and the account it is pinned to now.
+ *
+ * @generated from message orrery.v1.PinsPutRequest
+ */
+export type PinsPutRequest = Message<"orrery.v1.PinsPutRequest"> & {
+  /**
+   * The directory to pin: an absolute, clean path.
+   *
+   * @generated from field: string dir = 1;
+   */
+  dir: string;
+
+  /**
+   * The id of the account to pin the directory to.
+   *
+   * @generated from field: string account = 2;
+   */
+  account: string;
+
+  /**
+   * The id of the account the directory's pin names now; empty when the directory has no pin of its own.
+   *
+   * @generated from field: string from = 3;
+   */
+  from: string;
+};
+
+/**
+ * Describes the message orrery.v1.PinsPutRequest.
+ * Use `create(PinsPutRequestSchema)` to create a new message.
+ */
+export const PinsPutRequestSchema: GenMessage<PinsPutRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 43);
+
+/**
+ * PinsPutResponse carries the pin as it was stored.
+ *
+ * @generated from message orrery.v1.PinsPutResponse
+ */
+export type PinsPutResponse = Message<"orrery.v1.PinsPutResponse"> & {
+  /**
+   * The pin.
+   *
+   * @generated from field: orrery.v1.Pin pin = 1;
+   */
+  pin?: Pin | undefined;
+};
+
+/**
+ * Describes the message orrery.v1.PinsPutResponse.
+ * Use `create(PinsPutResponseSchema)` to create a new message.
+ */
+export const PinsPutResponseSchema: GenMessage<PinsPutResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 44);
+
+/**
+ * PinsRemoveRequest names the directory whose pin is removed.
+ *
+ * @generated from message orrery.v1.PinsRemoveRequest
+ */
+export type PinsRemoveRequest = Message<"orrery.v1.PinsRemoveRequest"> & {
+  /**
+   * The directory whose pin is removed: an absolute, clean path.
+   *
+   * @generated from field: string dir = 1;
+   */
+  dir: string;
+};
+
+/**
+ * Describes the message orrery.v1.PinsRemoveRequest.
+ * Use `create(PinsRemoveRequestSchema)` to create a new message.
+ */
+export const PinsRemoveRequestSchema: GenMessage<PinsRemoveRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 45);
+
+/**
+ * PinsRemoveResponse acknowledges a removal. It has no fields.
+ *
+ * @generated from message orrery.v1.PinsRemoveResponse
+ */
+export type PinsRemoveResponse = Message<"orrery.v1.PinsRemoveResponse"> & {
+};
+
+/**
+ * Describes the message orrery.v1.PinsRemoveResponse.
+ * Use `create(PinsRemoveResponseSchema)` to create a new message.
+ */
+export const PinsRemoveResponseSchema: GenMessage<PinsRemoveResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 46);
+
+/**
+ * PinsResolveRequest names the directories to resolve.
+ *
+ * @generated from message orrery.v1.PinsResolveRequest
+ */
+export type PinsResolveRequest = Message<"orrery.v1.PinsResolveRequest"> & {
+  /**
+   * The directory a conversation runs in, which is resolved first.
+   *
+   * @generated from field: string dir = 1;
+   */
+  dir: string;
+
+  /**
+   * The parent directories of dir, which are resolved after it, in the order given.
+   *
+   * @generated from field: repeated string parents = 2;
+   */
+  parents: string[];
+
+  /**
+   * The other directories orrery knows, which are resolved after the parents, in the order given.
+   *
+   * @generated from field: repeated string known = 3;
+   */
+  known: string[];
+};
+
+/**
+ * Describes the message orrery.v1.PinsResolveRequest.
+ * Use `create(PinsResolveRequestSchema)` to create a new message.
+ */
+export const PinsResolveRequestSchema: GenMessage<PinsResolveRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 47);
+
+/**
+ * PinsResolveResponse carries one entry for each directory the request named.
+ *
+ * @generated from message orrery.v1.PinsResolveResponse
+ */
+export type PinsResolveResponse = Message<"orrery.v1.PinsResolveResponse"> & {
+  /**
+   * The entries, in the order the directories were named: dir, then parents, then known.
+   *
+   * @generated from field: repeated orrery.v1.PinsResolveEntry entries = 1;
+   */
+  entries: PinsResolveEntry[];
+};
+
+/**
+ * Describes the message orrery.v1.PinsResolveResponse.
+ * Use `create(PinsResolveResponseSchema)` to create a new message.
+ */
+export const PinsResolveResponseSchema: GenMessage<PinsResolveResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 48);
+
+/**
+ * PinsResolveEntry is how one directory resolves: the account its requests use, the pin that chose it, and what a
+ * limit on that account would send them to.
+ *
+ * @generated from message orrery.v1.PinsResolveEntry
+ */
+export type PinsResolveEntry = Message<"orrery.v1.PinsResolveEntry"> & {
+  /**
+   * The directory the entry answers.
+   *
+   * @generated from field: string dir = 1;
+   */
+  dir: string;
+
+  /**
+   * The id of the account the directory's requests use; empty for the caller's own login.
+   *
+   * @generated from field: string account = 2;
+   */
+  account: string;
+
+  /**
+   * The directory of the pin that holds the directory; empty when the default account holds it.
+   *
+   * @generated from field: string pin = 3;
+   */
+  pin: string;
+
+  /**
+   * Whether the directory has a pin of its own.
+   *
+   * @generated from field: bool pinned = 4;
+   */
+  pinned: boolean;
+
+  /**
+   * Whether removing the directory's own pin would send its requests to another account.
+   *
+   * @generated from field: bool moves = 5;
+   */
+  moves: boolean;
+
+  /**
+   * The failover account the directory's requests would take while its account is limited, empty when none has
+   * headroom on the claim or when the account is not limited.
+   *
+   * @generated from field: string fallback_account = 6;
+   */
+  fallbackAccount: string;
+
+  /**
+   * The claim the directory's account is limited on, empty when it is not limited.
+   *
+   * @generated from field: string fallback_claim = 7;
+   */
+  fallbackClaim: string;
+
+  /**
+   * The limit's reset, in unix seconds; 0 when the limit names no reset or when the account is not limited.
+   *
+   * @generated from field: int64 fallback_until = 8;
+   */
+  fallbackUntil: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.PinsResolveEntry.
+ * Use `create(PinsResolveEntrySchema)` to create a new message.
+ */
+export const PinsResolveEntrySchema: GenMessage<PinsResolveEntry> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_accounts, 49);
+
+/**
+ * Accounts keeps the LLM accounts orrery stores, the groups they sit in, the default account and the limit questions
+ * about them. An account's token is given once, when it is added, and is never returned: every answer carries the
+ * account without it.
  *
  * @generated from service orrery.v1.Accounts
  */
 export const Accounts: GenService<{
   /**
-   * Add stores a new account from the name, provider, plan and token given, and returns it.
+   * Add stores a new account from the name, provider, plan and token given, or from the name, provider, plan and seat
+   * given for a billed account, and returns it.
    *
    * @generated from rpc orrery.v1.Accounts.Add
    */
@@ -644,7 +1510,8 @@ export const Accounts: GenService<{
     output: typeof AccountsAddResponseSchema;
   },
   /**
-   * List returns every stored account, created ascending, then by id.
+   * List returns every stored account, created ascending, then by id, with the groups in their order and the default
+   * account.
    *
    * @generated from rpc orrery.v1.Accounts.List
    */
@@ -672,6 +1539,98 @@ export const Accounts: GenService<{
     methodKind: "unary";
     input: typeof AccountsRemoveRequestSchema;
     output: typeof AccountsRemoveResponseSchema;
+  },
+  /**
+   * AddGroup stores a new group from the name and colour given, placed last in the order, and returns it.
+   *
+   * @generated from rpc orrery.v1.Accounts.AddGroup
+   */
+  addGroup: {
+    methodKind: "unary";
+    input: typeof AccountsAddGroupRequestSchema;
+    output: typeof AccountsAddGroupResponseSchema;
+  },
+  /**
+   * RenameGroup gives the group named by id a new name and returns it.
+   *
+   * @generated from rpc orrery.v1.Accounts.RenameGroup
+   */
+  renameGroup: {
+    methodKind: "unary";
+    input: typeof AccountsRenameGroupRequestSchema;
+    output: typeof AccountsRenameGroupResponseSchema;
+  },
+  /**
+   * RecolourGroup gives the group named by id a new colour and returns it.
+   *
+   * @generated from rpc orrery.v1.Accounts.RecolourGroup
+   */
+  recolourGroup: {
+    methodKind: "unary";
+    input: typeof AccountsRecolourGroupRequestSchema;
+    output: typeof AccountsRecolourGroupResponseSchema;
+  },
+  /**
+   * OrderGroups puts the groups in the order of the ids given, and returns them in that order.
+   *
+   * @generated from rpc orrery.v1.Accounts.OrderGroups
+   */
+  orderGroups: {
+    methodKind: "unary";
+    input: typeof AccountsOrderGroupsRequestSchema;
+    output: typeof AccountsOrderGroupsResponseSchema;
+  },
+  /**
+   * RemoveGroup deletes the group named by id.
+   *
+   * @generated from rpc orrery.v1.Accounts.RemoveGroup
+   */
+  removeGroup: {
+    methodKind: "unary";
+    input: typeof AccountsRemoveGroupRequestSchema;
+    output: typeof AccountsRemoveGroupResponseSchema;
+  },
+  /**
+   * SetGroup puts the account named in the group named, or in no group when the group is empty, and returns the account.
+   *
+   * @generated from rpc orrery.v1.Accounts.SetGroup
+   */
+  setGroup: {
+    methodKind: "unary";
+    input: typeof AccountsSetGroupRequestSchema;
+    output: typeof AccountsSetGroupResponseSchema;
+  },
+  /**
+   * SetDefault makes the account named the default account, or unsets the default when the account is empty.
+   *
+   * @generated from rpc orrery.v1.Accounts.SetDefault
+   */
+  setDefault: {
+    methodKind: "unary";
+    input: typeof AccountsSetDefaultRequestSchema;
+    output: typeof AccountsSetDefaultResponseSchema;
+  },
+  /**
+   * LimitQuestions returns the open questions about limited accounts, one for each limit that has no failover target
+   * and no answer yet.
+   *
+   * @generated from rpc orrery.v1.Accounts.LimitQuestions
+   */
+  limitQuestions: {
+    methodKind: "unary";
+    input: typeof AccountsLimitQuestionsRequestSchema;
+    output: typeof AccountsLimitQuestionsResponseSchema;
+  },
+  /**
+   * AnswerLimit answers the question about the account's limit at reset: its requests run on the choice account while
+   * the limit holds, or wait when the choice is empty.
+   *
+   * @generated from rpc orrery.v1.Accounts.AnswerLimit
+   */
+  answerLimit: {
+    methodKind: "unary";
+    input: typeof AccountsAnswerLimitRequestSchema;
+    output: typeof AccountsAnswerLimitResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_orrery_v1_accounts, 0);
@@ -715,4 +1674,55 @@ export const Routes: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_orrery_v1_accounts, 1);
+
+/**
+ * Pins keeps the directory pins: the account each directory sends its requests to, and the answers that resolve a
+ * directory to its pin's account or to the default.
+ *
+ * @generated from service orrery.v1.Pins
+ */
+export const Pins: GenService<{
+  /**
+   * List returns every pin, ordered by directory, and the number of conversations the default account holds.
+   *
+   * @generated from rpc orrery.v1.Pins.List
+   */
+  list: {
+    methodKind: "unary";
+    input: typeof PinsListRequestSchema;
+    output: typeof PinsListResponseSchema;
+  },
+  /**
+   * Put pins the directory given to the account given, and returns the pin. It applies only while the directory's pin
+   * still names the account given as from, and is refused otherwise.
+   *
+   * @generated from rpc orrery.v1.Pins.Put
+   */
+  put: {
+    methodKind: "unary";
+    input: typeof PinsPutRequestSchema;
+    output: typeof PinsPutResponseSchema;
+  },
+  /**
+   * Remove deletes the pin of the directory given, so the directory falls back to the next holding pin or the default.
+   *
+   * @generated from rpc orrery.v1.Pins.Remove
+   */
+  remove: {
+    methodKind: "unary";
+    input: typeof PinsRemoveRequestSchema;
+    output: typeof PinsRemoveResponseSchema;
+  },
+  /**
+   * Resolve answers, for each directory given, the account its requests use and why.
+   *
+   * @generated from rpc orrery.v1.Pins.Resolve
+   */
+  resolve: {
+    methodKind: "unary";
+    input: typeof PinsResolveRequestSchema;
+    output: typeof PinsResolveResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_orrery_v1_accounts, 2);
 

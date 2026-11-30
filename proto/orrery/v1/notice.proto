@@ -23,8 +23,8 @@ service Notices {
   rpc ReadAll(NoticesReadAllRequest) returns (NoticesReadAllResponse);
 }
 
-// NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit and alert is set. host is set with
-// pane and only with pane.
+// NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit, alert and account is set. host is
+// set with pane and only with pane.
 message NoticeKey {
   // The tmux pane id, % followed by digits.
   string pane = 1;
@@ -43,6 +43,10 @@ message NoticeKey {
 
   // The orrery name of the pane's host. It is set with pane and only with pane.
   string host = 6;
+
+  // The limit question's account, as <account id>@<reset>: the account's id, and the limit's reset in unix seconds, 0
+  // when the limit names none.
+  string account = 7;
 }
 
 // NoticeBlock names the block of an epic's page that a notice opens on.

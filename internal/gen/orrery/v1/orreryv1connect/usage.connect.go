@@ -33,6 +33,12 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// UsageAccountSpendProcedure is the fully-qualified name of the Usage's AccountSpend RPC.
+	UsageAccountSpendProcedure = "/orrery.v1.Usage/AccountSpend"
+	// UsageAccountUseProcedure is the fully-qualified name of the Usage's AccountUse RPC.
+	UsageAccountUseProcedure = "/orrery.v1.Usage/AccountUse"
+	// UsageDirectoryTotalsProcedure is the fully-qualified name of the Usage's DirectoryTotals RPC.
+	UsageDirectoryTotalsProcedure = "/orrery.v1.Usage/DirectoryTotals"
 	// UsageEpicTotalsProcedure is the fully-qualified name of the Usage's EpicTotals RPC.
 	UsageEpicTotalsProcedure = "/orrery.v1.Usage/EpicTotals"
 	// UsageReadingsProcedure is the fully-qualified name of the Usage's Readings RPC.
@@ -45,6 +51,15 @@ const (
 
 // UsageClient is a client for the orrery.v1.Usage service.
 type UsageClient interface {
+	// AccountSpend returns what each account spent over the 1, 7 and 31 days before to, one entry for each account a
+	// request ran on in the 31 days. A request that ran on no account is one entry with the account ”.
+	AccountSpend(context.Context, *connect.Request[v1.UsageAccountSpendRequest]) (*connect.Response[v1.UsageAccountSpendResponse], error)
+	// AccountUse returns, for each account a request ran on over the half-open span [from, to), the directories its
+	// requests ran in, with the number of sessions in each, and the epics they belonged to.
+	AccountUse(context.Context, *connect.Request[v1.UsageAccountUseRequest]) (*connect.Response[v1.UsageAccountUseResponse], error)
+	// DirectoryTotals returns, for each directory a finalized request in the half-open span [from, to) carries, the
+	// requests' count, tokens and costs. A request whose directory is ” is one entry with the directory ”.
+	DirectoryTotals(context.Context, *connect.Request[v1.UsageDirectoryTotalsRequest]) (*connect.Response[v1.UsageDirectoryTotalsResponse], error)
 	// EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
 	// marked shared.
 	EpicTotals(context.Context, *connect.Request[v1.UsageEpicTotalsRequest]) (*connect.Response[v1.UsageEpicTotalsResponse], error)
@@ -67,6 +82,24 @@ func NewUsageClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 	baseURL = strings.TrimRight(baseURL, "/")
 	usageMethods := v1.File_orrery_v1_usage_proto.Services().ByName("Usage").Methods()
 	return &usageClient{
+		accountSpend: connect.NewClient[v1.UsageAccountSpendRequest, v1.UsageAccountSpendResponse](
+			httpClient,
+			baseURL+UsageAccountSpendProcedure,
+			connect.WithSchema(usageMethods.ByName("AccountSpend")),
+			connect.WithClientOptions(opts...),
+		),
+		accountUse: connect.NewClient[v1.UsageAccountUseRequest, v1.UsageAccountUseResponse](
+			httpClient,
+			baseURL+UsageAccountUseProcedure,
+			connect.WithSchema(usageMethods.ByName("AccountUse")),
+			connect.WithClientOptions(opts...),
+		),
+		directoryTotals: connect.NewClient[v1.UsageDirectoryTotalsRequest, v1.UsageDirectoryTotalsResponse](
+			httpClient,
+			baseURL+UsageDirectoryTotalsProcedure,
+			connect.WithSchema(usageMethods.ByName("DirectoryTotals")),
+			connect.WithClientOptions(opts...),
+		),
 		epicTotals: connect.NewClient[v1.UsageEpicTotalsRequest, v1.UsageEpicTotalsResponse](
 			httpClient,
 			baseURL+UsageEpicTotalsProcedure,
@@ -96,10 +129,28 @@ func NewUsageClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 
 // usageClient implements UsageClient.
 type usageClient struct {
-	epicTotals    *connect.Client[v1.UsageEpicTotalsRequest, v1.UsageEpicTotalsResponse]
-	readings      *connect.Client[v1.UsageReadingsRequest, v1.UsageReadingsResponse]
-	sessionTotals *connect.Client[v1.UsageSessionTotalsRequest, v1.UsageSessionTotalsResponse]
-	spend         *connect.Client[v1.UsageSpendRequest, v1.UsageSpendResponse]
+	accountSpend    *connect.Client[v1.UsageAccountSpendRequest, v1.UsageAccountSpendResponse]
+	accountUse      *connect.Client[v1.UsageAccountUseRequest, v1.UsageAccountUseResponse]
+	directoryTotals *connect.Client[v1.UsageDirectoryTotalsRequest, v1.UsageDirectoryTotalsResponse]
+	epicTotals      *connect.Client[v1.UsageEpicTotalsRequest, v1.UsageEpicTotalsResponse]
+	readings        *connect.Client[v1.UsageReadingsRequest, v1.UsageReadingsResponse]
+	sessionTotals   *connect.Client[v1.UsageSessionTotalsRequest, v1.UsageSessionTotalsResponse]
+	spend           *connect.Client[v1.UsageSpendRequest, v1.UsageSpendResponse]
+}
+
+// AccountSpend calls orrery.v1.Usage.AccountSpend.
+func (c *usageClient) AccountSpend(ctx context.Context, req *connect.Request[v1.UsageAccountSpendRequest]) (*connect.Response[v1.UsageAccountSpendResponse], error) {
+	return c.accountSpend.CallUnary(ctx, req)
+}
+
+// AccountUse calls orrery.v1.Usage.AccountUse.
+func (c *usageClient) AccountUse(ctx context.Context, req *connect.Request[v1.UsageAccountUseRequest]) (*connect.Response[v1.UsageAccountUseResponse], error) {
+	return c.accountUse.CallUnary(ctx, req)
+}
+
+// DirectoryTotals calls orrery.v1.Usage.DirectoryTotals.
+func (c *usageClient) DirectoryTotals(ctx context.Context, req *connect.Request[v1.UsageDirectoryTotalsRequest]) (*connect.Response[v1.UsageDirectoryTotalsResponse], error) {
+	return c.directoryTotals.CallUnary(ctx, req)
 }
 
 // EpicTotals calls orrery.v1.Usage.EpicTotals.
@@ -124,6 +175,15 @@ func (c *usageClient) Spend(ctx context.Context, req *connect.Request[v1.UsageSp
 
 // UsageHandler is an implementation of the orrery.v1.Usage service.
 type UsageHandler interface {
+	// AccountSpend returns what each account spent over the 1, 7 and 31 days before to, one entry for each account a
+	// request ran on in the 31 days. A request that ran on no account is one entry with the account ”.
+	AccountSpend(context.Context, *connect.Request[v1.UsageAccountSpendRequest]) (*connect.Response[v1.UsageAccountSpendResponse], error)
+	// AccountUse returns, for each account a request ran on over the half-open span [from, to), the directories its
+	// requests ran in, with the number of sessions in each, and the epics they belonged to.
+	AccountUse(context.Context, *connect.Request[v1.UsageAccountUseRequest]) (*connect.Response[v1.UsageAccountUseResponse], error)
+	// DirectoryTotals returns, for each directory a finalized request in the half-open span [from, to) carries, the
+	// requests' count, tokens and costs. A request whose directory is ” is one entry with the directory ”.
+	DirectoryTotals(context.Context, *connect.Request[v1.UsageDirectoryTotalsRequest]) (*connect.Response[v1.UsageDirectoryTotalsResponse], error)
 	// EpicTotals returns, in one ledger read, the totals of each session of an epic: its step sessions, and its steerer
 	// marked shared.
 	EpicTotals(context.Context, *connect.Request[v1.UsageEpicTotalsRequest]) (*connect.Response[v1.UsageEpicTotalsResponse], error)
@@ -142,6 +202,24 @@ type UsageHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewUsageHandler(svc UsageHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	usageMethods := v1.File_orrery_v1_usage_proto.Services().ByName("Usage").Methods()
+	usageAccountSpendHandler := connect.NewUnaryHandler(
+		UsageAccountSpendProcedure,
+		svc.AccountSpend,
+		connect.WithSchema(usageMethods.ByName("AccountSpend")),
+		connect.WithHandlerOptions(opts...),
+	)
+	usageAccountUseHandler := connect.NewUnaryHandler(
+		UsageAccountUseProcedure,
+		svc.AccountUse,
+		connect.WithSchema(usageMethods.ByName("AccountUse")),
+		connect.WithHandlerOptions(opts...),
+	)
+	usageDirectoryTotalsHandler := connect.NewUnaryHandler(
+		UsageDirectoryTotalsProcedure,
+		svc.DirectoryTotals,
+		connect.WithSchema(usageMethods.ByName("DirectoryTotals")),
+		connect.WithHandlerOptions(opts...),
+	)
 	usageEpicTotalsHandler := connect.NewUnaryHandler(
 		UsageEpicTotalsProcedure,
 		svc.EpicTotals,
@@ -168,6 +246,12 @@ func NewUsageHandler(svc UsageHandler, opts ...connect.HandlerOption) (string, h
 	)
 	return "/orrery.v1.Usage/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case UsageAccountSpendProcedure:
+			usageAccountSpendHandler.ServeHTTP(w, r)
+		case UsageAccountUseProcedure:
+			usageAccountUseHandler.ServeHTTP(w, r)
+		case UsageDirectoryTotalsProcedure:
+			usageDirectoryTotalsHandler.ServeHTTP(w, r)
 		case UsageEpicTotalsProcedure:
 			usageEpicTotalsHandler.ServeHTTP(w, r)
 		case UsageReadingsProcedure:
@@ -184,6 +268,18 @@ func NewUsageHandler(svc UsageHandler, opts ...connect.HandlerOption) (string, h
 
 // UnimplementedUsageHandler returns CodeUnimplemented from all methods.
 type UnimplementedUsageHandler struct{}
+
+func (UnimplementedUsageHandler) AccountSpend(context.Context, *connect.Request[v1.UsageAccountSpendRequest]) (*connect.Response[v1.UsageAccountSpendResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Usage.AccountSpend is not implemented"))
+}
+
+func (UnimplementedUsageHandler) AccountUse(context.Context, *connect.Request[v1.UsageAccountUseRequest]) (*connect.Response[v1.UsageAccountUseResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Usage.AccountUse is not implemented"))
+}
+
+func (UnimplementedUsageHandler) DirectoryTotals(context.Context, *connect.Request[v1.UsageDirectoryTotalsRequest]) (*connect.Response[v1.UsageDirectoryTotalsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Usage.DirectoryTotals is not implemented"))
+}
 
 func (UnimplementedUsageHandler) EpicTotals(context.Context, *connect.Request[v1.UsageEpicTotalsRequest]) (*connect.Response[v1.UsageEpicTotalsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Usage.EpicTotals is not implemented"))
