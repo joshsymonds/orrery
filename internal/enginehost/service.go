@@ -142,9 +142,26 @@ func Serve(
 	})
 }
 
-// NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, with the
-// nil rules and the options that ServeWith documents.
+// NewHandler returns the handler that ServeWith serves: a mux that answers each service that cfg describes, Hosts
+// included, with the nil rules and the options that ServeWith documents.
 func NewHandler(cfg ServeConfig) http.Handler {
+	mux := newServiceMux(cfg)
+	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, cfg.Options...)
+	mux.Handle(hostsPath, hostsHandler)
+	return mux
+}
+
+// NewRelayHandler returns the handler the relay of --relay-listen serves the calls it admits with: the mux that
+// NewHandler builds without the Hosts service. Hosts is served only on the controller's session socket, so a Hosts call
+// through the relay is answered as not found, which Connect reads as unimplemented, and never reaches the keeper. Every
+// other service is served as NewHandler serves it.
+func NewRelayHandler(cfg ServeConfig) http.Handler {
+	return newServiceMux(cfg)
+}
+
+// newServiceMux returns the mux that answers each service that cfg describes except Hosts, with the nil rules and the
+// options that ServeWith documents. NewHandler adds Hosts to it, and NewRelayHandler does not.
+func newServiceMux(cfg ServeConfig) *http.ServeMux {
 	opts := cfg.Options
 	path, handler := enginev1connect.NewEngineHandler(&service{commands: cfg.Commands, steps: cfg.Steps}, opts...)
 	stepsPath, stepsHandler := enginev1connect.NewStepsHandler(
@@ -179,7 +196,6 @@ func NewHandler(cfg ServeConfig) http.Handler {
 	accountsPath, accountsHandler := enginev1connect.NewAccountsHandler(
 		&accountService{accounts: cfg.Accounts}, opts...)
 	fleetPath, fleetHandler := fleetv1connect.NewFleetHandler(&fleetService{fleet: cfg.Fleet}, opts...)
-	hostsPath, hostsHandler := fleetv1connect.NewHostsHandler(&hostsService{fleet: cfg.Fleet}, opts...)
 	mux := http.NewServeMux()
 	mux.Handle(path, handler)
 	mux.Handle(stepsPath, stepsHandler)
@@ -195,7 +211,6 @@ func NewHandler(cfg ServeConfig) http.Handler {
 	mux.Handle(paneSendsPath, paneSendsHandler)
 	mux.Handle(accountsPath, accountsHandler)
 	mux.Handle(fleetPath, fleetHandler)
-	mux.Handle(hostsPath, hostsHandler)
 	return mux
 }
 

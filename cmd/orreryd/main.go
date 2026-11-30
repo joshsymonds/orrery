@@ -1183,7 +1183,7 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 // is nil. With st open, each call of the Epics service on it that names an epic records its session in st. The Changes
 // service on it relays the sessions each store write appends events to, from the change feed st publishes to. With
 // opts.relayListen set and a hosts file that lists a host, the relay of those agents serves the same calls on that
-// address until stop (startRelay); a relay that fails to open fails startup.
+// address, except the Hosts service, until stop (startRelay); a relay that fails to open fails startup.
 func startSessions(
 	ctx context.Context,
 	opts options,
@@ -1367,12 +1367,12 @@ func (h *sessionHost) startSessionSocket(
 const relayUnusedMessage = "--relay-listen is unused"
 
 // startRelay opens the relay of the hosts.toml agents on opts.relayListen and serves it in the background until the
-// session service stops, with cfg's services as its handler, and st, when it is not nil, as the store that names each
-// session's host. The relay admits connections by opts.relayWhoIs, or node.Tailnet() when that is nil, and admits each
-// call by the fleet secret that opts.fleetSecret's file holds. With the flag unset it does nothing. With no hosts file,
-// or one that lists no host, it opens nothing and logs that the flag is unused. A hosts file that does not load is an
-// error, and so is a relay that opens with no fleet secret: an unset --fleet-secret or a file that node.ReadSecret
-// refuses. A relay that fails to open is an error too, which names its address.
+// session service stops, with cfg's services but Hosts as its handler, and st, when it is not nil, as the store that
+// names each session's host. The relay admits connections by opts.relayWhoIs, or node.Tailnet() when that is nil, and
+// admits each call by the fleet secret that opts.fleetSecret's file holds. With the flag unset it does nothing. With no
+// hosts file, or one that lists no host, it opens nothing and logs that the flag is unused. A hosts file that does not
+// load is an error, and so is a relay that opens with no fleet secret: an unset --fleet-secret or a file that
+// node.ReadSecret refuses. A relay that fails to open is an error too, which names its address.
 func (h *sessionHost) startRelay(
 	ctx context.Context,
 	opts options,
@@ -1407,7 +1407,7 @@ func (h *sessionHost) startRelay(
 		Address: opts.relayListen,
 		Hosts:   file.Hosts,
 		WhoIs:   whoIs,
-		Handler: enginehost.NewHandler(cfg),
+		Handler: enginehost.NewRelayHandler(cfg),
 		Secret:  secret,
 		Logger:  logger,
 	}
