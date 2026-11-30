@@ -25,7 +25,7 @@ func heldQuestionSetAsideWorld(t *testing.T, s *store.Store) {
 		t.Fatalf("ProposeContractInDesign %s: %v", heldStartPredecessor, err)
 	}
 	heldStartAccepted(t, s, heldStartEpic)
-	if err := s.AddDesignEdge(ctx, heldStartDesign, heldStartEpic, heldStartPredecessor, runClock()); err != nil {
+	if err := s.AddDesignEdge(ctx, heldStartDesign, heldStartEpic, heldStartPredecessor, "", runClock()); err != nil {
 		t.Fatalf("AddDesignEdge after %s: %v", heldStartPredecessor, err)
 	}
 	if err := s.SetAsideContract(ctx, heldStartPredecessor, store.ContractChange{

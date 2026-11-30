@@ -968,7 +968,7 @@
   },
   {
     "name": "design_order",
-    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after. The edge takes effect when the contract's epic is created, and no tool removes an edge. Returns the design with the edge.",
+    "description": "Record that a contract of a design starts after another contract of the same design, given as contract and after, with reason, why it starts after it, when given. Ordering an edge that is already stored replaces its reason when reason is given. The edge takes effect when the contract's epic is created, and no tool removes an edge. Returns the design with the edge and its reason.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -982,6 +982,10 @@
         },
         "design": {
           "description": "the id of the design both contracts belong to",
+          "type": "string"
+        },
+        "reason": {
+          "description": "why the contract starts after the other, optional; given on an edge already stored, it replaces that edge's reason",
           "type": "string"
         }
       },
