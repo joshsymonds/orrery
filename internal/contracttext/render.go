@@ -63,7 +63,7 @@ func aboveChecks(contract *v1.EpicContract, decisions []*v1.ContractDecision) st
 
 	doc.WriteString("## What could go wrong, and how much we care\n")
 	failures := tableRows(contract.GetFailures(), func(_ int, f *v1.EpicFailure) []string {
-		return []string{f.GetId() + " " + f.GetText(), f.GetRating(), f.GetResponse()}
+		return []string{f.GetId() + " " + f.GetText(), f.GetRating(), failureResponseText(f)}
 	})
 	writeTable(&doc, []string{"If this happened", "How bad", "What we do"}, failures)
 	fmt.Fprintf(&doc, "%s\n\n", careLine(contract))
@@ -86,7 +86,7 @@ func aboveChecks(contract *v1.EpicContract, decisions []*v1.ContractDecision) st
 
 	doc.WriteString("## What I'm assuming\n")
 	premises := tableRows(contract.GetPremises(), func(_ int, p *v1.EpicPremise) []string {
-		return []string{p.GetId() + " " + p.GetText(), p.GetIfWrong()}
+		return []string{p.GetId() + " " + p.GetText(), premiseIfWrongText(p)}
 	})
 	writeTable(&doc, []string{"Assumption", "If wrong"}, premises)
 
@@ -134,6 +134,27 @@ func careLine(contract *v1.EpicContract) string {
 		}
 	}
 	return "Level of care: " + contract.GetCare()
+}
+
+// failureResponseText is what a failure's row says it does: its response, under its verb when it names one.
+func failureResponseText(failure *v1.EpicFailure) string {
+	if failure.GetVerb() == "" {
+		return failure.GetResponse()
+	}
+	return failure.GetVerb() + ": " + failure.GetResponse()
+}
+
+// premiseIfWrongText is what a premise's row says changes if it is wrong, led by whether what the owner asked for
+// survives it when the contract says.
+func premiseIfWrongText(premise *v1.EpicPremise) string {
+	switch {
+	case premise.Survives == nil:
+		return premise.GetIfWrong()
+	case premise.GetSurvives():
+		return "survives: " + premise.GetIfWrong()
+	default:
+		return "cannot survive: " + premise.GetIfWrong()
+	}
 }
 
 // evidenceText is the evidence a requirement shows: the command its capture runs, then the conclusion the judge checks

@@ -530,6 +530,7 @@ func epicFailureMessages(failures []*enginev1.EpicFailure) []*orreryv1.EpicFailu
 			Text:     failure.GetText(),
 			Rating:   failure.GetRating(),
 			Response: failure.GetResponse(),
+			Verb:     failure.GetVerb(),
 		})
 	}
 	return out
@@ -554,9 +555,10 @@ func epicPremiseMessages(premises []*enginev1.EpicPremise) []*orreryv1.EpicPremi
 	out := make([]*orreryv1.EpicPremise, 0, len(premises))
 	for _, premise := range premises {
 		out = append(out, &orreryv1.EpicPremise{
-			Id:      premise.GetId(),
-			Text:    premise.GetText(),
-			IfWrong: premise.GetIfWrong(),
+			Id:       premise.GetId(),
+			Text:     premise.GetText(),
+			IfWrong:  premise.GetIfWrong(),
+			Survives: premise.Survives,
 		})
 	}
 	return out
