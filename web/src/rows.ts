@@ -1,4 +1,4 @@
-import type { HeadlessSession, Pane, Session } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationContext, HeadlessSession, Pane, Session } from "./gen/orrery/v1/orrery_pb";
 
 // The kind Epics.Archive takes to archive a row: session for a Sessions.List row, and for a pane with an orrery_id,
 // which archives as the session that id names; headless for a headless session; and none for a pane with no
@@ -59,6 +59,15 @@ export interface Row {
   // Whether the row's host does not answer: a pane's Pane.unreachable. Absent reads as false, and a session or headless
   // row is marked by app.tsx from the host status, so it is never set here for one.
   unreachable?: boolean;
+  // The row's context figure, read from its transcript: a Sessions.List row's Session.contextFigure, or a headless
+  // session's HeadlessSession.contextFigure. Absent when none was read, and always absent for a pane row.
+  contextFigure?: ConversationContext;
+}
+
+// figureOf is a session row's context figure as a row carries it: the figure its session read, and no key at all when it
+// read none.
+function figureOf(figure: ConversationContext | undefined): { contextFigure?: ConversationContext } {
+  return figure === undefined ? {} : { contextFigure: figure };
 }
 
 // Panes in a tmux session with this prefix are internal to orrery and are not listed.
@@ -144,6 +153,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       endedAt: Number(session.endedAt),
       started: Number(session.started),
       unbound: false,
+      ...figureOf(session.contextFigure),
     });
   }
   for (const session of headless) {
@@ -173,6 +183,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       endedAt: Number(session.endedAt),
       started: Number(session.started),
       unbound: false,
+      ...figureOf(session.contextFigure),
     });
   }
   return rows;

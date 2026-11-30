@@ -7,6 +7,7 @@ import { Icon, StateGlyph } from "./glyphs";
 import { HostLabel } from "./hostlabel";
 import { ageText, clockText, glyphStateOf, parseTool, quietRow, shortName, stateWaiting, waitingText } from "./inboxrow";
 import type { Row } from "./rows";
+import { contextFigure } from "./strip";
 import { TitleRow } from "./titlerow";
 import { asksThroughDesign, type Convo, changedOf, type Hung, type Project } from "./tree";
 import { projectWaiting } from "./treefilter";
@@ -120,18 +121,19 @@ function NewHereButton({ grow, onClick }: { grow: boolean; onClick: () => void }
 }
 
 // ConvoLine draws one conversation of the page: a button that opens it, with its state's glyph, its title, what it last
-// said or asks, and its age, and under it a DesignWorkCard for each design it works, which holds that design's contracts and
-// epics as its lines (round 8, section 4), then a WorkCard for each other thing the tree hung under it. A conversation with
-// no row of its own is its one thing: its title is that thing's name, or its design's, its glyph is the state its card
-// reads, and it says nothing it last said. A quiet row, waiting but put off or archived, draws the idle glyph, as the inbox
-// row does, and a failed row or an unbound pane draws the broken glyph; a row at rest whose design has questions open is
-// waiting, as the inbox draws it.
+// said or asks, and, beside its age, its context as a percent of its window when its row has a figure; and under it a
+// DesignWorkCard for each design it works, which holds that design's contracts and epics as its lines (round 8, section
+// 4), then a WorkCard for each other thing the tree hung under it. A conversation with no row of its own is its one thing:
+// its title is that thing's name, or its design's, its glyph is the state its card reads, and it says nothing it last
+// said. A quiet row, waiting but put off or archived, draws the idle glyph, as the inbox row does, and a failed row or an
+// unbound pane draws the broken glyph; a row at rest whose design has questions open is waiting, as the inbox draws it.
 function ConvoLine({ convo, now, onOpen }: { convo: Convo; now: number; onOpen: (key: string) => void }): JSX.Element {
   const row = convo.row === null || !asksThroughDesign(convo) ? convo.row : { ...convo.row, state: stateWaiting };
   const designs = convo.designs ?? [];
   const designed = new Set(designs.flatMap((node) => node.hung.map((hung) => hung.key)));
   const loose = convo.hung.filter((hung) => !designed.has(hung.key));
   const own = convo.row === null ? ownLook(convo, now) : null;
+  const context = contextWordsOf(row);
   return (
     <div class="pconv">
       <button type="button" class="pc-row" data-key={convo.key} onClick={() => onOpen(convo.key)}>
@@ -139,6 +141,7 @@ function ConvoLine({ convo, now, onOpen }: { convo: Convo; now: number; onOpen: 
         <span class="t">{row !== null ? row.label : own?.name}</span>
         {row !== null && <Said row={row} now={now} />}
         <span class="end">
+          {context !== "" && <span class="t-label">{context}</span>}
           <span class="id">{ageText(changedOf(convo), now)}</span>
           <Icon name="chevronRight" />
         </span>
@@ -215,6 +218,13 @@ function Said({ row, now }: { row: Row; now: number }): JSX.Element | null {
     return <span class="said">{row.summary}</span>;
   }
   return null;
+}
+
+// contextWordsOf is a row's context as its line says it: its percent of its window, rounded, then the word context. A row
+// with no figure says nothing.
+function contextWordsOf(row: Row | null): string {
+  const figure = row?.contextFigure === undefined ? null : contextFigure(row.contextFigure);
+  return figure === null ? "" : `${Math.round(figure.percent)}% context`;
 }
 
 // countWords is a count with its noun, singular for one.
