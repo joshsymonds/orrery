@@ -185,7 +185,7 @@ func readsHandler(
 		Tmux:       newTmuxClient(t),
 		Push:       newPushStore(t),
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(statusLocalLoad, statusLocalMemory),
+		LocalLoad:  statusLocal(),
 		Hosts:      []*node.Client{fake.client(routingHost), fake.client(statusHostC)},
 		Sessions:   store.NewReader(path),
 		Picker:     picker,

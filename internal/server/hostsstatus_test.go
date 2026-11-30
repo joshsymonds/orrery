@@ -59,10 +59,10 @@ func reportNow() time.Time {
 	return time.Unix(reportUnix, 0)
 }
 
-// statusLocal returns a LocalLoad that reads load and memory.
-func statusLocal(load, memory float64) func() (node.Load, error) {
+// statusLocal returns a LocalLoad that reads statusLocalLoad and statusLocalMemory, the controller's load and memory.
+func statusLocal() func() (node.Load, error) {
 	return func() (node.Load, error) {
-		return node.Load{LoadPercent: load, MemoryPercent: memory}, nil
+		return node.Load{LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory}, nil
 	}
 }
 
@@ -314,7 +314,7 @@ func TestHostsStatusListsEveryHost(t *testing.T) {
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(statusLocalLoad, statusLocalMemory),
+		LocalLoad:  statusLocal(),
 		Hosts:      statusClients(file, instantClocks),
 		Sessions:   store.NewReader(path),
 		Now:        reportNow,
@@ -345,7 +345,7 @@ func TestHostsStatusUnreachableHost(t *testing.T) {
 	handler := statusHandler(t, server.Config{
 		HostName:   routingController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
-		LocalLoad:  statusLocal(statusLocalLoad, statusLocalMemory),
+		LocalLoad:  statusLocal(),
 		Hosts:      statusClients(file, instantClocks),
 		Sessions:   store.NewReader(path),
 		Now:        reportNow,
