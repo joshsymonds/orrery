@@ -337,7 +337,6 @@ fun PaneScreen(
     val unsent = unsentTexts(sentTexts, conversation?.items.orEmpty(), queued = emptyList())
     val entries = remember(conversation, unsent) {
         foldConversation(conversation?.items.orEmpty(), now = nowSeconds) +
-            backgroundEntries(conversation?.background.orEmpty()) +
             unsent.map { message -> ConvoEntry.Sending(message.text) }
     }
     val epicDetails = questionEpicDetails(entries, headEpics.details, client)
@@ -398,6 +397,14 @@ fun PaneScreen(
     val work = workLinksOf(conversationId, designs, steered)
     val stages = remember(client, paneId) { DesignStages(client, scope) }
     val record = SheetRecord(client, conversationId, work, designs, headEpics, contracts, nowSeconds, stages)
+    // What the transcript's design records, epic events and step ends read; a record's link opens the sheet.
+    val transcriptRecords = transcriptDesignRecords(
+        stages,
+        entries,
+        designs.filter { conversationId.isNotEmpty() && it.conversation == conversationId }.map { it.id },
+    )
+    val transcriptNow = remember(paneId, host) { { nowSeconds } }
+    val transcriptWork = TranscriptWork(transcriptRecords, epicDetails, onOpen = { sheet = it }, now = transcriptNow)
     val view = sheetViewOf(sheet, record)
     val workLit = workLitOf(view, work)
     val openWork: (WorkLink) -> Unit = { link -> sheet = if (workLit == link.key) null else SheetSubject.Thing(link) }
@@ -456,6 +463,7 @@ fun PaneScreen(
                         ConversationDesignQuestion(stages, design, question)
                     },
                     find = finding?.let { TranscriptFind(found, foundCurrent, it.step) },
+                    work = transcriptWork,
                     onRead = { readUpTo ->
                         scope.launch(Dispatchers.IO) {
                             try {

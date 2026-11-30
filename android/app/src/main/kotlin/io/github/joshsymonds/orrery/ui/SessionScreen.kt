@@ -196,9 +196,10 @@ internal fun StepTitleRow(
  * sheet's epic and contract bodies open a step, a task's phase or a contract through [onOpenStep], [onOpenPhase] and
  * [onOpenContract], and steer through [onSteered].
  * The conversation follows with each unfinished main-thread block after the items (a thinking block as a line, a text
- * block as a live reply), its background tasks, and each message it sent that the conversation does not hold yet as a
- * sending block, then the open request's Ask after the last item. Above the dock its running tasks are lines (a line opens
- * its task's list, "and N more running" every running task's). The head's epics, designs and host are read while the
+ * block as a live reply) and each message it sent that the conversation does not hold yet as a sending block, then the
+ * open request's Ask after the last item. A running task is no line of the transcript; it is a line there once an item
+ * says it finished. Its design records are lines whose links open the sheet. Above the dock its running tasks are lines
+ * (a line opens its task's list, "and N more running" every running task's). The head's epics, designs and host are read while the
  * screen is started, and the head folds as the pane screen's does. The dock under the
  * conversation says the session's state from the stream, with its controls and its queue; Send posts the
  * draft as a prompt through [SessionSender]. Reading the conversation marks the session seen.
@@ -375,7 +376,6 @@ fun SessionScreen(
         held?.let {
             foldConversation(it.shownItems(), now = nowSeconds) +
                 unfinishedEntries(it.unfinished) +
-                backgroundEntries(it.conversation.background) +
                 unsent.map { message -> ConvoEntry.Sending(message.text) }
         }.orEmpty()
     }
@@ -441,6 +441,10 @@ fun SessionScreen(
     val work = workLinksOf(sessionId, designs, steered)
     val stages = remember(client, sessionId) { DesignStages(client, scope) }
     val record = SheetRecord(client, sessionId, work, designs, headEpics, contracts, nowSeconds, stages)
+    // What the transcript's design records, epic events and step ends read; a record's link opens the sheet.
+    val transcriptRecords = transcriptDesignRecords(stages, entries, designs.filter { it.conversation == sessionId }.map { it.id })
+    val transcriptNow = remember(sessionId) { { nowSeconds } }
+    val transcriptWork = TranscriptWork(transcriptRecords, epicDetails, onOpen = { sheet = it }, now = transcriptNow)
     val view = sheetViewOf(sheet, record)
     val workLit = workLitOf(view, work)
     val openWork: (WorkLink) -> Unit = { link -> sheet = if (workLit == link.key) null else SheetSubject.Thing(link) }
@@ -559,6 +563,7 @@ fun SessionScreen(
                             ConversationDesignQuestion(stages, design, question)
                         },
                         find = finding?.let { TranscriptFind(found, foundCurrent, it.step) },
+                        work = transcriptWork,
                         onRead = { _ ->
                             scope.launch(Dispatchers.IO) {
                                 try {

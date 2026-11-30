@@ -139,7 +139,9 @@ private fun glyphSymbolOf(kind: String): String = when (kind) {
  * A tool call as one line: its tool's glyph, its name and its input, the lines it added and removed when either is above
  * 0 (in the ok and bad tones), then a done or failed mark, or the word running while [running], whose thread is drawn in
  * the live tone. A call with a result opens it under the line on a tap, and a second tap folds it again; a failed result
- * is drawn in the bad tone.
+ * is drawn in the bad tone. A design's or a contract's call is drawn compactly, its short name and the words of its input
+ * a reader needs in reading type (see [compactToolOf]), and [tail], when given, ends its line: the running clock of the
+ * step it started.
  */
 @Composable
 internal fun ToolLine(
@@ -149,9 +151,12 @@ internal fun ToolLine(
     onToggle: (String) -> Unit,
     marks: EntryMarks? = null,
     base: Int = 0,
+    tail: String? = null,
 ) {
     val isOpen = call.id in expanded
     val result = call.result
+    val compact = compactToolOf(call.name, call.input)
+    val input = compact?.words ?: call.input
     val tap: (() -> Unit)? = if (result != null) ({ onToggle(call.id) }) else null
     LineFrame(
         kind = "tool",
@@ -163,25 +168,25 @@ internal fun ToolLine(
                     result,
                     if (call.error) OrreryTokens.Role.bad else OrreryTokens.Ink.two,
                     marks,
-                    base + call.input.length + 1,
+                    base + input.length + 1,
                 )
             }
         },
     ) {
         ToolGlyph(toolGlyphKindOf(call.name))
         Text(
-            text = call.name,
+            text = compact?.name ?: call.name,
             color = OrreryTokens.Ink.two,
             style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
             maxLines = 1,
         )
         // An input that holds a match draws whole, so the match is on the line rather than past its ellipsis.
         FindText(
-            text = markedText(AnnotatedString(call.input), base, marks),
+            text = markedText(AnnotatedString(input), base, marks),
             modifier = Modifier.weight(1f),
             color = OrreryTokens.Ink.three,
-            style = OrreryTokens.Type.code,
-            maxLines = if (holdsMatch(marks, base, call.input.length)) Int.MAX_VALUE else 1,
+            style = if (compact == null) OrreryTokens.Type.code else OrreryTokens.Type.small,
+            maxLines = if (holdsMatch(marks, base, input.length)) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (call.added > 0 || call.removed > 0) {
@@ -193,13 +198,22 @@ internal fun ToolLine(
             call.error -> LineMark("✗", OrreryTokens.Role.bad)
             result != null -> LineMark("✓", OrreryTokens.Role.ok)
         }
+        if (tail != null) {
+            Text(
+                text = tail,
+                modifier = Modifier.testTag("step-clock"),
+                color = OrreryTokens.Role.live,
+                style = OrreryTokens.Type.small,
+                maxLines = 1,
+            )
+        }
     }
 }
 
 /**
  * A run of tool calls as one line: its count, the tools with their counts, the word running while one of its calls
  * (named in [runningIds]) runs, and a trail of one dot per call in call order. A tap opens a line per call under it,
- * and a second tap folds them again. The run is keyed by its first call.
+ * and a second tap folds them again. The run is keyed by its first call. Each call's line ends in what [tailOf] gives it.
  */
 @Composable
 internal fun ToolRun(
@@ -208,6 +222,7 @@ internal fun ToolRun(
     onToggle: (String) -> Unit,
     runningIds: Set<String> = emptySet(),
     marks: EntryMarks? = null,
+    tailOf: (ToolCall) -> String? = { null },
 ) {
     val key = calls.first().id
     val isOpen = key in expanded
@@ -228,6 +243,7 @@ internal fun ToolRun(
                             onToggle = onToggle,
                             marks = marks,
                             base = bases[index],
+                            tail = tailOf(call),
                         )
                     }
                 }
@@ -278,10 +294,13 @@ private fun dotColourOf(call: ToolCall, runningIds: Set<String>): Color = when {
     else -> OrreryTokens.Ink.four
 }
 
-/** Names the calls' tools in order of first appearance, with a count when a name repeats, joined with commas. */
+/**
+ * Names the calls' tools in order of first appearance, with a count when a name repeats, joined with commas. A design's or
+ * a contract's tool goes by its short name, as its line does.
+ */
 private fun toolCounts(calls: List<ToolCall>): String {
     val counts = LinkedHashMap<String, Int>()
-    calls.forEach { counts.merge(it.name, 1, Int::plus) }
+    calls.forEach { counts.merge(shownNameOf(it), 1, Int::plus) }
     return counts.entries.joinToString(", ") { (name, count) ->
         if (count > 1) "$name ×$count" else name
     }
