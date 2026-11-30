@@ -83,11 +83,12 @@ func wantDesignStage() *orreryv1.DesignStage {
 			{
 				Step: designStageResearch, Kind: store.StepResearch, Subject: "Does the scout read the store?",
 				Status: "done", Report: designStageResearchReport, Created: designAnswerTime,
+				Ended: designAnswerTime, Reason: "returned",
 			},
 			{
 				Step: designStageDiscovery, Kind: store.StepDiscovery, Subject: "Find the gaps in the scout.",
 				Status: "done", Report: designStageDiscoveryReturn, Verdict: "REVISE", Counted: true,
-				Created: designStageDiscoveryAt,
+				Created: designStageDiscoveryAt, Ended: designStageDiscoveryAt, Reason: "returned",
 			},
 		},
 		Questions: []*orreryv1.DesignQuestion{{
@@ -336,6 +337,7 @@ func wantStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 		want.Steps = append(want.Steps, &orreryv1.DesignStep{
 			Step: step.GetStep(), Kind: step.GetKind(), Subject: step.GetSubject(), Created: step.GetCreated(),
 			Status: step.GetStatus(), Report: step.GetReport(), Verdict: step.GetVerdict(), Counted: step.GetCounted(),
+			Ended: step.GetEnded(), Reason: step.GetReason(), Reads: wantStepReads(step.GetReads()),
 		})
 	}
 	for _, question := range stage.GetQuestions() {
@@ -353,6 +355,15 @@ func wantStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 			Reason: item.GetReason(), Boundary: item.GetBoundary(), Maker: wantRecordMaker(item.GetMaker()),
 			ClosureWord: item.GetClosureWord(), ClosureNote: item.GetClosureNote(),
 		})
+	}
+	return want
+}
+
+// wantStepReads converts reads, the records of a stage step, to the DesignStepRead messages Get answers, in order.
+func wantStepReads(reads []*enginev1.StageStepRead) []*orreryv1.DesignStepRead {
+	want := make([]*orreryv1.DesignStepRead, 0, len(reads))
+	for _, read := range reads {
+		want = append(want, &orreryv1.DesignStepRead{Contract: read.GetContract(), Version: read.GetVersion()})
 	}
 	return want
 }

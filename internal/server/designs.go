@@ -216,7 +216,8 @@ func designStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 	}
 }
 
-// designStepMessages converts each step of a design's stage to its DesignStep, in the order given.
+// designStepMessages converts each step of a design's stage to its DesignStep, in the order given, with when it ended,
+// why, and the records it read.
 func designStepMessages(steps []*enginev1.StageStep) []*orreryv1.DesignStep {
 	messages := make([]*orreryv1.DesignStep, 0, len(steps))
 	for _, step := range steps {
@@ -229,6 +230,21 @@ func designStepMessages(steps []*enginev1.StageStep) []*orreryv1.DesignStep {
 			Verdict: step.GetVerdict(),
 			Counted: step.GetCounted(),
 			Created: step.GetCreated(),
+			Ended:   step.GetEnded(),
+			Reason:  step.GetReason(),
+			Reads:   designStepReadMessages(step.GetReads()),
+		})
+	}
+	return messages
+}
+
+// designStepReadMessages converts each record a design step read to its DesignStepRead, in the order given.
+func designStepReadMessages(reads []*enginev1.StageStepRead) []*orreryv1.DesignStepRead {
+	messages := make([]*orreryv1.DesignStepRead, 0, len(reads))
+	for _, read := range reads {
+		messages = append(messages, &orreryv1.DesignStepRead{
+			Contract: read.GetContract(),
+			Version:  read.GetVersion(),
 		})
 	}
 	return messages
