@@ -103,6 +103,20 @@ func (f *recordFake) ProposeWorking(
 	return connect.NewResponse(&v1.ProposeWorkingResponse{}), nil
 }
 
+func (f *recordFake) Ask(
+	_ context.Context, req *connect.Request[v1.AskRequest],
+) (*connect.Response[v1.AskResponse], error) {
+	f.record(req.Msg)
+	return connect.NewResponse(&v1.AskResponse{}), nil
+}
+
+func (f *recordFake) Dispose(
+	_ context.Context, req *connect.Request[v1.DisposeRequest],
+) (*connect.Response[v1.DisposeResponse], error) {
+	f.record(req.Msg)
+	return connect.NewResponse(&v1.DisposeResponse{}), nil
+}
+
 // startRecordServer serves the Stage and Contracts services with fake on a sessions socket in a temporary directory. It
 // mounts each service's handler as ServeWith does, since the contracts service takes a concrete store rather than a
 // handler. It returns the clients that dial the socket, and the server stops at cleanup.
