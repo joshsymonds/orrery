@@ -220,7 +220,7 @@ func TestHostBackResumesOnReach(t *testing.T) {
 	live := readoptLive(t, &fakeProcess{})
 	live.dir = dir
 
-	loseFar(t, rig, live, holder.NoExitRecordError{Host: hostBackFar})
+	loseFar(t, rig, live, &holder.NoExitRecordError{Host: hostBackFar})
 	waitEnded(t, rig.noExit(), "interrupted", hostBackReason)
 	// The owner is told of the interruption once the row is held on its host, so the host's return is watched by then.
 	waitNotice(t, rig.sink, hostBackReason)
@@ -264,7 +264,7 @@ func TestHostBackResumesNotQuietOrRepeated(t *testing.T) {
 			live := readoptLive(t, &fakeProcess{})
 			live.dir = dir
 
-			loseFar(t, rig, live, holder.NoExitRecordError{Host: hostBackFar})
+			loseFar(t, rig, live, &holder.NoExitRecordError{Host: hostBackFar})
 			waitEnded(t, rig.noExit(), "interrupted", hostBackReason)
 			notices := waitNotice(t, rig.sink, hostBackReason)
 
@@ -308,7 +308,7 @@ func TestHostBackResumesStaysInterruptedWhileDown(t *testing.T) {
 			live := readoptLive(t, &fakeProcess{})
 			live.dir = dir
 
-			loseFar(t, rig, live, holder.NoExitRecordError{Host: hostBackFar})
+			loseFar(t, rig, live, &holder.NoExitRecordError{Host: hostBackFar})
 			waitEnded(t, rig.noExit(), "interrupted", hostBackReason)
 			waitNotice(t, rig.sink, hostBackReason)
 			if !hostPendingHas(rig.manager) {
@@ -343,7 +343,7 @@ func TestHostBackResumesFailedResumeStaysInterrupted(t *testing.T) {
 
 	// The host reads reachable when the exit is recorded, and unreachable once the pump has ended, so the resume is
 	// refused.
-	loseFar(t, rig, live, holder.NoExitRecordError{Host: hostBackFar, HostGone: true})
+	loseFar(t, rig, live, &holder.NoExitRecordError{Host: hostBackFar, HostGone: true})
 	waitEnded(t, rig.noExit(), "interrupted", hostBackReason)
 	rig.far.Flip(false)
 	close(live.done)
