@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/joshsymonds/orrery/internal/engine/session"
+	"github.com/joshsymonds/orrery/internal/engine/transport"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -591,7 +592,7 @@ func exitChanges(ev session.Exited) store.EngineChanges {
 // exitFailure returns the reason a failed exit records: the errors that ended it and the last non-empty line of its
 // stderr. It reports false for a clean exit.
 func exitFailure(ev session.Exited) (string, bool) {
-	if ev.ExitErr == nil && ev.StreamErr == nil {
+	if cleanExit(ev) {
 		return "", false
 	}
 	reason := errors.Join(ev.ExitErr, ev.StreamErr).Error()
@@ -599,6 +600,15 @@ func exitFailure(ev session.Exited) (string, bool) {
 		reason += ": " + line
 	}
 	return reason, true
+}
+
+// cleanExit reports whether ev is a process that exited on its own with status 0 and whose stdout ended at a line
+// boundary: nothing else ended it.
+func cleanExit(ev session.Exited) bool {
+	if ev.ExitErr != nil {
+		return false
+	}
+	return ev.StreamErr == nil || errors.Is(ev.StreamErr, transport.ErrStdoutEnded)
 }
 
 // lastStderrLine returns the last line of stderr that is not blank, trimmed, or "" when every line is blank.
