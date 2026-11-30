@@ -38,9 +38,9 @@ func epicsNoticesMigrateFixture(t *testing.T, path string) map[string][][]any {
 		{"notice_history", "design"},
 		{"notice_history", "message"},
 	} {
+		const columnQuery = `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`
 		var n int
-		if err := fixture.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, probe.table, probe.column).Scan(&n); err != nil {
+		if err := fixture.QueryRowContext(ctx, columnQuery, probe.table, probe.column).Scan(&n); err != nil {
 			t.Fatalf("probe %s.%s: %v", probe.table, probe.column, err)
 		}
 		if n != 0 {
