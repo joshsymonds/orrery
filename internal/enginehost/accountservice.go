@@ -28,6 +28,7 @@ const (
 	accountProviderMessage    = "provider: want anthropic"
 	accountAPIRefusalMessage  = "That is an API key, not a setup-token. A setup-token starts sk-ant-oat."
 	accountNotSetupMessage    = "That is not a setup-token. A setup-token starts sk-ant-oat."
+	accountBilledProviderMsg  = "provider: empty"
 	accountUnknownMessage     = "account: unknown id"
 	routesRefusedPrefix       = "routes: "
 )
@@ -64,9 +65,11 @@ type accountService struct {
 	accounts *Accounts
 }
 
-// AddAccount stores an account from the request's name, provider and plan, with its token trimmed of surrounding
-// whitespace, created at the clock's time. The token must be a setup-token, one that starts sk-ant-oat: an API key
-// (sk-ant-api) and any other token are refused. It answers the account as stored, which holds no token.
+// AddAccount stores an account from the request's name, provider and plan, created at the clock's time. A request that
+// names a seat adds a billed account, which holds no token, and the store checks the seat (store.Store.AddAccount). A
+// request that names no seat adds a subscription account, with its token trimmed of surrounding whitespace. The token
+// must be a setup-token, one that starts sk-ant-oat: an API key (sk-ant-api) and any other token are refused. It
+// answers the account as stored, which holds no token.
 func (s *accountService) AddAccount(
 	ctx context.Context,
 	req *connect.Request[v1.AddAccountRequest],
@@ -77,31 +80,49 @@ func (s *accountService) AddAccount(
 	if err := checkAccountName(req.Msg.GetName()); err != nil {
 		return nil, err
 	}
-	if req.Msg.GetProvider() != accountProvider {
-		return nil, refuseEpic(connect.CodeInvalidArgument, accountProviderMessage)
+	account, err := newAccountOf(req.Msg)
+	if err != nil {
+		return nil, err
 	}
-	token := strings.TrimSpace(req.Msg.GetToken())
-	if token == "" || strings.ContainsFunc(token, unicode.IsSpace) {
-		return nil, refuseEpic(connect.CodeInvalidArgument, "token: empty or holds whitespace")
-	}
-	if strings.HasPrefix(token, "sk-ant-api") {
-		return nil, refuseEpic(connect.CodeInvalidArgument, accountAPIRefusalMessage)
-	}
-	if !strings.HasPrefix(token, "sk-ant-oat") {
-		return nil, refuseEpic(connect.CodeInvalidArgument, accountNotSetupMessage)
-	}
-	account, err := s.accounts.Store.AddAccount(ctx, store.NewAccount{
-		ID:       s.accounts.accountID(),
-		Name:     req.Msg.GetName(),
-		Provider: accountProvider,
-		Plan:     req.Msg.GetPlan(),
-		Token:    token,
-		Created:  s.accounts.Now().Unix(),
-	})
+	account.ID = s.accounts.accountID()
+	account.Created = s.accounts.Now().Unix()
+	stored, err := s.accounts.Store.AddAccount(ctx, account)
 	if err != nil {
 		return nil, accountStoreError(err)
 	}
-	return connect.NewResponse(&v1.AddAccountResponse{Account: accountOf(account)}), nil
+	return connect.NewResponse(&v1.AddAccountResponse{Account: accountOf(stored)}), nil
+}
+
+// newAccountOf checks the provider and token of an Add request and returns the account it adds, without its id and
+// creation time. A billed request must give a provider; the store refuses a token beside its seat. A subscription
+// request must give the one provider, anthropic, and a setup-token.
+func newAccountOf(msg *v1.AddAccountRequest) (store.NewAccount, error) {
+	if msg.GetSeat() != "" {
+		if strings.TrimSpace(msg.GetProvider()) == "" {
+			return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, accountBilledProviderMsg)
+		}
+		return store.NewAccount{
+			Name:     msg.GetName(),
+			Provider: msg.GetProvider(),
+			Plan:     msg.GetPlan(),
+			Token:    msg.GetToken(),
+			Seat:     msg.GetSeat(),
+		}, nil
+	}
+	if msg.GetProvider() != accountProvider {
+		return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, accountProviderMessage)
+	}
+	token := strings.TrimSpace(msg.GetToken())
+	if token == "" || strings.ContainsFunc(token, unicode.IsSpace) {
+		return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, "token: empty or holds whitespace")
+	}
+	if strings.HasPrefix(token, "sk-ant-api") {
+		return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, accountAPIRefusalMessage)
+	}
+	if !strings.HasPrefix(token, "sk-ant-oat") {
+		return store.NewAccount{}, refuseEpic(connect.CodeInvalidArgument, accountNotSetupMessage)
+	}
+	return store.NewAccount{Name: msg.GetName(), Provider: accountProvider, Plan: msg.GetPlan(), Token: token}, nil
 }
 
 // RenameAccount gives the account named by the request's id the request's name, and answers the account as it stands.
@@ -203,10 +224,16 @@ func checkAccountName(name string) error {
 }
 
 // accountStoreError maps an error from the account store to its refusal: NotFound for an account the store does not
-// hold, and otherwise Internal with a fixed message, so the store's text is never sent.
+// hold, InvalidArgument with the store's refusal for a billed account the store refuses, and otherwise Internal with a
+// fixed message, so the store's text is never sent.
 func accountStoreError(err error) error {
 	if errors.Is(err, store.ErrNoAccount) {
 		return refuseEpic(connect.CodeNotFound, accountUnknownMessage)
+	}
+	if errors.Is(err, store.ErrAccountRefused) {
+		// The store wraps the refusal after ErrAccountRefused and a colon, so the rest of its text names the seat.
+		detail := strings.TrimPrefix(err.Error(), store.ErrAccountRefused.Error()+": ")
+		return refuseEpic(connect.CodeInvalidArgument, detail)
 	}
 	return refuseEpic(connect.CodeInternal, accountStoreMessage)
 }
@@ -220,5 +247,7 @@ func accountOf(account store.Account) *orreryv1.Account {
 		Plan:        account.Plan,
 		Fingerprint: account.Fingerprint,
 		Created:     account.Created,
+		Kind:        account.Kind,
+		Seat:        account.Seat,
 	}
 }

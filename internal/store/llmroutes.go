@@ -19,15 +19,39 @@ const (
 	scopeSubagentModel = "subagent_model"
 )
 
-// ReplaceRoutes stores reg as the route registry, replacing every stored route. When llmroutes.Validate refuses reg,
-// ReplaceRoutes returns an error that matches ErrRoutesRefused and the validation error, and changes nothing.
+// ReplaceRoutes stores reg as the route registry, replacing every stored route. When llmroutes.Validate refuses reg, or
+// reg drops a seat a billed account names or keeps it as a seat that cannot be billed, ReplaceRoutes returns an error
+// that matches ErrRoutesRefused and changes nothing. That error names the seat and the account.
 func (s *Store) ReplaceRoutes(ctx context.Context, reg llmroutes.Registry) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := llmroutes.Validate(reg); err != nil {
 			return fmt.Errorf("%w: %w", ErrRoutesRefused, err)
 		}
+		if err := checkBilledSeats(ctx, queries, reg); err != nil {
+			return fmt.Errorf("%w: %w", ErrRoutesRefused, err)
+		}
 		return replaceRoutes(ctx, queries, reg)
 	})
+}
+
+// checkBilledSeats refuses reg when it drops a seat a billed account names, or keeps that seat as one that cannot be
+// billed. The error names the seat and the account. It reads the billed accounts with queries, in the caller's write.
+func checkBilledSeats(ctx context.Context, queries *sqlcgen.Queries, reg llmroutes.Registry) error {
+	named, err := queries.ListBilledAccountSeats(ctx)
+	if err != nil {
+		return fmt.Errorf("list billed seats: %w", err)
+	}
+	for _, row := range named {
+		i := slices.IndexFunc(reg.Seats, func(seat llmroutes.Seat) bool { return seat.ID == row.Seat })
+		if i < 0 {
+			return fmt.Errorf("seat %q, which billed account %s names, is dropped", row.Seat, row.ID)
+		}
+		if seat := reg.Seats[i]; !billableSeat(seat.AuthMode, seat.Billing) {
+			return fmt.Errorf("seat %q, which billed account %s names, is no longer a metered inject or a sigv4 seat",
+				row.Seat, row.ID)
+		}
+	}
+	return nil
 }
 
 // Routes returns the route registry: its default context, its seats and its contexts, the seats and the contexts in id

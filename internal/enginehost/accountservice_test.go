@@ -66,6 +66,7 @@ func TestAccountServiceAddRenameRemove(t *testing.T) {
 	want := &orreryv1.Account{
 		Id: account.GetId(), Name: "Synthetic account", Provider: "anthropic", Plan: "synthetic-plan",
 		Fingerprint: store.AccountFingerprint("sk-ant-oat01-synthetic-token"), Created: accountTestNow().Unix(),
+		Kind: store.KindSubscription,
 	}
 	if !proto.Equal(account, want) {
 		t.Fatalf("added account = %v, want %v", account, want)

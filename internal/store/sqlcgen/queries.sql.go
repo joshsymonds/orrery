@@ -2428,7 +2428,7 @@ func (q *Queries) GetHeadlineDueSession(ctx context.Context, id string) (GetHead
 }
 
 const getLLMAccount = `-- name: GetLLMAccount :one
-SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts WHERE id = ?
+SELECT id, name, provider, plan, fingerprint, created, kind, seat FROM llm_accounts WHERE id = ?
 `
 
 type GetLLMAccountRow struct {
@@ -2438,6 +2438,8 @@ type GetLLMAccountRow struct {
 	Plan        string
 	Fingerprint string
 	Created     int64
+	Kind        string
+	Seat        string
 }
 
 func (q *Queries) GetLLMAccount(ctx context.Context, id string) (GetLLMAccountRow, error) {
@@ -2450,6 +2452,8 @@ func (q *Queries) GetLLMAccount(ctx context.Context, id string) (GetLLMAccountRo
 		&i.Plan,
 		&i.Fingerprint,
 		&i.Created,
+		&i.Kind,
+		&i.Seat,
 	)
 	return i, err
 }
@@ -5455,7 +5459,7 @@ func (q *Queries) InsertIntegrateRound(ctx context.Context, arg InsertIntegrateR
 }
 
 const insertLLMAccount = `-- name: InsertLLMAccount :exec
-INSERT INTO llm_accounts (id, name, provider, plan, token, fingerprint, created) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO llm_accounts (id, name, provider, plan, token, fingerprint, created, kind, seat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLLMAccountParams struct {
@@ -5466,6 +5470,8 @@ type InsertLLMAccountParams struct {
 	Token       string
 	Fingerprint string
 	Created     int64
+	Kind        string
+	Seat        string
 }
 
 func (q *Queries) InsertLLMAccount(ctx context.Context, arg InsertLLMAccountParams) error {
@@ -5477,6 +5483,8 @@ func (q *Queries) InsertLLMAccount(ctx context.Context, arg InsertLLMAccountPara
 		arg.Token,
 		arg.Fingerprint,
 		arg.Created,
+		arg.Kind,
+		arg.Seat,
 	)
 	return err
 }
@@ -10962,7 +10970,7 @@ func (q *Queries) ListLLMAccountTokens(ctx context.Context) ([]ListLLMAccountTok
 }
 
 const listLLMAccounts = `-- name: ListLLMAccounts :many
-SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts ORDER BY created, id
+SELECT id, name, provider, plan, fingerprint, created, kind, seat FROM llm_accounts ORDER BY created, id
 `
 
 type ListLLMAccountsRow struct {
@@ -10972,6 +10980,8 @@ type ListLLMAccountsRow struct {
 	Plan        string
 	Fingerprint string
 	Created     int64
+	Kind        string
+	Seat        string
 }
 
 func (q *Queries) ListLLMAccounts(ctx context.Context) ([]ListLLMAccountsRow, error) {
@@ -10990,6 +11000,8 @@ func (q *Queries) ListLLMAccounts(ctx context.Context) ([]ListLLMAccountsRow, er
 			&i.Plan,
 			&i.Fingerprint,
 			&i.Created,
+			&i.Kind,
+			&i.Seat,
 		); err != nil {
 			return nil, err
 		}

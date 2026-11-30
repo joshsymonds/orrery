@@ -122,6 +122,7 @@ func TestAccountsRoundTripThroughServe(t *testing.T) {
 		Plan:        "synthetic-plan",
 		Fingerprint: store.AccountFingerprint(token),
 		Created:     accountsEngineTime,
+		Kind:        store.KindSubscription,
 	}
 	if !proto.Equal(added.Msg.GetAccount(), want) {
 		t.Fatalf("Add answered %v, want %v", added.Msg.GetAccount(), want)
