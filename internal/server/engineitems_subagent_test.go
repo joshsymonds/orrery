@@ -53,7 +53,10 @@ func writeSubAgentLines(t *testing.T, s *store.Store) []*orreryv1.ConversationIt
 		{Kind: "reply", Time: eventAt, Text: "Delegating."},
 		{Kind: "tool", Time: eventAt, Tool: "Agent", Input: "survey the build", Id: subAgentParent},
 		{Kind: "tool", Time: eventAt, Tool: "Edit", Input: "/x/a.go", Id: "toolu_inner", Parent: subAgentParent},
-		{Kind: "result", Time: eventAt, Id: "toolu_inner", Text: "edited", Added: 3, Removed: 1, Parent: subAgentParent},
+		{
+			Kind: "result", Time: eventAt, Id: "toolu_inner", Text: "edited", Added: 3, Removed: 1,
+			Parent: subAgentParent,
+		},
 		{Kind: "result", Time: eventAt, Id: subAgentParent, Text: "surveyed"},
 		{Kind: "reply", Time: eventAt, Text: "Done."},
 	}
