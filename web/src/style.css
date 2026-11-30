@@ -2942,6 +2942,10 @@ button.block:hover { --ground: var(--o-surface-raised); }
 .design-steelman .finding .fwho .why { min-width: 0; color: var(--o-ink-2); overflow-wrap: anywhere; }
 .design-steelman .finding .fb { padding: 0; background: none; }
 .design-steelman .finding .ff { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o-space-8); }
+/* A decision's form: its words take a line of their own over its buttons, and the words box is the field's own text. */
+.design-steelman .finding .ff .form-row { flex: 1 1 100%; }
+.design-steelman .finding .field.area textarea { width: 100%; min-height: calc(var(--o-type-body-line) * 3 + var(--o-space-16)); padding: 0; border: 0; border-radius: 0; background: none; color: var(--o-ink-1); font: var(--o-type-body); outline: 0; resize: vertical; }
+.design-steelman .finding > .menu { justify-self: start; }
 @media (width < 760px) {
   .design-steelman .finding .fh { flex-wrap: wrap; }
   .design-steelman .finding .imp { flex-basis: 100%; order: 3; }

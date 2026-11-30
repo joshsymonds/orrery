@@ -31,6 +31,7 @@ import type {
   DesignSteelmanReturn,
 } from "./gen/orrery/v1/designs_pb";
 import { Icon, type IconName, StateGlyph } from "./glyphs";
+import { Menu } from "./menu";
 import { noticeClock } from "./noticewords";
 import { whoOf } from "./stagewho";
 
@@ -245,6 +246,53 @@ const dispositionLooks: Readonly<Record<string, { word: string; verb: string; to
 // afterClosure are the dispositions an item takes once closure has run.
 const afterClosure: readonly string[] = ["revised_after_closure", "accepted_as_risk"];
 
+// FindingDisposition is a disposition the owner gives a finding: adopted, rejected or deferred before the ledger freezes,
+// and accepted as a risk or revised after closure once it has.
+export type FindingDisposition = "adopted" | "rejected" | "deferred" | "accepted_as_risk" | "revised_after_closure";
+
+// DisposeFinding gives the owner's disposition of a finding to the engine, with its reason, or with its boundary when it is
+// deferred. It rejects with the refusal's message, and resolves once the page has read the design again.
+export type DisposeFinding = (item: string, disposition: FindingDisposition, reason: string, boundary: string) => Promise<void>;
+
+// FormChoice is a choice on a finding that opens a form for its words: the disposition it gives, whether its words are the
+// boundary or the reason, the form's label over its box, and the words of its primary button, which name the finding.
+type FormChoice = "reject" | "defer" | "accepted_as_risk" | "revised_after_closure";
+const formChoices: Readonly<
+  Record<FormChoice, { disposition: FindingDisposition; boundary: boolean; label: string; primary: (id: string) => string }>
+> = {
+  reject: { disposition: "rejected", boundary: false, label: "Why it is rejected", primary: (id) => `Reject ${id}` },
+  defer: {
+    disposition: "deferred",
+    boundary: true,
+    label: "Deferred until: the boundary that reopens it",
+    primary: (id) => `Defer ${id}`,
+  },
+  accepted_as_risk: {
+    disposition: "accepted_as_risk",
+    boundary: false,
+    label: "Why it is accepted as a risk",
+    primary: (id) => `Accept ${id} as a risk`,
+  },
+  revised_after_closure: {
+    disposition: "revised_after_closure",
+    boundary: false,
+    label: "What was revised, and why",
+    primary: (id) => `Mark ${id} revised`,
+  },
+};
+
+// afterClosureChoices are the two choices an open finding offers once the ledger has frozen, in the order they are offered.
+const afterClosureChoices: readonly { choice: FormChoice; label: string; icon: IconName }[] = [
+  { choice: "accepted_as_risk", label: "Accept as a risk, with a reason…", icon: "warn" },
+  { choice: "revised_after_closure", label: "Revised after closure, with a reason…", icon: "edit" },
+];
+
+// Decide is the choice a finding's controls have open: none, the menu of its choices before the freeze, or one choice's form.
+type Decide = "" | "menu" | FormChoice;
+
+// decideFailedLine is a refused decision's words when its call fails without a message.
+const decideFailedLine = "Not decided. Nothing changed.";
+
 // verbOf is a disposition's verb in a by-line: its look's, or the word with its first letter upper case when it has none.
 function verbOf(disposition: string): string {
   return dispositionLooks[disposition]?.verb ?? disposition.charAt(0).toUpperCase() + disposition.slice(1);
@@ -318,13 +366,14 @@ function Affects({ item }: { item: DesignLedgerItem }): JSX.Element {
 }
 
 // FindingProps are a finding, whether the ledger is frozen, whether it is drawn open even once settled (a concern closure
-// raised is), and the composer's About it may become.
+// raised is), the composer's About it may become, and the owner's disposition of it.
 interface FindingProps {
   item: DesignLedgerItem;
   frozen: boolean;
   unfolded?: boolean;
   onAbout?: (about: RowAbout) => void;
   aboutId?: string;
+  onDispose?: DisposeFinding;
 }
 
 // Finding draws one of the steelman's findings (round 8, Finding) on the well's ground: its id, its impact, a lock while
@@ -333,10 +382,17 @@ interface FindingProps {
 // it says so. Then what it affects, its evidence, its smallest change, closure's word and note, and, once closure has run,
 // the after-closure row. An open finding is on the attention rail and offers to talk about it in the composer; one the
 // Director decided is on the engine's rail. A settled finding folds to its head and who settled it, and its head opens and
-// shuts the rest.
-function Finding({ item, frozen, unfolded = false, onAbout, aboutId }: FindingProps): JSX.Element {
+// shuts the rest. With onDispose, the finding's controls sit beside its talk: before the freeze, decide it here (or
+// differently, once settled) for a menu of adopt, reject with a reason, or defer with a boundary; after it, an open
+// finding offers accept as a risk or revise after closure, each with its reason. A refused decision keeps its form open
+// and shows the refusal under the finding.
+function Finding({ item, frozen, unfolded = false, onAbout, aboutId, onDispose }: FindingProps): JSX.Element {
   const settled = item.disposition !== "open";
   const [open, setOpen] = useState(!settled || unfolded);
+  const [decide, setDecide] = useState<Decide>("");
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [refusal, setRefusal] = useState("");
   const look = dispositionLooks[item.disposition] ?? {
     word: item.disposition,
     verb: verbOf(item.disposition),
@@ -346,6 +402,37 @@ function Finding({ item, frozen, unfolded = false, onAbout, aboutId }: FindingPr
   const who = whoOf(item.maker?.kind ?? "");
   const byWho = who === "director" ? "director" : "you";
   const earlier = item.dispositions.slice(0, -1);
+  // offered is whether the finding's decide controls are drawn: before the freeze on any open finding or any settled one the
+  // owner may change, after it on an open one only. current is the choice whose menu or form is open, if the freeze has not
+  // overtaken it: before the freeze a form for an after-closure choice has no place, and after it neither the menu nor a
+  // form for the choices before it.
+  const offered = open && onDispose !== undefined && (!frozen || !settled);
+  const afterChoice = afterClosureChoices.some((after) => after.choice === decide);
+  const current: Decide = afterChoice === frozen ? decide : "";
+  const formOf = current === "" || current === "menu" ? null : formChoices[current];
+  const choose = (next: Decide) => {
+    setDecide(next);
+    setDraft("");
+    setRefusal("");
+  };
+  // decideWith gives the finding a disposition with its words, which are its reason or its boundary. A call that lands
+  // closes the form, and the page reads the design again; a refused call keeps the form and its words, and shows the refusal.
+  async function decideWith(disposition: FindingDisposition, reason: string, boundary: string): Promise<void> {
+    if (onDispose === undefined || sending) {
+      return;
+    }
+    setSending(true);
+    setRefusal("");
+    try {
+      await onDispose(item.id, disposition, reason, boundary);
+      setDecide("");
+      setDraft("");
+    } catch (error) {
+      setRefusal(error instanceof Error && error.message !== "" ? error.message : decideFailedLine);
+    }
+    setSending(false);
+  }
+  const talkOffered = !settled && !frozen && onAbout !== undefined;
   const classes = ["finding", item.disposition, settled && who === "director" && "convo", !open && "folded"].filter(Boolean).join(" ");
   const head = (
     <>
@@ -474,15 +561,76 @@ function Finding({ item, frozen, unfolded = false, onAbout, aboutId }: FindingPr
           )}
         </div>
       )}
-      {!settled && !frozen && onAbout !== undefined && (
+      {open && (talkOffered || offered) && (
         <div class="ff quiet">
-          <span class={aboutId === item.id ? "say on" : "say"}>
-            <button type="button" class="ctl" onClick={() => onAbout({ id: item.id, text: item.impact })}>
-              <Icon name="chat" />
-              <span>Talk about this finding</span>
+          {talkOffered && (
+            <span class={aboutId === item.id ? "say on" : "say"}>
+              <button type="button" class="ctl" onClick={() => onAbout?.({ id: item.id, text: item.impact })}>
+                <Icon name="chat" />
+                <span>Talk about this finding</span>
+              </button>
+            </span>
+          )}
+          {offered && !frozen && (
+            <button
+              type="button"
+              class="ctl"
+              aria-expanded={current === "menu"}
+              title="Adopt, reject with a reason, or defer with a boundary. The Director is told."
+              onClick={() => choose(current === "menu" ? "" : "menu")}
+            >
+              <Icon name="edit" />
+              <span>{settled ? "Decide it differently" : "Decide it here"}</span>
             </button>
-          </span>
+          )}
+          {offered &&
+            frozen &&
+            afterClosureChoices.map((after) => (
+              <button key={after.choice} type="button" class="ctl" onClick={() => choose(after.choice)}>
+                <Icon name={after.icon} />
+                <span>{after.label}</span>
+              </button>
+            ))}
         </div>
+      )}
+      {offered && current === "menu" && (
+        <Menu
+          items={[
+            { label: "Adopt", icon: "check", onSelect: () => void decideWith("adopted", "", "") },
+            { label: "Reject, with a reason…", icon: "cross", onSelect: () => choose("reject") },
+            { label: "Defer, with a boundary…", icon: "clock", onSelect: () => choose("defer") },
+          ]}
+        />
+      )}
+      {offered && formOf !== null && (
+        <div class="ff">
+          <div class="form-row grow">
+            <span class="t-label">{formOf.label}</span>
+            <div class="field area focused">
+              <textarea aria-label={formOf.label} value={draft} onInput={(event) => setDraft(event.currentTarget.value)} />
+            </div>
+          </div>
+          <button
+            type="button"
+            class="btn primary"
+            disabled={sending || draft.trim() === ""}
+            onClick={() => {
+              const words = draft.trim();
+              void decideWith(formOf.disposition, formOf.boundary ? "" : words, formOf.boundary ? words : "");
+            }}
+          >
+            {formOf.primary(item.id)}
+          </button>
+          <button type="button" class="btn quiet" onClick={() => choose("")}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {refusal !== "" && (
+        <p class="inote error" role="alert">
+          <Icon name="warn" />
+          <span>{refusal}</span>
+        </p>
       )}
     </div>
   );
@@ -512,6 +660,7 @@ function Ledger(props: {
   log: readonly DesignLogLine[];
   onAbout?: (about: RowAbout) => void;
   aboutId?: string;
+  onDispose?: DisposeFinding;
 }): JSX.Element | null {
   const { stage, items, log } = props;
   if (items.length === 0) {
@@ -545,7 +694,14 @@ function Ledger(props: {
         {why !== "" && <span class="rest">{why}</span>}
       </div>
       {items.map((item) => (
-        <Finding key={item.id} item={item} frozen={stage.frozen} onAbout={props.onAbout} aboutId={props.aboutId} />
+        <Finding
+          key={item.id}
+          item={item}
+          frozen={stage.frozen}
+          onAbout={props.onAbout}
+          aboutId={props.aboutId}
+          onDispose={props.onDispose}
+        />
       ))}
     </div>
   );
@@ -593,12 +749,15 @@ function endLineOf(stage: DesignStage, log: readonly DesignLogLine[]): { text: s
 
 // DesignSteelmanProps are the design's stage, its log (for when the ledger froze, when each finding was decided and what
 // closure was told changed), now for the running clocks, and the composer's About a finding may become.
+// onDispose gives the owner's disposition of a finding (Designs.Dispose), which its controls call with the words it
+// takes; absent, the findings offer no decision.
 export interface DesignSteelmanProps {
   stage: DesignStage;
   log: readonly DesignLogLine[];
   now: number;
   onAbout?: (about: RowAbout) => void;
   aboutId?: string;
+  onDispose?: DisposeFinding;
 }
 
 // DesignSteelman draws a design's Steelman section (round 8, The steelman). Nothing on it starts a pass: the Director runs
@@ -608,7 +767,7 @@ export interface DesignSteelmanProps {
 // head, what it asks for, and its evidence and coverage; then the steelman's last line. Each pass is drawn from its kept
 // typed return. A pass that came back blocked or failed says so, and that the pass is still left. A stage with no
 // steelman step and no ledger item draws nothing.
-export function DesignSteelman({ stage, log, now, onAbout, aboutId }: DesignSteelmanProps): JSX.Element | null {
+export function DesignSteelman({ stage, log, now, onAbout, aboutId, onDispose }: DesignSteelmanProps): JSX.Element | null {
   const discoverySteps = passStepsOf(stage, "discovery");
   const closureSteps = passStepsOf(stage, "closure");
   if (discoverySteps.length === 0 && closureSteps.length === 0 && stage.ledger.length === 0 && !stage.closureSkipped) {
@@ -650,7 +809,7 @@ export function DesignSteelman({ stage, log, now, onAbout, aboutId }: DesignStee
           <span>No findings. Nothing to change, and closure has nothing to check.</span>
         </p>
       )}
-      <Ledger stage={stage} items={findings} log={log} onAbout={onAbout} aboutId={aboutId} />
+      <Ledger stage={stage} items={findings} log={log} onAbout={onAbout} aboutId={aboutId} onDispose={onDispose} />
       {found !== undefined && <Coverage pass={found} />}
       {closure.kind !== "none" && (
         <div class="ss-closure" aria-label="Closure">
@@ -674,7 +833,13 @@ export function DesignSteelman({ stage, log, now, onAbout, aboutId }: DesignStee
                 <span class="n">{String(concerns.length)}</span>
               </div>
               {concerns.map((item) => (
-                <Finding key={item.id} item={withConcern(item, closed)} frozen={true} unfolded={true} />
+                <Finding
+                  key={item.id}
+                  item={withConcern(item, closed)}
+                  frozen={true}
+                  unfolded={true}
+                  onDispose={onDispose}
+                />
               ))}
             </div>
           )}
