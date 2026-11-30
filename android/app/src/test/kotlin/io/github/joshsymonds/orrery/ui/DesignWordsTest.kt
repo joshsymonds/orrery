@@ -15,6 +15,7 @@ import io.github.joshsymonds.orrery.api.DesignLogRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
+import io.github.joshsymonds.orrery.api.DesignRowRefRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
 import io.github.joshsymonds.orrery.api.DesignStartAfterRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
@@ -393,14 +394,21 @@ class DesignWordsTest {
 
     // ---------- the steelman ----------
 
+    // Replaces the test of the report's JSON read as a return: round8-steelman-records serves the return typed on its step,
+    // so the page no longer parses the report, and that parser is gone.
     @Test
-    fun aSteelmanReturnIsReadAsItsFields() {
-        val read = steelmanReturnOf(
-            """{"verdict":"READY","strongest_case":"one store","strongest_alternative":"two stores, when it grows","evidence_and_coverage":"read all four","ledger":[{"id":"D1","word":"satisfied","note":"ok"}],"concerns":[]}""",
+    fun aFindingsRowsAreGroupedByTheirContractInTheOrderTheyAreGiven() {
+        val rows = listOf(
+            DesignRowRefRow("example-owner/lock-schedule", "R1"),
+            DesignRowRefRow("example-owner/gate-alarm", "R3"),
+            DesignRowRefRow("example-owner/lock-schedule", "R2"),
         )
 
-        assertEquals(SteelmanReturn("READY", "one store", "two stores, when it grows", "read all four", listOf(ReturnLedgerRow("D1", "satisfied", "ok")), emptyList()), read)
-        assertNull(steelmanReturnOf("""{"strongest_case":"no verdict"}"""))
+        assertEquals(
+            listOf(AffectsGroup("example-owner/lock-schedule", listOf("R1", "R2")), AffectsGroup("example-owner/gate-alarm", listOf("R3"))),
+            affectsGroupsOf(rows),
+        )
+        assertEquals(emptyList<AffectsGroup>(), affectsGroupsOf(emptyList()))
     }
 
     @Test

@@ -7,6 +7,7 @@ import io.github.joshsymonds.orrery.api.DesignLedgerItemRow
 import io.github.joshsymonds.orrery.api.DesignLogRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
+import io.github.joshsymonds.orrery.api.DesignRowRefRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
 import org.json.JSONArray
@@ -199,42 +200,6 @@ internal enum class Pass(val kind: String, val title: String) { DISCOVERY("disco
 /** A design's steps of one steelman pass, oldest first. */
 internal fun passStepsOf(stage: DesignStageRow, pass: Pass): List<DesignStepRow> = stage.steps.filter { it.kind == pass.kind }
 
-/** One row of a steelman return's ledger: an item's id, closure's word on it and its note. */
-internal data class ReturnLedgerRow(val id: String, val word: String, val note: String)
-
-/** One concern a closure return raised: its id, the contract it concerns and its text. */
-internal data class ReturnConcern(val id: String, val contract: String, val text: String)
-
-/** A steelman pass's return as internal/stage/steelman.json names its fields. */
-internal data class SteelmanReturn(
-    val verdict: String,
-    val strongestCase: String,
-    val strongestAlternative: String,
-    val evidenceAndCoverage: String,
-    val ledger: List<ReturnLedgerRow>,
-    val concerns: List<ReturnConcern>,
-)
-
-// objectsOf are the objects of a decoded array, each read by its fields; an entry that is not an object is left out.
-private fun <T> objectsOf(value: Any?, read: (JSONObject) -> T): List<T> {
-    val array = value as? JSONArray ?: return emptyList()
-    return (0 until array.length()).mapNotNull { array.opt(it) as? JSONObject }.map(read)
-}
-
-/** [text] read as the steelman's return: an object with a verdict. Null for any text that is not that return. */
-internal fun steelmanReturnOf(text: String): SteelmanReturn? {
-    val json = objectOf(text) ?: return null
-    val verdict = json.opt("verdict") as? String ?: return null
-    return SteelmanReturn(
-        verdict = verdict,
-        strongestCase = textOf(json, "strongest_case"),
-        strongestAlternative = textOf(json, "strongest_alternative"),
-        evidenceAndCoverage = textOf(json, "evidence_and_coverage"),
-        ledger = objectsOf(json.opt("ledger")) { ReturnLedgerRow(textOf(it, "id"), textOf(it, "word"), textOf(it, "note")) },
-        concerns = objectsOf(json.opt("concerns")) { ReturnConcern(textOf(it, "id"), textOf(it, "contract"), textOf(it, "text")) },
-    )
-}
-
 /** The verdict of a pass that examined nothing: it does not use the budget. */
 internal const val BLOCKED_VERDICT = "BLOCKED"
 
@@ -316,6 +281,13 @@ internal fun discoveryItemsOf(stage: DesignStageRow): List<DesignLedgerItemRow> 
 
 /** The concerns closure raised. */
 internal fun closureItemsOf(stage: DesignStageRow): List<DesignLedgerItemRow> = stage.ledger.filter { it.origin == "closure" }
+
+/** The rows a finding affects in one [contract], in the order they are given. */
+internal data class AffectsGroup(val contract: String, val rows: List<String>)
+
+/** The rows an item affects grouped by their contract: each contract once, in the order the rows first name it. */
+internal fun affectsGroupsOf(rows: List<DesignRowRefRow>): List<AffectsGroup> =
+    rows.groupBy({ it.contract }, { it.row }).map { (contract, ids) -> AffectsGroup(contract, ids) }
 
 /** The findings that wait on the owner: open, in a ledger that is not frozen. */
 internal fun waitingFindingsOf(stage: DesignStageRow): List<DesignLedgerItemRow> =
