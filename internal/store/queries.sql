@@ -471,10 +471,10 @@ INSERT INTO grants (id, project, client_pid, client_start, pools, command, grant
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertGrantMember :exec
-INSERT INTO grant_members (member, grant_id, pool, position) VALUES (?, ?, ?, ?);
+INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, ?, ?, ?, ?);
 
 -- name: CountMemberGrants :one
-SELECT COUNT(*) FROM grant_members WHERE member = ?;
+SELECT COUNT(*) FROM grant_members WHERE host = ? AND member = ?;
 
 -- name: DeleteGrantMembers :exec
 DELETE FROM grant_members WHERE grant_id = ?;
@@ -489,13 +489,19 @@ SELECT * FROM grants ORDER BY granted, id;
 SELECT * FROM grant_members ORDER BY grant_id, position;
 
 -- name: InsertHold :exec
-INSERT OR IGNORE INTO holds (member, since) VALUES (?, ?);
+INSERT OR IGNORE INTO holds (host, member, since) VALUES (?, ?, ?);
 
 -- name: DeleteHold :exec
-DELETE FROM holds WHERE member = ?;
+DELETE FROM holds WHERE host = ? AND member = ?;
 
 -- name: ListHolds :many
-SELECT * FROM holds ORDER BY member;
+SELECT * FROM holds ORDER BY member, host;
+
+-- name: ListUnhostedHolds :many
+SELECT member, since FROM holds WHERE host = '' ORDER BY member;
+
+-- name: DeleteUnhostedHolds :exec
+DELETE FROM holds WHERE host = '';
 
 -- name: UpsertPendingNotice :exec
 INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host)

@@ -74,16 +74,6 @@ CREATE TABLE grants (
     pools TEXT NOT NULL,
     granted INTEGER NOT NULL
 , command TEXT NOT NULL DEFAULT '[]', holder TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
-CREATE TABLE grant_members (
-    member TEXT PRIMARY KEY,
-    grant_id TEXT NOT NULL,
-    pool TEXT NOT NULL,
-    position INTEGER NOT NULL
-);
-CREATE TABLE holds (
-    member TEXT PRIMARY KEY,
-    since INTEGER NOT NULL
-);
 CREATE TABLE pending_notices (
     id INTEGER PRIMARY KEY,
     pane TEXT NOT NULL,
@@ -1287,6 +1277,20 @@ CREATE TABLE put_off_questions (
     host TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (kind, host, session_id, question)
 );
+CREATE TABLE "grant_members" (
+    host TEXT NOT NULL,
+    member TEXT NOT NULL,
+    grant_id TEXT NOT NULL,
+    pool TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (host, member)
+);
+CREATE TABLE "holds" (
+    host TEXT NOT NULL,
+    member TEXT NOT NULL,
+    since INTEGER NOT NULL,
+    PRIMARY KEY (host, member)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1340,6 +1344,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (143,14
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (144,155,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (145,156,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (146,157,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (147,158,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);

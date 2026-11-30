@@ -626,11 +626,16 @@ func (q *Queries) CountLabelledSteps(ctx context.Context) ([]CountLabelledStepsR
 }
 
 const countMemberGrants = `-- name: CountMemberGrants :one
-SELECT COUNT(*) FROM grant_members WHERE member = ?
+SELECT COUNT(*) FROM grant_members WHERE host = ? AND member = ?
 `
 
-func (q *Queries) CountMemberGrants(ctx context.Context, member string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countMemberGrants, member)
+type CountMemberGrantsParams struct {
+	Host   string
+	Member string
+}
+
+func (q *Queries) CountMemberGrants(ctx context.Context, arg CountMemberGrantsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countMemberGrants, arg.Host, arg.Member)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -997,11 +1002,16 @@ func (q *Queries) DeleteGrantMembers(ctx context.Context, grantID string) error 
 }
 
 const deleteHold = `-- name: DeleteHold :exec
-DELETE FROM holds WHERE member = ?
+DELETE FROM holds WHERE host = ? AND member = ?
 `
 
-func (q *Queries) DeleteHold(ctx context.Context, member string) error {
-	_, err := q.db.ExecContext(ctx, deleteHold, member)
+type DeleteHoldParams struct {
+	Host   string
+	Member string
+}
+
+func (q *Queries) DeleteHold(ctx context.Context, arg DeleteHoldParams) error {
+	_, err := q.db.ExecContext(ctx, deleteHold, arg.Host, arg.Member)
 	return err
 }
 
@@ -1188,6 +1198,15 @@ type DeleteStaleEngineTextParams struct {
 
 func (q *Queries) DeleteStaleEngineText(ctx context.Context, arg DeleteStaleEngineTextParams) error {
 	_, err := q.db.ExecContext(ctx, deleteStaleEngineText, arg.Cutoff, arg.Live)
+	return err
+}
+
+const deleteUnhostedHolds = `-- name: DeleteUnhostedHolds :exec
+DELETE FROM holds WHERE host = ''
+`
+
+func (q *Queries) DeleteUnhostedHolds(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteUnhostedHolds)
 	return err
 }
 
@@ -5442,10 +5461,11 @@ func (q *Queries) InsertGrant(ctx context.Context, arg InsertGrantParams) error 
 }
 
 const insertGrantMember = `-- name: InsertGrantMember :exec
-INSERT INTO grant_members (member, grant_id, pool, position) VALUES (?, ?, ?, ?)
+INSERT INTO grant_members (host, member, grant_id, pool, position) VALUES (?, ?, ?, ?, ?)
 `
 
 type InsertGrantMemberParams struct {
+	Host     string
 	Member   string
 	GrantID  string
 	Pool     string
@@ -5454,6 +5474,7 @@ type InsertGrantMemberParams struct {
 
 func (q *Queries) InsertGrantMember(ctx context.Context, arg InsertGrantMemberParams) error {
 	_, err := q.db.ExecContext(ctx, insertGrantMember,
+		arg.Host,
 		arg.Member,
 		arg.GrantID,
 		arg.Pool,
@@ -5463,16 +5484,17 @@ func (q *Queries) InsertGrantMember(ctx context.Context, arg InsertGrantMemberPa
 }
 
 const insertHold = `-- name: InsertHold :exec
-INSERT OR IGNORE INTO holds (member, since) VALUES (?, ?)
+INSERT OR IGNORE INTO holds (host, member, since) VALUES (?, ?, ?)
 `
 
 type InsertHoldParams struct {
+	Host   string
 	Member string
 	Since  int64
 }
 
 func (q *Queries) InsertHold(ctx context.Context, arg InsertHoldParams) error {
-	_, err := q.db.ExecContext(ctx, insertHold, arg.Member, arg.Since)
+	_, err := q.db.ExecContext(ctx, insertHold, arg.Host, arg.Member, arg.Since)
 	return err
 }
 
@@ -10705,7 +10727,7 @@ func (q *Queries) ListEvidenceRuns(ctx context.Context, epic string) ([]Evidence
 }
 
 const listGrantMembers = `-- name: ListGrantMembers :many
-SELECT member, grant_id, pool, position FROM grant_members ORDER BY grant_id, position
+SELECT host, member, grant_id, pool, position FROM grant_members ORDER BY grant_id, position
 `
 
 func (q *Queries) ListGrantMembers(ctx context.Context) ([]GrantMember, error) {
@@ -10718,6 +10740,7 @@ func (q *Queries) ListGrantMembers(ctx context.Context) ([]GrantMember, error) {
 	for rows.Next() {
 		var i GrantMember
 		if err := rows.Scan(
+			&i.Host,
 			&i.Member,
 			&i.GrantID,
 			&i.Pool,
@@ -10995,7 +11018,7 @@ func (q *Queries) ListHolderPrompts(ctx context.Context, id string) ([]ListHolde
 }
 
 const listHolds = `-- name: ListHolds :many
-SELECT member, since FROM holds ORDER BY member
+SELECT host, member, since FROM holds ORDER BY member, host
 `
 
 func (q *Queries) ListHolds(ctx context.Context) ([]Hold, error) {
@@ -11007,7 +11030,7 @@ func (q *Queries) ListHolds(ctx context.Context) ([]Hold, error) {
 	var items []Hold
 	for rows.Next() {
 		var i Hold
-		if err := rows.Scan(&i.Member, &i.Since); err != nil {
+		if err := rows.Scan(&i.Host, &i.Member, &i.Since); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -13980,6 +14003,38 @@ func (q *Queries) ListUnfinishedEngineText(ctx context.Context) ([]EngineText, e
 			&i.Kind,
 			&i.Text,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnhostedHolds = `-- name: ListUnhostedHolds :many
+SELECT member, since FROM holds WHERE host = '' ORDER BY member
+`
+
+type ListUnhostedHoldsRow struct {
+	Member string
+	Since  int64
+}
+
+func (q *Queries) ListUnhostedHolds(ctx context.Context) ([]ListUnhostedHoldsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnhostedHolds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnhostedHoldsRow
+	for rows.Next() {
+		var i ListUnhostedHoldsRow
+		if err := rows.Scan(&i.Member, &i.Since); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

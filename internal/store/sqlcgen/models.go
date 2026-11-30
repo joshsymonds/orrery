@@ -1118,6 +1118,7 @@ type Grant struct {
 }
 
 type GrantMember struct {
+	Host     string
 	Member   string
 	GrantID  string
 	Pool     string
@@ -1125,6 +1126,7 @@ type GrantMember struct {
 }
 
 type Hold struct {
+	Host   string
 	Member string
 	Since  int64
 }

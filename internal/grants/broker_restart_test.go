@@ -240,7 +240,7 @@ func TestTickEndsKeptGrantWhoseClientDies(t *testing.T) {
 	clients.setAlive(livePID, false)
 	exits.signal(t, clientKey(livePID))
 	granted := waiter.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("waiter got %+v, want m1 once the dead client's grant ends", granted)
 	}
 	if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != granted.ID {
@@ -289,7 +289,7 @@ func TestRestartEndsGrantWhosePidNowBelongsToAnotherProcess(t *testing.T) {
 		t.Fatalf("waiter event = %+v, want position 1", e)
 	}
 	granted := waiter.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("waiter got %+v, want m1, free once the reused grant ends", granted)
 	}
 	if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != granted.ID {

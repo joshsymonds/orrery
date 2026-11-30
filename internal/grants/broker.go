@@ -21,8 +21,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// ErrRefused reports that a request names a pool this broker cannot grant: a pool on another host, a pool defined
-// differently from the pool of that name in use, or a pool with a member that another pool in use holds.
+// ErrRefused reports that a request names a pool this broker cannot grant: a pool on a host the request may not use, a
+// pool defined differently from the pool of that host and name in use, or a pool with a member that another pool of its
+// host in use holds.
 var ErrRefused = errors.New("request refused")
 
 // ErrBadNeed reports a request with no needs, a need the request's pools cannot meet, or a need for a pool the request
@@ -40,6 +41,10 @@ var ErrNotHeld = errors.New("member not held")
 
 // ErrBadMember reports a member name outside the member name pattern.
 var ErrBadMember = errors.New("bad member name")
+
+// ErrBadHost reports a hold on a member of a host whose pools this broker never grants: neither its own host nor one
+// Config.Hosts names.
+var ErrBadHost = errors.New("bad host")
 
 // memberNamePattern is the form of a member name, the same pattern internal/pools checks in pool files.
 var memberNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -126,7 +131,9 @@ type Event struct {
 
 // Broker grants members of pools to requests. It owns the pools in use, the state of each member, the queue of waiting
 // requests, and the grants. A pool is in use while a request queues for it, a grant holds one of its members, or a
-// member command runs for it.
+// member command runs for it. Pools are kept per host: a pool is named by the host its definition names and its name,
+// so the pools of two hosts are two pools, each with its own members, grants, holds, states and waiters, even when they
+// share a name and member names.
 type Broker struct {
 	host    string
 	hosts   map[string]HostProcesses
@@ -153,8 +160,8 @@ type Broker struct {
 	closed bool
 	// seq numbers queued requests and member commands.
 	seq uint64
-	// pools holds the pools in use, by name.
-	pools map[string]*poolUse
+	// pools holds the pools in use, by host and name.
+	pools map[poolKey]*poolUse
 	// waiting holds the queued requests in arrival order.
 	waiting []*waiter
 	// attached holds the grants a call holds, by grant id, so a hold can stop one and a reclaim can find one.
@@ -166,10 +173,10 @@ type Broker struct {
 	// members granted until a settle removes its row (see endPendingLocked), so a member is free only once no grant row
 	// names it.
 	ending map[string]*Grant
-	// holds holds the owner holds by member name, each with the time it was placed. A held member is never reserved or
-	// granted, in whichever pool in use it belongs to, and a hold on a member of no pool in use applies once that pool
-	// comes into use.
-	holds map[string]time.Time
+	// holds holds the owner holds by host and member name, each with the time it was placed. A held member is never
+	// reserved or granted, in whichever pool of its host in use it belongs to, and a hold on a member of no pool in use
+	// applies once that pool comes into use. A hold leaves the member of its name on another host alone.
+	holds map[memberKey]time.Time
 	// retryArmed is set while the retry of refused store writes is armed, and retryStop stops that retry.
 	retryArmed bool
 	retryStop  func() bool
@@ -178,6 +185,27 @@ type Broker struct {
 	// ended, when set, runs under mu after each member command ends and the broker settles. Production leaves it nil;
 	// the tests set it to wait for a command to end.
 	ended func()
+}
+
+// keyOf returns the key of the pool def defines: its host and its name.
+func keyOf(def pools.Pool) poolKey {
+	return poolKey{host: def.Host, name: def.Name}
+}
+
+// poolOf returns the key of the pool m belongs to.
+func (m Member) poolOf() poolKey {
+	return poolKey{host: m.Host, name: m.Pool}
+}
+
+// poolOf returns the key of the pool n asks members of.
+func (n Need) poolOf() poolKey {
+	return poolKey{host: n.Host, name: n.Pool}
+}
+
+// memberKey names a member of a host: the host of its pool, and its name. Owner holds are kept by it.
+type memberKey struct {
+	host string
+	name string
 }
 
 // poolUse is a pool in use: its definition, its members by name, and how many member commands run for it.
@@ -285,11 +313,11 @@ func NewBroker(cfg Config) *Broker {
 		afterFunc: cfg.AfterFunc,
 		hosts:     cfg.Hosts,
 		done:      make(chan struct{}),
-		pools:     make(map[string]*poolUse),
+		pools:     make(map[poolKey]*poolUse),
 		attached:  make(map[string]*waiter),
 		detached:  make(map[string]*waiter),
 		ending:    make(map[string]*Grant),
-		holds:     make(map[string]time.Time),
+		holds:     make(map[memberKey]time.Time),
 		cancels:   make(map[uint64]context.CancelFunc),
 	}
 	if broker.now == nil {
@@ -532,10 +560,18 @@ func (b *Broker) endIfDeadLocked(ctx context.Context, entry *waiter) bool {
 // sent the stop. A detached grant is watched until its client reclaims it or the grant ends, and it ends once neither
 // its client nor its holder keeps it alive. Restore starts no member command: a member's status runs once a request
 // waits on its pool.
+//
+// A hold stored before holds named a host held its member in every host's pool. Restore stores it as a hold on that
+// member for this broker's host and for each host Config.Hosts names, so it keeps holding the member wherever this
+// broker grants it (see nameUnhostedHolds). A broker with no host of its own reads such a hold as its own.
 func (b *Broker) Restore(ctx context.Context) error {
 	holds, err := b.store.Holds(ctx)
 	if err != nil {
 		return fmt.Errorf("read stored holds: %w", err)
+	}
+	holds, err = b.nameUnhostedHolds(ctx, holds)
+	if err != nil {
+		return err
 	}
 	rows, err := b.store.Grants(ctx)
 	if err != nil {
@@ -547,7 +583,7 @@ func (b *Broker) Restore(ctx context.Context) error {
 	defer b.mu.Unlock()
 	defer b.armEndingRetryLocked()
 	for _, hold := range holds {
-		b.holds[hold.Member] = hold.Since
+		b.holds[memberKey{host: hold.Host, name: hold.Member}] = hold.Since
 	}
 	for _, row := range rows {
 		if !b.lastsOf(ctx, row.Host, row.ClientPID, row.ClientStart, row.Holder) {
@@ -562,6 +598,27 @@ func (b *Broker) Restore(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// nameUnhostedHolds returns holds, the stored holds, once each hold of no host among them holds its member on this
+// broker's host and on each host Config.Hosts names, in the store too (store.Store.NameUnhostedHolds). It writes nothing
+// when no hold lacks a host, or when this broker has no host of its own, which makes a hold of no host its own already.
+func (b *Broker) nameUnhostedHolds(ctx context.Context, holds []store.HoldRow) ([]store.HoldRow, error) {
+	unhosted := slices.ContainsFunc(holds, func(hold store.HoldRow) bool { return hold.Host == "" })
+	if !unhosted || b.host == "" {
+		return holds, nil
+	}
+	hosts := b.grantHosts()
+	named, err := b.store.NameUnhostedHolds(ctx, hosts)
+	if err != nil {
+		return nil, fmt.Errorf("name stored holds of no host: %w", err)
+	}
+	b.logger.InfoContext(ctx, "holds of no host now hold their members on each host", "holds", named, "hosts", hosts)
+	holds, err = b.store.Holds(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read stored holds: %w", err)
+	}
+	return holds, nil
 }
 
 // restoreDeadLocked ends a stored grant whose client and holder are gone. A grant whose removal the store refuses keeps
@@ -612,7 +669,8 @@ func (b *Broker) restoreLocked(ctx context.Context, row store.GrantRow) error {
 }
 
 // holdRowLocked brings each pool a stored grant names into use and marks each of its members granted to it. It returns
-// the grant and the pool definitions the row records.
+// the grant and the pool definitions the row records. A member's pool is the one of its name among the row's
+// definitions, which name one pool of each name, and the member's host is that pool's.
 func (b *Broker) holdRowLocked(row store.GrantRow) (*Grant, []pools.Pool, error) {
 	defs, err := decodePools(row.Pools)
 	if err != nil {
@@ -623,19 +681,20 @@ func (b *Broker) holdRowLocked(row store.GrantRow) (*Grant, []pools.Pool, error)
 	}
 	kept := &Grant{ID: row.ID}
 	for _, stored := range row.Members {
-		use, ok := b.pools[stored.Pool]
-		if !ok {
+		i := slices.IndexFunc(defs, func(def pools.Pool) bool { return def.Name == stored.Pool })
+		if i < 0 {
 			return nil, nil, fmt.Errorf("grant %s holds a member of pool %q, which the grant does not name",
 				row.ID, stored.Pool)
 		}
+		use := b.pools[keyOf(defs[i])]
 		member, ok := use.members[stored.Member]
 		if !ok {
-			return nil, nil, fmt.Errorf("grant %s holds member %q, which pool %q does not define",
-				row.ID, stored.Member, stored.Pool)
+			return nil, nil, fmt.Errorf("grant %s holds member %q, which pool %q of host %q does not define",
+				row.ID, stored.Member, stored.Pool, use.def.Host)
 		}
 		member.grant = row.ID
 		member.project = row.Project
-		kept.Members = append(kept.Members, Member{Pool: stored.Pool, Name: stored.Member})
+		kept.Members = append(kept.Members, Member{Host: use.def.Host, Pool: stored.Pool, Name: stored.Member})
 	}
 	return kept, defs, nil
 }
@@ -645,9 +704,9 @@ func (b *Broker) holdRowLocked(row store.GrantRow) (*Grant, []pools.Pool, error)
 func needsOf(members []Member) []Need {
 	var needs []Need
 	for _, m := range members {
-		i := slices.IndexFunc(needs, func(n Need) bool { return n.Pool == m.Pool })
+		i := slices.IndexFunc(needs, func(n Need) bool { return n.poolOf() == m.poolOf() })
 		if i < 0 {
-			needs = append(needs, Need{Pool: m.Pool})
+			needs = append(needs, Need{Host: m.Host, Pool: m.Pool})
 			i = len(needs) - 1
 		}
 		needs[i].Count++
@@ -787,12 +846,19 @@ func (b *Broker) hold(ctx, storeCtx context.Context, granted *waiter, send func(
 	}
 }
 
-// Hold places an owner hold on member, so the member is never reserved or granted until Free. The hold is stored, so it
-// survives a restart. A hold on a granted member stops its grant. Hold of a member already held succeeds and keeps the
-// first hold's time. It returns ErrBadMember for a name outside the member name pattern, and ErrClosed after Close.
-func (b *Broker) Hold(ctx context.Context, member string) error {
+// Hold places an owner hold on member of host, so the member is never reserved or granted in host's pools until Free. An
+// empty host is this broker's own. The hold is stored, so it survives a restart. A hold on a granted member stops its
+// grant. Hold of a member already held on host succeeds and keeps the first hold's time. The member of its name on
+// another host is left alone. It returns ErrBadMember for a name outside the member name pattern, ErrBadHost for a host
+// that is neither this broker's own nor one Config.Hosts names, and ErrClosed after Close.
+func (b *Broker) Hold(ctx context.Context, host, member string) error {
+	host = b.hostOr(host)
 	if !memberNamePattern.MatchString(member) {
-		return fmt.Errorf("hold member %q: %w", member, ErrBadMember)
+		return fmt.Errorf("hold member %q of host %q: %w", member, host, ErrBadMember)
+	}
+	if _, follows := b.hosts[host]; host != b.host && !follows {
+		return fmt.Errorf("hold member %q of host %q, which is not one of %s: %w",
+			member, host, strings.Join(b.grantHosts(), ", "), ErrBadHost)
 	}
 	storeCtx := context.WithoutCancel(ctx)
 	b.mu.Lock()
@@ -800,22 +866,45 @@ func (b *Broker) Hold(ctx context.Context, member string) error {
 	if b.closed {
 		return ErrClosed
 	}
-	if _, held := b.holds[member]; held {
+	key := memberKey{host: host, name: member}
+	if _, held := b.holds[key]; held {
 		return nil
 	}
 	since := b.now()
-	if err := b.store.AddHold(storeCtx, store.HoldRow{Member: member, Since: since}); err != nil {
-		return fmt.Errorf("hold member %q: %w", member, err)
+	if err := b.store.AddHold(storeCtx, store.HoldRow{Host: host, Member: member, Since: since}); err != nil {
+		return fmt.Errorf("hold member %q of host %q: %w", member, host, err)
 	}
-	b.holds[member] = since
-	b.stopHolderLocked(member)
+	b.holds[key] = since
+	b.stopHolderLocked(key)
 	return nil
 }
 
-// stopHolderLocked stops the grant that holds member, if one does.
-func (b *Broker) stopHolderLocked(member string) {
-	for _, use := range b.pools {
-		mr, ok := use.members[member]
+// hostOr returns host, or this broker's own host when host is empty.
+func (b *Broker) hostOr(host string) string {
+	if host == "" {
+		return b.host
+	}
+	return host
+}
+
+// grantHosts returns the hosts whose pools this broker grants, sorted: its own and each host Config.Hosts names.
+func (b *Broker) grantHosts() []string {
+	hosts := slices.Collect(maps.Keys(b.hosts))
+	if _, named := b.hosts[b.host]; !named {
+		hosts = append(hosts, b.host)
+	}
+	slices.Sort(hosts)
+	return hosts
+}
+
+// stopHolderLocked stops the grant that holds the member key names, if one does. Only the pools of the member's host
+// hold it.
+func (b *Broker) stopHolderLocked(key memberKey) {
+	for pool, use := range b.pools {
+		if pool.host != key.host {
+			continue
+		}
+		mr, ok := use.members[key.name]
 		if !ok {
 			continue
 		}
@@ -851,19 +940,20 @@ func (b *Broker) stopLocked(granted *waiter) {
 func (b *Broker) heldLocked(members []Member) []Member {
 	var held []Member
 	for _, m := range members {
-		if _, ok := b.holds[m.Name]; ok {
+		if _, ok := b.holds[memberKey{host: m.Host, name: m.Name}]; ok {
 			held = append(held, m)
 		}
 	}
 	return held
 }
 
-// Free ends the owner hold on member, so the member can be reserved and granted again, and the requests waiting for it
-// are reconsidered. It returns ErrNotHeld for a member no hold keeps, ErrBadMember for a name outside the member name
-// pattern, and ErrClosed after Close.
-func (b *Broker) Free(ctx context.Context, member string) error {
+// Free ends the owner hold on member of host, so the member can be reserved and granted again, and the requests waiting
+// for it are reconsidered. An empty host is this broker's own. It returns ErrNotHeld for a member no hold keeps on host,
+// ErrBadMember for a name outside the member name pattern, and ErrClosed after Close.
+func (b *Broker) Free(ctx context.Context, host, member string) error {
+	host = b.hostOr(host)
 	if !memberNamePattern.MatchString(member) {
-		return fmt.Errorf("free member %q: %w", member, ErrBadMember)
+		return fmt.Errorf("free member %q of host %q: %w", member, host, ErrBadMember)
 	}
 	storeCtx := context.WithoutCancel(ctx)
 	b.mu.Lock()
@@ -871,13 +961,14 @@ func (b *Broker) Free(ctx context.Context, member string) error {
 	if b.closed {
 		return ErrClosed
 	}
-	if _, held := b.holds[member]; !held {
-		return fmt.Errorf("free member %q: %w", member, ErrNotHeld)
+	key := memberKey{host: host, name: member}
+	if _, held := b.holds[key]; !held {
+		return fmt.Errorf("free member %q of host %q: %w", member, host, ErrNotHeld)
 	}
-	if err := b.store.EndHold(storeCtx, member); err != nil {
-		return fmt.Errorf("free member %q: %w", member, err)
+	if err := b.store.EndHold(storeCtx, host, member); err != nil {
+		return fmt.Errorf("free member %q of host %q: %w", member, host, err)
 	}
-	delete(b.holds, member)
+	delete(b.holds, key)
 	b.settleLocked(storeCtx)
 	return nil
 }
@@ -923,10 +1014,11 @@ func (b *Broker) enqueue(ctx context.Context, req Request) (*waiter, int, error)
 	if b.closed {
 		return nil, 0, ErrClosed
 	}
-	needed, err := b.checkLocked(req)
+	needed, needs, err := b.checkLocked(req)
 	if err != nil {
 		return nil, 0, err
 	}
+	req.Needs = needs
 	poolsJSON, err := encodePools(needed)
 	if err != nil {
 		return nil, 0, err
@@ -963,56 +1055,62 @@ func encodePools(defs []pools.Pool) (string, error) {
 }
 
 // checkLocked refuses a request that cannot be queued: one with no needs, a need its pool cannot meet, or a pool this
-// broker cannot grant. It returns the definitions of the pools req needs, in need order.
-func (b *Broker) checkLocked(req Request) ([]pools.Pool, error) {
+// broker cannot grant. It returns the definitions of the pools req needs, in need order, and req's needs, each naming
+// the host of the request's definition of its pool. A request names its pool by name alone, and its definitions name
+// one pool of each name: the pool of the host its definition names.
+func (b *Broker) checkLocked(req Request) ([]pools.Pool, []Need, error) {
 	if len(req.Needs) == 0 {
-		return nil, fmt.Errorf("request has no needs: %w", ErrBadNeed)
+		return nil, nil, fmt.Errorf("request has no needs: %w", ErrBadNeed)
 	}
 	defs := make(map[string]pools.Pool, len(req.Pools))
 	for _, def := range req.Pools {
 		defs[def.Name] = def
 	}
 	needed := make([]pools.Pool, 0, len(req.Needs))
+	needs := make([]Need, 0, len(req.Needs))
 	for _, need := range req.Needs {
 		def, ok := defs[need.Pool]
 		if !ok {
-			return nil, fmt.Errorf("need of pool %q, which the request does not define: %w", need.Pool, ErrBadNeed)
+			return nil, nil, fmt.Errorf("need of pool %q, which the request does not define: %w", need.Pool, ErrBadNeed)
 		}
 		if need.Count < 1 || need.Count > def.Cap || need.Count > len(def.Members) {
-			return nil, fmt.Errorf("need of %d from pool %q is outside 1 to %d: %w",
+			return nil, nil, fmt.Errorf("need of %d from pool %q is outside 1 to %d: %w",
 				need.Count, need.Pool, min(def.Cap, len(def.Members)), ErrBadNeed)
 		}
 		if !slices.ContainsFunc(needed, func(p pools.Pool) bool { return p.Name == def.Name }) {
 			needed = append(needed, def)
 		}
+		needs = append(needs, Need{Host: def.Host, Pool: need.Pool, Count: need.Count})
 	}
 	for _, def := range needed {
 		if err := b.refuseLocked(def, req.Host); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return needed, nil
+	return needed, needs, nil
 }
 
 // refuseLocked refuses a pool this broker cannot grant for a request from host: one this broker does not admit for host
-// (see admitsLocked), one defined differently from the pool of its name in use, or one with a member that another pool in
-// use holds.
+// (see admitsLocked), one defined differently from the pool of its host and name in use, or one with a member that
+// another pool of its host in use holds. The pools of two hosts are two pools: a pool of another host never refuses it,
+// whatever its definition and its members.
 func (b *Broker) refuseLocked(def pools.Pool, host string) error {
 	if !b.admitsLocked(def.Host, host) {
 		return fmt.Errorf("pool %q is on host %q, which a request from %q cannot use: %w",
 			def.Name, def.Host, host, ErrRefused)
 	}
-	if use, ok := b.pools[def.Name]; ok && !use.def.Equal(def) {
-		return fmt.Errorf("pool %q is defined differently from the one in use: %w", def.Name, ErrRefused)
+	if use, ok := b.pools[keyOf(def)]; ok && !use.def.Equal(def) {
+		return fmt.Errorf("pool %q of host %q is defined differently from the one in use: %w",
+			def.Name, def.Host, ErrRefused)
 	}
-	for name, use := range b.pools {
-		if name == def.Name {
+	for key, use := range b.pools {
+		if key.host != def.Host || key.name == def.Name {
 			continue
 		}
 		for _, member := range def.Members {
 			if slices.Contains(use.def.Members, member) {
-				return fmt.Errorf("member %q of pool %q is in pool %q, which is in use: %w",
-					member, def.Name, name, ErrRefused)
+				return fmt.Errorf("member %q of pool %q of host %q is in pool %q, which is in use: %w",
+					member, def.Name, def.Host, key.name, ErrRefused)
 			}
 		}
 	}
@@ -1032,11 +1130,11 @@ func (b *Broker) admitsLocked(poolHost, host string) bool {
 // useLocked brings def's pool into use if it is not already. Its members start Unknown, and no command runs for them
 // until a request waits on the pool (see startStatusesLocked).
 func (b *Broker) useLocked(def pools.Pool) {
-	if _, ok := b.pools[def.Name]; ok {
+	if _, ok := b.pools[keyOf(def)]; ok {
 		return
 	}
 	use := &poolUse{def: def, members: make(map[string]*memberRec, len(def.Members))}
-	b.pools[def.Name] = use
+	b.pools[keyOf(def)] = use
 	for _, name := range def.Members {
 		use.members[name] = &memberRec{name: name}
 	}
@@ -1069,8 +1167,8 @@ func (b *Broker) settleLocked(ctx context.Context) {
 // queues on a pool learns its members' states this way. A status ends in a settle, which sets the member's state, so
 // no settle starts a second status of a member whose state is known.
 func (b *Broker) startStatusesLocked(ctx context.Context) {
-	for name, use := range b.pools {
-		if !b.queuedNeedLocked(name) {
+	for key, use := range b.pools {
+		if !b.queuedNeedLocked(key) {
 			continue
 		}
 		for _, memberName := range use.def.Members {
@@ -1117,8 +1215,8 @@ func (b *Broker) retryStore() {
 // granted or runs a command, or whose pool no queued request needs, has its deadline stopped. Unknown members keep the
 // immediate status startStatusesLocked gives them.
 func (b *Broker) deadlinesLocked(ctx context.Context) {
-	for name, use := range b.pools {
-		needed := b.queuedNeedLocked(name)
+	for key, use := range b.pools {
+		needed := b.queuedNeedLocked(key)
 		for _, memberName := range use.def.Members {
 			member := use.members[memberName]
 			switch {
@@ -1158,8 +1256,8 @@ func (b *Broker) fireDeadline(ctx context.Context, use *poolUse, member *memberR
 		return
 	}
 	member.deadline = nil
-	if b.closed || b.pools[use.def.Name] != use || member.grant != "" || member.busy ||
-		!b.queuedNeedLocked(use.def.Name) {
+	if b.closed || b.pools[keyOf(use.def)] != use || member.grant != "" || member.busy ||
+		!b.queuedNeedLocked(keyOf(use.def)) {
 		return
 	}
 	b.startLocked(ctx, use, member, opStatus, use.def.Status, use.def.StatusLimit)
@@ -1170,11 +1268,14 @@ func (b *Broker) fireDeadline(ctx context.Context, use *poolUse, member *memberR
 func (b *Broker) poolViewsLocked() []PoolView {
 	views := make([]PoolView, 0, len(b.pools))
 	for _, use := range b.pools {
-		view := PoolView{Name: use.def.Name, Cap: use.def.Cap, Members: make([]MemberView, 0, len(use.def.Members))}
+		view := PoolView{
+			Host: use.def.Host, Name: use.def.Name, Cap: use.def.Cap,
+			Members: make([]MemberView, 0, len(use.def.Members)),
+		}
 		for _, name := range use.def.Members {
 			mr := use.members[name]
 			state := mr.state
-			if _, held := b.holds[name]; held {
+			if _, held := b.holds[memberKey{host: use.def.Host, name: name}]; held {
 				state = Unavailable
 			}
 			view.Members = append(view.Members, MemberView{
@@ -1204,7 +1305,7 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 // whose status runs is left alone, since Plan may reserve it while its state is still awake or asleep: that status ends
 // in a settle, which prepares the member then.
 func (b *Broker) prepareLocked(ctx context.Context, reserved Member) {
-	use := b.pools[reserved.Pool]
+	use := b.pools[reserved.poolOf()]
 	member := use.members[reserved.Name]
 	if member.busy {
 		return
@@ -1226,7 +1327,7 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 	id := rand.Text()
 	stored := make([]store.GrantMember, 0, len(assignment.Members))
 	for _, m := range assignment.Members {
-		stored = append(stored, store.GrantMember{Pool: m.Pool, Member: m.Name})
+		stored = append(stored, store.GrantMember{Host: m.Host, Pool: m.Pool, Member: m.Name})
 	}
 	clientStart := b.clientStartOf(ctx, queued.req)
 	granted := b.now()
@@ -1246,7 +1347,7 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 		return
 	}
 	for _, m := range assignment.Members {
-		member := b.pools[m.Pool].members[m.Name]
+		member := b.pools[m.poolOf()].members[m.Name]
 		member.grant = id
 		member.project = queued.req.Project
 	}
@@ -1345,7 +1446,7 @@ func (b *Broker) releaseLocked(ctx context.Context, grant *Grant) error {
 // freeLocked frees the members of grant, whose row the store no longer holds.
 func (b *Broker) freeLocked(grant *Grant) {
 	for _, m := range grant.Members {
-		member := b.pools[m.Pool].members[m.Name]
+		member := b.pools[m.poolOf()].members[m.Name]
 		member.grant = ""
 		member.project = ""
 	}
@@ -1393,20 +1494,20 @@ func (b *Broker) insertWaitingLocked(waiting *waiter) {
 // forgetLocked drops each pool that no queued request needs, no grant holds, and no member command runs for, and stops
 // the status deadlines of its members.
 func (b *Broker) forgetLocked() {
-	for name, use := range b.pools {
-		if use.running == 0 && !use.held() && !b.queuedNeedLocked(name) {
+	for key, use := range b.pools {
+		if use.running == 0 && !use.held() && !b.queuedNeedLocked(key) {
 			for _, member := range use.members {
 				stopDeadlineLocked(member)
 			}
-			delete(b.pools, name)
+			delete(b.pools, key)
 		}
 	}
 }
 
-// queuedNeedLocked reports whether a queued request needs the pool named name.
-func (b *Broker) queuedNeedLocked(name string) bool {
+// queuedNeedLocked reports whether a queued request needs the pool key names.
+func (b *Broker) queuedNeedLocked(key poolKey) bool {
 	return slices.ContainsFunc(b.waiting, func(entry *waiter) bool {
-		return slices.ContainsFunc(entry.req.Needs, func(n Need) bool { return n.Pool == name })
+		return slices.ContainsFunc(entry.req.Needs, func(n Need) bool { return n.poolOf() == key })
 	})
 }
 
@@ -1441,7 +1542,7 @@ func (b *Broker) finish(ctx context.Context, cmd command, outcome Outcome, err e
 	cmd.member.state = settledState(cmd.op, cmd.member.state, outcome)
 	if cmd.member.state == Unavailable {
 		b.logger.WarnContext(ctx, "member unavailable",
-			"pool", cmd.use.def.Name, "member", cmd.member.name, "err", err)
+			"host", cmd.use.def.Host, "pool", cmd.use.def.Name, "member", cmd.member.name, "err", err)
 	}
 	b.settleLocked(ctx)
 	if b.ended != nil {

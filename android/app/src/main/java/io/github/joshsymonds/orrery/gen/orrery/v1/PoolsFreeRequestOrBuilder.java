@@ -29,4 +29,24 @@ public interface PoolsFreeRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getMemberBytes();
+
+  /**
+   * <pre>
+   * The host whose pool the member belongs to, as PoolsHoldRequest names it.
+   * </pre>
+   *
+   * <code>string host = 2 [json_name = "host"];</code>
+   * @return The host.
+   */
+  java.lang.String getHost();
+  /**
+   * <pre>
+   * The host whose pool the member belongs to, as PoolsHoldRequest names it.
+   * </pre>
+   *
+   * <code>string host = 2 [json_name = "host"];</code>
+   * @return The bytes for host.
+   */
+  com.google.protobuf.ByteString
+      getHostBytes();
 }

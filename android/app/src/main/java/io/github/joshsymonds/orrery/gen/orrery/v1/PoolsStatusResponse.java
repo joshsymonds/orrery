@@ -26,7 +26,7 @@ public  final class PoolsStatusResponse extends
   private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.PoolStatus> pools_;
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -37,7 +37,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -48,7 +48,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -59,7 +59,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -70,7 +70,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -89,7 +89,7 @@ public  final class PoolsStatusResponse extends
 
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -102,7 +102,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -114,7 +114,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -127,7 +127,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -140,7 +140,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -150,7 +150,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * The pools in use, sorted by name.
+   * The pools in use, sorted by name, then by host.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -164,7 +164,7 @@ public  final class PoolsStatusResponse extends
   private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.PoolHold> holds_;
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -175,7 +175,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -186,7 +186,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -197,7 +197,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -208,7 +208,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -227,7 +227,7 @@ public  final class PoolsStatusResponse extends
 
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -240,7 +240,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -252,7 +252,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -265,7 +265,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -278,7 +278,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -288,7 +288,7 @@ public  final class PoolsStatusResponse extends
   }
   /**
    * <pre>
-   * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+   * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
    * </pre>
    *
    * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -401,7 +401,7 @@ public  final class PoolsStatusResponse extends
 
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -413,7 +413,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -423,7 +423,7 @@ public  final class PoolsStatusResponse extends
       return instance.getPoolsCount();
     }/**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -434,7 +434,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -447,7 +447,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -461,7 +461,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -473,7 +473,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -486,7 +486,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -499,7 +499,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -513,7 +513,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -526,7 +526,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -538,7 +538,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * The pools in use, sorted by name.
+     * The pools in use, sorted by name, then by host.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolStatus pools = 1 [json_name = "pools"];</code>
@@ -551,7 +551,7 @@ public  final class PoolsStatusResponse extends
 
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -563,7 +563,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -573,7 +573,7 @@ public  final class PoolsStatusResponse extends
       return instance.getHoldsCount();
     }/**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -584,7 +584,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -597,7 +597,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -611,7 +611,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -623,7 +623,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -636,7 +636,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -649,7 +649,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -663,7 +663,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -676,7 +676,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
@@ -688,7 +688,7 @@ public  final class PoolsStatusResponse extends
     }
     /**
      * <pre>
-     * Every owner hold, sorted by member. It covers holds on members of no pool in use.
+     * Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
      * </pre>
      *
      * <code>repeated .orrery.v1.PoolHold holds = 2 [json_name = "holds"];</code>
