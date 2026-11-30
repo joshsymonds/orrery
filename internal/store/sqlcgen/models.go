@@ -1171,6 +1171,16 @@ type PlannerAction struct {
 	SplitTasks  string
 }
 
+type PlannerActionWait struct {
+	Epic       string
+	Turn       int64
+	Position   int64
+	Words      string
+	Until      string
+	CheckEvery int64
+	MaxWait    int64
+}
+
 type PlannerUnresolvable struct {
 	Epic        string
 	Turn        int64

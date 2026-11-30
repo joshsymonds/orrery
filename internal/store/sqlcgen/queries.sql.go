@@ -1334,6 +1334,22 @@ func (q *Queries) EndRunningEpicNodeRuns(ctx context.Context, arg EndRunningEpic
 	return err
 }
 
+const endStandingEpicWait = `-- name: EndStandingEpicWait :exec
+UPDATE epic_waits SET state = 'ended', ended = ?1, ended_by = ?2
+WHERE epic = ?3 AND state = 'standing'
+`
+
+type EndStandingEpicWaitParams struct {
+	Ended   int64
+	EndedBy string
+	Epic    string
+}
+
+func (q *Queries) EndStandingEpicWait(ctx context.Context, arg EndStandingEpicWaitParams) error {
+	_, err := q.db.ExecContext(ctx, endStandingEpicWait, arg.Ended, arg.EndedBy, arg.Epic)
+	return err
+}
+
 const escalateEpicQuestion = `-- name: EscalateEpicQuestion :execrows
 UPDATE epic_questions SET escalated = ?, escalation_reason = ?, escalation_maker = ?, escalation_session = ?
 WHERE epic = ? AND seq = ? AND state = 'open' AND escalated = 0
@@ -5160,6 +5176,40 @@ func (q *Queries) InsertEpicTurnDecision(ctx context.Context, arg InsertEpicTurn
 	return err
 }
 
+const insertEpicWait = `-- name: InsertEpicWait :exec
+INSERT INTO epic_waits (epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, state)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'standing')
+`
+
+type InsertEpicWaitParams struct {
+	Epic       string
+	Seq        int64
+	Words      string
+	Until      string
+	Decision   string
+	Start      int64
+	CheckEvery int64
+	MaxWait    int64
+	NextCheck  int64
+	Deadline   int64
+}
+
+func (q *Queries) InsertEpicWait(ctx context.Context, arg InsertEpicWaitParams) error {
+	_, err := q.db.ExecContext(ctx, insertEpicWait,
+		arg.Epic,
+		arg.Seq,
+		arg.Words,
+		arg.Until,
+		arg.Decision,
+		arg.Start,
+		arg.CheckEvery,
+		arg.MaxWait,
+		arg.NextCheck,
+		arg.Deadline,
+	)
+	return err
+}
+
 const insertEpicWorkflowNode = `-- name: InsertEpicWorkflowNode :exec
 INSERT INTO epic_workflow_nodes (epic, position, id, parent, kind) VALUES (?, ?, ?, ?, ?)
 `
@@ -5614,6 +5664,34 @@ func (q *Queries) InsertPlannerAction(ctx context.Context, arg InsertPlannerActi
 		arg.RemoveFiles,
 		arg.Reviewer,
 		arg.SplitTasks,
+	)
+	return err
+}
+
+const insertPlannerActionWait = `-- name: InsertPlannerActionWait :exec
+INSERT INTO planner_action_waits (epic, turn, position, words, until, check_every, max_wait)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertPlannerActionWaitParams struct {
+	Epic       string
+	Turn       int64
+	Position   int64
+	Words      string
+	Until      string
+	CheckEvery int64
+	MaxWait    int64
+}
+
+func (q *Queries) InsertPlannerActionWait(ctx context.Context, arg InsertPlannerActionWaitParams) error {
+	_, err := q.db.ExecContext(ctx, insertPlannerActionWait,
+		arg.Epic,
+		arg.Turn,
+		arg.Position,
+		arg.Words,
+		arg.Until,
+		arg.CheckEvery,
+		arg.MaxWait,
 	)
 	return err
 }
@@ -12258,6 +12336,45 @@ func (q *Queries) ListPendingNotices(ctx context.Context) ([]PendingNotice, erro
 	return items, nil
 }
 
+const listPendingPlannerActionWaits = `-- name: ListPendingPlannerActionWaits :many
+SELECT planner_action_waits.epic, planner_action_waits.turn, planner_action_waits.position, planner_action_waits.words, planner_action_waits.until, planner_action_waits.check_every, planner_action_waits.max_wait FROM planner_action_waits
+JOIN planner_actions ON planner_actions.epic = planner_action_waits.epic
+    AND planner_actions.turn = planner_action_waits.turn AND planner_actions.position = planner_action_waits.position
+WHERE planner_actions.state = 'pending'
+ORDER BY planner_action_waits.epic, planner_action_waits.turn, planner_action_waits.position
+`
+
+func (q *Queries) ListPendingPlannerActionWaits(ctx context.Context) ([]PlannerActionWait, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingPlannerActionWaits)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PlannerActionWait
+	for rows.Next() {
+		var i PlannerActionWait
+		if err := rows.Scan(
+			&i.Epic,
+			&i.Turn,
+			&i.Position,
+			&i.Words,
+			&i.Until,
+			&i.CheckEvery,
+			&i.MaxWait,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingPlannerActions = `-- name: ListPendingPlannerActions :many
 SELECT epic, turn, position, kind, node, task, close_kind, by_epic, reason, state, refusal, park, requirement, item, deliverable, files, remove_files, reviewer, split_tasks FROM planner_actions WHERE state = 'pending' ORDER BY epic, turn, position
 `
@@ -14280,6 +14397,17 @@ SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_turns WHERE epic = ?
 
 func (q *Queries) MaxEpicTurnSeq(ctx context.Context, epic string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, maxEpicTurnSeq, epic)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const maxEpicWaitSeq = `-- name: MaxEpicWaitSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_waits WHERE epic = ?
+`
+
+func (q *Queries) MaxEpicWaitSeq(ctx context.Context, epic string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxEpicWaitSeq, epic)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err

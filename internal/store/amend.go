@@ -624,7 +624,7 @@ func applyAmendment(
 	); err != nil {
 		return err
 	}
-	if takeErr := takeAmendmentAction(ctx, queries, amendment); takeErr != nil {
+	if takeErr := takeAmendmentAction(ctx, queries, amendment, at); takeErr != nil {
 		return takeErr
 	}
 	if storedBase == amendment.Base {
@@ -671,9 +671,12 @@ func amendmentGreenIDs(amendment EvidenceAmendment, attempt int64) (string, stri
 }
 
 // takeAmendmentAction marks the planner action that asked for amendment taken, in the caller's write, keeping the park
-// startPlannedAmendment linked it to. An owner amendment has no action. An action that is no longer pending is left as
-// it is.
-func takeAmendmentAction(ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment) error {
+// startPlannedAmendment linked it to, and ends the epic's standing wait in the same write, as takeAction does for any
+// action taken other than a wait. An owner amendment has no action. An action that is no longer pending is left as it is,
+// and its standing wait with it.
+func takeAmendmentAction(
+	ctx context.Context, queries *sqlcgen.Queries, amendment EvidenceAmendment, at time.Time,
+) error {
 	if amendment.Turn == 0 {
 		return nil
 	}
@@ -686,7 +689,10 @@ func takeAmendmentAction(ctx context.Context, queries *sqlcgen.Queries, amendmen
 	if errors.Is(err, errActionSettled) {
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return endStandingWait(ctx, queries, action.Epic, actionDecisionID(action), at)
 }
 
 // linkedPark returns the park action is linked to, as startPlannedAmendment linked it.
