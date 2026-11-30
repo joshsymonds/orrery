@@ -1258,6 +1258,16 @@ CREATE TABLE epic_waits (
     PRIMARY KEY (epic, seq)
 );
 CREATE UNIQUE INDEX epic_waits_standing ON epic_waits (epic) WHERE state = 'standing';
+CREATE TABLE planner_action_waits (
+    epic TEXT NOT NULL,
+    turn INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    words TEXT NOT NULL,
+    until TEXT NOT NULL,
+    check_every INTEGER NOT NULL,
+    max_wait INTEGER NOT NULL,
+    PRIMARY KEY (epic, turn, position)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1293,6 +1303,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,127,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,128,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (130,157,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);

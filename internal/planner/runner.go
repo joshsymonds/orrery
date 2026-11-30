@@ -771,7 +771,7 @@ func planOf(ret Return) store.EpicPlan {
 			Kind: action.Kind, Node: action.Node, Task: action.Task, Close: action.Close, By: action.By,
 			Requirement: action.Requirement, Item: action.Item, Deliverable: action.Deliverable,
 			Files: action.Files, Remove: action.Remove, Reviewer: action.Reviewer,
-			Split: splitTasksOf(action.Split), Reason: action.Reason,
+			Split: splitTasksOf(action.Split), Reason: action.Reason, Wait: waitSpecOf(action),
 		})
 	}
 	unresolvable := make([]store.GapDeclaration, 0, len(ret.Unresolvable))
@@ -788,6 +788,17 @@ func planOf(ret Return) store.EpicPlan {
 		Decisions: ret.Decisions, Tasks: tasks, Outline: ret.Outline, Questions: questions, Outcome: ret.Outcome,
 		Actions: actions, Unresolvable: unresolvable, QuestionCalls: calls,
 	}
+}
+
+// waitSpecOf returns the spec of a wait action, read from its args as ReadWaitSpec reads them with the defaults applied.
+// planOf is called on a return that passed the check, which refuses every line ReadWaitSpec gives a wait, so the lines
+// are dropped here. Any other kind holds no spec.
+func waitSpecOf(action EngineAction) store.WaitSpec {
+	if action.Kind != store.ActionWait {
+		return store.WaitSpec{}
+	}
+	spec, _ := store.ReadWaitSpec(action.Args)
+	return spec
 }
 
 // splitTasksOf returns the store's tasks for the descendants a split action names, in order. It returns nil for none,
