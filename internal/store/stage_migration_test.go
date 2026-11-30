@@ -26,6 +26,12 @@ func stageStoreUp(t *testing.T) *Store {
 const insertQuestion106SQL = `INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker,
 	asked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 
+// insertDisposition106SQL writes a disposition with the columns 00106 gave design_dispositions. Today's
+// InsertDesignDisposition names the column 00161 adds, which a store at version 106 does not have, so the disposition is
+// written with this SQL.
+const insertDisposition106SQL = `INSERT INTO design_dispositions (design, seq, item, disposition, reason, boundary, maker,
+	quote, maker_reason, delegation, session, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
 // answerQuestion106SQL answers a question with the columns 00106 gave design_questions, for the same reason as
 // insertQuestion106SQL.
 const answerQuestion106SQL = `UPDATE design_questions SET answer = ?, accepted = ?, maker = ?, quote = ?, maker_reason = ?,
@@ -202,25 +208,32 @@ func TestStageSchema(t *testing.T) {
 	t.Run("design_dispositions", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		q := stageStoreUp(t).fixtureQueries()
-		if err := q.InsertDesignDisposition(ctx, sqlcgen.InsertDesignDispositionParams{
-			Design: "design-one", Seq: 1, Item: "R1", Disposition: DispositionAdopted, Reason: "The store keeps it",
-			Boundary: "the store", Maker: StageMakerConversation, Quote: "adopt R1", MakerReason: "it holds",
-			Delegation: "", Session: "claude-writer", At: 1700000800,
-		}); err != nil {
+		s := stageStoreUp(t)
+		q := s.fixtureQueries()
+		if _, err := s.fixtureExec(ctx, insertDisposition106SQL, "design-one", 1, "R1", DispositionAdopted,
+			"The store keeps it", "the store", StageMakerConversation, "adopt R1", "it holds", "", "claude-writer",
+			1700000800); err != nil {
 			t.Fatalf("insert disposition: %v", err)
 		}
 		next, err := q.NextDesignDispositionSeq(ctx, "design-one")
 		if err != nil {
 			t.Fatalf("next disposition seq: %v", err)
 		}
-		listed, err := q.ListDesignDispositions(ctx, "design-one")
-		if err != nil {
+		var listed int
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM design_dispositions WHERE design = ?`, "design-one").Scan(&listed); err != nil {
 			t.Fatalf("list dispositions: %v", err)
 		}
-		t.Logf("dispositions %v; next seq %d", listed, next)
-		if next != 2 || len(listed) != 1 || listed[0].Disposition != DispositionAdopted {
-			t.Fatalf("dispositions = %v, next seq %d; want one adopted disposition and next seq 2", listed, next)
+		var disposition string
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT disposition FROM design_dispositions WHERE design = ? AND seq = 1`, "design-one").
+			Scan(&disposition); err != nil {
+			t.Fatalf("read disposition: %v", err)
+		}
+		t.Logf("dispositions %d, the first %s; next seq %d", listed, disposition, next)
+		if next != 2 || listed != 1 || disposition != DispositionAdopted {
+			t.Fatalf("dispositions = %d, the first %s, next seq %d; want one adopted disposition and next seq 2",
+				listed, disposition, next)
 		}
 	})
 
@@ -270,16 +283,14 @@ func TestStageSchema(t *testing.T) {
 				})
 			}},
 			{"design_dispositions disposition", func() error {
-				return q.InsertDesignDisposition(ctx, sqlcgen.InsertDesignDispositionParams{
-					Design: "design-one", Seq: 1, Item: "R1", Disposition: "bogus", Maker: StageMakerConversation,
-					Session: "claude-writer", At: 1700000800,
-				})
+				_, err := s.fixtureExec(ctx, insertDisposition106SQL, "design-one", 1, "R1", "bogus", "", "",
+					StageMakerConversation, "", "", "", "claude-writer", 1700000800)
+				return err
 			}},
 			{"design_dispositions maker", func() error {
-				return q.InsertDesignDisposition(ctx, sqlcgen.InsertDesignDispositionParams{
-					Design: "design-one", Seq: 1, Item: "R1", Disposition: DispositionAdopted, Maker: "bogus",
-					Session: "claude-writer", At: 1700000800,
-				})
+				_, err := s.fixtureExec(ctx, insertDisposition106SQL, "design-one", 1, "R1", DispositionAdopted, "",
+					"", "bogus", "", "", "", "claude-writer", 1700000800)
+				return err
 			}},
 			{"design_closure_skips maker", func() error {
 				return q.InsertDesignClosureSkip(ctx, sqlcgen.InsertDesignClosureSkipParams{

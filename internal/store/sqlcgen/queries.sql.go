@@ -1787,7 +1787,7 @@ func (q *Queries) GetDesignClosureSkip(ctx context.Context, design string) (Desi
 }
 
 const getDesignQuestion = `-- name: GetDesignQuestion :one
-SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place FROM design_questions WHERE design = ? AND seq = ?
+SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding FROM design_questions WHERE design = ? AND seq = ?
 `
 
 type GetDesignQuestionParams struct {
@@ -1819,6 +1819,7 @@ func (q *Queries) GetDesignQuestion(ctx context.Context, arg GetDesignQuestionPa
 		&i.Reason,
 		&i.Concerns,
 		&i.Place,
+		&i.Finding,
 	)
 	return i, err
 }
@@ -3586,8 +3587,8 @@ func (q *Queries) InsertDesignDelegation(ctx context.Context, arg InsertDesignDe
 
 const insertDesignDisposition = `-- name: InsertDesignDisposition :exec
 INSERT INTO design_dispositions (design, seq, item, disposition, reason, boundary, maker, quote, maker_reason,
-                                 delegation, session, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                 delegation, session, at, revised)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertDesignDispositionParams struct {
@@ -3603,6 +3604,7 @@ type InsertDesignDispositionParams struct {
 	Delegation  string
 	Session     string
 	At          int64
+	Revised     string
 }
 
 func (q *Queries) InsertDesignDisposition(ctx context.Context, arg InsertDesignDispositionParams) error {
@@ -3619,6 +3621,7 @@ func (q *Queries) InsertDesignDisposition(ctx context.Context, arg InsertDesignD
 		arg.Delegation,
 		arg.Session,
 		arg.At,
+		arg.Revised,
 	)
 	return err
 }
@@ -3680,8 +3683,8 @@ func (q *Queries) InsertDesignLogLine(ctx context.Context, arg InsertDesignLogLi
 
 const insertDesignQuestion = `-- name: InsertDesignQuestion :exec
 INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked, choices, reason,
-                              concerns)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              concerns, finding)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertDesignQuestionParams struct {
@@ -3696,6 +3699,7 @@ type InsertDesignQuestionParams struct {
 	Choices        string
 	Reason         string
 	Concerns       string
+	Finding        string
 }
 
 func (q *Queries) InsertDesignQuestion(ctx context.Context, arg InsertDesignQuestionParams) error {
@@ -3711,6 +3715,7 @@ func (q *Queries) InsertDesignQuestion(ctx context.Context, arg InsertDesignQues
 		arg.Choices,
 		arg.Reason,
 		arg.Concerns,
+		arg.Finding,
 	)
 	return err
 }
@@ -7183,7 +7188,7 @@ func (q *Queries) ListDesignDelegations(ctx context.Context, design string) ([]D
 }
 
 const listDesignDispositions = `-- name: ListDesignDispositions :many
-SELECT design, seq, item, disposition, reason, boundary, maker, quote, maker_reason, delegation, session, at FROM design_dispositions WHERE design = ? ORDER BY seq
+SELECT design, seq, item, disposition, reason, boundary, maker, quote, maker_reason, delegation, session, at, revised FROM design_dispositions WHERE design = ? ORDER BY seq
 `
 
 func (q *Queries) ListDesignDispositions(ctx context.Context, design string) ([]DesignDisposition, error) {
@@ -7208,6 +7213,7 @@ func (q *Queries) ListDesignDispositions(ctx context.Context, design string) ([]
 			&i.Delegation,
 			&i.Session,
 			&i.At,
+			&i.Revised,
 		); err != nil {
 			return nil, err
 		}
@@ -7331,7 +7337,7 @@ func (q *Queries) ListDesignLog(ctx context.Context, design string) ([]DesignLog
 }
 
 const listDesignQuestions = `-- name: ListDesignQuestions :many
-SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place FROM design_questions WHERE design = ? ORDER BY seq
+SELECT design, seq, contract, text, options, recommendation, asker, asked, answer, accepted, maker, quote, maker_reason, delegation, answerer, answered, choices, reason, concerns, place, finding FROM design_questions WHERE design = ? ORDER BY seq
 `
 
 func (q *Queries) ListDesignQuestions(ctx context.Context, design string) ([]DesignQuestion, error) {
@@ -7364,6 +7370,7 @@ func (q *Queries) ListDesignQuestions(ctx context.Context, design string) ([]Des
 			&i.Reason,
 			&i.Concerns,
 			&i.Place,
+			&i.Finding,
 		); err != nil {
 			return nil, err
 		}

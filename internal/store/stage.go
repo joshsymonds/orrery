@@ -77,7 +77,8 @@ type QuestionRow struct {
 // question names no contract. Choices are the options with their descriptions, Reason says why the recommendation is
 // recommended, and Concerns are the contract rows the question concerns. Answered is the zero time until the question
 // is answered, and Maker is the zero StageMaker until then. Place is the place the answer was given, one of the Place
-// constants, and "" until the question is answered or when none was said.
+// constants, and "" until the question is answered or when none was said. Finding is the finding the question was asked
+// on, and "" when none was given.
 type DesignQuestion struct {
 	Design, Contract, Text string
 	Seq                    int64
@@ -87,6 +88,7 @@ type DesignQuestion struct {
 	Reason                 string
 	Asked                  time.Time
 	Concerns               []QuestionRow
+	Finding                string
 	Answer                 string
 	Accepted               bool
 	Maker                  StageMaker
@@ -96,11 +98,13 @@ type DesignQuestion struct {
 }
 
 // DesignDisposition is one disposition of a design item, numbered by Seq within the design. The newest disposition of
-// an item is the item's disposition. Disposition is one of the Disposition constants.
+// an item is the item's disposition. Disposition is one of the Disposition constants. Revised is the revision note the
+// disposition carries, and "" when it carries none.
 type DesignDisposition struct {
 	Design, Item, Disposition string
 	Seq                       int64
 	Reason, Boundary          string
+	Revised                   string
 	Maker                     StageMaker
 	Session                   string
 	At                        time.Time
