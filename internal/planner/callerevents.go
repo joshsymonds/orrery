@@ -489,15 +489,31 @@ func epicHeading(entry store.EpicAttention) string {
 	return fmt.Sprintf("Epic %s (%s)", entry.Epic, entry.Title)
 }
 
-// choiceLines returns the line of each declared choice, as choiceLine writes it, with the choice's text cut to
+// choiceLines returns the line of each declared choice, as waitChoiceLine writes it, with the choice's text cut to
 // choiceTextRunes.
 func choiceLines(choices []store.EpicChoice) []string {
 	lines := make([]string, 0, len(choices))
 	for _, choice := range choices {
 		choice.Does = cutRunes(choice.Does, choiceTextRunes)
-		lines = append(lines, choiceLine(choice))
+		lines = append(lines, waitChoiceLine(choice))
 	}
 	return lines
+}
+
+// waitChoiceLine returns the line of choice as choiceLine writes it. A choice that declares waits adds the wait it holds
+// the epic to: what it waits for, its check and its max. The check and the max are the choice's own, or the defaults
+// where it names none, as ReadWaitSpec reads them. A choice that declares no waits is its choiceLine.
+func waitChoiceLine(choice store.EpicChoice) string {
+	line := choiceLine(choice)
+	if choice.Waits == "" {
+		return line
+	}
+	spec, refusals := store.ReadWaitSpec(choice.Waits)
+	if len(refusals) != 0 {
+		return line + " (waits: " + cutRunes(choice.Waits, choiceTextRunes) + ")"
+	}
+	return fmt.Sprintf("%s (waits for %s, check %s, max %s)",
+		line, cutRunes(spec.For, choiceTextRunes), spec.Check, spec.Max)
 }
 
 // answerLines returns the other line when question offers other, then the recommendation when question recommends one,
