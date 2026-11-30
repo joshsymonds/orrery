@@ -312,13 +312,13 @@ func (n *Notices) hostOf(key Key) string {
 func (n *Notices) clearSend(key Key, seen int64, rows Rows) func(context.Context) {
 	host := n.hostOf(key)
 	return func(ctx context.Context) {
-		c := push.Clear{
+		clearing := push.Clear{
 			Host: host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
 			Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
 			DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
 			Seen: seen,
 		}
-		if err := n.sender.PublishClear(ctx, c); err != nil {
+		if err := n.sender.PublishClear(ctx, clearing); err != nil {
 			n.logger.ErrorContext(ctx, "publish push clear", "error", push.RedactEndpoints(err))
 		}
 		if rows != nil {
