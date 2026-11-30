@@ -192,11 +192,16 @@ func TestNoExitRecordInterruptsHostGone(t *testing.T) {
 		reachable bool
 		err       error
 	}{
-		{name: "host unreachable", reachable: false, err: holder.NoExitRecordError{Host: noExitFar}},
+		{name: "host unreachable", reachable: false, err: &holder.NoExitRecordError{Host: noExitFar}},
 		{
 			name:      "error reports the host gone",
 			reachable: true,
-			err:       holder.NoExitRecordError{Host: noExitFar, HostGone: true},
+			err:       &holder.NoExitRecordError{Host: noExitFar, HostGone: true},
+		},
+		{
+			name:      "pointer error joined reports the host gone",
+			reachable: true,
+			err:       errors.Join(errors.New("stop"), &holder.NoExitRecordError{Host: noExitFar, HostGone: true}),
 		},
 	}
 	for _, tc := range cases {
@@ -224,7 +229,7 @@ func TestNoExitRecordInterruptsLostHostUp(t *testing.T) {
 	live := readoptLive(t, &fakeProcess{})
 	live.dir = dir
 
-	endWith(t, rig, live, holder.NoExitRecordError{Host: noExitFar}, "")
+	endWith(t, rig, live, &holder.NoExitRecordError{Host: noExitFar}, "")
 
 	const reason = "its holder ended with no exit record on far"
 	waitEnded(t, rig, "lost", reason)
@@ -257,7 +262,7 @@ func TestNoExitRecordInterruptsStepObserver(t *testing.T) {
 	live.step = true
 	live.observer = observer
 
-	endWith(t, rig, live, holder.NoExitRecordError{Host: noExitFar}, "")
+	endWith(t, rig, live, &holder.NoExitRecordError{Host: noExitFar}, "")
 
 	const reason = "its holder ended with no exit record on far"
 	waitEnded(t, rig, "lost", reason)
@@ -283,7 +288,7 @@ func TestNoExitRecordInterruptsResumeLost(t *testing.T) {
 	started := session.Line{Events: []session.Event{session.Started{SessionID: "session_1"}}}
 	rig.manager.recordLine(t.Context(), live, newRecorder(chosenID), started, "")
 
-	endWith(t, rig, live, holder.NoExitRecordError{Host: noExitController}, "")
+	endWith(t, rig, live, &holder.NoExitRecordError{Host: noExitController}, "")
 	waitEnded(t, rig, "lost", "its holder ended with no exit record on controller")
 
 	if err := rig.manager.Resume(t.Context(), chosenID); err != nil {
