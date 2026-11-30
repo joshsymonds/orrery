@@ -39,6 +39,9 @@ type Fields struct {
 	Transcript    string `json:"transcript"`
 	// ConversationSummary is the pane's @orrery_conversation_summary option.
 	ConversationSummary string `json:"conversationSummary"`
+	// Dir is the pane's @orrery_cwd option, the working directory of its session. The store keeps it as the session's
+	// dir, and an empty Dir leaves the stored dir as it is. It is not a changed field (see named).
+	Dir string `json:"dir"`
 }
 
 // Pane is one tmux pane's snapshot. Host is the orrery name of the host the pane runs on, and ID is the row id (the
@@ -59,7 +62,8 @@ type changedPayload struct {
 	Fields map[string]string `json:"fields"`
 }
 
-// named returns each field under its store name.
+// named returns each field under its store name. Dir is not among them: a session_changed payload names only the fields
+// its decoder knows (see FieldChanges), so a change of dir appends no event, and syncPane stores it with no event.
 func (f Fields) named() map[string]string {
 	return map[string]string{
 		"state":                f.State,
@@ -89,6 +93,7 @@ func fieldsOf(row sqlcgen.Session) Fields {
 		ClaudeSession:       row.ClaudeSession,
 		Transcript:          row.Transcript,
 		ConversationSummary: row.ConversationSummary,
+		Dir:                 row.Dir,
 	}
 }
 
@@ -210,7 +215,12 @@ func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane
 	}
 
 	changed := changedFields(current, pane.Fields)
-	if len(changed) == 0 {
+	// An empty Dir leaves the stored dir. A dir that differs is stored with no event, so the row changes without one.
+	dir := current.Dir
+	if pane.Fields.Dir != "" {
+		dir = pane.Fields.Dir
+	}
+	if len(changed) == 0 && dir == current.Dir {
 		return nil
 	}
 	if err = queries.UpdateSessionFields(ctx, sqlcgen.UpdateSessionFieldsParams{
@@ -225,9 +235,13 @@ func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane
 		ClaudeSession:       pane.Fields.ClaudeSession,
 		Transcript:          pane.Fields.Transcript,
 		ConversationSummary: pane.Fields.ConversationSummary,
+		Dir:                 dir,
 		ID:                  pane.ID,
 	}); err != nil {
 		return fmt.Errorf("update session %s: %w", pane.ID, err)
+	}
+	if len(changed) == 0 {
+		return nil
 	}
 	if pane.Fields.ClaudeSession != "" && pane.Fields.ClaudeSession != current.ClaudeSession {
 		if err = queries.SetSessionStarted(ctx, sqlcgen.SetSessionStartedParams{

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -104,12 +105,18 @@ func applyState(
 	}, changed, out, nil
 }
 
-// registryWrites returns the writes that follow an update's own writes: its context, and its session and transcript
-// unless it unbinds the pane, since its own writes unset those. The caller holds the mutex.
+// registryWrites returns the writes that follow an update's own writes: its context, and its session, transcript and
+// cwd unless it unbinds the pane, since its own writes unset those. An empty cwd is not written, so the pane keeps the
+// cwd it held. The caller holds the mutex.
 func (h *frameHandler) registryWrites(ctx context.Context, update PaneUpdate) []tmuxctl.OptionWrite {
 	extra := []tmuxctl.OptionWrite{h.contextWrite(ctx, update.PaneID, update.Cwd, update.BaseURL)}
 	if !update.Unbound {
 		extra = append(extra, state.SessionValueWrites(update.SessionID, update.Transcript)...)
+		if update.Cwd != "" {
+			// A newline would split the one-line option that the mirror reads, so it is written as a space, as
+			// SessionValueWrites writes its values.
+			extra = append(extra, tmuxctl.Set(protocol.OptionCwd, strings.ReplaceAll(update.Cwd, "\n", " ")))
+		}
 	}
 	return extra
 }
