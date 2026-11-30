@@ -5,7 +5,9 @@ package fleetctl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -48,32 +50,42 @@ type Config struct {
 // queued for it. Its methods answer the Fleet RPCs a host calls and the Hosts RPCs the controller's clients call.
 type Keeper struct {
 	cfg Config
+	// mu guards takes, the open Take of each host.
+	mu    sync.Mutex
+	takes map[string]*take
+	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
+	// cannot both queue it.
+	queueMu sync.Mutex
 }
 
 // New returns a Keeper that works over cfg.
 func New(cfg Config) *Keeper {
-	return &Keeper{cfg: cfg}
+	return &Keeper{cfg: cfg, takes: make(map[string]*take)}
 }
 
 // Report records one report of host: its heartbeat, which renews its heard time, a pane report, which is passed to
 // Transitions, or the Result of one Work, which settles that item of its inbox.
-func (k *Keeper) Report(_ context.Context, _ string, _ *fleetv1.ReportRequest) error {
+func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
+	if result := req.GetResult(); result != nil {
+		return k.settle(ctx, host, result)
+	}
 	return errKeeperNotYet
 }
 
-// Take streams the untaken work queued for host to send, one Work to each message, marking each taken as it is sent.
-// It returns when ctx ends or send fails.
-func (k *Keeper) Take(_ context.Context, _ string, _ func(*fleetv1.TakeResponse) error) error {
-	return errKeeperNotYet
-}
-
-// QueueUpdate queues an UpdateOrrery that installs target on host, running argv on it, in host's inbox. It returns the
-// id of the queued item, and queued is false when the item was not queued.
-func (k *Keeper) QueueUpdate(_ context.Context, _, _ string, _ []string) (id string, queued bool, err error) {
-	return "", false, errKeeperNotYet
-}
-
-// Hosts returns every hosts.toml host with the state it last reported and its unsettled UpdateOrrery items.
-func (k *Keeper) Hosts(_ context.Context) ([]*fleetv1.HostRecord, error) {
-	return nil, errKeeperNotYet
+// Hosts returns each host with a stored report or an unsettled inbox item, in host order, with the state it last
+// reported and its unsettled UpdateOrrery items.
+func (k *Keeper) Hosts(ctx context.Context) ([]*fleetv1.HostRecord, error) {
+	states, err := k.cfg.Store.HostStates(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list hosts: %w", err)
+	}
+	records := make([]*fleetv1.HostRecord, 0, len(states))
+	for _, state := range states {
+		record, recordErr := hostRecordOf(state)
+		if recordErr != nil {
+			return nil, recordErr
+		}
+		records = append(records, record)
+	}
+	return records, nil
 }

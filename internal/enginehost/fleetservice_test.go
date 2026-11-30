@@ -2,19 +2,25 @@ package enginehost
 
 import (
 	"context"
+	"log/slog"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/joshsymonds/orrery/internal/deskstream"
+	"github.com/joshsymonds/orrery/internal/fleetctl"
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/notice"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/store"
+	"github.com/joshsymonds/orrery/internal/storetest"
 )
 
 // fleetRouter is a Router that keeps the seen reports it receives. The Fleet handler calls Seen on the server's
@@ -321,5 +327,70 @@ func TestFleetServiceTakeReportAndHostsCallKeeper(t *testing.T) {
 	if keeper.queueHost != "b" || keeper.queueTarget != "abc123" || !reflect.DeepEqual(keeper.queueArgv, wantArgv) {
 		t.Errorf("QueueUpdate = host %q target %q argv %q, want b abc123 %q",
 			keeper.queueHost, keeper.queueTarget, keeper.queueArgv, wantArgv)
+	}
+}
+
+// TestHostTakesThroughFleetService checks the Fleet service over Connect with a real Keeper: the caller's host takes the
+// update queued for it, and the Result it reports settles that item.
+func TestHostTakesThroughFleetService(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "orrery.db"), storetest.NoSync())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	keeper := fleetctl.New(fleetctl.Config{
+		Store:  st,
+		Now:    func() time.Time { return time.Unix(1700006000, 0) },
+		Logger: slog.New(slog.DiscardHandler),
+	})
+	const target = "abc123"
+	argv := []string{"install", "{host}"}
+	id, queued, err := keeper.QueueUpdate(ctx, "b", target, argv)
+	if err != nil || !queued {
+		t.Fatalf("QueueUpdate = %q, %v, %v, want queued", id, queued, err)
+	}
+
+	srv := httptest.NewServer(NewHandler(ServeConfig{Fleet: &Fleet{Keeper: keeper}}))
+	t.Cleanup(srv.Close)
+	client := fleetv1connect.NewFleetClient(srv.Client(), srv.URL)
+
+	// The stream's context ends before the server closes, so the server's Take returns and the close does not wait on it.
+	streamCtx, cancel := context.WithCancel(ctx)
+	t.Cleanup(cancel)
+	take := connect.NewRequest(&fleetv1.TakeRequest{})
+	take.Header().Set(protocol.HeaderHost, "b")
+	stream, err := client.Take(streamCtx, take)
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if !stream.Receive() {
+		t.Fatalf("Take streamed no work: %v", stream.Err())
+	}
+	wantWork := &fleetv1.TakeResponse{Work: &fleetv1.Work{Id: id, Kind: &fleetv1.Work_UpdateOrrery{
+		UpdateOrrery: &fleetv1.UpdateOrrery{TargetBuild: target, Argv: argv},
+	}}}
+	if !proto.Equal(stream.Msg(), wantWork) {
+		t.Fatalf("Take streamed %v, want %v", stream.Msg(), wantWork)
+	}
+
+	report := connect.NewRequest(&fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Result{
+		Result: &fleetv1.Result{Id: id, Ok: true, Build: target},
+	}})
+	report.Header().Set(protocol.HeaderHost, "b")
+	if _, err := client.Report(ctx, report); err != nil {
+		t.Fatalf("Report: %v", err)
+	}
+	items, err := st.UnsettledWork(ctx, "b")
+	if err != nil {
+		t.Fatalf("UnsettledWork: %v", err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("after the Result, unsettled = %d items, want none", len(items))
 	}
 }

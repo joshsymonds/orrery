@@ -2718,3 +2718,6 @@ UPDATE host_inbox SET settled = ?, result = ? WHERE host = ? AND id = ? AND sett
 -- name: InboxStats :many
 SELECT host, CAST(COUNT(*) AS INTEGER) AS untaken, CAST(MIN(queued) AS INTEGER) AS oldest
 FROM host_inbox WHERE taken IS NULL GROUP BY host ORDER BY host;
+
+-- name: ListUnsettledInboxAll :many
+SELECT * FROM host_inbox WHERE settled IS NULL ORDER BY host, id;
