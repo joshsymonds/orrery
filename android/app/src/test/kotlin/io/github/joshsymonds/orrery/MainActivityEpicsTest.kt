@@ -400,7 +400,7 @@ class MainActivityEpicsTest {
     /** Taps the summary, then waits until the contract is read and the epic is gone. */
     private fun openContract() {
         composeRule.onNodeWithTag("epic-door-contract").performClick()
-        awaitNode(hasTestTag("contract-body"))
+        awaitNode(hasTestTag("contract-page"))
         awaitNone(hasTestTag("epic-summary"))
     }
 

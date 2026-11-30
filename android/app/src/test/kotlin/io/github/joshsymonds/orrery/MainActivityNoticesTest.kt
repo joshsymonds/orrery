@@ -370,12 +370,12 @@ class MainActivityNoticesTest {
         awaitNode(hasText(EPIC_SLUG))
 
         composeRule.onNodeWithText(EPIC_SLUG).performClick()
-        awaitNode(hasTestTag("contract-body"))
+        awaitNode(hasTestTag("contract-page"))
 
         controller.get().onBackPressedDispatcher.onBackPressed()
 
         awaitNode(hasTestTag(NOTICES_BACK))
-        awaitNone(hasTestTag("contract-body"))
+        awaitNone(hasTestTag("contract-page"))
     }
 
     @Test
