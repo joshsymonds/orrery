@@ -167,8 +167,16 @@ test("AccountsWebRemove: a removal refused as in use names every context the fre
   });
   await withPage(t, { accounts: seedAccounts, registry }, async ({ container, fake, clients, settle }) => {
     // tiltyard and lab take max-1 after the page has read the registry, so only a fresh Routes.Get names them.
-    await clients.routes.setContextAccount({ context: "tiltyard", account: "max-1" });
-    await clients.routes.setContextAccount({ context: "lab", account: "max-1" });
+    await clients.routes.replace({
+      registry: create(RouteRegistrySchema, {
+        defaultContext: "personal",
+        contexts: [
+          { id: "personal", defaultSeat: "anthropic", account: "max-1" },
+          { id: "tiltyard", defaultSeat: "anthropic", account: "max-1" },
+          { id: "lab", defaultSeat: "anthropic", account: "max-1" },
+        ],
+      }),
+    });
     const before = fake.calls.length;
     await askRemove(container, "max-1");
     await settle(() => noteOf(container, "max-1") !== null, "the in-use sentence");
