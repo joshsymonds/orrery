@@ -19,6 +19,9 @@ import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.Design
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
@@ -52,6 +55,8 @@ class ProjectPageScreenTest {
         const val EPICS_GET = "/orrery.v1.Epics/Get"
         const val CONTRACTS_LIST = "/orrery.v1.Contracts/List"
         const val HOST_STATUS = "/orrery.v1.Host/Status"
+        const val DESIGNS_LIST = "/orrery.v1.Designs/List"
+        const val DESIGN_ID = "example-repo/example-design"
         const val EPIC_ID = "example-repo/example-epic"
         const val EPIC_REPOSITORY = "example-repo"
         const val EPIC_SLUG = "example-epic"
@@ -342,6 +347,121 @@ class ProjectPageScreenTest {
             composeRule.onNodeWithTag("card-open:contract:$CONTRACT_ID", useUnmergedTree = true).performClick()
 
             assertEquals(CONTRACT_ID, openedContract)
+        }
+    }
+
+    /** %1 in ALPHA works one design, which holds the contract it proposed. */
+    private fun serveADesign(server: FakeOrreryServer) {
+        serveDefaults(server)
+        server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
+        server.respond(
+            CONTRACTS_LIST,
+            ContractsListResponse.newBuilder().addContracts(contract(CONTRACT_ID, ALPHA_SESSION, ALPHA)).build(),
+        )
+        server.respond(
+            DESIGNS_LIST,
+            DesignsListResponse.newBuilder().addDesigns(
+                Design.newBuilder()
+                    .setId(DESIGN_ID)
+                    .setTitle("A synthetic design")
+                    .setConversation(ALPHA_SESSION)
+                    .setCreated(NOW - 900)
+                    .setState("working")
+                    .addContracts(DesignContract.newBuilder().setId(CONTRACT_ID).setState("proposed").setPosition(1L)),
+            ).build(),
+        )
+    }
+
+    @Test
+    fun aDesignIsOneCardUnderItsConversationAndItsContractALineOfItNotACard() {
+        FakeOrreryServer().use { server ->
+            serveADesign(server)
+            setPage(server, ALPHA_KEY)
+            awaitNode(hasTestTag("card:design:$DESIGN_ID"))
+
+            assertEquals(0, countNodes(hasTestTag("card:contract:$CONTRACT_ID")))
+            assertEquals(
+                1,
+                countNodes(hasTestTag("card-line:example-contract") and hasAnyAncestor(hasTestTag("card:design:$DESIGN_ID"))),
+            )
+            assertEquals(1, countNodes(hasText("1 contract proposed") and hasAnyAncestor(hasTestTag("card:design:$DESIGN_ID"))))
+            assertEquals(1, countNodes(hasText("starts first") and hasAnyAncestor(hasTestTag("card-line:example-contract"))))
+            assertEquals(
+                1,
+                countNodes(hasText("its contract has something for you") and hasAnyAncestor(hasTestTag("card-asks:design:$DESIGN_ID"))),
+            )
+
+            composeRule.onNodeWithTag("card-line:example-contract", useUnmergedTree = true).performClick()
+
+            assertEquals("%1", openedSheet?.first?.id)
+            assertEquals("contract:$CONTRACT_ID", openedSheet?.second?.key)
+
+            composeRule.onNodeWithTag("card-open:design:$DESIGN_ID", useUnmergedTree = true).performClick()
+
+            assertEquals("design:$DESIGN_ID", openedSheet?.second?.key)
+        }
+    }
+
+    @Test
+    fun theHeadsCountsAndTheSectionAreLedByTheirIconsAndThePathSaysItsHost() {
+        FakeOrreryServer().use { server ->
+            serveAlphaWithAnEpic(server)
+            setPage(server, ALPHA_KEY)
+            awaitNode(hasTestTag(convoTag(paneKey("%1"))))
+
+            for (count in listOf("chat", "epics", "waits", "changed")) {
+                assertEquals(count, 1, countNodes(hasTestTag("project-count-icon:$count")))
+            }
+            assertEquals(1, countNodes(hasText("· on") and hasAnyAncestor(hasTestTag("project-place"))))
+            assertEquals(1, countNodes(hasText(HOST) and hasAnyAncestor(hasTestTag("project-place"))))
+            assertEquals(1, countNodes(hasText("~/alpha") and hasAnyAncestor(hasTestTag("project-place"))))
+        }
+    }
+
+    @Test
+    fun aConversationsLineSaysItsInboxTitleAndEndsInAChevron() {
+        FakeOrreryServer().use { server ->
+            serveDefaults(server)
+            server.respond(
+                PANES_LIST,
+                panesOf(
+                    pane("%1", ALPHA, "idle", NOW - 60, NOW - 60, NOW - 60).toBuilder().setLabel("").build(),
+                ),
+            )
+            setPage(server, ALPHA_KEY)
+            val row = convoTag(paneKey("%1"))
+            awaitNode(hasTestTag(row))
+
+            assertEquals(1, countNodes(hasText(ALPHA_NAME) and hasAnyAncestor(hasTestTag(row))))
+            assertEquals(1, countNodes(hasTestTag("project-convo-chevron:${paneKey("%1")}")))
+        }
+    }
+
+    @Test
+    fun theEndedLineLeadsWithAChevron() {
+        FakeOrreryServer().use { server ->
+            serveDefaults(server)
+            server.respond(PANES_LIST, panesOf(pane("%1", ALPHA, "working", NOW - 30, NOW - 10, NOW - 30, ALPHA_SESSION)))
+            server.respond(
+                LIST_HEADLESS,
+                ListHeadlessResponse.newBuilder().addSessions(headless(ENDED_SESSION, ALPHA, "stopped", NOW - 900, ended = true)).build(),
+            )
+            setPage(server, ALPHA_KEY)
+            awaitNode(hasTestTag("project-ended"))
+
+            assertEquals(1, countNodes(hasTestTag("project-ended-chevron") and hasAnyAncestor(hasTestTag("project-ended"))))
+            assertEquals(0, countNodes(hasText("+")))
+        }
+    }
+
+    @Test
+    fun newSessionHereIsARaisedButtonInTheFootsCommandBar() {
+        FakeOrreryServer().use { server ->
+            serveAlphaWithAnEpic(server)
+            setPage(server, ALPHA_KEY)
+            awaitNode(hasTestTag("project-new-here"))
+
+            assertEquals(1, countNodes(hasTestTag("project-new-here") and hasAnyAncestor(hasTestTag("project-cmdbar"))))
         }
     }
 

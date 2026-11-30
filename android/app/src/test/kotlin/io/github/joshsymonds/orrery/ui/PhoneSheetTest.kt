@@ -57,7 +57,6 @@ class PhoneSheetTest {
         const val DESIGN_ID = "synthetic-design"
         const val DESIGN_TITLE = "Synthetic design"
         const val DESIGN_STATE = "0 of 1 accepted"
-        const val LAMP_ID = "synthetic-lamp"
         const val CONTRACT_ID = "synthetic-owner/synthetic-contract"
         const val CONTRACT_NAME = "synthetic-contract"
         const val EPIC_ID = "synthetic-owner/synthetic-epic"
@@ -286,7 +285,8 @@ class PhoneSheetTest {
     fun phoneSheetOpensAContractFromItsLinkWithItsContractScreen() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            val lamp = design(LAMP_ID, "Synthetic lamp", SESSION_ID, ofOne = true, contracts = listOf(designContract(CONTRACT_ID)))
+            // Round 8 (A3): the stand-in of a contract proposed with no design carries its contract's id.
+            val lamp = design(CONTRACT_ID, "Synthetic lamp", SESSION_ID, ofOne = true, contracts = listOf(designContract(CONTRACT_ID)))
             serveWork(server, designs = listOf(lamp), epics = emptyList())
             setSession(server)
             awaitTag(CONTRACT_LINK_TAG)

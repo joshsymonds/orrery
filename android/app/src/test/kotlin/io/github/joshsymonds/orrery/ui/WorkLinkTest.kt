@@ -94,9 +94,10 @@ class WorkLinkTest {
     )
 
     // The conversation's designs in an order that is not the links' order: a design of one first, a design of another
-    // conversation between, and a blank-titled design last.
+    // conversation between, and a blank-titled design last. Each design of one is the stand-in the server makes for a
+    // contract proposed with no design, whose id is its one contract's own (round 8, A3).
     private val lampOfOne = design(
-        "design-lamp", "Lamp", CONVO, ofOne = true,
+        LAMP_CONTRACT, "Lamp", CONVO, ofOne = true,
         contracts = listOf(contract(LAMP_CONTRACT)),
     )
     private val tide = design(
@@ -105,7 +106,7 @@ class WorkLinkTest {
     )
     private val otherDesign = design("design-other", "Elsewhere", OTHER_CONVO)
     private val beaconOfOne = design(
-        "design-beacon", "Beacon", CONVO, ofOne = true,
+        BEACON_CONTRACT, "Beacon", CONVO, ofOne = true,
         contracts = listOf(contract(BEACON_CONTRACT, epic = BEACON_EPIC)),
     )
     private val blank = design(BLANK_DESIGN, " ", CONVO)
@@ -124,6 +125,16 @@ class WorkLinkTest {
         assertEquals(
             listOf(designLink, blankLink, lampLink, beaconLink, looseLink),
             workLinksOf(CONVO, allDesigns, steered),
+        )
+    }
+
+    @Test
+    fun aRealDesignWithOneContractIsADesignLinkNotItsContracts() {
+        val real = design("design-lamp", "Lamp", CONVO, ofOne = true, contracts = listOf(contract(LAMP_CONTRACT)))
+
+        assertEquals(
+            listOf(WorkLink("design:design-lamp", WorkKind.DESIGN, "design-lamp", "Lamp")),
+            workLinksOf(CONVO, listOf(real), emptyList()),
         )
     }
 

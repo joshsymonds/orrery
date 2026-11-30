@@ -49,7 +49,6 @@ private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val CONTRACTS_LIST_PATH = "/orrery.v1.Contracts/List"
 private const val CONTRACT_GET_PATH = "/orrery.v1.Contracts/Get"
 private const val DESIGNS_LIST_PATH = "/orrery.v1.Designs/List"
-private const val DESIGN_ID = "synthetic-design"
 private const val ABOUT_ROW = "R1"
 private const val ABOUT_TEXT = "Synthetic requirement text"
 private const val DRAFT = "Synthetic draft"
@@ -97,9 +96,11 @@ class ContractMineAboutTest {
     /**
      * A design of one the conversation works: its one contract, [RECORD_ID], with no epic made from it, so the design's
      * work link opens the contract.
+     * Round 8 (A3): it is the stand-in the server makes for a contract proposed with no design, whose id is its one
+     * contract's own; a real design of one is drawn as a design.
      */
     private fun ofOneDesign(): Design = Design.newBuilder()
-        .setId(DESIGN_ID)
+        .setId(RECORD_ID)
         .setTitle("Synthetic design")
         .setConversation(CONTRACT_SESSION)
         .setCreated(NOW - 120)

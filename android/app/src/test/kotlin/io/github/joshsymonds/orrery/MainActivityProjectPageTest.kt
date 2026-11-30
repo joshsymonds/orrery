@@ -229,29 +229,40 @@ class MainActivityProjectPageTest {
         awaitNone(titled(CONVO_LABEL))
     }
 
+    // Re-specified for round 8 (F1): on the phone an epic its conversation steers opens as the sheet over that
+    // conversation, not as the round 6 epic screen. System back first folds the sheet back to the conversation, as the
+    // sheet's back does, and then returns to the project page.
     @Test
-    fun epicFromProjectPageSystemBackReturnsToIt() {
+    fun epicFromProjectPageOpensOverItsConversationAndSystemBackReturnsToIt() {
         serveSteeredEpic()
         val controller = openProjectFromHome()
         awaitNode(hasTestTag("card-open:epic:$EPIC_ID"))
         composeRule.onNodeWithTag("card-open:epic:$EPIC_ID").performClick()
         awaitNone(hasTestTag("project-page"))
+        awaitNode(hasTestTag("sheet-body:epic:$EPIC_ID"))
+
+        controller.get().onBackPressedDispatcher.onBackPressed()
+
+        awaitNone(hasTestTag("sheet-body:epic:$EPIC_ID"))
+        awaitNode(titled(CONVO_LABEL))
 
         controller.get().onBackPressedDispatcher.onBackPressed()
 
         awaitNode(hasTestTag("project-page"))
     }
 
+    // Re-specified for round 8 (F1): the epic is the sheet over its conversation, whose head's back returns to the project
+    // page; the round 6 epic screen's title back is gone from this path.
     @Test
-    fun epicFromProjectPageTitleBackReturnsToIt() {
+    fun epicFromProjectPageHeadBackReturnsToIt() {
         serveSteeredEpic()
         openProjectFromHome()
         awaitNode(hasTestTag("card-open:epic:$EPIC_ID"))
         composeRule.onNodeWithTag("card-open:epic:$EPIC_ID").performClick()
         awaitNone(hasTestTag("project-page"))
-        awaitNode(hasTestTag("title-back"))
+        awaitNode(hasTestTag("sheet-body:epic:$EPIC_ID"))
 
-        composeRule.onNodeWithTag("title-back").performClick()
+        composeRule.onNodeWithTag("head-back").performClick()
 
         awaitNode(hasTestTag("project-page"))
     }

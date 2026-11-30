@@ -50,7 +50,6 @@ class ContractPageSheetTest {
     private companion object {
         const val NOW = 1_700_000_000L
         const val SESSION_ID = "synthetic-session"
-        const val LAMP_ID = "synthetic-lamp"
         const val CONTRACT_ID = "synthetic-owner/synthetic-contract"
         const val CONTRACT_NAME = "synthetic-contract"
         const val ADDITION_ID = "A1"
@@ -95,7 +94,11 @@ class ContractPageSheetTest {
         server.route(WATCH_PATH) { Reply.Stream(listOf(delta), StreamEnd.Open) }
     }
 
-    /** A design of one that the conversation works, whose one contract is [CONTRACT_ID], so the contract is a work link. */
+    /**
+     * A design of one that the conversation works, whose one contract is [CONTRACT_ID], so the contract is a work link.
+     * Round 8 (A3): it is the stand-in the server makes for a contract proposed with no design, whose id is its one
+     * contract's own; a real design of one is drawn as a design.
+     */
     private fun serveDesignOfOne(server: FakeOrreryServer) {
         val contract = DesignContract.newBuilder()
             .setId(CONTRACT_ID)
@@ -105,7 +108,7 @@ class ContractPageSheetTest {
             .setPosition(1L)
             .build()
         val lamp = Design.newBuilder()
-            .setId(LAMP_ID)
+            .setId(CONTRACT_ID)
             .setTitle("Synthetic lamp")
             .setConversation(SESSION_ID)
             .setCreated(NOW - 600)

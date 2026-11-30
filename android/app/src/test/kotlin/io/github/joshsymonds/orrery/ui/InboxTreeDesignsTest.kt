@@ -2,11 +2,16 @@ package io.github.joshsymonds.orrery.ui
 
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.DesignContractRow
+import io.github.joshsymonds.orrery.api.DesignQuestionRow
+import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
+import io.github.joshsymonds.orrery.api.DesignStageRow
 import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.Pane
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InboxTreeDesignsTest {
@@ -65,12 +70,13 @@ class InboxTreeDesignsTest {
         changed = 100L,
     )
 
-    /** A contract of a design: its [position], the epic it made, if any, and its repository. */
+    /** A contract of a design: its [position], the epic it made, if any, that epic's phase, and its repository. */
     private fun kid(
         id: String,
         position: Long,
         epic: String = "",
         repository: String = "/home/user/repo",
+        epicPhase: String = "",
     ) = DesignContractRow(
         id = id,
         title = id,
@@ -79,7 +85,13 @@ class InboxTreeDesignsTest {
         position = position,
         after = emptyList(),
         epic = epic,
-        epicPhase = "",
+        epicPhase = epicPhase,
+    )
+
+    /** A design's record holding [open] questions with no answer yet. */
+    private fun asking(design: DesignRow, open: Int) = DesignRecordRow(
+        design,
+        stage = DesignStageRow(questions = (1..open).map { DesignQuestionRow(design = design.id, id = it.toLong(), text = "Q?") }),
     )
 
     private fun design(
@@ -105,7 +117,9 @@ class InboxTreeDesignsTest {
         contracts: List<ContractRow> = emptyList(),
         designs: List<DesignRow> = emptyList(),
         view: TreeView = TreeView.INBOX,
-    ): List<Project> = inboxTree(panes, archivedIds, epics, emptyMap(), contracts, serving, view, designs)
+        records: Map<String, DesignRecordRow> = emptyMap(),
+    ): List<Project> =
+        inboxTree(panes, archivedIds, epics, emptyMap(), contracts, serving, view, designs, records = records)
 
     private fun Project.convo(key: String): Convo = convos.single { it.key == key }
 
@@ -137,8 +151,10 @@ class InboxTreeDesignsTest {
         assertEquals(listOf("contract:c7"), project.convo("pane:laptop:%2").designs.single().kids.map { it.key })
     }
 
+    // Re-specified for round 8 (A3): only the stand-in the server makes for a contract proposed with no design, a design of
+    // one whose id is its one contract's own, hangs as that contract's row. The old reading dropped every design of one.
     @Test
-    fun aDesignOfOneHangsAsItsContractRowAndIsNoBlock() {
+    fun theStandInOfAContractProposedWithNoDesignHangsAsItsContractRowAndIsNoBlock() {
         val project = tree(
             panes = listOf(tmux("%1", "o1", "/home/user/repo")),
             contracts = listOf(contract("c1", conversation = "o1")),
@@ -146,6 +162,112 @@ class InboxTreeDesignsTest {
         ).single()
         assertEquals(listOf("contract:c1"), project.convo("pane:laptop:%1").hung.map { it.key })
         assertEquals(emptyList<DesignBlock>(), project.convo("pane:laptop:%1").designs)
+    }
+
+    @Test
+    fun aRealDesignWithOneContractIsABlockLikeAnyOther() {
+        val project = tree(
+            panes = listOf(tmux("%1", "o1", "/home/user/repo")),
+            contracts = listOf(contract("c1", conversation = "o1")),
+            designs = listOf(design("d1", "o1", listOf(kid("c1", 1)), ofOne = true)),
+        ).single()
+        assertEquals(emptyList<Hung>(), project.convo("pane:laptop:%1").hung)
+        assertEquals(listOf("contract:c1"), project.convo("pane:laptop:%1").designs.single().kids.map { it.key })
+    }
+
+    @Test
+    fun aReleasedEpicIsQuietAtItsDesignsFootInPositionOrder() {
+        val project = tree(
+            panes = listOf(tmux("%1", "o1", "/home/user/repo")),
+            epics = listOf(epic("e1", steering = "o1"), epic("e2", steering = "o1"), epic("e3", steering = "o1")),
+            designs = listOf(
+                design(
+                    "d1",
+                    "o1",
+                    listOf(
+                        kid("c1", 1, epic = "e1", epicPhase = "released"),
+                        kid("c2", 2, epic = "e2", epicPhase = "building"),
+                        kid("c3", 3, epic = "e3", epicPhase = "done"),
+                    ),
+                ),
+            ),
+        ).single()
+        assertEquals(listOf("epic:e2", "epic:e1", "epic:e3"), project.convo("pane:laptop:%1").designs.single().kids.map { it.key })
+    }
+
+    @Test
+    fun aDesignWhoseRecordAsksIsKeptWithNothingUnderItInItsConversationsProject() {
+        val waiting = design("d1", "o1", emptyList())
+        val project = tree(
+            panes = listOf(tmux("%1", "o1", "/home/user/repo")),
+            archivedIds = setOf("o1"),
+            designs = listOf(waiting),
+            records = mapOf("d1" to asking(waiting, 1)),
+        ).single()
+        assertEquals("laptop|/home/user/repo", project.key)
+        val row = project.convos.single()
+        assertEquals("design:d1", row.key)
+        assertNull(row.pane)
+        assertEquals(1, countsOf(listOf(project)).waiting)
+    }
+
+    @Test
+    fun aDesignThatAsksWithNoConversationListedIsInNoDirectory() {
+        val waiting = design("d1", "ghost", emptyList())
+        val project = tree(designs = listOf(waiting), records = mapOf("d1" to asking(waiting, 2))).single()
+        assertEquals("No directory", project.name)
+        assertEquals("design:d1", project.convos.single().key)
+    }
+
+    @Test
+    fun aDesignThatAsksNothingWithNothingDrawnIsLeftOut() {
+        val quiet = design("d1", "ghost", emptyList())
+        assertEquals(emptyList<Project>(), tree(designs = listOf(quiet), records = mapOf("d1" to asking(quiet, 0))))
+    }
+
+    @Test
+    fun aRowAtRestTurnsToWaitingWhileItsDesignHasQuestionsOpenAndCountsOnce() {
+        val designRow = design("d1", "o1", listOf(kid("c1", 1)))
+        val project = tree(
+            panes = listOf(tmux("%1", "o1", "/home/user/repo").copy(state = "idle")),
+            contracts = listOf(contract("c1", conversation = "o1")),
+            designs = listOf(designRow),
+            records = mapOf("d1" to asking(designRow, 2)),
+        ).single()
+        val convo = project.convo("pane:laptop:%1")
+        assertTrue(asksThroughDesign(convo))
+        assertTrue(rowWaits(convo))
+        // The row counts once, and the proposed contract its waiting conversation covers does not count again.
+        assertEquals(1, countsOf(listOf(project)).waiting)
+    }
+
+    @Test
+    fun aWorkingRowDoesNotTurnToWaitingThroughItsDesign() {
+        val designRow = design("d1", "o1", listOf(kid("c1", 1)))
+        val project = tree(
+            panes = listOf(tmux("%1", "o1", "/home/user/repo").copy(state = "working")),
+            contracts = listOf(contract("c1", conversation = "o1")),
+            designs = listOf(designRow),
+            records = mapOf("d1" to asking(designRow, 1)),
+        ).single()
+        assertFalse(asksThroughDesign(project.convo("pane:laptop:%1")))
+    }
+
+    @Test
+    fun waitingKeepsADesignWhoseOnlyAskIsItsQuestionsAndItsConversation() {
+        val designRow = design("d1", "o1", listOf(kid("c1", 1, epic = "e1")))
+        val project = tree(
+            panes = listOf(tmux("%1", "o1", "/home/user/repo").copy(state = "idle")),
+            epics = listOf(epic("e1", steering = "o1")),
+            designs = listOf(designRow),
+            records = mapOf("d1" to asking(designRow, 1)),
+        ).single()
+
+        val narrowed = narrow(listOf(project), Narrow.WAITING).single().convos.single()
+
+        assertEquals("pane:laptop:%1", narrowed.key)
+        assertEquals(listOf("d1"), narrowed.designs.map { it.design.id })
+        assertEquals(emptyList<Hung>(), narrowed.designs.single().kids)
     }
 
     @Test
