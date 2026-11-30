@@ -50,13 +50,14 @@ type ledgerItem struct {
 // checkMaker, in that order. Until the ledger freezes, only adopted, rejected (with a reason), deferred (with a
 // boundary) and open are taken. Once it freezes, only revised_after_closure and accepted_as_risk are taken, each with a
 // reason and only for an item whose disposition is open. Any other disposition is a failed precondition that names the
-// rule.
+// rule. The revised note, the revision made to the drafts for the item, is optional with any disposition and is
+// stored as given.
 func (s *Service) Dispose(
 	ctx context.Context,
 	req *connect.Request[v1.DisposeRequest],
 ) (*connect.Response[v1.DisposeResponse], error) {
 	design, itemID, disposition := req.Msg.GetDesign(), req.Msg.GetItem(), req.Msg.GetDisposition()
-	reason, boundary := req.Msg.GetReason(), req.Msg.GetBoundary()
+	reason, boundary, revised := req.Msg.GetReason(), req.Msg.GetBoundary(), req.Msg.GetRevised()
 	if _, err := s.readDesign(ctx, design); err != nil {
 		return nil, err
 	}
@@ -78,7 +79,7 @@ func (s *Service) Dispose(
 	}
 	stored := store.DesignDisposition{
 		Design: design, Item: itemID, Disposition: disposition, Reason: reason, Boundary: boundary, Maker: maker,
-		Session: session, At: s.cfg.Now(),
+		Session: session, At: s.cfg.Now(), Revised: revised,
 	}
 	if err = s.cfg.Store.AddDesignDisposition(ctx, stored); err != nil {
 		return nil, internalError(fmt.Errorf("store disposition of item %s of design %s: %w", itemID, design, err))

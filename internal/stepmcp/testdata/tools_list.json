@@ -1175,6 +1175,10 @@
           "description": "the design or contract the question is on",
           "type": "string"
         },
+        "finding": {
+          "description": "the id of the ledger item the question is raised for, or empty",
+          "type": "string"
+        },
         "options": {
           "description": "the options the owner may choose between, as bare labels; give either options or choices, not both",
           "items": {
@@ -1321,6 +1325,10 @@
         },
         "reason": {
           "description": "why the item is rejected, or why an open item closes after closure",
+          "type": "string"
+        },
+        "revised": {
+          "description": "what was revised in the drafts for the item",
           "type": "string"
         }
       },
