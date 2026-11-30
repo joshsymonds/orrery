@@ -4,16 +4,12 @@ package fleetagent
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 
 	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/node"
 )
-
-// errAgentNotYet is what Report and Take return until their bodies are written.
-var errAgentNotYet = errors.New("fleet agent: not implemented yet")
 
 // Config is what the host's agent works with. Host is the orrery name of the host, which the agent names on each call
 // through the Orrery-Host header, and Fleet is the client of the controller's Fleet service. Panes lists the host's
@@ -32,11 +28,4 @@ type Config struct {
 	UnitState func(ctx context.Context, unit string) (string, error)
 	Clock     holder.Clock
 	Logger    *slog.Logger
-}
-
-// Take holds the controller's Take stream open for the host and runs each Work the controller queues for it, an
-// UpdateOrrery by running its argv through RunUnit, then reports each run's Result back through Report. It returns when
-// ctx ends or the stream ends with an error.
-func Take(_ context.Context, _ Config) error {
-	return errAgentNotYet
 }

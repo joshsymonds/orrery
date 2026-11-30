@@ -153,7 +153,11 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	agent, host, err := newNodeAgent(ctx, cfg, secret, logger, getenv)
+	stateDir, err := nodeStateDirOf(cfg, getenv)
+	if err != nil {
+		return err
+	}
+	agent, host, err := newNodeAgent(ctx, cfg, stateDir, secret, logger, getenv)
 	if err != nil {
 		return err
 	}
@@ -163,7 +167,7 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 			return err
 		}
 	}
-	reports, err := nodeReports(cfg, host, local.fleet, logger)
+	reports, err := nodeReports(cfg, host, local.fleet, stateDir, logger)
 	if err != nil {
 		return errors.Join(err, local.close())
 	}
@@ -180,13 +184,14 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	return serveAgent(ctx, agent, host, ln, local, fwd, reports)
 }
 
-// nodeReports returns the Config that the host's reports run with. Its panes are the host's own panes, its folders are
-// those under cfg's roots, with the roots themselves, and its build is nodeBuild's. Its Fleet is fleet, the controller's
-// Fleet service through sessions.sock, so each report reaches the relay. Its host is the machine's host name, which
-// panehost names each pane it serves. Its clock is holder.SystemClock{}, unless a test sets one. It fails when the
-// machine's host name cannot be read.
+// nodeReports returns the Config that the host's reports and its Take run with. Its panes are the host's own panes, its
+// folders are those under cfg's roots, with the roots themselves, and its build is nodeBuild's. Its Fleet is fleet, the
+// controller's Fleet service through sessions.sock, so each report and each take reaches the relay. Its state directory
+// is stateDir, which keeps the work the host has done. Its host is the machine's host name, which panehost names each
+// pane it serves. Its clock is holder.SystemClock{}, unless a test sets one. It fails when the machine's host name cannot
+// be read.
 func nodeReports(
-	cfg nodeConfig, panes node.HostPanes, fleet fleetv1connect.FleetClient, logger *slog.Logger,
+	cfg nodeConfig, panes node.HostPanes, fleet fleetv1connect.FleetClient, stateDir string, logger *slog.Logger,
 ) (fleetagent.Config, error) {
 	name, err := os.Hostname()
 	if err != nil {
@@ -203,9 +208,10 @@ func nodeReports(
 		Folders: func() ([]string, []string) {
 			return node.FoldersUnder(cfg.roots), cfg.roots
 		},
-		Build:  nodeBuild(logger),
-		Clock:  clock,
-		Logger: logger,
+		Build:    nodeBuild(logger),
+		StateDir: stateDir,
+		Clock:    clock,
+		Logger:   logger,
 	}, nil
 }
 
@@ -296,20 +302,21 @@ func listenNode(ctx context.Context, cfg nodeConfig) (net.Listener, error) {
 	return ln, nil
 }
 
-// newNodeAgent returns the agent that cfg describes, and the panes of this machine that it serves. Its holders are a
-// holderhost.Local over the state directory, with the environment, shell and scope that orreryd's local holders run
-// with, so a restart finds the holders a previous run left. Its WhoIs is node.Tailnet() unless a test sets one.
-func newNodeAgent(
-	ctx context.Context, cfg nodeConfig, secret string, logger *slog.Logger, getenv func(string) string,
-) (*node.Agent, *panehost.Host, error) {
-	stateDir := cfg.seams.stateDir
-	if stateDir == "" {
-		dir, err := nodeStateDir(getenv)
-		if err != nil {
-			return nil, nil, err
-		}
-		stateDir = dir
+// nodeStateDirOf returns the state directory the agent keeps its state in: the one a test sets, or else the directory
+// that nodeStateDir returns.
+func nodeStateDirOf(cfg nodeConfig, getenv func(string) string) (string, error) {
+	if cfg.seams.stateDir != "" {
+		return cfg.seams.stateDir, nil
 	}
+	return nodeStateDir(getenv)
+}
+
+// newNodeAgent returns the agent that cfg describes, and the panes of this machine that it serves. Its holders are a
+// holderhost.Local over stateDir, with the environment, shell and scope that orreryd's local holders run with, so a
+// restart finds the holders a previous run left. Its WhoIs is node.Tailnet() unless a test sets one.
+func newNodeAgent(
+	ctx context.Context, cfg nodeConfig, stateDir, secret string, logger *slog.Logger, getenv func(string) string,
+) (*node.Agent, *panehost.Host, error) {
 	claude := cfg.seams.claude
 	if claude == "" {
 		claude = nodeClaude
@@ -399,9 +406,9 @@ func nodePanes(cfg nodeConfig, claude string, logger *slog.Logger, getenv func(s
 }
 
 // serveAgent runs host's panes, forwards sessions to the relay as fwd describes, serves the local sockets, runs the
-// host's reports as reports describes, and serves agent on ln until ctx ends. A failure of any of them ends the others
-// too, and the error of each is returned. The listener is closed on return, unless the agent has already closed it.
-// Forward closes sessions, and the local sockets close once ctx ends.
+// host's reports and holds its Take stream as reports describes, and serves agent on ln until ctx ends. A failure of any
+// of them ends the others too, and the error of each is returned. The listener is closed on return, unless the agent has
+// already closed it. Forward closes sessions, and the local sockets close once ctx ends.
 func serveAgent(
 	ctx context.Context, agent *node.Agent, host *panehost.Host, ln net.Listener, local localSockets,
 	fwd hostrelay.ForwardConfig, reports fleetagent.Config,
@@ -413,12 +420,13 @@ func serveAgent(
 	daemonErr := goServe(cancel, func() error { return local.serveDaemon(ctx) })
 	noticesErr := goServe(cancel, func() error { return local.serveDeskStream(ctx) })
 	reportErr := goServe(cancel, func() error { return reportHost(ctx, reports) })
+	takeErr := goServe(cancel, func() error { return takeHost(ctx, reports) })
 	serveErr := agent.Serve(ctx, ln)
 	cancel()
 	if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 		serveErr = errors.Join(serveErr, fmt.Errorf("node: close the listener: %w", err))
 	}
-	return errors.Join(serveErr, <-panesErr, <-forwardErr, <-daemonErr, <-noticesErr, <-reportErr)
+	return errors.Join(serveErr, <-panesErr, <-forwardErr, <-daemonErr, <-noticesErr, <-reportErr, <-takeErr)
 }
 
 // reportHost runs the host's reports until ctx ends, and fails when the host's pane watch ends with an error. A node that
@@ -430,6 +438,19 @@ func reportHost(ctx context.Context, reports fleetagent.Config) error {
 	}
 	if err := fleetagent.Report(ctx, reports); err != nil {
 		return fmt.Errorf("node: report to the controller: %w", err)
+	}
+	return nil
+}
+
+// takeHost holds the host's Take stream until ctx ends, and fails when the take cannot run. A node that binds no
+// sessions.sock, as a test that starts an agent directly does, has no Fleet client to take through, so it returns nil at
+// once.
+func takeHost(ctx context.Context, takes fleetagent.Config) error {
+	if takes.Fleet == nil {
+		return nil
+	}
+	if err := fleetagent.Take(ctx, takes); err != nil {
+		return fmt.Errorf("node: take from the controller: %w", err)
 	}
 	return nil
 }
