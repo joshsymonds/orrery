@@ -74,6 +74,7 @@ func (*Local) Command(ctx context.Context, call CommandCall) ([]byte, error) {
 	if len(call.Argv) == 0 {
 		return nil, errors.New("hostexec: command with no argv")
 	}
+	//nolint:gosec // G204: the argv is the one the caller names on purpose, such as a runner's state argv from the project file.
 	cmd := exec.CommandContext(ctx, call.Argv[0], call.Argv[1:]...)
 	cmd.Dir = call.Dir
 	var stdout, stderr bytes.Buffer

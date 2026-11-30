@@ -1722,7 +1722,11 @@ func (h *sessionHost) gathererWorktree(ctx context.Context, epic, commit string)
 	if captures == nil {
 		return "", nil, errors.New("the capture runner is not built yet")
 	}
-	return captures.WorktreeAt(ctx, epic, commit)
+	dir, release, err := captures.WorktreeAt(ctx, epic, commit)
+	if err != nil {
+		return "", nil, fmt.Errorf("gatherer worktree: %w", err)
+	}
+	return dir, release, nil
 }
 
 // buildCaptures builds the capture runner over st, the steps and the pools, with its blobs and capture worktrees under stateDir

@@ -707,13 +707,13 @@ func briefHistoryLines(history store.BriefHistory) []string {
 }
 
 // gathererPrompt returns the prompt of the gatherer of epic. It says what the gatherer is for, lists the runners a
-// capture can run under, with local first and each runner's state (see runnerLines), names the orrery commands that capture, list, attach and leave evidence,
-// which the gatherer runs from its shell, since a step has no orrery MCP tools, and says that a capture reaches its
-// briefs when it ends, so the gatherer does not wait for it. It states the rules it gathers by: what a command costs,
-// how captures are shared, that a command an earlier judged run showed to run no test, or not the tests its conclusion
-// names, is changed rather than run again, and that a brief no command can show is left with `orrery evidence leave`
-// and a reason that names its item's evidence as needing amending. blocks are the briefs, each as briefBlock gives it. states
-// holds the state of each runner that names a state argv, by runner name.
+// capture can run under, with local first and each runner's state (see runnerLines), names the orrery commands that
+// capture, list, attach and leave evidence, which the gatherer runs from its shell, since a step has no orrery MCP
+// tools, and says that a capture reaches its briefs when it ends, so the gatherer does not wait for it. It states the
+// rules it gathers by: what a command costs, how captures are shared, that a command an earlier judged run showed to run
+// no test, or not the tests its conclusion names, is changed rather than run again, and that a brief no command can show
+// is left with `orrery evidence leave` and a reason that names its item's evidence as needing amending. blocks are the
+// briefs, each as briefBlock gives it. states holds the state of each runner that names a state argv, by runner name.
 func gathererPrompt(epic string, runners []ProjectRunner, states map[string]string, blocks []string) string {
 	lines := make([]string, 0, 3+2*len(blocks)+len(runners)+13)
 	lines = append(lines,
@@ -782,11 +782,12 @@ func gathererPrompt(epic string, runners []ProjectRunner, states map[string]stri
 // runnerLines returns the lines that list the runners a capture can run under: a header that says what a runner is and how its
 // state is read, local, then each runner with its argv prefix and note, and with its state when states holds one for it.
 func runnerLines(runners []ProjectRunner, states map[string]string) []string {
-	lines := []string{
-		"Runners. A capture runs under one of these, and its argv prefix runs ahead of the capture's argv. A runner's state, " +
-			"where one is given, is the first line its state argv printed when this text was written.",
+	lines := make([]string, 0, 2+len(runners))
+	lines = append(lines,
+		"Runners. A capture runs under one of these, and its argv prefix runs ahead of the capture's argv. A runner's "+
+			"state, where one is given, is the first line its state argv printed when this text was built.",
 		"  local: always available, with no prefix.",
-	}
+	)
 	for _, runner := range runners {
 		line := fmt.Sprintf("  %s: argv prefix %s; note: %s", runner.Name, argvText(runner.Argv), runner.Note)
 		if state, ok := states[runner.Name]; ok {

@@ -91,7 +91,9 @@ func (a *Agent) commandRun(ctx context.Context, conn net.Conn, reader *bufio.Rea
 	go func() {
 		defer cancel()
 		if _, err := io.Copy(io.Discard, reader); err != nil {
-			a.cfg.Logger.DebugContext(ctx, "node: command's controller", "remote", conn.RemoteAddr().String(), "err", err)
+			a.cfg.Logger.DebugContext(
+				ctx, "node: command's controller", "remote", conn.RemoteAddr().String(), "err", err,
+			)
 		}
 	}()
 	a.reply(ctx, conn, a.command(runCtx, req.Command))

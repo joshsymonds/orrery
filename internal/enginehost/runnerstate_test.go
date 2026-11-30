@@ -244,7 +244,8 @@ func TestRunnerStateShown(t *testing.T) {
 
 		for _, run := range host.ran() {
 			if want := []string{"/opt/box/state"}; !slices.Equal(run.Argv, want) || run.Dir != worktrees.path {
-				t.Errorf("probe ran %v in %s, want the box state argv in the base's worktree %s", run.Argv, run.Dir, worktrees.path)
+				t.Errorf("probe ran %v in %s, want the box state argv in the base's worktree %s",
+					run.Argv, run.Dir, worktrees.path)
 			}
 		}
 		if got, want := len(host.ran()), 2; got != want {
