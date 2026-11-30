@@ -42,6 +42,15 @@ func waitStallPlan() store.EpicPlan {
 	}}}
 }
 
+// waitStallRefs is the WaitRefs of the wait tests: each read of the wait's ref condition sees the path not there yet, so
+// the wait stands without its condition holding and wakes no planner.
+type waitStallRefs struct{}
+
+// Read sees the condition not held.
+func (waitStallRefs) Read(context.Context, store.EpicRow, store.WaitCondition) (RefSight, error) {
+	return RefSight{Detail: "refs/heads/main has no path docs/contract.md"}, nil
+}
+
 // carryOutWait carries out each pending planner action, as the planner's pass does, at at.
 func carryOutWait(t *testing.T, s *store.Store, at time.Time) {
 	t.Helper()
@@ -80,7 +89,9 @@ func newWaitPlanRig(t *testing.T, clock *fakeClock) stallRig {
 	createRunEpic(t, s, planBuildPin())
 	wake := &stallWakeStore{Store: s}
 	planner := &claimingPlanner{fakePlanner: &fakePlanner{known: []string{runEpic}}, t: t, store: s, claims: true}
-	runner := New(Config{Store: wake, Planner: planner, Builder: &fakeBuilder{}, Now: clock.now})
+	runner := New(Config{
+		Store: wake, Planner: planner, Builder: &fakeBuilder{}, WaitRefs: waitStallRefs{}, Now: clock.now,
+	})
 	runner.Pass(ctx)
 	if !hasRunningPlan(runsOf(t, s)) {
 		t.Fatal("the pass that starts the plan run left no plan run running")
@@ -123,7 +134,9 @@ func newWaitNoPlanRig(t *testing.T, clock *fakeClock) stallRig {
 	requireHoldsWait(t, s)
 	wake := &stallWakeStore{Store: s}
 	planner := &claimingPlanner{fakePlanner: &fakePlanner{known: []string{runEpic}}, t: t, store: s}
-	runner := New(Config{Store: wake, Planner: planner, Builder: &fakeBuilder{}, Now: clock.now})
+	runner := New(Config{
+		Store: wake, Planner: planner, Builder: &fakeBuilder{}, WaitRefs: waitStallRefs{}, Now: clock.now,
+	})
 	return stallRig{store: s, wake: wake, planner: planner, runner: runner}
 }
 

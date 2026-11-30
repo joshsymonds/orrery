@@ -502,7 +502,7 @@ func TestWaitDeadlineAsks(t *testing.T) {
 			t.Fatalf("EndEpic released: %v", err)
 		}
 		if err := st.WakeWait(
-			t.Context(), duePassEpic, wait.Seq, 0, "released", wait.Deadline.Add(2*time.Minute),
+			t.Context(), duePassEpic, wait.Seq, 0, "released", true, wait.Deadline.Add(2*time.Minute),
 		); err != nil {
 			t.Fatalf("WakeWait: %v", err)
 		}

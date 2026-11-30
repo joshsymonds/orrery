@@ -119,7 +119,9 @@ type Store interface {
 	WakeStall(ctx context.Context, epic, cause string, mark store.StallMark, at time.Time) error
 	ParkStall(ctx context.Context, epic, reason string, mark store.StallMark, at time.Time) error
 	StandingWaits(ctx context.Context) ([]store.Wait, error)
-	WakeWait(ctx context.Context, epic string, seq int64, condition int, phase string, at time.Time) error
+	StandingWait(ctx context.Context, epic string) (store.Wait, bool, error)
+	WakeWait(ctx context.Context, epic string, seq int64, condition int, sight string, wake bool, at time.Time) error
+	PassedReleaseRuns(ctx context.Context) (int64, error)
 }
 
 // Checks runs the check of a gate or command node run under a holder, once per id. *enginehost.NodeChecks satisfies it.
@@ -192,6 +194,9 @@ type Config struct {
 	// Hosts resolves each epic's Host to the host its repository work runs on, which the build functions the Runner calls
 	// are given. A nil Hosts is hostexec.LocalHosts.
 	Hosts hostexec.Hosts
+	// WaitRefs reads the ref conditions of the standing waits from origin (see waitrefs.go). A nil WaitRefs refuses every
+	// read, so a wait that holds a ref condition wakes the planner with that refusal.
+	WaitRefs WaitRefs
 	// OriginMain returns the commit origin's main names in repository, fetched on host, the host the held epic lives on.
 	// A nil OriginMain is enginehost.FetchOriginMainOn. A held epic starts from the commit it returns.
 	OriginMain func(ctx context.Context, host hostexec.Host, repository string) (string, error)
@@ -234,6 +239,16 @@ type Runner struct {
 	logger     *slog.Logger
 	passed     func()
 	kinds      map[string]kinds.Kind
+	waitRefs   WaitRefs
+
+	// The ref reads of the standing waits (see passRefs and readRef). passWaits alone reads these fields, on Run's goroutine:
+	// refChecks is the check count each wait was last read at, refPhases, refReleased and refJudged what the last pass
+	// that judged the waits saw (refMoment), and refLocks the lock of each checkout a read reads.
+	refChecks   map[refKey]int64
+	refPhases   map[string]string
+	refReleased int64
+	refJudged   bool
+	refLocks    refLocks
 
 	mu     sync.Mutex
 	signal chan struct{}
@@ -269,6 +284,8 @@ func New(cfg Config) *Runner {
 		signal:      make(chan struct{}, 1),
 		woken:       make(map[string]struct{}),
 		heldPending: make(map[string]struct{}),
+		waitRefs:    cfg.WaitRefs,
+		refChecks:   make(map[refKey]int64),
 	}
 	if cfg.Reviewers != nil && cfg.Ending != nil {
 		runner.kinds[reviewNodeKind] = kinds.Review{}
@@ -283,6 +300,9 @@ func New(cfg Config) *Runner {
 	}
 	if runner.hosts == nil {
 		runner.hosts = hostexec.LocalHosts()
+	}
+	if runner.waitRefs == nil {
+		runner.waitRefs = noWaitRefs{}
 	}
 	if runner.originMain == nil {
 		runner.originMain = enginehost.FetchOriginMainOn

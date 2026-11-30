@@ -1252,7 +1252,7 @@ func startSessions(
 		host.startNodeChecks(ctx, st, stateDir, opts, childEnviron, hosts, hostName, logger)
 		host.startFlow(
 			ctx, st, router, opts.attentionTicks, opts.flowTicks, getenv,
-			planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), stateDir, hosts, logger,
+			planner.NewResolver(os.Environ(), agents.ManagedDir, hosts), stateDir, hosts, rootListers(clients), logger,
 		)
 		host.startLimits(ctx)
 		host.startSummaries(ctx, st, haiku, logger)
@@ -1775,7 +1775,8 @@ func (h *sessionHost) startNodeChecks(
 // passing at each value of attentionTicks when it is not nil. With flowTicks set, the flow passes at start and once per
 // SIGUSR1, and logs each pass to the file flowTicks names (flowSeam). Without flowTicks, each wake passes the flow too:
 // a store write that moves an epic, a step end or hold of an epic, and a freed step slot that refused an epic
-// (subscribeFlowWake).
+// (subscribeFlowWake). The ref conditions of the standing waits are read from origin through the checkouts that roots
+// lists for each host (interpret.NewRefReader).
 func (h *sessionHost) startFlow(
 	ctx context.Context,
 	st *store.Store,
@@ -1786,6 +1787,7 @@ func (h *sessionHost) startFlow(
 	resolve planner.Resolver,
 	stateDir string,
 	hosts hostexec.Hosts,
+	roots map[string]hostrepo.RootLister,
 	logger *slog.Logger,
 ) {
 	plannerRun := planner.New(planner.Config{
@@ -1827,6 +1829,7 @@ func (h *sessionHost) startFlow(
 		StateDir:  stateDir,
 		Orrery:    orrery,
 		Hosts:     hosts,
+		WaitRefs:  interpret.NewRefReader(hosts, roots),
 		Getenv:    getenv,
 		Logger:    logger,
 		Ticks:     ticks,
