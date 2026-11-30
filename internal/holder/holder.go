@@ -258,6 +258,7 @@ func (h *holder) run(ctx context.Context) (Exit, error) {
 	<-watching
 
 	exit := h.withMemoryKills(h.child.Exit(h.exitReason()))
+	exit = h.withGateCost(exit)
 	var writeErr error
 	if h.ownsDir() {
 		writeErr = WriteExit(h.exitPath, exit)
@@ -294,6 +295,21 @@ func (h *holder) withMemoryKills(exit Exit) Exit {
 	}
 	exit.MemoryKills = after - h.killsBefore
 	exit.Stderr = withLine(exit.Stderr, memoryCapLine(exit.MemoryKills, h.cfg.memory.limit()))
+	return exit
+}
+
+// withGateCost returns exit with what the holder's scope cost the gate: Cost when the scope's files can be read, and
+// otherwise CostUnread, saying why. A holder with no gate limit records no cost.
+func (h *holder) withGateCost(exit Exit) Exit {
+	if !h.child.gate {
+		return exit
+	}
+	cost, unread := h.cfg.memory.cost()
+	if unread != "" {
+		exit.CostUnread = unread
+		return exit
+	}
+	exit.Cost = &cost
 	return exit
 }
 
