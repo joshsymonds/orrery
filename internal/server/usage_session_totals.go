@@ -11,9 +11,10 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// SessionTotals answers the totals of the requests one orrery session made, for each model and agent type. The session,
-// of any kind, joins the ledger through its Claude session: a session id no row holds answers not found, and a session
-// with no Claude session answers no totals. A nil ledger or sessions reader answers unavailable.
+// SessionTotals answers the totals of the requests one orrery session made, for each account, model and agent type, the
+// account being the one each request ran on. The session, of any kind, joins the ledger through its Claude session: a
+// session id no row holds answers not found, and a session with no Claude session answers no totals. A nil ledger or
+// sessions reader answers unavailable.
 func (u usageServer) SessionTotals(
 	ctx context.Context,
 	req *connect.Request[orreryv1.UsageSessionTotalsRequest],
@@ -34,7 +35,11 @@ func (u usageServer) SessionTotals(
 	if claudeSession == "" {
 		return connect.NewResponse(&orreryv1.UsageSessionTotalsResponse{}), nil
 	}
-	totals, err := u.ledger.SessionTotals(ctx, claudeSession)
+	owners, err := usageOwners(ctx, u.sessions)
+	if err != nil {
+		return nil, err
+	}
+	totals, err := u.ledger.WithAccounts(owners).SessionTotals(ctx, claudeSession)
 	if err != nil {
 		return nil, listError(connect.CodeInternal, "read session totals")
 	}
@@ -47,6 +52,7 @@ func usageTotalMessages(totals []ledger.SessionTotal) []*orreryv1.UsageSessionTo
 	messages := make([]*orreryv1.UsageSessionTotal, 0, len(totals))
 	for _, total := range totals {
 		messages = append(messages, &orreryv1.UsageSessionTotal{
+			Account:               total.Account,
 			Model:                 total.Model,
 			AgentType:             total.AgentType,
 			Requests:              total.Requests,
