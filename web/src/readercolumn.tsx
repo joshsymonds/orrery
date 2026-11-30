@@ -94,6 +94,8 @@ export interface ReaderColumnProps {
   row: Row | null;
   // The conversation the column's reader holds, when its stream belongs to row.
   conversation: Conversation | null;
+  // The server's reason for refusing row's stream, or "" when it did not refuse it.
+  refused?: string;
   // The rows that keep a dock in this column. The shown row gets one before the effect that keeps it has run.
   rows: Row[];
   // The rows whose interrupt mark holds, by row key: the column reads only whether a row is marked.
@@ -178,6 +180,7 @@ export function ReaderColumn({
   now,
   row,
   conversation,
+  refused = "",
   rows,
   interrupts,
   pageStrip,
@@ -336,6 +339,7 @@ export function ReaderColumn({
           epicCalls={epicCalls}
           contractCalls={contractCalls}
           hint={shellPane ? shellHint : undefined}
+          refused={refused}
         />
       )}
       {sheet === undefined && step !== null && (

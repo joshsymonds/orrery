@@ -455,6 +455,9 @@ export function App({
   // visited rows do, so a draft or a failed send survives the pin's close and its reopening on that row.
   const [pinned, setPinned] = useState<Row | null>(null);
   const [pinStream, setPinStream] = useState<Stream | null>(null);
+  // The reason serve gave for refusing a followed row's stream, by reader key. A refused stream is not asked for again
+  // until its row is followed afresh, so its reader says why in place of loading.
+  const [refusals, setRefusals] = useState<Map<string, string>>(() => new Map());
   const [pinnedRows, setPinnedRows] = useState<Row[]>([]);
   const pinnedInputs = useRef(new Map<string, HTMLTextAreaElement>());
   // The find bars of the cursor's and the pinned column, each open on the row it was opened on. null is a shut bar.
@@ -915,17 +918,23 @@ export function App({
   useEffect(() => {
     let target: Followed | null = null;
     if (middleRow !== null) {
-      target = { kind: middleRow.kind, id: middleRow.id };
+      target = { kind: middleRow.kind, id: middleRow.id, host: middleRow.host };
     } else if (cursorStep !== null) {
-      target = { kind: "session", id: cursorStep.id };
+      target = { kind: "session", id: cursorStep.id, host: "" };
     }
     if (target === null) {
       return undefined;
     }
-    const followed = follow(clients, target, (conversation) => {
-      setStream({ key: readerKey, conversation });
-      setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
-    });
+    setRefusals((previous) => withoutKey(previous, readerKey));
+    const followed = follow(
+      clients,
+      target,
+      (conversation) => {
+        setStream({ key: readerKey, conversation });
+        setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
+      },
+      { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(readerKey, reason)) },
+    );
     cursorOlder.current = followed.older;
     return followed.stop;
   }, [readerKey, clients]);
@@ -936,7 +945,7 @@ export function App({
     if (shownSession === "") {
       return undefined;
     }
-    const followed = follow(clients, { kind: "session", id: shownSession }, (conversation) =>
+    const followed = follow(clients, { kind: "session", id: shownSession, host: "" }, (conversation) =>
       setSessionStream({ key: shownSession, conversation }),
     );
     sessionOlder.current = followed.older;
@@ -988,10 +997,16 @@ export function App({
     if (pinned === null) {
       return undefined;
     }
-    const followed = follow(clients, { kind: pinned.kind, id: pinned.id }, (conversation) => {
-      setPinStream({ key: pinned.key, conversation });
-      setInterrupts((previous) => withoutTakenOver(previous, pinned.key, conversation));
-    });
+    setRefusals((previous) => withoutKey(previous, pinned.key));
+    const followed = follow(
+      clients,
+      { kind: pinned.kind, id: pinned.id, host: pinned.host },
+      (conversation) => {
+        setPinStream({ key: pinned.key, conversation });
+        setInterrupts((previous) => withoutTakenOver(previous, pinned.key, conversation));
+      },
+      { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(pinned.key, reason)) },
+    );
     pinnedOlder.current = followed.older;
     return followed.stop;
   }, [pinnedKey, clients]);
@@ -3809,6 +3824,7 @@ export function App({
       now={now}
       row={readerRow}
       conversation={cursorConversation}
+      refused={refusals.get(readerKey) ?? ""}
       rows={visited}
       interrupts={interrupts}
       pageStrip={stepPageStrip}
@@ -4051,6 +4067,7 @@ export function App({
             now={now}
             row={pinned}
             conversation={pinnedConversation}
+            refused={pinned === null ? "" : (refusals.get(pinned.key) ?? "")}
             rows={pinnedRows}
             interrupts={interrupts}
             pageStrip={pageStrip}
@@ -4502,8 +4519,12 @@ function failureReason(error: unknown): string {
   return noAnswerCodes.has(failure.code) ? noAnswerText : failure.rawMessage;
 }
 
-// withoutKey is a copy of marks without key.
-function withoutKey(marks: Map<string, number>, key: string): Map<string, number> {
+// withoutKey is a copy of marks without key, or marks itself when it holds no key, so a state set with it changes only
+// when the key was there.
+function withoutKey<Value>(marks: Map<string, Value>, key: string): Map<string, Value> {
+  if (!marks.has(key)) {
+    return marks;
+  }
   const next = new Map(marks);
   next.delete(key);
   return next;

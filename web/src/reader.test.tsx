@@ -84,6 +84,7 @@ interface Props {
   contractCalls?: ContractCalls;
   answered?: { after: string | null; line: ComponentChildren };
   hint?: string;
+  refused?: string;
 }
 
 async function withReader(props: Props, check: (container: HTMLElement) => void | Promise<void>): Promise<void> {
@@ -3543,6 +3544,14 @@ test("Shapes: an empty reader given a hint says it in place of asking for someth
 test("Shapes: a null conversation's reader says it is loading the conversation", () =>
   withReader({ conversation: null, seenAt: 0, open: false }, (container) => {
     assert.equal(container.querySelector(".reader-loading")?.textContent, "loading the conversation…");
+  }));
+
+test("Shapes: a refused conversation's reader says why it could not load, in place of loading", () =>
+  withReader({ conversation: null, refused: "pane call names no host", seenAt: 0, open: false }, (container) => {
+    assert.equal(
+      container.querySelector(".reader-loading")?.textContent,
+      "could not load the conversation: pane call names no host",
+    );
   }));
 
 test("Shapes: a sending entry draws one YouBlock marked SENDING, with no time", () =>

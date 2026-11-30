@@ -627,7 +627,7 @@ test("InboxTree: Mark seen from More on a pane row sends Panes.MarkSeen with tha
       await openMenu(container, "p1");
       await click(menuItem(container, "p1", "Mark seen"));
       await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the mark-seen call");
-      assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "%1" });
+      assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "%1", host: "box" });
       assert.deepEqual(fake.callsTo(markSessionPath), []);
       assert.deepEqual(archiveCalls(fake), []);
     },

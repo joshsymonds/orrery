@@ -87,7 +87,6 @@ class PaneListNoticesTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = {},
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     onOpenNotices = { opened++ },

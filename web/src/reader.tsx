@@ -167,8 +167,12 @@ export function Reader({
   contractCalls,
   now,
   hint = "Say something below to begin.",
+  refused = "",
 }: {
   conversation: Conversation | null;
+  // refused is the server's reason when it refused the conversation's stream, or "" when it did not. A refused
+  // conversation is never held, so the reader says why in place of loading it.
+  refused?: string;
   seenAt: number;
   now?: number; // unix seconds: the day a leading day rule is judged against; no now draws no leading day rule
   open: boolean;
@@ -357,7 +361,7 @@ export function Reader({
   if (conversation === null) {
     return (
       <div class="reader" ref={root}>
-        <p class="reader-loading">loading the conversation…</p>
+        <p class="reader-loading">{refused === "" ? "loading the conversation…" : `could not load the conversation: ${refused}`}</p>
         {sendingRows}
       </div>
     );

@@ -146,7 +146,6 @@ class MainActivity : ComponentActivity() {
                                     Screen.Panes -> PaneListScreen(
                                         client = client,
                                         onOpenPane = { screen = paneScreen(it) },
-                                        onOpenPaneId = { screen = Screen.Pane(it) },
                                         onStartedSession = { screen = Screen.Session(it) },
                                         onOpenEpic = { screen = Screen.Epic(it) },
                                         onOpenProject = { screen = Screen.Project(it) },
@@ -304,6 +303,7 @@ class MainActivity : ComponentActivity() {
                                         BackHandler { screen = current.back }
                                         PaneScreen(
                                             paneId = current.id,
+                                            host = current.host,
                                             client = client,
                                             onBack = { screen = current.back },
                                             onOpenEpic = { screen = Screen.Epic(it) },
@@ -365,6 +365,7 @@ class MainActivity : ComponentActivity() {
                                             onOpen = { row ->
                                                 targetScreen(
                                                     row.pane,
+                                                    row.host,
                                                     row.session,
                                                     row.epic,
                                                     row.blockKind,
@@ -455,19 +456,27 @@ class MainActivity : ComponentActivity() {
     /** The screen a notice's intent opens: its pane, its headless session, or its epic at the block it is about. */
     private fun openExtra(intent: Intent): Screen? = targetScreen(
         pane = intent.getStringExtra(PushNotifier.EXTRA_PANE).orEmpty(),
+        host = intent.getStringExtra(PushNotifier.EXTRA_HOST).orEmpty(),
         session = intent.getStringExtra(PushNotifier.EXTRA_SESSION).orEmpty(),
         epic = intent.getStringExtra(PushNotifier.EXTRA_EPIC).orEmpty(),
         block = intent.getStringExtra(PushNotifier.EXTRA_BLOCK).orEmpty(),
     )
 
     /**
-     * The screen a notice's target opens: the pane, else the headless session, else the epic at [block], each of them
-     * empty when the notice does not name it. [back] is where the opened screen returns to; null keeps each screen's own,
+     * The screen a notice's target opens: the pane on [host], else the headless session, else the epic at [block], each
+     * of them empty when the notice does not name it. [back] is where the opened screen returns to; null keeps each screen's own,
      * which is the home list, or the epic for a contract.
      */
-    private fun targetScreen(pane: String, session: String, epic: String, block: String, back: Screen? = null): Screen? =
+    private fun targetScreen(
+        pane: String,
+        host: String,
+        session: String,
+        epic: String,
+        block: String,
+        back: Screen? = null,
+    ): Screen? =
         when {
-            pane.isNotEmpty() -> Screen.Pane(pane, back ?: Screen.Panes)
+            pane.isNotEmpty() -> Screen.Pane(pane, host, back ?: Screen.Panes)
             session.isNotEmpty() -> Screen.Session(session, back = back ?: Screen.Panes)
             epic.isNotEmpty() -> epicScreenOf(epic, block, back)
             else -> null
@@ -494,7 +503,7 @@ class MainActivity : ComponentActivity() {
         } catch (error: IOException) {
             null
         }
-        return if (pane == null) Screen.Session(id) else Screen.Pane(pane.id)
+        return if (pane == null) Screen.Session(id) else Screen.Pane(pane.id, pane.host)
     }
 
     /**
@@ -505,7 +514,7 @@ class MainActivity : ComponentActivity() {
         if (pane.headless) {
             Screen.Session(pane.id, reason = pane.summary, back = back)
         } else {
-            Screen.Pane(pane.id, back = back)
+            Screen.Pane(pane.id, pane.host, back = back)
         }
 
     /** The screen a step's session opens from its [epic] at [step], returning to [back]. */
@@ -564,8 +573,12 @@ class MainActivity : ComponentActivity() {
         data object Hosts : Screen
         /** The notice history, reached from the bell on the home list: back returns to the home list. */
         data object Notices : Screen
-        /** A conversation's pane, reached from the home tree or a project's page: back returns to [back]. */
-        data class Pane(val id: String, val back: Screen = Panes) : Screen
+        /**
+         * A conversation's pane, the pane [id] on [host], reached from the home tree or a project's page: back returns
+         * to [back]. Pane ids repeat across hosts, so the host names which pane it is; an empty host, as a notice of the
+         * controller's own pane gives, takes the pane listed first with [id].
+         */
+        data class Pane(val id: String, val host: String, val back: Screen = Panes) : Screen
 
         /** A headless conversation, reached like [Pane]: back returns to [back]. */
         data class Session(val id: String, val reason: String = "", val back: Screen = Panes) : Screen

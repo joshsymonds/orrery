@@ -479,7 +479,7 @@ test("FixtureTransport holds a procedure its slices name until its call aborts, 
 test("FixtureTransport: a pane stream sends its frame and holds open, a reconnect gets no frame, and an abort ends the wait", async () => {
   const fixture = createFixtureTransport();
   const first = new AbortController();
-  const frames = fixture.clients.panes.watchConversation({ pane: "%11" }, { signal: first.signal })[Symbol.asyncIterator]();
+  const frames = fixture.clients.panes.watchConversation({ pane: "%11", host: "halyard" }, { signal: first.signal })[Symbol.asyncIterator]();
   const frame = await frames.next();
   assert.ok(!frame.done, "the stream sends its frame");
   const wanted = shippedSlices.paneStreams.get("%11");
@@ -490,7 +490,7 @@ test("FixtureTransport: a pane stream sends its frame and holds open, a reconnec
   // A reconnect names a transcript, so it gets no frame, and it holds open until its own call aborts.
   const reconnect = new AbortController();
   const again = fixture.clients.panes
-    .watchConversation({ pane: "%11", transcript: "%11.jsonl" }, { signal: reconnect.signal })
+    .watchConversation({ pane: "%11", host: "halyard", transcript: "%11.jsonl" }, { signal: reconnect.signal })
     [Symbol.asyncIterator]();
   const reconnected = again.next();
   assert.equal(await Promise.race([reconnected.then(() => "sent"), turn().then(() => "held")]), "held", "a reconnect sends no frame");
