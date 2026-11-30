@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	fleetv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 )
 
@@ -48,8 +49,8 @@ type step struct {
 	home string
 	// tempDir is the directory a pin's temporary worktree is made under, or "" for the system's.
 	tempDir string
-	// getenv reads the environment a hosts step finds its hosts file in.
-	getenv func(string) string
+	// hosts dials the Hosts service a hosts step queues its updates through, on orreryd's session socket.
+	hosts func() (fleetv1connect.HostsClient, error)
 	// stdout takes the facts that show the postcondition, one short plain line each.
 	stdout io.Writer
 	// stderr takes failures and the output of the commands a step runs.
@@ -76,7 +77,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		machine: osMachine{},
 		repo:    repo,
 		home:    home,
-		getenv:  os.Getenv,
+		hosts:   func() (fleetv1connect.HostsClient, error) { return dialHosts(os.Getenv) },
 		stdout:  stdout,
 		stderr:  stderr,
 	}
@@ -115,17 +116,17 @@ type invocation struct {
 	params    Params
 }
 
-// unitList is the value of the repeatable -unit flag.
-type unitList []string
+// repeatedFlag is the value of a repeatable flag, such as -unit or -nix: each use adds one value.
+type repeatedFlag []string
 
-// String returns the units joined by commas.
-func (u *unitList) String() string {
-	return strings.Join(*u, ",")
+// String returns the values joined by commas.
+func (r *repeatedFlag) String() string {
+	return strings.Join(*r, ",")
 }
 
-// Set adds one unit.
-func (u *unitList) Set(value string) error {
-	*u = append(*u, value)
+// Set adds one value.
+func (r *repeatedFlag) Set(value string) error {
+	*r = append(*r, value)
 	return nil
 }
 
@@ -144,7 +145,7 @@ func parseArgs(args []string) (invocation, error) {
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&inv.candidate, flagCandidate, "", "the commit the release carries")
 	params := &inv.params
-	var units unitList
+	var units, nix repeatedFlag
 	switch inv.kind {
 	case KindPushMain:
 		flags.StringVar(&params.Branch, flagBranch, "", "origin's branch to fast-forward")
@@ -162,13 +163,14 @@ func parseArgs(args []string) (invocation, error) {
 		flags.StringVar(&params.Flake, flagFlake, "", "the flake repository")
 		flags.Var(&units, flagUnit, "a systemd user unit that must run the candidate's build")
 	case KindHosts:
-		flags.StringVar(&params.Flake, flagFlake, "", "the flake repository the run argv runs in")
-		flags.Var(&units, flagUnit, "a systemd user unit on each host that must run the candidate's build")
+		flags.StringVar(&params.Package, flagPackage, "", "the Go package whose build each host must run")
+		flags.Var(&nix, flagNix, "a repository-relative file the package's nix build reads")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return invocation{}, fmt.Errorf("%w: %w", errUsage, err)
 	}
 	params.Units = units
+	params.Nix = nix
 	rest := flags.Args()
 	if inv.kind == KindUpdate || inv.kind == KindHosts {
 		params.Run = rest
@@ -213,6 +215,14 @@ func (s *step) run(ctx context.Context, inv invocation) error {
 		return s.carry(ctx, &pushMain{s: s, candidate: candidate, branch: params.Branch})
 	case KindTag:
 		return s.carry(ctx, &tagStep{s: s, candidate: candidate, prefix: params.Prefix, title: inv.title})
+	case KindHosts:
+		hosts, err := s.hosts()
+		if err != nil {
+			return err
+		}
+		return s.carry(ctx, &updateHosts{
+			s: s, candidate: candidate, pkg: params.Package, nix: params.Nix, run: params.Run, hosts: hosts,
+		})
 	}
 	flake, err := s.flakePath(params.Flake)
 	if err != nil {
@@ -222,11 +232,6 @@ func (s *step) run(ctx context.Context, inv invocation) error {
 		return s.carry(ctx, &pinFlake{
 			s: s, candidate: candidate, branch: params.Branch, prefix: params.Prefix, flake: flake, input: params.Input,
 			url: params.URL,
-		})
-	}
-	if inv.kind == KindHosts {
-		return s.carry(ctx, &switchHosts{
-			s: s, candidate: candidate, flake: flake, units: params.Units, argv: params.Run,
 		})
 	}
 	return s.carry(ctx, &update{
