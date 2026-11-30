@@ -37,7 +37,7 @@ func gateTestRunsDownAndUp() migrationCheck {
 				t.Errorf("epic_task_test_runs after Up: present, want it dropped")
 			}
 			// The check is read over its own columns: the store's queries select the cost columns that
-			// 00163_gate_cost.sql adds, which this walk's version predates.
+			// 00165_gate_cost.sql adds, which this walk's version predates.
 			var step, path string
 			query := `SELECT step, path FROM epic_node_checks WHERE id = 'c1'`
 			if err := s.db.DB.QueryRow(query).Scan(&step, &path); err != nil {
