@@ -8,6 +8,7 @@ package grants
 
 import (
 	"maps"
+	"math"
 	"slices"
 )
 
@@ -192,61 +193,78 @@ func Plan(pools []PoolView, waiting []Waiting, hosts []HostView, settling []Sett
 	reservedFor := make(map[poolProject]int)
 	var decision Decision
 	for _, request := range waiting {
-		judged := request.Kind != ""
 		if overCap(byKey, request, reservedFor) {
-			if judged {
-				decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: WaitCap})
-			}
+			decision.waitFor(request, WaitCap)
 			continue
 		}
-		// The picks are made on a copy, so a request that is not granted for its host reserves nothing.
+		// The needs are picked on a copy, so a request that does not fit on its host reserves nothing.
 		trial := maps.Clone(reserved)
-		var members, prepare []Member
-		counts := make(map[poolProject]int, len(request.Needs))
-		granted := true
-		for _, needed := range request.Needs {
-			pool := poolKey{host: needed.Host, name: needed.Pool}
-			picked := pick(byKey[pool], size(needed), trial)
-			admitted := 0
-			for _, mv := range picked {
-				member := Member{Host: needed.Host, Pool: needed.Pool, Name: mv.Name}
-				members = append(members, member)
-				switch mv.State {
-				case Admitted:
-					admitted++
-				case Awake, Asleep:
-					prepare = append(prepare, member)
-				case Unknown, Waking, Admitting, Unavailable:
-					// Waking and admitting members are already on their way, so they are reserved but not prepared.
-					// Unknown and unavailable members are never reserved.
-				}
-			}
-			if admitted < size(needed) {
-				granted = false
-			}
-			key := poolProject{pool: pool, project: request.Project}
-			counts[key] += len(picked)
-		}
-		if granted && judged {
+		taken := planNeeds(byKey, request, trial)
+		if taken.granted && request.Kind != "" {
 			if reason := ledgers.admit(request); reason != "" {
-				decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: reason})
+				decision.waitFor(request, reason)
 				continue
 			}
 		}
-		if !granted && judged {
-			decision.Waits = append(decision.Waits, Wait{Request: request.ID, Reason: WaitMembers})
+		if !taken.granted {
+			decision.waitFor(request, WaitMembers)
 		}
 		reserved = trial
-		for key, n := range counts {
+		for key, n := range taken.counts {
 			reservedFor[key] += n
 		}
-		if granted {
-			decision.Grants = append(decision.Grants, Assignment{Request: request.ID, Members: members})
+		if taken.granted {
+			decision.Grants = append(decision.Grants, Assignment{Request: request.ID, Members: taken.members})
 			continue
 		}
-		decision.Prepare = append(decision.Prepare, prepare...)
+		decision.Prepare = append(decision.Prepare, taken.prepare...)
 	}
 	return decision
+}
+
+// waitFor records that request waits for reason. Only a request with a Kind waits: a request with no Kind is planned as
+// it always was, with no Wait.
+func (d *Decision) waitFor(request Waiting, reason WaitReason) {
+	if request.Kind != "" {
+		d.Waits = append(d.Waits, Wait{Request: request.ID, Reason: reason})
+	}
+}
+
+// needsTaken is what the needs of one request take in a Plan call: its members in need order, the awake and asleep
+// members to prepare, the members reserved per pool and project, and whether admitted members cover every need.
+type needsTaken struct {
+	members []Member
+	prepare []Member
+	counts  map[poolProject]int
+	granted bool
+}
+
+// planNeeds picks, need by need in order, the members the request reserves from reserved, which it marks as it goes.
+func planNeeds(byKey map[poolKey]PoolView, request Waiting, reserved map[Member]bool) needsTaken {
+	taken := needsTaken{counts: make(map[poolProject]int, len(request.Needs)), granted: true}
+	for _, needed := range request.Needs {
+		pool := poolKey{host: needed.Host, name: needed.Pool}
+		picked := pick(byKey[pool], size(needed), reserved)
+		admitted := 0
+		for _, mv := range picked {
+			member := Member{Host: needed.Host, Pool: needed.Pool, Name: mv.Name}
+			taken.members = append(taken.members, member)
+			switch mv.State {
+			case Admitted:
+				admitted++
+			case Awake, Asleep:
+				taken.prepare = append(taken.prepare, member)
+			case Unknown, Waking, Admitting, Unavailable:
+				// Waking and admitting members are already on their way, so they are reserved but not prepared.
+				// Unknown and unavailable members are never reserved.
+			}
+		}
+		if admitted < size(needed) {
+			taken.granted = false
+		}
+		taken.counts[poolProject{pool: pool, project: request.Project}] += len(picked)
+	}
+	return taken
 }
 
 // admission is the admission state of every host a Plan call names, by host name.
@@ -265,18 +283,18 @@ type hostLedger struct {
 
 // newAdmission returns the admission state of the hosts and the settling runs. A host with no view has none read.
 func newAdmission(hosts []HostView, settling []Settling) admission {
-	a := make(admission)
+	ledgers := make(admission)
 	for _, h := range hosts {
-		a.of(h.Host).view = h
+		ledgers.of(h.Host).view = h
 	}
 	for _, s := range settling {
-		l := a.of(s.Host)
+		l := ledgers.of(s.Host)
 		l.settlingRest += restOf(s)
 		if !s.Expected.Measured {
 			l.settlingUnmeasured = true
 		}
 	}
-	return a
+	return ledgers
 }
 
 // of returns the ledger of host, making an empty one when the host has none yet.
@@ -327,7 +345,7 @@ func (l *hostLedger) fits(exp Expectation) WaitReason {
 		}
 		return ""
 	}
-	if int64(l.view.State.MemAvailable)-l.settlingRest-l.granted < exp.PeakBytes {
+	if bytesOf(l.view.State.MemAvailable)-l.settlingRest-l.granted < exp.PeakBytes {
 		return WaitMemory
 	}
 	return ""
@@ -347,7 +365,12 @@ func restOf(s Settling) int64 {
 	if s.Expected.Measured && !s.Seen {
 		return s.Expected.PeakBytes
 	}
-	return max(s.Expected.PeakBytes-int64(s.Current), 0)
+	return max(s.Expected.PeakBytes-bytesOf(s.Current), 0)
+}
+
+// bytesOf is a byte count the host reported, as an int64, capped at the largest int64.
+func bytesOf(n uint64) int64 {
+	return int64(min(n, math.MaxInt64))
 }
 
 // hostsOf returns the hosts the needs name, each once, in need order. A request with no needs names no host, so it is
