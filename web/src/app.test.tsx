@@ -3720,6 +3720,7 @@ const optionsQuestion = {
         { id: "memory", does: "Keep the store in memory." },
       ],
       recommendation: { choice: "sqlite", why: "one file is enough here", confidence: "medium" },
+      offersOther: true,
     },
   ],
 };

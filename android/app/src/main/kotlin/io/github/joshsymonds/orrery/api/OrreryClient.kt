@@ -942,7 +942,8 @@ data class EpicQuestionChoiceRow(val id: String, val does: String)
  * [escalationReason] is why it was escalated, [escalationBy] who escalated it (owner, conversation or orreryd) and
  * [escalationSession] the session that did when a conversation did. Those three are "" while it is not escalated.
  * [steererHeld] is whether the epic's steerer answers the question, so the owner is not asked: a steering session
- * hears the epic and the question is not escalated.
+ * hears the epic and the question is not escalated. [offersOther] is whether the owner may answer with words of their own
+ * rather than a declared choice.
  */
 data class EpicQuestionRow(
     val id: String,
@@ -957,6 +958,7 @@ data class EpicQuestionRow(
     val escalationBy: String = "",
     val escalationSession: String = "",
     val steererHeld: Boolean = false,
+    val offersOther: Boolean = false,
 )
 
 /** One failure an orreryd epic's contract guards against, with its [rating] and what the epic does about it. */
@@ -2451,6 +2453,7 @@ class OrreryClient(
             escalationBy = escalationBy,
             escalationSession = escalationSession,
             steererHeld = steererHeld,
+            offersOther = offersOther,
         )
 
     private fun EpicContractProto.toEpicContractRow(): EpicContractRow =

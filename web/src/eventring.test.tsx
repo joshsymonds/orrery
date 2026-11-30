@@ -60,6 +60,7 @@ const openQuestion: MessageInitShape<typeof EpicQuestionSchema> = {
   text: "Which index should it add?",
   choices: threeChoices,
   recommendation: { choice: "composite", why: "open shifts are the only rows the backfill scans", confidence: "high" },
+  offersOther: true,
 };
 
 // FakeEpics answers the ring's reads with its reading, or refuses them when given an error, and records each call the

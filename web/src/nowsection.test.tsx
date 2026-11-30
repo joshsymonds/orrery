@@ -203,6 +203,7 @@ const recommended = create(EpicQuestionSchema, {
   text: "Which index should it add?",
   choices: threeChoices,
   recommendation: { choice: "partial", why: "open shifts are the only rows the backfill scans", confidence: "high" },
+  offersOther: true,
 });
 // unrecommended asks a question that recommends none.
 const unrecommended = create(EpicQuestionSchema, { id: "Q2", text: "Which lane should it use?", choices: threeChoices });

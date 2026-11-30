@@ -137,8 +137,20 @@ class EpicAskTest {
 
     @Test
     fun aDifferentOpenQuestionStartsWithAnEmptyAnswerBox() {
-        val first = EpicQuestionRow(id = "q1", text = "Which branch should it build on?", turn = 1L, asked = BASE)
-        val later = EpicQuestionRow(id = "q2", text = "Which lane should it use?", turn = 2L, asked = BASE)
+        val first = EpicQuestionRow(
+            id = "q1",
+            text = "Which branch should it build on?",
+            turn = 1L,
+            asked = BASE,
+            offersOther = true,
+        )
+        val later = EpicQuestionRow(
+            id = "q2",
+            text = "Which lane should it use?",
+            turn = 2L,
+            asked = BASE,
+            offersOther = true,
+        )
         val current = mutableStateOf(detail(questions = listOf(first)))
         composeRule.setContent {
             MaterialTheme {
