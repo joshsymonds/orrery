@@ -76,8 +76,8 @@ func TestQueueLifecycleCloseDiscardsTheQueuedSay(t *testing.T) {
 }
 
 // TestQueueLifecycleProcessEndingDiscardsTheQueuedSay starts a DIEQUEUED session and sends it a Say once its first
-// block is stored. The fake reads the Say, queues it and exits on its own, with no Stop or Close, so the turn it ends
-// fails the session. The session's exit stores the Say discarded, and the opening prompt keeps its started state.
+// block is stored. The fake reads the Say, queues it and exits on its own, with no Stop or Close, so the session ends
+// stopped. The session's exit stores the Say discarded, and the opening prompt keeps its started state.
 func TestQueueLifecycleProcessEndingDiscardsTheQueuedSay(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
@@ -92,7 +92,7 @@ func TestQueueLifecycleProcessEndingDiscardsTheQueuedSay(t *testing.T) {
 		t.Fatalf("Say during the turn: %v", err)
 	}
 	waitHistory(t, engineOf(m), path, id, "the process's exit", func(h store.EngineHistory) bool {
-		return h.State == "failed"
+		return h.State == "stopped"
 	})
 
 	want := []store.PromptState{

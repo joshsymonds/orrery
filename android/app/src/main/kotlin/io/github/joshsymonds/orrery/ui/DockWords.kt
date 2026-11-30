@@ -94,6 +94,14 @@ fun stateLine(facts: DockFacts, nowSeconds: Long, zone: ZoneId): StateLine {
             "",
             DockControl.RESUME,
         )
+        facts.state == "lost" -> StateLine(
+            "lost",
+            "lost its process",
+            "",
+            joinParts(facts.reason, changedAgo(facts, nowSeconds)),
+            "",
+            DockControl.RESUME,
+        )
         facts.state == "failed" -> StateLine(
             "failed",
             "failed",
@@ -123,6 +131,7 @@ fun dockPlaceholder(facts: DockFacts): String {
         facts.state == "waiting" -> "Answer $name"
         facts.state == "done" && facts.interruptedAt > 0 -> "$name stopped where it was. Say what to do next"
         facts.state == "interrupted" -> "$name was cut off. Resume it, or say what to do next"
+        facts.state == "lost" -> "$name lost its process. Resume it, or say what to do next"
         facts.state == "failed" -> "$name failed. A message starts it again"
         facts.state == "stopped" -> "$name is stopped. A message starts it again"
         else -> "Message $name"

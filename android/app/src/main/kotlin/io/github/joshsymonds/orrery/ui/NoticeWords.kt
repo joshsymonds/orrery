@@ -163,6 +163,7 @@ private fun stateWordsOf(state: String): String = when (state) {
     "done" -> "done"
     "failed" -> "failed"
     "interrupted" -> "cut off"
+    "lost" -> "lost its process"
     "stopped" -> "stopped"
     else -> ""
 }

@@ -483,7 +483,7 @@ private fun glyphColorOf(state: String): Color = when (state) {
     "held" -> OrreryTokens.State.held
     "limited" -> OrreryTokens.State.limited
     "done" -> OrreryTokens.State.done
-    "interrupted" -> OrreryTokens.State.interrupted
+    "interrupted", "lost" -> OrreryTokens.State.interrupted
     "interrupting" -> OrreryTokens.State.interrupting
     "failed", STATE_BROKEN -> OrreryTokens.State.failed
     "stopped" -> OrreryTokens.State.stopped
@@ -498,6 +498,7 @@ internal fun glyphWordOf(state: String): String = when (state) {
     "limited" -> "waiting on a limit"
     "done" -> "done"
     "interrupted" -> "cut off"
+    "lost" -> "lost its process"
     "interrupting" -> "interrupting"
     "failed" -> "failed"
     STATE_BROKEN -> STATE_BROKEN
@@ -554,7 +555,7 @@ private fun DrawScope.drawGlyph(state: String, color: Color) {
                 style = stroke,
             )
         }
-        "interrupted", "interrupting" -> {
+        "interrupted", "interrupting", "lost" -> {
             ring(color)
             glyphLine(color, 8f, 4.6f, 8f, 8.8f, stroke.width)
             glyphLine(color, 8f, 11.1f, 8f, 11.3f, stroke.width)
