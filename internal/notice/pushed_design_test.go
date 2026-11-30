@@ -27,29 +27,33 @@ func designTestKeys() []notice.Key {
 	}
 }
 
-// designTestNote returns the notification a design key's push sends for build's "design: question" notification: the
-// key's design fields, with the host and the time Notices sets.
-func designTestNote(key notice.Key, at int64) push.Notification {
+// designTestAt is the unix second the design tests' notices are noticed at.
+const designTestAt = 1700000000
+
+// designTestNote returns the notification a design key's push sends for build's "design: question" notification at
+// designTestAt: the key's design fields, with the host and the time Notices sets.
+func designTestNote(key notice.Key) push.Notification {
 	return push.Notification{
-		Summary: "design: question", Host: "host-a", Time: at,
+		Summary: "design: question", Host: "host-a", Time: designTestAt,
 		Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
 		DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
 	}
 }
 
-// designTestClear returns the clear a design key's seen sends: the key's design fields and the seen time.
-func designTestClear(key notice.Key, seen int64) push.Clear {
+// designTestClear returns the clear a design key's seen sends at designTestAt: the key's design fields and the seen
+// time.
+func designTestClear(key notice.Key) push.Clear {
 	return push.Clear{
 		Host: "host-a", Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
-		DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep, Seen: seen,
+		DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep, Seen: designTestAt,
 	}
 }
 
-// designTestRow returns the row a design key's push stores at time at.
-func designTestRow(key notice.Key, at int64) store.PushedRow {
+// designTestRow returns the row a design key's push stores at designTestAt.
+func designTestRow(key notice.Key) store.PushedRow {
 	return store.PushedRow{
 		Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
-		DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep, Time: at,
+		DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep, Time: designTestAt,
 	}
 }
 
@@ -67,8 +71,8 @@ func TestDesignPushRowNotifyStoresAndSends(t *testing.T) {
 			n.Notify(ctx, key, build(push.Notification{Summary: "design: question"}), nil)
 			n.Wait()
 
-			wantCalls(t, sender.snapshot(), call{kind: "publish", note: designTestNote(key, at)})
-			wantRows(t, storedPushes(ctx, t, s), designTestRow(key, at))
+			wantCalls(t, sender.snapshot(), call{kind: "publish", note: designTestNote(key)})
+			wantRows(t, storedPushes(ctx, t, s), designTestRow(key))
 		})
 	}
 }
@@ -89,14 +93,14 @@ func TestDesignPushRowSeenClearsAndDeletes(t *testing.T) {
 
 			n.Seen(ctx, key, at-1)
 			n.Wait()
-			wantCalls(t, sender.snapshot(), call{kind: "publish", note: designTestNote(key, at)})
-			wantRows(t, storedPushes(ctx, t, s), designTestRow(key, at))
+			wantCalls(t, sender.snapshot(), call{kind: "publish", note: designTestNote(key)})
+			wantRows(t, storedPushes(ctx, t, s), designTestRow(key))
 
 			n.Seen(ctx, key, at)
 			n.Wait()
 			wantCalls(t, sender.snapshot(),
-				call{kind: "publish", note: designTestNote(key, at)},
-				call{kind: "clear", clear: designTestClear(key, at)},
+				call{kind: "publish", note: designTestNote(key)},
+				call{kind: "clear", clear: designTestClear(key)},
 			)
 			wantRows(t, storedPushes(ctx, t, s))
 		})
@@ -131,14 +135,14 @@ func TestDesignPushRowRestartClearsOnSeen(t *testing.T) {
 
 			restarted.Seen(ctx, key, at-1)
 			restarted.Wait()
-			wantCalls(t, sender.snapshot(), call{kind: "publish", note: designTestNote(key, at)})
-			wantRows(t, storedPushes(ctx, t, after), designTestRow(key, at))
+			wantCalls(t, sender.snapshot(), call{kind: "publish", note: designTestNote(key)})
+			wantRows(t, storedPushes(ctx, t, after), designTestRow(key))
 
 			restarted.Seen(ctx, key, at)
 			restarted.Wait()
 			wantCalls(t, sender.snapshot(),
-				call{kind: "publish", note: designTestNote(key, at)},
-				call{kind: "clear", clear: designTestClear(key, at)},
+				call{kind: "publish", note: designTestNote(key)},
+				call{kind: "clear", clear: designTestClear(key)},
 			)
 			wantRows(t, storedPushes(ctx, t, after))
 		})
