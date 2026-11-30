@@ -5,9 +5,10 @@ import { afterChipsOf, type AfterChip, lengthOf, type Stand, standOf } from "./d
 import { EpicMark } from "./epicmark";
 import { EpicRow, nodeMarkDetail } from "./epicrow";
 import type { Contract, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
-import type { Design, DesignContract } from "./gen/orrery/v1/designs_pb";
+import type { Design, DesignContract, DesignDraft } from "./gen/orrery/v1/designs_pb";
 import { Icon } from "./glyphs";
 import { Meter } from "./meter";
+import { noticeClock } from "./noticewords";
 import type { EpicNode } from "./tree";
 
 // DesignCardProps are the design whose contracts the section draws, and the press that opens one of its contracts, by the
@@ -15,7 +16,7 @@ import type { EpicNode } from "./tree";
 // each contract's Contracts.Get, which say what it leaves the owner and its length; epicOf is the inbox tree's node of an
 // epic, by its id, whose mark and row an accepted contract's row draws, read at now; onOpenEpic holds an epic by its id;
 // and onSelect is the tree's own press, by a row's key, which the epic's row and its steps take. Absent, a contract draws
-// no version or care, and no epic row.
+// no version or care, and no epic row. The design's drafts draw after its contracts, each as a row being drafted.
 export interface DesignCardProps {
   design: Design;
   onOpenContract: (id: string) => void;
@@ -212,11 +213,45 @@ function ContractMark({ stand, epic }: { stand: Stand; epic: EpicNode | undefine
   );
 }
 
+// DraftRow draws a draft, a contract the design's stage is writing and has not yet proposed (round 8's drafting row): its
+// document mark in the node's dashed colour, its short id and title, its level of care, and its foot, when it was first
+// written and that it is not proposed yet. It has no start-order position and no after-edges, so its starts cell is
+// empty. It opens its contract as a row does.
+function DraftRow({ draft, onOpen }: { draft: DesignDraft; onOpen: (id: string) => void }): JSX.Element {
+  return (
+    <button type="button" class="tr design-contract" data-contract={draft.id} onClick={() => onOpen(draft.id)}>
+      <span class="cmark2 draft">
+        <Icon name="doc" />
+      </span>
+      <span class="rq">
+        <span class="strong">{contractSlug(draft.id)}</span>
+        <span class="ans">{draft.title}</span>
+        <span class="l3 ink-3">{`being drafted since ${noticeClock(draft.created)} · not proposed yet`}</span>
+      </span>
+      <span class="cares">
+        {draft.care === "" ? (
+          <span class="ink-4">not yet rated</span>
+        ) : (
+          <span class={`chip care ${ratingTone(draft.care)}`}>{draft.care}</span>
+        )}
+      </span>
+      <span class="wide" />
+      <span class="end full">
+        <span class="pill" data-tone="live">
+          being drafted
+        </span>
+        <Icon name="chevronRight" />
+      </span>
+    </button>
+  );
+}
+
 // DesignCard draws a design's contracts (round 8, "Contracts and their epics"): the order map at the desk, then a table
 // whose heads are contract, care and starts, a row per contract in start order. Each row opens its contract: its mark, its
 // name and version, its title, and what blocks it in attention; its level of care, with the length meter when it is long;
 // what it starts after; and its state as a toned pill. A set-aside contract's row is in a quieter ink. After acceptance
-// each row heads its epic, whose row hangs under it in a well with its running steps.
+// each row heads its epic, whose row hangs under it in a well with its running steps. The design's drafts follow the
+// contracts, each a row being drafted.
 export function DesignCard(props: DesignCardProps): JSX.Element {
   const { design, onOpenContract, contracts, gets = noGets, epicOf, onOpenEpic, onSelect, now = 0 } = props;
   const ordered = [...design.contracts].sort(byPosition);
@@ -297,6 +332,9 @@ export function DesignCard(props: DesignCardProps): JSX.Element {
             </Fragment>
           );
         })}
+        {design.drafts.map((draft) => (
+          <DraftRow key={draft.id} draft={draft} onOpen={onOpenContract} />
+        ))}
       </div>
     </div>
   );
