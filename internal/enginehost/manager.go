@@ -369,9 +369,16 @@ type Manager struct {
 	// before its loss. Each is resumed when its host reads reachable again (see holdHostBack and resumeHostBacks), and
 	// an owner's Say drops it (see Say). It is guarded by mu.
 	hostPending map[string]store.EngineRow
-	// resumes counts the resumes that wait for the pump of their session to end (see resumeAfterPump). Close waits for
-	// each.
+	// resumes counts the resumes that wait for the pump of their session to end (see resumeAfterPump), and the loss
+	// judgements that do (see judgeAfterPump). Close waits for each.
 	resumes sync.WaitGroup
+	// lostResumed holds, by session id, each engine row the manager resumed after a loss (see settleLost). Its value is
+	// whether the pump has recorded a turn's end for the row since that resume, which the row's next loss is judged by.
+	// It is guarded by mu.
+	lostResumed map[string]bool
+	// lossWaits holds, by session id, the lost rows that wait for their host to have room, as a LossJudge's verdict of
+	// resume_when_room says (see waitForRoom). An owner's Say or Resume ends a wait (see endLossWait). It is guarded by mu.
+	lossWaits map[string]*lossWait
 	// attemptMu guards attempts. attempts holds the keyed calls running now, by key: a Start that names a session id, or
 	// a Say that names a prompt id. A key's attempt is removed when it ends, so a later call with that key checks the
 	// store as an unkeyed call would. An attempt that failed after it stored its record stays, with its error, so a
@@ -383,7 +390,7 @@ type Manager struct {
 	// afterFunc arms the idle deadline timer of each session (Config.AfterFunc).
 	afterFunc func(time.Duration, func()) (stop func() bool)
 
-	// lossJudge is Config.LossJudge, and hostLoad is Config.HostLoad. Nothing reads them yet (see LossJudge).
+	// lossJudge is Config.LossJudge, and hostLoad is Config.HostLoad (see settleLost and readLoad).
 	lossJudge LossJudge
 	hostLoad  func(ctx context.Context, host string) (node.Load, error)
 }
@@ -428,6 +435,8 @@ func NewManager(cfg Config) *Manager {
 		unlisted:      map[string]bool{},
 		quiet:         map[string]struct{}{},
 		hostPending:   map[string]store.EngineRow{},
+		lostResumed:   map[string]bool{},
+		lossWaits:     map[string]*lossWait{},
 		attempts:      map[attemptKey]*attempt{},
 		idleDue:       make(chan struct{}),
 		idleQuit:      make(chan struct{}),
@@ -772,10 +781,12 @@ type SayRequest struct {
 // engine row has the id, and the errors of resumeSession when a live session cannot be started.
 //
 // The owner's Say drops the session from the rows that resume once their host reads reachable again (see holdHostBack),
-// whether or not the Say is then refused, so the owner's call is the one that acts on the row.
+// and ends the wait of a lost row for its host to have room (see waitForRoom), whether or not the Say is then refused, so
+// the owner's call is the one that acts on the row.
 func (m *Manager) Say(ctx context.Context, req SayRequest) error {
 	defer m.calls.enter()()
 	m.dropHostPending(req.ID)
+	m.endLossWait(req.ID)
 	if err := m.sayPrompt(ctx, req); err != nil {
 		return err
 	}
@@ -2549,6 +2560,10 @@ func (m *Manager) lineOps(
 		if !note.record {
 			continue
 		}
+		if _, ended := event.(session.TurnEnded); ended {
+			// Marked before the turn's end is written, so the mark is in place once the store holds the end.
+			m.noteTurnEnded(live.id)
+		}
 		var lost *lostExit
 		if exit, ok := event.(session.Exited); ok && noExitRecord(exit) {
 			// The row is read before the exit is written, so the loss is classified from the row as the exit found it.
@@ -2557,7 +2572,7 @@ func (m *Manager) lineOps(
 				m.logger.WarnContext(ctx, "read session before its exit", "session", live.id, "err", err)
 				continue
 			}
-			lost = &lostExit{row: row, class: m.classifyLoss(row, exit)}
+			lost = &lostExit{row: row, class: m.classifyLoss(row, exit), ended: endedOf(exit)}
 		}
 		if note.opened {
 			ops = append(ops, rec.turnOpened()...)
@@ -2933,7 +2948,7 @@ func (m *Manager) tellOwner(ctx context.Context, live *liveSession, rec recorded
 		return
 	}
 	if rec.lost != nil {
-		m.settleLoss(ctx, live, rec.lost.row, rec.lost.class)
+		m.settleLoss(ctx, live, *rec.lost)
 		return
 	}
 	if state, body, notify := eventNotice(rec.event, rec.reply, rec.interrupted); notify {
