@@ -27,11 +27,11 @@ type InboxItem struct {
 	Result  []byte
 }
 
-// InboxStat summarizes a host's untaken inbox items: Untaken is how many there are, and OldestUntaken when the oldest
+// InboxStat summarizes a host's untaken inbox items: Untaken is how many there are, and FirstQueued when the oldest
 // of them was queued.
 type InboxStat struct {
-	Untaken       int
-	OldestUntaken time.Time
+	Untaken     int
+	FirstQueued time.Time
 }
 
 // QueueWork adds work of kind to the inbox of host, queued at now, and returns the id the new item takes. The item
@@ -139,7 +139,7 @@ func readInboxStats(ctx context.Context, db *sql.DB) (map[string]InboxStat, erro
 	}
 	stats := make(map[string]InboxStat, len(rows))
 	for _, row := range rows {
-		stats[row.Host] = InboxStat{Untaken: int(row.Untaken), OldestUntaken: time.Unix(row.Oldest, 0)}
+		stats[row.Host] = InboxStat{Untaken: int(row.Untaken), FirstQueued: time.Unix(row.Oldest, 0)}
 	}
 	return stats, nil
 }

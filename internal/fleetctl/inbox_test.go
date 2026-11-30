@@ -295,7 +295,7 @@ func TestHostTakesWaitsWhileDisconnected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InboxStats: %v", err)
 	}
-	if want := map[string]store.InboxStat{"b": {Untaken: 2, OldestUntaken: inboxNow()}}; !reflect.DeepEqual(stats, want) {
+	if want := map[string]store.InboxStat{"b": {Untaken: 2, FirstQueued: inboxNow()}}; !reflect.DeepEqual(stats, want) {
 		t.Fatalf("while disconnected, InboxStats = %+v, want %+v", stats, want)
 	}
 	// Another host's Take sends that host's item and none of b's, which keep waiting.

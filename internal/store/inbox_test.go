@@ -79,8 +79,8 @@ func TestHostTakesStoreInboxOrder(t *testing.T) {
 		t.Fatalf("InboxStats: %v", err)
 	}
 	wantStats := map[string]InboxStat{
-		"b": {Untaken: 1, OldestUntaken: queued},
-		"c": {Untaken: 1, OldestUntaken: queued.Add(2 * time.Second)},
+		"b": {Untaken: 1, FirstQueued: queued},
+		"c": {Untaken: 1, FirstQueued: queued.Add(2 * time.Second)},
 	}
 	if !reflect.DeepEqual(stats, wantStats) {
 		t.Fatalf("InboxStats = %+v, want %+v", stats, wantStats)
@@ -121,7 +121,7 @@ func TestHostTakesStoreInboxOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InboxStats after settle: %v", err)
 	}
-	wantStats = map[string]InboxStat{"c": {Untaken: 1, OldestUntaken: queued.Add(2 * time.Second)}}
+	wantStats = map[string]InboxStat{"c": {Untaken: 1, FirstQueued: queued.Add(2 * time.Second)}}
 	if !reflect.DeepEqual(stats, wantStats) {
 		t.Fatalf("InboxStats after settle = %+v, want %+v", stats, wantStats)
 	}
