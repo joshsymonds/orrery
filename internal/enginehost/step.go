@@ -149,6 +149,7 @@ type StepStart struct {
 // host the stored epic a step starts under lives on. It also stores a step's purpose once, when the step has none (see
 // SetStepPurpose). *store.Store satisfies it.
 type StepStore interface {
+	GateCostLedger
 	Step(ctx context.Context, id string) (store.StepRow, error)
 	SetStepPurpose(ctx context.Context, id, purpose string) error
 	OpenSteps(ctx context.Context) ([]store.StepRow, error)
@@ -958,12 +959,27 @@ func dataAgentGate(start StepStart) (stepGate, error) {
 	return stepGate{name: gate.Name, source: stepGateSourceData, limit: gate.Limit, agent: &gate}, nil
 }
 
-// stepGrant returns the grant request a gate runs under in workspace: the project and the pool definitions every pool
-// file for workspace declares on host, with needs and argv as the command. The request names hostName, the name of host,
-// as its host, so the broker follows that host's processes for the grant. It is refused with an error matching ErrBadGate
-// when the pool files do not load, or when a need is for a pool no pool file declares, which the error names gateName for.
+// stepGrant returns the grant request a step gate runs under in workspace, of kind grants.KindStepGate (see gateGrant).
 func stepGrant(
 	ctx context.Context,
+	hostName string,
+	host hostexec.Host,
+	workspace, gateName string,
+	argv []string,
+	needs []grants.Need,
+	getenv func(string) string,
+) (grants.Request, error) {
+	return gateGrant(ctx, grants.KindStepGate, hostName, host, workspace, gateName, argv, needs, getenv)
+}
+
+// gateGrant returns the grant request of kind a gate runs under in workspace: the project and the pool definitions
+// every pool file for workspace declares on host, with needs and argv as the command. The request names hostName, the
+// name of host, as its host, so the broker follows that host's processes for the grant. It is refused with an error
+// matching ErrBadGate when the pool files do not load, or when a need is for a pool no pool file declares, which the
+// error names gateName for.
+func gateGrant(
+	ctx context.Context,
+	kind grants.Kind,
 	hostName string,
 	host hostexec.Host,
 	workspace, gateName string,
@@ -983,7 +999,7 @@ func stepGrant(
 		}
 	}
 	return grants.Request{
-		Project: project, Pools: defs, Needs: needs, ClientPID: os.Getpid(), Command: argv, Host: hostName,
+		Project: project, Pools: defs, Needs: needs, ClientPID: os.Getpid(), Command: argv, Host: hostName, Kind: kind,
 	}, nil
 }
 

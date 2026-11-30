@@ -1107,7 +1107,7 @@ func (r *stepRun) runDoneGate(ctx context.Context, round int) (gateResult, error
 	run := gateRun{
 		Argv: r.gate, Dir: r.dir, Limit: r.gateLimit, Environ: r.environ, Host: r.host,
 		Name: stepGateSession(r.id), StateDir: r.stateDir, Scope: r.scope,
-		Tail: stepGateLogTail,
+		Tail: stepGateLogTail, Ledger: gateLedger{ledger: r.store, logger: r.logger},
 	}
 	if restored := r.resumeGate; restored.Holder != "" && restored.Round == round {
 		r.resumeGate = store.StepGate{}

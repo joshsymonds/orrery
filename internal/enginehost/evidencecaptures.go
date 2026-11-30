@@ -56,6 +56,7 @@ type CaptureArgs struct {
 
 // CaptureStore is the store a capture records captures in and reads its briefs with. *store.Store satisfies it.
 type CaptureStore interface {
+	GateCostLedger
 	AddCapture(ctx context.Context, capture store.Capture) error
 	SetCaptureGrant(ctx context.Context, id, grant, holder string, at time.Time) error
 	RecordCaptureEnd(ctx context.Context, id string, end store.EvidenceCapture) error
@@ -161,6 +162,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			gateScope:    cfg.GateScope,
 			blobs:        evidenceBlobs{dir: filepath.Join(cfg.StateDir, "evidence", "blobs")},
 			turns:        turns,
+			ledger:       cfg.Store,
 			logger:       logger,
 		},
 		turns:    turns,
