@@ -281,7 +281,7 @@ private fun Foot(
             Text("sending…", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, modifier = Modifier.testTag(QUESTION_SENDING_TAG))
         }
         if (failure.isNotEmpty()) {
-            IconNote(failure, NoteTone.Error, Modifier.testTag(QUESTION_ERROR_TAG))
+            InlineNote(failure, NoteTone.Error, Modifier.testTag(QUESTION_ERROR_TAG), icon = true)
         }
     }
 }

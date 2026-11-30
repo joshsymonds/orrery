@@ -2,7 +2,6 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -18,9 +17,30 @@ enum class NoteTone { Quiet, Ok, Error }
 /** Semantics key: the tone of an [InlineNote], on its text node. */
 val NoteToneKey = SemanticsPropertyKey<NoteTone>("NoteTone")
 
-/** A line of small text in the tone's colour, for a note under a control or a section. */
+/**
+ * A line of small text in the tone's colour, for a note under a control or a section. With [icon], an ok note leads with a
+ * check and an error with the warn mark, as round 8's notes do inside a page or a bar (O.inote in prims.js, .inote in
+ * components.css); the note is then one node that merges its text, carrying its tone. A quiet note has no icon.
+ */
 @Composable
-fun InlineNote(text: String, tone: NoteTone, modifier: Modifier = Modifier) {
+fun InlineNote(text: String, tone: NoteTone, modifier: Modifier = Modifier, icon: Boolean = false) {
+    val glyph = when {
+        !icon -> null
+        tone == NoteTone.Ok -> Glyph.CHECK
+        tone == NoteTone.Error -> Glyph.WARN
+        else -> null
+    }
+    if (glyph != null) {
+        Row(
+            modifier = modifier.semantics(mergeDescendants = true) { set(NoteToneKey, tone) },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        ) {
+            GlyphIcon(glyph, noteColor(tone))
+            Text(text, color = noteColor(tone), style = OrreryTokens.Type.small)
+        }
+        return
+    }
     Text(
         text,
         modifier = modifier.semantics { set(NoteToneKey, tone) },
@@ -35,23 +55,3 @@ private fun noteColor(tone: NoteTone): Color = when (tone) {
     NoteTone.Error -> OrreryTokens.Role.bad
 }
 
-/**
- * A note with its icon, as round 8 draws a note inside a page or a bar: the ok note leads with a check, the error with the
- * warn sign, and a quiet one with none. The note is one node with its words and [NoteToneKey].
- */
-@Composable
-fun IconNote(text: String, tone: NoteTone, modifier: Modifier = Modifier) {
-    val glyph = when (tone) {
-        NoteTone.Ok -> Glyph.CHECK
-        NoteTone.Error -> Glyph.WARN
-        NoteTone.Quiet -> null
-    }
-    Row(
-        modifier = modifier.semantics(mergeDescendants = true) { set(NoteToneKey, tone) },
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-        verticalAlignment = Alignment.Top,
-    ) {
-        if (glyph != null) GlyphIcon(glyph, noteColor(tone), Modifier.padding(top = OrreryTokens.Space.two))
-        Text(text, color = noteColor(tone), style = OrreryTokens.Type.small)
-    }
-}

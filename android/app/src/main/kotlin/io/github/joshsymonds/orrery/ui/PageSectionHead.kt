@@ -14,8 +14,11 @@ import androidx.compose.ui.text.AnnotatedString
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 
-/** Semantics key: whether a [PageSectionHead] is in attention, which is when something under it waits on the owner. */
-internal val SectionAttentionKey = SemanticsPropertyKey<Boolean>("SectionAttention")
+/**
+ * Semantics key: whether a section is in attention, which is when something in it waits on the owner. A [PageSectionHead]
+ * carries it always; a record page's section carries it, true, while it is in attention.
+ */
+val AttentionKey = SemanticsPropertyKey<Boolean>("Attention")
 
 /**
  * A section head's hue, as round 8's `.sec[data-hue]` gives it: one of the five series, a role's, or the third ink when
@@ -31,12 +34,15 @@ internal enum class SectionHue(val color: Color) {
     LIVE(OrreryTokens.Role.live),
     OK(OrreryTokens.Role.ok),
     ENGINE(OrreryTokens.Role.engine),
+    HALT(OrreryTokens.Role.halt),
+    REF(OrreryTokens.Role.ref),
 }
 
 /**
  * Round 8's section head (O.sec in prims.js): the section's [glyph] and its [title] in label case in its [hue], the count
- * in words beside it ([note], which may carry bold parts), and [rest] at its far right. While [attention] is set the hue is
- * attention's. The node merges its parts and carries [SectionAttentionKey].
+ * in words beside it ([note], which may carry bold parts), and [rest] at its far right, which draws its own words (the
+ * steps' "read this before Accept" is attention's). While [attention] is set the hue is attention's. The node merges its
+ * parts and carries [AttentionKey].
  */
 @Composable
 internal fun PageSectionHead(
@@ -46,11 +52,11 @@ internal fun PageSectionHead(
     modifier: Modifier = Modifier,
     note: AnnotatedString = AnnotatedString(""),
     attention: Boolean = false,
-    rest: String = "",
+    rest: (@Composable () -> Unit)? = null,
 ) {
     val color = if (attention) OrreryTokens.Role.attention else hue.color
     Row(
-        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) { set(SectionAttentionKey, attention) },
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) { set(AttentionKey, attention) },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
     ) {
@@ -59,11 +65,11 @@ internal fun PageSectionHead(
         if (note.isNotEmpty()) {
             Text(
                 note,
-                modifier = Modifier.weight(1f, fill = rest.isNotEmpty()),
+                modifier = Modifier.weight(1f, fill = rest != null),
                 color = OrreryTokens.Ink.three,
                 style = OrreryTokens.Type.small,
             )
         }
-        if (rest.isNotEmpty()) Text(rest, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
+        rest?.invoke()
     }
 }

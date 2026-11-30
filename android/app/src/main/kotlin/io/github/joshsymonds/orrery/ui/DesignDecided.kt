@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -47,62 +49,61 @@ internal const val DESIGN_DECIDED_KIND_TAG_PREFIX = "design-decided-kind:"
 /** The tag prefix of a decision's row under Decided for you, followed by the delegation's seq, a colon and its index. */
 internal const val DESIGN_DECISION_TAG_PREFIX = "design-decision:"
 
-// contractDecisionsOf are the decisions made under the delegations that touch one contract: the questions it carries that
-// the Director settled, and its acceptance.
-private fun contractDecisionsOf(record: DesignRecordRow, contract: String): List<DesignDecisionRow> {
-    val carried = record.stage?.questions.orEmpty().filter { it.contract == contract }.map { it.key }.toSet()
-    return record.delegations.flatMap { it.decisions }
-        .filter { (it.kind == "accept" && it.ref == contract) || (it.kind == "answer" && it.ref in carried) }
-}
+/** One of the owner's delegations as the banner draws it: its [seq], which tags its mark, and [by], who delegated and when. */
+internal data class DelegationMark(val seq: Long, val by: MadeBy)
 
-// contractDidOf says what the Director did to a contract under the delegation: the questions it settled for it, by id,
-// and its acceptance, with when.
-private fun contractDidOf(decisions: List<DesignDecisionRow>): String {
-    val settled = decisions.filter { it.kind == "answer" }.map { it.ref }
-    val accepted = decisions.firstOrNull { it.kind == "accept" }
-    val parts = listOf(
-        if (settled.isEmpty()) "" else "settled ${listWords(settled)}",
-        accepted?.let { "accepted this contract${if (it.time == 0L) "" else " at ${recordClock(it.time)}"}" }.orEmpty(),
-    ).filter { it.isNotEmpty() }
-    return "Under it the Director ${listWords(parts)}."
+/**
+ * What the delegation's banner says: each of the owner's [delegations] with when and his words, and what the Director
+ * [did] under them, to the whole design or to one contract decided under them (delegatedOf in ContractRecord.kt).
+ */
+internal data class DelegatedView(val delegations: List<DelegationMark>, val did: String)
+
+/**
+ * The banner of a design's page: each delegation of the owner's, and what the Director did under them; null for a design
+ * with no delegation.
+ */
+internal fun designDelegatedOf(record: DesignRecordRow): DelegatedView? {
+    if (record.delegations.isEmpty()) return null
+    val marks = record.delegations.map { delegation ->
+        DelegationMark(delegation.seq, MadeBy(WHO_YOU, "Delegated", recordClock(delegation.time), where = "", words = delegation.message, via = ""))
+    }
+    return DelegatedView(marks, delegatedDidOf(record))
 }
 
 /**
- * The delegation's banner (O.delegated in design.js; delegated-told), the first thing of a design's page or of a contract
- * decided under it: on the engine's rail and fill, "Decided for you by the Director", each of the owner's delegations with
- * when and his words quoted, what the Director did under them, and "What it decided, with its reasons ›", which [onDecided]
- * carries out. It draws nothing for a design with no delegation, and on a [contract] nothing when no decision touched it.
+ * The delegation's banner (O.delegated in design.js; delegated-told, delegated-contract), the first thing of a design's
+ * page or of a contract decided under it: on the engine's rail and fill (the brief's), "Decided for you by the Director",
+ * each of the owner's delegations with when and his words quoted, what the Director did under them, and "What it decided,
+ * with its reasons ›", which [onDecided] carries out, drawn only when it is given.
  */
 @Composable
-internal fun DelegatedBanner(record: DesignRecordRow, modifier: Modifier = Modifier, contract: String? = null, onDecided: (() -> Unit)? = null) {
-    if (record.delegations.isEmpty()) return
-    val touched = contract?.let { contractDecisionsOf(record, it) }
-    if (touched != null && touched.isEmpty()) return
-    val decided = record.delegations.any { it.decisions.isNotEmpty() }
+internal fun DelegatedBanner(view: DelegatedView, modifier: Modifier = Modifier, onDecided: (() -> Unit)? = null) {
+    val corners = RoundedCornerShape(topEnd = OrreryTokens.Radius.two, bottomEnd = OrreryTokens.Radius.two)
     RailRow(
         rail = Rail.ENGINE,
-        modifier = modifier.testTag(DESIGN_DELEGATED_TAG).background(OrreryTokens.Role.engineFill),
+        modifier = modifier.testTag(DESIGN_DELEGATED_TAG).clip(corners).background(OrreryTokens.Role.engineFill),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
             GlyphIcon(Glyph.AGENT, OrreryTokens.Role.engine)
             Text("Decided for you by the Director".inLabelCase(), color = OrreryTokens.Role.engine, style = OrreryTokens.Type.label)
         }
-        record.delegations.forEach { delegation ->
+        view.delegations.forEach { (seq, by) ->
             ByMark(
-                who = WHO_YOU,
-                verb = "Delegated",
-                at = recordClock(delegation.time),
-                words = delegation.message,
-                modifier = Modifier.testTag(DESIGN_DELEGATION_TAG_PREFIX + delegation.seq),
+                who = by.who,
+                verb = by.verb,
+                at = by.at,
+                where = by.where,
+                words = by.words,
+                modifier = Modifier.testTag(DESIGN_DELEGATION_TAG_PREFIX + seq),
             )
         }
         Text(
-            if (touched == null) delegatedDidOf(record) else contractDidOf(touched),
+            view.did,
             modifier = Modifier.testTag(DESIGN_DELEGATED_DID_TAG),
             color = OrreryTokens.Ink.one,
             style = OrreryTokens.Type.small,
         )
-        if (decided && onDecided != null) {
+        if (onDecided != null) {
             Text(
                 "What it decided, with its reasons ›",
                 modifier = Modifier

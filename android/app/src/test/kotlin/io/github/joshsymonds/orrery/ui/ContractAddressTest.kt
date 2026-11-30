@@ -46,6 +46,8 @@ private const val CONTRACT_GET_PATH = "/orrery.v1.Contracts/Get"
 private const val DESIGNS_LIST_PATH = "/orrery.v1.Designs/List"
 private const val CONTRACT_TITLE = "Synthetic contract title"
 private const val DESIGN_ID = "synthetic-design"
+/** The start of the accept bar's note while the contract's conversation has ended (round 8, design-convo-ended). */
+private const val ENDED_NOTE = "Its conversation has ended"
 private const val CALL_ID = "synthetic-call"
 
 @RunWith(RobolectricTestRunner::class)
@@ -168,9 +170,10 @@ class ContractAddressTest {
         )
     }
 
-    /** Waits until the contract screen has read its record and drawn the record's title. */
+    /** Waits until the contract screen has read its record and drawn round 8's page with the record's title. */
     private fun awaitContractScreen() {
-        awaitNode(hasTestTag("contract-record"))
+        awaitNode(hasTestTag(CONTRACT_SCREEN_TAG))
+        awaitNode(hasTestTag(CONTRACT_PAGE_TAG))
         awaitNode(hasText(CONTRACT_TITLE))
     }
 
@@ -183,7 +186,6 @@ class ContractAddressTest {
     /** Waits until the conversation is drawn again, with its head, and neither the contract screen nor its page is drawn. */
     private fun awaitConversationAgain() {
         awaitNode(hasTestTag("head-text"))
-        awaitNone(hasTestTag("contract-record"))
         awaitNone(hasTestTag(CONTRACT_PAGE_TAG))
     }
 
@@ -197,7 +199,7 @@ class ContractAddressTest {
 
         awaitContractPage()
         awaitNode(hasTestTag("contract-talk:R1"))
-        assertAbsent(hasTestTag("contract-no-live"))
+        assertAbsent(hasText(ENDED_NOTE, substring = true))
 
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitConversationAgain()
@@ -245,6 +247,7 @@ class ContractAddressTest {
         composeRule.onNodeWithTag("work-link:contract:$RECORD_ID").performClick()
 
         awaitContractPage()
+        awaitNode(hasText(ENDED_NOTE, substring = true))
         assertAbsent(hasTestTag("contract-talk:R1"))
     }
 }

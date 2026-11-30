@@ -389,7 +389,7 @@ class DesignPageTest {
         composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "contracts").assertTextEquals("CONTRACTS", "2 proposed · 0 accepted")
         composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "questions")
             .assertTextEquals("QUESTIONS", "0 of 1 settled")
-            .assert(SemanticsMatcher.expectValue(SectionAttentionKey, true))
+            .assert(SemanticsMatcher.expectValue(AttentionKey, true))
     }
 
     // Re-specified for round 8 D12: a row names the contract by its short name with its version, its title, what blocks

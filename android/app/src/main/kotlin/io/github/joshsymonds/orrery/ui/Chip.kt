@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,13 +14,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 /** A state's tone: Neutral is plain, the others take their role's colours. */
 enum class ChipTone { Neutral, Ok, Bad, Attention, Live, Engine, New }
 
-/** Semantics key: the tone of a [Chip], on its text node. */
+/** Semantics key: the tone of a [Chip], on its node. */
 val ChipToneKey = SemanticsPropertyKey<ChipTone>("ChipTone")
 
 /** Semantics key: the glyph a [Chip] leads with, on its node, when it has one. */
@@ -27,9 +31,10 @@ val ChipGlyphKey = SemanticsPropertyKey<Glyph>("ChipGlyph")
 
 /**
  * A state as a small rounded label: its text in the tone's colour, on the tone's fill with its line. With a [glyph] the
- * chip leads with it in the same colour (round 8's chips with an icon: verdicts, dispositions, kept and struck, after
- * chips, chosen). Its text node carries its tone and its glyph, as a plain chip's does, so a line that merges its parts
- * reads the chip's words with the rest.
+ * chip leads with it in the same colour, at round 8's chip icon size (round 8's chips with an icon: verdicts,
+ * dispositions, kept and struck, after chips, chosen, the undo-none chip). Either way the chip is one node that holds its
+ * words and carries its tone, and its glyph when it has one, so a test or a reader finds it by its words and a line that
+ * merges its parts reads the chip's words with the rest.
  */
 @Composable
 fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier, glyph: Glyph? = null) {
@@ -49,20 +54,16 @@ fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier, glyph: Gly
         return
     }
     Row(
-        modifier = framed,
+        modifier = framed.semantics {
+            this.text = AnnotatedString(text)
+            set(ChipToneKey, tone)
+            set(ChipGlyphKey, glyph)
+        },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
     ) {
-        GlyphIcon(glyph, chipInk(tone))
-        Text(
-            text,
-            modifier = Modifier.semantics {
-                set(ChipToneKey, tone)
-                set(ChipGlyphKey, glyph)
-            },
-            color = chipInk(tone),
-            style = OrreryTokens.Type.small,
-        )
+        GlyphIcon(glyph, chipInk(tone), Modifier.size(OrreryTokens.Space.twelve))
+        Text(text, modifier = Modifier.clearAndSetSemantics {}, color = chipInk(tone), style = OrreryTokens.Type.small)
     }
 }
 

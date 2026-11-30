@@ -133,7 +133,7 @@ class DesignSteelmanTest {
             .assertTextEquals("EVIDENCE AND COVERAGE", "read all four drafts")
         composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "steelman")
             .assertTextEquals("STEELMAN", "discovery used · 1 finding waits on you")
-            .assert(SemanticsMatcher.expectValue(SectionAttentionKey, true))
+            .assert(SemanticsMatcher.expectValue(AttentionKey, true))
     }
 
     @Test
@@ -191,7 +191,7 @@ class DesignSteelmanTest {
 
         composeRule.onNodeWithTag(DESIGN_LEDGER_TAG)
             .assertTextEquals("LEDGER", "3 findings · 1 adopted · 1 rejected · 1 wait on you · 1 decided by you")
-            .assert(SemanticsMatcher.expectValue(SectionAttentionKey, true))
+            .assert(SemanticsMatcher.expectValue(AttentionKey, true))
         composeRule.onNodeWithTag(DESIGN_LEDGER_ITEM_TAG_PREFIX + "D1")
             .assert(SemanticsMatcher.expectValue(RailKey, Rail.ATTENTION))
             .assert(SemanticsMatcher.expectValue(DispositionKey, "open"))

@@ -124,8 +124,6 @@ internal val StageToneKey = SemanticsPropertyKey<Tone>("StageTone")
 /** Semantics key: a contract row's stand, as [StandKey]. */
 internal val StandKeyKey = SemanticsPropertyKey<StandKey>("Stand")
 
-/** Semantics key: a length's level, on the bare length meter of a contract's row. */
-internal val RowLengthKey = SemanticsPropertyKey<LengthLevel>("RowLength")
 
 /**
  * The conversation that works a design, as the lede's door names it: its [label], when it ended ([endedAt], null while it
@@ -195,7 +193,10 @@ internal fun DesignPage(
             modifier = Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.sixteen),
         ) {
-            DelegatedBanner(record, onDecided = { goTo(ANCHOR_DECIDED) })
+            designDelegatedOf(record)?.let { delegated ->
+                val decided = record.delegations.any { it.decisions.isNotEmpty() }
+                DelegatedBanner(delegated, onDecided = if (decided) ({ goTo(ANCHOR_DECIDED) }) else null)
+            }
             if (door != null) DesignDoorLine(door, now)
             if (stage == null) {
                 Text(STAGE_NOT_SERVED, modifier = Modifier.testTag(DESIGN_STAGE_NOTE_TAG), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
@@ -253,7 +254,7 @@ private const val UNAVAILABLE_WORDS = "The server could not read this design’s
  */
 @Composable
 internal fun DesignLoadingNote(design: String, modifier: Modifier = Modifier) {
-    IconNote("Loading ${slugOf(design)}…", NoteTone.Quiet, modifier.testTag(DESIGN_READ_NOTE_TAG))
+    InlineNote("Loading ${slugOf(design)}…", NoteTone.Quiet, modifier.testTag(DESIGN_READ_NOTE_TAG))
 }
 
 /**
@@ -263,7 +264,7 @@ internal fun DesignLoadingNote(design: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun DesignUnavailable(onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-        IconNote(UNAVAILABLE_WORDS, NoteTone.Error, Modifier.testTag(DESIGN_READ_NOTE_TAG))
+        InlineNote(UNAVAILABLE_WORDS, NoteTone.Error, Modifier.testTag(DESIGN_READ_NOTE_TAG), icon = true)
         Btn(label = "Try again", onClick = onRetry, glyph = Glyph.RETRY, modifier = Modifier.testTag(DESIGN_RETRY_TAG))
     }
 }
@@ -293,7 +294,7 @@ internal fun DesignSection(
     anchors: PageAnchors,
     note: AnnotatedString = AnnotatedString(""),
     attention: Boolean = false,
-    rest: String = "",
+    rest: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -434,7 +435,7 @@ private fun NeedLine(index: Int, need: DesignNeed, onGo: () -> Unit) {
 // in the app, and the way on, which continues the design in a new conversation; then a refusal, when one came back.
 @Composable
 private fun EndedHint(continuation: DesignContinuation) {
-    IconNote(
+    InlineNote(
         "You can still accept a contract or set it aside. Nothing can be answered or revised until a conversation works the design again.",
         NoteTone.Quiet,
     )
@@ -446,7 +447,7 @@ private fun EndedHint(continuation: DesignContinuation) {
         enabled = continuation.send != ThreadSend.Sending,
         modifier = Modifier.fillMaxWidth().testTag(DESIGN_CONTINUE_TAG),
     )
-    (continuation.send as? ThreadSend.Failed)?.let { IconNote(it.reason, NoteTone.Error) }
+    (continuation.send as? ThreadSend.Failed)?.let { InlineNote(it.reason, NoteTone.Error, icon = true) }
 }
 
 // ---------- the contracts ----------
@@ -501,7 +502,7 @@ private fun DesignContractRowBlock(
     val stand = standOf(contract, ordered, card.gets)
     val listed = card.listed.firstOrNull { it.id == contract.id } ?: card.gets[contract.id]?.contract
     val epic = if (contract.epic.isEmpty()) null else card.epicOf(contract.epic)
-    val length = lengthOf(card.gets[contract.id])
+    val length = card.gets[contract.id]?.stage?.length?.let(::lengthStatOf)
     Column {
         RailRow(
             rail = Rail.NONE,
@@ -544,13 +545,13 @@ private fun DesignContractRowBlock(
                 }
                 if (length != null && length.level != LengthLevel.OK) {
                     Text(
-                        length.words,
-                        modifier = Modifier.semantics { set(RowLengthKey, length.level) },
+                        length.value,
+                        modifier = Modifier.semantics { set(LengthLevelKey, length.level) },
                         color = if (length.level == LengthLevel.CRIT) OrreryTokens.Level.crit else OrreryTokens.Level.warn,
                         style = OrreryTokens.Type.small,
                     )
                 }
-                AfterChips(afterChipsOf(contract, ordered, card.gets))
+                AfterChips(afterChipsOf(contract, ordered))
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
                 Chip(stand.words, chipToneOf(stand.tone))
@@ -619,6 +620,7 @@ internal fun AfterChips(chips: List<AfterChip>) {
                 chip.broken -> ChipTone.Attention
                 else -> ChipTone.Neutral
             },
+            Modifier.testTag(CONTRACT_AFTER_CHIP_TAG_PREFIX + chip.id),
             glyph = if (chip.met) Glyph.CHECK else Glyph.AFTER,
         )
     }

@@ -296,7 +296,7 @@ class DesignWordsTest {
 
         assertEquals(StandKey.BLOCKED, stand.key)
         assertEquals("starts after pilot-push, which is set aside", stand.blocker)
-        assertEquals(listOf(AfterChip("o/pilot-push", "pilot-push", met = false, broken = true)), afterChipsOf(contracts[1], contracts, emptyMap()))
+        assertEquals(listOf(AfterChip("o/pilot-push", "pilot-push", met = false, broken = true)), afterChipsOf(contracts[1], contracts))
     }
 
     @Test
@@ -321,10 +321,10 @@ class DesignWordsTest {
 
     @Test
     fun aLongContractsLengthIsReadAgainstTheServersThresholds() {
-        val length = lengthOf(get("o/a", length = ContractLengthRow(lines = 45L, warn = 41L, strong = 61L)))
+        val length = get("o/a", length = ContractLengthRow(lines = 45L, warn = 41L, strong = 61L)).stage.length?.let(::lengthStatOf)
 
         assertEquals(LengthLevel.WARN, length?.level)
-        assertEquals("45 lines · long", length?.words)
+        assertEquals("45 lines · long", length?.value)
     }
 
     // ---------- the research ----------
@@ -523,7 +523,7 @@ class DesignWordsTest {
     fun aContractCarriesItsOwnQuestionsAndTheDesignsOpenOnes() {
         val stage = DesignStageRow(questions = listOf(question(1L, contract = "o/a"), question(2L), question(3L, "done"), question(4L, contract = "o/b")))
 
-        val carried = questionsOf(DesignLoad.Loaded(record(stage = stage)), "o/a")
+        val carried = concerningQuestions(stage.questions, "o/a")
 
         assertEquals(listOf("Q1", "Q2"), carried.map { it.key })
     }

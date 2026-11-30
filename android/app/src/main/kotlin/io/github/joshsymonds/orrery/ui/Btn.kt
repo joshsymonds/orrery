@@ -25,8 +25,9 @@ internal enum class BtnVariant { PRIMARY, PLAIN, QUIET, DANGER }
 
 /**
  * Round 6's Btn on touch, as round 8's pages draw it: [label] with its [glyph] before it, a touch control high, in its
- * [variant]'s colours. An [iconOnly] button shows its glyph alone and is named [label] for the reader. A disabled button
- * is drawn in the fourth ink and does nothing. A primary one carries [PrimaryAction].
+ * [variant]'s colours (components.css .btn: only the primary's label is bold). An [iconOnly] button shows its glyph alone and
+ * is named [label] for the reader. A disabled button is drawn in the fourth ink on no ground and does nothing. A primary
+ * one carries [PrimaryAction].
  */
 @Composable
 internal fun Btn(
@@ -57,7 +58,10 @@ internal fun Btn(
         horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight, Alignment.CenterHorizontally),
     ) {
         if (glyph != null) GlyphIcon(glyph, ink)
-        if (!iconOnly) Text(label, color = ink, style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold))
+        if (!iconOnly) {
+            val weight = if (variant == BtnVariant.PRIMARY) OrreryTokens.Font.Weight.bold else OrreryTokens.Font.Weight.regular
+            Text(label, color = ink, style = OrreryTokens.Type.small.copy(fontWeight = weight))
+        }
     }
 }
 
@@ -69,8 +73,8 @@ private fun btnInkOf(variant: BtnVariant): Color = when (variant) {
 }
 
 private fun btnFillOf(variant: BtnVariant, enabled: Boolean): Color = when {
-    variant == BtnVariant.PRIMARY && enabled -> OrreryTokens.Role.primary
-    variant == BtnVariant.QUIET -> Color.Transparent
+    !enabled || variant == BtnVariant.QUIET -> Color.Transparent
+    variant == BtnVariant.PRIMARY -> OrreryTokens.Role.primary
     variant == BtnVariant.DANGER -> OrreryTokens.Role.badFill
     else -> OrreryTokens.Surface.raised
 }

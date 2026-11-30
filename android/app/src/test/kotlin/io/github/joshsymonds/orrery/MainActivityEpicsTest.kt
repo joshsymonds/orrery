@@ -400,7 +400,7 @@ class MainActivityEpicsTest {
     /** Taps the summary, then waits until the contract is read and the epic is gone. */
     private fun openContract() {
         composeRule.onNodeWithTag("epic-door-contract").performClick()
-        awaitNode(hasTestTag("contract-body"))
+        awaitNode(hasTestTag("contract-page"))
         awaitNone(hasTestTag("epic-summary"))
     }
 
@@ -549,7 +549,7 @@ class MainActivityEpicsTest {
         composeRule.onNodeWithTag("epic-door-contract").performClick()
 
         awaitNode(hasTestTag("contract-screen"))
-        awaitNode(hasTestTag("contract-heading:0").and(hasText("WHAT YOU ASKED FOR")))
+        awaitNode(hasText("WHAT YOU ASKED FOR").and(hasAnyAncestor(hasTestTag("contract-section:intent"))))
         awaitNone(hasTestTag("epic-summary"))
         composeRule.onNodeWithTag("crumb:0").assertTextEquals("orrery")
         composeRule.onNodeWithTag("crumb:1").assertTextEquals(EPIC_SLUG)

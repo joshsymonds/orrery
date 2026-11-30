@@ -121,7 +121,7 @@ internal fun DesignSteelman(
             BudgetCell(Pass.CLOSURE, "Closure · at most 1", stage, log, now)
         }
         if (discovery == PassStand.None) {
-            IconNote("The Director runs discovery when the drafts are whole.", NoteTone.Quiet)
+            InlineNote("The Director runs discovery when the drafts are whole.", NoteTone.Quiet)
         }
         NotUsed(stage, Pass.DISCOVERY, discovery)
         PassLine(Pass.DISCOVERY, discovery, now)
@@ -129,7 +129,7 @@ internal fun DesignSteelman(
             QuoteBlock("case:discovery", "Strongest case for this design", found.strongestCase)
             QuoteBlock("alternative:discovery", "Strongest alternative, and when it wins", found.strongestAlternative)
             if (found.verdict == "READY" && findings.isEmpty()) {
-                IconNote("No findings. Nothing to change, and closure has nothing to check.", NoteTone.Ok)
+                InlineNote("No findings. Nothing to change, and closure has nothing to check.", NoteTone.Ok, icon = true)
             }
         }
         Ledger(stage, findings, log, anchors, talk)
@@ -306,8 +306,8 @@ private fun NotUsed(stage: DesignStageRow, pass: Pass, stand: PassStand) {
         modifier = Modifier.testTag(DESIGN_NOT_USED_TAG_PREFIX + pass.kind).semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
     ) {
-        IconNote(what, NoteTone.Error)
-        IconNote("Nothing was ${if (pass == Pass.DISCOVERY) "examined" else "checked"}, so the pass is still left.$again", NoteTone.Quiet)
+        InlineNote(what, NoteTone.Error, icon = true)
+        InlineNote("Nothing was ${if (pass == Pass.DISCOVERY) "examined" else "checked"}, so the pass is still left.$again", NoteTone.Quiet)
     }
 }
 
@@ -389,7 +389,7 @@ private fun Ledger(
             Modifier.testTag(DESIGN_LEDGER_TAG),
             note = note,
             attention = waiting > 0,
-            rest = frozenWhy(stage, log),
+            rest = frozenWhy(stage, log).takeIf { it.isNotEmpty() }?.let { why -> { Text(why, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small) } },
         )
         items.forEach { item -> Finding(item, log, stage.frozen, anchors, unfolded = false, talk = talk) }
     }
@@ -548,7 +548,7 @@ private fun ClosurePart(
             concerns.forEach { Finding(it, log, frozen = true, anchors = anchors, unfolded = true, talk = null) }
         }
         if (closed?.verdict == "READY") {
-            IconNote("Every adopted finding is satisfied, nothing is left open, and the changes raised no concern.", NoteTone.Ok)
+            InlineNote("Every adopted finding is satisfied, nothing is left open, and the changes raised no concern.", NoteTone.Ok, icon = true)
         }
         if (closed != null) Coverage("coverage:closure", closed.evidenceAndCoverage)
     }
@@ -599,5 +599,5 @@ internal fun steelmanEndOf(stage: DesignStageRow, log: List<DesignLogRow>): Stee
 @Composable
 private fun EndLine(stage: DesignStageRow, log: List<DesignLogRow>) {
     val end = steelmanEndOf(stage, log) ?: return
-    IconNote(end.text, if (end.ok) NoteTone.Ok else NoteTone.Quiet, Modifier.testTag(DESIGN_STEELMAN_END_TAG))
+    InlineNote(end.text, if (end.ok) NoteTone.Ok else NoteTone.Quiet, Modifier.testTag(DESIGN_STEELMAN_END_TAG), icon = true)
 }

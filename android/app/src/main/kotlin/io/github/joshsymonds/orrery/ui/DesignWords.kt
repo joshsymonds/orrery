@@ -408,7 +408,7 @@ private fun brokenWords(key: StandKey): String = when (key) {
  * What a proposed contract's Contracts.Get leaves for the owner: its decisions (its own and the design questions it
  * carries), its added rows, and a step that cannot be undone and is not read yet.
  */
-internal fun leftWords(get: ContractRecordRow?): String {
+internal fun leftWordsOf(get: ContractRecordRow?): String {
     if (get == null) return ""
     val kinds = get.stage.left.map { it.kind }
     val decisions = kinds.count { it == "decision" || it == "question" }
@@ -449,7 +449,7 @@ internal fun standOf(contract: DesignContractRow, contracts: List<DesignContract
         blocker = "starts after ${broken.first}, ${brokenWords(broken.second)}"
         if (key == StandKey.WAITING) key = StandKey.BLOCKED
     } else if (key == StandKey.PROPOSED) {
-        blocker = leftWords(gets[contract.id])
+        blocker = leftWordsOf(gets[contract.id])
     }
     var words = key.words
     if (key == StandKey.WAITING) {
@@ -466,34 +466,16 @@ internal fun standOf(contract: DesignContractRow, contracts: List<DesignContract
 /** One contract a contract starts after: its id and short name, and whether that line is met or broken. */
 internal data class AfterChip(val id: String, val name: String, val met: Boolean, val broken: Boolean)
 
-internal fun afterChipsOf(
-    contract: DesignContractRow,
-    contracts: List<DesignContractRow>,
-    gets: Map<String, ContractRecordRow>,
-): List<AfterChip> = contract.after.map { id ->
+/**
+ * What [contract] starts after, as chips in its after's order, read against the design's [contracts]: met once that
+ * contract released, broken once it will not (set aside, ended with gaps, stopped or closed). A contract the design does
+ * not hold is named by its id, neither met nor broken.
+ */
+internal fun afterChipsOf(contract: DesignContractRow, contracts: List<DesignContractRow>): List<AfterChip> = contract.after.map { id ->
     val predecessor = contracts.firstOrNull { it.id == id }
-    val key = predecessor?.let { standKeyOf(it, gets[it.id]) } ?: StandKey.PROPOSED
+    // Only an accepted or set-aside contract is met or broken, and neither reads its Get, so none is needed.
+    val key = predecessor?.let { standKeyOf(it, null) } ?: StandKey.PROPOSED
     AfterChip(id, slugOf(id), met = key == StandKey.RELEASED, broken = key in BROKEN_STANDS)
-}
-
-/** A contract's length from its Contracts.Get, with its level against the server's thresholds and its words and title. */
-internal data class LengthWords(val lines: Long, val level: LengthLevel, val words: String, val title: String)
-
-internal fun lengthOf(get: ContractRecordRow?): LengthWords? {
-    val length = get?.stage?.length ?: return null
-    val level = when {
-        length.lines >= length.strong -> LengthLevel.CRIT
-        length.lines >= length.warn -> LengthLevel.WARN
-        else -> LengthLevel.OK
-    }
-    val words = "${length.lines} lines" + when (level) {
-        LengthLevel.WARN -> " · long"
-        LengthLevel.CRIT -> " · very long"
-        LengthLevel.OK -> ""
-    }
-    val title = "${length.lines} lines of rows and prose above the checks. Long from ${length.warn}, very long from " +
-        "${length.strong}; never refused."
-    return LengthWords(length.lines, level, words, title)
 }
 
 /** Whether every one of a design's contracts is accepted: the design is done, and has one at least. */

@@ -71,8 +71,8 @@ internal fun contractBandLines(contracts: List<ContractRow>, conversation: Strin
         contracts
             .filter { it.state == "proposed" && it.conversation == conversation }
             .map { contract ->
-                val left = leftOf(contract.openDecisions.toInt(), contract.care, shown = false)
-                ContractBandLine(contract.id, contractSlug(contract.id), bandText(left))
+                val words = listedLeftWords(contract.openDecisions.toInt(), contract.care)
+                ContractBandLine(contract.id, contractSlug(contract.id), words)
             }
     }
 
