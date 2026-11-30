@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"slices"
 
 	"connectrpc.com/connect"
 
@@ -121,11 +122,7 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	answer, err := argumentSchema[designAnswerArgs](nil)
-	if err != nil {
-		return nil, err
-	}
-	reply, err := argumentSchema[designReplyArgs](nil)
+	answers, err := answerTools(stage)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +134,7 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []Tool{
+	return slices.Concat([]Tool{
 		{
 			Name: "design_guide",
 			Description: "Return the contract stage's rules as text: how to research, ask and answer questions, draft and " +
@@ -175,22 +172,7 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 			InputSchema: ask,
 			Handler:     designAskHandler(stage),
 		},
-		{
-			Name: "design_answer",
-			Description: "Store an answer to a question of design, with the maker it came from: owner_serve for the owner " +
-				"through serve, owner_conversation for the owner in the conversation with quote, or conversation for " +
-				"the owner with reason and delegation. accept answers with the recommendation. line settles the " +
-				"question from a said line of its thread, by that line's seq. Returns the question with its answer.",
-			InputSchema: answer,
-			Handler:     designAnswerHandler(stage),
-		},
-		{
-			Name: "design_reply",
-			Description: "Store the conversation's reply in an open question's thread on design, to the owner's words " +
-				"there. It does not settle the question; design_answer does. Returns the thread line it logged.",
-			InputSchema: reply,
-			Handler:     designReplyHandler(stage),
-		},
+	}, answers, []Tool{
 		{
 			Name: "design_dispose",
 			Description: "Store a disposition of a ledger item of design, with the maker it came from: owner_serve for " +
@@ -209,6 +191,37 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 				"verdict is BLOCKED, or that returns nothing, does not count.",
 			InputSchema: steelman,
 			Handler:     designSteelmanHandler(stage),
+		},
+	}), nil
+}
+
+// answerTools returns the tools that answer a question of a design and reply in its thread, each calling stage:
+// design_answer, then design_reply.
+func answerTools(stage enginev1connect.StageClient) ([]Tool, error) {
+	answer, err := argumentSchema[designAnswerArgs](nil)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := argumentSchema[designReplyArgs](nil)
+	if err != nil {
+		return nil, err
+	}
+	return []Tool{
+		{
+			Name: "design_answer",
+			Description: "Store an answer to a question of design, with the maker it came from: owner_serve for the owner " +
+				"through serve, owner_conversation for the owner in the conversation with quote, or conversation for " +
+				"the owner with reason and delegation. accept answers with the recommendation. line settles the " +
+				"question from a said line of its thread, by that line's seq. Returns the question with its answer.",
+			InputSchema: answer,
+			Handler:     designAnswerHandler(stage),
+		},
+		{
+			Name: "design_reply",
+			Description: "Store the conversation's reply in an open question's thread on design, to the owner's words " +
+				"there. It does not settle the question; design_answer does. Returns the thread line it logged.",
+			InputSchema: reply,
+			Handler:     designReplyHandler(stage),
 		},
 	}, nil
 }

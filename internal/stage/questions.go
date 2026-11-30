@@ -97,7 +97,8 @@ func (s *Service) Answer(
 		return nil, refuse(connect.CodeInvalidArgument, "answer: is required")
 	}
 	if line != 0 {
-		if err = s.checkSaidLine(ctx, design, seq, line); err != nil {
+		err = s.checkSaidLine(ctx, design, seq, line)
+		if err != nil {
 			return nil, err
 		}
 	}

@@ -270,6 +270,7 @@ func TestStageQuestionThreadAsksBackAnswerRefusesLineThatIsNotSaidOfQuestion(t *
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := answer(t, fx, questionSession, &v1.StageAnswerRequest{
 				Question: 1, Answer: questionRecommendation, Line: tc.line,
 				Maker: &v1.StageMaker{Kind: store.StageMakerOwnerConversation, Quote: threadWords},
@@ -280,9 +281,9 @@ func TestStageQuestionThreadAsksBackAnswerRefusesLineThatIsNotSaidOfQuestion(t *
 			if !strings.Contains(err.Error(), "said line") {
 				t.Fatalf("Answer error = %v, want it to name the said line", err)
 			}
+			if stored := storedQuestions(t, fx); len(stored) != 2 || !stored[0].Answered.IsZero() {
+				t.Fatalf("stored questions = %+v, want Q1 still open after the refusal", stored)
+			}
 		})
-	}
-	if stored := storedQuestions(t, fx); len(stored) != 2 || !stored[0].Answered.IsZero() {
-		t.Fatalf("stored questions = %+v, want Q1 still open after the refusals", stored)
 	}
 }

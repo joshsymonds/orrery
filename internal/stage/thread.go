@@ -34,10 +34,7 @@ func (s *Service) Say(
 	if err := checkPlace(place); err != nil {
 		return nil, err
 	}
-	if _, err := s.readDesign(ctx, design); err != nil {
-		return nil, err
-	}
-	if _, err := s.openQuestion(ctx, design, seq); err != nil {
+	if err := s.openQuestion(ctx, design, seq); err != nil {
 		return nil, err
 	}
 	session, err := s.callerSession(ctx, callerOf(req.Header()))
@@ -62,6 +59,12 @@ func (s *Service) Reply(
 	req *connect.Request[v1.StageReplyRequest],
 ) (*connect.Response[v1.StageReplyResponse], error) {
 	design, seq, words := req.Msg.GetDesign(), req.Msg.GetQuestion(), req.Msg.GetWords()
+	if err := requireField("words", words); err != nil {
+		return nil, err
+	}
+	if err := s.openQuestion(ctx, design, seq); err != nil {
+		return nil, err
+	}
 	session, err := s.callerSession(ctx, callerOf(req.Header()))
 	if err != nil {
 		return nil, err
@@ -69,15 +72,6 @@ func (s *Service) Reply(
 	if session == "" {
 		return nil, refuse(connect.CodePermissionDenied,
 			"caller: resolves to no session, and design_reply is the conversation's")
-	}
-	if err = requireField("words", words); err != nil {
-		return nil, err
-	}
-	if _, err = s.readDesign(ctx, design); err != nil {
-		return nil, err
-	}
-	if _, err = s.openQuestion(ctx, design, seq); err != nil {
-		return nil, err
 	}
 	logged, err := s.appendThreadLine(ctx, design, "", loggedCall{
 		Session: session, What: repliedWhat, IDs: []string{questionID(seq)}, Words: words,
@@ -88,20 +82,23 @@ func (s *Service) Reply(
 	return connect.NewResponse(&v1.StageReplyResponse{Line: logged}), nil
 }
 
-// openQuestion returns the question numbered seq of design, which must be open. A question no design holds is not
-// found, and a settled question is a failed precondition that says it is settled.
-func (s *Service) openQuestion(ctx context.Context, design string, seq int64) (store.DesignQuestion, error) {
+// openQuestion returns an error unless design is a stored design and seq is one of its questions that is open. A design
+// or question no store holds is not found, and a settled question is a failed precondition that says it is settled.
+func (s *Service) openQuestion(ctx context.Context, design string, seq int64) error {
+	if _, err := s.readDesign(ctx, design); err != nil {
+		return err
+	}
 	question, err := s.cfg.Store.DesignQuestion(ctx, design, seq)
 	if errors.Is(err, store.ErrNoQuestion) {
-		return store.DesignQuestion{}, errors.Join(connect.NewError(connect.CodeNotFound, err))
+		return errors.Join(connect.NewError(connect.CodeNotFound, err))
 	}
 	if err != nil {
-		return store.DesignQuestion{}, internalError(fmt.Errorf("read question %d of design %s: %w", seq, design, err))
+		return internalError(fmt.Errorf("read question %d of design %s: %w", seq, design, err))
 	}
 	if !question.Answered.IsZero() {
-		return store.DesignQuestion{}, refuse(connect.CodeFailedPrecondition, fmt.Sprintf("%s is settled", questionID(seq)))
+		return refuse(connect.CodeFailedPrecondition, fmt.Sprintf("%s is settled", questionID(seq)))
 	}
-	return question, nil
+	return nil
 }
 
 // checkSaidLine returns an invalid argument unless the design's log holds a said line numbered line whose ids name the

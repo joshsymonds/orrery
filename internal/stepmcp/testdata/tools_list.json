@@ -1114,7 +1114,7 @@
   },
   {
     "name": "design_answer",
-    "description": "Store an answer to a question of design, with the maker it came from: owner_serve for the owner through serve, owner_conversation for the owner in the conversation with quote, or conversation for the owner with reason and delegation. accept answers with the recommendation. Returns the question with its answer.",
+    "description": "Store an answer to a question of design, with the maker it came from: owner_serve for the owner through serve, owner_conversation for the owner in the conversation with quote, or conversation for the owner with reason and delegation. accept answers with the recommendation. line settles the question from a said line of its thread, by that line's seq. Returns the question with its answer.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1133,6 +1133,10 @@
         "design": {
           "description": "the design or contract the question is on",
           "type": "string"
+        },
+        "line": {
+          "description": "the seq of a said line in the question's thread that the answer settles from, or 0",
+          "type": "integer"
         },
         "maker": {
           "description": "owner_serve, owner_conversation or conversation",
@@ -1155,6 +1159,33 @@
         "design",
         "question",
         "maker"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "design_reply",
+    "description": "Store the conversation's reply in an open question's thread on design, to the owner's words there. It does not settle the question; design_answer does. Returns the thread line it logged.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "design": {
+          "description": "the design or contract the question is on",
+          "type": "string"
+        },
+        "question": {
+          "description": "the question id design_ask gave",
+          "type": "integer"
+        },
+        "words": {
+          "description": "the conversation's reply to the owner's words in the question's thread",
+          "type": "string"
+        }
+      },
+      "required": [
+        "design",
+        "question",
+        "words"
       ],
       "type": "object"
     }
