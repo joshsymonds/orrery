@@ -28,7 +28,8 @@ val ChipGlyphKey = SemanticsPropertyKey<Glyph>("ChipGlyph")
 /**
  * A state as a small rounded label: its text in the tone's colour, on the tone's fill with its line. With a [glyph] the
  * chip leads with it in the same colour (round 8's chips with an icon: verdicts, dispositions, kept and struck, after
- * chips, chosen), and the chip is one node that carries its text, its tone and its glyph.
+ * chips, chosen). Its text node carries its tone and its glyph, as a plain chip's does, so a line that merges its parts
+ * reads the chip's words with the rest.
  */
 @Composable
 fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier, glyph: Glyph? = null) {
@@ -48,15 +49,20 @@ fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier, glyph: Gly
         return
     }
     Row(
-        modifier = framed.semantics(mergeDescendants = true) {
-            set(ChipToneKey, tone)
-            set(ChipGlyphKey, glyph)
-        },
+        modifier = framed,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
     ) {
         GlyphIcon(glyph, chipInk(tone))
-        Text(text, color = chipInk(tone), style = OrreryTokens.Type.small)
+        Text(
+            text,
+            modifier = Modifier.semantics {
+                set(ChipToneKey, tone)
+                set(ChipGlyphKey, glyph)
+            },
+            color = chipInk(tone),
+            style = OrreryTokens.Type.small,
+        )
     }
 }
 

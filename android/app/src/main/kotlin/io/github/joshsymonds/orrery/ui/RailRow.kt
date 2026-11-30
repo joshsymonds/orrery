@@ -22,9 +22,10 @@ import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 /**
  * The rail a row of the phone's table draws at its left (design.css `.tr.attn`, `.tr.pending`, `.tr.refused`, the
  * finding's and the settled question's rails): none; attention for a row that waits on the owner; a dashed live rail for
- * one being written; bad for one the checks refused; the engine's for one the Director decided; ok for one settled.
+ * one being written; bad for one the checks refused; the engine's for one the Director decided; ok for one settled; and
+ * yours for words the owner said.
  */
-internal enum class Rail { NONE, ATTENTION, LIVE_DASHED, BAD, ENGINE, OK }
+internal enum class Rail { NONE, ATTENTION, LIVE_DASHED, BAD, ENGINE, OK, YOU }
 
 /** Semantics key: the rail a [RailRow] draws, on its node. */
 internal val RailKey = SemanticsPropertyKey<Rail>("Rail")
@@ -85,4 +86,5 @@ private fun railColorOf(rail: Rail): Color? = when (rail) {
     Rail.BAD -> OrreryTokens.Role.bad
     Rail.ENGINE -> OrreryTokens.Role.engine
     Rail.OK -> OrreryTokens.Role.ok
+    Rail.YOU -> OrreryTokens.Role.you
 }

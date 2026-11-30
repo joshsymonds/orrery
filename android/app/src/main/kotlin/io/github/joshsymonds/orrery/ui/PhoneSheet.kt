@@ -57,7 +57,7 @@ import io.github.joshsymonds.orrery.api.ContractCallResult
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRequirementWorkRow
 import io.github.joshsymonds.orrery.api.ContractRow
-import io.github.joshsymonds.orrery.api.DesignContractRow
+import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
@@ -473,7 +473,8 @@ private fun SheetCloseButton(onClose: () -> Unit) {
 /**
  * The record a phone sheet draws its subjects from, as the conversation's screen holds it at [now] in unix seconds: the
  * conversation's [conversation] id, its [work] links, its [designs], the epics it steers with their details, and the
- * [contracts] listed. The designs are read, and their questions answered, through [stages].
+ * [contracts] listed. The designs are read, and their questions answered, through [stages]. [pane] is the conversation's
+ * pane as the list holds it, which names the conversation on a design's door and says when it ended; null when unlisted.
  */
 internal class SheetRecord(
     val client: OrreryClient,
@@ -484,6 +485,7 @@ internal class SheetRecord(
     val contracts: List<ContractRow>,
     val now: Long,
     val stages: DesignStages,
+    val pane: Pane? = null,
 )
 
 /**
@@ -577,7 +579,9 @@ internal fun workLitOf(view: SheetView?, work: List<WorkLink>): String? {
 /**
  * What a phone sheet's bodies act on: [show] switches the sheet to a subject, [fold] folds it back to the conversation,
  * [live] is whether the conversation is live, and the rest are the screens an epic or contract body opens from the
- * conversation, as MainActivity opens them full-screen from it.
+ * conversation, as MainActivity opens them full-screen from it. [inConversation] is, for a design's question (its design
+ * and Q‹n›), the press that folds the sheet and shows its thread where the conversation asked it, or null when the
+ * conversation draws no thread for it.
  */
 internal class SheetActions(
     val show: (SheetSubject) -> Unit,
@@ -589,6 +593,7 @@ internal class SheetActions(
     val listedSteerer: (steering: String) -> Pane?,
     val onSteered: (steering: String) -> Unit,
     val onAbout: (RowAbout) -> Unit,
+    val inConversation: (design: String, question: String) -> (() -> Unit)? = { _, _ -> null },
 )
 
 /**
@@ -639,45 +644,83 @@ private fun ThingBody(link: WorkLink, record: SheetRecord, actions: SheetActions
     }
 }
 
-// A design's page, drawn from its read: the record once Designs.Get has answered, else a note of the read. Its questions
-// answer through the design stages, and its contract rows open their contracts. A design no longer drawn draws nothing, as
-// its sheet is not open (see sheetViewOf).
+// A design's page, drawn from its read: the record once Designs.Get has answered, with each contract's Contracts.Get as
+// they land; "Loading ‹name›…" while it is read; and when the read failed, that nothing was lost, with Try again, which
+// reads it again. Its questions answer through the design stages, its contract rows open their contracts and an accepted
+// one's epic row its epic, its door folds the sheet back to the conversation, and once that conversation has ended a
+// design still open continues in a new one, whose screen [SheetActions.onSteered] opens. A design no longer drawn draws
+// nothing, as its sheet is not open (see sheetViewOf).
 @Composable
 private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetActions) {
-    val drawn = designBlocksOf(record.conversation, record.designs, record.held, record.contracts).any { it.key == link.key }
-    if (!drawn) return
+    val block = designBlocksOf(record.conversation, record.designs, record.held, record.contracts).firstOrNull { it.key == link.key }
+        ?: return
     val stages = record.stages
+    val padded = Modifier.padding(OrreryTokens.Space.sixteen)
     LaunchedEffect(link.id) { stages.start(link.id) }
     when (val load = stages.loadOf(link.id)) {
-        is DesignLoad.Loaded -> DesignPage(
-            record = load.record,
-            now = record.now,
-            thread = { question -> DesignQuestionThread(stages, link.id, question) },
-            onOpenContract = { contract -> actions.show(SheetSubject.Thing(contractOpenedFrom(contract))) },
-        )
-        DesignLoad.Loading -> InlineNote(LOADING_WORDS, NoteTone.Quiet, Modifier.padding(OrreryTokens.Space.sixteen))
-        DesignLoad.Missing -> InlineNote(DESIGN_MISSING, NoteTone.Quiet, Modifier.padding(OrreryTokens.Space.sixteen))
-        DesignLoad.Failed -> InlineNote(DESIGN_UNAVAILABLE, NoteTone.Error, Modifier.padding(OrreryTokens.Space.sixteen))
+        is DesignLoad.Loaded -> {
+            val design = load.record.design
+            val endedAt = if (actions.live) null else record.pane?.endedAt?.coerceAtLeast(0L) ?: 0L
+            val reveal = stages.revealed?.takeIf { it.design == link.id }
+            DesignPage(
+                record = load.record,
+                now = record.now,
+                thread = { question -> DesignQuestionThread(stages, load.record, question, actions) },
+                onOpenContract = { id -> actions.show(SheetSubject.Thing(contractLinkOf(id))) },
+                modifier = padded,
+                card = DesignCardFacts(
+                    listed = record.contracts,
+                    gets = stages.getsOf(link.id),
+                    epicOf = { epic -> block.kids.filterIsInstance<EpicNode>().firstOrNull { it.epic.id == epic } },
+                    onOpenEpic = { key -> openedKid(block.kids, key, actions.show) },
+                ),
+                door = DesignDoor(label = record.pane?.let(::inboxTitleOf).orEmpty().ifEmpty { CONVERSATION_WORDS }, endedAt = endedAt, onOpen = actions.fold),
+                continuation = if (endedAt != null && designStillOpen(design.contracts)) {
+                    DesignContinuation(stages.continueOf(link.id)) { stages.continueDesign(link.id, actions.onSteered) }
+                } else {
+                    null
+                },
+                onAbout = if (actions.live) {
+                    { about ->
+                        actions.onAbout(about)
+                        actions.fold()
+                    }
+                } else {
+                    null
+                },
+                reveal = reveal?.question,
+                onRevealed = { reveal?.let(stages::revealDone) },
+            )
+        }
+        DesignLoad.Loading -> DesignLoadingNote(link.id, padded)
+        DesignLoad.Missing -> InlineNote(DESIGN_MISSING, NoteTone.Quiet, padded)
+        DesignLoad.Failed -> DesignUnavailable(onRetry = { stages.start(link.id) }, modifier = padded)
     }
 }
 
 // A design question's thread, which answers through the design stages: the owner's words, or the recommendation, sent for
-// the question of [design].
+// the question of the design [record] holds. Its messages are the design's log lines that name it, and its head links to
+// the same thread in the conversation when the conversation draws one for it.
 @Composable
-private fun DesignQuestionThread(stages: DesignStages, design: String, question: DesignQuestionRow) {
+private fun DesignQuestionThread(stages: DesignStages, record: DesignRecordRow, question: DesignQuestionRow, actions: SheetActions) {
+    val design = record.design.id
     QuestionThread(
         question = question,
+        lines = linesOfQuestion(record.log, question),
         place = ThreadPlace.DESIGN,
         send = stages.sendOf(design, question),
         onAnswer = { words -> stages.answer(design, question, words, accept = false) },
         onAccept = { stages.answer(design, question, words = "", accept = true) },
+        onOther = actions.inConversation(design, question.key),
     )
 }
 
+// The name a design's door gives a conversation the list does not hold.
+private const val CONVERSATION_WORDS = "this conversation"
+
 // The link of a contract a design page opens: the contract itself, named as the inbox names a contract, by its id past the
 // slash. An accepted contract opens on its work.
-private fun contractOpenedFrom(contract: DesignContractRow): WorkLink =
-    WorkLink("contract:${contract.id}", WorkKind.CONTRACT, contract.id, contract.id.substringAfter('/'))
+private fun contractLinkOf(id: String): WorkLink = WorkLink("contract:$id", WorkKind.CONTRACT, id, id.substringAfter('/'))
 
 /** A contract's read on the sheet: nothing yet, the record with the epic it became once accepted, no contract, or a failure. */
 private sealed interface ContractRead {
@@ -790,7 +833,9 @@ private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetAct
                     onStrike = { addition -> writeRow { client.strikeAddition(id, addition) } },
                     onShown = { version, rows -> shown(version, rows) },
                     onAbout = if (actions.live) aboutAndFold else null,
-                    thread = { question -> owner?.let { DesignQuestionThread(stages, it.id, question) } },
+                    thread = { question ->
+                        (owner?.let { stages.loadOf(it.id) } as? DesignLoad.Loaded)?.let { DesignQuestionThread(stages, it.record, question, actions) }
+                    },
                     work = work,
                     foot = {
                         ContractAcceptBar(
@@ -813,9 +858,13 @@ private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetAct
     }
 }
 
-// The questions a design's stage asked about the contract [id], once the design is read: none while it is not.
-private fun questionsOf(load: DesignLoad, id: String): List<DesignQuestionRow> =
-    (load as? DesignLoad.Loaded)?.record?.stage?.questions.orEmpty().filter { it.contract == id }
+// The questions a design's stage asked that concern the contract [id], once the design is read: the ones that name it, and
+// the open ones of the whole design, which name no contract and which the server leaves on every contract until they are
+// answered (contractleft.go; concerning in web/src/contractrecord.tsx). A question of the whole design once answered is
+// the design's, and is not drawn on each contract. None while the design is not read.
+internal fun questionsOf(load: DesignLoad, id: String): List<DesignQuestionRow> =
+    (load as? DesignLoad.Loaded)?.record?.stage?.questions.orEmpty()
+        .filter { it.contract == id || (it.contract.isEmpty() && it.answer.isEmpty()) }
 
 // readContract reads the contract [id] off the main thread: its record, and its epic once it is accepted, the epic it became.
 private suspend fun readContract(client: OrreryClient, id: String): ContractRead = try {
@@ -855,7 +904,6 @@ private const val SHEET_CONTRACT_NOTE_TAG = "contract-note"
 
 private const val LOADING_WORDS = "Loading..."
 private const val DESIGN_MISSING = "design not found"
-private const val DESIGN_UNAVAILABLE = "design unavailable"
 private const val CONTRACT_MISSING = "contract not found"
 private const val CONTRACT_UNAVAILABLE = "contract unavailable"
 

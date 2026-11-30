@@ -4,7 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
@@ -76,9 +76,11 @@ class QuestionThreadPlacesTest {
         const val ANSWER_PATH = "/orrery.v1.Designs/Answer"
         const val EPICS_PATH = "/orrery.v1.Epics/List"
         const val CONTRACTS_PATH = "/orrery.v1.Contracts/List"
-        const val ASKED_IN_CONVERSATION = "asked here"
-        const val ASKED_ON_DESIGN = "asked in the conversation"
-        const val ACCEPTED = "accepted the recommendation"
+        const val TO_DESIGN = "also in the design"
+        const val TO_CONVERSATION = "also in the conversation"
+
+        // A settled thread names its answer, and an accepted one's answer is the recommendation it took.
+        const val ACCEPTED = SPLIT
     }
 
     @get:Rule
@@ -201,7 +203,7 @@ class QuestionThreadPlacesTest {
 
     /** The settled thread the place draws shows [answer] and its maker, with no box, Send or Accept. */
     private fun assertSettledThread(answer: String) {
-        composeRule.onNodeWithTag(QUESTION_ANSWER_TAG).assertTextEquals(answer)
+        composeRule.onNodeWithTag(QUESTION_ANSWER_TAG).assert(hasText(answer, substring = true))
         composeRule.onNodeWithTag(QUESTION_MAKER_TAG).assert(SemanticsMatcher.expectValue(MakerKey, "you"))
         composeRule.onAllNodesWithTag(QUESTION_BOX_TAG, useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithTag(QUESTION_SEND_TAG, useUnmergedTree = true).assertCountEquals(0)
@@ -217,7 +219,7 @@ class QuestionThreadPlacesTest {
             awaitTag(THREAD_TAG)
 
             assertOpenThreadHasBoxAndAccept(CONVERSATION_TAG)
-            composeRule.onNodeWithTag(QUESTION_ASKED_TAG).assert(hasText(ASKED_IN_CONVERSATION))
+            composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).assert(hasText(TO_DESIGN))
         }
     }
 
@@ -230,7 +232,7 @@ class QuestionThreadPlacesTest {
             openDesignPage()
 
             assertOpenThreadHasBoxAndAccept(DESIGN_BODY_TAG)
-            composeRule.onNodeWithTag(QUESTION_ASKED_TAG).assert(hasText(ASKED_ON_DESIGN))
+            composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).assert(hasText(TO_CONVERSATION))
         }
     }
 
@@ -256,7 +258,6 @@ class QuestionThreadPlacesTest {
             assertEquals(1, answersSent(server).size)
             awaitTag(QUESTION_ANSWER_TAG)
             assertSettledThread(ACCEPTED)
-            composeRule.onNodeWithTag(QUESTION_ASKED_TAG).assert(hasText(ASKED_ON_DESIGN))
 
             closeSheet()
 
@@ -290,6 +291,30 @@ class QuestionThreadPlacesTest {
             assertEquals(1, answersSent(server).size)
             awaitTag(QUESTION_ANSWER_TAG)
             assertSettledThread(TYPED)
+        }
+    }
+
+    // Round 8 Q3: the thread in the conversation goes to the same thread on the design's page, and the design's thread back
+    // to where the conversation asked it.
+    @Test
+    fun alsoInTheDesignOpensTheDesignsPageOnTheSameThreadAndBack() {
+        FakeOrreryServer().use { server ->
+            serveSessionAndDesign(server)
+            setSession(server)
+            awaitTag(THREAD_TAG)
+
+            composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).performScrollTo().performClick()
+
+            awaitTag(DESIGN_BODY_TAG)
+            assertBodyHolds(DESIGN_BODY_TAG, THREAD_TAG)
+            composeRule.onNodeWithTag(THREAD_TAG).assertIsDisplayed()
+
+            composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).performScrollTo().performClick()
+
+            awaitTag(CONVERSATION_TAG)
+            composeRule.onAllNodesWithTag(DESIGN_BODY_TAG, useUnmergedTree = true).assertCountEquals(0)
+            assertBodyHolds(CONVERSATION_TAG, THREAD_TAG)
+            composeRule.onNodeWithTag(THREAD_TAG).assertIsDisplayed()
         }
     }
 

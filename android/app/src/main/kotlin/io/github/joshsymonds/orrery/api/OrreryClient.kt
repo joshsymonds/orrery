@@ -60,6 +60,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStage as DesignStageProt
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStep as DesignStepProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsClient
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsContinueRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText as EngineTextProto
@@ -1319,6 +1320,20 @@ class OrreryClient(
         val answered = this.design(design)?.stage?.questions?.firstOrNull { it.id == question }
             ?: throw IOException("design $design holds no question $question after its answer")
         return DesignAnswerResult.Done(answered)
+    }
+
+    /**
+     * Continues the design [id], whose conversation has ended, in a new conversation that starts with the design and its
+     * log (Designs.Continue). The answer names the session that continues it. A refused continue answers
+     * [SteerResult.Refused] with the server's reason.
+     */
+    fun continueDesign(id: String): SteerResult {
+        val request = DesignsContinueRequest.newBuilder().setId(id).build()
+        return try {
+            SteerResult.Steered(call(write = true) { standard.designs.`continue`(request, CLIENT_HEADERS) }.session)
+        } catch (e: OrreryCallException) {
+            if (e.code in DESIGN_REFUSED) SteerResult.Refused(e.message.orEmpty()) else throw e
+        }
     }
 
     /** The conversation of the pane [paneId] on [host], the host every pane call names; null when it has none. */

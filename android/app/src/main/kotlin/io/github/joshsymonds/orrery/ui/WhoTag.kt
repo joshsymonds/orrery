@@ -36,19 +36,24 @@ private fun whoInkOf(who: String): Color = if (who == WHO_DIRECTOR) OrreryTokens
 
 /**
  * Round 8's WhoTag (O.who in design.js; DECISIONS.md F4): one of the three makers as a tag of one shape, its icon and its
- * name in bold, so a column of them lines up. The Director's is in the engine's colour. The node carries the maker as
- * [MakerKey].
+ * name in bold, so a column of them lines up. The Director's is in the engine's colour. Its name's node carries the maker
+ * as [MakerKey], so a line that merges its parts reads the name with the rest.
  */
 @Composable
 internal fun WhoTag(who: String, modifier: Modifier = Modifier) {
     val ink = whoInkOf(who)
     Row(
-        modifier = modifier.semantics(mergeDescendants = true) { maker = who },
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
     ) {
         GlyphIcon(whoGlyphOf(who), ink)
-        Text(whoNameOf(who), color = ink, style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold))
+        Text(
+            whoNameOf(who),
+            modifier = Modifier.semantics { maker = who },
+            color = ink,
+            style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+        )
     }
 }
 

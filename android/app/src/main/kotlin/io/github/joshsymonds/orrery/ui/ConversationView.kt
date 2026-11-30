@@ -113,6 +113,8 @@ private const val READ_DWELL_MS = 1_000L
  * match brings its run into view. Closing the find (a null
  * [find]) returns the list to the place it was at when the find opened. A check round the engine sent draws its round's
  * chips from the step's [checks]. A question the Director asked about a design draws its thread through [designQuestion].
+ * Each new [revealEntry] scrolls the list to the entry its key names and stops following the end, so a thread the design's page
+ * asked to show here is in view.
  */
 @Composable
 fun ConversationView(
@@ -133,6 +135,7 @@ fun ConversationView(
     designQuestion: @Composable (design: String, question: String) -> Unit = { _, _ -> },
     find: TranscriptFind? = null,
     checks: List<StepCheckRow> = emptyList(),
+    revealEntry: ConvoReveal? = null,
 ) {
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     val toggle: (String) -> Unit = { id ->
@@ -248,6 +251,15 @@ fun ConversationView(
         ownScroll.around(listState) { listState.scrollToItem(match.entry) }
         reveal?.scrolled = true
         followBottom = listState.layoutInfo.isAtEnd()
+    }
+    // A reveal brings its entry into view once for each of its steps, and the list stays where it put it.
+    LaunchedEffect(revealEntry?.step) {
+        val asked = revealEntry ?: return@LaunchedEffect
+        val index = keys.indexOf(asked.key)
+        if (index < 0) return@LaunchedEffect
+        followBottom = false
+        landed = true
+        ownScroll.around(listState) { listState.scrollToItem(index) }
     }
     // Each entry's dwell is kept by its key, so an equal list re-delivered mid-count leaves it standing.
     val latestKeys by rememberUpdatedState(keys)
@@ -555,22 +567,25 @@ internal fun EpicQuestion(detail: EpicDetail?, question: String, now: Long, clie
 /**
  * The thread of a design's question [question] (its key, Q and its number) that the Director asked in the conversation. It
  * is the thread the design page draws for the same question, through the same [stages]: a design that is not loaded is read,
- * and an answer given here shows on the design page and the other way round. Draws nothing while the design holds no
- * such question.
+ * and an answer given here shows on the design page and the other way round. Its messages are the design's log lines that
+ * name it. [inDesign] shows the same thread on the design's page, and is null when the conversation cannot open that page,
+ * so the thread offers no way there. Draws nothing while the design holds no such question.
  */
 @Composable
-internal fun ConversationDesignQuestion(stages: DesignStages, design: String, question: String) {
+internal fun ConversationDesignQuestion(stages: DesignStages, design: String, question: String, inDesign: (() -> Unit)?) {
     LaunchedEffect(stages, design) {
         if (stages.loadOf(design) !is DesignLoad.Loaded) stages.start(design)
     }
-    val row = (stages.loadOf(design) as? DesignLoad.Loaded)?.record?.stage?.questions?.firstOrNull { it.key == question }
-        ?: return
+    val record = (stages.loadOf(design) as? DesignLoad.Loaded)?.record ?: return
+    val row = record.stage?.questions?.firstOrNull { it.key == question } ?: return
     QuestionThread(
         question = row,
+        lines = linesOfQuestion(record.log, row),
         place = ThreadPlace.CONVERSATION,
         send = stages.sendOf(design, row),
         onAnswer = { words -> stages.answer(design, row, words, accept = false) },
         onAccept = { stages.answer(design, row, words = "", accept = true) },
+        onOther = inDesign,
         modifier = Modifier.padding(vertical = OrreryTokens.Space.eight),
     )
 }
@@ -762,6 +777,9 @@ private suspend fun LazyListState.scrollToEnd() {
  * [step] of the find, which each move of the find bumps, so a move to the same match still scrolls to it.
  */
 data class FindSession(val query: String, val current: Int = 0, val step: Int = 0)
+
+/** An entry of the transcript to bring into view, by its [key] as [entryKeys] names it; each new [step] brings it again. */
+data class ConvoReveal(val key: String, val step: Int)
 
 /** An open find as a transcript draws it: every match in entry order, the index of the [current] one (-1 for none), and the [step]. */
 data class TranscriptFind(val matches: List<FindMatch>, val current: Int, val step: Int)
