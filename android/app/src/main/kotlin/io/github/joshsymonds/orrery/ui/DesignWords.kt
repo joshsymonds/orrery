@@ -362,8 +362,11 @@ internal enum class StandKey(val words: String, val tone: WordTone, val node: No
 /** The tone of a contract's doc mark: its state's colour, grey when set aside, quiet while it waits its turn. */
 internal enum class NodeTone { ATTENTION, LIVE, BAD, OK, ASIDE, QUIET, ENGINE }
 
-/** A contract's stand: its key, its pill's words, and the line in attention that says what blocks it, "" when nothing does. */
-internal data class Stand(val key: StandKey, val words: String, val blocker: String) {
+/**
+ * A contract's stand: its key, its pill's words, the line in attention that says what blocks it, "" when nothing does, and
+ * the contract it starts after that will not release, by its short name and stand, when one blocks it.
+ */
+internal data class Stand(val key: StandKey, val words: String, val blocker: String, val broken: Pair<String, StandKey>? = null) {
     val tone: WordTone get() = key.tone
 }
 
@@ -451,7 +454,7 @@ internal fun standOf(
             else -> "waits for ${waited.size}"
         }
     }
-    return Stand(key, words, blocker)
+    return Stand(key, words, blocker, broken)
 }
 
 /** One contract a contract starts after: its id and short name, and whether that line is met or broken. */

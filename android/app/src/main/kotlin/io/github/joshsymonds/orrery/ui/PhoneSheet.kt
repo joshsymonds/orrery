@@ -12,6 +12,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,8 +54,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.joshsymonds.orrery.api.BackgroundTask
 import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.ConversationItem
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
@@ -87,6 +91,14 @@ internal sealed interface SheetSubject {
     data object All : SheetSubject {
         override val key: String get() = WORK_ALL
     }
+
+    /**
+     * A thing running for the conversation or one of its designs, opened from its line above the composer or its row in
+     * the tree: the background task or design step [id], and the [design] a step runs for, "" when it is not known.
+     */
+    data class Running(val id: String, val design: String = "") : SheetSubject {
+        override val key: String get() = "$RUNNING_KEY_PREFIX$id"
+    }
 }
 
 /** The kind word the phone sheet's head draws before the thing's name, as round 8's recordPage draws "working on". */
@@ -98,6 +110,7 @@ internal const val SHEET_KIND_WORDS = "working on"
  * doc; null for All, which draws the design icon), the [faceKey] and [faceId] of the thing that face names, the [up] short
  * name of the design the thing belongs to (or null), the thing's [name] in bold after the kind word, and the [pills] of
  * the second line, empty for none.
+ * A running thing's head draws its state [glyph] in place of a face, and its own [kind] word.
  */
 internal data class SheetHead(
     val face: WorkFace?,
@@ -106,6 +119,8 @@ internal data class SheetHead(
     val up: String?,
     val name: String,
     val pills: List<HeldPill>,
+    val glyph: String = "",
+    val kind: String = SHEET_KIND_WORDS,
 )
 
 /** The phone sheet's root node: the test tag, and the pose its node carries as [SheetPoseKey]. */
@@ -260,16 +275,28 @@ internal fun PhoneSheet(
     val pose = poseAt(progress, opacity)
     val head = shown.head
     val upClick: (() -> Unit)? = shown.up?.let { link -> { onUp(link) } }
+    // A running thing's sheet stands over the dimmed conversation (design.css .sheet-scrim.rec.act): its band is a wider
+    // strip of the scrim, and a press on it closes the sheet.
+    val running = shown.subject is SheetSubject.Running
     Column(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(OrreryTokens.Space.eight)
+                .height(if (running) OrreryTokens.Space.twentyFour else OrreryTokens.Space.eight)
                 .graphicsLayer { alpha = fading }
-                .background(OrreryTokens.Surface.raised)
+                .background(if (running) Color.Black.copy(alpha = OrreryTokens.Alpha.scrim) else OrreryTokens.Surface.raised)
                 .testTag(SHEET_BAND_TAG)
                 .semantics { sheetFade = fading },
-        ) {}
+        ) {
+            if (running) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag(RUNNING_SCRIM_TAG)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+                )
+            }
+        }
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -421,7 +448,7 @@ private fun SheetHeadRows(head: SheetHead, upClick: (() -> Unit)?, onClose: () -
             ) {
                 SheetFace(head)
                 Text(
-                    SHEET_KIND_WORDS.inLabelCase(),
+                    head.kind.inLabelCase(),
                     modifier = Modifier.testTag(SHEET_KIND_TAG),
                     style = OrreryTokens.Type.label,
                     color = OrreryTokens.Ink.three,
@@ -480,6 +507,10 @@ internal fun chipToneOf(tone: WordTone): ChipTone = when (tone) {
 // The face of the head: the face of the link it hangs from, and the design's icon for All.
 @Composable
 private fun SheetFace(head: SheetHead) {
+    if (head.glyph.isNotEmpty()) {
+        StateGlyph(head.glyph)
+        return
+    }
     val face = head.face
     if (face == null) GlyphIcon(Glyph.DESIGN, OrreryTokens.Ink.one) else WorkFaceMark(head.faceKey, head.faceId, face, OrreryTokens.Size.gauge)
 }
@@ -533,7 +564,8 @@ internal class ContractGets {
  * conversation's [conversation] id, its [work] links, its [designs], the epics it steers with their details, and the
  * [contracts] listed. The designs are read, and their questions answered, through [stages]; the contracts' Gets the
  * sheet read are held in [gets], which its head reads. [pane] is the conversation's pane as the list holds it, which names
- * the conversation on a design's door and says whether it has [ended]; null when unlisted.
+ * the conversation on a design's door and says whether it has [ended]; null when unlisted. [background] is
+ * what the conversation's stream says runs for it, and [items] its transcript, which a running thing's sheet reads.
  */
 internal class SheetRecord(
     val client: OrreryClient,
@@ -546,6 +578,8 @@ internal class SheetRecord(
     val stages: DesignStages,
     val gets: ContractGets,
     val pane: Pane? = null,
+    val background: List<BackgroundTask> = emptyList(),
+    val items: List<ConversationItem> = emptyList(),
 ) {
     /** Whether the conversation has ended: its pane says so, or it stopped or failed. */
     val ended: Boolean get() = pane != null && (pane.ended || !conversationLive(pane))
@@ -578,6 +612,7 @@ internal fun sheetViewOf(subject: SheetSubject?, record: SheetRecord): SheetView
         )
     }
     is SheetSubject.Thing -> thingViewOf(subject, record)
+    is SheetSubject.Running -> runningViewOf(subject, record)
 }
 
 // The view of a design, contract or epic (round 8, recordPage on touch; web/src/heldcard.tsx HeldSheet). A design is
@@ -595,7 +630,7 @@ private fun thingViewOf(subject: SheetSubject.Thing, record: SheetRecord): Sheet
             val design = designBlocksOf(record.conversation, record.designs, record.held, record.contracts)
                 .firstOrNull { it.key == link.key }?.design ?: return null
             val pills = designPills(design, loadedRecordOf(record, design.id), record.now, record.ended)
-            SheetView(subject, SheetHead(WorkFace.Design(designDots(design)), link.key, link.id, null, designShortNameOf(design), pills), null)
+            SheetView(subject, SheetHead(WorkFace.Design(designDots(design)), link.key, link.id, null, slugOf(design.id), pills), null)
         }
         WorkKind.EPIC -> {
             val detail = record.held.details[link.id]
@@ -701,6 +736,7 @@ internal fun SheetBody(subject: SheetSubject, record: SheetRecord, actions: Shee
         when (subject) {
             SheetSubject.All -> AllBody(record, actions)
             is SheetSubject.Thing -> ThingBody(subject.link, record, actions)
+            is SheetSubject.Running -> RunningBody(subject, record)
         }
     }
 }
@@ -767,7 +803,7 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
             DesignPage(
                 record = load.record,
                 now = record.now,
-                thread = { question -> DesignQuestionThread(stages, load.record, question, actions) },
+                thread = { question -> DesignQuestionThread(stages, load.record, question, actions.inConversation(link.id, question.key)) },
                 onOpenContract = { id -> design.contracts.firstOrNull { it.id == id }?.let { actions.show(SheetSubject.Thing(contractLinkOf(it))) } },
                 modifier = padded,
                 card = DesignCardFacts(
@@ -804,7 +840,7 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
 // the question of the design [record] holds. Its messages are the design's log lines that name it, and its head links to
 // the same thread in the conversation when the conversation draws one for it.
 @Composable
-private fun DesignQuestionThread(stages: DesignStages, record: DesignRecordRow, question: DesignQuestionRow, actions: SheetActions) {
+internal fun DesignQuestionThread(stages: DesignStages, record: DesignRecordRow, question: DesignQuestionRow, onOther: (() -> Unit)?) {
     val design = record.design.id
     QuestionThread(
         question = question,
@@ -813,7 +849,7 @@ private fun DesignQuestionThread(stages: DesignStages, record: DesignRecordRow, 
         send = stages.sendOf(design, question),
         onAnswer = { words -> stages.answer(design, question, words, accept = false) },
         onAccept = { stages.answer(design, question, words = "", accept = true) },
-        onOther = actions.inConversation(design, question.key),
+        onOther = onOther,
     )
 }
 
@@ -862,7 +898,7 @@ private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetAct
             },
             onOpenDesign = up?.let { design -> { actions.show(SheetSubject.Thing(design)) } },
         ),
-        thread = { question -> design?.let { DesignQuestionThread(stages, it, question, actions) } },
+        thread = { question -> design?.let { DesignQuestionThread(stages, it, question, actions.inConversation(it.design.id, question.key)) } },
         modifier = Modifier.fillMaxSize().testTag(CONTRACT_SCREEN_TAG),
         stamp = load,
         now = { record.now },
@@ -879,7 +915,7 @@ private fun openedKid(hungs: List<Hung>, kidKey: String, show: (SheetSubject) ->
 }
 
 // A kid as the work link it opens: an epic's, or a contract's, named and faced as the work links name and face them.
-private fun linkOfKid(hung: Hung): WorkLink = when (hung) {
+internal fun linkOfKid(hung: Hung): WorkLink = when (hung) {
     is EpicNode -> epicLinkOf(hung.epic, hung.detail)
     is ContractNode -> WorkLink(
         hung.key,

@@ -21,57 +21,191 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.BackgroundTask
+import io.github.joshsymonds.orrery.api.ConversationItem
+import io.github.joshsymonds.orrery.api.DesignRecordRow
+import io.github.joshsymonds.orrery.api.DesignStepRow
+import io.github.joshsymonds.orrery.ui.theme.OrreryMono
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 // How many running things get a line before the rest fold into one count.
 private const val LINE_CAP = 3
 
+private const val RUNNING = "running"
+
+/** What a running thing is: a step of one of the conversation's designs' stages, a sub-agent, or a shell left running. */
+internal enum class RunKind { STEP, AGENT, SHELL }
+
 /**
- * The lines above the composer: one for each task that is running, in the order they started, naming who it is, what it
- * is for and how long, as round 8 draws it on touch. Tapping a line calls [onOpen] with its task; tapping the count
- * past [LINE_CAP] calls [onMore]. Nothing running draws nothing, and an ended, failed or stopped task has no line. The
- * line of the task whose sheet is open, [lit], is lit on the bracket's ground with a firm hairline (round 8, .act.on).
+ * One line of a conversation's activity (round 8, D1; section 4): a step of one of its designs' stages (a research scout,
+ * a reproduction, a pass of the steelman), a sub-agent, or a shell left running, with [who] runs it, [what] it is for,
+ * what it is [doing], and when it [started], in unix seconds. [key] is the background task's id, which is the step's id
+ * for a step. [mono] says what it is for is machine text, as a shell's command is. [design] is the id of the design a step
+ * runs for, and [toolUseId] the tool use that started an agent or a shell; each is "" when the line has none.
+ */
+internal data class ActivityLine(
+    val key: String,
+    val kind: RunKind,
+    val who: String,
+    val what: String,
+    val doing: String,
+    val started: Long,
+    val mono: Boolean,
+    val design: String,
+    val toolUseId: String,
+)
+
+/**
+ * The activity lines of a conversation's [tasks]: one per task that is running, the steps of its designs' stages first,
+ * then the agents, then the shells, each kind in the order its tasks started. A step goes by its kind's word, read from
+ * its design's record among [records] when that holds the step, and else from the words serve gives it: a pass of the
+ * steelman reads as the steelman's, any other step as a scout's.
+ */
+internal fun activityOf(tasks: List<BackgroundTask>, records: Map<String, DesignRecordRow>): List<ActivityLine> {
+    val running = tasks.filter { it.status == RUNNING }
+    fun of(kind: RunKind) = running.filter { kindOf(it) == kind }.sortedBy { it.started }.map { lineOf(it, kind, records) }
+    return of(RunKind.STEP) + of(RunKind.AGENT) + of(RunKind.SHELL)
+}
+
+private val PASS_LEAD = Regex("^(discovery|closure) · ")
+
+private fun kindOf(task: BackgroundTask): RunKind = when (task.type) {
+    "step" -> RunKind.STEP
+    "agent" -> RunKind.AGENT
+    else -> RunKind.SHELL
+}
+
+private fun lineOf(task: BackgroundTask, kind: RunKind, records: Map<String, DesignRecordRow>): ActivityLine {
+    val line = ActivityLine(
+        key = task.id,
+        kind = kind,
+        who = when (kind) {
+            RunKind.AGENT -> task.subagentType.ifEmpty { "agent" }
+            RunKind.SHELL -> "shell"
+            RunKind.STEP -> "scout"
+        },
+        what = task.description,
+        doing = task.activity,
+        started = task.started,
+        mono = kind == RunKind.SHELL,
+        design = task.design,
+        toolUseId = if (kind == RunKind.STEP) "" else task.toolUseId,
+    )
+    if (kind != RunKind.STEP) return line
+    val held = stepOfRecords(records, task.id)
+    if (held != null) {
+        val (who, what) = stepWords(held.second, held.first)
+        return line.copy(who = who, what = what)
+    }
+    return line.copy(who = if (PASS_LEAD.containsMatchIn(task.description)) "steelman" else "scout")
+}
+
+/**
+ * A running thing as the phone sheet draws it (round 8, D11, section 4): its [key], running:<id>; its [kind]; [who] it
+ * is and [what] it is for, which the sheet's head names; its [brief], what it was started to do, in full where that is
+ * held; when it [started], in unix seconds; what it is [doing] now, "" when it says nothing; and what started it, the
+ * [starter] the note under the brief names.
+ */
+internal data class RunningThing(
+    val key: String,
+    val kind: RunKind,
+    val who: String,
+    val what: String,
+    val brief: String,
+    val started: Long,
+    val doing: String,
+    val starter: String,
+    val design: String,
+)
+
+/**
+ * The running thing of an activity [line], or of a design's [step] while it runs when its line is not drawn (the step's
+ * record is held, its conversation's stream says nothing of it), with the [items] of its conversation. An agent's brief is
+ * the input of the Agent call that started it, read from the transcript by the tool use's id, and a shell's the call's
+ * input the same way; else the brief is what the line says it is for. A step's brief is what it looks into, and a pass
+ * that looks into nothing past its design is briefed by who it is and its design. An agent or a shell was started by the
+ * conversation's turn, and a step by its design. Null when there is neither.
+ */
+internal fun runningThingOf(
+    line: ActivityLine?,
+    step: Pair<String, DesignStepRow>?,
+    items: List<ConversationItem>,
+): RunningThing? {
+    val liveStep = step?.takeIf { it.second.status == RUNNING || line != null }
+    if (liveStep != null && (line == null || line.kind == RunKind.STEP)) {
+        val (design, record) = liveStep
+        val (who, what) = stepWords(record, design)
+        val name = slugOf(design)
+        return RunningThing(
+            key = "$RUNNING_KEY_PREFIX${record.step}",
+            kind = RunKind.STEP,
+            who = who,
+            what = what,
+            brief = stepSubject(record, design).ifEmpty { "$who $what on $name" },
+            started = line?.started ?: record.created,
+            doing = line?.doing.orEmpty(),
+            starter = "the design $name",
+            design = design,
+        )
+    }
+    line ?: return null
+    val call = if (line.toolUseId.isEmpty()) null else items.firstOrNull { it.kind == "tool" && it.id == line.toolUseId }
+    return RunningThing(
+        key = "$RUNNING_KEY_PREFIX${line.key}",
+        kind = line.kind,
+        who = line.who,
+        what = line.what,
+        brief = call?.input?.ifEmpty { null } ?: line.what,
+        started = line.started,
+        doing = line.doing,
+        starter = if (line.kind == RunKind.STEP) "the design ${slugOf(line.design)}" else "this conversation’s turn",
+        design = line.design,
+    )
+}
+
+/**
+ * The lines above the composer: one for each thing that runs, as [activityOf] gives them, naming who it is, what it is
+ * for (a shell's command as machine text) and how long, as round 8 draws it on touch. The first [LINE_CAP] lines are drawn,
+ * and the [open] thing's line too when it is past them; the rest fold into one line that counts them. The open thing's
+ * line, and only its, is lit on the bracket's ground with a firm hairline (round 8, .act.on). Tapping a line calls
+ * [onOpen] with its key; tapping the count calls it with the first folded line's key. Nothing running draws nothing.
  */
 @Composable
 internal fun ActivityLines(
-    tasks: List<BackgroundTask>,
+    lines: List<ActivityLine>,
     now: Long,
-    onOpen: (BackgroundTask) -> Unit,
-    onMore: () -> Unit,
+    open: String?,
+    onOpen: (String) -> Unit,
     modifier: Modifier = Modifier,
-    lit: String? = null,
 ) {
-    val running = tasks.filter { it.status == "running" }.sortedBy { it.started }
-    if (running.isEmpty()) return
+    if (lines.isEmpty()) return
+    val shown = lines.filterIndexed { index, line -> index < LINE_CAP || line.key == open }
+    val folded = lines.filterNot { it in shown }
     Column(modifier.fillMaxWidth().testTag("activity-lines")) {
-        running.take(LINE_CAP).forEach { task -> ActivityLine(task, now, task.id == lit, onOpen) }
-        if (running.size > LINE_CAP) ActivityMore(running.size - LINE_CAP, onMore)
+        shown.forEach { line -> ActivityLineRow(line, now, line.key == open, onOpen) }
+        if (folded.isNotEmpty()) ActivityMore(folded.size) { onOpen(folded.first().key) }
     }
 }
 
 @Composable
-private fun ActivityLine(task: BackgroundTask, now: Long, isLit: Boolean, onOpen: (BackgroundTask) -> Unit) {
-    val agent = task.type == "agent"
-    val who = if (agent) task.subagentType.ifEmpty { "agent" } else "shell"
+private fun ActivityLineRow(line: ActivityLine, now: Long, lit: Boolean, onOpen: (String) -> Unit) {
     val ground = RoundedCornerShape(OrreryTokens.Radius.two)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = OrreryTokens.Size.controlTouch)
             .clip(ground)
-            .background(if (isLit) OrreryTokens.Surface.raised else OrreryTokens.Surface.well, ground)
-            .then(if (isLit) Modifier.border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, ground) else Modifier)
-            .semantics { selected = isLit }
+            .background(if (lit) OrreryTokens.Surface.raised else OrreryTokens.Surface.well, ground)
+            .then(if (lit) Modifier.border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, ground) else Modifier)
             .padding(horizontal = OrreryTokens.Space.eight)
-            .testTag("activity:${task.id}")
-            .clickable(role = Role.Button, onClick = { onOpen(task) })
-            .semantics(mergeDescendants = true) {},
+            .testTag("activity:${line.key}")
+            .clickable(role = Role.Button, onClick = { onOpen(line.key) })
+            .semantics(mergeDescendants = true) { selected = lit },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
     ) {
-        StateGlyph(if (agent) "working" else "idle")
+        StateGlyph(if (line.kind == RunKind.SHELL) "idle" else "working")
         Text(
-            text = who,
+            text = line.who,
             style = OrreryTokens.Type.small,
             color = OrreryTokens.Ink.one,
             fontWeight = OrreryTokens.Font.Weight.bold,
@@ -79,14 +213,14 @@ private fun ActivityLine(task: BackgroundTask, now: Long, isLit: Boolean, onOpen
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = task.description,
-            style = OrreryTokens.Type.small,
+            text = line.what,
+            style = if (line.mono) OrreryTokens.Type.small.copy(fontFamily = OrreryMono) else OrreryTokens.Type.small,
             color = OrreryTokens.Ink.one,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("activity-what:${line.key}"),
         )
-        Text(text = clock(now - task.started), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.four)
+        Text(text = clock(now - line.started), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.four)
         GlyphIcon(Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.four, Modifier.testTag("activity-chevron"))
     }
 }
@@ -109,4 +243,10 @@ private fun ActivityMore(count: Int, onMore: () -> Unit) {
         )
         GlyphIcon(Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.four, Modifier.testTag("activity-chevron"))
     }
+}
+
+/** Elapsed seconds as m:ss. */
+internal fun clock(seconds: Long): String {
+    val total = seconds.coerceAtLeast(0L)
+    return "%d:%02d".format(total / 60, total % 60)
 }

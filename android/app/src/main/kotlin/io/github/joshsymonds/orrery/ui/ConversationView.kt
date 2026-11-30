@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.StepCallResult
@@ -113,11 +114,14 @@ private const val READ_DWELL_MS = 1_000L
  * match brings its run into view. Closing the find (a null
  * [find]) returns the list to the place it was at when the find opened. A check round the engine sent draws its round's
  * chips from the step's [checks]. A question the Director asked about a design draws its thread through [designQuestion].
- * Each new [revealEntry] scrolls the list to the entry its key names and stops following the end, so a thread the design's page
- * asked to show here is in view.
+ * Each new [revealEntry] scrolls the list to the entry its key names and stops following the end, so a thread the design's
+ * page asked to show here is in view.
+ * [work] holds what the conversation's design records, epic events and step ends read: each record is one line whose link
+ * opens its design or contract as the phone sheet, an epic's event is led by its rim, and a design step's end is named by
+ * what it looked into.
  */
 @Composable
-fun ConversationView(
+internal fun ConversationView(
     entries: List<ConvoEntry>,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
@@ -136,6 +140,7 @@ fun ConversationView(
     find: TranscriptFind? = null,
     checks: List<StepCheckRow> = emptyList(),
     revealEntry: ConvoReveal? = null,
+    work: TranscriptWork = TranscriptWork(),
 ) {
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     val toggle: (String) -> Unit = { id ->
@@ -326,6 +331,7 @@ fun ConversationView(
                             designQuestion,
                             marks[index],
                             checks,
+                            work,
                         )
                     }
                 }
@@ -360,14 +366,16 @@ private fun EntryView(
     designQuestion: @Composable (design: String, question: String) -> Unit,
     marks: EntryMarks?,
     checks: List<StepCheckRow>,
+    work: TranscriptWork,
 ) {
+    val openRecord: ((RecordLink) -> Unit)? = work.onOpen?.let { open -> { link -> open(recordSubjectOf(link)) } }
     when (entry) {
         is ConvoEntry.Prompt -> YouBlock(entry.text, timeOf(entry.time), marks = marks, phone = entry.phone)
         is ConvoEntry.Sending -> YouBlock(entry.text, sending = true)
         is ConvoEntry.Event -> EventBlock(entry.text, timeOf(entry.time), marks = marks)
         is ConvoEntry.Cron -> EventBlock(entry.text, timeOf(entry.time), cron = true, marks = marks)
         is ConvoEntry.StepEnd -> StepEndBlock(
-            who = entry.who,
+            who = designStepNameOf(entry.step, work.records.values) ?: entry.who,
             agent = entry.agent,
             end = entry.end,
             summary = entry.summary,
@@ -383,6 +391,8 @@ private fun EntryView(
             onOpen = { onOpenEpic(entry.epic) },
             under = { if (entry.kind == "question") epicQuestion(entry.epic, entry.tail) },
             marks = marks,
+            epic = entry.epic,
+            mark = work.markOf(entry.epic),
         )
         is ConvoEntry.Created -> EpicEventBlock(
             kind = EpicEventKind.Created,
@@ -390,8 +400,12 @@ private fun EntryView(
             sentence = "Created the epic from the accepted contract.",
             time = timeOf(entry.time),
             onOpen = { onOpenEpic(entry.epic) },
+            epic = entry.epic,
+            mark = work.markOf(entry.epic),
         )
         is ConvoEntry.DesignQuestion -> designQuestion(entry.design, entry.question)
+        is ConvoEntry.DesignRecord -> DesignRecordBlock(designRecordLook(entry, work.records[entry.design]), openRecord)
+        is ConvoEntry.DesignRefused -> DesignRecordBlock(refusedLook(entry.design), openRecord)
         is ConvoEntry.Move -> MoveLine(entry.event)
         is ConvoEntry.Brief ->
             EngineFold(brief = true, text = entry.text, key = key, expanded = expanded, onToggle = onToggle, marks = marks)
@@ -407,8 +421,10 @@ private fun EntryView(
         is ConvoEntry.Reply -> ReplyText(entry.text, cache, marks = marks)
         is ConvoEntry.LiveReply -> ReplyText(entry.text, cache, live = true, marks = marks)
         is ConvoEntry.Thinking -> ThinkingLine(entry.text, key, expanded, onToggle)
-        is ConvoEntry.Tool -> ToolLine(entry.call, expanded = expanded, onToggle = onToggle, marks = marks)
-        is ConvoEntry.Group -> ToolRun(entry.calls, expanded = expanded, onToggle = onToggle, marks = marks)
+        is ConvoEntry.Tool ->
+            ToolLine(entry.call, expanded = expanded, onToggle = onToggle, marks = marks, tail = work.stepClockOf(entry.call))
+        is ConvoEntry.Group ->
+            ToolRun(entry.calls, expanded = expanded, onToggle = onToggle, marks = marks, tailOf = work::stepClockOf)
         is ConvoEntry.ContractLine -> ContractLineRow(entry.call.contract, contracts, onOpenContract)
         is ConvoEntry.Compaction -> CompactionRule(
             trigger = entry.trigger,
@@ -588,6 +604,78 @@ internal fun ConversationDesignQuestion(stages: DesignStages, design: String, qu
         onOther = inDesign,
         modifier = Modifier.padding(vertical = OrreryTokens.Space.eight),
     )
+}
+
+/**
+ * What a transcript's design records, epic events, step ends and design calls read, past their own items: the [records]
+ * of the designs they name, by design id, the [epicDetails] of the epics they name, by epic id, what a record's link
+ * opens ([onOpen], null where a link opens nothing), and the clock a running step's line reads, [now], in unix seconds.
+ */
+internal class TranscriptWork(
+    val records: Map<String, DesignRecordRow> = emptyMap(),
+    val epicDetails: Map<String, EpicDetail> = emptyMap(),
+    val onOpen: ((SheetSubject) -> Unit)? = null,
+    val now: () -> Long = { 0L },
+) {
+    /** The rim of the epic [epic] when its detail is held, which leads its events' blocks; null when it is not. */
+    fun markOf(epic: String): EpicMarkModel? = epicDetails[epic]?.let { epicMarkOf(it.requirements, it.centre) }
+
+    /**
+     * The running clock that ends a design call's line: the time since the step its result names started, while a held
+     * record says that step runs. Null for any other call, a failed one, and a step that has ended or no record holds.
+     */
+    fun stepClockOf(call: ToolCall): String? {
+        val result = call.result ?: return null
+        if (call.error || compactToolOf(call.name, "") == null) return null
+        val id = startedStepOf(result).ifEmpty { return null }
+        val step = records.values.firstNotNullOfOrNull { record -> record.stage?.steps?.firstOrNull { it.step == id } }
+        if (step == null || step.status != STEP_RUNNING) return null
+        return clock(now() - step.created)
+    }
+}
+
+/** The status a design's step has until it ends. */
+private const val STEP_RUNNING = "running"
+
+/**
+ * What a design record's link opens on the phone: its design, or its contract, as the phone sheet. The record names only
+ * the id, so the link's face is the plain one; the sheet's head reads its face from the listing (thingViewOf).
+ */
+internal fun recordSubjectOf(link: RecordLink): SheetSubject = when (link) {
+    is RecordLink.Design ->
+        SheetSubject.Thing(WorkLink("design:${link.design}", WorkKind.DESIGN, link.design, slugOf(link.design), WorkFace.Design(emptyList())))
+    is RecordLink.Contract -> SheetSubject.Thing(
+        WorkLink("contract:${link.id}", WorkKind.CONTRACT, link.id, contractSlug(link.id), WorkFace.Contract(ContractTone.ATTENTION)),
+    )
+}
+
+/**
+ * The records of the designs a transcript reads, by design id, read through [stages]: each design [owned] (the designs the
+ * conversation works) and each design a record or a question of [entries] names. Each is read again when a record or a
+ * step's end reaches the conversation, since each is a change to its design's record. A design not read yet is not held.
+ */
+@Composable
+internal fun transcriptDesignRecords(
+    stages: DesignStages,
+    entries: List<ConvoEntry>,
+    owned: List<String>,
+): Map<String, DesignRecordRow> {
+    val named = remember(entries, owned) {
+        (
+            owned + entries.mapNotNull {
+                when (it) {
+                    is ConvoEntry.DesignRecord -> it.design
+                    is ConvoEntry.DesignQuestion -> it.design
+                    else -> null
+                }
+            }
+            ).filter { it.isNotEmpty() }.distinct()
+    }
+    val changes = remember(entries) { entries.count { it is ConvoEntry.DesignRecord || it is ConvoEntry.StepEnd } }
+    LaunchedEffect(stages, named, changes) {
+        for (design in named) stages.start(design)
+    }
+    return named.mapNotNull { design -> (stages.loadOf(design) as? DesignLoad.Loaded)?.let { design to it.record } }.toMap()
 }
 
 /**
@@ -806,7 +894,8 @@ fun transcriptMatches(entries: List<ConvoEntry>, query: String, cache: MarkdownC
  * The parts of [entry] that find searches, in the order they draw: the drawn text of a prompt, an event, a cron prompt, a
  * send-back's note and rest, a step's summary, an epic event's sentence, a reply, a live reply and a compaction's summary,
  * each as Markdown draws it; an engine or brief fold's text; a notice's label and text; a task's name and description;
- * and each call's input and result. The parts of an entry join with a line break, so a match never runs across two of them.
+ * and each call's input as its line shows it (a design's or a contract's call by its compact words) and its result. The
+ * parts of an entry join with a line break, so a match never runs across two of them.
  */
 internal fun findParts(entry: ConvoEntry, cache: MarkdownCache): List<String> = when (entry) {
     is ConvoEntry.Prompt -> markdownLeaves(cache.blocks(entry.text))
@@ -823,8 +912,8 @@ internal fun findParts(entry: ConvoEntry, cache: MarkdownCache): List<String> = 
     is ConvoEntry.Brief -> listOf(entry.text)
     is ConvoEntry.Notice -> listOf(noticeLabel(entry.sort).inLabelCase(), entry.text)
     is ConvoEntry.Task -> listOf(taskNameOf(entry.type, entry.subagentType), entry.description)
-    is ConvoEntry.Tool -> listOfNotNull(entry.call.input, entry.call.result)
-    is ConvoEntry.Group -> entry.calls.flatMap { call -> listOfNotNull(call.input, call.result) }
+    is ConvoEntry.Tool -> listOfNotNull(shownInputOf(entry.call), entry.call.result)
+    is ConvoEntry.Group -> entry.calls.flatMap { call -> listOfNotNull(shownInputOf(call), call.result) }
     else -> emptyList()
 }
 
@@ -953,8 +1042,10 @@ private fun runRect(layout: TextLayoutResult, start: Int, end: Int): Rect {
 internal fun holdsMatch(marks: EntryMarks?, base: Int, length: Int): Boolean =
     marks?.matches?.any { it.range.first >= base && it.range.first < base + length } == true
 
-/** The length of a call's searched text: its input, then its result after a line break when it has one. */
-internal fun callLength(call: ToolCall): Int = call.input.length + (call.result?.let { it.length + 1 } ?: 0)
+/**
+ * The length of a call's searched text: the input its line shows, then its result after a line break when it has one.
+ */
+internal fun callLength(call: ToolCall): Int = shownInputOf(call).length + (call.result?.let { it.length + 1 } ?: 0)
 
 /** Where each call of [calls] starts in its run's searched text, the calls joined by a line break. */
 internal fun callBases(calls: List<ToolCall>): List<Int> {

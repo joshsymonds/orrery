@@ -46,9 +46,6 @@ private const val MAKER_CONVERSATION = "conversation"
 internal fun isStandIn(design: DesignRow): Boolean =
     design.ofOne && design.contracts.size == 1 && design.contracts[0].id == design.id
 
-/** A design's short name: its id past the last slash, as round 8 names a design by its face and its name (D22). */
-internal fun designShortNameOf(design: DesignRow): String = design.id.substringAfterLast('/')
-
 // A contract's dot from the tone of its node (round 8's dotOf): set aside, stopped or closed is hollow, refused is
 // attention, and every other tone is its own.
 private fun dotOfNode(node: NodeTone): DotTone = when (node) {

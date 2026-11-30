@@ -1,8 +1,8 @@
 package io.github.joshsymonds.orrery.ui
 
-import io.github.joshsymonds.orrery.api.BackgroundTask
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.ConversationItem
+import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.QueuedItem
 import io.github.joshsymonds.orrery.api.StepFacts
 import io.github.joshsymonds.orrery.api.UnfinishedText
@@ -38,7 +38,7 @@ sealed interface ConvoEntry {
 
     /**
      * A step's end: its [who], the task the step ran or else its step id, its [agent], how it [end]ed, its [summary] and its
-     * [facts] when it carries them.
+     * [facts] when it carries them. [step] is the step's id, which a design's record names its steps by.
      */
     data class StepEnd(
         val who: String,
@@ -48,6 +48,7 @@ sealed interface ConvoEntry {
         val facts: StepFacts?,
         val time: Long = 0L,
         val promptId: String = "",
+        val step: String = "",
     ) : ConvoEntry
 
     /**
@@ -71,6 +72,21 @@ sealed interface ConvoEntry {
      * thread, which answers through the design, as round 8 draws it in the conversation (O.qthread in design.js).
      */
     data class DesignQuestion(val design: String, val question: String, val time: Long = 0L) : ConvoEntry
+
+    /**
+     * A record a design's stage stored that is not a question's asking: [what] was done to [design], the [ids] it touched
+     * and the [words] it was stored with. It draws as one line, its DesignBlock (see [designRecordLook]).
+     */
+    data class DesignRecord(
+        val design: String,
+        val what: String,
+        val ids: List<String>,
+        val words: String,
+        val time: Long = 0L,
+    ) : ConvoEntry
+
+    /** The line after the call [callId], which the stage refused because another conversation works [design]. */
+    data class DesignRefused(val design: String, val callId: String, val time: Long = 0L) : ConvoEntry
 
     /** A move of an epic, drawn as its move line. */
     data class Move(val event: MoveLineEvent, val time: Long = 0L, val promptId: String = "") : ConvoEntry
@@ -102,7 +118,7 @@ sealed interface ConvoEntry {
     /** A session notice: its [sort] names its label, and [error] marks a failed task. */
     data class Notice(val sort: String, val text: String, val error: Boolean, val time: Long = 0L) : ConvoEntry
 
-    /** A finished subagent or a background task as one line: its [type], subagent type, description and [status]. */
+    /** A finished subagent as one line: its [type], subagent type, description and [status]. */
     data class Task(
         val type: String,
         val subagentType: String,
@@ -169,8 +185,8 @@ private fun blockOf(text: String): ParsedBlock? {
 
 private fun unescape(text: String): String = entityPattern.replace(text) { entities.getValue(it.groupValues[1]) }
 
-/** A step's end as its block gives it: who it is named by, the agent that ran it, how it ended, and its brief. */
-private class ParsedStep(val who: String, val agent: String, val end: String, val summary: String)
+/** A step's end as its block gives it: who it is named by, the agent that ran it, how it ended, its brief, and its id. */
+private class ParsedStep(val who: String, val agent: String, val end: String, val summary: String, val step: String)
 
 // stepEndOf reads a block as a step's end: a step_end block whose id is step:<id>, with end and status attributes. It is
 // named by its task when the block names one, else by its step id.
@@ -178,8 +194,9 @@ private fun stepEndOf(block: ParsedBlock): ParsedStep? {
     if (block.kind != STEP_KIND || !block.id.startsWith(STEP_PREFIX)) return null
     val end = block.attributes["end"] ?: return null
     if (!block.attributes.containsKey("status")) return null
-    val who = block.attributes["task"].orEmpty().ifEmpty { block.id.removePrefix(STEP_PREFIX) }
-    return ParsedStep(who, block.attributes["agent"].orEmpty(), end, briefOf(block.body))
+    val step = block.id.removePrefix(STEP_PREFIX)
+    val who = block.attributes["task"].orEmpty().ifEmpty { step }
+    return ParsedStep(who, block.attributes["agent"].orEmpty(), end, briefOf(block.body), step)
 }
 
 // briefOf is a step's brief from its body: the body's lines, without a last line that starts with More:, which points to
@@ -203,7 +220,8 @@ private fun firstSentence(body: String): String =
  * own order. A call that writes a contract and has a result that did not fail is its own contract line, and so is an
  * epic_create call with a result that did not fail, its created line; each ends the run before it, so it never joins a
  * group. A design item that records a question the Director asked is its design question, drawn as its thread; any
- * other design item draws nothing. A day rule is drawn before an item whose local day, in [zone], differs from the item
+ * other design item is its design record, drawn as one line. A call whose failed result says another conversation works
+ * the design it would change ends the run before it, and is followed by the line that says so. A day rule is drawn before an item whose local day, in [zone], differs from the item
  * before it, and before the first item when its day is not the day of [now] (unix seconds, the caller's clock). Any kind
  * not named draws nothing, and so does a prompt from a sender not named.
  */
@@ -218,7 +236,8 @@ fun foldConversation(
     val run = mutableListOf<ConvoEntry>()
 
     items.forEachIndexed { index, item ->
-        if ((item.kind in DAY_KINDS || askedQuestionOf(item) != null) && dayOpens(items, index, now, zone)) {
+        val drawsDesign = item.kind == "design" && designEntryOf(item) != null
+        if ((item.kind in DAY_KINDS || drawsDesign) && dayOpens(items, index, now, zone)) {
             flushRun(run, entries)
             entries.add(ConvoEntry.Day(item.time))
         }
@@ -227,7 +246,13 @@ fun foldConversation(
                 val outcome = outcomes[index]
                 val call = toolCall(item, outcome)
                 val answered = outcome != null && !outcome.error
+                val refused = refusedDesignOf(outcome?.text.orEmpty(), outcome?.error == true)
                 when {
+                    refused.isNotEmpty() -> {
+                        flushRun(run, entries)
+                        entries.add(ConvoEntry.Tool(call))
+                        entries.add(ConvoEntry.DesignRefused(refused, call.id, item.time))
+                    }
                     item.epic != "" && answered -> {
                         flushRun(run, entries)
                         entries.add(ConvoEntry.Created(item.epic, item.time))
@@ -261,9 +286,32 @@ private fun entryOf(item: ConversationItem): ConvoEntry? = when (item.kind) {
     "compaction" -> ConvoEntry.Compaction(item.trigger, item.tokens, item.text, item.time)
     "interrupted" -> ConvoEntry.Interrupted(item.time)
     "agent_finished" -> ConvoEntry.Task("agent", item.tool, item.text, item.notice.ifEmpty { "done" }, item.time)
-    "design" -> askedQuestionOf(item)?.let { ConvoEntry.DesignQuestion(item.design, it, item.time) }
+    "design" -> designEntryOf(item)
     else -> null
 }
+
+// designEntryOf is a design item's entry: the question it records the Director asked, drawn as its thread; nothing for an
+// asking that names no question; and any other record as its line. An item that carries no record draws nothing.
+private fun designEntryOf(item: ConversationItem): ConvoEntry? {
+    if (item.design.isEmpty() && item.designWhat.isEmpty()) return null
+    if (item.designWhat == "asked") return askedQuestionOf(item)?.let { ConvoEntry.DesignQuestion(item.design, it, item.time) }
+    return ConvoEntry.DesignRecord(item.design, item.designWhat, item.designIds, wordsOf(item.text), item.time)
+}
+
+// wordsOf is the words a design item's record was stored with: serve writes the item's text as its what, then its words
+// after a line break.
+private fun wordsOf(text: String): String = text.substringAfter('\n', missingDelimiterValue = "")
+
+// refusedPattern matches the stage's refusal of a write to a design from a conversation that does not work it, as a tool's
+// result carries it: "…, not the working conversation <session> of design <id>".
+private val refusedPattern = Regex("""not the working conversation \S+ of design (\S+?)[.,;:]?(?:\s|$)""")
+
+/**
+ * The id of the design a tool's failed result says another conversation works, or "" when the result did not fail or
+ * says no such thing.
+ */
+internal fun refusedDesignOf(result: String, error: Boolean): String =
+    if (!error) "" else refusedPattern.find(result)?.groupValues?.get(1).orEmpty()
 
 // askedQuestionOf is the question a design item records the Director asked: the first of its ids that names a question, Q
 // and its number, on an item whose record says asked. Null for any other design item.
@@ -296,7 +344,7 @@ private fun eventEntry(item: ConversationItem): ConvoEntry {
     val block = blockOf(item.text)
     if (block != null) {
         stepEndOf(block)?.let {
-            return ConvoEntry.StepEnd(it.who, it.agent, it.end, it.summary, item.stepFacts, item.time, item.promptId)
+            return ConvoEntry.StepEnd(it.who, it.agent, it.end, it.summary, item.stepFacts, item.time, item.promptId, it.step)
         }
     }
     moveLineOf(item.text)?.let { return ConvoEntry.Move(it, item.time, item.promptId) }
@@ -329,13 +377,6 @@ fun unfinishedEntries(unfinished: List<UnfinishedText>): List<ConvoEntry> =
             else -> null
         }
     }
-
-/**
- * The background tasks of a headless session as task lines, in the state's order. A task has no time of its own, so it
- * never counts as new or read.
- */
-fun backgroundEntries(tasks: List<BackgroundTask>): List<ConvoEntry> =
-    tasks.map { ConvoEntry.Task(it.type, it.subagentType, it.description, it.status) }
 
 /**
  * A message a screen sent: its [text], the [promptId] a session's send was named by ("" when the send named none, as a
@@ -404,6 +445,8 @@ private fun baseKey(entry: ConvoEntry): String = when (entry) {
     is ConvoEntry.EpicEvent -> "epicevent:${entry.time}:${entry.kind}:${entry.epic}"
     is ConvoEntry.Created -> "created:${entry.time}:${entry.epic}"
     is ConvoEntry.DesignQuestion -> "design-question:${entry.design}:${entry.question}"
+    is ConvoEntry.DesignRecord -> "design-record:${entry.time}:${entry.design}:${entry.what}:${entry.ids.joinToString(",")}"
+    is ConvoEntry.DesignRefused -> "design-refused:${entry.callId}"
     is ConvoEntry.Move -> "move:${entry.time}:${entry.event.epic}"
     is ConvoEntry.Brief -> "brief:${entry.time}:${entry.text.hashCode()}"
     is ConvoEntry.Engine -> "engine:${entry.time}:${entry.text.hashCode()}"
@@ -443,6 +486,8 @@ internal fun entryTime(entry: ConvoEntry): Long = when (entry) {
     is ConvoEntry.EpicEvent -> entry.time
     is ConvoEntry.Created -> entry.time
     is ConvoEntry.DesignQuestion -> entry.time
+    is ConvoEntry.DesignRecord -> entry.time
+    is ConvoEntry.DesignRefused -> entry.time
     is ConvoEntry.Move -> entry.time
     is ConvoEntry.Brief -> entry.time
     is ConvoEntry.Engine -> entry.time
@@ -527,3 +572,168 @@ private fun flushRun(run: MutableList<ConvoEntry>, entries: MutableList<ConvoEnt
     }
     run.clear()
 }
+
+/** What a design record's link opens: the design, at the question [anchor] names when it names one, or a contract. */
+internal sealed interface RecordLink {
+    data class Design(val design: String, val anchor: String = "") : RecordLink
+
+    data class Contract(val id: String) : RecordLink
+}
+
+/**
+ * How a design record's line reads, as round 8 draws its DesignBlock: its rail's [tone], its [mark], its [label], what was
+ * done in a sentence ([text]), what follows it after a middot ([more], "" for nothing), and its link's words ([ref]) and
+ * what it opens ([link]).
+ */
+internal data class RecordLook(
+    val tone: BlockTone,
+    val mark: Glyph,
+    val label: String,
+    val text: String,
+    val more: String,
+    val ref: String,
+    val link: RecordLink,
+)
+
+private val questionNumberPattern = Regex("""^Q(\d+)$""")
+private val sentenceEnd = Regex("""[.!?…]$""")
+private val revisedPattern = Regex("""^revised to version (\d+)$""")
+
+// quoted is the owner's words in quotes, or "" for none.
+private fun quoted(words: String): String = if (words.isEmpty()) "" else "“$words”"
+
+// sentence ends free words with a full stop, unless they already end a sentence.
+private fun sentence(words: String): String = if (sentenceEnd.containsMatchIn(words)) words else "$words."
+
+// answeredHow says how a question was settled, from its design's record, and whether the answer is the owner's: the
+// Director deciding for him, the recommendation accepted, his words in the conversation or in the design. A record not
+// held, or read before the answer reached it, says nothing, and the answer reads as the owner's.
+private fun answeredHow(record: DesignRecordRow?, id: String): Pair<String, Boolean> {
+    val number = questionNumberPattern.find(id)?.groupValues?.get(1)?.toLongOrNull()
+    val question = number?.let { n -> record?.stage?.questions?.firstOrNull { it.id == n } }
+    if (question == null || question.answered == 0L) return "" to true
+    val maker = question.maker
+    return when {
+        maker != null && maker.kind == "conversation" ->
+            (if (maker.reason.isEmpty()) "the Director settled it for you" else "the Director settled it: ${maker.reason}") to false
+        question.accepted -> "you accepted the recommendation" to true
+        maker != null && maker.kind == "owner_conversation" ->
+            "from your answer: ${quoted(maker.quote.ifEmpty { question.answer })}" to true
+        else -> "from your answer in the design" to true
+    }
+}
+
+/**
+ * How a design record's line reads, from what was done, the ids it touched, its words, and its design's [record] where
+ * that says more: how a question was settled, an approach's name, a pass's kind, a finding's disposition. A record of a
+ * what it does not know reads its what and ids, with its words after them. As the web's recordLook reads it.
+ */
+internal fun designRecordLook(entry: ConvoEntry.DesignRecord, record: DesignRecordRow?): RecordLook {
+    val design = entry.design
+    val ids = entry.ids
+    val id = ids.firstOrNull().orEmpty()
+    val words = entry.words
+    val toDesign = RecordLink.Design(design)
+    val contract = RecordLink.Contract(id)
+    val slug = contractSlug(id)
+    fun look(tone: BlockTone, mark: Glyph, label: String, text: String, more: String = "", link: RecordLink = toDesign) =
+        RecordLook(tone, mark, label, text, more, refOf(link), link)
+    return when (entry.what) {
+        "answered" -> {
+            val (how, yours) = answeredHow(record, id)
+            val text = sentence("$id settled: $words")
+            val link = RecordLink.Design(design, id)
+            if (yours) {
+                look(BlockTone.You, Glyph.PERSON, "Answered", text, how, link)
+            } else {
+                look(BlockTone.Engine, Glyph.AGENT, "Answered", text, how, link)
+            }
+        }
+        "approach recorded" -> look(BlockTone.Engine, Glyph.DESIGN, "Design", sentence("Weighed an approach: $words"))
+        "approach chosen" -> {
+            val name = id.toLongOrNull()?.let { seq -> record?.approaches?.firstOrNull { it.seq == seq }?.name }.orEmpty()
+            val text = if (name.isEmpty()) "The approach is chosen." else sentence("The approach is yours: $name")
+            look(BlockTone.You, Glyph.PERSON, "Recorded", text, quoted(words))
+        }
+        "research started" -> look(BlockTone.Engine, Glyph.DESIGN, "Design", "A scout is out.", words)
+        "reproduce started" -> look(BlockTone.Engine, Glyph.DESIGN, "Design", "A reproduction is running.", words)
+        "steelman started" -> {
+            val pass = when (record?.stage?.steps?.firstOrNull { it.step == id }?.kind) {
+                "closure" -> "Closure"
+                "discovery" -> "Discovery"
+                else -> "A pass"
+            }
+            look(BlockTone.Engine, Glyph.STEEL, "Steelman", "$pass started.", words)
+        }
+        "closure skipped" -> look(BlockTone.Engine, Glyph.STEEL, "Steelman", "Closure skipped.", words)
+        "disposed" -> {
+            val disposition = record?.stage?.ledger?.firstOrNull { it.id == id }?.disposition.orEmpty()
+            val text = if (disposition.isEmpty()) "$id disposed." else "$id $disposition."
+            look(BlockTone.Engine, Glyph.STEEL, "Steelman", text, words)
+        }
+        "delegated" ->
+            look(BlockTone.Engine, Glyph.AGENT, "Delegated", "You handed this design’s decisions to the Director.", quoted(words))
+        "kept" -> look(BlockTone.You, Glyph.PERSON, "Recorded", "Kept $id.", quoted(words))
+        "struck" -> look(BlockTone.You, Glyph.PERSON, "Recorded", "Struck ${ids.joinToString(", ")}.", quoted(words))
+        "drafted" -> look(BlockTone.Engine, Glyph.DOC, "Design", "Drafted $slug.", words, contract)
+        "proposed" -> look(BlockTone.Attention, Glyph.DOC, "Design", "Proposed $slug.", words, contract)
+        "refused" -> look(BlockTone.Bad, Glyph.CROSS, "Design", "$slug was refused by the checks.", words, contract)
+        "accepted" -> look(BlockTone.Ok, Glyph.CHECK, "Design", "Accepted $slug.", quoted(words), contract)
+        "set aside" -> look(BlockTone.Quiet, Glyph.ARCHIVE, "Design", "Set $slug aside.", quoted(words), contract)
+        "reopened" -> look(BlockTone.Engine, Glyph.DOC, "Design", "Reopened $slug.", quoted(words), contract)
+        "row written" -> look(BlockTone.Engine, Glyph.DOC, "Recorded", "Wrote $id.", words)
+        "row removed" -> look(BlockTone.Engine, Glyph.DOC, "Recorded", "Removed $id.", words)
+        "continued" -> look(BlockTone.Engine, Glyph.DESIGN, "Design", "This conversation works the design now.")
+        else -> {
+            val revised = revisedPattern.find(entry.what)?.groupValues?.get(1)
+            if (revised != null) {
+                look(BlockTone.Engine, Glyph.DOC, "Recorded", "$slug is now v$revised.", words, contract)
+            } else {
+                val text = (listOf(entry.what) + ids).filter { it.isNotEmpty() }.joinToString(" · ")
+                look(BlockTone.Engine, Glyph.DESIGN, "Design", text, words)
+            }
+        }
+    }
+}
+
+/**
+ * The line a refused write to [design] draws after its call: the bad tone and its cross, and the sentence that this
+ * conversation cannot change the design, with the design's short name as its link.
+ */
+internal fun refusedLook(design: String): RecordLook = RecordLook(
+    tone = BlockTone.Bad,
+    mark = Glyph.CROSS,
+    label = "Design",
+    text = "This conversation cannot change ${slugOf(design)}: another conversation works it.",
+    more = "",
+    ref = slugOf(design),
+    link = RecordLink.Design(design),
+)
+
+// refOf is a link's words: a contract's slug, a question's id, or the design's short name.
+private fun refOf(link: RecordLink): String = when (link) {
+    is RecordLink.Contract -> contractSlug(link.id)
+    is RecordLink.Design -> link.anchor.ifEmpty { slugOf(link.design) }
+}
+
+/**
+ * The name of the step [step] when a design's record among [records] holds it: its kind, then the first line of what it
+ * looked into after a middot, as round 8 names a research step's end ("research · How many tables change?"). A pass of
+ * the steelman, whose subject is its design, is named by its kind. Null when no record holds the step.
+ */
+internal fun designStepNameOf(step: String, records: Collection<DesignRecordRow>): String? {
+    if (step.isEmpty()) return null
+    for (record in records) {
+        val held = record.stage?.steps?.firstOrNull { it.step == step } ?: continue
+        val subject = if (held.subject == record.design.id) "" else held.subject
+        return listOf(held.kind, subject.lineSequence().first()).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+    return null
+}
+
+// startedStepPattern matches the step a stage call's result names first: serve answers design_research, design_reproduce
+// and design_steelman with the step it started as JSON, {"step":{"step":"‹id›",…},…}.
+private val startedStepPattern = Regex(""""step"\s*:\s*\{\s*"step"\s*:\s*"([^"\\]+)"""")
+
+/** The id of the step a design's tool call started, read from its [result], or "" for a result that names none. */
+internal fun startedStepOf(result: String): String = startedStepPattern.find(result)?.groupValues?.get(1).orEmpty()

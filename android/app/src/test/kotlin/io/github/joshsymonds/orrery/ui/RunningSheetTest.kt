@@ -24,8 +24,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * A running thing's sheet (round 8, D11, activityPage on touch; audit 1 S10): its head, what it is for, what it is doing,
- * and its line above the composer lit while it is open, read through the semantics tree at a fixed clock.
+ * A running thing's sheet (round 8, D11, activityPage on touch; audit 1 S10): the phone sheet on a running subject, with
+ * its head, what it is for, what it is doing, and its line above the composer lit while it is open, read through the
+ * semantics tree at a fixed clock.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
@@ -61,13 +62,30 @@ class RunningSheetTest {
         error = false,
     )
 
+    // The running thing of a task, as its line above the composer reads it.
+    private fun thingOf(task: BackgroundTask, items: List<ConversationItem> = emptyList()): RunningThing =
+        requireNotNull(runningThingOf(activityOf(listOf(task), emptyMap()).single(), null, items))
+
     @Test
     fun aRunningThingIsWhoAndWhatItIsForBriefedByTheCallThatStartedIt() {
         val brief = "Find every caller of keeperFor in internal/ and say which pass a week and which a day."
 
-        val thing = runningThingOf(agent, listOf(call("toolu_0", "another call"), call("toolu_1", brief)))
+        val thing = thingOf(agent, listOf(call("toolu_0", "another call"), call("toolu_1", brief)))
 
-        assertEquals(RunningThing("task-1", "agent", "Explore", "Find every caller of keeperFor", brief, STARTED, "Grep keeperFor\\("), thing)
+        assertEquals(
+            RunningThing(
+                key = "${RUNNING_KEY_PREFIX}task-1",
+                kind = RunKind.AGENT,
+                who = "Explore",
+                what = "Find every caller of keeperFor",
+                brief = brief,
+                started = STARTED,
+                doing = "Grep keeperFor\\(",
+                starter = "this conversation’s turn",
+                design = "",
+            ),
+            thing,
+        )
         assertEquals(HeldPill("running · 2:11", WordTone.LIVE), runningPill(thing, NOW))
         assertEquals("Started by this conversation’s turn at 14:20.", startedWords(thing, ZoneOffset.UTC))
     }
@@ -76,7 +94,7 @@ class RunningSheetTest {
     fun withNoCallInTheTranscriptTheBriefIsWhatTheLineSaysAndAShellIsLeftRunning() {
         val shell = agent.copy(type = "shell", subagentType = "", toolUseId = "", description = "go test ./alerts -count=20")
 
-        val thing = runningThingOf(shell, emptyList())
+        val thing = thingOf(shell)
 
         assertEquals("shell", thing.who)
         assertEquals("go test ./alerts -count=20", thing.brief)
@@ -85,39 +103,48 @@ class RunningSheetTest {
 
     private var closes = 0
 
+    // The phone sheet open on [thing], as a conversation's screen opens it from its line, with animations off.
     private fun setSheet(thing: RunningThing) {
+        val subject = SheetSubject.Running("task-1")
         composeRule.setContent {
-            MaterialTheme { RunningSheet(thing = thing, now = NOW, onClose = { closes++ }, zone = ZoneOffset.UTC) }
+            MaterialTheme {
+                PhoneSheet(
+                    view = SheetView(subject, runningHeadOf(thing, NOW, subject.key), null),
+                    animated = false,
+                    onClose = { closes++ },
+                    onUp = {},
+                ) { RunningThingBody(thing, NOW, ZoneOffset.UTC) }
+            }
         }
     }
 
     @Test
     fun theSheetsHeadNamesWhoAndWhatAndItsPillRunsWithTheClock() {
-        setSheet(runningThingOf(agent, emptyList()))
+        setSheet(thingOf(agent))
 
-        composeRule.onNodeWithTag("running-name", useUnmergedTree = true).assertTextEquals("Explore · Find every caller of keeperFor")
-        composeRule.onNode(hasText("RUNNING") and hasAnyAncestor(hasTestTag("running-head")), useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("running-pill", useUnmergedTree = true)
+        composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("Explore · Find every caller of keeperFor")
+        composeRule.onNode(hasText("RUNNING") and hasAnyAncestor(hasTestTag(SHEET_HEAD_TAG)), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true)
             .assertTextEquals("running · 2:11")
             .assert(SemanticsMatcher.expectValue(ChipToneKey, ChipTone.Live))
     }
 
     @Test
     fun theBodySaysWhatItIsForWhatItIsDoingAndThatItsLineGoesWhenItEnds() {
-        setSheet(runningThingOf(agent, emptyList()))
+        setSheet(thingOf(agent))
 
         composeRule.onNode(hasText("WHAT IT IS FOR"), useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("running-brief", useUnmergedTree = true).assertTextEquals("Find every caller of keeperFor")
-        composeRule.onNodeWithTag("running-started", useUnmergedTree = true).assertTextEquals("Started by this conversation’s turn at 14:20.")
+        composeRule.onNodeWithTag(RUNNING_BRIEF_TAG).assertTextEquals("Find every caller of keeperFor")
+        composeRule.onNodeWithTag(RUNNING_STARTER_TAG, useUnmergedTree = true).assertTextEquals("Started by this conversation’s turn at 14:20.")
         composeRule.onNode(hasText("WHAT IT IS DOING"), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText("Grep") and hasAnyAncestor(hasTestTag("running-doing")), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText("keeperFor\\(") and hasAnyAncestor(hasTestTag("running-doing")), useUnmergedTree = true).assertExists()
-        composeRule.onNode(hasText(RUNNING_END_WORDS), useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText(RUNNING_NOTE), useUnmergedTree = true).assertExists()
     }
 
     @Test
     fun aThingThatHasReportedNothingSaysItRunsWithItsClock() {
-        setSheet(runningThingOf(agent.copy(activity = ""), emptyList()))
+        setSheet(thingOf(agent.copy(activity = "")))
 
         composeRule.onNode(hasText("running for 2:11") and hasAnyAncestor(hasTestTag("running-doing")), useUnmergedTree = true)
             .assertExists()
@@ -125,10 +152,10 @@ class RunningSheetTest {
 
     @Test
     fun theCloseControlAndTheScrimCallOnClose() {
-        setSheet(runningThingOf(agent, emptyList()))
+        setSheet(thingOf(agent))
 
-        composeRule.onNodeWithTag(RUNNING_CLOSE_TAG).performClick()
-        composeRule.onNodeWithTag("running-scrim").performClick()
+        composeRule.onNodeWithTag(SHEET_CLOSE_TAG).performClick()
+        composeRule.onNodeWithTag(RUNNING_SCRIM_TAG).performClick()
 
         assertEquals(2, closes)
     }
@@ -138,7 +165,7 @@ class RunningSheetTest {
     fun theOpenThingsLineIsLit() {
         val shell = agent.copy(id = "task-2", type = "shell", subagentType = "", started = STARTED + 5)
         composeRule.setContent {
-            MaterialTheme { ActivityLines(tasks = listOf(agent, shell), now = NOW, onOpen = {}, onMore = {}, lit = "task-1") }
+            MaterialTheme { ActivityLines(lines = activityOf(listOf(agent, shell), emptyMap()), now = NOW, open = "task-1", onOpen = {}) }
         }
 
         composeRule.onNodeWithTag("activity:task-1").assertIsSelected()

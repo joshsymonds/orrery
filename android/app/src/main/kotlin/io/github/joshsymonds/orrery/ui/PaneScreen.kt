@@ -169,14 +169,16 @@ internal fun lastPathElement(path: String): String = path.trimEnd('/').substring
  * A work link opens its design, contract or epic as the phone sheet under the head, which covers the chat and the dock
  * and the quick keys while it is open; "+N" opens the list of every design and what has no design. The sheet's epic
  * and contract bodies open a step, a task's phase or a contract through [onOpenStep], [onOpenPhase] and [onOpenContract],
- * steer through [onSteered], and set the conversation's About through [onAbout].
+ * steer through [onSteered], and set the conversation's About through [onAbout]. [openSheet] is the sheet the screen
+ * opens on, as a press on a design, contract, epic or running step in the inbox's tree or on a project's page opens it
+ * over its conversation; null opens the chat.
  *
  * [host] is the host the pane runs on, which every pane call names: pane ids repeat across hosts. An empty [host], as a
  * notice of the controller's own pane gives, takes the pane listed first with [paneId], and its calls name the host the
  * list gives it, or the serving host until the list is read.
  */
 @Composable
-fun PaneScreen(
+internal fun PaneScreen(
     paneId: String,
     host: String,
     client: OrreryClient,
@@ -192,6 +194,7 @@ fun PaneScreen(
     onOpenPhase: (epic: String, task: String, phase: Phase) -> Unit = { _, _, _ -> },
     listedSteerer: (steering: String) -> Pane? = { _ -> null },
     onSteered: (String) -> Unit = {},
+    openSheet: SheetSubject? = null,
 ) {
     var pane by remember(paneId, host) { mutableStateOf<Pane?>(null) }
     var conversation by remember(paneId, host) { mutableStateOf<Conversation?>(null) }
@@ -207,7 +210,7 @@ fun PaneScreen(
     // The designs the pane's conversation works, as Designs.List serves them while the screen is started.
     var designs by remember(paneId, host) { mutableStateOf<List<DesignRow>>(emptyList()) }
     // The phone sheet a work link opened: the thing it is open on, or All for the list "+N" opens. Null while it is closed.
-    var sheet by remember(paneId, host) { mutableStateOf<SheetSubject?>(null) }
+    var sheet by remember(paneId, host) { mutableStateOf(openSheet) }
     var nowSeconds by remember(paneId, host) { mutableLongStateOf(0L) }
     var refreshFailed by remember(paneId, host) { mutableStateOf(false) }
     var seenAtOpen by remember(paneId, host) { mutableStateOf<Long?>(null) }
@@ -342,7 +345,6 @@ fun PaneScreen(
     val unsent = unsentTexts(sentTexts, conversation?.items.orEmpty(), queued = emptyList())
     val entries = remember(conversation, unsent) {
         foldConversation(conversation?.items.orEmpty(), now = nowSeconds) +
-            backgroundEntries(conversation?.background.orEmpty()) +
             unsent.map { message -> ConvoEntry.Sending(message.text) }
     }
     val epicDetails = questionEpicDetails(entries, headEpics.details, client)
@@ -399,10 +401,33 @@ fun PaneScreen(
     val work = workLinksOf(conversationId, designs, headEpics, contracts)
     val stages = remember(client, paneId) { DesignStages(client, scope) }
     val gets = remember(client, paneId) { ContractGets() }
-    val record = SheetRecord(client, conversationId, work, designs, headEpics, contracts, nowSeconds, stages, gets, current)
+    val record = SheetRecord(
+        client,
+        conversationId,
+        work,
+        designs,
+        headEpics,
+        contracts,
+        nowSeconds,
+        stages,
+        gets,
+        current,
+        items = conversation?.items.orEmpty(),
+    )
     // The entry a design's thread asked the conversation to bring into view, each ask a step of its own.
     var convoReveal by remember(paneId) { mutableStateOf<ConvoReveal?>(null) }
     val revealInConversation: (String) -> Unit = { key -> convoReveal = ConvoReveal(key, (convoReveal?.step ?: 0) + 1) }
+    // A pane reports nothing running, so a running step the sheet opened on is read from its design's record.
+    val runningDesign = (sheet as? SheetSubject.Running)?.design.orEmpty()
+    LaunchedEffect(runningDesign) { if (runningDesign.isNotEmpty()) stages.start(runningDesign) }
+    // What the transcript's design records, epic events and step ends read; a record's link opens the sheet.
+    val transcriptRecords = transcriptDesignRecords(
+        stages,
+        entries,
+        designs.filter { conversationId.isNotEmpty() && it.conversation == conversationId }.map { it.id },
+    )
+    val transcriptNow = remember(paneId, host) { { nowSeconds } }
+    val transcriptWork = TranscriptWork(transcriptRecords, epicDetails, onOpen = { sheet = it }, now = transcriptNow)
     val view = sheetViewOf(sheet, record)
     val workLit = workLitOf(view, work)
     val openWork: (WorkLink) -> Unit = { link -> sheet = if (workLit == link.key) null else SheetSubject.Thing(link) }
@@ -474,6 +499,7 @@ fun PaneScreen(
                     },
                     find = finding?.let { TranscriptFind(found, foundCurrent, it.step) },
                     revealEntry = convoReveal,
+                    work = transcriptWork,
                     onRead = { readUpTo ->
                         scope.launch(Dispatchers.IO) {
                             try {

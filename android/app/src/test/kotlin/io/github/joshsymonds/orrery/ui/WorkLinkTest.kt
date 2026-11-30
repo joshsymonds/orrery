@@ -169,6 +169,16 @@ class WorkLinkTest {
     }
 
     @Test
+    fun aRealDesignWithOneContractIsADesignLinkNotItsContracts() {
+        val real = design("lighthouse/design-lamp", CONVO, created = 1L, ofOne = true, contracts = listOf(contract(LAMP_CONTRACT)))
+
+        assertEquals(
+            listOf(WorkLink("design:lighthouse/design-lamp", WorkKind.DESIGN, "lighthouse/design-lamp", "design-lamp", WorkFace.Design(listOf(DotTone.ATTENTION)))),
+            workLinksOf(CONVO, listOf(real), HeadEpics(emptyList(), emptyMap()), emptyList()),
+        )
+    }
+
+    @Test
     fun anEmptyConversationIdNamesNoLinks() {
         val withBlankConversation = allDesigns + design("lighthouse/orphan", conversation = "", created = 0L)
 

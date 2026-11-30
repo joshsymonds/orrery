@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import java.time.Instant
+import java.time.ZoneId
 
 /** The tone of a card: attention for what waits on you, live for what is building, none for the rest. */
 internal enum class CardTone { NONE, LIVE, ATTENTION }
@@ -55,6 +57,7 @@ private const val READ_AND_DECIDE = "Read and decide"
 private const val ANSWER = "Answer"
 private const val DECIDE = "Decide"
 private const val OPEN = "Open"
+private const val OPEN_DESIGN = "Open the design"
 private val TRACK_PARTS = listOf("contract", "planning", "building", "releasing", "report")
 
 /**
@@ -226,6 +229,220 @@ private fun TrackBar(track: List<TrackState>, tone: Color) {
             )
         }
     }
+}
+
+/**
+ * One contract of a design's card: the [key] its line opens, which is the tree's thing for the contract, or the design's
+ * own when the tree holds none; its [name]; its [mark], an epic's rim, or null for the contract's document drawn in its
+ * [contractState]'s tone; its state in [words] with its [tone]; and when it [start]s in the design's order.
+ */
+internal data class ContractCardLine(
+    val key: String,
+    val name: String,
+    val mark: EpicMarkModel?,
+    val contractState: String,
+    val words: String,
+    val tone: WordTone,
+    val start: String,
+)
+
+/**
+ * A design's card on its project's page (round 8, section 4; D17, D18): the [key] the card opens, the design's short
+ * [name], the card's [tone], its [state] pill's words, what it is doing [now] in a sentence, a line for each contract,
+ * what it [asks] of the owner (empty when nothing), and its [foot]: when it started and how many contracts it has.
+ */
+internal data class DesignCardWords(
+    val key: String,
+    val name: String,
+    val tone: DesignTone,
+    val state: String,
+    val now: String,
+    val lines: List<ContractCardLine>,
+    val asks: String,
+    val foot: String,
+)
+
+/** The tone of a design's card: attention while it asks, live while it builds or runs a step, ok once all released. */
+internal enum class DesignTone { NONE, LIVE, ATTENTION, OK }
+
+/**
+ * The card of [block] at [now], in unix seconds. Its lines are its contracts in their start order; a contract whose epic
+ * the tree holds leads with the epic's rim, grey while the start order holds it, and the rest with the contract's
+ * document. The card asks in attention when the design asks something, is live while a contract is built or a step of its
+ * stage runs, and ok once every contract not set aside has released.
+ */
+internal fun designCardOf(block: DesignBlock, now: Long): DesignCardWords {
+    val design = block.design
+    val contracts = inStartOrder(design)
+    val lines = contracts.map { contract ->
+        val hung = block.kids.firstOrNull { idOfHung(it) == contract.id || (contract.epic.isNotEmpty() && idOfHung(it) == contract.epic) }
+        val epic = (hung as? EpicNode)?.takeIf { it.contract?.state != "proposed" }
+        val held = epic != null && orderWaitOf(design, contract.id).isNotEmpty()
+        val state = childState(design, contract)
+        ContractCardLine(
+            key = hung?.key ?: block.key,
+            name = contractSlug(contract.id),
+            mark = epic?.let { if (held) unreachedMarkOf(it.detail) else epicMarkOf(it.detail?.requirements.orEmpty(), it.detail?.centre.orEmpty()) },
+            contractState = contract.state,
+            words = state.words,
+            tone = state.tone,
+            start = startWords(contract),
+        )
+    }
+    val asks = designAsks(design, block.record)
+    val open = contracts.filter { it.state != "set_aside" }
+    val live = lines.any { it.tone == WordTone.LIVE } || runningStepsOf(design.id, block.record).isNotEmpty()
+    val released = open.isNotEmpty() && lines.all { it.words == "released" || it.words == "set aside" }
+    val accepted = open.isNotEmpty() && open.all { it.state == "accepted" }
+    val count = if (contracts.size == 1) "1 contract" else "${contracts.size} contracts"
+    return DesignCardWords(
+        key = block.key,
+        name = slugOf(design.id),
+        tone = when {
+            asks.isNotEmpty() -> DesignTone.ATTENTION
+            live -> DesignTone.LIVE
+            released -> DesignTone.OK
+            else -> DesignTone.NONE
+        },
+        state = designStateWords(design, block.record, now),
+        now = designNowSentence(design, block.record),
+        lines = lines,
+        asks = asks,
+        foot = listOf(
+            "started ${clockOfDay(design.created)}",
+            if (contracts.isEmpty()) "" else if (accepted) "$count, all accepted" else count,
+        ).filter { it.isNotEmpty() }.joinToString(" · "),
+    )
+}
+
+// A time of day as the clock reads it, HH:mm in the device's zone.
+private fun clockOfDay(time: Long): String = Instant.ofEpochSecond(time).atZone(ZoneId.systemDefault()).format(CLOCK_TIME)
+
+/**
+ * A design on its project's page as one card, never a card per contract (D17, D18; round 8, section 4). Its top is the
+ * design's tab, its mark and short name, with its state as a pill toned by the card's tone; under the tab, on the well's
+ * ground, its page: what it is doing, then a line for each contract, led by its mark (the epic's rim once it has one,
+ * else the contract's document), with its name, its state in words toned as it stands, when it starts, and a chevron.
+ * Then what it asks of the owner with Open, and its foot: when it started and its contracts, with Open the design. The
+ * card, Open and Open the design each call [onOpen] with the design's key, and a line with its own key.
+ */
+@Composable
+internal fun DesignWorkCard(card: DesignCardWords, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .testTag("card:${card.key}")
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(OrreryTokens.Radius.three))
+            .background(OrreryTokens.Surface.well)
+            .clickable { onOpen(card.key) }
+            .padding(OrreryTokens.Space.twelve),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        ) {
+            GlyphIcon(Glyph.DESIGN, designMarkColorOf(card.tone))
+            Text(
+                card.name,
+                modifier = Modifier.weight(1f),
+                style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                color = OrreryTokens.Ink.one,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (card.state.isNotEmpty()) {
+                Chip(card.state, chipToneOf(card.tone), Modifier.testTag("card-state:${card.key}"))
+            }
+        }
+        if (card.now.isNotEmpty() || card.lines.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(OrreryTokens.Surface.side, RoundedCornerShape(OrreryTokens.Radius.two))
+                    .padding(OrreryTokens.Space.eight),
+                verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            ) {
+                if (card.now.isNotEmpty()) {
+                    Text(card.now, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+                }
+                for (line in card.lines) DesignLineRow(line, onOpen)
+            }
+        }
+        if (card.asks.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().testTag("card-asks:${card.key}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            ) {
+                GlyphIcon(Glyph.QUESTION, OrreryTokens.Role.attention)
+                Text(card.asks, modifier = Modifier.weight(1f), style = OrreryTokens.Type.small, color = OrreryTokens.Role.attention)
+                Button(onClick = { onOpen(card.key) }, modifier = Modifier.testTag("card-act:${card.key}")) {
+                    Text(OPEN)
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        ) {
+            Text(card.foot, modifier = Modifier.weight(1f), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+            TextButton(onClick = { onOpen(card.key) }, modifier = Modifier.testTag("card-open:${card.key}")) {
+                Text(OPEN_DESIGN)
+            }
+        }
+    }
+}
+
+// One contract's line on a design's card: its mark, name, state words in their tone, when it starts, and a chevron. A
+// press opens the line's key.
+@Composable
+private fun DesignLineRow(line: ContractCardLine, onOpen: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("card-line:${line.name}")
+            .clickable { onOpen(line.key) }
+            .padding(vertical = OrreryTokens.Space.four),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+    ) {
+        val mark = line.mark
+        if (mark != null) EpicMark(line.key, mark, OrreryTokens.Size.gauge) else ContractMark(line.key, line.contractState)
+        Text(
+            line.name,
+            modifier = Modifier.weight(1f, fill = false),
+            style = OrreryTokens.Type.small,
+            color = OrreryTokens.Ink.one,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(line.words, style = OrreryTokens.Type.small, color = toneColourOf(line.tone), maxLines = 1)
+        Text(
+            line.start,
+            modifier = Modifier.weight(1f),
+            style = OrreryTokens.Type.small,
+            color = OrreryTokens.Ink.three,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        GlyphIcon(Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.three)
+    }
+}
+
+private fun designMarkColorOf(tone: DesignTone): Color = when (tone) {
+    DesignTone.ATTENTION -> OrreryTokens.Role.attention
+    DesignTone.LIVE -> OrreryTokens.Role.live
+    DesignTone.OK, DesignTone.NONE -> OrreryTokens.Ink.two
+}
+
+private fun chipToneOf(tone: DesignTone): ChipTone = when (tone) {
+    DesignTone.ATTENTION -> ChipTone.Attention
+    DesignTone.LIVE -> ChipTone.Live
+    DesignTone.OK -> ChipTone.Ok
+    DesignTone.NONE -> ChipTone.Neutral
 }
 
 private fun toneColorOf(tone: CardTone): Color = when (tone) {

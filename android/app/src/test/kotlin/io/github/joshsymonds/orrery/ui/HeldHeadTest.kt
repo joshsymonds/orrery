@@ -103,7 +103,7 @@ class HeldHeadTest {
         assertTrue(isStandIn(design(contract(DESIGN), ofOne = true)))
         assertFalse(isStandIn(design(contract("lighthouse/other"), ofOne = true)))
         assertFalse(isStandIn(design(contract(DESIGN))))
-        assertEquals("tide-alerts", designShortNameOf(design()))
+        assertEquals("tide-alerts", slugOf(design().id))
     }
 
     @Test

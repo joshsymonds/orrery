@@ -104,7 +104,7 @@ private fun heldBy(own: List<DesignRow>, id: String): Boolean =
 
 /** A design's link: named by its short name and faced by its dots. */
 internal fun designLinkOf(design: DesignRow): WorkLink =
-    WorkLink("design:${design.id}", WorkKind.DESIGN, design.id, designShortNameOf(design), WorkFace.Design(designDots(design)))
+    WorkLink("design:${design.id}", WorkKind.DESIGN, design.id, slugOf(design.id), WorkFace.Design(designDots(design)))
 
 /**
  * An epic's link: named by its slug and faced by its rim, read as its inbox row's mark reads it: its detail while it is
@@ -431,7 +431,7 @@ private fun ListDesignTab(design: DesignRow) {
                     DesignFace(designDots(design))
                 }
                 Text(
-                    designShortNameOf(design),
+                    slugOf(design.id),
                     style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
                     color = OrreryTokens.Ink.one,
                     maxLines = 1,

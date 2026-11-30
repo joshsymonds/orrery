@@ -99,6 +99,8 @@ enum class Glyph(val path: String, val filled: Boolean = false) {
         "M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" +
             "M12.5 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 4h1.5c2 0 2 4 4.5 4M5 12h1.5c2 0 2-4 4.5-4",
     ),
+    /** Round 8's archive (icons.js): what became of a contract put away. */
+    ARCHIVE("M2 3h12v3H2zM3 6v7h10V6M6.5 9h3"),
 }
 
 /** [glyph] at the icon size, in [color]. Decorative: whatever holds it names it. */

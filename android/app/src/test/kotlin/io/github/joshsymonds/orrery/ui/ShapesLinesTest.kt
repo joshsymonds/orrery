@@ -201,15 +201,6 @@ class ShapesLinesTest {
     }
 
     @Test
-    fun runningTaskLineEndsWithRunning() {
-        composeRule.setContent {
-            TaskLine(type = "agent", subagentType = "Explore", description = "Find every caller of keeperFor", status = "running")
-        }
-
-        composeRule.onNodeWithTag("line:task").assertTextContains("running")
-    }
-
-    @Test
     fun errorNoticeLineDrawsItsLabelTextAndFailedMark() {
         composeRule.setContent {
             NoticeLine(ConvoEntry.Notice(sort = "task", text = "The API refused the request.", error = true))

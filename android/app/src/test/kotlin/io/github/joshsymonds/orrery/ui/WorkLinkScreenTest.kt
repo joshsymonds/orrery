@@ -2,7 +2,6 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -13,7 +12,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
@@ -243,7 +241,7 @@ class WorkLinkScreenTest {
     }
 
     // Round 8 (D11, audit 1 S10): a running thing's line opens its own sheet, where it opened the list of every task, and
-    // the line is lit while the sheet is open; its X closes the sheet and the line is no longer lit.
+    // the line is lit while the sheet is open; a real tap on its X closes the sheet and the line is no longer lit.
     @Test
     fun anActivityLineOpensItsRunningSheetAndIsLitWhileItIsOpen() {
         FakeOrreryServer().use { server ->
@@ -254,16 +252,16 @@ class WorkLinkScreenTest {
 
             composeRule.onNodeWithTag("activity:synthetic-agent").performClick()
 
-            awaitNode(hasTestTag(RUNNING_SHEET_TAG))
-            composeRule.onNodeWithTag("running-name", useUnmergedTree = true).assertTextEquals("agent · synthetic agent task")
-            composeRule.onNodeWithTag("running-pill", useUnmergedTree = true).assertTextEquals("running · 1:30")
+            awaitNode(hasTestTag("sheet-body:running:synthetic-agent"))
+            composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("agent · synthetic agent task")
+            composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true).assertTextEquals("running · 1:30")
             composeRule.onAllNodes(hasTestTag("list-head"), useUnmergedTree = true).assertCountEquals(0)
             composeRule.onNodeWithTag("activity:synthetic-agent").assertIsSelected()
 
-            composeRule.onNodeWithTag(RUNNING_CLOSE_TAG).performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.onNodeWithTag(SHEET_CLOSE_TAG).performClick()
 
             composeRule.awaitUntil("the running sheet closes") {
-                composeRule.onAllNodes(hasTestTag(RUNNING_SHEET_TAG), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+                composeRule.onAllNodes(hasTestTag("sheet-body:running:synthetic-agent"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
             }
             composeRule.onNodeWithTag("activity:synthetic-agent").assertIsNotSelected()
         }
