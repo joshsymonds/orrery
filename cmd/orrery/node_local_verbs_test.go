@@ -22,6 +22,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/enginehost"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
+	"github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1/fleetv1connect"
 	"github.com/joshsymonds/orrery/internal/hostrelay"
 	"github.com/joshsymonds/orrery/internal/hosts"
 	"github.com/joshsymonds/orrery/internal/notice"
@@ -315,7 +316,7 @@ func TestNodeLocalVerbsSeenReportArrivesAsHostB(t *testing.T) {
 	if got.seen == 0 {
 		t.Fatal("router recorded seen time 0")
 	}
-	requireForwardCalls(t, ctrl.calls, nodeCall{procedure: enginev1connect.FleetReportSeenProcedure, host: "b"})
+	requireForwardCalls(t, ctrl.calls, nodeCall{procedure: fleetv1connect.FleetReportSeenProcedure, host: "b"})
 }
 
 // TestNodeLocalVerbsNoticesStreamTheController checks that `orrery notices` run on agent b prints the controller's desk
