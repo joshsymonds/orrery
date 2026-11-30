@@ -328,9 +328,9 @@ func TestDeliverNowEscapeCancelledStepEndPendingWaitsSpeakThenWrittenOnceAfterSa
 }
 
 // TestDeliverNowUnstartedStepEndAtProcessEndUnmarkedThenWrittenOnceOnResume has a step end queued behind a DIEQUEUED
-// turn, whose process exits on its own without starting that line. The step end is unmarked once the exit is recorded.
-// The next pass resumes the session and writes the step end once, to the resumed process. A further pass writes
-// nothing.
+// turn, whose process exits on its own without starting that line. The step end is unmarked once the exit is recorded,
+// and the session is stopped, so a pass does not resume it and writes nothing. The owner's Say resumes the session, and
+// the next pass writes the step end once, to the resumed process. A further pass writes nothing.
 func TestDeliverNowUnstartedStepEndAtProcessEndUnmarkedThenWrittenOnceOnResume(t *testing.T) {
 	t.Parallel()
 	m, path := newTestManager(t, fakeClaudePath(t))
@@ -354,7 +354,7 @@ func TestDeliverNowUnstartedStepEndAtProcessEndUnmarkedThenWrittenOnceOnResume(t
 	// The fake reads the step end, queues it and exits on its own.
 	awaitStepEndWrites(t, m, dir, 1)
 	waitHistory(t, engineOf(m), path, id, "the process's exit", func(h store.EngineHistory) bool {
-		return h.State == "failed"
+		return h.State == "stopped"
 	})
 	waitUntil(t, engineOf(m), "the exited session to leave the manager", func() bool {
 		_, err := m.live(id)
@@ -369,6 +369,18 @@ func TestDeliverNowUnstartedStepEndAtProcessEndUnmarkedThenWrittenOnceOnResume(t
 		t.Fatalf("step ends read by the exited process = %d, want 1", exited)
 	}
 
+	// A pass of the stopped session writes nothing, and the step end stays unmarked.
+	pass.Pass(t.Context())
+	if got := stepEndWrites(t, dir); got != exited {
+		t.Fatalf("step ends read after a pass of the stopped session = %d, want %d", got, exited)
+	}
+	if eventMarked(t, s, id) {
+		t.Fatal("step end marked by a pass of the stopped session")
+	}
+	// The owner's Say resumes the session, and the pass then writes the step end once, to the resumed process.
+	if n := sayMarker(t, m, dir, id, "owner resume", "p-resume"); n != exited {
+		t.Fatalf("step ends read before the owner's Say = %d, want %d", n, exited)
+	}
 	pass.Pass(t.Context())
 	awaitStepEndWritesFrom(t, m, dir, exited, 1)
 	if args := fakeArgs(t, dir); len(args) != 2 {
@@ -378,10 +390,15 @@ func TestDeliverNowUnstartedStepEndAtProcessEndUnmarkedThenWrittenOnceOnResume(t
 		t.Fatal("step end not marked after the resumed process read it")
 	}
 	history := waitHistory(t, engineOf(m), path, id, "the resumed process's reply", func(h store.EngineHistory) bool {
-		return hasBlock(t, h, "fake reply 2") && h.State == string(protocol.StateDone)
+		return hasBlock(t, h, "fake reply 3") && h.State == string(protocol.StateDone)
 	})
 	// The unstarted write stays in the store, and the resumed process's write is a second prompt with the same id.
-	want := []deliveredPrompt{{Text: "DIEQUEUED"}, stepEndPrompt(), stepEndPrompt()}
+	want := []deliveredPrompt{
+		{Text: "DIEQUEUED"},
+		stepEndPrompt(),
+		{Text: "owner resume", PromptID: "p-resume", Sender: store.PromptSenderOwner},
+		stepEndPrompt(),
+	}
 	if got := enginePromptsOf(t, history); !reflect.DeepEqual(got, want) {
 		t.Fatalf("prompts = %+v, want %+v", got, want)
 	}
