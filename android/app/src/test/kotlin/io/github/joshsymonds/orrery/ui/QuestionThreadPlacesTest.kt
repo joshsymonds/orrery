@@ -115,7 +115,7 @@ class QuestionThreadPlacesTest {
      * Streams the headless session [SESSION_ID], whose transcript holds the Director's asked record of question Q1 about the
      * design, and serves the design the conversation works with its question open. An answer that lands settles it.
      */
-    private fun serveSessionAndDesign(server: FakeOrreryServer) {
+    private fun serveSessionAndDesign(server: FakeOrreryServer, later: List<ConversationItemProto> = emptyList()) {
         val asked = ConversationItemProto.newBuilder()
             .setKind("design")
             .setTime(ASKED)
@@ -134,6 +134,7 @@ class QuestionThreadPlacesTest {
             .setSeq(1L)
             .setState(ConversationState.newBuilder().setOrigin("synthetic origin").setSession(session).build())
             .addItems(asked)
+            .addAllItems(later)
             .build()
         server.route(WATCH_PATH) { Reply.Stream(listOf(delta), StreamEnd.Open) }
 
@@ -293,6 +294,31 @@ class QuestionThreadPlacesTest {
         }
     }
 
+    @Test
+    fun anAnswersRecordReadsHowItWasSettledFromTheDesignAndItsLinkOpensTheDesignAsTheSheet() {
+        stored.set(settledBy(SPLIT, accept = true))
+        val answered = ConversationItemProto.newBuilder()
+            .setKind("design")
+            .setTime(ASKED + 30)
+            .setText("answered\n$SPLIT")
+            .setDesign(EngineDesign.newBuilder().setDesign(DESIGN_ID).setWhat("answered").addIds(QUESTION_KEY))
+            .build()
+        FakeOrreryServer().use { server ->
+            serveSessionAndDesign(server, later = listOf(answered))
+            setSession(server)
+
+            composeRule.awaitUntil("the answer's record says how it was settled") {
+                composeRule.onAllNodes(
+                    hasText("$QUESTION_KEY settled: $SPLIT. · you accepted the recommendation"),
+                    useUnmergedTree = true,
+                ).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("design-ref").performClick()
+
+            awaitTag(DESIGN_BODY_TAG)
+        }
+    }
+
     /** A design item of the transcript, its record saying [what] about [ids]. */
     private fun designItem(what: String, ids: List<String>) = ConversationItem(
         kind = "design",
@@ -307,8 +333,10 @@ class QuestionThreadPlacesTest {
         designIds = ids,
     )
 
+    // Re-specified for round 8 (BUILD-GAPS 4, audit J1): a design's record that is not an asking was drawn as nothing; it
+    // is now its one-line record. An asking that names no question still draws nothing.
     @Test
-    fun anAskedDesignItemBecomesADesignQuestionEntryAndOtherDesignItemsDrawNothing() {
+    fun anAskedDesignItemBecomesADesignQuestionEntryAndOtherDesignItemsBecomeTheirRecords() {
         val entries = foldConversation(
             listOf(
                 designItem(what = "asked", ids = listOf(QUESTION_KEY)),
@@ -319,7 +347,16 @@ class QuestionThreadPlacesTest {
             zone = ZoneId.of("UTC"),
         )
 
-        assertEquals(listOf(ConvoEntry.DesignQuestion(DESIGN_ID, QUESTION_KEY, ASKED)), entries)
-        assertEquals(listOf("design-question:$DESIGN_ID:$QUESTION_KEY"), entryKeys(entries))
+        assertEquals(
+            listOf(
+                ConvoEntry.DesignQuestion(DESIGN_ID, QUESTION_KEY, ASKED),
+                ConvoEntry.DesignRecord(DESIGN_ID, "answered", listOf(QUESTION_KEY), "", ASKED),
+            ),
+            entries,
+        )
+        assertEquals(
+            listOf("design-question:$DESIGN_ID:$QUESTION_KEY", "design-record:$ASKED:$DESIGN_ID:answered:$QUESTION_KEY"),
+            entryKeys(entries),
+        )
     }
 }

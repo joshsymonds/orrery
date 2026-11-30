@@ -240,17 +240,19 @@ class ShapesScreensTest {
         }
     }
 
+    // Re-specified for round 8 (BUILD-GAPS 4 "no duplicate task line at the reader's foot", D1, audit I5): a running
+    // background task was also a task line at the transcript's foot; it is now only its activity line above the composer.
     @Test
-    fun backgroundTaskDrawsATaskLineWithItsWords() {
+    fun aRunningBackgroundTaskIsItsActivityLineAndNoLineOfTheTranscript() {
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("working", listOf(backgroundTask())))))
             setScreen(server)
 
-            composeRule.awaitExactlyOne(hasTestTag("line:task"))
-            composeRule.onNodeWithTag("line:task")
+            composeRule.awaitExactlyOne(hasTestTag("activity:synthetic-task"))
+            composeRule.onNodeWithTag("activity:synthetic-task")
                 .assertTextContains("Explore")
                 .assertTextContains(SYNTHETIC_DESCRIPTION)
-                .assertTextContains("running")
+            composeRule.onAllNodesWithTag("line:task").assertCountEquals(0)
         }
     }
 

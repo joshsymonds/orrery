@@ -69,6 +69,15 @@ enum class Glyph(val path: String, val filled: Boolean = false) {
     CLOCK("M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3l2 1.5"),
     /** Round 8's goal icon: what a thing is for. */
     GOAL("M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"),
+    /** Round 8's marks of a design's records in the transcript (icons.js): the owner, the Director, a steelman pass. */
+    PERSON("M8 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4"),
+    AGENT("M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.5-1.5z"),
+    STEEL("M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4zM5.8 8l1.6 1.6 2.9-3.2"),
+    /** Round 8's doc, check, cross and archive (icons.js): a contract, and what became of it. */
+    DOC("M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 11h4"),
+    CHECK("M3.5 8.5l3 3 6-7"),
+    CROSS("M4.5 4.5l7 7M11.5 4.5l-7 7"),
+    ARCHIVE("M2 3h12v3H2zM3 6v7h10V6M6.5 9h3"),
 }
 
 /** [glyph] at the icon size, in [color]. Decorative: whatever holds it names it. */
