@@ -48,13 +48,19 @@ type Design struct {
 	Created                       time.Time
 }
 
+// DesignEdgeReason is one contract a contract starts after, with the reason it starts after it, "" when none is given.
+type DesignEdgeReason struct {
+	After, Reason string
+}
+
 // DesignContract is one contract of a design as the design's record shows it. Position is its place in the design's
-// order, and After names the contracts it starts after. Epic and EpicPhase name the epic the contract has, and are ""
-// when it has none.
+// order, and After names the contracts it starts after, with StartsAfter giving the same edges each with its reason, in
+// the same order. Epic and EpicPhase name the epic the contract has, and are "" when it has none.
 type DesignContract struct {
 	ID, Title, Repository, State string
 	Position                     int64
 	After                        []string
+	StartsAfter                  []DesignEdgeReason
 	Epic, EpicPhase              string
 }
 
@@ -207,12 +213,13 @@ func (s *Store) ProposeContractInDesign(ctx context.Context, designID, id string
 	})
 }
 
-// AddDesignEdge records at the given time that a contract starts after another, both contracts of one design. It
-// returns an error that matches ErrNoDesign when no design has the design id, ErrDesignMember when the contract is not
-// in the design or the after contract is in no design, ErrDesignAcross when the after contract is in another design,
-// and ErrDesignCycle when the edge would close a cycle of starts-after edges, a self edge included. An edge already
-// stored writes nothing and returns nil. It stores nothing on an error.
-func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after string, at time.Time) error {
+// AddDesignEdge records at the given time that a contract starts after another, both contracts of one design, with
+// reason as why. It returns an error that matches ErrNoDesign when no design has the design id, ErrDesignMember when
+// the contract is not in the design or the after contract is in no design, ErrDesignAcross when the after contract is
+// in another design, and ErrDesignCycle when the edge would close a cycle of starts-after edges, a self edge included.
+// An edge already stored has its reason replaced when reason is not empty, and writes nothing when it is empty; either
+// way it returns nil. It stores nothing on an error.
+func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := requireDesign(ctx, queries, designID); err != nil {
 			return err
@@ -242,6 +249,14 @@ func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after str
 			return fmt.Errorf("list edges of design %s: %w", designID, err)
 		}
 		if hasDesignEdge(edges, contract, after) {
+			if reason == "" {
+				return nil
+			}
+			if err = queries.SetDesignEdgeReason(ctx, sqlcgen.SetDesignEdgeReasonParams{
+				Reason: reason, Contract: contract, After: after,
+			}); err != nil {
+				return fmt.Errorf("set reason of edge of contract %s in design %s: %w", contract, designID, err)
+			}
 			return nil
 		}
 		if path := startsAfterPath(edges, after, contract); path != nil {
@@ -249,7 +264,7 @@ func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after str
 			return fmt.Errorf("design %s: %s: %w", designID, strings.Join(cycle, " -> "), ErrDesignCycle)
 		}
 		if err = queries.InsertDesignEdge(ctx, sqlcgen.InsertDesignEdgeParams{
-			Design: designID, Contract: contract, After: after, Created: at.Unix(),
+			Design: designID, Contract: contract, After: after, Created: at.Unix(), Reason: reason,
 		}); err != nil {
 			return fmt.Errorf("insert edge of contract %s in design %s: %w", contract, designID, err)
 		}
@@ -449,8 +464,12 @@ func readDesignRows(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.D
 		return DesignRecord{}, fmt.Errorf("list edges of design %s: %w", row.ID, err)
 	}
 	afters := make(map[string][]string)
+	startsAfter := make(map[string][]DesignEdgeReason)
 	for _, edge := range edges {
 		afters[edge.Contract] = append(afters[edge.Contract], edge.After)
+		startsAfter[edge.Contract] = append(
+			startsAfter[edge.Contract], DesignEdgeReason{After: edge.After, Reason: edge.Reason},
+		)
 	}
 	conversation, err := workingConversation(ctx, queries, row.ID, row.Conversation)
 	if err != nil {
@@ -466,7 +485,8 @@ func readDesignRows(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.D
 	for _, member := range members {
 		record.Contracts = append(record.Contracts, DesignContract{
 			ID: member.Contract, Title: member.Title, Repository: member.Repository, State: member.State,
-			Position: member.Position, After: afters[member.Contract], Epic: member.Epic, EpicPhase: member.EpicPhase,
+			Position: member.Position, After: afters[member.Contract], StartsAfter: startsAfter[member.Contract],
+			Epic: member.Epic, EpicPhase: member.EpicPhase,
 		})
 	}
 	record.State = DesignState(record)

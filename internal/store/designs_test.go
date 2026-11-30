@@ -57,10 +57,10 @@ func TestDesignEdgesWithinDesignStored(t *testing.T) {
 		t, s, design, second, designProposal("/work/synthetic-repo", "Second contract", contractProposedAt+5),
 	)
 
-	if err := s.AddDesignEdge(ctx, design, second, first, time.Unix(contractProposedAt+10, 0)); err != nil {
+	if err := s.AddDesignEdge(ctx, design, second, first, "", time.Unix(contractProposedAt+10, 0)); err != nil {
 		t.Fatalf("AddDesignEdge: %v", err)
 	}
-	if err := s.AddDesignEdge(ctx, design, second, first, time.Unix(contractProposedAt+20, 0)); err != nil {
+	if err := s.AddDesignEdge(ctx, design, second, first, "", time.Unix(contractProposedAt+20, 0)); err != nil {
 		t.Fatalf("AddDesignEdge of a stored edge: %v", err)
 	}
 
@@ -71,7 +71,7 @@ func TestDesignEdgesWithinDesignStored(t *testing.T) {
 		},
 		{
 			ID: second, Title: "Second contract", Repository: "/work/synthetic-repo", State: store.ContractProposed,
-			Position: 2, After: []string{first},
+			Position: 2, After: []string{first}, StartsAfter: []store.DesignEdgeReason{{After: first}},
 		},
 	}
 	got, err := s.Design(ctx, design)
@@ -107,7 +107,7 @@ func TestDesignEdgesAcrossDesignsRefused(t *testing.T) {
 		t, s, right, rightContract, designProposal("/work/synthetic-repo", "Right contract", contractProposedAt),
 	)
 
-	err := s.AddDesignEdge(ctx, left, leftContract, rightContract, time.Unix(contractProposedAt+10, 0))
+	err := s.AddDesignEdge(ctx, left, leftContract, rightContract, "", time.Unix(contractProposedAt+10, 0))
 	if !errors.Is(err, store.ErrDesignAcross) {
 		t.Fatalf("AddDesignEdge across designs = %v, want ErrDesignAcross", err)
 	}
@@ -138,14 +138,14 @@ func TestDesignEdgesCycleRefused(t *testing.T) {
 	proposeInDesign(t, s, design, a, designProposal("/work/synthetic-repo", "Cycle contract A", contractProposedAt))
 	proposeInDesign(t, s, design, b, designProposal("/work/synthetic-repo", "Cycle contract B", contractProposedAt+5))
 	proposeInDesign(t, s, design, c, designProposal("/work/synthetic-repo", "Cycle contract C", contractProposedAt+10))
-	if err := s.AddDesignEdge(ctx, design, b, a, time.Unix(contractProposedAt+20, 0)); err != nil {
+	if err := s.AddDesignEdge(ctx, design, b, a, "", time.Unix(contractProposedAt+20, 0)); err != nil {
 		t.Fatalf("AddDesignEdge b after a: %v", err)
 	}
-	if err := s.AddDesignEdge(ctx, design, c, b, time.Unix(contractProposedAt+30, 0)); err != nil {
+	if err := s.AddDesignEdge(ctx, design, c, b, "", time.Unix(contractProposedAt+30, 0)); err != nil {
 		t.Fatalf("AddDesignEdge c after b: %v", err)
 	}
 
-	err := s.AddDesignEdge(ctx, design, a, c, time.Unix(contractProposedAt+40, 0))
+	err := s.AddDesignEdge(ctx, design, a, c, "", time.Unix(contractProposedAt+40, 0))
 	if !errors.Is(err, store.ErrDesignCycle) {
 		t.Fatalf("AddDesignEdge closing a cycle = %v, want ErrDesignCycle", err)
 	}
@@ -154,7 +154,7 @@ func TestDesignEdgesCycleRefused(t *testing.T) {
 		t.Fatalf("refusal %q does not name the cycle %s", err, cycle)
 	}
 
-	err = s.AddDesignEdge(ctx, design, b, b, time.Unix(contractProposedAt+50, 0))
+	err = s.AddDesignEdge(ctx, design, b, b, "", time.Unix(contractProposedAt+50, 0))
 	if !errors.Is(err, store.ErrDesignCycle) {
 		t.Fatalf("AddDesignEdge self edge = %v, want ErrDesignCycle", err)
 	}
@@ -177,11 +177,11 @@ func TestDesignEdgesCycleRefused(t *testing.T) {
 		},
 		{
 			ID: b, Title: "Cycle contract B", Repository: "/work/synthetic-repo", State: store.ContractProposed,
-			Position: 2, After: []string{a},
+			Position: 2, After: []string{a}, StartsAfter: []store.DesignEdgeReason{{After: a}},
 		},
 		{
 			ID: c, Title: "Cycle contract C", Repository: "/work/synthetic-repo", State: store.ContractProposed,
-			Position: 3, After: []string{b},
+			Position: 3, After: []string{b}, StartsAfter: []store.DesignEdgeReason{{After: b}},
 		},
 	}
 	if !reflect.DeepEqual(got.Contracts, want) {
@@ -201,7 +201,7 @@ func TestStoreDesignsReadBack(t *testing.T) {
 	newDesign(t, s, design)
 	proposeInDesign(t, s, design, member, designProposal("/work/synthetic-repo", "Local contract", contractProposedAt))
 	proposeInDesign(t, s, design, other, designProposal("/work/other-repo", "Remote contract", contractProposedAt+5))
-	if err := s.AddDesignEdge(ctx, design, other, member, time.Unix(contractProposedAt+6, 0)); err != nil {
+	if err := s.AddDesignEdge(ctx, design, other, member, "", time.Unix(contractProposedAt+6, 0)); err != nil {
 		t.Fatalf("AddDesignEdge: %v", err)
 	}
 	if err := s.AcceptContract(
@@ -228,7 +228,7 @@ func TestStoreDesignsReadBack(t *testing.T) {
 			},
 			{
 				ID: other, Title: "Remote contract", Repository: "/work/other-repo", State: store.ContractProposed,
-				Position: 2, After: []string{member},
+				Position: 2, After: []string{member}, StartsAfter: []store.DesignEdgeReason{{After: member}},
 			},
 		},
 	}
@@ -313,14 +313,14 @@ func TestDesignMembershipAndIDRefusals(t *testing.T) {
 			return s.ProposeContractInDesign(ctx, missing, fresh, syntheticProposal(contractWriter, contractProposedAt))
 		}},
 		{"edge in an unknown design", store.ErrNoDesign, func() error {
-			return s.AddDesignEdge(ctx, missing, member, loner, at)
+			return s.AddDesignEdge(ctx, missing, member, loner, "", at)
 		}},
 		{"read an unknown design", store.ErrNoDesign, func() error {
 			_, err := s.Design(ctx, missing)
 			return err
 		}},
 		{"edge from a contract in no design", store.ErrDesignMember, func() error {
-			return s.AddDesignEdge(ctx, design, loner, member, at)
+			return s.AddDesignEdge(ctx, design, loner, member, "", at)
 		}},
 		{"create a design with a contract's id", store.ErrDesignExists, func() error {
 			return s.CreateDesign(
@@ -355,5 +355,78 @@ func TestDesignMembershipAndIDRefusals(t *testing.T) {
 	}
 	if len(got.Contracts) != 1 || got.Contracts[0].ID != member || len(got.Contracts[0].After) != 0 {
 		t.Fatalf("refused calls changed the design: contracts = %+v, want only %s", got.Contracts, member)
+	}
+}
+
+// TestStartAfterReasonStored asserts that AddDesignEdge stores the reason of a new edge and serves it with the edge
+// through Design and the Reader, that an edge ordered with no reason is served with "", that ordering a stored edge
+// again with a reason replaces its reason, and that ordering it again with none keeps the reason it has.
+func TestStartAfterReasonStored(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, path := openEpicCallStore(t)
+	const design = "orrery-4d5e6f7/design-reason"
+	const (
+		first  = "orrery-4d5e6f7/contract-first"
+		second = "orrery-4d5e6f7/contract-second"
+		third  = "orrery-4d5e6f7/contract-third"
+	)
+	const secondReason, thirdReason = "Second reads the first's schema", "Third waits for the first"
+	newDesign(t, s, design)
+	proposeInDesign(t, s, design, first, designProposal("/work/synthetic-repo", "First contract", contractProposedAt))
+	proposeInDesign(
+		t, s, design, second, designProposal("/work/synthetic-repo", "Second contract", contractProposedAt+5),
+	)
+	proposeInDesign(
+		t, s, design, third, designProposal("/work/synthetic-repo", "Third contract", contractProposedAt+6),
+	)
+
+	order := func(contract, reason string, n int64) {
+		t.Helper()
+		if err := s.AddDesignEdge(ctx, design, contract, first, reason, time.Unix(contractProposedAt+n, 0)); err != nil {
+			t.Fatalf("AddDesignEdge %s after %s with reason %q: %v", contract, first, reason, err)
+		}
+	}
+	order(second, secondReason, 10)
+	order(third, "", 20)
+	midway, err := s.Design(ctx, design)
+	if err != nil {
+		t.Fatalf("Design midway: %v", err)
+	}
+	if got := midway.Contracts[2].StartsAfter; !reflect.DeepEqual(got, []store.DesignEdgeReason{{After: first}}) {
+		t.Fatalf("edge ordered with no reason serves %+v, want its empty reason", got)
+	}
+	order(third, thirdReason, 30)
+	order(second, "", 40)
+
+	want := []store.DesignContract{
+		{
+			ID: first, Title: "First contract", Repository: "/work/synthetic-repo", State: store.ContractProposed,
+			Position: 1,
+		},
+		{
+			ID: second, Title: "Second contract", Repository: "/work/synthetic-repo", State: store.ContractProposed,
+			Position: 2, After: []string{first},
+			StartsAfter: []store.DesignEdgeReason{{After: first, Reason: secondReason}},
+		},
+		{
+			ID: third, Title: "Third contract", Repository: "/work/synthetic-repo", State: store.ContractProposed,
+			Position: 3, After: []string{first},
+			StartsAfter: []store.DesignEdgeReason{{After: first, Reason: thirdReason}},
+		},
+	}
+	got, err := s.Design(ctx, design)
+	if err != nil {
+		t.Fatalf("Design: %v", err)
+	}
+	if !reflect.DeepEqual(got.Contracts, want) {
+		t.Fatalf("Design contracts = %+v, want %+v", got.Contracts, want)
+	}
+	fromReader, err := store.NewReader(path).Design(ctx, design)
+	if err != nil {
+		t.Fatalf("Reader.Design: %v", err)
+	}
+	if !reflect.DeepEqual(fromReader.Contracts, want) {
+		t.Fatalf("Reader.Design contracts = %+v, want %+v", fromReader.Contracts, want)
 	}
 }

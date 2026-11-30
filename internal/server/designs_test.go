@@ -70,7 +70,7 @@ func seedDesignOfTwo(t *testing.T, st *store.Store) {
 	if err := st.ProposeContractInDesign(ctx, designTwoID, designSecondID, second); err != nil {
 		t.Fatalf("ProposeContractInDesign second: %v", err)
 	}
-	if err := st.AddDesignEdge(ctx, designTwoID, designSecondID, designFirstID, time.Unix(designTime, 0)); err != nil {
+	if err := st.AddDesignEdge(ctx, designTwoID, designSecondID, designFirstID, "", time.Unix(designTime, 0)); err != nil {
 		t.Fatalf("AddDesignEdge: %v", err)
 	}
 }
@@ -102,6 +102,7 @@ func wantDesignOfTwo() *orreryv1.Design {
 			{
 				Id: designSecondID, Title: designSecondTitle, Repository: "/synthetic/repo", State: "proposed",
 				Position: 2, After: []string{designFirstID},
+				StartsAfter: []*orreryv1.DesignStartAfter{{After: designFirstID}},
 			},
 		},
 	}
