@@ -13,6 +13,7 @@ import type {
   DesignLedgerItem,
   DesignLogLine,
   DesignQuestion,
+  DesignRowRef,
   DesignStage,
   DesignStep,
   DesignsGetResponse,
@@ -349,6 +350,22 @@ export function discoveryItemsOf(stage: DesignStage): DesignLedgerItem[] {
 
 export function closureItemsOf(stage: DesignStage): DesignLedgerItem[] {
   return stage.ledger.filter((item) => item.origin === "closure");
+}
+
+// AffectsGroup is the rows a finding affects in one contract.
+export interface AffectsGroup {
+  contract: string;
+  rows: string[];
+}
+
+// affectsGroupsOf groups the rows an item affects by their contract: each contract once, in the order the rows first name
+// it, with its rows in the order they are given.
+export function affectsGroupsOf(rows: readonly DesignRowRef[]): AffectsGroup[] {
+  const groups = new Map<string, string[]>();
+  for (const { contract, row } of rows) {
+    groups.set(contract, [...(groups.get(contract) ?? []), row]);
+  }
+  return [...groups].map(([contract, ids]) => ({ contract, rows: ids }));
 }
 
 // waitingFindingsOf are the findings that wait on the owner: open in a ledger that is not frozen.
