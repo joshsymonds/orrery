@@ -4,6 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
+	"net/url"
+	"path"
 	"slices"
 	"strings"
 
@@ -16,6 +19,16 @@ var ErrNoContext = errors.New("gateway: no such context")
 // contextPrefix is how a request names the context it wants: /ctx/work/v1/messages asks the work context for
 // /v1/messages.
 const contextPrefix = "/ctx"
+
+// anthropicBaseURLEnv is the environment variable that names the base URL a Claude process sends its requests to.
+const anthropicBaseURLEnv = "ANTHROPIC_BASE_URL"
+
+// directoryScheme is the scheme of the base URL an orrery call names its directory in.
+const directoryScheme = "http"
+
+// directoryPrefix is how an orrery call names the directory of its conversation: /dir/<escaped directory> leads a
+// request path, before any /ctx/<name>.
+const directoryPrefix = "/dir/"
 
 // Observation is the identity a marked subagent's request reports: the agent id and agent type that Claude Code sends
 // in its x-claude-code-agent-id and x-claude-code-agent-type headers.
@@ -60,6 +73,68 @@ func SplitContext(path string) (name, rest string) {
 		return "", path
 	}
 	return segment, "/" + tail
+}
+
+// SplitDirectory separates the directory segment a request path leads with from the path after it. A path that begins
+// with /dir/<escaped> names a directory: escaped is that segment as it arrived, which url.PathEscape made of the
+// directory, so a slash inside the directory never ends the segment, and rest is the path after the segment, which
+// keeps any /ctx/<name> prefix. A path that is only /dir/<escaped> continues as /. Any other path names no directory, so
+// ok is false and rest is the path itself.
+func SplitDirectory(requestPath string) (escaped, rest string, ok bool) {
+	after, found := strings.CutPrefix(requestPath, directoryPrefix)
+	if !found {
+		return "", requestPath, false
+	}
+	segment, tail, _ := strings.Cut(after, "/")
+
+	return segment, "/" + tail, true
+}
+
+// DirectoryBaseURL returns the base URL an orrery call about a conversation in dir sends its requests to: baseURL with
+// the /dir/<escaped dir> segment ahead of its own path, so that the gateway resolves the call by dir. The segment is
+// added only to an http base URL on a loopback host, since the gateway honors it only from a loopback peer, and only
+// for an absolute dir. Any other base URL, and any other dir, is returned as it is, as is an empty base URL.
+func DirectoryBaseURL(baseURL, dir string) string {
+	if !path.IsAbs(dir) {
+		return baseURL
+	}
+	base, err := url.Parse(baseURL)
+	if err != nil || base.Scheme != directoryScheme || !isLoopbackHost(base.Hostname()) {
+		return baseURL
+	}
+	directed := base.Scheme + "://" + base.Host + directoryPrefix + url.PathEscape(dir) + base.EscapedPath()
+	if base.RawQuery != "" {
+		directed += "?" + base.RawQuery
+	}
+
+	return directed
+}
+
+// NameDirectory returns the base URL and the env an orrery call about a conversation in dir runs with: baseURL with its
+// directory named as DirectoryBaseURL names it, and env with its ANTHROPIC_BASE_URL set to that same URL, so that the
+// call's settings and its process name one base URL. Both are returned unchanged when DirectoryBaseURL leaves baseURL as
+// it is.
+func NameDirectory(baseURL string, env map[string]string, dir string) (string, map[string]string) {
+	directed := DirectoryBaseURL(baseURL, dir)
+	if directed == baseURL {
+		return baseURL, env
+	}
+	named := make(map[string]string, len(env)+1)
+	maps.Copy(named, env)
+	named[anthropicBaseURLEnv] = directed
+
+	return directed, named
+}
+
+// isLoopbackHost reports whether host, a host name or an IP address without its port, is the loopback host. The gateway
+// listens on 127.0.0.1, so a peer that reaches it from localhost is a loopback peer.
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+
+	return ip != nil && ip.IsLoopback()
 }
 
 // Resolve selects the seat a request goes through. contextName names the route context, and empty means

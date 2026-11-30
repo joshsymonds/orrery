@@ -44,6 +44,8 @@ const (
 	msgContextUnknown    = "gateway: the request names a context the route registry does not define"
 	msgRegistryInvalid   = "gateway: the route registry names a seat it does not define"
 	msgAccountUnresolved = "gateway: the account the request runs on could not be resolved"
+	msgDirectoryPeer     = "gateway: the directory path is honored only from a loopback peer"
+	msgDirectoryInvalid  = "gateway: the directory path names no absolute directory"
 	msgSeatNotForwarded  = "gateway: the seat the request resolved to is not served yet"
 	msgCallerKeyRefused  = "gateway: the request does not present the caller key the seat requires"
 	msgSeatUpstreamBad   = "gateway: the seat's upstream is not an absolute http or https URL"
@@ -78,8 +80,18 @@ type errorPayload struct {
 
 // ServeHTTP serves one request to the gateway. The request is admitted first, so that no more than
 // requestAdmissionCapacity are served at once. It is then served from the route registry Load read: the context its
-// path names and the seat that context chooses for its model and subagent identity answer it.
+// path names and the seat that context chooses for its model and subagent identity answer it. A leading /dir/<escaped>
+// segment names the request's directory, honored from a loopback peer only, and the request continues without it.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	bound, ok := g.bindPathDirectory(w, r)
+	if !ok {
+		return
+	}
+	g.serve(w, bound)
+}
+
+// serve serves a request whose leading directory segment, if it had one, is bound to its context. See ServeHTTP.
+func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 	if !g.tryAdmission() {
 		g.refuseOverload(w, r)
 		return
