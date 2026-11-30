@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 
+	"github.com/joshsymonds/orrery/internal/accountroute"
 	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/llmroutes"
 	"github.com/joshsymonds/orrery/internal/ratecard"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // answerCaptureBytes caps the answer one request keeps for its ledger row, at 16 MiB. A stream reports its usage at its
@@ -23,30 +27,45 @@ type ledgerRecord struct {
 	res Resolution
 }
 
-// startRecord writes the Start of a request, before the seat serves it. The request's account is the one its pin names
-// when the pin applied, else the default account, which is empty for the caller's own login; the caller's own account,
-// which metadata.user_id names, is recorded beside it. A failed Start is logged with the request's seat and context, and
-// returns nil, so that the request is served all the same.
+// placement is where one request is placed: the directory it resolves to, and the account that directory uses with the
+// pin that holds it. The directory is the empty string when the request resolves to none.
+type placement struct {
+	directory string
+	route     accountroute.Resolution
+}
+
+// startRecord writes the Start of a request, before the seat serves it. The request's account is the one recordedAccount
+// names. Its directory, the pin that held it and the account its directory resolved to are recorded as place says, except
+// that a header pin, which is pin when it was honored, leaves the pinned_by column empty. The caller's own account, which
+// metadata.user_id names, is recorded beside it, for the ledger to fall back on. A failed Start is logged with the
+// request's seat and context, and returns nil, so that the request is served all the same.
 func (g *Gateway) startRecord(
 	ctx context.Context,
 	header http.Header,
 	body []byte,
 	res Resolution,
-	pin, defaultAccount string,
+	place placement,
+	pin string,
+	accounts map[string]store.AccountRouting,
 ) *ledgerRecord {
-	account := defaultAccount
+	var pinnedAccount, pinnedBy string
 	if pin != "" {
-		account = header.Get(accountPinHeader)
+		pinnedAccount = header.Get(accountPinHeader)
+	} else {
+		pinnedBy = place.route.Pin
 	}
 	callerAccount, session := Caller(body)
 	start := ledger.Start{
-		Account:        account,
-		CallerAccount:  callerAccount,
-		Seat:           res.SeatID,
-		Context:        res.Context.ID,
-		RequestedModel: requestModel(body),
-		ClaudeSession:  session,
-		StartedAt:      g.clock.Now().Unix(),
+		Account:         recordedAccount(res.SeatID, pinnedAccount, place.route.Account, accounts),
+		CallerAccount:   callerAccount,
+		Seat:            res.SeatID,
+		Context:         res.Context.ID,
+		RequestedModel:  requestModel(body),
+		ClaudeSession:   session,
+		Directory:       place.directory,
+		PinnedBy:        pinnedBy,
+		ResolvedAccount: place.route.Account,
+		StartedAt:       g.clock.Now().Unix(),
 	}
 	if observed := observeSubagent(header); observed != nil {
 		start.AgentID = observed.AgentID
@@ -62,6 +81,27 @@ func (g *Gateway) startRecord(
 	}
 
 	return &ledgerRecord{id: id, res: res}
+}
+
+// recordedAccount is the account a request is recorded under, as the ledger's Start takes it. It is the billed account
+// whose seat served the request, else the account a header pin chose, else the subscription account the request's
+// directory resolved to. It is the empty string when none of these applies, and the ledger then records the caller's own
+// account. A billed account the directory resolved to is not recorded for a request another seat served, since its spend
+// belongs to the seat that served it.
+func recordedAccount(served, pinned, resolved string, accounts map[string]store.AccountRouting) string {
+	for _, id := range slices.Sorted(maps.Keys(accounts)) {
+		if acct := accounts[id]; acct.Kind == store.KindBilled && acct.Seat == served {
+			return id
+		}
+	}
+	if pinned != "" {
+		return pinned
+	}
+	if resolved != "" && accounts[resolved].Kind != store.KindBilled {
+		return resolved
+	}
+
+	return ""
 }
 
 // finishRecord writes the Finish of the request a record was started for, once the seat has served its answer. The
@@ -100,13 +140,7 @@ func (g *Gateway) finishRecord(ctx context.Context, rec *ledgerRecord, capture *
 // setListCosts prices a request at its resolved model's list price, in the four token kinds, from the rate card. A
 // model the card does not name has no list cost, so every one of the five costs stays nil.
 func setListCosts(finish *ledger.Finish, summary Summary) {
-	cost, ok := ratecard.Price(summary.ResolvedModel, ratecard.Usage{
-		Input:        summary.InputTokens,
-		Output:       summary.OutputTokens,
-		CacheRead:    summary.CacheReadTokens,
-		CacheWrite5m: summary.CacheWrite5mTokens,
-		CacheWrite1h: summary.CacheWrite1hTokens,
-	})
+	cost, ok := ratecard.Price(summary.ResolvedModel, cardUsage(summary))
 	if !ok {
 		return
 	}
