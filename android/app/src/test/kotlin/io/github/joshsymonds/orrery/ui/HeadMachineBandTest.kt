@@ -163,7 +163,7 @@ class HeadMachineBandTest {
         composeRule.onNodeWithTag(BAND_TAG).assertIsDisplayed()
         composeRule.onNode(hasTestTag("machine-host") and hasAnyAncestor(hasTestTag(BAND_TAG)), useUnmergedTree = true)
             .assertIsDisplayed()
-        composeRule.onNode(hasTestTag("host-unreachable") and hasAnyAncestor(hasTestTag(BAND_TAG)), useUnmergedTree = true)
+        composeRule.onNode(hasTestTag("host-unreachable") and hasAnyAncestor(hasTestTag(BAND_TAG)))
             .assertTextEquals("unreachable")
         composeRule.onAllNodesWithTag("meter:cpu", useUnmergedTree = true).assertCountEquals(0)
         composeRule.onNodeWithTag("head-dir").assertTextEquals("commonframe")

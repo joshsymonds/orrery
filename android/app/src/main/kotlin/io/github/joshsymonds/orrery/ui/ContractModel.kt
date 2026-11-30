@@ -42,12 +42,6 @@ fun leftItems(left: Left): List<String> = buildList {
     }
 }
 
-// bandText is the band line's words for what is left to settle.
-fun bandText(left: Left): String {
-    val items = leftItems(left)
-    return if (items.isEmpty()) "nothing left to settle" else items.joinToString("; ")
-}
-
 // footText is the foot line's sentence for what is left to settle.
 fun footText(left: Left): String {
     val items = leftItems(left)

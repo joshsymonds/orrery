@@ -7,12 +7,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
-/** How the conversation header shows on a phone: all of it, the folded line while reading older lines, or nothing. */
+/**
+ * How the conversation header shows on a phone: all of it, or its title row alone, while reading older lines or once the
+ * owner hid it.
+ */
 enum class HeadFold { OPEN, READING, HIDDEN }
 
 /**
- * The header's fold. The owner's hide wins; otherwise the header folds to its line while the reader is away from the
- * newest line and the owner has not tapped it open since.
+ * The header's fold. The owner's hide wins; otherwise the header folds to its title row while the reader is away from the
+ * newest line and the owner has not shown it again from More since.
  */
 fun headFold(hidden: Boolean, atNewest: Boolean, tapped: Boolean): HeadFold =
     when {

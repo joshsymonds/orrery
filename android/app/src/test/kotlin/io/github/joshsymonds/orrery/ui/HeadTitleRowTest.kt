@@ -93,7 +93,7 @@ class HeadTitleRowTest {
         setRow(host = "halyard", unreachable = true)
 
         composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool · on halyard")
-        composeRule.onNode(hasTestTag("host-unreachable") and hasAnyAncestor(hasTestTag("head-title")), useUnmergedTree = true)
+        composeRule.onNode(hasTestTag("host-unreachable") and hasAnyAncestor(hasTestTag("head-title")))
             .assertTextEquals("unreachable")
     }
 

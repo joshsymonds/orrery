@@ -592,7 +592,7 @@ class MainActivity : ComponentActivity() {
         data class Epic(val id: String, val open: EpicOpening? = null, val back: Screen = Panes) : Screen
 
         /**
-         * A contract, reached from its epic's summary, a notice's contract block, a conversation's tile, band line or
+         * A contract, reached from its epic's summary, a notice's contract block, a conversation's work link or
          * transcript line, or a contract row in the inbox tree: back returns to [back], which is the epic unless a
          * conversation or the inbox opened it. [live] is whether the contract's row controls and its actions are on, which
          * a conversation sets while it is not stopped or failed. [talk] is the conversation screen that a row's control or

@@ -125,16 +125,17 @@ internal fun StepTitleRow(
  * folded into what the screen holds, and a failed stream reconnects after the seq it holds, so the
  * conversation resumes where it stopped. A stream that ends without error reconnects the same way.
  *
- * The screen shows the session's head, whose title row names the work the session links: each design it works, and the
- * epics and contracts of its designs of one. A link opens its design, contract or epic as the phone sheet under the head,
- * over the chat, the activity lines and the dock; "+N" opens every design's block with the loose epics it steers. The
- * sheet's epic and contract bodies open a step, a task's phase or a contract through [onOpenStep], [onOpenPhase] and
- * [onOpenContract], and steer through [onSteered].
+ * The screen shows the session's head, whose title row names the work the session links (each design it works, the epics
+ * it steers and the contracts it proposed that no design holds) and whose machine's band draws the host it runs on. A link
+ * opens its design, contract or epic as the phone sheet under the head, over the chat, the activity lines and the dock;
+ * "+N" opens the list of every design and what has no design. The sheet's epic and contract bodies open a step, a task's
+ * phase or a contract through [onOpenStep], [onOpenPhase] and [onOpenContract], and steer through [onSteered].
  * The conversation follows with each unfinished main-thread block after the items (a thinking block as a line, a text
  * block as a live reply), its background tasks, and each message it sent that the conversation does not hold yet as a
  * sending block, then the open request's Ask after the last item. Above the dock its running tasks are lines (a line opens
- * its task's list, "and N more running" every running task's). The head's epics, designs and host are read while the
- * screen is started, and the head folds as the pane screen's does. The dock under the
+ * its task's running sheet and is lit while it is open, "and N more running" the list of every running task). The head's
+ * epics, designs and host are read while the screen is started, and the head folds as the pane screen's does. The dock
+ * under the
  * conversation says the session's state from the stream, with its controls and its queue; Send posts the
  * draft as a prompt through [SessionSender]. Reading the conversation marks the session seen.
  *
@@ -144,7 +145,7 @@ internal fun StepTitleRow(
  * end is the conversation's last block. [onOpenTask] is a task crumb's or chip's tap, with the phase the task is in.
  * [reason] is the listed row's summary, which the dock shows when the session failed.
  *
- * A contract the conversation shows (its band line, its transcript line) calls [onOpenContract] with its id
+ * A contract the conversation shows on a transcript line calls [onOpenContract] with its id
  * and whether it opens live. [about] is the row's About the dock shows; a send posts it as [aboutMessage] and then
  * calls [onClearAbout], and the dock's Not about this calls [onClearAbout] too.
  * A headless session that has stopped or failed, or a session no pane or headless session carries any more, while it
@@ -366,7 +367,7 @@ fun SessionScreen(
     var tapped by remember(sessionId) { mutableStateOf(false) }
     // Whether the reader is at the newest line, as the conversation view follows it.
     var atNewest by remember(sessionId) { mutableStateOf(true) }
-    // A tap on the folded line holds only until the reader next moves between the newest line and the rest.
+    // Show the header from More holds only until the reader next moves between the newest line and the rest.
     LaunchedEffect(atNewest) { tapped = false }
     val fold = headFold(hidden = headHidden.value, atNewest = atNewest, tapped = tapped)
     // The work link and the transcript line of a contract the conversation proposed open live while it runs. A transcript

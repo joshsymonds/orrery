@@ -45,7 +45,6 @@ private const val CONTRACTS_LIST_PATH = "/orrery.v1.Contracts/List"
 private const val CONTRACT_GET_PATH = "/orrery.v1.Contracts/Get"
 private const val DESIGNS_LIST_PATH = "/orrery.v1.Designs/List"
 private const val CONTRACT_TITLE = "Synthetic contract title"
-private const val DESIGN_ID = "synthetic-design"
 private const val CALL_ID = "synthetic-call"
 
 @RunWith(RobolectricTestRunner::class)
@@ -77,11 +76,13 @@ class ContractAddressTest {
     }
 
     /**
-     * A design of one the conversation works: its one contract, [RECORD_ID], with no epic made from it, so the design's
-     * work link opens the contract.
+     * The stand-in the server makes for the contract [RECORD_ID] the conversation proposed with no design: its id is its
+     * one contract's, with no epic made from it, so the contract's own work link opens it. Round 8 (audit 1 H12, audit 3
+     * G3): only the stand-in gives way to its contract; a real design of one contract, as this fixture once served under
+     * another id, is linked as a design.
      */
     private fun ofOneDesign(): Design = Design.newBuilder()
-        .setId(DESIGN_ID)
+        .setId(RECORD_ID)
         .setTitle("Synthetic design")
         .setConversation(CONTRACT_SESSION)
         .setCreated(NOW - 120)

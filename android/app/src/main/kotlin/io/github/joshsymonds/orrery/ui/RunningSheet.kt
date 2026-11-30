@@ -29,7 +29,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.github.joshsymonds.orrery.api.BackgroundTask
 import io.github.joshsymonds.orrery.api.ConversationItem
@@ -103,7 +108,7 @@ internal const val RUNNING_END_WORDS =
  */
 @Composable
 internal fun RunningSheet(thing: RunningThing, now: Long, onClose: () -> Unit, zone: ZoneId = ZoneId.systemDefault()) {
-    Popup(onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
+    Popup(popupPositionProvider = WindowOrigin, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
         Column(modifier = Modifier.fillMaxSize().testTag(RUNNING_SHEET_TAG)) {
             Box(
                 modifier = Modifier
@@ -138,6 +143,17 @@ internal fun RunningSheet(thing: RunningThing, now: Long, onClose: () -> Unit, z
             }
         }
     }
+}
+
+// Places the sheet at the window's top left, wherever the screen composes it: a popup is otherwise placed at the spot in
+// its parent where it is called, which is the foot of the conversation's column.
+private object WindowOrigin : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset = IntOffset.Zero
 }
 
 // The sheet's head: the glyph and the kind word, who and what for, the X, then the live pill.

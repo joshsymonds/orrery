@@ -140,26 +140,22 @@ class ContractModelTest {
     }
 
     @Test
-    fun bandAndFootWordsForNoItems() {
+    fun footWordsForNoItems() {
         val none = leftOf(0, "limited", false)
-        assertEquals("nothing left to settle", bandText(none))
         assertEquals("Nothing is left to settle.", footText(none))
     }
 
     @Test
-    fun bandAndFootWordsForOneItem() {
+    fun footWordsForOneItem() {
         val oneDecision = leftOf(1, "limited", false)
-        assertEquals("1 decision is yours", bandText(oneDecision))
         assertEquals("1 thing left: 1 decision is yours.", footText(oneDecision))
         val unread = leftOf(0, "severe", false)
-        assertEquals("read “can’t be undone” before Accept", bandText(unread))
         assertEquals("1 thing left: read “can’t be undone” before Accept.", footText(unread))
     }
 
     @Test
-    fun bandAndFootWordsForTwoItems() {
+    fun footWordsForTwoItems() {
         val two = leftOf(2, "severe", false)
-        assertEquals("2 decisions are yours; read “can’t be undone” before Accept", bandText(two))
         assertEquals("2 things left: 2 decisions are yours; read “can’t be undone” before Accept.", footText(two))
         assertEquals("1 thing left: 2 decisions are yours.", footText(leftOf(2, "severe", true)))
     }

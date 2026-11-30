@@ -159,16 +159,15 @@ internal fun lastPathElement(path: String): String = path.trimEnd('/').substring
  * screen, always in view, and says the pane's state. Each newer read time the conversation reports is sent to the
  * server as the pane's read-up-to time.
  *
- * The head overlays the body, clipped to the body's bounds. It opens at the newest line, folds to its one line
- * while the reader is away from the newest line, and stays folded when the owner hides it until the owner taps
- * the folded line. Open, its title row names the work the pane's conversation links: a design's link opens its block in a
- * sheet, "+N" opens every block, an epic's link calls [onOpenEpic] with its id and a contract's [onOpenContract]. While
+ * The head overlays the body, clipped to the body's bounds. It opens at the newest line, with the machine's band under its
+ * title row, folds to its title row alone while the reader is away from the newest line, and stays folded when the owner
+ * hides it until he shows it again from More. Its title row names the work the pane's conversation links. While
  * the software keyboard is up the head folds away entirely, and the draft field is capped at a third of the screen
  * above the keyboard, so the conversation keeps the room between them. The quick keys
  * hide while the draft has text, so a reply in progress is one row above the keyboard.
  *
  * A work link opens its design, contract or epic as the phone sheet under the head, which covers the chat and the dock
- * and the quick keys while it is open; "+N" opens every design's block with the loose epics it steers. The sheet's epic
+ * and the quick keys while it is open; "+N" opens the list of every design and what has no design. The sheet's epic
  * and contract bodies open a step, a task's phase or a contract through [onOpenStep], [onOpenPhase] and [onOpenContract],
  * steer through [onSteered], and set the conversation's About through [onAbout].
  *
@@ -384,7 +383,7 @@ fun PaneScreen(
     var tapped by remember(paneId, host) { mutableStateOf(false) }
     // Whether the reader is at the newest line, as the conversation view follows it.
     var atNewest by remember(paneId, host) { mutableStateOf(true) }
-    // A tap on the folded line holds only until the reader next moves between the newest line and the rest.
+    // Show the header from More holds only until the reader next moves between the newest line and the rest.
     LaunchedEffect(atNewest) { tapped = false }
     val fold = headFold(hidden = headHidden.value, atNewest = atNewest, tapped = tapped)
     // The work link and the transcript line of a contract the conversation proposed open live while it runs. A transcript

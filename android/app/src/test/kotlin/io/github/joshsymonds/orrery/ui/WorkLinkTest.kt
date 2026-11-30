@@ -235,13 +235,18 @@ class WorkLinkTest {
         assertEquals(listOf(DotTone.ATTENTION), face.fetchSemanticsNode().config[DesignDotsKey])
     }
 
-    // Round 8 (H11, G2): an epic's link leads with its rim, a contract's with its doc in its state's tone.
+    // Round 8 (H11, G2): an epic's link leads with its rim, where it led with a contract's doc.
     @Test
-    fun anEpicsLinkIsFacedByItsRimAndAContractsByItsTonedDoc() {
+    fun anEpicsLinkIsFacedByItsRim() {
         setRow(listOf(looseLink))
+
         composeRule.onNode(hasTestTag("epicmark:$LOOSE_EPIC") and hasAnyAncestor(hasTestTag("work-link:${looseLink.key}")), useUnmergedTree = true)
             .assertExists()
+    }
 
+    // Round 8 (H11, G2): a contract's link leads with its doc in its state's tone, where its doc was always attention.
+    @Test
+    fun aContractsLinkIsFacedByItsTonedDoc() {
         setRow(listOf(looseContractLink))
         val doc = composeRule.onNodeWithTag("doc:${looseContractLink.key}", useUnmergedTree = true)
         assertEquals(ContractTone.ATTENTION, doc.fetchSemanticsNode().config[ContractToneKey])
@@ -346,7 +351,8 @@ class WorkLinkTest {
         composeRule.onNode(hasText("DESIGN") and hasAnyAncestor(hasTestTag("list-design-head:$TIDE_DESIGN")), useUnmergedTree = true)
             .assertExists()
         composeRule.onNodeWithTag("list-design-words", useUnmergedTree = true).assertTextEquals("1 contract")
-        composeRule.onNodeWithTag("list-design-asks", useUnmergedTree = true).assertTextEquals("1 contract proposed")
+        composeRule.onNode(hasText("1 contract proposed") and hasAnyAncestor(hasTestTag("list-design-asks")), useUnmergedTree = true)
+            .assertExists()
         val face = composeRule.onNode(hasTestTag("design-face") and hasAnyAncestor(hasTestTag("list-design-tab:$TIDE_DESIGN")), useUnmergedTree = true)
         assertEquals(listOf(DotTone.ATTENTION), face.fetchSemanticsNode().config[DesignDotsKey])
         composeRule.onAllNodesWithTag("design-tab:$TIDE_DESIGN", useUnmergedTree = true).assertCountEquals(0)

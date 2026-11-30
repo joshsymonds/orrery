@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -236,6 +237,33 @@ class WorkLinkScreenTest {
             awaitNode(hasTestTag("activity-lines"))
             awaitNode(hasTestTag("dock"))
             assertLinesAboveDock()
+        }
+    }
+
+    // Round 8 (D11, audit 1 S10): a running thing's line opens its own sheet, where it opened the list of every task, and
+    // the line is lit while the sheet is open; its X closes the sheet and the line is no longer lit.
+    @Test
+    fun anActivityLineOpensItsRunningSheetAndIsLitWhileItIsOpen() {
+        FakeOrreryServer().use { server ->
+            serveSession(server, background = listOf(backgroundTask("synthetic-agent", "agent", "running")))
+            serveHeadLists(server, SESSION_ID)
+            setSession(server)
+            awaitNode(hasTestTag("activity:synthetic-agent"))
+
+            composeRule.onNodeWithTag("activity:synthetic-agent").performClick()
+
+            awaitNode(hasTestTag(RUNNING_SHEET_TAG))
+            composeRule.onNodeWithTag("running-name", useUnmergedTree = true).assertTextEquals("agent · synthetic agent task")
+            composeRule.onNodeWithTag("running-pill", useUnmergedTree = true).assertTextEquals("running · 1:30")
+            composeRule.onAllNodes(hasTestTag("list-head"), useUnmergedTree = true).assertCountEquals(0)
+            composeRule.onNodeWithTag("activity:synthetic-agent").assertIsSelected()
+
+            composeRule.onNodeWithTag(RUNNING_CLOSE_TAG).performClick()
+
+            composeRule.awaitUntil("the running sheet closes") {
+                composeRule.onAllNodes(hasTestTag(RUNNING_SHEET_TAG), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            composeRule.onNodeWithTag("activity:synthetic-agent").assertIsNotSelected()
         }
     }
 
