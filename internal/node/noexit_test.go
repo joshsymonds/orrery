@@ -108,7 +108,7 @@ func TestNoExitRecordInterruptsNodeGone(t *testing.T) {
 	err := gone.Wait()
 	var noExit *holder.NoExitRecordError
 	if !errors.Is(err, holder.ErrNoExitRecord) || !errors.As(err, &noExit) {
-		t.Fatalf("Wait of a gone session with no exit record = %v, want a NoExitRecordError matching ErrNoExitRecord", err)
+		t.Fatalf("Wait of a gone session with no exit record = %v, want a NoExitRecordError", err)
 	}
 	if noExit.Host != "remote" || noExit.HostGone {
 		t.Fatalf("NoExitRecordError = %+v, want host remote and HostGone false", *noExit)

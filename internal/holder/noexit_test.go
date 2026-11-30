@@ -83,10 +83,11 @@ func TestNoExitRecordInterruptsLinkedHolder(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			err := linkedHolder{link: tc.link}.Wait()
 			var noExit *NoExitRecordError
 			if !errors.Is(err, ErrNoExitRecord) || !errors.As(err, &noExit) {
-				t.Fatalf("Wait of a link with no exit record = %v, want a NoExitRecordError matching ErrNoExitRecord", err)
+				t.Fatalf("Wait of a link with no exit record = %v, want a NoExitRecordError", err)
 			}
 			if noExit.Host != tc.host || noExit.HostGone != tc.hostGone {
 				t.Fatalf("NoExitRecordError = %+v, want host %q and HostGone %t", *noExit, tc.host, tc.hostGone)
