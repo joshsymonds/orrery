@@ -8,6 +8,17 @@ import (
 	"strings"
 )
 
+// FoldersUnder returns the folders that rootFolders lists under each of roots, sorted by path. It is the listing of an
+// agent's folders op, and the listing that a host reports to the controller.
+func FoldersUnder(roots []string) []string {
+	var folders []string
+	for _, root := range roots {
+		folders = append(folders, rootFolders(root)...)
+	}
+	slices.Sort(folders)
+	return folders
+}
+
 // rootFolders returns the directories of root at levels 1 and 2 below root, sorted by path. A name beginning with "." is
 // left out with everything under it, as is a symlink and any directory os.ReadDir cannot read.
 func rootFolders(root string) []string {
