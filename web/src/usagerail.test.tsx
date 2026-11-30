@@ -11,7 +11,7 @@ import { App } from "./app";
 import { createClients } from "./client";
 import { accountsServe } from "./fixtures/accounts";
 import { usageServe } from "./fixtures/usage";
-import { type Account, AccountSchema, RouteContextSchema, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
+import { type Account, AccountSchema, RouteRegistrySchema } from "./gen/orrery/v1/accounts_pb";
 import { UsageReadingSchema } from "./gen/orrery/v1/usage_pb";
 import { InboxRail } from "./inboxrail";
 import type { SeenClock } from "./seen";
@@ -19,7 +19,7 @@ import { mockTimers } from "./testclock";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
 import type { UsageData } from "./usagedata";
-import { type BandRow, bandRows, firstInUse } from "./usagemodel";
+import { type BandRow, bandRows, defaultRow } from "./usagemodel";
 import { UsagePopover } from "./usagepopover";
 import { UsageRailTile } from "./usagerail";
 
@@ -93,13 +93,12 @@ function reading(id: string, claim: string, utilization: number, status: string,
   });
 }
 
-// dataOf is the usage the checks draw: the accounts and readings given, and the contexts, each naming an account or none.
-function dataOf(accounts: Account[], contexts: [string, string][], readings: ReturnType<typeof reading>[]): UsageData {
+// dataOf is the usage the checks draw: the accounts, the default account given, which is "" for none, and the readings given.
+function dataOf(accounts: Account[], defaultAccount: string, readings: ReturnType<typeof reading>[]): UsageData {
   return {
     accounts,
-    registry: create(RouteRegistrySchema, {
-      contexts: contexts.map(([id, owner]) => create(RouteContextSchema, { id, account: owner })),
-    }),
+    defaultAccount,
+    registry: undefined,
     readings,
     spend: null,
     answered: true,
@@ -107,15 +106,15 @@ function dataOf(accounts: Account[], contexts: [string, string][], readings: Ret
   };
 }
 
-// rowOf is the first row in use of the data, the row the rail's tile draws; null when no account is in use.
+// rowOf is the default account's row of the data, the row the rail's tile draws; null when no account is the default.
 function rowOf(data: UsageData): BandRow | null {
-  return firstInUse(bandRows(data, now));
+  return defaultRow(bandRows(data, now));
 }
 
-// rowInUse is the first row in use of the data, which the checks that need a row name.
-function rowInUse(data: UsageData): BandRow {
+// defaultOf is the default account's row of the data, which the checks that need a row name.
+function defaultOf(data: UsageData): BandRow {
   const row = rowOf(data);
-  assert.ok(row !== null, "the data names no account in use");
+  assert.ok(row !== null, "the data names no default account");
   return row;
 }
 
@@ -129,19 +128,11 @@ const twoReadings = [
   reading("max-2", "7d", 0.2, "allowed", now + 2 * day),
 ];
 
-// twoRegistry has personal on max-1 and tiltyard on max-2, so both accounts are in use and max-1, first in the accounts'
-// order, is the first in use.
-const twoRegistry = create(RouteRegistrySchema, {
-  contexts: [
-    create(RouteContextSchema, { id: "personal", account: "max-1" }),
-    create(RouteContextSchema, { id: "tiltyard", account: "max-2" }),
-  ],
-});
-
-// two is the data of the two accounts, both in use.
+// two is the data of the two accounts, with max-1 the default account.
 const two: UsageData = {
   accounts: twoAccounts,
-  registry: twoRegistry,
+  defaultAccount: "max-1",
+  registry: undefined,
   readings: twoReadings,
   spend: null,
   answered: true,
@@ -187,16 +178,16 @@ function Harness({ row }: { row: BandRow }): JSX.Element {
 
 test("UsageRail: the usage tile is drawn directly above New on the collapsed rail", async () => {
   await withDom((container) => {
-    draw(container, <Rail usage={{ row: rowInUse(two), onOpen: noop }} />);
+    draw(container, <Rail usage={{ row: defaultOf(two), onOpen: noop }} />);
     const tile = one(container, ".utile");
     assert.equal(tile.parentElement?.getAttribute("aria-label"), "inbox, collapsed", "the tile is not on the rail");
     assert.equal(tile.nextElementSibling?.getAttribute("aria-label"), "New session", "the tile is not directly above New");
   });
 });
 
-test("UsageRail: two rings for the first account in use, 7d outside and 5h inside, each in its level", async () => {
+test("UsageRail: two rings for the default account, 7d outside and 5h inside, each in its level", async () => {
   await withDom((container) => {
-    draw(container, <Rail usage={{ row: rowInUse(two), onOpen: noop }} />);
+    draw(container, <Rail usage={{ row: defaultOf(two), onOpen: noop }} />);
     const tile = one(container, ".utile");
     assert.equal(tile.querySelectorAll("circle[data-claim]").length, 2, "the tile does not draw exactly two rings");
     const outer = one(tile, 'circle[data-claim="7d"]');
@@ -213,11 +204,11 @@ test("UsageRail: two rings for the first account in use, 7d outside and 5h insid
 test("UsageRail: a rejected account draws both its rings crit, whatever their percent", async () => {
   const limited = dataOf(
     [account("max-3")],
-    [["work", "max-3"]],
+    "max-3",
     [reading("max-3", "5h", 1, "rejected", now + hour), reading("max-3", "7d", 0.2, "allowed", now + day)],
   );
   await withDom((container) => {
-    draw(container, <Rail usage={{ row: rowInUse(limited), onOpen: noop }} />);
+    draw(container, <Rail usage={{ row: defaultOf(limited), onOpen: noop }} />);
     const tile = one(container, ".utile");
     assert.ok(one(tile, 'circle[data-claim="7d"]').classList.contains("level-crit"), "the 7d ring of a rejected account is not crit");
     assert.ok(one(tile, 'circle[data-claim="5h"]').classList.contains("level-crit"), "the 5h ring of a rejected account is not crit");
@@ -226,7 +217,7 @@ test("UsageRail: a rejected account draws both its rings crit, whatever their pe
 
 test("UsageRail: the tip names the account and both values", async () => {
   await withDom((container) => {
-    draw(container, <Rail usage={{ row: rowInUse(two), onOpen: noop }} />);
+    draw(container, <Rail usage={{ row: defaultOf(two), onOpen: noop }} />);
     const tile = one(container, ".utile");
     assert.equal(tile.getAttribute("title"), "max-1 · 5h 66% · 7d 83%");
     assert.equal(tile.getAttribute("aria-label"), "max-1 · 5h 66% · 7d 83%");
@@ -234,21 +225,21 @@ test("UsageRail: the tip names the account and both values", async () => {
 });
 
 test("UsageRail: a window no current reading carries draws its ring as the track alone, and the tip says no reading", async () => {
-  const bare = dataOf([account("pro-1")], [["notes", "pro-1"]], []);
+  const bare = dataOf([account("pro-1")], "pro-1", []);
   await withDom((container) => {
-    draw(container, <Rail usage={{ row: rowInUse(bare), onOpen: noop }} />);
+    draw(container, <Rail usage={{ row: defaultOf(bare), onOpen: noop }} />);
     const tile = one(container, ".utile");
     assert.equal(tile.querySelectorAll("circle[data-claim]").length, 0, "a ring without a reading drew an arc");
     assert.equal(tile.getAttribute("title"), "pro-1 · 5h no reading · 7d no reading");
   });
 });
 
-test("UsageRail: no tile is drawn when no account is in use", async () => {
-  const unused = dataOf([account("max-1")], [["personal", ""]], [reading("max-1", "5h", 0.2, "allowed", now + hour)]);
+test("UsageRail: no tile is drawn when no account is the default", async () => {
+  const unused = dataOf([account("max-1")], "", [reading("max-1", "5h", 0.2, "allowed", now + hour)]);
   await withDom((container) => {
     const row = rowOf(unused);
     draw(container, <Rail usage={row === null ? undefined : { row, onOpen: noop }} />);
-    assertNone(container.querySelector(".utile"), "a tile is drawn with no account in use");
+    assertNone(container.querySelector(".utile"), "a tile is drawn with no default account");
     assert.ok(container.querySelector('button[aria-label="New session"]') !== null, "the rail does not draw New");
   });
 });
@@ -256,7 +247,7 @@ test("UsageRail: no tile is drawn when no account is in use", async () => {
 test("UsageRail: a click on the usage tile calls onOpen", async () => {
   await withDom((container) => {
     let opened = 0;
-    draw(container, <UsageRailTile row={rowInUse(two)} onOpen={() => (opened += 1)} />);
+    draw(container, <UsageRailTile row={defaultOf(two)} onOpen={() => (opened += 1)} />);
     one(container, ".utile").click();
     assert.equal(opened, 1, "the click did not call onOpen once");
   });
@@ -264,7 +255,7 @@ test("UsageRail: a click on the usage tile calls onOpen", async () => {
 
 test("UsageRail: a click opens the popover beside the rail", async () => {
   await withDom((container) => {
-    draw(container, <Harness row={rowInUse(two)} />);
+    draw(container, <Harness row={defaultOf(two)} />);
     assertNone(container.querySelector(".upop"), "the popover is open before the tile is pressed");
     act(() => {
       one(container, ".utile").click();
@@ -279,7 +270,7 @@ test("UsageRail: a click opens the popover beside the rail", async () => {
 
 test("UsageRail: the popover counts each window's reset down from the clock, and a window with no reading says so", async () => {
   await withDom((container) => {
-    const row = rowInUse(two);
+    const row = defaultOf(two);
     draw(container, <UsagePopover rows={[row]} now={now} onAccounts={noop} onClose={noop} />);
     const wins = Array.from(container.querySelectorAll(".up-win"));
     assert.equal(wins.length, 3, "the popover does not draw each window");
@@ -300,7 +291,11 @@ test("UsageRail: the app reads the usage its collapsed rail draws, and a press o
   mockTimers(t, ["setTimeout", "setInterval"]);
   const window = installTestDom();
   window.innerWidth = wideWidth;
-  const accounts = accountsServe({ accounts: twoAccounts, registry: twoRegistry });
+  const accounts = accountsServe({
+    accounts: twoAccounts,
+    registry: create(RouteRegistrySchema),
+    defaultAccount: "max-1",
+  });
   const usage = usageServe({ readings: twoReadings, spend: [] });
   const clients = createClients(
     createRouterTransport((router) => {
@@ -326,10 +321,10 @@ test("UsageRail: the app reads the usage its collapsed rail draws, and a press o
     await settle(() => container.querySelector(".utile") !== null, "the usage tile on the collapsed rail");
     const tile = one(container, ".utile");
     assert.equal(tile.nextElementSibling?.getAttribute("aria-label"), "New session", "the app does not draw the tile directly above New");
-    assert.equal(tile.getAttribute("title"), "max-1 · 5h 66% · 7d 83%", "the app's tile does not name the account in use and its values");
+    assert.equal(tile.getAttribute("title"), "max-1 · 5h 66% · 7d 83%", "the app's tile does not name the default account and its values");
     await press(tile);
     const popover = one(container, 'nav[aria-label="inbox, collapsed"] .upop');
-    assert.equal(one(popover, ".up-nm").textContent, "max-1", "the press did not open the popover of the account in use");
+    assert.equal(one(popover, ".up-nm").textContent, "max-1", "the press did not open the popover of the default account");
   } finally {
     await teardown();
   }

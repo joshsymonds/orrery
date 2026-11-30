@@ -17,6 +17,8 @@ import {
   AccountsRemoveResponseSchema,
   type AccountsRenameRequest,
   AccountsRenameResponseSchema,
+  type AccountsSetDefaultRequest,
+  AccountsSetDefaultResponseSchema,
   Routes,
   type RouteRegistry,
   RouteRegistrySchema,
@@ -24,8 +26,6 @@ import {
   RoutesGetResponseSchema,
   type RoutesReplaceRequest,
   RoutesReplaceResponseSchema,
-  type RoutesSetContextAccountRequest,
-  RoutesSetContextAccountResponseSchema,
 } from "../gen/orrery/v1/accounts_pb";
 
 // accounts are the invented accounts the fixture starts from, in the shape of round 8's accounts page: three Claude Max
@@ -116,9 +116,9 @@ interface Requests {
   "Accounts.List": AccountsListRequest;
   "Accounts.Rename": AccountsRenameRequest;
   "Accounts.Remove": AccountsRemoveRequest;
+  "Accounts.SetDefault": AccountsSetDefaultRequest;
   "Routes.Get": RoutesGetRequest;
   "Routes.Replace": RoutesReplaceRequest;
-  "Routes.SetContextAccount": RoutesSetContextAccountRequest;
 }
 
 // Method is a method the fake serves, named as its service and method: "Accounts.List".
@@ -131,6 +131,9 @@ export type Call = { [M in Method]: { readonly method: M; readonly request: Requ
 export interface AccountsSeed {
   readonly accounts: readonly Account[];
   readonly registry: RouteRegistry;
+  // defaultAccount is the id of the default account the fake starts from, or "" for the session's own login, which is the
+  // default when none is given.
+  readonly defaultAccount?: string;
 }
 
 // AccountsServe is the fake: its handlers are registered on a router, its calls are recorded, and its next calls can be
@@ -154,6 +157,7 @@ type Outcome = { readonly code: Code; readonly message: string } | "drop";
 export function accountsServe(seed: AccountsSeed): AccountsServe {
   let accounts: Account[] = seed.accounts.map((account) => clone(AccountSchema, account));
   let registry: RouteRegistry = clone(RouteRegistrySchema, seed.registry);
+  let defaultAccount = seed.defaultAccount ?? "";
   const calls: Call[] = [];
   const queued = new Map<Method, Outcome[]>();
   let minted = 0;
@@ -228,7 +232,10 @@ export function accountsServe(seed: AccountsSeed): AccountsServe {
   };
 
   const list = () =>
-    create(AccountsListResponseSchema, { accounts: inOrder().map((account) => clone(AccountSchema, account)) });
+    create(AccountsListResponseSchema, {
+      accounts: inOrder().map((account) => clone(AccountSchema, account)),
+      defaultAccount,
+    });
 
   const rename = (request: AccountsRenameRequest) => {
     const account = accountNamed(request.id);
@@ -254,18 +261,14 @@ export function accountsServe(seed: AccountsSeed): AccountsServe {
     return create(RoutesReplaceResponseSchema, { registry: clone(RouteRegistrySchema, registry) });
   };
 
-  // setContextAccount fails NotFound for a context no registry holds, and for an account no account holds. An empty
-  // account is no account, and the context then sends its caller's own login.
-  const setContextAccount = (request: RoutesSetContextAccountRequest) => {
-    const context = registry.contexts.find((candidate) => candidate.id === request.context);
-    if (context === undefined) {
-      throw new ConnectError("context: unknown id", Code.NotFound);
-    }
+  // setDefault fails NotFound for an account no account holds. An empty account unsets the default, which makes the caller's
+  // own login the default.
+  const setDefault = (request: AccountsSetDefaultRequest) => {
     if (request.account !== "") {
       accountNamed(request.account);
     }
-    context.account = request.account;
-    return create(RoutesSetContextAccountResponseSchema, { registry: clone(RouteRegistrySchema, registry) });
+    defaultAccount = request.account;
+    return create(AccountsSetDefaultResponseSchema);
   };
 
   return {
@@ -275,11 +278,11 @@ export function accountsServe(seed: AccountsSeed): AccountsServe {
         list: served("Accounts.List", list),
         rename: served("Accounts.Rename", rename),
         remove: served("Accounts.Remove", remove),
+        setDefault: served("Accounts.SetDefault", setDefault),
       });
       router.service(Routes, {
         get: served("Routes.Get", get),
         replace: served("Routes.Replace", replace),
-        setContextAccount: served("Routes.SetContextAccount", setContextAccount),
       });
     },
     calls,
