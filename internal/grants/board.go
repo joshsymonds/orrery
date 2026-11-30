@@ -92,7 +92,9 @@ func (b *Broker) Reorder(host string, ids []string) error {
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("reorder on host %q: %s not waiting for it: %w", host, strings.Join(missing, ", "), ErrNotWaiting)
+		return fmt.Errorf(
+			"reorder on host %q: %s not waiting for it: %w", host, strings.Join(missing, ", "), ErrNotWaiting,
+		)
 	}
 	queue := front
 	for _, entry := range b.waiting {
