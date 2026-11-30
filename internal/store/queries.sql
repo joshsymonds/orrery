@@ -2619,3 +2619,14 @@ SELECT * FROM epic_waits WHERE epic = ? AND state = 'standing';
 
 -- name: ListStandingEpicWaits :many
 SELECT * FROM epic_waits WHERE state = 'standing' ORDER BY epic;
+
+-- name: MaxEpicWaitSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_waits WHERE epic = ?;
+
+-- name: InsertEpicWait :exec
+INSERT INTO epic_waits (epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, state)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'standing');
+
+-- name: EndStandingEpicWait :exec
+UPDATE epic_waits SET state = 'ended', ended = sqlc.arg(ended), ended_by = sqlc.arg(ended_by)
+WHERE epic = sqlc.arg(epic) AND state = 'standing';

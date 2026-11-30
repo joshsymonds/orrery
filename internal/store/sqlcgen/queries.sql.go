@@ -1334,6 +1334,22 @@ func (q *Queries) EndRunningEpicNodeRuns(ctx context.Context, arg EndRunningEpic
 	return err
 }
 
+const endStandingEpicWait = `-- name: EndStandingEpicWait :exec
+UPDATE epic_waits SET state = 'ended', ended = ?1, ended_by = ?2
+WHERE epic = ?3 AND state = 'standing'
+`
+
+type EndStandingEpicWaitParams struct {
+	Ended   int64
+	EndedBy string
+	Epic    string
+}
+
+func (q *Queries) EndStandingEpicWait(ctx context.Context, arg EndStandingEpicWaitParams) error {
+	_, err := q.db.ExecContext(ctx, endStandingEpicWait, arg.Ended, arg.EndedBy, arg.Epic)
+	return err
+}
+
 const escalateEpicQuestion = `-- name: EscalateEpicQuestion :execrows
 UPDATE epic_questions SET escalated = ?, escalation_reason = ?, escalation_maker = ?, escalation_session = ?
 WHERE epic = ? AND seq = ? AND state = 'open' AND escalated = 0
@@ -5156,6 +5172,40 @@ func (q *Queries) InsertEpicTurnDecision(ctx context.Context, arg InsertEpicTurn
 		arg.Turn,
 		arg.Position,
 		arg.Text,
+	)
+	return err
+}
+
+const insertEpicWait = `-- name: InsertEpicWait :exec
+INSERT INTO epic_waits (epic, seq, words, until, decision, start, check_every, max_wait, next_check, deadline, state)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'standing')
+`
+
+type InsertEpicWaitParams struct {
+	Epic       string
+	Seq        int64
+	Words      string
+	Until      string
+	Decision   string
+	Start      int64
+	CheckEvery int64
+	MaxWait    int64
+	NextCheck  int64
+	Deadline   int64
+}
+
+func (q *Queries) InsertEpicWait(ctx context.Context, arg InsertEpicWaitParams) error {
+	_, err := q.db.ExecContext(ctx, insertEpicWait,
+		arg.Epic,
+		arg.Seq,
+		arg.Words,
+		arg.Until,
+		arg.Decision,
+		arg.Start,
+		arg.CheckEvery,
+		arg.MaxWait,
+		arg.NextCheck,
+		arg.Deadline,
 	)
 	return err
 }
@@ -14280,6 +14330,17 @@ SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_turns WHERE epic = ?
 
 func (q *Queries) MaxEpicTurnSeq(ctx context.Context, epic string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, maxEpicTurnSeq, epic)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const maxEpicWaitSeq = `-- name: MaxEpicWaitSeq :one
+SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM epic_waits WHERE epic = ?
+`
+
+func (q *Queries) MaxEpicWaitSeq(ctx context.Context, epic string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, maxEpicWaitSeq, epic)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err

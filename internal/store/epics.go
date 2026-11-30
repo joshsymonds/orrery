@@ -925,14 +925,35 @@ func (s *Store) AnswerEpic(
 // is ErrNoChoice, which names the choices it offers, so other on a question that does not offer it is ErrNoChoice too.
 // Other with blank text is ErrOtherNeedsText, and so is correct with blank text to a gaps question. Each refusal writes
 // nothing. Otherwise the question becomes answered with choice, a pending trigger `answer:<id>` is added unless the epic
-// is in a final phase, the decision is appended with its question, and the epic's changed moves to at. An answer to a
-// park question that is not final also ends the park, as RetryEpic does; a final park offers only other and stays
-// parked. An answer to a gaps question carries out its choice in the same write, as answerGapsQuestion gives.
+// is in a final phase or the choice holds the epic to a wait (AnswerQuestionWaiting), the decision is appended with its
+// question, and the epic's changed moves to at. An answer to a park question that is not final also ends the park, as
+// RetryEpic does; a final park offers only other and stays parked. An answer to a gaps question carries out its choice
+// in the same write, as answerGapsQuestion gives.
 func (s *Store) AnswerQuestion(
 	ctx context.Context,
 	epic, id, text string,
 	question int64,
 	choice string,
+	maker Maker,
+	at time.Time,
+) (EpicDecision, error) {
+	return s.AnswerQuestionWaiting(ctx, epic, id, text, question, choice, WaitTimes{}, maker, at)
+}
+
+// AnswerQuestionWaiting is AnswerQuestion with times, the check and the max the answer names for the wait its choice
+// holds the epic to. A choice that declares waits stores that wait in the answer's write, decided by id and starting
+// at at, with the answer's times in place of the choice's and the choice's in place of the defaults (DefaultWaitCheck
+// and DefaultWaitMax). The answer adds no pending trigger for a wait choice, so no planner turn is claimed before the
+// wait's first check, and the epic's park is left as it is. An other answer still adds its trigger. The times must be a
+// wait's: a check and a max that are positive, with the check no longer than the max, and a condition naming an epic
+// must name one that exists and is not this epic. A choice that declares no waits takes no times, and an answer that
+// names one is a RefusalError. Each refusal writes nothing.
+func (s *Store) AnswerQuestionWaiting(
+	ctx context.Context,
+	epic, id, text string,
+	question int64,
+	choice string,
+	times WaitTimes,
 	maker Maker,
 	at time.Time,
 ) (EpicDecision, error) {
@@ -949,7 +970,7 @@ func (s *Store) AnswerQuestion(
 			answer = replay
 			return nil
 		}
-		answer, err = recordQuestionAnswer(ctx, queries, epic, id, text, question, choice, maker, at)
+		answer, err = recordQuestionAnswer(ctx, queries, epic, id, text, question, choice, times, maker, at)
 		return err
 	})
 	if err != nil {
@@ -964,17 +985,23 @@ func (s *Store) AnswerQuestion(
 // judged holding at base carries out its choice, as answerMetAtBase gives. An answered park question that is not final
 // ends the park in the same write. An answer to a gaps question carries out its choice in the same write, after the
 // decision is appended, as answerGapsQuestion gives. An answer to a held question carries out its choice in the same
-// write too, as answerHeldQuestion gives.
+// write too, as answerHeldQuestion gives. A choice that declares waits holds the epic to the wait the answer makes,
+// decided by id, in the same write, as insertAnswerWait gives, and adds no trigger for the answer.
 func recordQuestionAnswer(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
 	epic, id, text string,
 	question int64,
 	choice string,
+	times WaitTimes,
 	maker Maker,
 	at time.Time,
 ) (EpicDecision, error) {
 	answered, err := requireAnswerable(ctx, queries, epic, text, question, choice)
+	if err != nil {
+		return EpicDecision{}, err
+	}
+	wait, waits, err := answeredWait(ctx, queries, epic, answered, choice, times)
 	if err != nil {
 		return EpicDecision{}, err
 	}
@@ -983,9 +1010,11 @@ func recordQuestionAnswer(
 	}); err != nil {
 		return EpicDecision{}, fmt.Errorf("answer question %d of epic %s: %w", question, epic, err)
 	}
-	triggerErr := insertTrigger(ctx, queries, epic, "answer:"+id, fmt.Sprintf("answer %s to Q%d", id, question), at)
-	if triggerErr != nil {
-		return EpicDecision{}, triggerErr
+	if !waits {
+		triggerErr := insertTrigger(ctx, queries, epic, "answer:"+id, fmt.Sprintf("answer %s to Q%d", id, question), at)
+		if triggerErr != nil {
+			return EpicDecision{}, triggerErr
+		}
 	}
 	owed, err := ownerRecipient(ctx, queries, epic, maker)
 	if err != nil {
@@ -1011,7 +1040,60 @@ func recordQuestionAnswer(
 	if err != nil {
 		return EpicDecision{}, err
 	}
+	if waits {
+		err = insertAnswerWait(ctx, queries, epic, id, wait, at)
+		if err != nil {
+			return EpicDecision{}, err
+		}
+	}
 	return decision, nil
+}
+
+// answeredWait returns the wait that answering answered, the open question, with choice holds the epic to, and whether
+// choice declares one. A choice that declares waits gets the spec its waits read as: the answer's check and max replace
+// the choice's, and each the choice's replaces the default. The spec must be a wait's, a check and a max that are
+// positive with the check no longer than the max, and its conditions must name epics that exist, as
+// refuseWaitConditions gives. A choice that declares none takes no times: an answer that names a check or a max is a
+// RefusalError.
+func answeredWait(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	epic string,
+	answered sqlcgen.EpicQuestion,
+	choice string,
+	times WaitTimes,
+) (WaitSpec, bool, error) {
+	declared, err := choicesOf(answered.Choices)
+	if err != nil {
+		return WaitSpec{}, false, fmt.Errorf("choices of question %d on epic %s: %w", answered.Seq, epic, err)
+	}
+	index := slices.IndexFunc(declared, func(offered EpicChoice) bool { return offered.ID == choice })
+	if index < 0 || declared[index].Waits == "" {
+		if times.Check != 0 || times.Max != 0 {
+			return WaitSpec{}, false, RefusalError(fmt.Sprintf(
+				"question %d of epic %s: choice %s holds no wait, so its answer names no check or max",
+				answered.Seq, epic, choice))
+		}
+		return WaitSpec{}, false, nil
+	}
+	spec, refusals := ReadWaitSpec(declared[index].Waits)
+	if len(refusals) != 0 {
+		return WaitSpec{}, false, fmt.Errorf("waits of choice %s of question %d on epic %s: %s",
+			choice, answered.Seq, epic, refusals[0])
+	}
+	if times.Check != 0 {
+		spec.Check = times.Check
+	}
+	if times.Max != 0 {
+		spec.Max = times.Max
+	}
+	if spec.Check <= 0 || spec.Max <= 0 || spec.Check > spec.Max {
+		return WaitSpec{}, false, RefusalError(fmt.Sprintf(
+			"question %d of epic %s: choice %s would hold a wait of check %s and max %s; "+
+				"a check and a max are positive, and the check is no longer than the max",
+			answered.Seq, epic, choice, spec.Check, spec.Max))
+	}
+	return spec, true, refuseWaitConditions(ctx, queries, epic, spec.Until)
 }
 
 // answerMetAtBase carries out choice, answered to the park question with seq question as decision seq, in the caller's
