@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.DesignContractRow
+import io.github.joshsymonds.orrery.api.DesignDraftRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
@@ -129,6 +130,13 @@ internal fun contractLinkOf(contract: DesignContractRow): WorkLink {
     }
     return WorkLink("contract:${contract.id}", WorkKind.CONTRACT, contract.id, contractSlug(contract.id), WorkFace.Contract(tone))
 }
+
+/**
+ * A draft's link: the contract its design's stage is writing, keyed and named as that contract, faced by its doc in the
+ * fourth ink, as a contract that does not ask anything yet.
+ */
+internal fun draftLinkOf(draft: DesignDraftRow): WorkLink =
+    WorkLink("contract:${draft.id}", WorkKind.CONTRACT, draft.id, contractSlug(draft.id), WorkFace.Contract(ContractTone.ASIDE))
 
 /**
  * A conversation's work links on its title row's project line, as round 8 draws them on touch: the first link's face and

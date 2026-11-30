@@ -623,14 +623,29 @@ internal fun contractStateOf(hung: Hung): String = when (hung) {
     is EpicNode -> hung.contract?.state.orEmpty()
 }
 
-/** The colour a contract's mark is drawn in: attention while it is proposed and waits on you, the second ink otherwise. */
-internal fun contractMarkColorOf(state: String): Color =
-    if (state == CONTRACT_PROPOSED) OrreryTokens.Role.attention else OrreryTokens.Ink.two
+/**
+ * The state a draft's mark is drawn in: a contract its design's stage is writing and has not proposed, which is not a state
+ * the server gives a contract.
+ */
+internal const val CONTRACT_DRAFTING = "drafting"
+
+// The dash and the gap of a draft's outline, in the mark's view units.
+private const val DRAFT_DASH = 2f
+
+/**
+ * The colour a contract's mark is drawn in: attention while it is proposed and waits on you, the fourth ink while it is
+ * being drafted, the second ink otherwise.
+ */
+internal fun contractMarkColorOf(state: String): Color = when (state) {
+    CONTRACT_PROPOSED -> OrreryTokens.Role.attention
+    CONTRACT_DRAFTING -> OrreryTokens.Ink.four
+    else -> OrreryTokens.Ink.two
+}
 
 /**
  * A contract's mark: a sheet of paper with three lines of text, in attention while the contract is proposed and in the
- * second ink once it is not, so an accepted contract whose epic is not listed yet does not read as asking. Its colour is
- * on [GlyphColourKey]. A mark given no [state] draws as a proposed contract's.
+ * second ink once it is not, so an accepted contract whose epic is not listed yet does not read as asking. A draft's sheet
+ * is dashed, in the fourth ink. Its colour is on [GlyphColourKey]. A mark given no [state] draws as a proposed contract's.
  */
 @Composable
 internal fun ContractMark(key: String, state: String = CONTRACT_PROPOSED) {
@@ -645,6 +660,12 @@ internal fun ContractMark(key: String, state: String = CONTRACT_PROPOSED) {
             },
     ) {
         val stroke = Stroke(width = contractPx(CONTRACT_STROKE), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val outline = if (state == CONTRACT_DRAFTING) {
+            val dash = contractPx(DRAFT_DASH)
+            Stroke(stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
+        } else {
+            stroke
+        }
         drawPath(
             Path().apply {
                 moveTo(contractPx(7f), contractPx(4f))
@@ -655,7 +676,7 @@ internal fun ContractMark(key: String, state: String = CONTRACT_PROPOSED) {
                 close()
             },
             color,
-            style = stroke,
+            style = outline,
         )
         for (y in listOf(10f, 13f, 16f)) {
             drawLine(

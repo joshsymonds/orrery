@@ -4,9 +4,10 @@ import io.github.joshsymonds.orrery.api.Pane
 
 /**
  * Where a press on a row of the inbox's tree or of a project's page goes on the phone (round 8, F1; flows.md): a
- * conversation opens as itself; a design, contract, epic, one of an epic's steps, or a design's running step whose
- * conversation is drawn opens that conversation with the thing as the phone sheet over it, held under its work link; a
- * thing on its own row, with no conversation drawn, opens its own page.
+ * conversation opens as itself; a design, contract, epic, one of an epic's steps, a design's running step, or a design's
+ * draft, which opens as the contract being drafted, whose conversation is drawn opens that conversation with the thing as
+ * the phone sheet over it, held under its work link; a thing on its own row, with no conversation drawn, opens its own
+ * page.
  */
 internal sealed interface TreeOpening {
     /** The conversation of [pane], opened on its chat. */
@@ -53,6 +54,10 @@ internal fun treeOpeningOf(key: String, projects: List<Project>, epicOfStep: Map
             } else {
                 TreeOpening.Design(step.design)
             }
+        }
+        for (block in convo.designs) {
+            val draft = block.design.drafts.firstOrNull { DRAFT_KEY_PREFIX + it.id == thingKey } ?: continue
+            return if (pane != null) TreeOpening.Sheet(pane, SheetSubject.Thing(draftLinkOf(draft))) else TreeOpening.Contract(draft.id)
         }
         val hung = (convo.allHung + convo.folded).firstOrNull { it.key == thingKey } ?: continue
         return when (hung) {

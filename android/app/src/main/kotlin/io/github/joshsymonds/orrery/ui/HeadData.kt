@@ -18,7 +18,10 @@ fun steeredEpics(conversationId: String, epics: List<EpicRow>): List<EpicRow> {
 }
 
 /** The epics a conversation steers, live ones first, and the Get detail of each one that has a detail. */
-data class HeadEpics(val steered: List<EpicRow>, val details: Map<String, EpicDetail>)
+data class HeadEpics(val steered: List<EpicRow>, val details: Map<String, EpicDetail>) {
+    /** The release tag the epic [id] holds, from its detail or its listing; empty when it holds none or is not held here. */
+    fun releaseTagOf(id: String): String = details[id]?.epic?.releaseTag ?: steered.firstOrNull { it.id == id }?.releaseTag.orEmpty()
+}
 
 /**
  * The head's read for one refresh: the listing's epics that [conversationId] steers, each with its Get detail. An empty

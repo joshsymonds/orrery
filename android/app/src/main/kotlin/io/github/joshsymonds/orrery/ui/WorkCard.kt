@@ -278,7 +278,7 @@ internal fun designCardOf(block: DesignBlock, now: Long): DesignCardWords {
         val hung = block.kids.firstOrNull { idOfHung(it) == contract.id || (contract.epic.isNotEmpty() && idOfHung(it) == contract.epic) }
         val epic = (hung as? EpicNode)?.takeIf { it.contract?.state != "proposed" }
         val held = epic != null && orderWaitOf(design, contract.id).isNotEmpty()
-        val state = childState(design, contract)
+        val state = childState(design, contract, epic?.epic?.releaseTag.orEmpty())
         ContractCardLine(
             key = hung?.key ?: block.key,
             name = contractSlug(contract.id),
@@ -292,7 +292,7 @@ internal fun designCardOf(block: DesignBlock, now: Long): DesignCardWords {
     val asks = designAsks(design, block.record)
     val open = contracts.filter { it.state != "set_aside" }
     val live = lines.any { it.tone == WordTone.LIVE } || runningStepsOf(design.id, block.record).isNotEmpty()
-    val released = open.isNotEmpty() && lines.all { it.words == "released" || it.words == "set aside" }
+    val released = open.isNotEmpty() && lines.all { isReleasedWords(it.words) || it.words == "set aside" }
     val accepted = open.isNotEmpty() && open.all { it.state == "accepted" }
     val count = if (contracts.size == 1) "1 contract" else "${contracts.size} contracts"
     return DesignCardWords(

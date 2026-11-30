@@ -68,8 +68,11 @@ internal fun contractFaceTone(contract: ContractRow): ContractTone = when (contr
     else -> ContractTone.ATTENTION
 }
 
-/** A held contract as its design holds it, with every contract of that design; one proposed with no design is held alone. */
-internal class HeldContract(val contract: DesignContractRow, val contracts: List<DesignContractRow>)
+/**
+ * A held contract as its design holds it, with every contract of that design; one proposed with no design is held alone.
+ * [releaseTag] is the release tag its epic holds, empty when it holds none or the head has not read it.
+ */
+internal class HeldContract(val contract: DesignContractRow, val contracts: List<DesignContractRow>, val releaseTag: String = "")
 
 // How a held contract stands, read as the design page reads it, with its Get when it is read. A contract no design holds
 // stands by its listed state alone.
@@ -85,7 +88,7 @@ private fun standOfHeld(contract: ContractRow, get: ContractRecordRow?, held: He
         epicPhase = "",
     )
     val gets = if (get == null) emptyMap() else mapOf(contract.id to get)
-    return standOf(listed, held?.contracts ?: listOf(listed), gets)
+    return standOf(listed, held?.contracts ?: listOf(listed), gets, held?.releaseTag.orEmpty())
 }
 
 /** The tint of a held contract's doc mark, as its stand's node reads. */

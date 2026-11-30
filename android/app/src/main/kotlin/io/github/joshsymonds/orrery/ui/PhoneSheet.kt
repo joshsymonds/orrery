@@ -650,7 +650,7 @@ private fun thingViewOf(subject: SheetSubject.Thing, record: SheetRecord): Sheet
             val get = record.gets.of(link.id)
             val listed = record.contracts.firstOrNull { it.id == link.id } ?: get?.contract
             val heldContract = owner?.let { design ->
-                design.contracts.firstOrNull { it.id == link.id }?.let { HeldContract(it, design.contracts) }
+                design.contracts.firstOrNull { it.id == link.id }?.let { HeldContract(it, design.contracts, record.held.releaseTagOf(it.epic)) }
             }
             val face = ownerFace ?: listed?.let { WorkFace.Contract(contractTone(it, get, null)) } ?: link.face
             val head = SheetHead(
@@ -915,6 +915,7 @@ private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetAct
         now = { record.now },
         onRead = record.gets::hold,
         rimOf = { epic -> record.held.details[epic]?.let { epicMarkOf(it.requirements, it.centre) } },
+        releaseTagOf = record.held::releaseTagOf,
     )
 }
 

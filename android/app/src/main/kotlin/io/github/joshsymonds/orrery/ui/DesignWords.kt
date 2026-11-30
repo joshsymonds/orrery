@@ -420,12 +420,14 @@ private fun standKeyOf(contract: DesignContractRow, get: ContractRecordRow?): St
 /**
  * How a contract of a design stands, read against the contracts it starts after. One that would wait its turn, or is still
  * proposed, after a predecessor that will not release cannot start, and says which one and why; a waiting one says what
- * it waits for; a proposed one what is left for the owner.
+ * it waits for; a proposed one what is left for the owner; a released one the [releaseTag] its epic holds, when the caller
+ * knows it (releasedWordsOf).
  */
 internal fun standOf(
     contract: DesignContractRow,
     contracts: List<DesignContractRow>,
     gets: Map<String, ContractRecordRow> = emptyMap(),
+    releaseTag: String = "",
 ): Stand {
     var key = standKeyOf(contract, gets[contract.id])
     val predecessors = contract.after.mapNotNull { id -> contracts.firstOrNull { it.id == id } }
@@ -438,7 +440,7 @@ internal fun standOf(
     } else if (key == StandKey.PROPOSED) {
         blocker = leftWordsOf(gets[contract.id])
     }
-    var words = key.words
+    var words = if (key == StandKey.RELEASED) releasedWordsOf(releaseTag) else key.words
     if (key == StandKey.WAITING) {
         val waited = predecessors.filter { it.second != StandKey.RELEASED }.map { it.first }
         words = when {

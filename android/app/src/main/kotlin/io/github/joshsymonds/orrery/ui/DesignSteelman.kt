@@ -34,6 +34,8 @@ import androidx.compose.ui.text.withStyle
 import io.github.joshsymonds.orrery.api.DesignLedgerItemRow
 import io.github.joshsymonds.orrery.api.DesignLogRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
+import io.github.joshsymonds.orrery.api.DesignStepReadRow
+import io.github.joshsymonds.orrery.api.DesignStepRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 
@@ -148,10 +150,13 @@ private enum class CellLook { LEFT, RUNNING, DONE, SPENT, BAD, UNUSED }
 // used, blocked, failed or not used.
 private class BudgetWords(val look: CellLook, val glyph: Glyph?, val words: String, val state: String)
 
+// endedAtWords is when a step ended, as a time with a space before it, or nothing when the record holds no end for it.
+private fun endedAtWords(step: DesignStepRow): String = if (step.ended > 0L) " ${contractClock(step.ended)}" else ""
+
 // budgetWordsOf is one pass's cell (SteelmanBudget; budgetCellOf in designsteelman.tsx): left, and when the Director runs
-// it; running with its clock; used with how it came back, done when ready and spent otherwise; come back blocked or
-// failed, in red with the pass still left; or closure skipped, locked, with the reason the skip was logged with. The time
-// a pass was used is not served yet (round8-steelman-records R4), so none is drawn rather than the start's.
+// it; running with its clock; used with when it ended and how it came back, done when ready and spent otherwise; come back
+// blocked or failed, in red with when it ended and the pass still left; or closure skipped, locked, with the reason the
+// skip was logged with.
 private fun budgetWordsOf(stage: DesignStageRow, log: List<DesignLogRow>, pass: Pass, now: Long): BudgetWords {
     if (pass == Pass.CLOSURE && stage.closureSkipped) {
         val reason = skipLineOf(log)?.words.orEmpty()
@@ -162,11 +167,11 @@ private fun budgetWordsOf(stage: DesignStageRow, log: List<DesignLogRow>, pass: 
         is PassStand.Used -> BudgetWords(
             if (stand.verdict == "READY") CellLook.DONE else CellLook.SPENT,
             Glyph.CHECK,
-            "used · ${verdictWord(stand.verdict)}",
+            "used${endedAtWords(stand.step)} · ${verdictWord(stand.verdict)}",
             "used",
         )
-        is PassStand.Blocked -> BudgetWords(CellLook.BAD, null, "came back blocked · still 1 left", "blocked")
-        is PassStand.Failed -> BudgetWords(CellLook.BAD, null, "the step failed · still 1 left", "failed")
+        is PassStand.Blocked -> BudgetWords(CellLook.BAD, null, "came back blocked${endedAtWords(stand.step)} · still 1 left", "blocked")
+        is PassStand.Failed -> BudgetWords(CellLook.BAD, null, "the step failed${endedAtWords(stand.step)} · still 1 left", "failed")
         PassStand.None -> BudgetWords(
             CellLook.LEFT,
             null,
@@ -226,8 +231,21 @@ internal fun VerdictChip(verdict: String) {
     )
 }
 
+/**
+ * What a pass's step read, as its pass line says it after it returned (round 8's passline): the drafts it read, "the two
+ * drafts: change-feed and office-alerts", or each contract with the version it read, "change-feed v2 and office-alerts",
+ * a draft by its short name alone. Empty when the record holds no reads for it.
+ */
+internal fun stepReadsWords(reads: List<DesignStepReadRow>): String {
+    if (reads.isEmpty()) return ""
+    val names = reads.map { read -> if (read.version == 0L) contractSlug(read.contract) else "${contractSlug(read.contract)} v${read.version}" }
+    if (reads.any { it.version != 0L }) return listWords(names)
+    return if (names.size == 1) "the draft ${names[0]}" else "the ${countWord(names.size)} drafts: ${listWords(names)}"
+}
+
 // PassLine says one pass's result: running, with the working glyph, what it reads and its clock, live; or returned with
-// its verdict as a chip.
+// its verdict as a chip, then, when the record holds what it read, when it ended and what it read, or was given when it
+// came back blocked, in the third ink.
 @Composable
 private fun PassLine(pass: Pass, stand: PassStand, now: Long) {
     val modifier = Modifier.testTag(DESIGN_PASS_TAG_PREFIX + pass.kind).semantics(mergeDescendants = true) {}
@@ -248,7 +266,13 @@ private fun PassLine(pass: Pass, stand: PassStand, now: Long) {
         ) {
             Text(pass.title, color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold))
             Text("returned", color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
-            VerdictChip(if (stand is PassStand.Used) stand.verdict else BLOCKED_VERDICT)
+            val (step, verdict) = if (stand is PassStand.Used) stand.step to stand.verdict else (stand as PassStand.Blocked).step to BLOCKED_VERDICT
+            VerdictChip(verdict)
+            val read = stepReadsWords(step.reads)
+            if (read.isNotEmpty()) {
+                val verb = if (verdict == BLOCKED_VERDICT) "was given" else "read"
+                Text(dotted(contractClock(step.ended), "$verb $read"), color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
+            }
         }
         else -> Unit
     }
@@ -284,8 +308,9 @@ private fun Coverage(key: String, text: String) {
 
 // NotUsed draws a pass whose step examined nothing, in red: that it came back blocked, and what blocked it, which the
 // steelman names in its return's evidence and coverage until a field of its own is served (round8-steelman-records R1);
-// or that its step failed with no return. Then that the pass is still left and, once a later step of it runs, that the
-// Director started it again. It draws the newest step's end, or the end of the step before the one running again.
+// or that its step failed, when it ended, and why, or that it ended with no return. Then that the pass is still left and,
+// once a later step of it runs, that the Director started it again. It draws the newest step's end, or the end of the
+// step before the one running again.
 @Composable
 private fun NotUsed(stage: DesignStageRow, pass: Pass, stand: PassStand) {
     val before = when (stand) {
@@ -297,7 +322,7 @@ private fun NotUsed(stage: DesignStageRow, pass: Pass, stand: PassStand) {
     val blocked = before.verdict == BLOCKED_VERDICT || stepEndOf(before) == ResearchEnd.BLOCKED
     val blockedOn = if (blocked) steelmanReturnOf(before.report)?.evidenceAndCoverage.orEmpty() else ""
     val what = when {
-        !blocked -> "The ${pass.kind} step failed: it ended with no return."
+        !blocked -> "The ${pass.kind} step failed${endedAtWords(before)}: ${before.reason.ifEmpty { "it ended with no return." }}"
         blockedOn.isEmpty() -> "${pass.title} came back blocked: it examined nothing."
         else -> "Blocked on: $blockedOn"
     }

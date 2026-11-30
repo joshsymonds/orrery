@@ -27,6 +27,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import io.github.joshsymonds.orrery.api.DesignDraftRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
@@ -48,7 +49,8 @@ internal fun designHeadWords(design: DesignRow): String = "Open the design ${des
  * led by the question mark; a design that owns nothing says instead where it stands. Then its own running steps, each a
  * small row whose press calls [onOpen] with its running:<id> key, then its [block] kids: each a row under the name, in
  * regular weight, which a tap or a long press works as it does in the conversation. An epic the design's start order
- * holds says what it waits for, and a contract's blocker counts the design's questions about it.
+ * holds says what it waits for, and a contract's blocker counts the design's questions about it. Then its drafts, each a
+ * row being drafted whose press calls [onOpen] with its draft:<id> key. A design that owns only drafts owns something.
  */
 @Composable
 internal fun DesignBlockItem(
@@ -59,7 +61,7 @@ internal fun DesignBlockItem(
     modifier: Modifier = Modifier,
 ) {
     val design = block.design
-    val owns = block.kids.isNotEmpty()
+    val owns = block.kids.isNotEmpty() || design.drafts.isNotEmpty()
     val asks = if (owns) designAsks(design, block.record) else ""
     val state = if (owns) emptyList() else ownsNothingState(design, block.record, now)
     val steps = runningStepsOf(design.id, block.record)
@@ -121,6 +123,44 @@ internal fun DesignBlockItem(
                     questions = designContractOf(design, idOfHung(kid))?.let { contractQuestionsOf(block.record, it.id) } ?: 0,
                 )
             }
+            for (draft in design.drafts) DraftRow(draft, onOpen)
+        }
+    }
+}
+
+/** The prefix of a draft's key in the tree: draft:<id>. */
+internal const val DRAFT_KEY_PREFIX = "draft:"
+
+/** The words a draft's row says under its name (round 8, D.rowOf's DOT_WORDS.draft). */
+internal const val DRAFT_ROW_WORDS = "contract · being drafted"
+
+/**
+ * A draft of a design as a row of its well, after its contracts and epics (round 8, D.rowOf's "contract · being
+ * drafted"): its contract's mark, dashed in the fourth ink, its short name in regular weight, and that it is being
+ * drafted. A press calls [onOpen] with its draft:<id> key. The row carries the hung:draft:<id> tag a kid's row would.
+ */
+@Composable
+internal fun DraftRow(draft: DesignDraftRow, onOpen: (String) -> Unit) {
+    val key = DRAFT_KEY_PREFIX + draft.id
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("hung:$key")
+            .clickable(role = Role.Button, onClick = { onOpen(key) })
+            .padding(vertical = OrreryTokens.Space.four),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        verticalAlignment = Alignment.Top,
+    ) {
+        ContractMark(key, CONTRACT_DRAFTING)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                contractSlug(draft.id),
+                style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.regular),
+                color = OrreryTokens.Ink.one,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(DRAFT_ROW_WORDS, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
