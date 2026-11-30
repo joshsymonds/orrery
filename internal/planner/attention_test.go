@@ -213,7 +213,7 @@ func TestAttentionSendsTheResetTimeOfAUsageLimit(t *testing.T) {
 	if len(router.notices) != 1 {
 		t.Fatalf("notices after one pass = %d, want exactly one", len(router.notices))
 	}
-	want := "usage limit, resets 2023-11-14T23:13:20Z"
+	want := "usage limit, resets 2023-11-14T23:13:20Z, and nothing resumes the epic: orrery epic resume resumes it"
 	if got := shownOf(t, router.notices[0]).push.Summary; got != want {
 		t.Errorf("limit notice summary = %q, want %q", got, want)
 	}
@@ -314,22 +314,6 @@ func TestAttentionBodyShowsAnUnlabelledQuestionAsItsTextAndOtherOnly(t *testing.
 
 	want := "Q3: an old question\n  other: answer in your own words"
 	if got := bodyOf(needQuestions, entry); got != want {
-		t.Errorf("body = %q, want %q", got, want)
-	}
-}
-
-func TestAttentionBodyOfAFinalParkShowsOnlyOther(t *testing.T) {
-	t.Parallel()
-	entry := store.EpicAttention{
-		Parked: "budget spent",
-		Open: []store.EpicQuestion{{
-			Seq: 4, Turn: 0, Text: "budget spent", State: store.QuestionOpen, Label: store.ParkLabel,
-			Choices: []store.EpicChoice{},
-		}},
-	}
-
-	want := "parked: budget spent\nQ4 park:\n  other: answer in your own words"
-	if got := bodyOf(needPark, entry); got != want {
 		t.Errorf("body = %q, want %q", got, want)
 	}
 }

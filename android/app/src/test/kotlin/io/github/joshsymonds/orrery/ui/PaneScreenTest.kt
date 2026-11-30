@@ -151,7 +151,7 @@ class PaneScreenTest {
         }
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
-            MaterialTheme { PaneScreen(PANE_ID, client) }
+            MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
         }
     }
 
@@ -199,7 +199,7 @@ class PaneScreenTest {
     private fun setClockedScreen(server: FakeOrreryServer) {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
-            MaterialTheme { PaneScreen(PANE_ID, client, clock = { FIXED_NOW_SECONDS }) }
+            MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { FIXED_NOW_SECONDS }) }
         }
     }
 

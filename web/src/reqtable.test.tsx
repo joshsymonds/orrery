@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 import type { LoadArtifact } from "./evidence";
 import { type EpicRequirement, EpicRequirementSchema, type EvidenceRun, EvidenceRunSchema } from "./gen/orrery/v1/epics_pb";
 import { RequirementTable } from "./reqtable";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 async function withRender(node: JSX.Element, check: (container: HTMLElement) => void | Promise<void>): Promise<void> {
   const window = installTestDom();
@@ -231,7 +231,7 @@ test("EpicProof: a row opens its runs red first then green, each phase in create
     (container) => {
       const row = rowsOf(container)[0] as HTMLElement;
       assert.equal(row.getAttribute("aria-expanded"), "false");
-      assert.equal(container.querySelector(".tr-detail"), null);
+      assertNone(container.querySelector(".tr-detail"));
 
       act(() => {
         row.click();
@@ -258,7 +258,7 @@ test("EpicProof: a row opens its runs red first then green, each phase in create
         row.click();
       });
       assert.equal(row.getAttribute("aria-expanded"), "false");
-      assert.equal(container.querySelector(".tr-detail"), null);
+      assertNone(container.querySelector(".tr-detail"));
     },
   ));
 

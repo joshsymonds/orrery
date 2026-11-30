@@ -28,6 +28,10 @@ service Stage {
   // Reply stores the working conversation's reply in an open question's thread, and returns the thread line it logged.
   rpc Reply(StageReplyRequest) returns (StageReplyResponse);
 
+  // AnswerDecision stores the owner's answer to a decision of a contract, with the maker it came from, and returns the
+  // version it was stored on and the answer as stored.
+  rpc AnswerDecision(AnswerDecisionRequest) returns (AnswerDecisionResponse);
+
   // Dispose stores a disposition of a ledger item of a design, with the maker it came from, and returns the item.
   rpc Dispose(DisposeRequest) returns (DisposeResponse);
 
@@ -540,6 +544,33 @@ message StageAnswerRequest {
 message StageAnswerResponse {
   // The stored question, with its answer.
   StageQuestion question = 1;
+}
+
+// AnswerDecisionRequest asks for an answer to a decision of a contract to be stored.
+message AnswerDecisionRequest {
+  // The contract the decision is on.
+  string contract = 1;
+
+  // The id of the decision, as the contract gives it.
+  string decision = 2;
+
+  // The answer's words.
+  string answer = 3;
+
+  // True when the answer is the recommendation the decision gives, in which case answer is empty.
+  bool accept = 4;
+
+  // Who answers the decision and the evidence the answer rests on.
+  StageMaker maker = 5;
+}
+
+// AnswerDecisionResponse carries the answer stored by AnswerDecision.
+message AnswerDecisionResponse {
+  // The contract version the answer was stored on.
+  int64 version = 1;
+
+  // The answer's words, as stored.
+  string answer = 2;
 }
 
 // DisposeRequest asks for a disposition of a ledger item of a design to be stored.

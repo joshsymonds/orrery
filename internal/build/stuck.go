@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
+	"slices"
 	"sync"
 
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/holderhost"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -18,20 +19,27 @@ type stuckKey struct {
 }
 
 // stuckFailure is a failed action of a task that left the task's build as it was: the build when it failed, the action
-// that failed, and its error's text.
+// that failed, its error's text, and that text as failtext.NormalizeKeepingExits reads it, which two failures are
+// compared by, since a pid, a port, a temporary path or a grant id in an error differs on every try of one failure.
 type stuckFailure struct {
-	build  store.TaskBuild
-	action string
-	err    string
+	build      store.TaskBuild
+	action     string
+	err        string
+	normalized string
+}
+
+// repeats reports whether failure is other again: the same action over the same build, with the same normalized error.
+func (failure stuckFailure) repeats(other stuckFailure) bool {
+	return failure.action == other.action && failure.normalized == other.normalized && failure.build == other.build
 }
 
 // stuckBook watches for a task that makes no progress: an action of its build that fails in a way that leaves the build as
-// it was, so the next pass takes the same action again. pending holds the failure reported during the action a pass is
-// taking for each task, and last the failure of the task's previous action that failed.
+// it was, so a later pass takes the same action again. pending holds the failure reported during the action a pass is
+// taking for each task, and earlier every failure of the task's actions since its build last moved, oldest first.
 type stuckBook struct {
 	mu      sync.Mutex
 	pending map[stuckKey]stuckFailure
-	last    map[stuckKey]stuckFailure
+	earlier map[stuckKey][]stuckFailure
 }
 
 // note records that action failed with err for task seq of epic during the action under way.
@@ -41,13 +49,16 @@ func (b *stuckBook) note(epic string, seq int64, action string, err error) {
 	if b.pending == nil {
 		b.pending = map[stuckKey]stuckFailure{}
 	}
-	b.pending[stuckKey{epic, seq}] = stuckFailure{action: action, err: err.Error()}
+	b.pending[stuckKey{epic, seq}] = stuckFailure{
+		action: action, err: err.Error(), normalized: failtext.NormalizeKeepingExits(err.Error()),
+	}
 }
 
 // settle takes the failure noted during the action a pass just took for task seq of epic, whose build was build when the
-// action began. It returns that failure and true when it repeats the task's previous failure exactly, the same action
-// with the same error over the same build, so nothing changed between them; the task is then forgotten. A new failure
-// becomes the task's previous one, and an action that noted none leaves the previous one as it is.
+// action began. It returns that failure and true when it repeats any failure of the task since its build last moved
+// (stuckFailure.repeats), not only the last, so failures that alternate settle too: nothing changed between them, and
+// the task is then forgotten. A new failure joins the task's earlier ones, and an action that noted none leaves them as
+// they are.
 func (b *stuckBook) settle(epic string, seq int64, build store.TaskBuild) (stuckFailure, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -58,14 +69,14 @@ func (b *stuckBook) settle(epic string, seq int64, build store.TaskBuild) (stuck
 	}
 	delete(b.pending, key)
 	failure.build = build
-	if previous, seen := b.last[key]; seen && reflect.DeepEqual(previous, failure) {
-		delete(b.last, key)
+	if slices.ContainsFunc(b.earlier[key], failure.repeats) {
+		delete(b.earlier, key)
 		return failure, true
 	}
-	if b.last == nil {
-		b.last = map[stuckKey]stuckFailure{}
+	if b.earlier == nil {
+		b.earlier = map[stuckKey][]stuckFailure{}
 	}
-	b.last[key] = failure
+	b.earlier[key] = append(b.earlier[key], failure)
 	return stuckFailure{}, false
 }
 
@@ -74,7 +85,7 @@ func (b *stuckBook) forget(epic string, seq int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.pending, stuckKey{epic, seq})
-	delete(b.last, stuckKey{epic, seq})
+	delete(b.earlier, stuckKey{epic, seq})
 }
 
 // failed logs err, the failure of action for task seq of epic, and notes it as a failure that leaves the task's build as
@@ -92,7 +103,8 @@ func (r *Runner) failed(ctx context.Context, epic string, seq int64, action stri
 }
 
 // afterAction follows an action a pass took for the task of view, which changed nothing in the store. When the action
-// failed exactly as the task's previous failed action did, with its build unchanged, the task is making no progress: a
+// failed as one of the task's failed actions since its build last moved did, with its build unchanged, the task is
+// making no progress: a
 // pass would only take the action again. The task then parks held parked with a planner park whose reason names the
 // action and its error, so the planner is woken to decide what to do, and the task waits for it.
 func (r *Runner) afterAction(ctx context.Context, epic store.EpicRow, view View) {

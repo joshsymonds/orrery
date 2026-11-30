@@ -389,7 +389,7 @@ test("ContractLines: a contract that waits draws no line in the conversation's h
     await settle(t.signal, () => inboxContract(container) !== null, "the inbox draws the contract's row");
     const head = container.querySelector('section[aria-label="reader"] .convo-head');
     assert.ok(head !== null, "the head is drawn");
-    assert.equal(head.querySelector("[data-contract]"), null, "the head draws no contract line");
+    assertNone(head.querySelector("[data-contract]"), "the head draws no contract line");
     assert.equal(head.textContent?.includes("Read and decide") ?? true, false, "the head offers no way into the contract");
     await click(inboxContract(container) as HTMLElement);
     await settle(t.signal, () => recordDrawn(container, "tide-alerts"), "the press opens the record");

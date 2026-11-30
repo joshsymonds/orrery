@@ -17,7 +17,7 @@ const lastKeyedOption = 9;
 // markSeen records that the user has seen the row: Panes.MarkSeen for a pane, Control.Seen for a session.
 export async function markSeen(clients: Clients, row: Row): Promise<void> {
   if (row.kind === "pane") {
-    await clients.panes.markSeen({ pane: row.id });
+    await clients.panes.markSeen({ pane: row.id, host: row.host });
   } else {
     await clients.control.seen({ id: row.id });
   }
@@ -43,7 +43,12 @@ export async function answer(
     if (row.state !== stateWaiting || row.questionHash === "" || !offered) {
       return false;
     }
-    await clients.panes.sendKeys({ pane: row.id, keys: [String(choice)], expectQuestion: row.questionHash });
+    await clients.panes.sendKeys({
+      pane: row.id,
+      host: row.host,
+      keys: [String(choice)],
+      expectQuestion: row.questionHash,
+    });
     return true;
   }
   const request = conversation?.state?.request;
@@ -67,12 +72,18 @@ async function reasonOf(call: () => Promise<unknown>): Promise<string> {
 }
 
 // notNow takes the target's open question off the owner's list through Control.NotNow. A pane names its question by its
-// id, question hash and changed time; a headless session by its id and request id.
+// id, host, question hash and changed time; a headless session by its id and request id.
 export function notNow(clients: Clients, target: AskTarget): Promise<string> {
   return reasonOf(() =>
     clients.control.notNow(
       target.kind === "pane"
-        ? { kind: "pane", id: target.id, questionHash: target.questionHash, changed: BigInt(target.changed) }
+        ? {
+            kind: "pane",
+            id: target.id,
+            host: target.host,
+            questionHash: target.questionHash,
+            changed: BigInt(target.changed),
+          }
         : { kind: "headless", id: target.id, requestId: target.requestId },
     ),
   );
@@ -83,7 +94,13 @@ export function bringBack(clients: Clients, target: AskTarget): Promise<string> 
   return reasonOf(() =>
     clients.control.bringBack(
       target.kind === "pane"
-        ? { kind: "pane", id: target.id, questionHash: target.questionHash, changed: BigInt(target.changed) }
+        ? {
+            kind: "pane",
+            id: target.id,
+            host: target.host,
+            questionHash: target.questionHash,
+            changed: BigInt(target.changed),
+          }
         : { kind: "headless", id: target.id, requestId: target.requestId },
     ),
   );
@@ -95,7 +112,7 @@ export function decline(clients: Clients, target: AskTarget): Promise<string> {
   return reasonOf(() =>
     clients.control.decline(
       target.kind === "pane"
-        ? { kind: "pane", id: target.id, questionHash: target.questionHash }
+        ? { kind: "pane", id: target.id, host: target.host, questionHash: target.questionHash }
         : { kind: "headless", id: target.id, requestId: target.requestId },
     ),
   );
@@ -104,7 +121,7 @@ export function decline(clients: Clients, target: AskTarget): Promise<string> {
 // send sends text to the row's Claude Code: SendText for a pane, Say for a session with the given prompt id.
 export async function send(clients: Clients, row: Row, text: string, promptId: string): Promise<void> {
   if (row.kind === "pane") {
-    await clients.panes.sendText({ pane: row.id, text });
+    await clients.panes.sendText({ pane: row.id, host: row.host, text });
   } else {
     await clients.control.say({ id: row.id, text, promptId });
   }
@@ -116,7 +133,7 @@ export async function pullQueued(clients: Clients, row: Row): Promise<string> {
   if (row.kind === "session") {
     return "";
   }
-  const reply = await clients.panes.pullQueued({ pane: row.id });
+  const reply = await clients.panes.pullQueued({ pane: row.id, host: row.host });
   return reply.text;
 }
 
@@ -151,7 +168,7 @@ export async function withdrawQueued(clients: Clients, row: Row, promptId: strin
 // none.
 export async function interrupt(clients: Clients, row: Row): Promise<string[]> {
   if (row.kind === "pane") {
-    await clients.panes.sendKeys({ pane: row.id, keys: ["Escape"] });
+    await clients.panes.sendKeys({ pane: row.id, host: row.host, keys: ["Escape"] });
     return [];
   }
   const reply = await clients.control.interrupt({ id: row.id });

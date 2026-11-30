@@ -264,14 +264,15 @@ func awaitExistingLock(ctx context.Context, path string, clock Clock) (*os.File,
 	}
 }
 
-// namesLock reports whether path still names the file that lock has open. A path that does not exist names no file.
+// namesLock reports whether path still names the file that lock has open. A path that does not exist names no file,
+// and neither does one with a file where a directory above it was.
 func namesLock(path string, lock *os.File) (bool, error) {
 	held, err := lock.Stat()
 	if err != nil {
 		return false, fmt.Errorf("holder: inspect lock %s: %w", path, err)
 	}
 	current, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return false, nil
 	}
 	if err != nil {

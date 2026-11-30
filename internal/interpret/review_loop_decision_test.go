@@ -121,6 +121,7 @@ func TestReviewLoopFindingTheOwnerKeptClosesByAnswerInRoundOne(t *testing.T) {
 	}
 	reviewLoopWantCauses(t, got, []string{
 		reviewLoopCreatedCause, reviewLoopRoundOneCause, "answer " + decisionLoopAnswerID + " to Q1",
+		reviewLoopCleanStallCause, reviewLoopCleanStallWakeCause,
 	})
 	reviewLoopWantClean(t, got)
 	const output = "epic " + runEpic + " ended clean at " + runBase + "\nClosed by decision:\n- security-1 in round 1"

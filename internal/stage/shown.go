@@ -9,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -38,7 +39,7 @@ func (s *Service) Shown(
 		return nil, internalError(fmt.Errorf("read contract %s: %w", contract, err))
 	}
 	if record.State != store.ContractProposed {
-		return nil, refuse(connect.CodeFailedPrecondition, "state: not proposed")
+		return nil, refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal(record.State))
 	}
 	if version != record.Version {
 		return nil, refuse(connect.CodeFailedPrecondition,
@@ -74,7 +75,7 @@ func (s *Service) unknownContract(ctx context.Context, contract string) error {
 	_, err := s.cfg.Store.ContractDraft(ctx, contract)
 	switch {
 	case err == nil:
-		return refuse(connect.CodeFailedPrecondition, "state: not proposed")
+		return refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal(store.ContractDraftState))
 	case errors.Is(err, store.ErrNoDraft):
 		return errors.Join(connect.NewError(connect.CodeNotFound,
 			fmt.Errorf("contract %s: %w", contract, store.ErrNoContract)))
@@ -123,7 +124,7 @@ func shownError(err error, contract string) error {
 	case errors.Is(err, store.ErrContractVersion):
 		return refuse(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrContractState):
-		return refuse(connect.CodeFailedPrecondition, "state: not proposed")
+		return refuse(connect.CodeFailedPrecondition, enginehost.NotProposedRefusal(enginehost.StateOf(err)))
 	case errors.Is(err, store.ErrNoContract):
 		return errors.Join(connect.NewError(connect.CodeNotFound, err))
 	default:

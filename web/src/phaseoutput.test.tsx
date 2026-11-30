@@ -15,7 +15,7 @@ import {
 } from "./gen/orrery/v1/epics_pb";
 import { ConversationItemSchema } from "./gen/orrery/v1/orrery_pb";
 import { PhaseOutputPage } from "./phaseoutput";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 type Props = Parameters<typeof PhaseOutputPage>[0];
 type StepInit = MessageInitShape<typeof EpicStepSchema>;
@@ -377,7 +377,7 @@ test("TaskBand: each requirement the task proves is a line with its text, or its
 
 test("TaskBand: the planner's brief is drawn from the first brief prompt, and not before its conversation holds one", async () => {
   await withPage(pageProps(detailOf(false), "T1", []), (container) => {
-    assert.equal(container.querySelector(".brief"), null, "no brief while its conversation is not held");
+    assertNone(container.querySelector(".brief"), "no brief while its conversation is not held");
   });
   await withPage(pageProps(detailOf(false), "T1", [], { conversation: briefConversation("Parse the lines.") }), (container) => {
     assert.equal(elementOf(container, ".brief .lbl").textContent, "The planner’s brief");
@@ -550,7 +550,7 @@ test("TaskCommands: a refused Interrupt shows its line under the title row, and 
     assert.equal(elementOf(container, ".title-row + .page-note").textContent, "Interrupt was refused: step is done.");
     refuse = false;
     await click(buttonOf(container, "Interrupt"));
-    assert.equal(container.querySelector(".page-note"), null, "a call that lands clears the line");
+    assertNone(container.querySelector(".page-note"), "a call that lands clears the line");
   });
 });
 
@@ -593,11 +593,11 @@ test("TaskCommands: narrow, the commands leave the title row for a foot bar, and
     assert.equal(elementOf(sheet, ".sheet-head b").textContent, "Stop Parser?");
     assert.equal(sheet.textContent?.includes("The task ends short and the planner decides what to do next."), true);
     await click(buttonOf(sheet, "Keep it running"));
-    assert.equal(container.querySelector('[role="dialog"]'), null);
+    assertNone(container.querySelector('[role="dialog"]'));
     assert.equal(calls.join(","), "hold:rev1", "Keep it running sends nothing");
     await click(elementOf(container, '.cmdbar button[aria-label="Stop this step…"]'));
     await click(buttonOf(elementOf(container, '[role="dialog"]'), "Stop Parser"));
     assert.equal(calls.join(","), "hold:rev1,stop:rev1");
-    assert.equal(container.querySelector('[role="dialog"]'), null, "the sheet closes once confirmed");
+    assertNone(container.querySelector('[role="dialog"]'), "the sheet closes once confirmed");
   });
 });

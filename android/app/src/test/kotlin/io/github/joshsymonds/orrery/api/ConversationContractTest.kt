@@ -56,7 +56,7 @@ class ConversationContractTest {
     private fun contractConversation(): Conversation =
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, contractResponse)
-            requireNotNull(OrreryClient(server.baseUrl).conversation("%3"))
+            requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host"))
         }
 
     @Test

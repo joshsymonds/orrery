@@ -14,8 +14,8 @@ import (
 // replaced it, which failed too. A spent line is information in the prompt, and the planner judges its next try.
 const lineLimit = 2
 
-// SpentLine is a line of failed tasks a turn may not try again: the failed task whose trigger the turn claimed, and the
-// failed tasks it replaced, followed back. Failed holds their seqs, oldest first, so its last element is the task the
+// SpentLine is a line of failed tasks whose next try is the planner's judgment: the failed task whose trigger the turn
+// claimed, and the failed tasks it replaced, followed back. Failed holds their seqs, oldest first, so its last element is the task the
 // trigger names.
 type SpentLine struct {
 	Failed []int64
@@ -154,12 +154,13 @@ func overlaps(claims, contributes, files, otherClaims, otherContributes, otherFi
 }
 
 // spentLineText returns what the planner reads of a spent line: the tasks of the line, and that its next try is the
-// planner's judgment.
+// planner's judgment: a try that changes what the failures point at, or an evidence amendment, with the owner asked
+// only to give up on the change or change its scope.
 func spentLineText(line SpentLine) string {
 	return fmt.Sprintf(
 		"- T%d failed after replacing a failed task, so its line has failed %d times (%s). A further try is "+
-			"your judgment: ask the owner a catastrophe question, or amend_evidence when the failure is in a Requirement's "+
-			"evidence item, or plan a try that changes what the failures point at.",
+			"your judgment: plan a try that changes what the failures point at, or amend_evidence when the failure is "+
+			"in a Requirement's evidence item. Ask the owner only to give up on the change or to change its scope.",
 		line.Task(),
 		len(line.Failed),
 		line.labels(),

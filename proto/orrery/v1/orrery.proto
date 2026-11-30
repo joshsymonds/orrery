@@ -523,6 +523,10 @@ message DeclineRequest {
 
   // The pane's Pane.question_hash. Empty for headless.
   string question_hash = 4;
+
+  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // controller's own host.
+  string host = 5;
 }
 
 // DeclineResponse is the reply to a Decline.
@@ -591,6 +595,10 @@ message NotNowRequest {
 
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
+
+  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // controller's own host.
+  string host = 6;
 }
 
 // NotNowResponse acknowledges a not-now mark. It has no fields.
@@ -612,6 +620,10 @@ message BringBackRequest {
 
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
+
+  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // controller's own host.
+  string host = 6;
 }
 
 // BringBackResponse acknowledges a bring-back. It has no fields.
@@ -919,18 +931,19 @@ service Picker {
 }
 
 // Pools shows the pools orreryd runs, holds a member so no grant takes it, and frees a held member. serve forwards each
-// call of the service to orreryd.
+// call of the service to orreryd. Pools are kept per host: the pools of two hosts are two pools, each with its own
+// members, even when they share a name and member names.
 service Pools {
-  // Status returns the pools in use, each with its members and waiting requests, and every owner hold.
+  // Status returns the pools in use, each with its host, its members and waiting requests, and every owner hold.
   rpc Status(PoolsStatusRequest) returns (PoolsStatusResponse);
 
-  // Hold holds a member by name. A held member is never granted. A hold on a granted member stops its grant, and a
-  // hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's since. A
-  // member name outside [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Hold is
-  // unavailable.
+  // Hold holds a member of a host by name. A held member is never granted. A hold on a granted member stops its grant,
+  // and a hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's
+  // since. A member name outside [A-Za-z0-9][A-Za-z0-9._-]*, or a host that is neither orreryd's own nor one it serves,
+  // is invalid_argument. With no store to keep holds in, Hold is unavailable.
   rpc Hold(PoolsHoldRequest) returns (PoolsHoldResponse);
 
-  // Free releases a held member. Free of a member not held is not_found. A member name outside
+  // Free releases a held member of a host. Free of a member not held on that host is not_found. A member name outside
   // [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Free is unavailable.
   rpc Free(PoolsFreeRequest) returns (PoolsFreeResponse);
 }
@@ -1641,14 +1654,14 @@ message PoolsStatusRequest {}
 
 // PoolsStatusResponse carries the pools in use and the owner holds.
 message PoolsStatusResponse {
-  // The pools in use, sorted by name.
+  // The pools in use, sorted by name, then by host.
   repeated PoolStatus pools = 1;
 
-  // Every owner hold, sorted by member. It covers holds on members of no pool in use.
+  // Every owner hold, sorted by member, then by host. It covers holds on members of no pool in use.
   repeated PoolHold holds = 2;
 }
 
-// PoolStatus is one pool in use: its cap, its members, and the requests waiting for it.
+// PoolStatus is one pool in use: its host, its cap, its members, and the requests waiting for it.
 message PoolStatus {
   // The pool's name.
   string name = 1;
@@ -1661,6 +1674,10 @@ message PoolStatus {
 
   // The requests waiting for the pool, in queue order.
   repeated PoolWaiter waiters = 4;
+
+  // The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+  // a name.
+  string host = 5;
 }
 
 // PoolMemberStatus is one member of a pool in use.
@@ -1711,28 +1728,37 @@ message PoolWaiter {
   int64 since = 5;
 }
 
-// PoolHold is one owner hold: a member that no grant may take.
+// PoolHold is one owner hold: a member of a host that no grant may take.
 message PoolHold {
   // The held member's name.
   string member = 1;
 
   // The unix seconds the member was held.
   int64 since = 2;
+
+  // The host whose pool the member belongs to. The hold leaves the member of that name on another host alone.
+  string host = 3;
 }
 
-// PoolsHoldRequest asks for a member to be held.
+// PoolsHoldRequest asks for a member of a host to be held.
 message PoolsHoldRequest {
   // The member's name, of the form [A-Za-z0-9][A-Za-z0-9._-]*.
   string member = 1;
+
+  // The host whose pool the member belongs to, as PoolStatus and PoolHold name it. Empty names orreryd's own host.
+  string host = 2;
 }
 
 // PoolsHoldResponse is the reply to a Hold. It has no fields.
 message PoolsHoldResponse {}
 
-// PoolsFreeRequest asks for a held member to be freed.
+// PoolsFreeRequest asks for a held member of a host to be freed.
 message PoolsFreeRequest {
   // The member's name, of the form [A-Za-z0-9][A-Za-z0-9._-]*.
   string member = 1;
+
+  // The host whose pool the member belongs to, as PoolsHoldRequest names it.
+  string host = 2;
 }
 
 // PoolsFreeResponse is the reply to a Free. It has no fields.

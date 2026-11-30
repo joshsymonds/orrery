@@ -234,7 +234,7 @@ func roundTripDesign(t *testing.T, s *Store) {
 }
 
 // insertLogLine107SQL writes a design_log line with the columns 00107 gave design_log. Today's InsertDesignLogLine names
-// the place column 00128 adds, which a store at version 107 does not have.
+// the place column 00159 adds, which a store at version 107 does not have.
 const insertLogLine107SQL = `INSERT INTO design_log (design, seq, at, maker, session, what, ids, words)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 

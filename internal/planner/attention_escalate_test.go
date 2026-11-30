@@ -435,7 +435,7 @@ func TestAttentionEscalate_LimitAndPlainTellUnchanged(t *testing.T) {
 		if len(router.notices) != 1 {
 			t.Fatalf("notices for a limit on a heard epic = %d, want exactly one", len(router.notices))
 		}
-		want := "usage limit, resets 2023-11-14T23:13:20Z"
+		want := "usage limit, resets 2023-11-14T23:13:20Z, and nothing resumes the epic: orrery epic resume resumes it"
 		if got := shownOf(t, router.notices[0]).push.Summary; got != want {
 			t.Errorf("limit notice summary = %q, want %q", got, want)
 		}

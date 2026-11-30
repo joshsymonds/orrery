@@ -156,7 +156,7 @@ func TestTickEndsGrantOnceItsHolderIsGone(t *testing.T) {
 	holders.setAlive(holderOne, false)
 	exits.signal(t, holderKey(holderOne))
 	granted := waiter.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("waiter got %+v, want m1 once the grant's holder is gone", granted)
 	}
 	if rows := storedGrants(t, s); len(rows) != 1 || rows[0].ID != granted.ID {
@@ -187,7 +187,7 @@ func TestRestoreEndsGrantWithoutHolderWhenClientIsDead(t *testing.T) {
 		t.Fatalf("waiter event = %+v, want position 1", e)
 	}
 	granted := waiter.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("waiter got %+v, want m1, free once the grant without a holder ended", granted)
 	}
 }
@@ -230,10 +230,10 @@ func TestStoppedGrantIsReclaimedByItsHolderAndRequeuedLastsWithIt(t *testing.T) 
 	if grant == nil {
 		t.Fatal("holder got no grant")
 	}
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	assertStop(t, holder.next(t), Member{Pool: "p", Name: "m1"})
+	assertStop(t, holder.next(t), Member{Host: testHost, Pool: "p", Name: "m1"})
 
 	reclaimCtx, cancelReclaim := context.WithCancel(t.Context())
 	reclaim := start(reclaimCtx, b, Request{Project: "a", ClientPID: otherPID, Holder: holderOne, GrantID: grant.ID})

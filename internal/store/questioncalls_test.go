@@ -417,7 +417,7 @@ func TestSplitOvertakesTheOpenAskOfItsTask(t *testing.T) {
 func TestClaimTurnRefusesAnEpicInAFinalPhase(t *testing.T) {
 	t.Parallel()
 	for _, phase := range []string{
-		phaseMetAtBase, phaseReleased, phaseDone, PhaseClosedSuperseded, PhaseClosedShipped, PhaseClosedAbandoned,
+		phaseReleased, phaseDone, PhaseClosedSuperseded, PhaseClosedShipped, PhaseClosedAbandoned,
 		PhaseClean, phaseEndedWithGaps, PhaseStopped,
 	} {
 		t.Run(phase, func(t *testing.T) {
@@ -439,37 +439,6 @@ func TestClaimTurnRefusesAnEpicInAFinalPhase(t *testing.T) {
 				t.Errorf("ClaimTurn of an epic in %s = %v, want a claimed turn", phase, err)
 			}
 		})
-	}
-}
-
-// TestAnAnswerOnAMetAtBaseEpicWritesNoTrigger checks that the end answer that moves an epic into met_at_base consumes
-// its own answer: trigger in that write, and that an answer to the final park question opened there after writes none,
-// so no trigger of the epic is left pending.
-func TestAnAnswerOnAMetAtBaseEpicWritesNoTrigger(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openEpicStore(t)
-	createEpic(t, s, fullEpic(claimEpic))
-	parkRedMetAtBase(t, s)
-	if _, err := s.AnswerQuestion(ctx, claimEpic, "D3", "", 1, ChoiceEnd, Maker{}, claimedAt()); err != nil {
-		t.Fatalf("AnswerQuestion end: %v", err)
-	}
-	if err := s.ParkEpic(ctx, claimEpic, ParkClassBranch, "credit ran out", completedAt()); err != nil {
-		t.Fatalf("ParkEpic on the epic ended at base: %v", err)
-	}
-
-	if _, err := s.AnswerQuestion(ctx, claimEpic, "D4", "Keep the words", 2, ChoiceOther, Maker{},
-		callsAt()); err != nil {
-		t.Fatalf("AnswerQuestion of the final park: %v", err)
-	}
-
-	for _, trigger := range triggersOf(t, s) {
-		if trigger.ID == "answer:D4" {
-			t.Errorf("trigger %s = %+v, want none for an answer on an epic in met_at_base", trigger.ID, trigger)
-		}
-		if trigger.State == triggerPending {
-			t.Errorf("trigger %s is pending on an epic in met_at_base, want it consumed", trigger.ID)
-		}
 	}
 }
 
@@ -536,9 +505,11 @@ func TestFinalPhaseTriggersConsumedByTheQuestionCallsMigration(t *testing.T) {
 	if _, err := provider.UpByOne(ctx); err != nil {
 		t.Fatalf("Up of 00123: %v", err)
 	}
+	// The final phases as 00123 lists them, met_at_base among them, which 00155_drop_met_at_base_park.sql later removes.
+	final := []string{"met_at_base", "released", "done", "closed_superseded", "closed_shipped", "closed_abandoned"}
 	for _, phase := range phases {
 		want := "pending"
-		if FinalPhase(phase) {
+		if slices.Contains(final, phase) {
 			want = "consumed"
 		}
 		var state string

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/designs.proto.
  */
 export const file_orrery_v1_designs: GenFile = /*@__PURE__*/
-  fileDesc("ChdvcnJlcnkvdjEvZGVzaWducy5wcm90bxIJb3JyZXJ5LnYxIhQKEkRlc2lnbnNMaXN0UmVxdWVzdCI5ChNEZXNpZ25zTGlzdFJlc3BvbnNlEiIKB2Rlc2lnbnMYASADKAsyES5vcnJlcnkudjEuRGVzaWduIh8KEURlc2lnbnNHZXRSZXF1ZXN0EgoKAmlkGAEgASgJIo8CChJEZXNpZ25zR2V0UmVzcG9uc2USIQoGZGVzaWduGAEgASgLMhEub3JyZXJ5LnYxLkRlc2lnbhItCgphcHByb2FjaGVzGAIgAygLMhkub3JyZXJ5LnYxLkRlc2lnbkFwcHJvYWNoEicKBmNob2ljZRgDIAEoCzIXLm9ycmVyeS52MS5EZXNpZ25DaG9pY2USJQoDbG9nGAQgAygLMhgub3JyZXJ5LnYxLkRlc2lnbkxvZ0xpbmUSMAoLZGVsZWdhdGlvbnMYBSADKAsyGy5vcnJlcnkudjEuRGVzaWduRGVsZWdhdGlvbhIlCgVzdGFnZRgGIAEoCzIWLm9ycmVyeS52MS5EZXNpZ25TdGFnZSJfCgtSZWNvcmRNYWtlchIMCgRraW5kGAEgASgJEg0KBXF1b3RlGAIgASgJEg4KBnJlYXNvbhgDIAEoCRISCgpkZWxlZ2F0aW9uGAQgASgJEg8KB3Nlc3Npb24YBSABKAkivgEKDkRlc2lnbkFwcHJvYWNoEgsKA3NlcRgBIAEoAxIMCgRuYW1lGAIgASgJEg0KBXNoYXBlGAMgASgJEgwKBGNvc3QYBCABKAkSDAoEd2lucxgFIAEoCRINCgVsb3NlcxgGIAEoCRISCgpyZWNvbnNpZGVyGAcgASgJEhAKCHJlc2VhcmNoGAggAygJEhMKC3JlY29tbWVuZGVkGAkgASgIEg4KBnJlYXNvbhgKIAEoCRIMCgR0aW1lGAsgASgDImQKDERlc2lnbkNob2ljZRIQCghhcHByb2FjaBgBIAEoAxINCgV3b3JkcxgCIAEoCRIlCgVtYWtlchgDIAEoCzIWLm9ycmVyeS52MS5SZWNvcmRNYWtlchIMCgR0aW1lGAQgASgDIpsBCg1EZXNpZ25Mb2dMaW5lEgsKA3NlcRgBIAEoAxIMCgR0aW1lGAIgASgDEiUKBW1ha2VyGAMgASgLMhYub3JyZXJ5LnYxLlJlY29yZE1ha2VyEg8KB3Nlc3Npb24YBCABKAkSDAoEd2hhdBgFIAEoCRILCgNpZHMYBiADKAkSDQoFd29yZHMYByABKAkSDQoFcGxhY2UYCCABKAkijAEKEERlc2lnbkRlbGVnYXRpb24SCwoDc2VxGAEgASgDEg0KBWtpbmRzGAIgAygJEg8KB21lc3NhZ2UYAyABKAkSDwoHc2Vzc2lvbhgEIAEoCRIMCgR0aW1lGAUgASgDEiwKCWRlY2lzaW9ucxgGIAMoCzIZLm9ycmVyeS52MS5EZXNpZ25EZWNpc2lvbiJXCg5EZXNpZ25EZWNpc2lvbhIMCgRraW5kGAEgASgJEgsKA3JlZhgCIAEoCRIMCgR0ZXh0GAMgASgJEg4KBnJlYXNvbhgEIAEoCRIMCgR0aW1lGAUgASgDIowBCgpEZXNpZ25TdGVwEgwKBHN0ZXAYASABKAkSDAoEa2luZBgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBnN0YXR1cxgEIAEoCRIOCgZyZXBvcnQYBSABKAkSDwoHdmVyZGljdBgGIAEoCRIPCgdjb3VudGVkGAcgASgIEg8KB2NyZWF0ZWQYCCABKAMiMgoMRGVzaWduT3B0aW9uEg0KBWxhYmVsGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIi0KDERlc2lnblJvd1JlZhIQCghjb250cmFjdBgBIAEoCRILCgNyb3cYAiABKAkiwwIKDkRlc2lnblF1ZXN0aW9uEgoKAmlkGAEgASgDEhAKCGNvbnRyYWN0GAIgASgJEgwKBHRleHQYAyABKAkSDwoHb3B0aW9ucxgEIAMoCRIWCg5yZWNvbW1lbmRhdGlvbhgFIAEoCRINCgVhc2tlZBgGIAEoAxIOCgZhbnN3ZXIYByABKAkSEAoIYWNjZXB0ZWQYCCABKAgSJQoFbWFrZXIYCSABKAsyFi5vcnJlcnkudjEuUmVjb3JkTWFrZXISEAoIYW5zd2VyZWQYCiABKAMSKAoHY2hvaWNlcxgLIAMoCzIXLm9ycmVyeS52MS5EZXNpZ25PcHRpb24SDgoGcmVhc29uGAwgASgJEikKCGNvbmNlcm5zGA0gAygLMhcub3JyZXJ5LnYxLkRlc2lnblJvd1JlZhINCgVwbGFjZRgOIAEoCSL8AQoQRGVzaWduTGVkZ2VySXRlbRIKCgJpZBgBIAEoCRIQCghjb250cmFjdBgCIAEoCRIOCgZvcmlnaW4YAyABKAkSDgoGaW1wYWN0GAQgASgJEhAKCGV2aWRlbmNlGAUgASgJEg4KBmNoYW5nZRgGIAEoCRITCgtkaXNwb3NpdGlvbhgHIAEoCRIOCgZyZWFzb24YCCABKAkSEAoIYm91bmRhcnkYCSABKAkSJQoFbWFrZXIYCiABKAsyFi5vcnJlcnkudjEuUmVjb3JkTWFrZXISFAoMY2xvc3VyZV93b3JkGAsgASgJEhQKDGNsb3N1cmVfbm90ZRgMIAEoCSLrAQoLRGVzaWduU3RhZ2USJAoFc3RlcHMYASADKAsyFS5vcnJlcnkudjEuRGVzaWduU3RlcBIsCglxdWVzdGlvbnMYAiADKAsyGS5vcnJlcnkudjEuRGVzaWduUXVlc3Rpb24SKwoGbGVkZ2VyGAMgAygLMhsub3JyZXJ5LnYxLkRlc2lnbkxlZGdlckl0ZW0SDgoGZnJvemVuGAQgASgIEhcKD2Nsb3N1cmVfc2tpcHBlZBgFIAEoCBIZChFkaXNjb3ZlcnlfY291bnRlZBgGIAEoCBIXCg9jbG9zdXJlX2NvdW50ZWQYByABKAgilwEKBkRlc2lnbhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIUCgxjb252ZXJzYXRpb24YAyABKAkSDwoHY3JlYXRlZBgEIAEoAxIOCgZvZl9vbmUYBSABKAgSDQoFc3RhdGUYBiABKAkSLAoJY29udHJhY3RzGAcgAygLMhkub3JyZXJ5LnYxLkRlc2lnbkNvbnRyYWN0IpEBCg5EZXNpZ25Db250cmFjdBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRISCgpyZXBvc2l0b3J5GAMgASgJEg0KBXN0YXRlGAQgASgJEhAKCHBvc2l0aW9uGAUgASgDEg0KBWFmdGVyGAYgAygJEgwKBGVwaWMYByABKAkSEgoKZXBpY19waGFzZRgIIAEoCSJnChREZXNpZ25zQW5zd2VyUmVxdWVzdBIOCgZkZXNpZ24YASABKAkSEAoIcXVlc3Rpb24YAiABKAMSDgoGYW5zd2VyGAMgASgJEg4KBmFjY2VwdBgEIAEoCBINCgVwbGFjZRgFIAEoCSInChVEZXNpZ25zQW5zd2VyUmVzcG9uc2USDgoGYW5zd2VyGAEgASgJIlMKEURlc2lnbnNTYXlSZXF1ZXN0Eg4KBmRlc2lnbhgBIAEoCRIQCghxdWVzdGlvbhgCIAEoAxINCgV3b3JkcxgDIAEoCRINCgVwbGFjZRgEIAEoCSI8ChJEZXNpZ25zU2F5UmVzcG9uc2USJgoEbGluZRgBIAEoCzIYLm9ycmVyeS52MS5EZXNpZ25Mb2dMaW5lIiQKFkRlc2lnbnNDb250aW51ZVJlcXVlc3QSCgoCaWQYASABKAkiTQoXRGVzaWduc0NvbnRpbnVlUmVzcG9uc2USIQoGZGVzaWduGAEgASgLMhEub3JyZXJ5LnYxLkRlc2lnbhIPCgdzZXNzaW9uGAIgASgJMvgCCgdEZXNpZ25zEkUKBExpc3QSHS5vcnJlcnkudjEuRGVzaWduc0xpc3RSZXF1ZXN0Gh4ub3JyZXJ5LnYxLkRlc2lnbnNMaXN0UmVzcG9uc2USQgoDR2V0Ehwub3JyZXJ5LnYxLkRlc2lnbnNHZXRSZXF1ZXN0Gh0ub3JyZXJ5LnYxLkRlc2lnbnNHZXRSZXNwb25zZRJLCgZBbnN3ZXISHy5vcnJlcnkudjEuRGVzaWduc0Fuc3dlclJlcXVlc3QaIC5vcnJlcnkudjEuRGVzaWduc0Fuc3dlclJlc3BvbnNlEkIKA1NheRIcLm9ycmVyeS52MS5EZXNpZ25zU2F5UmVxdWVzdBodLm9ycmVyeS52MS5EZXNpZ25zU2F5UmVzcG9uc2USUQoIQ29udGludWUSIS5vcnJlcnkudjEuRGVzaWduc0NvbnRpbnVlUmVxdWVzdBoiLm9ycmVyeS52MS5EZXNpZ25zQ29udGludWVSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChdvcnJlcnkvdjEvZGVzaWducy5wcm90bxIJb3JyZXJ5LnYxIhQKEkRlc2lnbnNMaXN0UmVxdWVzdCI5ChNEZXNpZ25zTGlzdFJlc3BvbnNlEiIKB2Rlc2lnbnMYASADKAsyES5vcnJlcnkudjEuRGVzaWduIh8KEURlc2lnbnNHZXRSZXF1ZXN0EgoKAmlkGAEgASgJIo8CChJEZXNpZ25zR2V0UmVzcG9uc2USIQoGZGVzaWduGAEgASgLMhEub3JyZXJ5LnYxLkRlc2lnbhItCgphcHByb2FjaGVzGAIgAygLMhkub3JyZXJ5LnYxLkRlc2lnbkFwcHJvYWNoEicKBmNob2ljZRgDIAEoCzIXLm9ycmVyeS52MS5EZXNpZ25DaG9pY2USJQoDbG9nGAQgAygLMhgub3JyZXJ5LnYxLkRlc2lnbkxvZ0xpbmUSMAoLZGVsZWdhdGlvbnMYBSADKAsyGy5vcnJlcnkudjEuRGVzaWduRGVsZWdhdGlvbhIlCgVzdGFnZRgGIAEoCzIWLm9ycmVyeS52MS5EZXNpZ25TdGFnZSJfCgtSZWNvcmRNYWtlchIMCgRraW5kGAEgASgJEg0KBXF1b3RlGAIgASgJEg4KBnJlYXNvbhgDIAEoCRISCgpkZWxlZ2F0aW9uGAQgASgJEg8KB3Nlc3Npb24YBSABKAkivgEKDkRlc2lnbkFwcHJvYWNoEgsKA3NlcRgBIAEoAxIMCgRuYW1lGAIgASgJEg0KBXNoYXBlGAMgASgJEgwKBGNvc3QYBCABKAkSDAoEd2lucxgFIAEoCRINCgVsb3NlcxgGIAEoCRISCgpyZWNvbnNpZGVyGAcgASgJEhAKCHJlc2VhcmNoGAggAygJEhMKC3JlY29tbWVuZGVkGAkgASgIEg4KBnJlYXNvbhgKIAEoCRIMCgR0aW1lGAsgASgDImQKDERlc2lnbkNob2ljZRIQCghhcHByb2FjaBgBIAEoAxINCgV3b3JkcxgCIAEoCRIlCgVtYWtlchgDIAEoCzIWLm9ycmVyeS52MS5SZWNvcmRNYWtlchIMCgR0aW1lGAQgASgDIpsBCg1EZXNpZ25Mb2dMaW5lEgsKA3NlcRgBIAEoAxIMCgR0aW1lGAIgASgDEiUKBW1ha2VyGAMgASgLMhYub3JyZXJ5LnYxLlJlY29yZE1ha2VyEg8KB3Nlc3Npb24YBCABKAkSDAoEd2hhdBgFIAEoCRILCgNpZHMYBiADKAkSDQoFd29yZHMYByABKAkSDQoFcGxhY2UYCCABKAkijAEKEERlc2lnbkRlbGVnYXRpb24SCwoDc2VxGAEgASgDEg0KBWtpbmRzGAIgAygJEg8KB21lc3NhZ2UYAyABKAkSDwoHc2Vzc2lvbhgEIAEoCRIMCgR0aW1lGAUgASgDEiwKCWRlY2lzaW9ucxgGIAMoCzIZLm9ycmVyeS52MS5EZXNpZ25EZWNpc2lvbiJpCg5EZXNpZ25EZWNpc2lvbhIMCgRraW5kGAEgASgJEgsKA3JlZhgCIAEoCRIMCgR0ZXh0GAMgASgJEg4KBnJlYXNvbhgEIAEoCRIMCgR0aW1lGAUgASgDEhAKCGNvbnRyYWN0GAYgASgJIowBCgpEZXNpZ25TdGVwEgwKBHN0ZXAYASABKAkSDAoEa2luZBgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBnN0YXR1cxgEIAEoCRIOCgZyZXBvcnQYBSABKAkSDwoHdmVyZGljdBgGIAEoCRIPCgdjb3VudGVkGAcgASgIEg8KB2NyZWF0ZWQYCCABKAMiMgoMRGVzaWduT3B0aW9uEg0KBWxhYmVsGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIi0KDERlc2lnblJvd1JlZhIQCghjb250cmFjdBgBIAEoCRILCgNyb3cYAiABKAkiwwIKDkRlc2lnblF1ZXN0aW9uEgoKAmlkGAEgASgDEhAKCGNvbnRyYWN0GAIgASgJEgwKBHRleHQYAyABKAkSDwoHb3B0aW9ucxgEIAMoCRIWCg5yZWNvbW1lbmRhdGlvbhgFIAEoCRINCgVhc2tlZBgGIAEoAxIOCgZhbnN3ZXIYByABKAkSEAoIYWNjZXB0ZWQYCCABKAgSJQoFbWFrZXIYCSABKAsyFi5vcnJlcnkudjEuUmVjb3JkTWFrZXISEAoIYW5zd2VyZWQYCiABKAMSKAoHY2hvaWNlcxgLIAMoCzIXLm9ycmVyeS52MS5EZXNpZ25PcHRpb24SDgoGcmVhc29uGAwgASgJEikKCGNvbmNlcm5zGA0gAygLMhcub3JyZXJ5LnYxLkRlc2lnblJvd1JlZhINCgVwbGFjZRgOIAEoCSL8AQoQRGVzaWduTGVkZ2VySXRlbRIKCgJpZBgBIAEoCRIQCghjb250cmFjdBgCIAEoCRIOCgZvcmlnaW4YAyABKAkSDgoGaW1wYWN0GAQgASgJEhAKCGV2aWRlbmNlGAUgASgJEg4KBmNoYW5nZRgGIAEoCRITCgtkaXNwb3NpdGlvbhgHIAEoCRIOCgZyZWFzb24YCCABKAkSEAoIYm91bmRhcnkYCSABKAkSJQoFbWFrZXIYCiABKAsyFi5vcnJlcnkudjEuUmVjb3JkTWFrZXISFAoMY2xvc3VyZV93b3JkGAsgASgJEhQKDGNsb3N1cmVfbm90ZRgMIAEoCSLrAQoLRGVzaWduU3RhZ2USJAoFc3RlcHMYASADKAsyFS5vcnJlcnkudjEuRGVzaWduU3RlcBIsCglxdWVzdGlvbnMYAiADKAsyGS5vcnJlcnkudjEuRGVzaWduUXVlc3Rpb24SKwoGbGVkZ2VyGAMgAygLMhsub3JyZXJ5LnYxLkRlc2lnbkxlZGdlckl0ZW0SDgoGZnJvemVuGAQgASgIEhcKD2Nsb3N1cmVfc2tpcHBlZBgFIAEoCBIZChFkaXNjb3ZlcnlfY291bnRlZBgGIAEoCBIXCg9jbG9zdXJlX2NvdW50ZWQYByABKAgilwEKBkRlc2lnbhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIUCgxjb252ZXJzYXRpb24YAyABKAkSDwoHY3JlYXRlZBgEIAEoAxIOCgZvZl9vbmUYBSABKAgSDQoFc3RhdGUYBiABKAkSLAoJY29udHJhY3RzGAcgAygLMhkub3JyZXJ5LnYxLkRlc2lnbkNvbnRyYWN0IjEKEERlc2lnblN0YXJ0QWZ0ZXISDQoFYWZ0ZXIYASABKAkSDgoGcmVhc29uGAIgASgJIsQBCg5EZXNpZ25Db250cmFjdBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRISCgpyZXBvc2l0b3J5GAMgASgJEg0KBXN0YXRlGAQgASgJEhAKCHBvc2l0aW9uGAUgASgDEg0KBWFmdGVyGAYgAygJEgwKBGVwaWMYByABKAkSEgoKZXBpY19waGFzZRgIIAEoCRIxCgxzdGFydHNfYWZ0ZXIYCSADKAsyGy5vcnJlcnkudjEuRGVzaWduU3RhcnRBZnRlciJnChREZXNpZ25zQW5zd2VyUmVxdWVzdBIOCgZkZXNpZ24YASABKAkSEAoIcXVlc3Rpb24YAiABKAMSDgoGYW5zd2VyGAMgASgJEg4KBmFjY2VwdBgEIAEoCBINCgVwbGFjZRgFIAEoCSInChVEZXNpZ25zQW5zd2VyUmVzcG9uc2USDgoGYW5zd2VyGAEgASgJIlMKEURlc2lnbnNTYXlSZXF1ZXN0Eg4KBmRlc2lnbhgBIAEoCRIQCghxdWVzdGlvbhgCIAEoAxINCgV3b3JkcxgDIAEoCRINCgVwbGFjZRgEIAEoCSI8ChJEZXNpZ25zU2F5UmVzcG9uc2USJgoEbGluZRgBIAEoCzIYLm9ycmVyeS52MS5EZXNpZ25Mb2dMaW5lIiQKFkRlc2lnbnNDb250aW51ZVJlcXVlc3QSCgoCaWQYASABKAkiTQoXRGVzaWduc0NvbnRpbnVlUmVzcG9uc2USIQoGZGVzaWduGAEgASgLMhEub3JyZXJ5LnYxLkRlc2lnbhIPCgdzZXNzaW9uGAIgASgJMvgCCgdEZXNpZ25zEkUKBExpc3QSHS5vcnJlcnkudjEuRGVzaWduc0xpc3RSZXF1ZXN0Gh4ub3JyZXJ5LnYxLkRlc2lnbnNMaXN0UmVzcG9uc2USQgoDR2V0Ehwub3JyZXJ5LnYxLkRlc2lnbnNHZXRSZXF1ZXN0Gh0ub3JyZXJ5LnYxLkRlc2lnbnNHZXRSZXNwb25zZRJLCgZBbnN3ZXISHy5vcnJlcnkudjEuRGVzaWduc0Fuc3dlclJlcXVlc3QaIC5vcnJlcnkudjEuRGVzaWduc0Fuc3dlclJlc3BvbnNlEkIKA1NheRIcLm9ycmVyeS52MS5EZXNpZ25zU2F5UmVxdWVzdBodLm9ycmVyeS52MS5EZXNpZ25zU2F5UmVzcG9uc2USUQoIQ29udGludWUSIS5vcnJlcnkudjEuRGVzaWduc0NvbnRpbnVlUmVxdWVzdBoiLm9ycmVyeS52MS5EZXNpZ25zQ29udGludWVSZXNwb25zZWIGcHJvdG8z");
 
 /**
  * DesignsListRequest asks for every design.
@@ -476,6 +476,13 @@ export type DesignDecision = Message<"orrery.v1.DesignDecision"> & {
    * @generated from field: int64 time = 5;
    */
   time: bigint;
+
+  /**
+   * The contract a keep, strike or accept was made on. Empty for other kinds.
+   *
+   * @generated from field: string contract = 6;
+   */
+  contract: string;
 };
 
 /**
@@ -952,6 +959,34 @@ export const DesignSchema: GenMessage<Design> = /*@__PURE__*/
   messageDesc(file_orrery_v1_designs, 16);
 
 /**
+ * DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+ *
+ * @generated from message orrery.v1.DesignStartAfter
+ */
+export type DesignStartAfter = Message<"orrery.v1.DesignStartAfter"> & {
+  /**
+   * The id of the contract the design's contract starts after.
+   *
+   * @generated from field: string after = 1;
+   */
+  after: string;
+
+  /**
+   * Why the contract starts after it. Empty when none is given.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message orrery.v1.DesignStartAfter.
+ * Use `create(DesignStartAfterSchema)` to create a new message.
+ */
+export const DesignStartAfterSchema: GenMessage<DesignStartAfter> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 17);
+
+/**
  * DesignContract is a contract as its design holds it: its place in the start order and the contracts it starts after.
  *
  * @generated from message orrery.v1.DesignContract
@@ -1012,6 +1047,14 @@ export type DesignContract = Message<"orrery.v1.DesignContract"> & {
    * @generated from field: string epic_phase = 8;
    */
   epicPhase: string;
+
+  /**
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   *
+   * @generated from field: repeated orrery.v1.DesignStartAfter starts_after = 9;
+   */
+  startsAfter: DesignStartAfter[];
 };
 
 /**
@@ -1019,7 +1062,7 @@ export type DesignContract = Message<"orrery.v1.DesignContract"> & {
  * Use `create(DesignContractSchema)` to create a new message.
  */
 export const DesignContractSchema: GenMessage<DesignContract> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 17);
+  messageDesc(file_orrery_v1_designs, 18);
 
 /**
  * DesignsAnswerRequest asks for the owner's answer to a question of a design's stage to be stored.
@@ -1068,7 +1111,7 @@ export type DesignsAnswerRequest = Message<"orrery.v1.DesignsAnswerRequest"> & {
  * Use `create(DesignsAnswerRequestSchema)` to create a new message.
  */
 export const DesignsAnswerRequestSchema: GenMessage<DesignsAnswerRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 18);
+  messageDesc(file_orrery_v1_designs, 19);
 
 /**
  * DesignsAnswerResponse carries the answer orreryd stored.
@@ -1089,7 +1132,7 @@ export type DesignsAnswerResponse = Message<"orrery.v1.DesignsAnswerResponse"> &
  * Use `create(DesignsAnswerResponseSchema)` to create a new message.
  */
 export const DesignsAnswerResponseSchema: GenMessage<DesignsAnswerResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 19);
+  messageDesc(file_orrery_v1_designs, 20);
 
 /**
  * DesignsSayRequest carries something the owner says in an open question's thread that is not an answer.
@@ -1131,7 +1174,7 @@ export type DesignsSayRequest = Message<"orrery.v1.DesignsSayRequest"> & {
  * Use `create(DesignsSayRequestSchema)` to create a new message.
  */
 export const DesignsSayRequestSchema: GenMessage<DesignsSayRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 20);
+  messageDesc(file_orrery_v1_designs, 21);
 
 /**
  * DesignsSayResponse carries the line of the question's thread orreryd stored.
@@ -1152,7 +1195,7 @@ export type DesignsSayResponse = Message<"orrery.v1.DesignsSayResponse"> & {
  * Use `create(DesignsSayResponseSchema)` to create a new message.
  */
 export const DesignsSayResponseSchema: GenMessage<DesignsSayResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 21);
+  messageDesc(file_orrery_v1_designs, 22);
 
 /**
  * DesignsContinueRequest names the design whose stage continues.
@@ -1173,7 +1216,7 @@ export type DesignsContinueRequest = Message<"orrery.v1.DesignsContinueRequest">
  * Use `create(DesignsContinueRequestSchema)` to create a new message.
  */
 export const DesignsContinueRequestSchema: GenMessage<DesignsContinueRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 22);
+  messageDesc(file_orrery_v1_designs, 23);
 
 /**
  * DesignsContinueResponse carries the design and the session that continues its stage.
@@ -1201,7 +1244,7 @@ export type DesignsContinueResponse = Message<"orrery.v1.DesignsContinueResponse
  * Use `create(DesignsContinueResponseSchema)` to create a new message.
  */
 export const DesignsContinueResponseSchema: GenMessage<DesignsContinueResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 23);
+  messageDesc(file_orrery_v1_designs, 24);
 
 /**
  * Designs reads the designs orreryd stores. serve forwards each call of the service to orreryd.

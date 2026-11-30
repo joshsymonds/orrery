@@ -6,10 +6,12 @@ const (
 	PhaseGreen = "green"
 )
 
-// Verdicts a judge returns on whether a run's conclusion holds.
+// Verdicts a judge returns on whether a run's conclusion holds. Undetermined is the judge's answer that the evidence
+// does not show either way; it passes neither phase.
 const (
-	VerdictHolds = "holds"
-	VerdictFails = "fails"
+	VerdictHolds        = "holds"
+	VerdictFails        = "fails"
+	VerdictUndetermined = "undetermined"
 )
 
 // Sources a run's evidence comes from: a capture the engine executes, or files a person supplies.

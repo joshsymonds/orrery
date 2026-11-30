@@ -28,6 +28,7 @@ import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.ACTION_REPLY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_DIR
+import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_HOST
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_NOTIFICATION_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_PANE
@@ -119,7 +120,7 @@ class ReplyReceiverTest {
         val request = requestTo(keysPath)
         assertEquals("POST", request.method)
         assertEquals(
-            SendKeysRequest.newBuilder().setPane(pane).addKeys("2").setExpectQuestion(questionHash).build(),
+            SendKeysRequest.newBuilder().setPane(pane).setHost(host).addKeys("2").setExpectQuestion(questionHash).build(),
             SendKeysRequest.parseFrom(request.body),
         )
         assertEquals(
@@ -198,7 +199,7 @@ class ReplyReceiverTest {
         val request = requestTo(textPath)
         assertEquals("POST", request.method)
         assertEquals(
-            SendTextRequest.newBuilder().setPane(pane).setText("synthetic reply").build(),
+            SendTextRequest.newBuilder().setPane(pane).setHost(host).setText("synthetic reply").build(),
             SendTextRequest.parseFrom(request.body),
         )
         assertEquals(
@@ -401,6 +402,7 @@ class ReplyReceiverTest {
     private fun deliverKey(key: String, hash: String = questionHash) = send(
         Intent(ACTION_KEY)
             .putExtra(EXTRA_PANE, pane)
+            .putExtra(EXTRA_HOST, host)
             .putExtra(EXTRA_KEY, key)
             .putExtra(EXTRA_QUESTION_HASH, hash),
     )

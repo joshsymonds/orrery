@@ -30,13 +30,13 @@ func TestConcludeStartsGapRoundForLiveGaps(t *testing.T) {
 	}
 }
 
-// TestConcludeLeavesDeclaredAndSpentGapsOutOfGapRound: a gap the latest turn declared and a gap given two planner turns
-// are not live, so the round gives a turn to the third gap alone.
-func TestConcludeLeavesDeclaredAndSpentGapsOutOfGapRound(t *testing.T) {
+// TestConcludeLeavesOnlyDeclaredGapsOutOfGapRound: a gap the latest turn declared is not live, and a gap that has had
+// three planner turns still is, so the round gives a turn to every gap the planner did not declare.
+func TestConcludeLeavesOnlyDeclaredGapsOutOfGapRound(t *testing.T) {
 	t.Parallel()
 	review := store.Review{Frozen: testRev, Verdicts: []store.ReviewVerdict{
 		{Position: 1, Reviewer: "declared", Verdict: "gap", Reason: "declared reason"},
-		{Position: 2, Reviewer: "spent", Verdict: "gap", Reason: "spent reason"},
+		{Position: 2, Reviewer: "turned", Verdict: "gap", Reason: "turned reason"},
 		{Position: 3, Reviewer: "live", Verdict: "gap", Reason: "live reason"},
 	}}
 	rows := concludeRows(review)
@@ -44,19 +44,23 @@ func TestConcludeLeavesDeclaredAndSpentGapsOutOfGapRound(t *testing.T) {
 		Gap: "reviewer:declared", Reason: "declared reason", Recommended: store.ChoiceRelease,
 	}}
 	rows.GapTurns = []store.GapTurn{
-		{Gap: "reviewer:spent", Turn: 1, Reason: "first turn"},
-		{Gap: "reviewer:spent", Turn: 2, Reason: "second turn"},
+		{Gap: "reviewer:turned", Turn: 1, Reason: "first turn"},
+		{Gap: "reviewer:turned", Turn: 2, Reason: "second turn"},
+		{Gap: "reviewer:turned", Turn: 3, Reason: "third turn"},
 	}
 	got := Conclude{}.Decide(nodeWith(testRev, false), rows)
-	want := Action{Kind: ActGapRound, Gaps: []Gap{{Key: "reviewer:live", Reason: "reviewer live: live reason"}}}
+	want := Action{Kind: ActGapRound, Gaps: []Gap{
+		{Key: "reviewer:turned", Reason: "reviewer turned: turned reason"},
+		{Key: "reviewer:live", Reason: "reviewer live: live reason"},
+	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Decide() = %+v, want %+v", got, want)
 	}
 }
 
-// TestConcludeEndsWithGapsOnceNoGapIsLive: once the gap has had its two planner turns, the conclusion ends with gaps,
-// with the body and a question that lists each turn's reason and recommends correct. A gap declared with release gets
-// the question that recommends release.
+// TestConcludeEndsWithGapsOnceNoGapIsLive: once the planner declares the gap, the conclusion ends with gaps, with the
+// body and a question that lists the planner's reason and each turn's reason. A gap declared with correct gets the
+// question that recommends correct, and a gap declared with release the one that recommends release.
 func TestConcludeEndsWithGapsOnceNoGapIsLive(t *testing.T) {
 	t.Parallel()
 	body := EndingBody(phaseEndedWithGaps, []string{"reviewer test_parsimony: " + parsimonyGapReason}, nil)
@@ -65,6 +69,9 @@ func TestConcludeEndsWithGapsOnceNoGapIsLive(t *testing.T) {
 		{Gap: "reviewer:test_parsimony", Turn: 1, Reason: "first answer"},
 		{Gap: "reviewer:test_parsimony", Turn: 2, Reason: "second answer"},
 	}
+	spent.Unresolvable = []store.GapDeclaration{{
+		Gap: "reviewer:test_parsimony", Reason: "the test needs the owner", Recommended: store.ChoiceCorrect,
+	}}
 	declared := concludeRows(parsimonyReview())
 	declared.Unresolvable = []store.GapDeclaration{{
 		Gap: "reviewer:test_parsimony", Reason: "the owner decides", Recommended: store.ChoiceRelease,
@@ -75,11 +82,11 @@ func TestConcludeEndsWithGapsOnceNoGapIsLive(t *testing.T) {
 		want store.GapsQuestion
 	}{
 		{
-			name: "spent gap asks correct with each turn's reason",
+			name: "gap declared with correct asks correct with each turn's reason",
 			rows: spent,
 			want: store.GapsQuestion{
 				Gaps: []string{"reviewer test_parsimony: " + parsimonyGapReason +
-					" (turn 1: first answer; turn 2: second answer)"},
+					" (planner: the test needs the owner; gap round G1: first answer; gap round G2: second answer)"},
 				Recommended: store.ChoiceCorrect,
 				Why:         "correct for: reviewer:test_parsimony",
 			},

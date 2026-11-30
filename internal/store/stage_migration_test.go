@@ -22,7 +22,7 @@ func stageStoreUp(t *testing.T) *Store {
 }
 
 // insertQuestion106SQL writes a question with the columns 00106 gave design_questions. Today's InsertDesignQuestion names
-// the columns 00128 adds, which a store at version 106 does not have, so the question is written with this SQL.
+// the columns 00159 adds, which a store at version 106 does not have, so the question is written with this SQL.
 const insertQuestion106SQL = `INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker,
 	asked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 

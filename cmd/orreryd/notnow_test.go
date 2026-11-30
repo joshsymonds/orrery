@@ -124,7 +124,7 @@ func TestNotNowPaneQuestionReadsTmux(t *testing.T) {
 	home := t.TempDir()
 	server, client, pane := startWaitingPane(t, home)
 	setPaneChanged(t, client, pane, notNowChanged)
-	questions := newPaneQuestions(server, nil)
+	questions := newPaneQuestions(server)
 
 	got, err := questions.PaneQuestion(ctx, pane)
 	if err != nil {

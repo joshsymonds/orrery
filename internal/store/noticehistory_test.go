@@ -104,7 +104,7 @@ func TestNoticeHistoryMarkReadMarksOnlyRowsAtOrBeforeTheTime(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	pane := NoticeHistoryKey{Pane: "%3", Session: "session-a"}
-	limit := NoticeHistoryKey{Limit: "weekly"}
+	alert := NoticeHistoryKey{Alert: "weekly"}
 	paneAt100 := NoticeHistoryRow{Key: pane, State: "waiting", Title: "pane at 100", Body: "b", Time: 100}
 	recordNoticeHistory(t, s, paneAt100)
 	// The row's time is the boundary: a read at exactly that time marks the row read, and nothing is left unread.
@@ -113,22 +113,22 @@ func TestNoticeHistoryMarkReadMarksOnlyRowsAtOrBeforeTheTime(t *testing.T) {
 	}
 	paneAt200 := NoticeHistoryRow{Key: pane, State: "waiting", Title: "pane at 200", Body: "b", Time: 200}
 	recordNoticeHistory(t, s, paneAt200)
-	limitAt120 := NoticeHistoryRow{Key: limit, State: "waiting", Title: "limit at 120", Body: "b", Time: 120}
-	recordNoticeHistory(t, s, limitAt120)
+	alertAt120 := NoticeHistoryRow{Key: alert, State: "waiting", Title: "alert at 120", Body: "b", Time: 120}
+	recordNoticeHistory(t, s, alertAt120)
 
-	// The pane's row at 200 is later than the read time 150, so it stays unread, and the report says so. The limit's
+	// The pane's row at 200 is later than the read time 150, so it stays unread, and the report says so. The alert's
 	// row is at 120, before 150, but it is another key's row, so it stays unread too.
 	if unread := markNoticeHistoryRead(t, s, pane, 150); !unread {
 		t.Fatalf("pane unread after reading at 150 = false, want true: its row at 200 is later")
 	}
 	paneAt200Want := paneAt200
 	paneAt200Want.ID = 2
-	limitAt120Want := limitAt120
-	limitAt120Want.ID = 3
+	alertAt120Want := alertAt120
+	alertAt120Want.ID = 3
 	paneAt100Want := paneAt100
 	paneAt100Want.ID = 1
 	paneAt100Want.Read = true
-	want := []NoticeHistoryRow{paneAt200Want, limitAt120Want, paneAt100Want}
+	want := []NoticeHistoryRow{paneAt200Want, alertAt120Want, paneAt100Want}
 	if got := noticeHistoryRows(t, s); !reflect.DeepEqual(got, want) {
 		t.Fatalf("NoticeHistory after reading the pane at 150 = %+v, want %+v", got, want)
 	}
@@ -137,7 +137,7 @@ func TestNoticeHistoryMarkReadMarksOnlyRowsAtOrBeforeTheTime(t *testing.T) {
 		t.Fatalf("pane unread after reading at 200 = true, want false")
 	}
 	paneAt200Want.Read = true
-	want = []NoticeHistoryRow{paneAt200Want, limitAt120Want, paneAt100Want}
+	want = []NoticeHistoryRow{paneAt200Want, alertAt120Want, paneAt100Want}
 	if got := noticeHistoryRows(t, s); !reflect.DeepEqual(got, want) {
 		t.Fatalf("NoticeHistory after reading the pane at 200 = %+v, want %+v", got, want)
 	}
@@ -147,12 +147,12 @@ func TestNoticeHistoryReadAllLeavesNoRowUnread(t *testing.T) {
 	t.Parallel()
 	s := openSyncStore(t)
 	pane := NoticeHistoryKey{Pane: "%3", Session: "session-a"}
-	limit := NoticeHistoryKey{Limit: "weekly"}
+	weekly := NoticeHistoryKey{Alert: "weekly"}
 	alert := NoticeHistoryKey{Alert: "usage-warning"}
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: pane, State: "waiting", Title: "a", Body: "a", Time: 100})
 	markNoticeHistoryRead(t, s, pane, 100)
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: pane, State: "waiting", Title: "b", Body: "b", Time: 200})
-	recordNoticeHistory(t, s, NoticeHistoryRow{Key: limit, State: "waiting", Title: "c", Body: "c", Time: 120})
+	recordNoticeHistory(t, s, NoticeHistoryRow{Key: weekly, State: "waiting", Title: "c", Body: "c", Time: 120})
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: alert, State: "waiting", Title: "d", Body: "d", Time: 130})
 
 	if err := s.ReadAllNoticeHistory(context.Background()); err != nil {
@@ -175,13 +175,13 @@ func TestNoticeHistorySinceWindowAndNewestFirst(t *testing.T) {
 	paneOld := NoticeHistoryKey{Pane: "%3", Session: "session-a"}
 	paneNew := NoticeHistoryKey{Pane: "%9", Session: "session-b"}
 	epic := NoticeHistoryKey{Epic: "orrery-0123456/epic-one"}
-	limit := NoticeHistoryKey{Limit: "weekly"}
+	weekly := NoticeHistoryKey{Alert: "weekly"}
 	alert := NoticeHistoryKey{Alert: "usage-warning"}
 	// Recorded in this order, so the ids are 1 to 5 in the order of the rows below.
 	rowA := NoticeHistoryRow{Key: paneOld, State: "waiting", Title: "a", Body: "a", Time: 100}
 	rowD := NoticeHistoryRow{Key: epic, State: "waiting", Title: "d", Body: "d", Time: 50}
 	rowC := NoticeHistoryRow{Key: alert, State: "waiting", Title: "c", Body: "c", Time: 200}
-	rowB := NoticeHistoryRow{Key: limit, State: "waiting", Title: "b", Body: "b", Time: 300}
+	rowB := NoticeHistoryRow{Key: weekly, State: "waiting", Title: "b", Body: "b", Time: 300}
 	rowE := NoticeHistoryRow{Key: paneNew, State: "waiting", Title: "e", Body: "e", Time: 300}
 	for _, row := range []NoticeHistoryRow{rowA, rowD, rowC, rowB, rowE} {
 		recordNoticeHistory(t, s, row)
@@ -208,23 +208,23 @@ func TestNoticeHistoryUnreadKeysListEachKeyOnce(t *testing.T) {
 	s := openSyncStore(t)
 	pane := NoticeHistoryKey{Pane: "%3", Session: "session-a"}
 	epic := NoticeHistoryKey{Epic: "orrery-0123456/epic-one"}
-	limit := NoticeHistoryKey{Limit: "weekly"}
+	weekly := NoticeHistoryKey{Alert: "weekly"}
 	alert := NoticeHistoryKey{Alert: "usage-warning"}
 	// The pane and the epic each record twice while unread, so each keeps one row.
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: pane, State: "waiting", Title: "a", Body: "a", Time: 100})
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: pane, State: "waiting", Title: "a2", Body: "a2", Time: 150})
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: epic, State: "waiting", Title: "e", Body: "e", Time: 140})
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: epic, State: "waiting", Title: "e2", Body: "e2", Time: 160})
-	// The limit's only row is read, so the limit is not listed.
-	recordNoticeHistory(t, s, NoticeHistoryRow{Key: limit, State: "waiting", Title: "l", Body: "l", Time: 120})
-	markNoticeHistoryRead(t, s, limit, 120)
+	// The weekly alert's only row is read, so it is not listed.
+	recordNoticeHistory(t, s, NoticeHistoryRow{Key: weekly, State: "waiting", Title: "l", Body: "l", Time: 120})
+	markNoticeHistoryRead(t, s, weekly, 120)
 	recordNoticeHistory(t, s, NoticeHistoryRow{Key: alert, State: "waiting", Title: "al", Body: "al", Time: 130})
 
 	got, err := s.UnreadNoticeHistoryKeys(context.Background())
 	if err != nil {
 		t.Fatalf("UnreadNoticeHistoryKeys: %v", err)
 	}
-	// Keys are listed in the order of their pane, session, epic, limit and alert.
+	// Keys are listed in the order of their pane, session, epic and alert.
 	want := []NoticeHistoryKey{alert, epic, pane}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("UnreadNoticeHistoryKeys = %+v, want %+v", got, want)
@@ -247,11 +247,11 @@ func TestNoticeHistoryReopenKeepsReadMarks(t *testing.T) {
 		}
 	})
 	pane := NoticeHistoryKey{Pane: "%3", Session: "session-a"}
-	limit := NoticeHistoryKey{Limit: "weekly"}
+	alert := NoticeHistoryKey{Alert: "weekly"}
 	paneRow := NoticeHistoryRow{Key: pane, State: "waiting", Title: "pane", Body: "pane body", Time: 100}
-	limitRow := NoticeHistoryRow{Key: limit, State: "waiting", Title: "limit", Body: "limit body", Time: 120}
+	alertRow := NoticeHistoryRow{Key: alert, State: "waiting", Title: "alert", Body: "alert body", Time: 120}
 	recordNoticeHistory(t, s, paneRow)
-	recordNoticeHistory(t, s, limitRow)
+	recordNoticeHistory(t, s, alertRow)
 	markNoticeHistoryRead(t, s, pane, 100)
 
 	if err := s.Close(); err != nil {
@@ -266,16 +266,16 @@ func TestNoticeHistoryReopenKeepsReadMarks(t *testing.T) {
 	paneWant := paneRow
 	paneWant.ID = 1
 	paneWant.Read = true
-	limitWant := limitRow
-	limitWant.ID = 2
-	if got := noticeHistoryRows(t, s); !reflect.DeepEqual(got, []NoticeHistoryRow{limitWant, paneWant}) {
-		t.Fatalf("NoticeHistory after reopen = %+v, want %+v", got, []NoticeHistoryRow{limitWant, paneWant})
+	alertWant := alertRow
+	alertWant.ID = 2
+	if got := noticeHistoryRows(t, s); !reflect.DeepEqual(got, []NoticeHistoryRow{alertWant, paneWant}) {
+		t.Fatalf("NoticeHistory after reopen = %+v, want %+v", got, []NoticeHistoryRow{alertWant, paneWant})
 	}
 	got, err := s.UnreadNoticeHistoryKeys(ctx)
 	if err != nil {
 		t.Fatalf("UnreadNoticeHistoryKeys after reopen: %v", err)
 	}
-	if want := []NoticeHistoryKey{limit}; !reflect.DeepEqual(got, want) {
+	if want := []NoticeHistoryKey{alert}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("UnreadNoticeHistoryKeys after reopen = %+v, want %+v", got, want)
 	}
 }

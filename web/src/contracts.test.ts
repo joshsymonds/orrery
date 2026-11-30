@@ -265,7 +265,7 @@ test("ContractBand: the design's words count where its contracts stand, and name
 test("ContractStart: what a contract starts after is met once its epic shipped and broken once it will not ship", () => {
   const design = tideDesign({ feed: acceptedIn("released", feedId) });
   assert.deepEqual(afterChipsOf(design.contracts[0], design), []);
-  assert.deepEqual(afterChipsOf(design.contracts[1], design), [{ id: feedId, name: "change-feed", met: true, broken: false }]);
+  assert.deepEqual(afterChipsOf(design.contracts[1], design), [{ id: feedId, name: "change-feed", reason: "", met: true, broken: false }]);
   const lost = tideDesign({ office: { state: "set_aside" } });
   assert.deepEqual(afterChipsOf(lost.contracts[3], lost).map((chip) => [chip.name, chip.broken]), [
     ["office-alerts", true],

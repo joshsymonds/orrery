@@ -10,18 +10,18 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// This file checks migration 00128_question_threads.sql, which adds choices, reason, concerns and place to
-// design_questions and place to design_log. A store at version 127 holds a design with an open question and two answered
+// This file checks migration 00159_question_threads.sql, which adds choices, reason, concerns and place to
+// design_questions and place to design_log. A store at version 158 holds a design with an open question and two answered
 // ones, one answered through the owner's serve and one in the conversation, and three design_log lines, all written with
-// the columns the versions before 00128 gave them. Migrating it up, as Open does, leaves every question and line reading
+// the columns the versions before 00159 gave them. Migrating it up, as Open does, leaves every question and line reading
 // back as it was, with the new fields empty. An older client's ask with bare options and its answer with no place still
 // store and read back.
 
 // questionThreadsDesign is the design the seeded store holds its questions and log lines on.
 const questionThreadsDesign = "design-one"
 
-// seedQuestionThreadsStore writes the rows a store at version 127 holds for the migration to leave alone: a design, three
-// questions on it, and three log lines, with the columns of the versions before 00128.
+// seedQuestionThreadsStore writes the rows a store at version 158 holds for the migration to leave alone: a design, three
+// questions on it, and three log lines, with the columns of the versions before 00159.
 func seedQuestionThreadsStore(t *testing.T, s *Store) {
 	t.Helper()
 	seeds := []string{
@@ -97,14 +97,14 @@ func seededQuestionThreadsLines() []DesignLogLine {
 	}
 }
 
-// questionThreadsUp returns a store at version 127 holding the seeded rows, and the goose provider of its migrations.
+// questionThreadsUp returns a store at version 158 holding the seeded rows, and the goose provider of its migrations.
 // The store is migrated up as Open migrates a store: every pending migration is applied with the provider's Up.
 func questionThreadsUp(t *testing.T) (*Store, *goose.Provider) {
 	t.Helper()
-	s, provider := storeAtVersion(t, 127)
+	s, provider := storeAtVersion(t, 158)
 	seedQuestionThreadsStore(t, s)
 	if _, err := provider.Up(context.Background()); err != nil {
-		t.Fatalf("Up from version 127: %v", err)
+		t.Fatalf("Up from version 158: %v", err)
 	}
 	return s, provider
 }
@@ -131,8 +131,8 @@ func assertQuestionThreadsRead(t *testing.T, s *Store, when string, extra []Desi
 	}
 }
 
-// TestQuestionThreadsMigrateKeepsRows checks that 00128_question_threads.sql leaves the questions and log lines a store
-// at version 127 holds as they were. After Up, each question and line reads back with its text, options, recommendation,
+// TestQuestionThreadsMigrateKeepsRows checks that 00159_question_threads.sql leaves the questions and log lines a store
+// at version 158 holds as they were. After Up, each question and line reads back with its text, options, recommendation,
 // answer, maker, quote, answerer and times, and its new fields read empty.
 func TestQuestionThreadsMigrateKeepsRows(t *testing.T) {
 	t.Parallel()
@@ -140,7 +140,7 @@ func TestQuestionThreadsMigrateKeepsRows(t *testing.T) {
 	assertQuestionThreadsRead(t, s, "after Up", nil)
 }
 
-// TestQuestionThreadsMigrateOlderClientWrites checks that a store migrated from version 127 takes an older client's
+// TestQuestionThreadsMigrateOlderClientWrites checks that a store migrated from version 158 takes an older client's
 // writes: an ask with bare options and no reason, concerns or choices, and an answer with no place. Both store and read
 // back, with their new fields empty, beside the questions the migration left alone.
 func TestQuestionThreadsMigrateOlderClientWrites(t *testing.T) {
@@ -178,9 +178,9 @@ func TestQuestionThreadsMigrateOlderClientWrites(t *testing.T) {
 	assertQuestionThreadsRead(t, s, "after the answer", []DesignQuestion{answered})
 }
 
-// TestQuestionThreadsMigrateStepsDownAndUp checks that the Down and the second Up of 00128_question_threads.sql leave the
+// TestQuestionThreadsMigrateStepsDownAndUp checks that the Down and the second Up of 00159_question_threads.sql leave the
 // rows a store holds as they were. After the Down, the new columns are gone and every row reads with the columns of
-// version 127 as it did before the Down, the rows an older client wrote included. After the second Up, the questions and
+// version 158 as it did before the Down, the rows an older client wrote included. After the second Up, the questions and
 // lines read back as they did before the Down.
 func TestQuestionThreadsMigrateStepsDownAndUp(t *testing.T) {
 	t.Parallel()
@@ -214,7 +214,7 @@ func TestQuestionThreadsMigrateStepsDownAndUp(t *testing.T) {
 	}
 
 	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("Down of 00128: %v", err)
+		t.Fatalf("Down of 00159: %v", err)
 	}
 	questionColumns := columnsOf(t, s, "design_questions")
 	for _, column := range []string{"choices", "reason", "concerns", "place"} {
@@ -233,7 +233,7 @@ func TestQuestionThreadsMigrateStepsDownAndUp(t *testing.T) {
 	}
 
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("Up of 00128 again: %v", err)
+		t.Fatalf("Up of 00159 again: %v", err)
 	}
 	assertQuestionThreadsRead(t, s, "after the second Up", []DesignQuestion{answered})
 }

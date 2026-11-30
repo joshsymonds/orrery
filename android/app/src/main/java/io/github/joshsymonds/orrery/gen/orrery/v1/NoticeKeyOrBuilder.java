@@ -72,26 +72,6 @@ public interface NoticeKeyOrBuilder extends
 
   /**
    * <pre>
-   * The usage limit, its kind and reset as kind&#64;unix-seconds.
-   * </pre>
-   *
-   * <code>string limit = 4 [json_name = "limit"];</code>
-   * @return The limit.
-   */
-  java.lang.String getLimit();
-  /**
-   * <pre>
-   * The usage limit, its kind and reset as kind&#64;unix-seconds.
-   * </pre>
-   *
-   * <code>string limit = 4 [json_name = "limit"];</code>
-   * @return The bytes for limit.
-   */
-  com.google.protobuf.ByteString
-      getLimitBytes();
-
-  /**
-   * <pre>
    * The alert's name.
    * </pre>
    *

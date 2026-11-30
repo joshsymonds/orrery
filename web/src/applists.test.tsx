@@ -31,7 +31,7 @@ import {
 } from "./gen/orrery/v1/orrery_pb";
 import type { Address } from "./router";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
 
 // Each test's name carries the token WorkLists, Running or SidePanel: WorkLists is the activity lines a session's stream gives
@@ -376,7 +376,7 @@ test("WorkLists: a session's agents and running shells come from its stream as o
     await settleLines(t.signal, container);
     assert.deepEqual(linesWho(container), ["Explore", "agent", "shell"], "the agents' lines come first, then the shell's");
     assert.equal(lineOf(container, "s1").querySelector("code.what")?.textContent, "Watch the build", "a shell's what is machine text");
-    assert.equal(lineOf(container, "a1").querySelector("code.what"), null, "an agent's what is words");
+    assertNone(lineOf(container, "a1").querySelector("code.what"), "an agent's what is words");
   }));
 
 test("WorkLists: a pane's conversation draws no activity line, though its stream holds running tasks", (t) =>
@@ -581,6 +581,6 @@ test("SidePanel: ] reopens an epic shut by Close when no conversation steers it"
 
 // assertNoListPanel checks that no round 6 list panel or its sheet is drawn: a running thing opens as a held card (D11).
 function assertNoListPanel(container: HTMLElement): void {
-  assert.equal(container.querySelector("aside.rpanel .plist"), null, "no list panel is drawn");
-  assert.equal(container.querySelector('aside.rpanel[aria-label="Sub-agents"]'), null);
+  assertNone(container.querySelector("aside.rpanel .plist"), "no list panel is drawn");
+  assertNone(container.querySelector('aside.rpanel[aria-label="Sub-agents"]'));
 }

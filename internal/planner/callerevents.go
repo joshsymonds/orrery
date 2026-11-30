@@ -356,13 +356,14 @@ func (e *EpicCallerEvents) sendTells(ctx context.Context, epic string, tells []s
 }
 
 // deliverTell delivers tell of epic to steerer, and reports whether the tell is delivered. A tell with a question, and
-// a silent move tell, is marked delivered and not sent: its question or park reaches the steerer as its own event. A
+// a tell for no one (store.TellNone), is marked delivered and not sent: its question or park reaches the steerer as its
+// own event, and a tell for no one routes to no surface. A
 // tell whose event the steerer's mark already holds is marked without a send, which covers a crash between a send and
 // its mark. Any other tell is sent, and is marked once the send finishes. It reports false when the send is held.
 func (e *EpicCallerEvents) deliverTell(
 	ctx context.Context, epic string, steerer store.CallerSession, tell store.SteererTell,
 ) (bool, error) {
-	if tell.Question != 0 || store.SilentMoveTell(tell.Text, false) {
+	if tell.Question != 0 || tell.Audience == store.TellNone {
 		return true, e.markTell(ctx, epic, tell.Seq)
 	}
 	event := store.EpicTellEvent(epic, tell.Seq)

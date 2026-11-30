@@ -127,7 +127,7 @@ export function DecisionLine(props: DecisionLineProps): JSX.Element {
 }
 
 // AfterChips draws what a contract starts after: "starts first", or "after" and a chip for each contract it starts after,
-// met in the ok tone with a check, broken in attention.
+// met in the ok tone with a check, broken in attention. A chip with a reason has it as its tip.
 export function AfterChips({ chips }: { chips: readonly AfterChip[] }): JSX.Element {
   if (chips.length === 0) {
     return (
@@ -144,6 +144,7 @@ export function AfterChips({ chips }: { chips: readonly AfterChip[] }): JSX.Elem
           key={chip.id}
           class={chip.met ? "chip after ok" : chip.broken ? "chip after attention" : "chip after"}
           data-after={chip.id}
+          title={chip.reason === "" ? undefined : chip.reason}
         >
           {chip.met ? <Icon name="check" /> : <Icon name="after" />}
           {chip.name}

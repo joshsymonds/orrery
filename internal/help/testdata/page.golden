@@ -30,9 +30,9 @@ th { font-family: ui-monospace, monospace; font-weight: 600; white-space: nowrap
 <tr><th>prefix Space</th><td>open the tree in a popup</td></tr>
 <tr><th>prefix s</th><td>open the shell popup for the current pane&#39;s directory</td></tr>
 </table>
-<h2>kitty</h2>
+<h2>terminal</h2>
 <table>
-<tr><th>kitty_mod&#43;p</th><td>run p; nix-config&#39;s kitty binding, not set by orrery</td></tr>
+<tr><th>your key</th><td>run p from a key your terminal config binds; orrery binds none</td></tr>
 </table>
 <h2>tree</h2>
 <table>

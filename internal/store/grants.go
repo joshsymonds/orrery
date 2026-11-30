@@ -11,12 +11,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// ErrMemberGranted reports that a member is already held by a live grant, under any pool. AddGrant returns it,
-// wrapped with the member, and writes nothing.
+// ErrMemberGranted reports that a member of a host is already held by a live grant, under any pool of that host.
+// AddGrant returns it, wrapped with the member, and writes nothing.
 var ErrMemberGranted = errors.New("member already granted")
 
-// GrantMember is one member a grant holds, with the pool it was granted under.
+// GrantMember is one member a grant holds, with the pool it was granted under and the host that pool's definition
+// names. The pools of two hosts are two pools, so a member is named by its host and its name: the member of one name on
+// two hosts is two members. A member stored before grant members named a host has the host its grant's pools give its
+// pool (migration 00158_pool_hosts.sql).
 type GrantMember struct {
+	Host   string
 	Pool   string
 	Member string
 }
@@ -58,15 +62,17 @@ func (s *Store) AddGrant(ctx context.Context, row GrantRow) error {
 			return fmt.Errorf("insert grant %s: %w", row.ID, err)
 		}
 		for i, member := range row.Members {
-			held, err := queries.CountMemberGrants(ctx, member.Member)
+			held, err := queries.CountMemberGrants(ctx, sqlcgen.CountMemberGrantsParams{
+				Host: member.Host, Member: member.Member,
+			})
 			if err != nil {
-				return fmt.Errorf("count grants of member %s: %w", member.Member, err)
+				return fmt.Errorf("count grants of member %s of host %q: %w", member.Member, member.Host, err)
 			}
 			if held > 0 {
-				return fmt.Errorf("member %s: %w", member.Member, ErrMemberGranted)
+				return fmt.Errorf("member %s of host %q: %w", member.Member, member.Host, ErrMemberGranted)
 			}
 			if err = queries.InsertGrantMember(ctx, sqlcgen.InsertGrantMemberParams{
-				Member: member.Member, GrantID: row.ID, Pool: member.Pool, Position: int64(i),
+				Host: member.Host, Member: member.Member, GrantID: row.ID, Pool: member.Pool, Position: int64(i),
 			}); err != nil {
 				return fmt.Errorf("insert member %s of grant %s: %w", member.Member, row.ID, err)
 			}
@@ -111,7 +117,9 @@ func (s *Store) Grants(ctx context.Context) ([]GrantRow, error) {
 
 	byGrant := make(map[string][]GrantMember)
 	for _, member := range members {
-		byGrant[member.GrantID] = append(byGrant[member.GrantID], GrantMember{Pool: member.Pool, Member: member.Member})
+		byGrant[member.GrantID] = append(byGrant[member.GrantID], GrantMember{
+			Host: member.Host, Pool: member.Pool, Member: member.Member,
+		})
 	}
 	out := make([]GrantRow, 0, len(grants))
 	for _, grant := range grants {

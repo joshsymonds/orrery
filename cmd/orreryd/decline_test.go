@@ -92,7 +92,7 @@ func (d pendingDecline) checkPending(t *testing.T) {
 func TestDeclinePaneEndsPendingNoticeOnDeskAndPhone(t *testing.T) {
 	d := startPendingDecline(t)
 
-	if err := d.host.manager.DeclinePane(t.Context(), d.pane, protocol.QuestionHash(paneQuestion)); err != nil {
+	if err := d.host.manager.DeclinePane(t.Context(), "", d.pane, protocol.QuestionHash(paneQuestion)); err != nil {
 		t.Fatalf("decline pane: %v", err)
 	}
 	d.sinks.check(t,
@@ -115,7 +115,7 @@ func TestDeclinePaneRefusedInCopyModeKeepsNotice(t *testing.T) {
 		t.Fatalf("copy-mode: %v", err)
 	}
 
-	err := d.host.manager.DeclinePane(ctx, d.pane, protocol.QuestionHash(paneQuestion))
+	err := d.host.manager.DeclinePane(ctx, "", d.pane, protocol.QuestionHash(paneQuestion))
 	if !errors.Is(err, enginehost.ErrPaneInMode) {
 		t.Fatalf("decline in copy mode = %v, want ErrPaneInMode", err)
 	}
@@ -136,7 +136,7 @@ func TestDeclinePaneRefusedInCopyModeKeepsNotice(t *testing.T) {
 func TestDeclinePaneRefusedStaleHashKeepsNotice(t *testing.T) {
 	d := startPendingDecline(t)
 
-	err := d.host.manager.DeclinePane(t.Context(), d.pane, protocol.QuestionHash("synthetic other question"))
+	err := d.host.manager.DeclinePane(t.Context(), "", d.pane, protocol.QuestionHash("synthetic other question"))
 	if !errors.Is(err, enginehost.ErrQuestionNotOpen) {
 		t.Fatalf("decline with another question's hash = %v, want ErrQuestionNotOpen", err)
 	}

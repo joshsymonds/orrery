@@ -561,21 +561,16 @@ func testItemTask(title string, files ...string) Task {
 	return task
 }
 
-// TestCheckRefusesATestItemOnATaskOfTestFilesOnly: a test item's reproduction runs its tests at the base without the
-// rest of the commit, so a task whose files are all test files, as when it only adds tests for what the base does,
-// gets a test item refused. A test item with a file that is not a test file, and a capture item of test files only,
-// pass.
-func TestCheckRefusesATestItemOnATaskOfTestFilesOnly(t *testing.T) {
+// TestCheckPassesATestItemOnATaskOfTestFilesOnly: a test item's reproduction is a note, not a gate, so the plan check
+// leaves the kind of a task whose files are all tests to the planner: a test item on test files of any language passes,
+// as one on tests and code and a capture item on tests do.
+func TestCheckPassesATestItemOnATaskOfTestFilesOnly(t *testing.T) {
 	t.Parallel()
-	const reason = "test, but every file of the task is a test file. A test item's green first runs its tests at " +
-		"the base with the rest of the commit left out, and they must fail there; with no other file in the change " +
-		"that run is the commit itself, so it passes as green does and the task can never be met. Give a task that " +
-		"only adds, rewrites or fixes tests kind capture with no tests, and a conclusion its base output cannot show"
-	t.Run("a test item on Go, web and Kotlin test files only is refused", func(t *testing.T) {
+	t.Run("a test item on test files only passes", func(t *testing.T) {
 		t.Parallel()
 		ret := Return{Tasks: []Task{testItemTask("tests only", "internal/enginehost/callerless_mcp_test.go",
-			"web/src/app.test.tsx", "android/app/src/test/kotlin/WordsTest.kt")}}
-		checkLines(t, checkPlan(ret, nil), `tasks[0] "tests only" evidence.kind: `+reason)
+			"web/src/app.test.tsx", "src/test/scala/FooSpec.scala")}}
+		checkLines(t, checkPlan(ret, nil))
 	})
 	t.Run("a test item on a task that also changes code passes", func(t *testing.T) {
 		t.Parallel()

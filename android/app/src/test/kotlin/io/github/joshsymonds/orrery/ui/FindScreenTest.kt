@@ -161,7 +161,7 @@ class FindScreenTest {
     private fun setPaneScreen(server: FakeOrreryServer) {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
-            MaterialTheme { PaneScreen(PANE_ID, client) }
+            MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
         }
     }
 

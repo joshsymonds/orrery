@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,29 +53,29 @@ func answerPark(t *testing.T, s *Store, actions ...EpicActionInput) {
 	carryOutPending(t, s)
 }
 
-// parkChainToBound parks claimEpic twice, each park answered by a retry_epic, then a third time, so the third park comes
-// to its chain with two actions taken on it.
-func parkChainToBound(t *testing.T, s *Store) {
+// parkChainRetried parks claimEpic n times, each park but the last answered by a taken retry_epic, so park n comes to
+// its chain with n-1 actions taken on it and n-1 parks before it with no progress since.
+func parkChainRetried(t *testing.T, s *Store, n int) {
 	t.Helper()
-	parkChainNode(t, s, 1)
-	answerPark(t, s, retryEpicAction("the check runs again"))
-	parkChainNode(t, s, 2)
-	answerPark(t, s, retryEpicAction("the check runs once more"))
-	parkChainNode(t, s, 3)
+	for park := 1; park < n; park++ {
+		parkChainNode(t, s, park)
+		answerPark(t, s, retryEpicAction("the check runs again after run "+string(rune('0'+park))))
+	}
+	parkChainNode(t, s, n)
 }
 
-// boundChainOf returns the bound chain of claimEpic, failing the test on error.
-func boundChainOf(t *testing.T, s *Store) BoundChain {
+// parkHistoryOf returns the park history of claimEpic, failing the test on error.
+func parkHistoryOf(t *testing.T, s *Store) ParkHistory {
 	t.Helper()
-	chain, err := s.BoundChain(context.Background(), claimEpic)
+	history, err := s.ParkHistory(context.Background(), claimEpic)
 	if err != nil {
-		t.Fatalf("BoundChain: %v", err)
+		t.Fatalf("ParkHistory: %v", err)
 	}
-	return chain
+	return history
 }
 
 // requirePlannerPark fails unless claimEpic holds the node park of park n with no question open and its park trigger
-// pending, the planner's to answer, and its bound chain is the zero BoundChain.
+// pending, the planner's to answer, and its park history is that park's.
 func requirePlannerPark(t *testing.T, s *Store, n int) {
 	t.Helper()
 	if epic := closeRow(t, s, claimEpic); epic.Parked != parkChainReason(n) || epic.ParkClass != ParkClassNode {
@@ -86,49 +87,27 @@ func requirePlannerPark(t *testing.T, s *Store, n int) {
 	if want := []string{parkChainReason(n)}; !reflect.DeepEqual(pendingCauses(t, s), want) {
 		t.Errorf("pending triggers = %v, want %v", pendingCauses(t, s), want)
 	}
-	if chain := boundChainOf(t, s); chain.Seq != 0 {
-		t.Errorf("bound chain = %+v, want none: the park is not at the bound", chain)
+	if history := parkHistoryOf(t, s); history.Park != parkChainReason(n) {
+		t.Errorf("park history = %+v, want the history of park %d", history, n)
 	}
 }
 
-// requireOwnerPark fails unless claimEpic holds the reason of park n as retry_bound, its owner question has text, and no
-// trigger is pending.
-func requireOwnerPark(t *testing.T, s *Store, n int, text string) {
-	t.Helper()
-	if epic := closeRow(t, s, claimEpic); epic.Parked != parkChainReason(n) || epic.ParkClass != ParkClassRetryBound {
-		t.Errorf("park of epic = %q %q, want %q %q", epic.ParkClass, epic.Parked, ParkClassRetryBound,
-			parkChainReason(n))
-	}
-	questions := questionsOf(t, s)
-	if len(questions) == 0 || questions[len(questions)-1].Text != text || questions[len(questions)-1].State != "open" {
-		t.Errorf("questions = %+v, want an open last question %q", questions, text)
-	}
-	if n := len(pendingCauses(t, s)); n != 0 {
-		t.Errorf("pending triggers = %d, want none: an owner park wakes no planner", n)
-	}
-}
-
-// TestParkChainParkAtTheBoundWaitsOnThePlannersCall checks that a park that comes to a chain holding two taken actions
-// opens no question and wakes the planner, and that its bound chain holds the park, both earlier parks, both actions, and
-// what changed since the chain's previous park: here nothing.
-func TestParkChainParkAtTheBoundWaitsOnThePlannersCall(t *testing.T) {
+// TestParkHistoryHoldsTheHeldParksChain checks that the history of a planner park holds the park, the chain's earlier
+// parks, each action taken on the chain, what changed since the chain's previous park, here nothing, and the two parks
+// before it that came with no progress since.
+func TestParkHistoryHoldsTheHeldParksChain(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
 	base := closeRow(t, s, claimEpic).StoredBase
-	parkChainToBound(t, s)
+	parkChainRetried(t, s, 3)
 
-	if got := questionsOf(t, s); len(got) != 0 {
-		t.Errorf("questions = %+v, want none: the planner calls a park at the bound", got)
-	}
-	if want := []string{parkChainReason(3)}; !reflect.DeepEqual(pendingCauses(t, s), want) {
-		t.Errorf("pending triggers = %v, want %v", pendingCauses(t, s), want)
-	}
-	want := BoundChain{
+	requirePlannerPark(t, s, 3)
+	want := ParkHistory{
 		Seq: 3, Park: parkChainReason(3), Earlier: []string{parkChainReason(1), parkChainReason(2)},
 		Actions: []string{
-			"retry epic: the check runs again (taken)",
-			"retry epic: the check runs once more (taken)",
+			"retry epic: the check runs again after run 1 (taken)",
+			"retry epic: the check runs again after run 2 (taken)",
 		},
 		Changes: []string{
 			"stored base: unchanged at " + commitOrNone(base),
@@ -136,144 +115,90 @@ func TestParkChainParkAtTheBoundWaitsOnThePlannersCall(t *testing.T) {
 			"node runs passed since: none",
 			"release steps passed since: none",
 		},
+		Streak: 2,
 	}
-	if got := boundChainOf(t, s); !reflect.DeepEqual(got, want) {
-		t.Errorf("bound chain = %+v, want %+v", got, want)
+	if got := parkHistoryOf(t, s); !reflect.DeepEqual(got, want) {
+		t.Errorf("park history = %+v, want %+v", got, want)
 	}
 }
 
-// TestParkChainNewCallStartsAChainOfItsOwn checks that park_new on a park at the bound moves it to a chain of its own:
-// the call and the action after it are both taken, the action ends the park, and the next park of the same class and
-// subject joins the new chain, which holds one taken action, since the call is not counted, so the planner answers it.
-func TestParkChainNewCallStartsAChainOfItsOwn(t *testing.T) {
-	t.Parallel()
-	s := openEpicStore(t)
-	createEpic(t, s, fullEpic(claimEpic))
-	parkChainToBound(t, s)
-	answerPark(t, s,
-		EpicActionInput{Kind: ActionParkNew, Reason: "run 3 failed another way"},
-		retryEpicAction("the check runs for the new failure"),
-	)
-	if epic := closeRow(t, s, claimEpic); epic.Parked != "" {
-		t.Errorf("park after the new call and its retry = %q %q, want none", epic.ParkClass, epic.Parked)
-	}
-	if got := questionsOf(t, s); len(got) != 0 {
-		t.Errorf("questions after the new call = %+v, want none", got)
-	}
-
-	parkChainNode(t, s, 4)
-	requirePlannerPark(t, s, 4)
-}
-
-// TestParkChainRefusalsHaveTheirOwnBound checks that a refused action does not spend the bound of the actions taken: a
-// park that comes to a chain holding one taken and one refused action is the planner's to answer, where a chain holding
-// two actions of any outcome sent it to the owner before.
-func TestParkChainRefusalsHaveTheirOwnBound(t *testing.T) {
+// TestParkHistoryFirstParkOfAChain checks that the first park of a chain has a history of the park alone: no earlier
+// park, no action, no changes and no streak.
+func TestParkHistoryFirstParkOfAChain(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
 	parkChainNode(t, s, 1)
-	answerPark(t, s, EpicActionInput{Kind: ActionRetryNode, Node: "other", Reason: "a node that is not parked"})
-	if epic := closeRow(t, s, claimEpic); epic.ParkClass != ParkClassNode {
-		t.Fatalf("park class after one refusal = %q, want %q", epic.ParkClass, ParkClassNode)
+
+	want := ParkHistory{Seq: 1, Park: parkChainReason(1), Actions: []string{}}
+	if got := parkHistoryOf(t, s); !reflect.DeepEqual(got, want) {
+		t.Errorf("park history = %+v, want %+v", got, want)
 	}
+}
+
+// TestParkHistoryNoPlannerParkHasNone checks that an epic that holds no planner park has the zero history: one never
+// parked, one whose planner park was retried, and one held by a question park.
+func TestParkHistoryNoPlannerParkHasNone(t *testing.T) {
+	t.Parallel()
+	s := openEpicStore(t)
+	createEpic(t, s, fullEpic(claimEpic))
+	if got := parkHistoryOf(t, s); !reflect.DeepEqual(got, ParkHistory{}) {
+		t.Errorf("park history of an epic never parked = %+v, want none", got)
+	}
+	parkChainNode(t, s, 1)
 	answerPark(t, s, retryEpicAction("the check runs again"))
-
-	parkChainNode(t, s, 2)
-	requirePlannerPark(t, s, 2)
-}
-
-// TestParkChainActionBeforeTheCallSendsTheParkToTheOwner checks that an action other than a call, carried out on a park
-// at the bound before the planner called it, is refused, and its refusal sends the park to the owner: its question lists
-// the refusal, and no trigger wakes the planner.
-func TestParkChainActionBeforeTheCallSendsTheParkToTheOwner(t *testing.T) {
-	t.Parallel()
-	s := openEpicStore(t)
-	createEpic(t, s, fullEpic(claimEpic))
-	parkChainToBound(t, s)
-	answerPark(t, s, retryEpicAction("the check runs a third time"))
-
-	text := parkChainReason(3) +
-		"\nEarlier parks on this chain:" +
-		"\n- " + parkChainReason(1) +
-		"\n- " + parkChainReason(2) +
-		"\nPlanner actions on this chain:" +
-		"\n- retry epic: the check runs again (taken)" +
-		"\n- retry epic: the check runs once more (taken)" +
-		"\n- retry epic: the check runs a third time (refused: the park of epic " + claimEpic + " is at the bound " +
-		"of its chain and waits on the planner's call: park_recurs, or park_new before the actions that answer the park)"
-	requireOwnerPark(t, s, 3, text)
-}
-
-// TestParkChainCallOffTheBoundIsRefused checks that park_recurs and park_new on a park that is not at the bound of its
-// chain are each refused, and each refusal wakes the planner again with the park still its own.
-func TestParkChainCallOffTheBoundIsRefused(t *testing.T) {
-	t.Parallel()
-	for _, kind := range []string{ActionParkRecurs, ActionParkNew} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
-			s := openEpicStore(t)
-			createEpic(t, s, fullEpic(claimEpic))
-			parkChainNode(t, s, 1)
-			answerPark(t, s, EpicActionInput{Kind: kind, Reason: "a call on a park off the bound"})
-
-			if epic := closeRow(t, s, claimEpic); epic.ParkClass != ParkClassNode || epic.Parked != parkChainReason(1) {
-				t.Errorf("park after the refused call = %q %q, want %q %q", epic.ParkClass, epic.Parked,
-					ParkClassNode, parkChainReason(1))
-			}
-			want := []string{"planner " + actionSummary(PlannerAction{EpicActionInput: EpicActionInput{Kind: kind}}) +
-				" refused: epic " + claimEpic + " holds no park at the bound of its chain that waits on a call"}
-			if got := pendingCauses(t, s); !reflect.DeepEqual(got, want) {
-				t.Errorf("pending triggers after the refused call = %v, want %v", got, want)
-			}
-			if got := questionsOf(t, s); len(got) != 0 {
-				t.Errorf("questions after the refused call = %+v, want none", got)
-			}
-		})
+	if got := parkHistoryOf(t, s); !reflect.DeepEqual(got, ParkHistory{}) {
+		t.Errorf("park history after the retry = %+v, want none", got)
+	}
+	if err := s.ParkEpic(
+		context.Background(),
+		claimEpic,
+		ParkClassBranch,
+		"the branch moved",
+		parkChainAt(2),
+	); err != nil {
+		t.Fatalf("ParkEpic branch: %v", err)
+	}
+	if got := parkHistoryOf(t, s); !reflect.DeepEqual(got, ParkHistory{}) {
+		t.Errorf("park history of a question park = %+v, want none", got)
 	}
 }
 
-// parkChainNewTwice brings claimEpic to four parks the planner answered with no progress, the third of them called new:
-// parks 1 and 2 on one chain, then park 3 at its bound called new with a retry, then park 4 on park 3's chain with a
-// retry.
-func parkChainNewTwice(t *testing.T, s *Store) {
-	t.Helper()
-	parkChainToBound(t, s)
-	answerPark(t, s,
-		EpicActionInput{Kind: ActionParkNew, Reason: "run 3 failed another way"},
-		retryEpicAction("the check runs for the new failure"),
-	)
-	parkChainNode(t, s, 4)
-	answerPark(t, s, retryEpicAction("the check runs for run 4"))
-}
-
-// TestParkChainNoProgressStreakSendsTheNextParkToTheOwner checks that once the planner has answered four parks in a row
-// with no progress since the first of them, the next park goes to the owner although the planner called the last bound
-// park new. Its question names the streak, then its chain's earlier parks and actions.
-func TestParkChainNoProgressStreakSendsTheNextParkToTheOwner(t *testing.T) {
+// TestParkHistoryNoProgressParksStayThePlanners checks that parks with no progress between them never go to the owner:
+// each of six parks in a row, each answered by a taken retry_epic, wakes the planner with no question and no tell, and
+// the sixth's history counts the five parks before it with no progress since.
+func TestParkHistoryNoProgressParksStayThePlanners(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
-	parkChainNewTwice(t, s)
-	parkChainNode(t, s, 5)
-
-	text := parkChainReason(5) +
-		"\n" + streakNote(streakBound) +
-		"\nEarlier parks on this chain:" +
-		"\n- " + parkChainReason(3) +
-		"\n- " + parkChainReason(4) +
-		"\nPlanner actions on this chain:" +
-		"\n- park new: run 3 failed another way (taken)" +
-		"\n- retry epic: the check runs for the new failure (taken)" +
-		"\n- retry epic: the check runs for run 4 (taken)"
-	requireOwnerPark(t, s, 5, text)
+	for n := 1; n <= 6; n++ {
+		parkChainNode(t, s, n)
+		if epic := closeRow(t, s, claimEpic); epic.Parked != parkChainReason(n) || epic.ParkClass != ParkClassNode {
+			t.Errorf("park %d of epic = %q %q, want %q %q", n, epic.ParkClass, epic.Parked, ParkClassNode,
+				parkChainReason(n))
+		}
+		if got := questionsOf(t, s); len(got) != 0 {
+			t.Fatalf("questions after park %d = %+v, want none: the planner answers the park", n, got)
+		}
+		if got := pendingCauses(t, s); !slices.Contains(got, parkChainReason(n)) {
+			t.Errorf("pending triggers after park %d = %v, want one that wakes the planner with it", n, got)
+		}
+		if got := moveTellsOf(context.Background(), t, s); len(got) != 0 {
+			t.Fatalf("tells after park %d = %q, want none: a planner park tells no one", n, got)
+		}
+		if got := parkHistoryOf(t, s).Streak; got != n-1 {
+			t.Errorf("streak of park %d = %d, want the %d parks before it", n, got, n-1)
+		}
+		if n < 6 {
+			answerPark(t, s, retryEpicAction("the check runs again"))
+		}
+	}
 }
 
-// TestParkChainProgressEndsTheStreak checks that the epic's progress after its fourth park ends the no-progress streak:
-// a node run that ended passed, a release step that passed, or a stored base that moved. The fifth park then comes to its
-// chain at the bound, with two taken actions, and waits on the planner's call instead of going to the owner. The bound
-// chain names what changed since the chain's previous park.
-func TestParkChainProgressEndsTheStreak(t *testing.T) {
+// TestParkHistoryProgressEndsTheStreak checks that the epic's progress after its fourth park ends the no-progress
+// streak: a node run that ended passed, a release step that passed, or a stored base that moved. The fifth park's
+// history then counts no park before it, and names what changed since the chain's previous park.
+func TestParkHistoryProgressEndsTheStreak(t *testing.T) {
 	t.Parallel()
 	passedAt := parkChainAt(4).Add(30 * time.Second)
 	cases := []struct {
@@ -287,7 +212,7 @@ func TestParkChainProgressEndsTheStreak(t *testing.T) {
 				t.Helper()
 				startCheckRun(t, s)
 				if err := s.EndNodes(context.Background(), claimEpic, []NodeEnd{
-					{Path: retryBoundCheck, Outcome: "passed"},
+					{Path: parkedCheck, Outcome: "passed"},
 				}, passedAt); err != nil {
 					t.Fatalf("EndNodes: %v", err)
 				}
@@ -295,7 +220,7 @@ func TestParkChainProgressEndsTheStreak(t *testing.T) {
 			changed: func(base string) []string {
 				return []string{
 					"stored base: unchanged at " + commitOrNone(base), "candidate: unchanged at none",
-					"node runs passed since: " + retryBoundCheck, "release steps passed since: none",
+					"node runs passed since: " + parkedCheck, "release steps passed since: none",
 				}
 			},
 		},
@@ -340,43 +265,23 @@ func TestParkChainProgressEndsTheStreak(t *testing.T) {
 			s := openEpicStore(t)
 			createEpic(t, s, fullEpic(claimEpic))
 			base := closeRow(t, s, claimEpic).StoredBase
-			parkChainNewTwice(t, s)
+			parkChainRetried(t, s, 4)
+			if got := parkHistoryOf(t, s).Streak; got != 3 {
+				t.Fatalf("streak of park 4 = %d, want 3", got)
+			}
+			answerPark(t, s, retryEpicAction("the check runs again after run 4"))
 			tc.progress(t, s)
 			parkChainNode(t, s, 5)
 
-			if got := questionsOf(t, s); len(got) != 0 {
-				t.Errorf("questions after progress = %+v, want none: progress ends the streak", got)
+			requirePlannerPark(t, s, 5)
+			history := parkHistoryOf(t, s)
+			if history.Streak != 0 {
+				t.Errorf("streak after progress = %d, want 0: progress ends the streak", history.Streak)
 			}
-			chain := boundChainOf(t, s)
-			if chain.Seq != 5 || chain.Park != parkChainReason(5) {
-				t.Errorf("bound chain = %+v, want park 5 at the bound", chain)
-			}
-			if want := tc.changed(base); !reflect.DeepEqual(chain.Changes, want) {
-				t.Errorf("changes since the chain's previous park = %q, want %q", chain.Changes, want)
+			if want := tc.changed(base); !reflect.DeepEqual(history.Changes, want) {
+				t.Errorf("changes since the chain's previous park = %q, want %q", history.Changes, want)
 			}
 		})
-	}
-}
-
-// TestParkChainOwnerParkEndsTheStreak checks that a park the owner was sent ends the no-progress streak: once the owner
-// retries the fifth park, which the streak sent to the owner, the sixth park waits on the planner's call.
-func TestParkChainOwnerParkEndsTheStreak(t *testing.T) {
-	t.Parallel()
-	s := openEpicStore(t)
-	createEpic(t, s, fullEpic(claimEpic))
-	parkChainNewTwice(t, s)
-	parkChainNode(t, s, 5)
-	if err := s.RetryEpic(context.Background(), claimEpic, Maker{By: MakerOwner}, parkChainAt(5)); err != nil {
-		t.Fatalf("RetryEpic: %v", err)
-	}
-	parkChainNode(t, s, 6)
-
-	if chain := boundChainOf(t, s); chain.Seq != 6 {
-		t.Errorf("bound chain after the owner's retry = %+v, want park 6 waiting on the planner's call", chain)
-	}
-	if epic := closeRow(t, s, claimEpic); epic.ParkClass != ParkClassNode || epic.Parked != parkChainReason(6) {
-		t.Errorf("park after the owner's retry = %q %q, want %q %q", epic.ParkClass, epic.Parked, ParkClassNode,
-			parkChainReason(6))
 	}
 }
 
@@ -412,48 +317,10 @@ func parkChainCallsDownAndUp() migrationCheck {
 				&state, &base, &candidate); err != nil {
 				t.Fatalf("read park row after Up: %v", err)
 			}
-			if state != parkStatePlanner || base != "" || candidate != "" {
-				t.Errorf("park row after Down and Up = state %q, heads %q %q, want %q with no heads", state, base,
-					candidate, parkStatePlanner)
+			if state != "planner" || base != "" || candidate != "" {
+				t.Errorf("park row after Down and Up = state %q, heads %q %q, want planner with no heads", state, base,
+					candidate)
 			}
 		},
-	}
-}
-
-// TestParkChainOwnerRetryRerunsTheRunOfANodeParkSentLater checks that a node park sent to the owner after its park, by the
-// planner's park_recurs or by an action refused before the call, opens a question that names the parked run: the
-// owner's retry answer reruns the run at its next attempt, as the answer to a question opened with the park does.
-func TestParkChainOwnerRetryRerunsTheRunOfANodeParkSentLater(t *testing.T) {
-	t.Parallel()
-	cases := map[string]EpicActionInput{
-		"recurs call":          {Kind: ActionParkRecurs, Reason: "the verdict is missing a third time"},
-		"action before a call": retryCheck("the check runs a third time"),
-	}
-	for name, sending := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := openEpicStore(t)
-			createEpic(t, s, fullEpic(claimEpic))
-			startCheckRun(t, s)
-			parkCheckRun(t, s, 1, "no verdict at attempt 1")
-			answerPark(t, s, retryCheck("the verdict file was missing"))
-			parkCheckRun(t, s, 2, "no verdict at attempt 2")
-			answerPark(t, s, retryCheck("the verdict file is written now"))
-			parkCheckRun(t, s, 3, "no verdict at attempt 3")
-			answerPark(t, s, sending)
-
-			questions := questionsOf(t, s)
-			if len(questions) != 1 || closeRow(t, s, claimEpic).ParkClass != ParkClassRetryBound {
-				t.Fatalf("questions = %+v, want the one owner question of the retry-bound park", questions)
-			}
-			if _, err := s.AnswerQuestion(
-				context.Background(), claimEpic, "D-retry", "", questions[0].Seq, ChoiceRetry, Maker{}, closeAt(),
-			); err != nil {
-				t.Fatalf("AnswerQuestion retry: %v", err)
-			}
-			if run := runAtPath(t, s, retryBoundCheck); run.State != NodeRunning || run.Attempt != 4 {
-				t.Errorf("check run after the owner's retry = %+v, want running at attempt 4", run)
-			}
-		})
 	}
 }

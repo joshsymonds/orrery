@@ -116,9 +116,13 @@ func TestNodeRelayForwardStreams(t *testing.T) {
 	}
 }
 
+// unreachableAddr is a loopback address no listener can hold: a dial of port 0 is refused at once. A port a test frees
+// and dials again is not unreachable on a machine running other tests, since another process may bind it in between.
+const unreachableAddr = "127.0.0.1:0"
+
 // TestNodeRelayForwardUnreachable checks that Forward answers 502 when the controller it relays to has no listener.
 func TestNodeRelayForwardUnreachable(t *testing.T) {
-	sock := startForward(t, freeLoopbackAddr(t))
+	sock := startForward(t, unreachableAddr)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://forward"+streamPath, nil)
 	if err != nil {
 		t.Fatal(err)

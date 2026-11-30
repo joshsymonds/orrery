@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -436,5 +437,120 @@ func TestEvidenceReadoptGateRebuildsTheJudgeGateOfAJudgeRow(t *testing.T) {
 	missing := store.StepRow{ID: "judge-2", GateName: evidenceJudgeGate, Task: "evidence-no-such-run"}
 	if _, err = readopt(t.Context(), missing); !errors.Is(err, store.ErrNoEvidenceRun) {
 		t.Fatalf("judge row of a run not stored = %v, want an error matching ErrNoEvidenceRun", err)
+	}
+}
+
+// TestEvidenceReadoptJudgeEndingAsAnEarlierOneRecordsNoVerdict resumes a judging run whose last judge, the one it
+// holds, ended failed, as an earlier judge had: the one before it, or one before that after a judge that ended another
+// way. The comparison reads the earlier judges' ends from the store under their derived ids, so the held judge made no
+// progress: the run records no verdict with that fact, and no further judge starts.
+func TestEvidenceReadoptJudgeEndingAsAnEarlierOneRecordsNoVerdict(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		earlier []string
+	}{
+		{"the judge before it", []string{stepLoopEndFailed}},
+		{"a judge before the one before it", []string{stepLoopEndFailed, "overtime"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo, head := evidenceRunRepo(t, "exit 0\n")
+			st := epicTestStore(t)
+			evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
+			const id = "repeated"
+			evidenceReadoptJudging(t, st, id, head, evidenceRunItem(), "")
+			for n, end := range tc.earlier {
+				judge := evidenceJudgeID(id, n+1)
+				if err := st.SetEvidenceJudge(t.Context(), id, judge); err != nil {
+					t.Fatalf("SetEvidenceJudge %s: %v", judge, err)
+				}
+				evidenceReadoptStep(t, st, judge, repo, head)
+				ended := []store.EngineOp{store.StepEnd{ID: judge, End: end}}
+				if err := st.ApplyEngine(t.Context(), ended, time.Unix(1700000002, 0)); err != nil {
+					t.Fatalf("ApplyEngine end of judge %d: %v", n+1, err)
+				}
+			}
+			held := evidenceJudgeID(id, len(tc.earlier)+1)
+			if err := st.SetEvidenceJudge(t.Context(), id, held); err != nil {
+				t.Fatalf("SetEvidenceJudge %s: %v", held, err)
+			}
+			steps := &evidenceIDSteps{
+				judges: []evidenceIDJudge{{end: store.StepRow{End: stepLoopEndDone}}},
+				ended:  map[string]store.StepRow{held: {ID: held, End: stepLoopEndFailed, Reason: "claude exited 1"}},
+			}
+			ev := evidenceRunNew(t, st, steps)
+
+			if err := ev.Resume(t.Context()); err != nil {
+				t.Fatalf("Resume: %v", err)
+			}
+			got := evidenceRunSettled(t, engineOf(ev), st, id)
+			const wantReason = "failed: claude exited 1; an earlier judge ended failed too, on the same kept output, " +
+				"so orrery judged it no further"
+			want := len(tc.earlier) + 1
+			if got.Verdict != "" || got.JudgeReason != wantReason || got.Judges != want || len(steps.startIDs()) != 0 {
+				t.Fatalf("run = verdict %q reason %q judges %d starts %q, want no verdict, reason %q, %d judges, no "+
+					"start", got.Verdict, got.JudgeReason, got.Judges, steps.startIDs(), wantReason, want)
+			}
+		})
+	}
+}
+
+// TestEvidenceReadoptStoppedJudgeIsNotCompared resumes a judging run whose earlier judge was stopped, as a pause of its
+// epic stops it, and whose held judge ended stopped too. A stop is never the judge's doing, so re-adoption reads the
+// stored ends as the live run does: neither stop is compared, the next judge starts, and its verdict is recorded.
+func TestEvidenceReadoptStoppedJudgeIsNotCompared(t *testing.T) {
+	t.Parallel()
+	repo, head := evidenceRunRepo(t, "exit 0\n")
+	st := epicTestStore(t)
+	evidenceRunSeed(t, st, repo, evidenceRunItem(), evidenceRunItem())
+	const id = "stopped"
+	evidenceReadoptJudging(t, st, id, head, evidenceRunItem(), "")
+	first := evidenceJudgeID(id, 1)
+	if err := st.SetEvidenceJudge(t.Context(), id, first); err != nil {
+		t.Fatalf("SetEvidenceJudge %s: %v", first, err)
+	}
+	evidenceReadoptStep(t, st, first, repo, head)
+	ended := []store.EngineOp{store.StepEnd{ID: first, End: stepStoppedEnd}}
+	if err := st.ApplyEngine(t.Context(), ended, time.Unix(1700000002, 0)); err != nil {
+		t.Fatalf("ApplyEngine end of judge 1: %v", err)
+	}
+	held := evidenceJudgeID(id, 2)
+	if err := st.SetEvidenceJudge(t.Context(), id, held); err != nil {
+		t.Fatalf("SetEvidenceJudge %s: %v", held, err)
+	}
+	steps := &evidenceIDSteps{
+		judges: []evidenceIDJudge{{end: store.StepRow{End: stepLoopEndDone}}},
+		ended:  map[string]store.StepRow{held: {ID: held, End: stepStoppedEnd}},
+	}
+	ev := evidenceRunNew(t, st, steps)
+
+	if err := ev.Resume(t.Context()); err != nil {
+		t.Fatalf("Resume: %v", err)
+	}
+	got := evidenceRunSettled(t, engineOf(ev), st, id)
+	if got.Verdict != evidence.VerdictHolds || got.Judges != 3 || len(steps.startIDs()) != 1 {
+		t.Fatalf("run = verdict %q judges %d starts %q, want holds after a third judge", got.Verdict, got.Judges,
+			steps.startIDs())
+	}
+}
+
+// TestJudgeNextReadsOnlyTheStoredEnd: a stop and a restart's end are never compared or kept, whatever the epic's
+// state, and any other end is compared with every earlier end.
+func TestJudgeNextReadsOnlyTheStoredEnd(t *testing.T) {
+	t.Parallel()
+	seen := []string{stepLoopEndFailed}
+	for _, end := range []string{stepStoppedEnd, stepRestartedEnd} {
+		next := judgeNext(store.StepRow{End: end}, seen)
+		if !next.again || !slices.Equal(next.seen, seen) {
+			t.Errorf("judgeNext(%s) = %+v, want another judge with seen unchanged", end, next)
+		}
+	}
+	if next := judgeNext(store.StepRow{End: stepLoopEndFailed}, seen); next.again {
+		t.Errorf("judgeNext(failed) after a failed judge = %+v, want no further judge", next)
+	}
+	if next := judgeNext(store.StepRow{End: "overtime"}, seen); !next.again || len(next.seen) != 2 {
+		t.Errorf("judgeNext(overtime) after a failed judge = %+v, want another judge with overtime kept", next)
 	}
 }

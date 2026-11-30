@@ -53,7 +53,7 @@ func TestDesignHeldEpicCreateRPC(t *testing.T) {
 	})
 	proposeAcceptHeldCreate(t, st, c.Contract)
 	if err := st.AddDesignEdge(
-		t.Context(), heldCreateDesign, epicServiceID, heldCreatePredecessor, time.Unix(contractEpicAt+2, 0),
+		t.Context(), heldCreateDesign, epicServiceID, heldCreatePredecessor, "", time.Unix(contractEpicAt+2, 0),
 	); err != nil {
 		t.Fatalf("AddDesignEdge: %v", err)
 	}

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -65,6 +66,9 @@ type fakeHostPanes struct {
 	events []PaneEvent
 	load   Load
 	ended  chan struct{}
+	// declineErr is what DeclinePane answers, and declined records the pane and question hash of each of its calls.
+	declineErr error
+	declined   [][2]string
 }
 
 // Handler serves fakePanes.
@@ -88,6 +92,49 @@ func (p *fakeHostPanes) Watch(ctx context.Context, send func(PaneEvent) error) e
 // Load answers with the fake's load.
 func (p *fakeHostPanes) Load(context.Context) (Load, error) {
 	return p.load, nil
+}
+
+// DeclinePane records the pane and question hash, and answers the fake's declineErr. The agent calls it on the goroutine
+// that serves the connection, and the test reads declined only after the client's call has returned, so it takes no
+// lock.
+func (p *fakeHostPanes) DeclinePane(_ context.Context, pane, questionHash string) error {
+	p.declined = append(p.declined, [2]string{pane, questionHash})
+	return p.declineErr
+}
+
+// TestNodeDeclinePane declines a pane's question through a Client. The agent hands the pane and question hash to its
+// HostPanes, and each refusal it answers keeps its meaning through the Client: a question not open, a pane in a tmux
+// mode, and any other failure, which is a refusal.
+func TestNodeDeclinePane(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		declineErr error
+		want       error
+	}{
+		{name: "declined"},
+		{name: "question not open", declineErr: fmt.Errorf("guard: %w", ErrQuestionNotOpen), want: ErrQuestionNotOpen},
+		{name: "pane in a tmux mode", declineErr: fmt.Errorf("copy mode: %w", ErrPaneInMode), want: ErrPaneInMode},
+		{name: "other failure", declineErr: errors.New("tmux is gone"), want: ErrRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			panes := &fakeHostPanes{declineErr: tc.declineErr}
+			client := newTestClient(startPanesAgent(t, panes))
+			err := client.DeclinePane(t.Context(), fakePane, "h-ask")
+			if tc.want == nil && err != nil {
+				t.Fatalf("DeclinePane: %v", err)
+			}
+			if tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("DeclinePane error = %v, want %v", err, tc.want)
+			}
+			if got, want := panes.declined, [][2]string{{fakePane, "h-ask"}}; !slices.Equal(got, want) {
+				t.Fatalf("declined = %v, want %v", got, want)
+			}
+		})
+	}
+	client := newTestClient(startPanesAgent(t, nil))
+	if err := client.DeclinePane(t.Context(), fakePane, "h-ask"); !errors.Is(err, ErrRefused) {
+		t.Fatalf("DeclinePane on an agent with no panes = %v, want ErrRefused", err)
+	}
 }
 
 // fakeEvents returns the events that the fake watch sends: a full listing, then a change that moved the pane's state,

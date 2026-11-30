@@ -204,7 +204,7 @@ func TestDeadlineStatusSleepsFreeAdmittedMemberOnNonzeroStatus(t *testing.T) {
 	if granted == nil {
 		t.Fatal("next request was not granted")
 	}
-	if !slices.Equal(granted.Members, []Member{{Pool: "fleet", Name: free}}) {
+	if !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "fleet", Name: free}}) {
 		t.Fatalf("grant members = %+v, want only %s", granted.Members, free)
 	}
 	if woken := lines(t, f.wakes); !slices.Equal(woken, []string{free}) {

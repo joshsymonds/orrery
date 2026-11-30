@@ -180,4 +180,33 @@ public interface DesignContractOrBuilder extends
    */
   com.google.protobuf.ByteString
       getEpicPhaseBytes();
+
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter> 
+      getStartsAfterList();
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.DesignStartAfter getStartsAfter(int index);
+  /**
+   * <pre>
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignStartAfter starts_after = 9 [json_name = "startsAfter"];</code>
+   */
+  int getStartsAfterCount();
 }

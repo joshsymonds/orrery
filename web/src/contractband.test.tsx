@@ -20,7 +20,7 @@ import {
 } from "./fixtures/contractdesign";
 import { Contracts, type ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
 import { EpicRequirementSchema } from "./gen/orrery/v1/epics_pb";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn, until } from "./testwait";
 
 // Each test's name carries the token ContractBand: the band under a held contract's head, its design's pin and a chip
@@ -198,7 +198,7 @@ test("ContractBand: after acceptance a chip leads with its epic's rim and says w
       assert.equal(rim.querySelectorAll("circle.rim").length, 4, "the rim has a segment a requirement");
       assert.ok(chip(rig.container, feedId).querySelector(".epicmark") !== null, "an epic with no detail draws its planned ring");
       assert.equal(rig.container.querySelector(".epic-pin .words")?.textContent, "1 released · 2 building · 1 waits");
-      assert.equal(rig.container.querySelector(".epic-pin .blocker"), null, "nothing waits on the owner");
+      assertNone(rig.container.querySelector(".epic-pin .blocker"), "nothing waits on the owner");
     },
   );
 });

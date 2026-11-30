@@ -614,53 +614,6 @@ func TestEndPlanBuiltInCorrectingKeepsPhase(t *testing.T) {
 		Started: integrateStartedAt(), Ended: integrateEndedAt()})
 }
 
-// TestParkNodeMetAtBaseParksRunEpicAndTellOnce checks that ParkNodeMetAtBase parks the running run at its attempt and
-// parks the epic with its reason as one tell. R4: the park used to set the phase to met_at_base and park for good. It now
-// opens a question the owner answers, so the phase stays until the owner ends the epic. A run at another attempt changes
-// nothing, and a repeat changes nothing.
-func TestParkNodeMetAtBaseParksRunEpicAndTellOnce(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openIntegrateStore(t)
-	startIntegrateRuns(t, s, NodeRun{Path: "red", ID: "id-red", Node: "red", Kind: "evidence", Attempt: 1})
-
-	const reason = "workflow node red: R1 met at the base; you can retry, drop or end"
-	if err := s.ParkNodeMetAtBase(ctx, integrateEpic, "red", 2, "failed", "wrong attempt", reason, []string{"R1"},
-		integrateParkedAt()); err != nil {
-		t.Fatalf("ParkNodeMetAtBase at another attempt: %v", err)
-	}
-	requireIntegrateRun(t, s, "red", NodeRun{Path: "red", ID: "id-red", Node: "red", Kind: "evidence",
-		Attempt: 1, State: NodeRunning, Started: integrateStartedAt()})
-	if row := integrateEpicRow(t, s); row.Phase != "accepted" || row.Parked != "" {
-		t.Errorf("phase and parked after ParkNodeMetAtBase at another attempt = %q and %q, want accepted and empty",
-			row.Phase, row.Parked)
-	}
-
-	if err := s.ParkNodeMetAtBase(ctx, integrateEpic, "red", 1, "failed", "R1 met", reason, []string{"R1"},
-		integrateParkedAt()); err != nil {
-		t.Fatalf("ParkNodeMetAtBase: %v", err)
-	}
-	parked := NodeRun{Path: "red", ID: "id-red", Node: "red", Kind: "evidence", Attempt: 1, Outcome: "failed",
-		Output: "R1 met", State: NodeParked, Started: integrateStartedAt()}
-	requireIntegrateRun(t, s, "red", parked)
-	if row := integrateEpicRow(t, s); row.Parked != reason || row.Phase != "accepted" {
-		t.Errorf("parked and phase after ParkNodeMetAtBase = %q and %q, want %q and accepted", row.Parked, row.Phase,
-			reason)
-	}
-	if got := integrateTells(t, s); !reflect.DeepEqual(got, []string{reason}) {
-		t.Errorf("tells of epic %s after ParkNodeMetAtBase = %q, want one tell %q", integrateEpic, got, reason)
-	}
-
-	if err := s.ParkNodeMetAtBase(ctx, integrateEpic, "red", 1, "passed", "again", "second reason", []string{"R1"},
-		integrateEndedAt()); err != nil {
-		t.Fatalf("repeat ParkNodeMetAtBase: %v", err)
-	}
-	requireIntegrateRun(t, s, "red", parked)
-	if got := integrateTells(t, s); !reflect.DeepEqual(got, []string{reason}) {
-		t.Errorf("tells of epic %s after a repeat ParkNodeMetAtBase = %q, want one tell %q", integrateEpic, got, reason)
-	}
-}
-
 // TestEndNodesTellingRedContinuesEndsRunAndTellsOnce checks that EndNodesTelling ends the running run at its path and
 // adds the tell, with no park, so the epic goes on. A repeat, once the run has ended, adds no tell.
 func TestEndNodesTellingRedContinuesEndsRunAndTellsOnce(t *testing.T) {
@@ -688,44 +641,5 @@ func TestEndNodesTellingRedContinuesEndsRunAndTellsOnce(t *testing.T) {
 	}
 	if got := integrateTells(t, s); !reflect.DeepEqual(got, []string{tell}) {
 		t.Errorf("tells of epic %s after a repeat EndNodesTelling = %q, want one tell %q", integrateEpic, got, tell)
-	}
-}
-
-// TestRetryRefusedForEpicEndedAtBase checks that RetryEpic and RetryNode on an epic in phase met_at_base are
-// RefusalErrors that name the park reason, and leave the epic and the parked run as the owner's end left them. R4: the
-// phase is set by the owner's end answer to the park question, which the park no longer does.
-func TestRetryRefusedForEpicEndedAtBase(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openIntegrateStore(t)
-	startIntegrateRuns(t, s, NodeRun{Path: "red", ID: "id-red", Node: "red", Kind: "evidence", Attempt: 1})
-
-	const reason = "workflow node red: R1 met at the base; you can retry, drop or end"
-	if err := s.ParkNodeMetAtBase(ctx, integrateEpic, "red", 1, "failed", "R1 met", reason, []string{"R1"},
-		integrateParkedAt()); err != nil {
-		t.Fatalf("ParkNodeMetAtBase: %v", err)
-	}
-	if _, err := s.AnswerQuestion(
-		ctx,
-		integrateEpic,
-		"D3",
-		"",
-		1,
-		ChoiceEnd,
-		Maker{},
-		integrateParkedAt(),
-	); err != nil {
-		t.Fatalf("AnswerQuestion end: %v", err)
-	}
-
-	want := "epic " + integrateEpic + " is parked for good: " + reason
-	requireRefusal(t, s.RetryEpic(ctx, integrateEpic, Maker{By: MakerOwner}, time.Unix(1700000000, 0)), want)
-	requireRefusal(t, s.RetryNode(ctx, integrateEpic, "red", Maker{By: MakerOwner}, time.Unix(1700000000, 0)), want)
-
-	requireIntegrateRun(t, s, "red", NodeRun{Path: "red", ID: "id-red", Node: "red", Kind: "evidence",
-		Attempt: 1, Outcome: "failed", Output: "R1 met", State: NodeParked, Started: integrateStartedAt()})
-	if row := integrateEpicRow(t, s); row.Parked != reason || row.Phase != "met_at_base" {
-		t.Errorf("parked and phase after the refused retries = %q and %q, want %q and met_at_base", row.Parked,
-			row.Phase, reason)
 	}
 }

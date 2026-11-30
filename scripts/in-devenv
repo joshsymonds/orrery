@@ -1,8 +1,9 @@
 #!/bin/sh
 # Runs its arguments in bash with the devenv environment loaded from the
 # snapshot .devenv-shell-env.sh. The snapshot is regenerated when it is missing
-# or older than devenv.yaml, devenv.lock or a top-level *.nix, and always when
-# called with --refresh.
+# or older than devenv.yaml, devenv.lock, a top-level *.nix or
+# web/package-lock.json, whose packages the snapshot links into web/node_modules,
+# and always when called with --refresh.
 #
 # Until the snapshot supplies PATH, only shell builtins run, so this works from
 # a bare PATH that holds nothing but nix, devenv and just. The snapshot is bash
@@ -44,7 +45,8 @@ is_stale() {
         return 0
     fi
     load_devenv_path "$snapshot" || return 0
-    [ -n "$(find . -maxdepth 1 \( -name devenv.yaml -o -name devenv.lock -o -name '*.nix' \) -newer "$snapshot")" ]
+    [ -n "$(find . -maxdepth 1 \( -name devenv.yaml -o -name devenv.lock -o -name '*.nix' \) -newer "$snapshot")" ] ||
+        [ -n "$(find web -maxdepth 1 -name package-lock.json -newer "$snapshot")" ]
 }
 
 # refresh writes the snapshot to a temporary file and renames it only when

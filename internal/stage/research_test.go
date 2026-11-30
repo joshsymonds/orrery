@@ -189,9 +189,7 @@ func TestStageResearchReproduceStartsTestRunnerAtRevision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reproduce: %v", err)
 	}
-	wantStart, err := testrunner.Start(
-		fx.getenv, "/repo", "", testrunner.Request{Command: command, Revision: "abc1234"}, "", "",
-	)
+	wantStart, err := testrunner.Start(fx.getenv, "/repo", testrunner.Request{Command: command, Revision: "abc1234"})
 	if err != nil {
 		t.Fatalf("testrunner.Start: %v", err)
 	}

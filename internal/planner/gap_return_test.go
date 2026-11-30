@@ -1,7 +1,6 @@
 package planner
 
 import (
-	"context"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -136,20 +135,4 @@ func TestCheckRefusesMalformedUnresolvable(t *testing.T) {
 			checkLines(t, checkPlan(returnWithUnresolvable(t, tc.text), nil), tc.want...)
 		})
 	}
-}
-
-func TestRerunReviewOfSpentGapRefusedGapBound(t *testing.T) {
-	t.Parallel()
-	const line = `actions[0] "rerun_review" reviewer: gap reviewer:test_parsimony has had its 2 planner turns; ` +
-		`declare it in unresolvable instead`
-	epic := store.EpicRow{}
-	turns := []store.GapTurn{
-		{Gap: "reviewer:test_parsimony", Turn: 1, Reason: "the first turn"},
-		{Gap: "reviewer:test_parsimony", Turn: 2, Reason: "the second turn"},
-	}
-	check := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, turns, false)
-	checkLines(t, check(json.RawMessage(rerunOfTestParsimonyRaw)), line)
-
-	oneTurn := returnCheck(context.Background(), epic, store.Review{}, testResolver{}, turns[:1], false)
-	checkLines(t, oneTurn(json.RawMessage(rerunOfTestParsimonyRaw)))
 }

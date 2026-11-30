@@ -82,7 +82,7 @@ func amendmentReproductionThatExitsZeroWaitsForItsJudge(images *worldImages) fun
 		drive()
 
 		want := []store.ReproRuling{{
-			Check: stored.ReproCheck, Judge: 0, Step: id, Verdict: evidence.VerdictHolds,
+			Check: stored.ReproCheck, Judge: 0, Step: id, End: judgeDone, Verdict: evidence.VerdictHolds,
 			Reason: "the tests prove what the amended item claims", Created: runClock(),
 		}}
 		if got := rulingsOf(t, w.s); !reflect.DeepEqual(got, want) {

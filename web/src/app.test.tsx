@@ -891,7 +891,7 @@ test("a waiting row with a question leads its second line with a question mark, 
     const leadsWithMark = (key: string) => rowElement(container, key).querySelector(".l2.asks svg") !== null;
     assert.equal(leadsWithMark("q"), true, "a waiting row with a question");
     assert.equal(leadsWithMark("w"), false, "a waiting row without one");
-    assert.equal(container.querySelector(".ty"), null, "no row draws a type tag");
+    assertNone(container.querySelector(".ty"), "no row draws a type tag");
   }));
 
 test("no row draws a state element, and no row's title holds its state word", (t) =>
@@ -1050,7 +1050,7 @@ test("the cursor's reader opens on the title row: no back button at the desk, th
       "convo-head",
     );
     assert.equal(readerHead(container)?.getAttribute("class"), "title-row");
-    assert.equal(readerHead(container)?.querySelector(".back"), null, "the inbox is beside it, so there is no back");
+    assertNone(readerHead(container)?.querySelector(".back"), "the inbox is beside it, so there is no back");
     assert.deepEqual(crumbTexts(readerHead(container)), ["app", "build green"]);
     assert.equal(dockWord(container), "waiting on you");
     assert.equal(dockBox(container)?.querySelector(".statebar .clock") === null, true);
@@ -1059,7 +1059,7 @@ test("the cursor's reader opens on the title row: no back button at the desk, th
 test("a session's conversation draws the title row: no back button at the desk, the crumb of the session's label, and its state on the dock with no tool", (t) =>
   withApp(t.signal, { rows: [sessionRow] }, (container) => {
     assert.equal(readerHead(container)?.getAttribute("class"), "title-row");
-    assert.equal(readerHead(container)?.querySelector(".back"), null, "the inbox is beside it, so there is no back");
+    assertNone(readerHead(container)?.querySelector(".back"), "the inbox is beside it, so there is no back");
     assert.deepEqual(crumbTexts(readerHead(container)), ["notes"]);
     assert.equal(dockWord(container), "working");
     assert.equal(dockBox(container)?.querySelector(".statebar .name") === null, true);
@@ -1179,7 +1179,7 @@ test("Enter in the composer sends the text to the pane with Panes.SendText", (t)
     await typeInto(box, "keep going");
     await pressIn(box, "Enter");
     await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", text: "keep going" });
+    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => box.value === "", "the sent draft cleared");
   }));
 
@@ -1194,7 +1194,7 @@ test("a click on the send button sends the cursor's text once with Panes.SendTex
     await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
     await settle();
     assert.equal(fake.callsTo(sendTextPath).length, 1, "the click sent once");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", text: "keep going" });
+    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => box.value === "", "the sent draft cleared");
   }));
 
@@ -1424,7 +1424,7 @@ test("a message sent from the pinned composer draws as a sending row in the pinn
     });
     await pressIn(pinnedComposer(container), "Enter");
     await untilTurn(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", text: "keep going" });
+    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
     assert.equal(sendingRows(container, "pinned reader").length, 1, "the pinned reader draws the sending row");
     assert.equal(sendingRows(container).length, 0, "the cursor's reader on d draws none");
 
@@ -1657,7 +1657,7 @@ test("ComposerFocus: Enter on the cursor's pane row focuses its reply box, with 
     assert.equal(document.activeElement === box, true, "Enter focuses the cursor's reply box");
     assert.equal(box.selectionStart, box.value.length, "the caret is at the end of the draft");
     await untilTurn(t.signal, () => fake.callsTo(markPanePath).length === 1, "the seen write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
   }));
 
 test("ComposerFocus: a click or Enter on an epic line or a step focuses no reply box", (t) =>
@@ -1711,7 +1711,7 @@ test("ComposerFocus: Shift+Tab in the reply box of a working session leaves it f
     const event = await pressIn(box, "Tab", { shiftKey: true });
     assert.equal(event.defaultPrevented, true, "Shift+Tab is prevented");
     assert.equal(document.activeElement === box, false, "the box lost focus");
-    assert.equal(document.activeElement, rowElement(container, "s1"), "the cursor's row has focus");
+    assertSame(document.activeElement, rowElement(container, "s1"), "the cursor's row has focus");
     await letTurnsRun();
     assert.equal(fake.callsTo(withdrawPath).length, 0, "nothing is taken back");
     assert.equal(fake.callsTo(interruptPath).length, 0, "nothing is interrupted");
@@ -1845,7 +1845,7 @@ test("Enter on the list writes Panes.MarkSeen for the cursor's pane row", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await press("Enter");
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the seen write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
     assert.equal(cursorKey(container), "a");
   }));
 
@@ -1853,7 +1853,7 @@ test("x on the list writes Panes.MarkSeen for a pane row and Control.Seen for a 
   withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container, fake) => {
     await press("x");
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the pane write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
     await press("j");
     assert.equal(cursorKey(container), "s1");
     await press("x");
@@ -1866,7 +1866,7 @@ test("InboxTree: e writes seen for the cursor's row, then rests on the next unse
     assert.equal(cursorKey(container), "a");
     await press("e");
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the seen write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
     assert.equal(cursorKey(container), "c");
   }));
 
@@ -1892,7 +1892,7 @@ test("resting one second on an unseen row with recent input writes seen once", (
     assert.equal(fake.callsTo(markPanePath).length, 0, "not yet a second");
     fake.seen.advance(1);
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the dwell write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
     fake.seen.advance(5000);
     await settle();
     assert.equal(fake.callsTo(markPanePath).length, 1, "the row is written once");
@@ -2010,7 +2010,7 @@ test("2 on a waiting pane row sends its digit with the row's question hash", (t)
   withApp(t.signal, { rows: [answerableRow] }, async (container, fake) => {
     await press("2");
     await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", keys: ["2"], expectQuestion: "qh-1" });
+    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
     assert.deepEqual(alertTexts(container), [], "no line shows for a sent answer");
   }));
 
@@ -2194,7 +2194,7 @@ test("a waiting pane row draws no option chips, and 2 still sends keys [\"2\"] t
     assert.deepEqual(chipTexts(container, "f"), [], "the row draws no option chips");
     await press("2");
     await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "f", keys: ["2"], expectQuestion: "qh-f" });
+    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "f", host: "box", keys: ["2"], expectQuestion: "qh-f" });
   }));
 
 test("a pane permission question draws no option chips on its row", (t) =>
@@ -2319,7 +2319,7 @@ test("at the desk the cursor's title row draws no ‹; Shift+Tab moves focus to 
   withApp(t.signal, {}, async (container) => {
     const current = () => container.querySelector(".row.cur");
     assert.ok(current() !== null, "the list has a current row");
-    assert.equal(container.querySelector('section[aria-label="reader"] .title-row .back'), null, "no ‹ at the desk");
+    assertNone(container.querySelector('section[aria-label="reader"] .title-row .back'), "no ‹ at the desk");
     await press("i");
     assert.equal(document.activeElement === composer(container), true, "the reply box has focus");
     await pressIn(composer(container) as HTMLElement, "Tab", { shiftKey: true });
@@ -2467,7 +2467,7 @@ test("the pinned column's draft survives the cursor's moves, and Enter sends it 
     });
     await pressIn(pinnedComposer(container), "Enter");
     await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", text: "keep going" });
+    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => pinnedComposer(container).value === "", "the sent draft cleared");
     assert.equal(fake.callsTo(markPanePath).length, 0, "the send writes no seen for the cursor's row");
   }));
@@ -2601,7 +2601,7 @@ test("a waiting pane row shows its question's text, never its raw JSON, and a bu
       options[1].click();
     });
     await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", keys: ["2"], expectQuestion: "qh-2" });
+    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-2" });
   }));
 
 test("a session row's reader draws the question its stream holds, and a button click answers by request id", (t) =>
@@ -2679,12 +2679,12 @@ test("a double click on a row writes seen for that row, as Enter does for the cu
     });
     assert.equal(cursorKey(container), "c");
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the seen write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "c" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "c", host: "laptop" });
   }));
 
 test("InboxTree: the list draws no view tabs, and v opens the archived view", (t) =>
   withApp(t.signal, {}, async (container) => {
-    assert.equal(container.querySelector(".views"), null, "the list draws no view tabs");
+    assertNone(container.querySelector(".views"), "the list draws no view tabs");
     assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "inbox");
     await press("v");
     assert.equal(container.querySelector(".inbox-rows")?.getAttribute("data-list"), "archived");
@@ -3543,7 +3543,7 @@ test("an epic whose detail names no state reads its count alone on its second li
   const epics = epicsView([known, unknown], new Map([[known.id, detailOf(known, ["done", "integrated", "pending"])]]));
   return withApp(t.signal, { epics }, (container) => {
     assert.equal(rowElement(container, epicKey(known)).querySelector(".l2")?.textContent, "2 of 3 tasks done");
-    assert.equal(rowElement(container, epicKey(known)).querySelector(".age"), null, "the first line is the name alone");
+    assertNone(rowElement(container, epicKey(known)).querySelector(".age"), "the first line is the name alone");
     assert.equal(rowElement(container, epicKey(unknown)).querySelector(".l2")?.textContent, "");
     assert.equal(rowElement(container, epicKey(unknown)).textContent?.includes("unavailable"), false);
   });
@@ -4291,7 +4291,7 @@ test("WorkerSession: at the desk, the session's back returns to the task's recor
   withApp(t.signal, { epics: phaseEpic() }, async (container) => {
     await openSessionFromRecord(container);
     await clickButton(container, `${deskSession} .title-row`, "‹");
-    assert.equal(container.querySelector(deskSession), null, "the session is no longer drawn in the middle column");
+    assertNone(container.querySelector(deskSession), "the session is no longer drawn in the middle column");
     assert.ok(container.querySelector("article.held-card"), "the epic card is drawn again");
     assert.equal(phaseOutputShown(container), true, "the task's record is drawn in the panel");
     assert.equal(pageSlug(container), "Parser");
@@ -4305,7 +4305,7 @@ test("WorkerSession: at the desk, the session's task crumb returns to the task's
     );
     assert.ok(crumb, "the session's task crumb is drawn");
     await clickIn(crumb);
-    assert.equal(container.querySelector(deskSession), null, "the session is no longer drawn in the middle column");
+    assertNone(container.querySelector(deskSession), "the session is no longer drawn in the middle column");
     assert.ok(container.querySelector("article.held-card"), "the epic card is drawn");
     assert.equal(phaseOutputShown(container), true, "the task's record is drawn in the panel");
   }, 1600));
@@ -4316,7 +4316,7 @@ test("WorkerSession: under 760px the session is the page, and no session is draw
     await clickFirst(container, checkingCell);
     await clickPhaseHead(container, "implement");
     await clickButton(container, phaseBody, "Open the session›");
-    assert.equal(container.querySelector(deskSession), null, "no session is drawn in the middle column");
+    assertNone(container.querySelector(deskSession), "no session is drawn in the middle column");
     assertNone(container.querySelector("article.held-card"), "no epic card is drawn");
     assert.equal(sessionPageShown(container), true, "the session is the epic page");
   }, 400));
@@ -4330,7 +4330,7 @@ test("the record follows its brief step's session, and draws the planner's brief
       ["run1"],
       "the record follows the task's first implementer step",
     );
-    assert.equal(container.querySelector(".brief"), null, "no brief before the conversation holds it");
+    assertNone(container.querySelector(".brief"), "no brief before the conversation holds it");
     fake.emit(fake.callsTo(sessionWatchPath)[0], {
       transcript: "t1",
       seq: "1",
@@ -5055,7 +5055,7 @@ test("SteerMenu: at 412 wide the foot bar's More sheet holds 'Steer it from anot
       (button) => button.textContent === "Steer it from another conversation",
     );
     assert.ok(item !== undefined, "the More sheet holds the steering item");
-    assert.equal(container.querySelector(".steer-anchor"), null, "no desk anchor is drawn at this width");
+    assertNone(container.querySelector(".steer-anchor"), "no desk anchor is drawn at this width");
     await act(() => {
       item.dispatchEvent(new Event("click"));
     });
@@ -5063,7 +5063,7 @@ test("SteerMenu: at 412 wide the foot bar's More sheet holds 'Steer it from anot
       container.querySelector('[role="dialog"][aria-label="Steer first from"] .steer-menu') !== null,
       "the item opens the steering menu in a dialog",
     );
-    assert.equal(container.querySelector('[role="dialog"][aria-label="first"]'), null, "the More sheet closes");
+    assertNone(container.querySelector('[role="dialog"][aria-label="first"]'), "the More sheet closes");
   }, 412);
 });
 

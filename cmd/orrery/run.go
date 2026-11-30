@@ -28,9 +28,9 @@ import (
 var runPoolName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // runCommand runs `orrery run`. It reads the pool files of the working directory, asks orreryd for the members the
-// --needs flags name, and runs the command after -- under that grant. It exits with the command's status, or with
-// cli.ExitNoGrant when the command did not run for want of a grant. A first argument of status shows orreryd's pool
-// status instead; see runStatus.
+// --needs flags name, and runs the command after -- under that grant. It exits with the command's status, with
+// cli.ExitConfig when the command cannot run as configured, or with cli.ExitNoGrant when it did not run for want of a
+// grant. A first argument of status shows orreryd's pool status instead; see runStatus.
 func runCommand(
 	ctx context.Context,
 	opts globals,
@@ -188,8 +188,8 @@ func poolDefinitions(defined []pools.Pool) ([]*v1.PoolDefinition, error) {
 	return out, nil
 }
 
-// refuseRun writes why the command did not run and returns the error that exits cli.ExitNoGrant.
+// refuseRun writes why the command cannot run as configured and returns the error that exits cli.ExitConfig.
 func refuseRun(stderr io.Writer, err error) error {
-	fmt.Fprintf(stderr, "orrery run: no grant: %v\n", err)
-	return statusError{code: cli.ExitNoGrant}
+	fmt.Fprintf(stderr, "orrery run: %v\n", err)
+	return statusError{code: cli.ExitConfig}
 }

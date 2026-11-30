@@ -10,7 +10,7 @@ import { type Design, DesignSchema, type DesignsGetResponse, DesignsGetResponseS
 import { type Epic, EpicSchema, type EpicsGetResponse, EpicsGetResponseSchema } from "./gen/orrery/v1/epics_pb";
 import type { Row } from "./rows";
 import { styleDeclaration } from "./teststyle";
-import { assertNone, installTestDom, removeTestDom } from "./testdom";
+import { assertNone, assertSame, installTestDom, removeTestDom } from "./testdom";
 import { buildTree, type Convo, type TreeInput } from "./tree";
 
 // Each test's name carries the words InboxTree DesignBlock: a design in its conversation's block as round 8's section 4
@@ -153,7 +153,7 @@ test("InboxTree DesignBlock says what the design asks under its summary, in atte
     const asks = container.querySelector(".design-well > .design-asks");
     assert.equal(asks?.textContent, "each contract has something for you");
     assert.ok(asks?.querySelector(".icon"), "the question mark leads it");
-    assert.equal(container.querySelector(".design-summary + .design-asks"), asks, "it is directly under the summary");
+    assertSame(container.querySelector(".design-summary + .design-asks"), asks, "it is directly under the summary");
     assertNone(container.querySelector(".design-state"), "a design that owns things draws no state line (D22)");
     assert.equal(styleDeclaration(".inbox .design-asks", "color"), "var(--o-role-attention)");
   }));

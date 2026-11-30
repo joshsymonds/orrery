@@ -388,7 +388,10 @@ func TestGateReadoptOfEndingHolderReturnsItsExitRecord(t *testing.T) {
 	}
 }
 
-func TestGateReadoptOfIdleHolderIsLost(t *testing.T) {
+// TestGateReadoptOfHolderWhoseChildReachedNoExitIsLost: a holder whose record names no end of the gate, as one whose
+// child never started writes, with code -1 and no signal, is lost: the gate does not run, nothing is requested, and the
+// holder's directory is cleared.
+func TestGateReadoptOfHolderWhoseChildReachedNoExitIsLost(t *testing.T) {
 	t.Parallel()
 	stateDir := gateShortStateDir(t)
 	marker := filepath.Join(t.TempDir(), "started")
@@ -398,12 +401,12 @@ func TestGateReadoptOfIdleHolderIsLost(t *testing.T) {
 		Argv:     []string{"/bin/sh", "-c", `touch "$MARKER"`},
 		Dir:      t.TempDir(),
 		Limit:    time.Minute,
-		Name:     "idle",
+		Name:     "unstarted",
 		StateDir: stateDir,
 		Environ:  gateEnv("MARKER=" + marker),
 	}
-	// A holder the idle timeout ended left its spool and its record, and no lock. The record names no end of the gate.
-	dir := filepath.Join(stateDir, "holders", "idle")
+	// A holder whose child never started left its spool and its record, and no lock. The record names no end of the gate.
+	dir := filepath.Join(stateDir, "holders", "unstarted")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("create the holder directory: %v", err)
 	}
@@ -411,7 +414,7 @@ func TestGateReadoptOfIdleHolderIsLost(t *testing.T) {
 		t.Fatalf("write the spool: %v", err)
 	}
 	record := filepath.Join(dir, holder.ExitName)
-	if err := holder.WriteExit(record, holder.Exit{Reason: holder.ReasonIdle, Code: -1}); err != nil {
+	if err := holder.WriteExit(record, holder.Exit{Reason: holder.ReasonExited, Code: -1}); err != nil {
 		t.Fatalf("write the exit record: %v", err)
 	}
 	if _, err := holder.OpenGone(dir, 0); err != nil {
@@ -423,7 +426,7 @@ func TestGateReadoptOfIdleHolderIsLost(t *testing.T) {
 		t.Fatalf("err = %v, want errGateLost", err)
 	}
 	if _, statErr := os.Stat(marker); statErr == nil {
-		t.Fatal("the gate ran after its holder idled")
+		t.Fatal("the gate ran after its holder ended with no exit of the gate")
 	}
 	if n := len(pools.requested()); n != 0 {
 		t.Fatalf("Acquire was called %d times, want none", n)

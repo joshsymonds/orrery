@@ -19,10 +19,10 @@ export interface AskOption {
   answerable: boolean;
 }
 
-// The call an answer, not-now, bring-back or decline makes: a pane's keys with the question hash they expect, or a
-// headless session's open request with the options it serves.
+// The call an answer, not-now, bring-back or decline makes: a pane's keys with the question hash they expect, on the host
+// the pane runs on, or a headless session's open request with the options it serves.
 export type AskTarget =
-  | { kind: "pane"; id: string; questionHash: string; changed: number }
+  | { kind: "pane"; id: string; host: string; questionHash: string; changed: number }
   | { kind: "headless"; id: string; requestId: string; options: string[] };
 
 // An Ask as the client draws it and sends it: its words, its options, and the calls it makes. asked is the unix time the
@@ -76,7 +76,13 @@ export function conversationAsk(row: Row, conversation: Conversation | null): As
       command: null,
       putOff,
       archive,
-      target: { kind: "pane" as const, id: row.id, questionHash: row.questionHash, changed: row.changed },
+      target: {
+        kind: "pane" as const,
+        id: row.id,
+        host: row.host,
+        questionHash: row.questionHash,
+        changed: row.changed,
+      },
       epic: null,
     };
     if (shape.kind === "askUser") {
