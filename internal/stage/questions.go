@@ -14,26 +14,24 @@ import (
 )
 
 // Ask stores a question on a design, about the contract the request names or about none, with its options and the
-// option the planner recommends, and returns the question as stored. The design must be a stored design or a contract
-// that reads as a design of one. The text and at least one option are required, and the recommendation must be one of
-// the options. A contract that is empty names none; any other must be a contract of the design. The question is
-// unanswered until Answer answers it.
+// option the planner recommends, and returns the question as stored. The options are either bare labels or choices,
+// each a label with its description, and not both; a choice's label is required, and the labels are the options either
+// way. The recommendation must be one of the options, and the reason and the concerned contract rows are stored as
+// given. The design must be a stored design or a contract that reads as a design of one. The text is required. A
+// contract that is empty names none; any other must be a contract of the design, and each concerned row must name one
+// too. The question is unanswered until Answer answers it.
 func (s *Service) Ask(
 	ctx context.Context,
 	req *connect.Request[v1.AskRequest],
 ) (*connect.Response[v1.AskResponse], error) {
-	design, contract, text, options, recommendation := req.Msg.GetDesign(), req.Msg.GetContract(),
-		req.Msg.GetText(), req.Msg.GetOptions(), req.Msg.GetRecommendation()
+	design, contract, text, recommendation := req.Msg.GetDesign(), req.Msg.GetContract(), req.Msg.GetText(),
+		req.Msg.GetRecommendation()
 	if err := requireField("text", text); err != nil {
 		return nil, err
 	}
-	if len(options) == 0 {
-		return nil, refuse(connect.CodeInvalidArgument, "options: at least one option is required")
-	}
-	for _, option := range options {
-		if err := requireField("option", option); err != nil {
-			return nil, err
-		}
+	options, choices, err := askOptions(req.Msg.GetOptions(), req.Msg.GetChoices())
+	if err != nil {
+		return nil, err
 	}
 	if !slices.Contains(options, recommendation) {
 		return nil, refuse(connect.CodeInvalidArgument, "recommendation: is not one of the options")
@@ -46,13 +44,18 @@ func (s *Service) Ask(
 		return nil, refuse(connect.CodeInvalidArgument,
 			fmt.Sprintf("contract: %s is not a contract of design %s", contract, design))
 	}
+	concerns, err := askConcerns(record, req.Msg.GetConcerns())
+	if err != nil {
+		return nil, err
+	}
 	asker, _, err := s.cfg.Store.CallerSession(ctx, callerOf(req.Header()))
 	if err != nil {
 		return nil, internalError(fmt.Errorf("resolve caller: %w", err))
 	}
 	stored, err := s.cfg.Store.AskDesignQuestion(ctx, store.DesignQuestion{
-		Design: design, Contract: contract, Text: text, Options: options, Recommendation: recommendation,
-		Asker: asker, Asked: s.cfg.Now(),
+		Design: design, Contract: contract, Text: text, Options: options, Choices: choices,
+		Recommendation: recommendation, Reason: req.Msg.GetReason(), Concerns: concerns, Asker: asker,
+		Asked: s.cfg.Now(),
 	})
 	if err != nil {
 		return nil, internalError(fmt.Errorf("store question of design %s: %w", design, err))
@@ -64,6 +67,52 @@ func (s *Service) Ask(
 		return nil, err
 	}
 	return connect.NewResponse(&v1.AskResponse{Question: stageQuestionOf(stored)}), nil
+}
+
+// askOptions returns the labels a question offers and the choices it stores, as the request gives them. A request
+// gives either bare options, which store no choices, or choices, whose labels are the options; giving both or neither
+// is refused. A bare option and a choice's label are required.
+func askOptions(options []string, choices []*v1.StageOption) ([]string, []store.QuestionChoice, error) {
+	switch {
+	case len(options) > 0 && len(choices) > 0:
+		return nil, nil, refuse(connect.CodeInvalidArgument, "options: give either options or choices, not both")
+	case len(options) == 0 && len(choices) == 0:
+		return nil, nil, refuse(connect.CodeInvalidArgument, "options: at least one option or choice is required")
+	case len(choices) == 0:
+		for _, option := range options {
+			if err := requireField("option", option); err != nil {
+				return nil, nil, err
+			}
+		}
+		return options, nil, nil
+	}
+	labels := make([]string, 0, len(choices))
+	stored := make([]store.QuestionChoice, 0, len(choices))
+	for _, choice := range choices {
+		if err := requireField("choice label", choice.GetLabel()); err != nil {
+			return nil, nil, err
+		}
+		labels = append(labels, choice.GetLabel())
+		stored = append(stored, store.QuestionChoice{Label: choice.GetLabel(), Description: choice.GetDescription()})
+	}
+	return labels, stored, nil
+}
+
+// askConcerns returns the contract rows a question concerns, as the request names them. Each row needs a row id, and a
+// contract that is a contract of the design, as a question's own contract must be.
+func askConcerns(record store.DesignRecord, concerns []*v1.StageRowRef) ([]store.QuestionRow, error) {
+	rows := make([]store.QuestionRow, 0, len(concerns))
+	for _, concern := range concerns {
+		if err := requireField("concern row", concern.GetRow()); err != nil {
+			return nil, err
+		}
+		if !designHolds(record, concern.GetContract()) {
+			return nil, refuse(connect.CodeInvalidArgument,
+				fmt.Sprintf("concerns: %s is not a contract of design %s", concern.GetContract(), record.ID))
+		}
+		rows = append(rows, store.QuestionRow{Contract: concern.GetContract(), Row: concern.GetRow()})
+	}
+	return rows, nil
 }
 
 // Answer stores an answer to a question of a design, with the maker the request names, and returns the question as
@@ -151,6 +200,7 @@ func designHolds(record store.DesignRecord, contract string) bool {
 func stageQuestionOf(question store.DesignQuestion) *v1.StageQuestion {
 	message := &v1.StageQuestion{
 		Id: question.Seq, Contract: question.Contract, Text: question.Text, Options: question.Options,
+		Choices: stageOptionsOf(question.Choices), Reason: question.Reason, Concerns: stageRowRefsOf(question.Concerns),
 		Recommendation: question.Recommendation, Asked: question.Asked.Unix(),
 	}
 	if question.Answered.IsZero() {
@@ -164,4 +214,22 @@ func stageQuestionOf(question store.DesignQuestion) *v1.StageQuestion {
 	}
 	message.Answered = question.Answered.Unix()
 	return message
+}
+
+// stageOptionsOf returns the StageOption of each choice, in the order given, or none for no choices.
+func stageOptionsOf(choices []store.QuestionChoice) []*v1.StageOption {
+	options := make([]*v1.StageOption, 0, len(choices))
+	for _, choice := range choices {
+		options = append(options, &v1.StageOption{Label: choice.Label, Description: choice.Description})
+	}
+	return options
+}
+
+// stageRowRefsOf returns the StageRowRef of each concerned row, in the order given, or none for no rows.
+func stageRowRefsOf(concerns []store.QuestionRow) []*v1.StageRowRef {
+	refs := make([]*v1.StageRowRef, 0, len(concerns))
+	for _, concern := range concerns {
+		refs = append(refs, &v1.StageRowRef{Contract: concern.Contract, Row: concern.Row})
+	}
+	return refs
 }

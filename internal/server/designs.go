@@ -282,12 +282,39 @@ func designQuestionMessages(questions []*enginev1.StageQuestion) []*orreryv1.Des
 			Contract:       question.GetContract(),
 			Text:           question.GetText(),
 			Options:        question.GetOptions(),
+			Choices:        designOptionMessages(question.GetChoices()),
+			Reason:         question.GetReason(),
+			Concerns:       designRowRefMessages(question.GetConcerns()),
 			Recommendation: question.GetRecommendation(),
 			Asked:          question.GetAsked(),
 			Answer:         question.GetAnswer(),
 			Accepted:       question.GetAccepted(),
 			Maker:          designRecordMaker(question.GetMaker()),
 			Answered:       question.GetAnswered(),
+		})
+	}
+	return messages
+}
+
+// designOptionMessages converts each choice of a question to its DesignOption, in the order given.
+func designOptionMessages(choices []*enginev1.StageOption) []*orreryv1.DesignOption {
+	messages := make([]*orreryv1.DesignOption, 0, len(choices))
+	for _, choice := range choices {
+		messages = append(messages, &orreryv1.DesignOption{
+			Label:       choice.GetLabel(),
+			Description: choice.GetDescription(),
+		})
+	}
+	return messages
+}
+
+// designRowRefMessages converts each contract row a question concerns to its DesignRowRef, in the order given.
+func designRowRefMessages(refs []*enginev1.StageRowRef) []*orreryv1.DesignRowRef {
+	messages := make([]*orreryv1.DesignRowRef, 0, len(refs))
+	for _, ref := range refs {
+		messages = append(messages, &orreryv1.DesignRowRef{
+			Contract: ref.GetContract(),
+			Row:      ref.GetRow(),
 		})
 	}
 	return messages

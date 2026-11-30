@@ -10,7 +10,7 @@ The contract stage runs through Orrery's own tools, records and rules, so any co
 
 ## Questions
 
-- design_ask stores a question on a design, about a contract or about none. Give its text, its options, and a recommendation that is one of the options. At least one option is required. The question stays unanswered until design_answer answers it.
+- design_ask stores a question on a design, about a contract or about none. Give its text, its options, and a recommendation that is one of the options. Give each option a description, as choices with a label and a description, and give the recommendation's reason. Name the contract rows the question concerns, each by its contract and row. At least one option is required. The question stays unanswered until design_answer answers it.
 - design_answer answers a question. Its maker says where the answer came from, and the maker carries the evidence its kind needs:
   - owner_serve: the owner answered through serve. The caller resolves to no session, and the answer is all it needs.
   - owner_conversation: the owner answered in the conversation. The caller resolves to a session, and the maker quotes the owner's words.
