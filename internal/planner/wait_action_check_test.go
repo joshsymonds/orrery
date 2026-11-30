@@ -176,11 +176,11 @@ func TestWaitActionHoldsCheck(t *testing.T) {
 			"actions: the epic is parked (" + reason + "); " +
 				"return an action for the park, a wait, or a catastrophe question",
 		}
-		waiting := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, false, true)
+		waiting := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, true)
 		if got := waiting(bare); len(got) != 0 {
 			t.Errorf("ReturnCheck of a return with no action or question under a standing wait = %q, want none", got)
 		}
-		unwaited := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, false, false)
+		unwaited := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, false)
 		if got := unwaited(bare); !reflect.DeepEqual(got, want) {
 			t.Errorf("ReturnCheck of a return with no action or question and no wait = %q, want %q", got, want)
 		}

@@ -17,7 +17,7 @@ func gapBoundTrigger(id, cause string) store.EpicTrigger {
 // gapBoundRefusals returns the refusals of the rerun_review return of test_parsimony, checked as the planner checks a
 // turn woken by that reviewer's gap trigger.
 func gapBoundRefusals() []string {
-	check := returnCheck(context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, false, false)
+	check := returnCheck(context.Background(), store.EpicRow{}, store.Review{}, testResolver{}, false)
 	return check(json.RawMessage(rerunOfTestParsimonyRaw))
 }
 
