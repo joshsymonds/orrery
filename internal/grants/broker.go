@@ -222,12 +222,14 @@ type sampleArm struct {
 }
 
 // hostSample is one sample of a host: when it was taken, and either the state it read, when read is true, or why the
-// state could not be read.
+// state could not be read. gateSliceCPUPercent is the gate slice's CPU share over the interval from the host's sample
+// before this one (see gateSliceCPUPercent).
 type hostSample struct {
-	at     time.Time
-	read   bool
-	state  HostState
-	unread string
+	at                  time.Time
+	read                bool
+	state               HostState
+	unread              string
+	gateSliceCPUPercent float64
 }
 
 // keyOf returns the key of the pool def defines: its host and its name.
@@ -297,9 +299,12 @@ type waiter struct {
 	poolsJSON string
 	// expected is what the request's command was expected to cost when it queued, read once then (see expectLocked).
 	expected Expectation
-	decided  chan struct{}
-	grant    *Grant
-	err      error
+	// reason is why the last Plan decision left the request waiting, empty when that decision granted it or gave it no
+	// wait (see recordReasonsLocked).
+	reason  WaitReason
+	decided chan struct{}
+	grant   *Grant
+	err     error
 	// queuedAt is when the request queued, and grantedAt is when its grant was stored, which a restored grant keeps from
 	// the store. A requeued request keeps queuedAt, since it keeps its place.
 	queuedAt  time.Time
@@ -1218,6 +1223,7 @@ func (b *Broker) settleLocked(ctx context.Context) {
 	b.endPendingLocked(ctx)
 	b.startStatusesLocked(ctx)
 	decision := Plan(b.poolViewsLocked(), b.waitingViewsLocked(), b.hostViewsLocked(), b.settlingLocked())
+	b.recordReasonsLocked(decision.Waits)
 	for _, assignment := range decision.Grants {
 		b.grantLocked(ctx, assignment)
 	}
@@ -1449,6 +1455,7 @@ func (b *Broker) finishSample(ctx context.Context, host string, state HostState,
 			b.logger.WarnContext(ctx, "host state unread; requests that need it wait", "host", host, "err", err)
 		} else {
 			sample.read, sample.state = true, state
+			sample.gateSliceCPUPercent = gateSliceCPUPercent(b.samples[host], sample)
 		}
 		b.samples[host] = sample
 		b.settleLocked(ctx)
@@ -1456,6 +1463,22 @@ func (b *Broker) finishSample(ctx context.Context, host string, state HostState,
 	if b.ended != nil {
 		b.ended()
 	}
+}
+
+// gateSliceCPUPercent returns the gate slice's share of the host's CPU over the interval from the sample prev to the
+// sample cur, as a percent: the usage the slice gained, over the host's CPUs times the interval. It is zero unless both
+// samples read the host, the interval is positive, the host has CPUs, and the slice's usage did not fall, since a slice
+// that was recreated counts again from zero.
+func gateSliceCPUPercent(prev, cur hostSample) float64 {
+	if !prev.read || !cur.read {
+		return 0
+	}
+	elapsed := cur.at.Sub(prev.at)
+	if elapsed <= 0 || cur.state.CPUs <= 0 || cur.state.GateSliceCPUUsec < prev.state.GateSliceCPUUsec {
+		return 0
+	}
+	used := cur.state.GateSliceCPUUsec - prev.state.GateSliceCPUUsec
+	return 100 * float64(used) / (float64(cur.state.CPUs) * float64(elapsed.Microseconds()))
 }
 
 // hostViewsLocked returns the latest sample of each host as Plan reads it, sorted by host name. A host whose state was not
@@ -1547,6 +1570,19 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		})
 	}
 	return views
+}
+
+// recordReasonsLocked records on each queued request the reason the last Plan decision gave it, which is empty for a
+// request the decision did not wait, granted or left unjudged. It runs after each Plan, so a request keeps the reason
+// of the latest decision only.
+func (b *Broker) recordReasonsLocked(waits []Wait) {
+	reasons := make(map[string]WaitReason, len(waits))
+	for _, wait := range waits {
+		reasons[wait.Request] = wait.Reason
+	}
+	for _, entry := range b.waiting {
+		entry.reason = reasons[entry.id]
+	}
 }
 
 // prepareLocked starts the command that moves a member Plan reserved toward admitted. An asleep member is woken, and
