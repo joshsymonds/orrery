@@ -383,7 +383,8 @@ func registerAccountServices(mux *http.ServeMux, cfg Config, hostName string) (s
 	)
 	mux.Handle(accountsPath, accountsService)
 	pinsPath, pinsService := newPinsHandler(
-		cfg.Sessions, hostName, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
+		cfg.Sessions, hostName, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.Ledger,
+		cfg.HandlerOptions...,
 	)
 	mux.Handle(pinsPath, pinsService)
 	routesPath, routesService := newRoutesHandler(

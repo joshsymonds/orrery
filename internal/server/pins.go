@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	orreryv1connect "github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/ledger"
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -22,13 +24,17 @@ import (
 // pinsReadMessage is the internal message of a pin listing the store fails to read.
 const pinsReadMessage = "read pins"
 
+// pinsLedgerMessage is the message of a Resolve whose fallback the ledger fails to read.
+const pinsLedgerMessage = "read the ledger"
+
 // pinsHomeMessage is the internal message of a Resolve asked for the parents of a directory when the serving user's home
 // directory cannot be read.
 const pinsHomeMessage = "read home directory"
 
 // pinsServer answers orrery.v1.Pins. List reads the store reader, and counts each pin's conversations on host, the
 // serving host, with accountroute.Resolve; a nil reader answers it unavailable. Resolve reads the same snapshot and
-// answers each directory it names with accountroute.Resolve, the function the gateway chooses an account with. Put and
+// answers each directory it names with accountroute.Resolve, the function the gateway chooses an account with, and with
+// the failover its account has now, judged from the ledger the gateway writes. Put and
 // Remove forward to commands with no caller headers, so orreryd records the owner as the one who made each change; a
 // nil commands answers them unavailable. Each forwarded call runs under timeout and is retried only while
 // rpcretry.NeverConnected accepts its error. Put answers the pin as orreryd stored it, with its conversations counted
@@ -40,6 +46,10 @@ type pinsServer struct {
 	commands enginev1connect.AccountsClient
 	timeout  time.Duration
 	clock    rpcretry.Clock
+
+	// ledgerReader reads the limit readings and the failover rows Resolve judges a fallback by. Nil means no ledger, so
+	// no account is limited and no fallback is reported.
+	ledgerReader *ledger.Reader
 }
 
 // List answers every pin, ordered by directory, with the conversations each holds, and the conversations the default
@@ -125,7 +135,8 @@ func (p pinsServer) Remove(
 // Resolve answers the directory given, then with parents each parent of it up to the serving user's home directory,
 // nearest first, then with known every directory the serving host knows, as the request asks. Each directory is answered
 // once, at its first place. Each entry holds the account the directory uses, the pin holding it, whether the directory
-// has a pin of its own, and the conversations a pin on it would move. The directory must be an absolute, clean path.
+// has a pin of its own, the conversations a pin on it would move, and the failover its account has now. The directory
+// must be an absolute, clean path.
 func (p pinsServer) Resolve(
 	ctx context.Context,
 	req *connect.Request[orreryv1.PinsResolveRequest],
@@ -141,6 +152,18 @@ func (p pinsServer) Resolve(
 	if err != nil {
 		return nil, accountReadError(err, pinsReadMessage)
 	}
+	stored, err := p.reader.Accounts(ctx)
+	if err != nil {
+		return nil, accountReadError(err, pinsReadMessage)
+	}
+	accounts := make(map[string]store.AccountRouting, len(stored))
+	for _, acct := range stored {
+		accounts[acct.ID] = store.AccountRouting{Kind: acct.Kind, Seat: acct.Seat, Group: acct.GroupID}
+	}
+	readings, err := p.limitReadings(ctx)
+	if err != nil {
+		return nil, listError(connect.CodeUnavailable, pinsLedgerMessage)
+	}
 	dirs := []string{dir}
 	if req.Msg.GetParents() {
 		home, homeErr := os.UserHomeDir()
@@ -152,7 +175,7 @@ func (p pinsServer) Resolve(
 	if req.Msg.GetKnown() {
 		dirs = append(dirs, knownDirs(snap)...)
 	}
-	resolver := newPinsResolver(snap)
+	resolver := newPinsResolver(snap, accounts, readings, p.clock.Now().Unix(), p.ledgerReader)
 	seen := make(map[string]bool, len(dirs))
 	entries := make([]*orreryv1.PinsResolveEntry, 0, len(dirs))
 	for _, named := range dirs {
@@ -160,9 +183,26 @@ func (p pinsServer) Resolve(
 			continue
 		}
 		seen[named] = true
-		entries = append(entries, resolver.entry(named))
+		entry, entryErr := resolver.entry(ctx, named)
+		if entryErr != nil {
+			return nil, listError(connect.CodeUnavailable, pinsLedgerMessage)
+		}
+		entries = append(entries, entry)
 	}
 	return connect.NewResponse(&orreryv1.PinsResolveResponse{Entries: entries}), nil
+}
+
+// limitReadings returns the usage limit readings the ledger holds, which a failover judges accounts by. A serve with no
+// ledger holds none.
+func (p pinsServer) limitReadings(ctx context.Context) ([]ledger.Reading, error) {
+	if p.ledgerReader == nil {
+		return nil, nil
+	}
+	readings, err := p.ledgerReader.Readings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read limit readings: %w", err)
+	}
+	return readings, nil
 }
 
 // parentsUpTo returns each parent of dir up to home, nearest first, with home last. A dir that home does not hold, and
@@ -197,34 +237,88 @@ func knownDirs(snap store.PinsSnapshot) []string {
 }
 
 // pinsResolver answers directories from one snapshot: the pins and default accountroute.Resolve chooses an account
-// with, and the conversations of the serving host, which a pin on a directory would move.
+// with, the conversations of the serving host, which a pin on a directory would move, and what a failover judges by: the
+// accounts, the limit readings and the instant now, with the ledger the failover rows of each account are read from.
 type pinsResolver struct {
 	pins           []accountroute.Pin
 	defaultAccount string
 	conversations  []string
+	accounts       map[string]accountroute.Account
+	readings       []ledger.Reading
+	now            int64
+	ledgerReader   *ledger.Reader
 }
 
-// newPinsResolver returns the resolver of snap, with each conversation directory cleaned as countConversations cleans it.
-func newPinsResolver(snap store.PinsSnapshot) pinsResolver {
+// newPinsResolver returns the resolver of snap, with each conversation directory cleaned as countConversations cleans it,
+// and the failover judged from accounts, readings and now, reading failover rows from ledgerReader when it is not nil.
+func newPinsResolver(
+	snap store.PinsSnapshot,
+	accounts map[string]store.AccountRouting,
+	readings []ledger.Reading,
+	now int64,
+	ledgerReader *ledger.Reader,
+) pinsResolver {
 	conversations := make([]string, 0, len(snap.ConversationDirs))
 	for _, dir := range snap.ConversationDirs {
 		conversations = append(conversations, filepath.Clean(dir))
 	}
-	return pinsResolver{pins: snap.Pins, defaultAccount: snap.Default, conversations: conversations}
+	return pinsResolver{
+		pins:           snap.Pins,
+		defaultAccount: snap.Default,
+		conversations:  conversations,
+		accounts:       store.FailoverAccounts(accounts),
+		readings:       readings,
+		now:            now,
+		ledgerReader:   ledgerReader,
+	}
 }
 
-// entry answers dir: the account its requests use and the pin holding it, whether it has a pin of its own, and the
-// conversations a pin on it would move. The failover fields stay empty.
-func (r pinsResolver) entry(dir string) *orreryv1.PinsResolveEntry {
+// entry answers dir: the account its requests use and the pin holding it, whether it has a pin of its own, the
+// conversations a pin on it would move, and the failover its account has now.
+func (r pinsResolver) entry(ctx context.Context, dir string) (*orreryv1.PinsResolveEntry, error) {
 	held := accountroute.Resolve(r.pins, r.defaultAccount, dir)
 	pinned := slices.ContainsFunc(r.pins, func(pin accountroute.Pin) bool { return pin.Dir == dir })
-	return &orreryv1.PinsResolveEntry{
+	entry := &orreryv1.PinsResolveEntry{
 		Dir:     dir,
 		Account: held.Account,
 		Pin:     held.Pin,
 		Pinned:  pinned,
 		Moves:   r.moves(dir, pinned),
 	}
+	fallback, found, err := r.fallbackOf(ctx, held.Account)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		entry.FallbackAccount = fallback.Account
+		entry.FallbackClaim = fallback.Claim
+		entry.FallbackUntil = fallback.Until
+	}
+	return entry, nil
+}
+
+// fallbackOf returns the account the requests of account run on now when its own account is limited: the newest failover
+// row the ledger holds for account whose reset is still ahead gives it, with the claim and reset that failed it over, and
+// otherwise the choice accountroute makes now does. It reports false for the caller's own login, and when neither applies.
+// An error is a ledger read that failed.
+func (r pinsResolver) fallbackOf(ctx context.Context, account string) (accountroute.Failover, bool, error) {
+	if account == "" {
+		return accountroute.Failover{}, false, nil
+	}
+	if r.ledgerReader != nil {
+		rows, err := r.ledgerReader.FailoverRows(ctx, account)
+		if err != nil {
+			return accountroute.Failover{}, false, fmt.Errorf("read failover rows of %s: %w", account, err)
+		}
+		for _, row := range rows {
+			claim, until, ok := accountroute.ParseFailoverReason(row.Reason)
+			if ok && until > r.now {
+				return accountroute.Failover{Account: row.Account, Claim: claim, Until: until}, true, nil
+			}
+		}
+	}
+	choice, ok := accountroute.Choose(r.accounts, r.readings, account, r.now)
+	return choice, ok, nil
 }
 
 // moves counts the conversations a pin on dir would take from the pin or default holding them now: those that, with a pin
@@ -291,14 +385,15 @@ func pinOfCounted(pin accountroute.Pin, conversations int64) *orreryv1.Pin {
 }
 
 // newPinsHandler returns the path and handler of the Pins service, reading pins from reader for the serving host
-// named host and forwarding its commands to commands, as pinsServer does. A zero timeout is defaultControlTimeout.
-// Each request reads at most maxControlBody bytes.
+// named host and forwarding its commands to commands, as pinsServer does. Resolve judges each fallback from ledgerReader,
+// which may be nil. A zero timeout is defaultControlTimeout. Each request reads at most maxControlBody bytes.
 func newPinsHandler(
 	reader *store.Reader,
 	host string,
 	commands enginev1connect.AccountsClient,
 	timeout time.Duration,
 	clock rpcretry.Clock,
+	ledgerReader *ledger.Reader,
 	opts ...connect.HandlerOption,
 ) (string, http.Handler) {
 	if timeout == 0 {
@@ -306,7 +401,9 @@ func newPinsHandler(
 	}
 	options := append([]connect.HandlerOption{connect.WithReadMaxBytes(maxControlBody)}, opts...)
 	return orreryv1connect.NewPinsHandler(
-		pinsServer{reader: reader, host: host, commands: commands, timeout: timeout, clock: clock},
+		pinsServer{
+			reader: reader, host: host, commands: commands, timeout: timeout, clock: clock, ledgerReader: ledgerReader,
+		},
 		options...,
 	)
 }

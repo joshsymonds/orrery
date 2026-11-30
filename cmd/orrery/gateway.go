@@ -100,6 +100,7 @@ func openGateway(
 	gw, err := gateway.New(gateway.Config{
 		Routes:        routes,
 		Ledger:        recorder,
+		Readings:      ledger.NewReader(ledger.Path(storePath)),
 		Logger:        logger,
 		CallerKeyFile: getenv(gatewayCallerKeyEnv),
 		Getenv:        getenv,
