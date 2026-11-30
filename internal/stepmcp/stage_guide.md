@@ -2,6 +2,14 @@
 
 The contract stage runs through Orrery's own tools, records and rules, so any conversation can run it with no plugin. Call design_guide before the stage and follow these rules. A refusal names the rule it enforces.
 
+## The idea
+
+A design records what the owner asked for, its idea. design_create takes it as idea, with the RFC 3339 times of the owner's messages it came from as messages.
+
+- Write the idea in your own judgement, in your own words, as you judge what the owner asked for. Never copy it from the first prompt by rule.
+- When the owner's ask changes, revise the idea with design_idea. It replaces the idea, its messages and its time, and the design's log records the write.
+- A blank idea is refused.
+
 ## Research
 
 - design_research asks one question about a repository at a revision, for a design. A read-only scout answers it. Use it for questions about code.

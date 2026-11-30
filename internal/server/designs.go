@@ -381,7 +381,8 @@ func designReadError(err error, message string) error {
 	return listError(connect.CodeInternal, message)
 }
 
-// designMessage converts a design record to its Design, copying every field, with its contracts in position order.
+// designMessage converts a design record to its Design, copying every field, with its contracts in position order and
+// its idea, the messages' unix seconds and the time as unix seconds, 0 for a design with no idea.
 func designMessage(record store.DesignRecord) *orreryv1.Design {
 	contracts := make([]*orreryv1.DesignContract, 0, len(record.Contracts))
 	for _, contract := range record.Contracts {
@@ -395,7 +396,29 @@ func designMessage(record store.DesignRecord) *orreryv1.Design {
 		OfOne:        record.OfOne,
 		State:        record.State,
 		Contracts:    contracts,
+		Idea:         record.Idea.Text,
+		IdeaMessages: ideaMessageSeconds(record.Idea.Messages),
+		IdeaWriter:   record.Idea.Writer,
+		IdeaTime:     ideaTimeSeconds(record.Idea.At),
 	}
+}
+
+// ideaMessageSeconds returns the unix seconds of the times an idea's messages were sent at, in order, or none for no
+// messages.
+func ideaMessageSeconds(messages []time.Time) []int64 {
+	seconds := make([]int64, 0, len(messages))
+	for _, message := range messages {
+		seconds = append(seconds, message.Unix())
+	}
+	return seconds
+}
+
+// ideaTimeSeconds returns at in unix seconds, or 0 when at is the zero time, which a design with no idea holds.
+func ideaTimeSeconds(at time.Time) int64 {
+	if at.IsZero() {
+		return 0
+	}
+	return at.Unix()
 }
 
 // readListDesigns returns every design the store reader gives, in the order it gives them, for a list to carry. A nil

@@ -154,6 +154,27 @@ func ideaUnix(at time.Time) int64 {
 	return at.Unix()
 }
 
+// SetDesignIdea replaces the idea of the design with the given id: its text, its messages, the sessions row that wrote
+// it and when it was written. It returns an error that matches ErrNoDesign when no design has the id, and stores
+// nothing then.
+func (s *Store) SetDesignIdea(ctx context.Context, id string, idea DesignIdea) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if err := requireDesign(ctx, queries, id); err != nil {
+			return err
+		}
+		messages, err := encodeIdeaMessages(idea.Messages)
+		if err != nil {
+			return fmt.Errorf("encode idea of design %s: %w", id, err)
+		}
+		if err = queries.UpdateDesignIdea(ctx, sqlcgen.UpdateDesignIdeaParams{
+			Idea: idea.Text, IdeaMessages: messages, IdeaWriter: idea.Writer, IdeaAt: ideaUnix(idea.At), ID: id,
+		}); err != nil {
+			return fmt.Errorf("update idea of design %s: %w", id, err)
+		}
+		return nil
+	})
+}
+
 // NameUnhostedDesigns writes name into the host of each design whose host is "" and returns how many designs it named.
 // It refuses an empty name with an error and writes nothing.
 func (s *Store) NameUnhostedDesigns(ctx context.Context, name string) (int64, error) {
