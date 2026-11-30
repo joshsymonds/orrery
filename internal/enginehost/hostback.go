@@ -15,10 +15,16 @@ func hostAbsenceReason(host string) string {
 	return fmt.Sprintf("the host %s went away during the turn", host)
 }
 
-// hostAbsenceResumedBody is the body of the notice that tells the owner the turn its host's absence interrupted was
-// resumed. It names the absence in place of the interruption's, and ends as resumedBody does.
-func hostAbsenceResumedBody(host string) string {
-	return hostAbsenceReason(host) + "; resumed it"
+// hostAbsenceClass is how a row whose turn its host's absence interrupted is told: interrupted, with the reason naming
+// the host.
+func hostAbsenceClass(host string) lossClass {
+	return lossClass{state: stateInterrupted, reason: hostAbsenceReason(host)}
+}
+
+// resumedBodyOf is the body of the notice that tells the owner a loss, given by reason, was resumed in its place. It ends
+// as resumedBody does.
+func resumedBodyOf(reason string) string {
+	return reason + "; resumed it"
 }
 
 // holdHostBack keeps row, the engine row of a session whose turn its host's absence interrupted, pending until the host
@@ -58,45 +64,51 @@ func (m *Manager) pendingOn(held placedHost) []store.EngineRow {
 // has run (see watchReach). Each row that is still pending is tried once.
 func (m *Manager) resumeHostBacks(ctx context.Context, held placedHost) {
 	for _, row := range m.pendingOn(held) {
-		m.resumeHostBack(ctx, held, row, true)
+		m.resumeHostBack(ctx, held, row, hostAbsenceClass(row.Host), true)
 	}
 }
 
-// resumeAfterPump resumes row on place once the pump of its session has ended, which closes done. Until then the
-// session is still live, and a resume of it would reach the process that has ended. The wait ends too when the manager
-// closes, so the owner is still told of the interruption (see resumeHostBack), and Close waits for the resume (see
+// resumeAfterPump resumes row on place, a loss of class, once the pump of its session has ended, which closes done. Until
+// then the session is still live, and a resume of it would reach the process that has ended. The wait ends too when the
+// manager closes, so the owner is still told of the loss (see resumeHostBack), and Close waits for the resume (see
 // resumes).
-func (m *Manager) resumeAfterPump(ctx context.Context, done <-chan struct{}, place placedHost, row store.EngineRow) {
+func (m *Manager) resumeAfterPump(
+	ctx context.Context, done <-chan struct{}, place placedHost, row store.EngineRow, class lossClass,
+) {
 	defer m.resumes.Done()
 	select {
 	case <-done:
 	case <-m.idleQuit:
 	}
-	m.resumeHostBack(ctx, place, row, false)
+	m.resumeHostBack(ctx, place, row, class, false)
 }
 
-// resumeHostBack resumes row, an engine row whose turn its host's absence interrupted, on place. A row that resumable
-// refuses, since its session is quiet or its last prompt is resumePrompt already, is left interrupted and is no longer
-// pending. Otherwise the resume sends resumePrompt, and the owner is told the turn was resumed in place of the
-// interruption. A resume that fails leaves the row interrupted, naming its host, and the row stays pending: a resume
-// refused because the host still does not answer is one such. noticed reports whether the owner has been told of the
-// interruption already, as a row held on its host has been. When it has not, the notice is sent once the row is held. A
-// resume whose spawn or send fails records the session failed and notifies that failure itself, so the row is no longer
-// pending and no notice follows it.
-func (m *Manager) resumeHostBack(ctx context.Context, place placedHost, row store.EngineRow, noticed bool) {
+// resumeHostBack resumes row, an engine row whose turn was running when its session was lost, on place. class is how the
+// loss is told: the state and reason a row held on its host is noticed with, or those of a lost row. A row that resumable
+// refuses, since its session is quiet or its last prompt is resumePrompt already, is left as it is and no longer pending,
+// and the owner is told of class unless told says the owner has been told already. Otherwise the resume sends
+// resumePrompt, the row is no longer pending, and the owner is told the loss was resumed (see resumedBodyOf). A resume
+// that fails leaves the row interrupted, naming its host, and held pending on the host, so that the host's reach returning
+// resumes it again: a resume refused because the host still does not answer is one such. A row that is already pending
+// stays pending, and its notice stands. A resume whose spawn or send fails records the session failed and notifies that
+// failure itself, so the row is no longer pending and no notice follows it.
+func (m *Manager) resumeHostBack(
+	ctx context.Context, place placedHost, row store.EngineRow, class lossClass, told bool,
+) {
 	if !m.resumable(ctx, row) {
 		m.dropHostPending(row.ID)
-		if !noticed {
-			m.notify(ctx, row.ID, row.Dir, stateInterrupted, hostAbsenceReason(row.Host))
+		if !told {
+			m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
 		}
 		return
 	}
+	m.markResumed(row.ID)
 	err := m.sayPrompt(ctx, SayRequest{ID: row.ID, Text: resumePrompt})
 	if err == nil {
 		m.dropHostPending(row.ID)
 		m.wakeCron(row.ID)
 		m.wakeEvent()
-		m.notify(ctx, row.ID, row.Dir, stateInterrupted, hostAbsenceResumedBody(row.Host))
+		m.notify(ctx, row.ID, row.Dir, class.state, resumedBodyOf(class.reason))
 		return
 	}
 	m.logger.WarnContext(ctx, "resume session interrupted by its host", "session", row.ID, "err", err)
@@ -108,11 +120,30 @@ func (m *Manager) resumeHostBack(ctx context.Context, place placedHost, row stor
 		m.dropHostPending(row.ID)
 		return
 	}
-	if noticed {
+	m.mu.Lock()
+	_, pending := m.hostPending[row.ID]
+	m.mu.Unlock()
+	if pending {
 		// The row is still pending on its host, and the interruption's notice stands.
 		return
+	}
+	if class.state != stateInterrupted {
+		m.recordHostAbsence(ctx, row)
 	}
 	_, changed := place.host.Reach()
 	m.holdHostBack(ctx, place, row, changed)
 	m.notify(ctx, row.ID, row.Dir, stateInterrupted, hostAbsenceReason(row.Host))
+}
+
+// recordHostAbsence records row, a lost row whose resume its host's absence refused, as interrupted with the reason that
+// names its host. A failed write is logged, and the row is held on its host all the same.
+func (m *Manager) recordHostAbsence(ctx context.Context, row store.EngineRow) {
+	interrupted := stateInterrupted
+	question := ""
+	reason := hostAbsenceReason(row.Host)
+	err := m.writer.Commit(ctx, row.ID, store.EngineSet{ID: row.ID,
+		Changes: store.EngineChanges{State: &interrupted, Question: &question, Reason: &reason}})
+	if err != nil {
+		m.logger.WarnContext(ctx, "record session interrupted by its host", "session", row.ID, "err", err)
+	}
 }
