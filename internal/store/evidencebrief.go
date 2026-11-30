@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -425,9 +426,11 @@ func linkBrief(ctx context.Context, queries *sqlcgen.Queries, capture, id string
 // gathering, and returns the runs it moved, as stored, in the order they were filed. A capture that captured is attached to
 // each of them, as AttachCapture attaches it, so its asker need not outlive it. One that captured nothing (see
 // attachNotCaptured) leaves a waiting brief to the next gatherer, and a gathering brief to the running gatherer that holds
-// it or to another running capture that answers it. Any other gathering brief, whose gatherer ended while the capture ran,
-// goes back to waiting with no gatherer, however many gatherers held it before. A capture that is not ended is
-// ErrEvidenceState, and one that does not exist ErrNoCapture. A capture settled again moves nothing.
+// it or to another running capture that answers it. One the warden cancelled (see NotCapturedWardenCancel) moves each
+// brief it answers back to waiting with no gatherer, even one a running gatherer holds, unless another running capture
+// answers that brief. Any other gathering brief, whose gatherer ended while the capture ran, goes back to waiting with no
+// gatherer, however many gatherers held it before. A capture that is not ended is ErrEvidenceState, and one that does not
+// exist ErrNoCapture. A capture settled again moves nothing.
 func (s *Store) SettleCaptureBriefs(ctx context.Context, capture string, at time.Time) ([]EvidenceRun, error) {
 	var moved []EvidenceRun
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -471,6 +474,9 @@ func settleBrief(
 		run, err := attachRun(ctx, queries, capture, brief.ID, attachNotCaptured(capture), at)
 		return run, err == nil, err
 	}
+	if wardenCancelled(capture) {
+		return settleCancelledBrief(ctx, queries, brief)
+	}
 	if brief.State != RunGathering {
 		return EvidenceRun{}, false, nil
 	}
@@ -478,15 +484,39 @@ func settleBrief(
 	if err != nil || answered {
 		return EvidenceRun{}, false, err
 	}
-	if _, err = queries.ReleaseEvidenceBrief(ctx, brief.ID); err != nil {
-		return EvidenceRun{}, false, fmt.Errorf("release brief %s: %w", brief.ID, err)
+	return releaseOpenBrief(ctx, queries, brief.ID)
+}
+
+// settleCancelledBrief settles brief, an open run a capture the warden cancelled was started for, as SettleCaptureBriefs
+// describes: it goes back to waiting with no gatherer, whoever holds it, unless a running capture still answers it. It
+// returns the run as stored and whether it moved.
+func settleCancelledBrief(
+	ctx context.Context, queries *sqlcgen.Queries, brief sqlcgen.EvidenceRun,
+) (EvidenceRun, bool, error) {
+	answered, err := captureAnswers(ctx, queries, brief.ID)
+	if err != nil || answered {
+		return EvidenceRun{}, false, err
 	}
-	row, err := queries.GetEvidenceRun(ctx, brief.ID)
+	return releaseOpenBrief(ctx, queries, brief.ID)
+}
+
+// releaseOpenBrief moves the open brief id back to waiting with no gatherer, and returns the run as stored and whether it
+// moved. A waiting brief holds no gatherer, so the release leaves it as it is.
+func releaseOpenBrief(ctx context.Context, queries *sqlcgen.Queries, id string) (EvidenceRun, bool, error) {
+	if _, err := queries.ReleaseEvidenceBrief(ctx, id); err != nil {
+		return EvidenceRun{}, false, fmt.Errorf("release brief %s: %w", id, err)
+	}
+	row, err := queries.GetEvidenceRun(ctx, id)
 	if err != nil {
-		return EvidenceRun{}, false, fmt.Errorf("get brief %s: %w", brief.ID, err)
+		return EvidenceRun{}, false, fmt.Errorf("get brief %s: %w", id, err)
 	}
 	run, err := evidenceRunOf(ctx, queries, row)
 	return run, err == nil, err
+}
+
+// wardenCancelled reports whether the warden cancelled the capture, which its NotCaptured names.
+func wardenCancelled(capture Capture) bool {
+	return strings.HasPrefix(capture.NotCaptured, NotCapturedWardenCancel)
 }
 
 // briefAnswered reports whether the gathering brief is still answered by someone: the running gatherer of its epic holds
@@ -499,9 +529,14 @@ func briefAnswered(ctx context.Context, queries *sqlcgen.Queries, brief sqlcgen.
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return false, fmt.Errorf("get running gatherer of epic %s: %w", brief.Epic, err)
 	}
-	running, err := queries.CountRunningCapturesOfBrief(ctx, brief.ID)
+	return captureAnswers(ctx, queries, brief.ID)
+}
+
+// captureAnswers reports whether a capture started for the brief with id still runs.
+func captureAnswers(ctx context.Context, queries *sqlcgen.Queries, id string) (bool, error) {
+	running, err := queries.CountRunningCapturesOfBrief(ctx, id)
 	if err != nil {
-		return false, fmt.Errorf("count running captures of brief %s: %w", brief.ID, err)
+		return false, fmt.Errorf("count running captures of brief %s: %w", id, err)
 	}
 	return running > 0, nil
 }
