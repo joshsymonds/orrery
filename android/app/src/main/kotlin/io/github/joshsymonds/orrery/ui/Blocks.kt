@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -37,10 +38,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import io.github.joshsymonds.orrery.api.StepCheckRow
 import io.github.joshsymonds.orrery.api.StepFacts
@@ -72,7 +78,7 @@ enum class FactKind { Plain, Added, Removed }
 data class StepFact(val text: String, val kind: FactKind)
 
 /** The tone a Block draws in: its rail's and its label's. */
-private enum class BlockTone { You, Engine, Ok, Bad, Attention, Quiet }
+internal enum class BlockTone { You, Engine, Ok, Bad, Attention, Quiet }
 
 /** The icon a Block's label line leads with, and the host icon the machine band's label leads with. */
 internal enum class BlockIcon { Person, Phone, Gear, Clock, Check, Cross, Stop, Question, Pause, Open, Gauge, Host }
@@ -199,11 +205,12 @@ fun StepEndBlock(
 }
 
 /**
- * An epic's event as its block names it: its kind's tone and icon, the EPIC label, its [sentence], and its [slug] with a
- * chevron. The slug and the chevron are one control that [onOpen] runs when pressed, when it is given.
+ * An epic's event as its block names it: its kind's tone, the EPIC label led by the epic's rim when its [mark] is held
+ * (the mark of the epic [epic]) and by its kind's icon otherwise, its [sentence], and its [slug] with a chevron. The slug
+ * and the chevron are one control that [onOpen] runs when pressed, when it is given.
  */
 @Composable
-fun EpicEventBlock(
+internal fun EpicEventBlock(
     kind: EpicEventKind,
     slug: String,
     sentence: String,
@@ -211,6 +218,8 @@ fun EpicEventBlock(
     onOpen: (() -> Unit)? = null,
     under: @Composable () -> Unit = {},
     marks: EntryMarks? = null,
+    epic: String = "",
+    mark: EpicMarkModel? = null,
 ) {
     val tone = when (kind) {
         EpicEventKind.Question, EpicEventKind.Park -> BlockTone.Attention
@@ -229,6 +238,7 @@ fun EpicEventBlock(
         kind = "epicevent",
         tone = tone,
         icon = icon,
+        lead = mark?.let { held -> { EpicMark(epic, held, OrreryTokens.Size.icon) } },
         label = "EPIC",
         time = time,
         end = {
@@ -306,6 +316,7 @@ private fun Block(
     tone: BlockTone,
     icon: BlockIcon,
     label: String,
+    lead: (@Composable () -> Unit)? = null,
     pending: Boolean = false,
     who: String? = null,
     words: String? = null,
@@ -332,16 +343,7 @@ private fun Block(
             .background(OrreryTokens.Surface.well)
             .then(if (tint != null) Modifier.background(tint) else Modifier),
     ) {
-        Canvas(
-            modifier = Modifier
-                .matchParentSize()
-                .wrapContentWidth(Alignment.Start)
-                .width(OrreryTokens.Size.rail)
-                .testTag("rail")
-                .semantics { set(ShapeToneKey, tone.name.lowercase()) },
-        ) {
-            drawRail(ink, pending)
-        }
+        Rail(tone, pending)
         Column(
             modifier = Modifier.padding(
                 start = OrreryTokens.Size.rail + OrreryTokens.Space.twelve,
@@ -356,7 +358,7 @@ private fun Block(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
                 ) {
-                    BlockGlyph(icon, ink)
+                    if (lead != null) lead() else BlockGlyph(icon, ink)
                     Text(text = label.inLabelCase(), color = ink, style = OrreryTokens.Type.label)
                     if (who != null) Text(text = who, color = OrreryTokens.Ink.one, style = OrreryTokens.Type.small)
                     if (words != null) Text(text = words, color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
@@ -403,6 +405,88 @@ private fun HeadLeading(head: @Composable () -> Unit, body: @Composable (TextUni
         layout(width, height) {
             bodies.forEach { it.place(0, 0) }
             heads.forEach { it.place(0, headTop) }
+        }
+    }
+}
+
+// A Block's rail down the left of its box, in its tone, named by its tone for a reader of the tree.
+@Composable
+private fun BoxScope.Rail(tone: BlockTone, pending: Boolean = false) {
+    val ink = inkOf(tone)
+    Canvas(
+        modifier = Modifier
+            .matchParentSize()
+            .wrapContentWidth(Alignment.Start)
+            .width(OrreryTokens.Size.rail)
+            .testTag("rail")
+            .semantics { set(ShapeToneKey, tone.name.lowercase()) },
+    ) {
+        drawRail(ink, pending)
+    }
+}
+
+/**
+ * A design's record as one line, round 8's DesignBlock: the rail and the mark of its [look]'s tone, its label, what was
+ * done with what follows it after a middot in quiet ink, and at its end the link's words and a chevron. The link is a
+ * control that calls [onOpen] with what it opens; with no [onOpen] it draws as words and opens nothing.
+ */
+@Composable
+internal fun DesignRecordBlock(look: RecordLook, onOpen: ((RecordLink) -> Unit)?) {
+    val ink = inkOf(look.tone)
+    val tint = tintOf(look.tone)
+    // The ground is drawn in its shape rather than clipped to it: a hit test against a clip's non-uniform outline misses in
+    // Robolectric, and the link is a control inside it. The rail sits on the square side.
+    val shape = RoundedCornerShape(topEnd = OrreryTokens.Radius.two, bottomEnd = OrreryTokens.Radius.two)
+    Box(
+        modifier = Modifier
+            .testTag("block:design-record")
+            .fillMaxWidth()
+            .padding(top = OrreryTokens.Space.eight + OrreryTokens.Space.two, bottom = OrreryTokens.Space.twelve)
+            .background(OrreryTokens.Surface.well, shape)
+            .then(if (tint != null) Modifier.background(tint, shape) else Modifier),
+    ) {
+        Rail(look.tone)
+        Row(
+            modifier = Modifier.padding(
+                start = OrreryTokens.Size.rail + OrreryTokens.Space.twelve,
+                end = OrreryTokens.Space.twelve,
+                top = OrreryTokens.Space.eight,
+                bottom = OrreryTokens.Space.eight,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        ) {
+            GlyphIcon(look.mark, ink, Modifier.testTag("icon:${look.mark.name.lowercase()}"))
+            Text(text = look.label.inLabelCase(), color = ink, style = OrreryTokens.Type.label, maxLines = 1)
+            Text(
+                text = buildAnnotatedString {
+                    append(look.text)
+                    if (look.more.isNotEmpty()) withStyle(SpanStyle(color = OrreryTokens.Ink.three)) { append(" · ${look.more}") }
+                },
+                modifier = Modifier.weight(1f),
+                color = OrreryTokens.Ink.one,
+                style = OrreryTokens.Type.small,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                modifier = Modifier
+                    .testTag("design-ref")
+                    .semantics(mergeDescendants = true) {}
+                    .then(
+                        if (onOpen == null) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .semantics { contentDescription = "Open ${look.ref}" }
+                                .clickable(role = Role.Button) { onOpen(look.link) }
+                        },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = look.ref, color = OrreryTokens.Role.ref, style = OrreryTokens.Type.small, maxLines = 1)
+                if (onOpen != null) GlyphIcon(Glyph.CHEVRON_RIGHT, OrreryTokens.Ink.four)
+            }
         }
     }
 }

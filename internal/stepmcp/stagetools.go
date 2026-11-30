@@ -56,6 +56,7 @@ type designAskArgs struct {
 	Recommendation string             `json:"recommendation"     jsonschema:"the option the planner recommends"`
 	Reason         string             `json:"reason,omitempty"   jsonschema:"why the planner recommends the recommendation"`
 	Concerns       []designAskConcern `json:"concerns,omitempty" jsonschema:"the contract rows the question concerns, each by its contract and row id"`
+	Finding        string             `json:"finding,omitempty"  jsonschema:"the id of the ledger item the question is raised for, or empty"`
 }
 
 // designAskChoice is one of design_ask's choices, described for its input schema.
@@ -91,13 +92,14 @@ type designReplyArgs struct {
 }
 
 // designDisposeArgs is the arguments of design_dispose, described for its input schema. Reason is the item's reason
-// and MakerReason the maker's, since the two are kept apart.
+// and MakerReason the maker's, since the two are kept apart. Revised is the note of what was revised for the item.
 type designDisposeArgs struct {
 	Design      string `json:"design"                jsonschema:"the design or contract the item belongs to"`
 	Item        string `json:"item"                  jsonschema:"the id of the ledger item, as design_stage lists it"`
 	Disposition string `json:"disposition"           jsonschema:"adopted, rejected, deferred or open before closure; revised_after_closure or accepted_as_risk after it"`
 	Reason      string `json:"reason,omitempty"      jsonschema:"why the item is rejected, or why an open item closes after closure"`
 	Boundary    string `json:"boundary,omitempty"    jsonschema:"the boundary the item is deferred to, for deferred"`
+	Revised     string `json:"revised,omitempty"     jsonschema:"what was revised in the drafts for the item"`
 	Maker       string `json:"maker"                 jsonschema:"owner_serve, owner_conversation or conversation"`
 	Quote       string `json:"quote,omitempty"       jsonschema:"the owner's words, for owner_conversation"`
 	MakerReason string `json:"makerReason,omitempty" jsonschema:"why the conversation decides, for conversation"`
@@ -327,7 +329,7 @@ func designAskHandler(stage enginev1connect.StageClient) ToolHandler {
 		asked, err := stage.Ask(ctx, connect.NewRequest(&v1.AskRequest{
 			Design: args.Design, Contract: args.Contract, Text: args.Text, Options: args.Options,
 			Choices: stageOptionsArgs(args.Choices), Recommendation: args.Recommendation, Reason: args.Reason,
-			Concerns: stageRowRefsArgs(args.Concerns),
+			Concerns: stageRowRefsArgs(args.Concerns), Finding: args.Finding,
 		}))
 		if err != nil {
 			return toolFailure(err), nil
@@ -407,7 +409,7 @@ func designDisposeHandler(stage enginev1connect.StageClient) ToolHandler {
 		}
 		disposed, err := stage.Dispose(ctx, connect.NewRequest(&v1.DisposeRequest{
 			Design: args.Design, Item: args.Item, Disposition: args.Disposition, Reason: args.Reason,
-			Boundary: args.Boundary, Maker: &v1.StageMaker{
+			Boundary: args.Boundary, Revised: args.Revised, Maker: &v1.StageMaker{
 				Kind: args.Maker, Quote: args.Quote, Reason: args.MakerReason, Delegation: args.Delegation,
 			},
 		}))

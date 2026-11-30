@@ -353,7 +353,7 @@ private fun railColour(tone: String): Color = when (tone) {
     "waiting" -> OrreryTokens.State.waiting
     "held" -> OrreryTokens.State.held
     "done" -> OrreryTokens.State.done
-    "interrupted", "interrupting" -> OrreryTokens.State.interrupted
+    "interrupted", "interrupting", "lost" -> OrreryTokens.State.interrupted
     "failed" -> OrreryTokens.State.failed
     else -> OrreryTokens.Line.firm
 }

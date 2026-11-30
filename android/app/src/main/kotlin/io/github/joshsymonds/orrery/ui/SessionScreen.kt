@@ -33,12 +33,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import io.github.joshsymonds.orrery.api.BackgroundTask
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.EpicDetail
-import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.HostEntry
+import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Pane
 import io.github.joshsymonds.orrery.api.StepRow
@@ -63,76 +62,11 @@ private val ENDED_STATES = setOf(STEER_STOPPED, STEER_FAILED)
 /** The states a conversation has ended in: a contract it proposed opens read-only from it. */
 internal val ENDED_CONVERSATION_STATES = setOf("stopped", "failed")
 
-/** The band lines of [conversation]'s waiting contracts, the proposed ones it proposed, in list order. */
-internal fun contractBandLines(contracts: List<ContractRow>, conversation: String): List<ContractBandLine> =
-    if (conversation.isEmpty()) {
-        emptyList()
-    } else {
-        contracts
-            .filter { it.state == "proposed" && it.conversation == conversation }
-            .map { contract ->
-                val left = leftOf(contract.openDecisions.toInt(), contract.care, shown = false)
-                ContractBandLine(contract.id, contractSlug(contract.id), bandText(left))
-            }
-    }
-
 /** Whether a contract the conversation shows opens live: the conversation is shown and has not stopped or failed. */
 internal fun conversationLive(pane: Pane?): Boolean = pane != null && pane.state !in ENDED_CONVERSATION_STATES
 
 /** The key of the phone sheet's list that "+N" opens: the lit value of "+N" while the list is open. */
 internal const val WORK_ALL = "all"
-
-/**
- * The design blocks [conversation] draws in its work sheet, in the order the server lists them: each design it works that
- * is not a design of one, with its kids in the order of their positions. A kid is the held epic its contract names, as the
- * inbox tree draws it, else the contract when Contracts.List holds it proposed, or accepted with no held epic of its id.
- * A contract that is neither is left out.
- */
-internal fun designBlocksOf(
-    conversation: String,
-    designs: List<DesignRow>,
-    held: HeadEpics,
-    contracts: List<ContractRow>,
-): List<DesignBlock> {
-    if (conversation.isEmpty()) return emptyList()
-    val heldIds = held.steered.map { it.id }.toSet()
-    return designs.filter { it.conversation == conversation && !it.ofOne }.map { design ->
-        val kids: List<Hung> = design.contracts.sortedBy { it.position }.mapNotNull { contract ->
-            val epic = held.steered.firstOrNull { it.id == contract.epic }
-            if (epic != null) {
-                epicNodeOf(epic, held, contracts)
-            } else {
-                contracts.firstOrNull { it.id == contract.id && isShownContract(it, heldIds) }?.let { ContractNode(it) }
-            }
-        }
-        DesignBlock(design, kids)
-    }
-}
-
-/**
- * The loose epics [conversation] draws in its work sheet: the epics it steers that no design of it carries in a contract,
- * a design of one's included, as the work links name them.
- */
-internal fun looseEpicsOf(
-    conversation: String,
-    designs: List<DesignRow>,
-    held: HeadEpics,
-    contracts: List<ContractRow>,
-): List<Hung> {
-    if (conversation.isEmpty()) return emptyList()
-    val carried = designs.filter { it.conversation == conversation }
-        .flatMap { design -> design.contracts.map { it.epic } }
-        .toSet()
-    return held.steered.filter { it.id !in carried }.map { epicNodeOf(it, held, contracts) }
-}
-
-// The node of a held epic, with its detail when it is held and the proposed contract of its id, as the inbox tree draws it.
-private fun epicNodeOf(epic: EpicRow, held: HeadEpics, contracts: List<ContractRow>): EpicNode =
-    EpicNode(epic, held.details[epic.id], contracts.firstOrNull { it.id == epic.id }?.takeIf { it.state == "proposed" })
-
-// Whether a listed contract is shown in the tree: proposed, or accepted with no held epic of its id.
-private fun isShownContract(contract: ContractRow, heldIds: Set<String>): Boolean =
-    contract.state == "proposed" || (contract.state == "accepted" && contract.id !in heldIds)
 
 /**
  * A labelled step's session on the step screen: its owner's calls are Hold and Stop, and a message to it
@@ -190,16 +124,21 @@ internal fun StepTitleRow(
  * folded into what the screen holds, and a failed stream reconnects after the seq it holds, so the
  * conversation resumes where it stopped. A stream that ends without error reconnects the same way.
  *
- * The screen shows the session's head, whose title row names the work the session links: each design it works, and the
- * epics and contracts of its designs of one. A link opens its design, contract or epic as the phone sheet under the head,
- * over the chat, the activity lines and the dock; "+N" opens every design's block with the loose epics it steers. The
- * sheet's epic and contract bodies open a step, a task's phase or a contract through [onOpenStep], [onOpenPhase] and
- * [onOpenContract], and steer through [onSteered].
+ * The screen shows the session's head, whose title row names the work the session links (each design it works, the epics
+ * it steers and the contracts it proposed that no design holds) and whose machine's band draws the host it runs on. A link
+ * opens its design, contract or epic as the phone sheet under the head, over the chat, the activity lines and the dock;
+ * "+N" opens the list of every design and what has no design. The sheet's epic and contract bodies open a step, a task's
+ * phase or a contract through [onOpenStep], [onOpenPhase] and [onOpenContract], and steer through [onSteered].
  * The conversation follows with each unfinished main-thread block after the items (a thinking block as a line, a text
- * block as a live reply), its background tasks, and each message it sent that the conversation does not hold yet as a
- * sending block, then the open request's Ask after the last item. Above the dock its running tasks are lines (a line opens
- * its task's list, "and N more running" every running task's). The head's epics, designs and host are read while the
- * screen is started, and the head folds as the pane screen's does. The dock under the
+ * block as a live reply) and each message it sent that the conversation does not hold yet as a sending block, then the
+ * open request's Ask after the last item. A running task is no line of the transcript; it is a line there once an item
+ * says it finished. Its design records are lines whose links open the sheet. Above the dock what runs for it are lines,
+ * its designs' steps first: a line opens its running thing as the phone sheet and is lit while it is open, and "and N
+ * more running" opens the first of the rest. [openSheet] is the sheet the screen opens on, as a press on a design,
+ * contract, epic or running step in the inbox's tree or on a project's page opens it over its conversation; null opens
+ * the chat. [openAsked] is a question a design's notice brings the chat to, once the conversation draws where the
+ * Director asked it. The head's epics, designs and host are read while the screen is started, and the head folds as the
+ * pane screen's does. The dock under the
  * conversation says the session's state from the stream, with its controls and its queue; Send posts the
  * draft as a prompt through [SessionSender]. Reading the conversation marks the session seen.
  *
@@ -209,7 +148,7 @@ internal fun StepTitleRow(
  * end is the conversation's last block. [onOpenTask] is a task crumb's or chip's tap, with the phase the task is in.
  * [reason] is the listed row's summary, which the dock shows when the session failed.
  *
- * A contract the conversation shows (its band line, its transcript line) calls [onOpenContract] with its id
+ * A contract the conversation shows on a transcript line calls [onOpenContract] with its id
  * and whether it opens live. [about] is the row's About the dock shows; a send posts it as [aboutMessage] and then
  * calls [onClearAbout], and the dock's Not about this calls [onClearAbout] too.
  * A headless session that has stopped or failed, or a session no pane or headless session carries any more, while it
@@ -218,7 +157,7 @@ internal fun StepTitleRow(
  * the bar settles on.
  */
 @Composable
-fun SessionScreen(
+internal fun SessionScreen(
     sessionId: String,
     client: OrreryClient,
     onBack: () -> Unit = {},
@@ -235,6 +174,8 @@ fun SessionScreen(
     onOpenPhase: (epic: String, task: String, phase: Phase) -> Unit = { _, _, _ -> },
     listedSteerer: (steering: String) -> Pane? = { _ -> null },
     onAbout: (RowAbout) -> Unit = {},
+    openSheet: SheetSubject? = null,
+    openAsked: AskedQuestion? = null,
 ) {
     var streamed by remember(sessionId) { mutableStateOf<StreamedConversation?>(null) }
     var refreshFailed by remember(sessionId) { mutableStateOf(false) }
@@ -247,11 +188,12 @@ fun SessionScreen(
     // The designs the conversation works, as Designs.List serves them while the screen is started: its work links name them.
     var designs by remember(sessionId) { mutableStateOf<List<DesignRow>>(emptyList()) }
     // The phone sheet a work link opened: the thing it is open on, or All for the list "+N" opens. Null while it is closed.
-    var sheet by remember(sessionId) { mutableStateOf<SheetSubject?>(null) }
+    var sheet by remember(sessionId) { mutableStateOf(openSheet) }
     // Whether the phone sheet is drawn: it stays drawn while a close folds it away, and the chat returns after that.
     var sheetDrawn by remember(sessionId) { mutableStateOf(false) }
-    // The tasks an activity line opened: its one task, or every running task behind "and N more running".
-    var taskList by remember(sessionId) { mutableStateOf<List<BackgroundTask>?>(null) }
+    // Whether the sheet last open was a running thing's, which stands over the conversation while it folds away too. It is
+    // read and written in composition, alongside the view it follows, so it is no state of its own.
+    val lastSheet = remember(sessionId) { LastSheet() }
     // The find bar while it is open: its query, and the current match of the matches the transcript holds.
     var finding by remember(sessionId) { mutableStateOf<FindSession?>(null) }
     val searchCache = remember { MarkdownCache() }
@@ -265,6 +207,10 @@ fun SessionScreen(
     var servingHost by remember(sessionId) { mutableStateOf("") }
     // The hosts the status lists with their reach, as the last Host.Status read gave them.
     var hosts by remember(sessionId) { mutableStateOf<List<HostEntry>>(emptyList()) }
+    // The serving host's stats the machine's band draws, null until Host.Status has answered.
+    var hostStats by remember(sessionId) { mutableStateOf<List<HostStat>?>(null) }
+    // The note a head command that did not land leaves under the title row, empty for none.
+    var headNote by remember(sessionId) { mutableStateOf("") }
     var nowSeconds by remember { mutableLongStateOf(clock()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -322,6 +268,7 @@ fun SessionScreen(
                             host?.let {
                                 servingHost = it.host
                                 hosts = it.hosts
+                                hostStats = it.stats
                             }
                             delay(HEAD_POLL_MILLIS)
                         }
@@ -375,7 +322,6 @@ fun SessionScreen(
         held?.let {
             foldConversation(it.shownItems(), now = nowSeconds) +
                 unfinishedEntries(it.unfinished) +
-                backgroundEntries(it.conversation.background) +
                 unsent.map { message -> ConvoEntry.Sending(message.text) }
         }.orEmpty()
     }
@@ -416,6 +362,7 @@ fun SessionScreen(
     JoinKeptReplies(draft = draft, host = pane?.host.orEmpty().ifEmpty { servingHost }, kind = "session", id = sessionId)
 
     val headHidden = rememberHeadHidden()
+    val machineHidden = rememberMachineHidden()
     val density = LocalDensity.current
     val ime = WindowInsets.ime
     val keyboardUp by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
@@ -423,24 +370,54 @@ fun SessionScreen(
     var tapped by remember(sessionId) { mutableStateOf(false) }
     // Whether the reader is at the newest line, as the conversation view follows it.
     var atNewest by remember(sessionId) { mutableStateOf(true) }
-    // A tap on the folded line holds only until the reader next moves between the newest line and the rest.
+    // Show the header from More holds only until the reader next moves between the newest line and the rest.
     LaunchedEffect(atNewest) { tapped = false }
     val fold = headFold(hidden = headHidden.value, atNewest = atNewest, tapped = tapped)
-    val steered = headEpics.steered
-    val lines = askLines(steered, headEpics.details)
-    val asking = askingWords(ownName = pane?.takeIf { ownAsks(it) }?.let { lastPathElement(it.cwd) }, lines = lines)
-    val bandLines = contractBandLines(contracts, sessionId)
-    // The work link, the band line and the transcript line of a contract the conversation proposed open live while it runs.
-    // A transcript line also needs the contract listed as this conversation's, so a line of another's stays read-only.
+    // The work link and the transcript line of a contract the conversation proposed open live while it runs. A transcript
+    // line also needs the contract listed as this conversation's, so a line of another's stays read-only.
     val live = conversationLive(pane)
-    val openContract: (String) -> Unit = { id -> onOpenContract(id, live) }
     val openTranscriptContract: (String) -> Unit = { id ->
         onOpenContract(id, live && contracts.any { it.id == id && it.conversation == sessionId })
     }
+    // The head's More: the machine's band, and Archive while the inbox offers it for this conversation. A landed archive
+    // shows its toast with Undo; one that did not land leaves its note under the title row.
+    val archive = headArchiveOf(pane, client, scope, toast) { headNote = it }
+    val menu = HeadMenu(
+        machineShown = !machineHidden.value,
+        onToggleMachine = { machineHidden.value = !machineHidden.value },
+        onArchive = archive,
+    )
+    val machine = pane?.let { machineOf(it.host, servingHost, hostStats, hosts, unreachable) }
     // The work links of the conversation, and the phone sheet one of them opened: the link it lights is lit while it is open.
-    val work = workLinksOf(sessionId, designs, steered)
+    val work = workLinksOf(sessionId, designs, headEpics, contracts)
     val stages = remember(client, sessionId) { DesignStages(client, scope) }
-    val record = SheetRecord(client, sessionId, work, designs, headEpics, contracts, nowSeconds, stages)
+    val gets = remember(client, sessionId) { ContractGets() }
+    val background = conversation?.background.orEmpty()
+    val record = SheetRecord(
+        client,
+        sessionId,
+        work,
+        designs,
+        headEpics,
+        contracts,
+        nowSeconds,
+        stages,
+        gets,
+        pane,
+        background,
+        conversation?.items.orEmpty(),
+    )
+    // The entry a design's thread asked the conversation to bring into view, each ask a step of its own.
+    var convoReveal by remember(sessionId) { mutableStateOf<ConvoReveal?>(null) }
+    val revealInConversation: (String) -> Unit = { key -> convoReveal = ConvoReveal(key, (convoReveal?.step ?: 0) + 1) }
+    RevealAsked(openAsked, entries, revealInConversation)
+    val running = sheet as? SheetSubject.Running
+    val activity = conversationActivity(sheet, record)
+    val openActivity: (String) -> Unit = { key -> sheet = runningSheetAfter(sheet, key, activity) }
+    // What the transcript's design records, epic events and step ends read; a record's link opens the sheet.
+    val transcriptRecords = transcriptDesignRecords(stages, entries, designs.filter { it.conversation == sessionId }.map { it.id })
+    val transcriptNow = remember(sessionId) { { nowSeconds } }
+    val transcriptWork = TranscriptWork(transcriptRecords, epicDetails, onOpen = { sheet = it }, now = transcriptNow)
     val view = sheetViewOf(sheet, record)
     val workLit = workLitOf(view, work)
     val openWork: (WorkLink) -> Unit = { link -> sheet = if (workLit == link.key) null else SheetSubject.Thing(link) }
@@ -456,6 +433,9 @@ fun SessionScreen(
         listedSteerer = listedSteerer,
         onSteered = onSteered,
         onAbout = onAbout,
+        inConversation = { design, question ->
+            threadInConversation(entries, design, question, fold = { sheet = null }, reveal = revealInConversation)
+        },
     )
     val animated = animationsOn()
 
@@ -502,16 +482,11 @@ fun SessionScreen(
                         host = shown.host.ifEmpty { servingHost },
                         title = shown.label.ifEmpty { shown.command },
                         context = conversation?.context,
-                        note = if (refreshFailed) REFRESH_FAILED else "",
-                        goal = conversation?.goal.orEmpty(),
-                        lines = lines,
-                        asking = asking,
-                        badges = headBadges(steered, lines, conversation?.background.orEmpty()),
+                        note = if (refreshFailed) REFRESH_FAILED else headNote,
                         fold = fold,
                         onBack = onBack,
-                        onOpenEpic = onOpenEpic,
-                        contracts = bandLines,
-                        onOpenContract = openContract,
+                        machine = machine,
+                        menu = menu,
                         onHide = { headHidden.value = true },
                         onShow = {
                             headHidden.value = false
@@ -530,131 +505,142 @@ fun SessionScreen(
                 }
             }
         }
-        if (view != null || sheetDrawn) {
+        // A running thing's sheet stands over the dimmed conversation, which stays drawn under it (design.css
+        // .sheet-scrim.rec.act); a design's, a contract's or an epic's takes the conversation's place.
+        if (view != null) lastSheet.running = view.subject is SheetSubject.Running
+        val sheetOpen = view != null || sheetDrawn
+        val drawSheet: @Composable (Modifier) -> Unit = { sheetModifier ->
             PhoneSheet(
                 view = view,
                 animated = animated,
                 onClose = { sheet = null },
                 onUp = onUp,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = sheetModifier,
                 onDrawn = { sheetDrawn = it },
             ) { subject -> SheetBody(subject, record, actions) }
-        } else {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                if (held != null) {
-                    ConversationView(
-                        entries,
-                        listState = listState,
-                        onFollowing = { atNewest = it },
-                        footer = footer,
-                        checks = stepRow?.checks.orEmpty(),
-                        seen = seenAtOpen,
-                        contracts = contracts,
-                        onOpenContract = openTranscriptContract,
-                        onOpenEpic = onOpenEpic,
-                        epicQuestion = { epic, question ->
-                            EpicQuestion(epicDetails[epic], question, nowSeconds, client)
-                        },
-                        designQuestion = { design, question ->
-                            ConversationDesignQuestion(stages, design, question)
-                        },
-                        find = finding?.let { TranscriptFind(found, foundCurrent, it.step) },
-                        onRead = { _ ->
-                            scope.launch(Dispatchers.IO) {
-                                try {
-                                    client.sessionSeen(sessionId)
-                                } catch (e: IOException) {
-                                    Log.w(TAG, "could not mark $sessionId seen", e)
-                                }
-                            }
-                        },
-                    )
-                }
-                // At the foot of the body, above the dock, so it never covers the dock's input.
-                ArchiveToast(
-                    state = toast,
-                    client = client,
-                    onUndone = {},
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
-            finding?.let { session ->
-                FindBar(
-                    query = session.query,
-                    count = found.size,
-                    current = foundCurrent,
-                    onQuery = { finding = FindSession(query = it, step = session.step + 1) },
-                    onNext = { finding = session.copy(current = stepFind(foundCurrent, found.size, 1), step = session.step + 1) },
-                    onPrevious = { finding = session.copy(current = stepFind(foundCurrent, found.size, -1), step = session.step + 1) },
-                    onClose = { finding = null },
-                    modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
-                )
-            }
-            val ended = pane?.state.orEmpty() in ENDED_STATES || (pane == null && unlisted)
-            val endedEpic = if (step == null && ended) {
-                headEpics.steered.firstOrNull(::steersLive)
-            } else {
-                null
-            }
-            if (endedEpic != null) {
-                EndedBar(
-                    client = client,
-                    epic = endedEpic,
-                    repository = headEpics.details[endedEpic.id]?.repository.orEmpty(),
-                    lead = endedLead(endedEpic.slug),
-                    onSteered = onSteered,
-                    // The head drops the epic once it moves, and the bar with it, so its calls run in the screen's scope.
-                    scope = scope,
-                )
-            } else if (!stepEnded && (step == null || stepRead)) {
-                ActivityLines(
-                    tasks = conversation?.background.orEmpty(),
-                    now = nowSeconds,
-                    onOpen = { task -> taskList = listOf(task) },
-                    onMore = { taskList = conversation?.background.orEmpty().filter { it.status == "running" } },
-                )
-                Dock(
-                    facts = dockFactsOf(
-                        kind = if (step != null) DockKind.STEP else DockKind.SESSION,
-                        name = pane?.cwd.orEmpty().trimEnd('/').substringAfterLast('/'),
-                        pane = pane,
-                        streamed = held,
-                        reason = reason,
-                        step = stepDock,
-                    ),
-                    nowSeconds = nowSeconds,
-                    client = client,
-                    draft = draft,
-                    send = { text ->
-                        val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
-                        val after = held?.conversation?.items?.lastOrNull()
-                        val promptId = if (step != null) {
-                            stepCalls.nudge(sent)
-                            ""
-                        } else {
-                            sender.send(sent)
-                        }
-                        scope.launch { sentTexts = sentTexts + SentText(sent, after, promptId) }
-                        if (about != null) onClearAbout()
-                    },
-                    sessionId = sessionId,
-                    queued = held?.queued.orEmpty(),
-                    pending = held?.pending.orEmpty(),
-                    stepCalls = if (step != null) stepCalls else null,
-                    about = about?.let { "${it.id} ${it.text}" },
-                    onClearAbout = onClearAbout,
-                    unreachableHost = screenHost.takeIf { unreachable },
-                )
-            }
         }
-        taskList?.let { tasks ->
-            WorkListSheet(
-                agents = tasks.all { it.type == "agent" },
-                tasks = tasks,
-                now = nowSeconds,
-                onDismiss = { taskList = null },
-            )
+        if (sheetOpen && !lastSheet.running) {
+            drawSheet(Modifier.weight(1f).fillMaxWidth())
+        } else {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                        if (held != null) {
+                            ConversationView(
+                                entries,
+                                listState = listState,
+                                onFollowing = { atNewest = it },
+                                footer = footer,
+                                checks = stepRow?.checks.orEmpty(),
+                                seen = seenAtOpen,
+                                contracts = contracts,
+                                onOpenContract = openTranscriptContract,
+                                onOpenEpic = onOpenEpic,
+                                epicQuestion = { epic, question ->
+                                    EpicQuestion(epicDetails[epic], question, nowSeconds, client)
+                                },
+                                designQuestion = { design, question ->
+                                    ConversationDesignQuestion(stages, design, question, threadInDesign(work, stages, design, question) { sheet = it })
+                                },
+                                find = finding?.let { TranscriptFind(found, foundCurrent, it.step) },
+                                revealEntry = convoReveal,
+                                work = transcriptWork,
+                                onRead = { _ ->
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            client.sessionSeen(sessionId)
+                                        } catch (e: IOException) {
+                                            Log.w(TAG, "could not mark $sessionId seen", e)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        // At the foot of the body, above the dock, so it never covers the dock's input.
+                        ArchiveToast(
+                            state = toast,
+                            client = client,
+                            onUndone = {},
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
+                    finding?.let { session ->
+                        FindBar(
+                            query = session.query,
+                            count = found.size,
+                            current = foundCurrent,
+                            onQuery = { finding = FindSession(query = it, step = session.step + 1) },
+                            onNext = { finding = session.copy(current = stepFind(foundCurrent, found.size, 1), step = session.step + 1) },
+                            onPrevious = { finding = session.copy(current = stepFind(foundCurrent, found.size, -1), step = session.step + 1) },
+                            onClose = { finding = null },
+                            modifier = Modifier.padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.four),
+                        )
+                    }
+                    val ended = pane?.state.orEmpty() in ENDED_STATES || (pane == null && unlisted)
+                    val endedEpic = if (step == null && ended) {
+                        headEpics.steered.firstOrNull(::steersLive)
+                    } else {
+                        null
+                    }
+                    if (endedEpic != null) {
+                        EndedBar(
+                            client = client,
+                            epic = endedEpic,
+                            repository = headEpics.details[endedEpic.id]?.repository.orEmpty(),
+                            lead = endedLead(endedEpic.slug),
+                            onSteered = onSteered,
+                            // The head drops the epic once it moves, and the bar with it, so its calls run in the screen's scope.
+                            scope = scope,
+                        )
+                    } else if (!stepEnded && (step == null || stepRead)) {
+                        ActivityLines(
+                            lines = activity,
+                            now = nowSeconds,
+                            open = running?.id,
+                            onOpen = openActivity,
+                        )
+                        Dock(
+                            facts = dockFactsOf(
+                                kind = if (step != null) DockKind.STEP else DockKind.SESSION,
+                                name = pane?.cwd.orEmpty().trimEnd('/').substringAfterLast('/'),
+                                pane = pane,
+                                streamed = held,
+                                reason = reason,
+                                step = stepDock,
+                            ),
+                            nowSeconds = nowSeconds,
+                            client = client,
+                            draft = draft,
+                            send = { text ->
+                                val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
+                                val after = held?.conversation?.items?.lastOrNull()
+                                val promptId = if (step != null) {
+                                    stepCalls.nudge(sent)
+                                    ""
+                                } else {
+                                    sender.send(sent)
+                                }
+                                scope.launch { sentTexts = sentTexts + SentText(sent, after, promptId) }
+                                if (about != null) onClearAbout()
+                            },
+                            sessionId = sessionId,
+                            queued = held?.queued.orEmpty(),
+                            pending = held?.pending.orEmpty(),
+                            stepCalls = if (step != null) stepCalls else null,
+                            about = about?.let { "${it.id} ${it.text}" },
+                            onClearAbout = onClearAbout,
+                            unreachableHost = screenHost.takeIf { unreachable },
+                        )
+                    }
+                }
+                if (sheetOpen) drawSheet(Modifier.fillMaxSize())
+            }
         }
         usage.SheetIfOpen()
     }
+}
+
+// Whether the sheet last open on a conversation's screen was a running thing's.
+private class LastSheet {
+    var running = false
 }

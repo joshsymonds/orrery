@@ -28,10 +28,12 @@ const designStageUnavailable = "design stage service unavailable"
 
 // designsServer answers orrery.v1.Designs. List and Get read the store reader. A nil reader answers them unavailable.
 // Answer forwards to stage with no caller headers, so orreryd records the owner as the maker, and answers the answer
-// orreryd stored. Say forwards to stage with no caller headers, and answers the thread line orreryd stored. Continue
-// forwards to stage with no caller headers, and answers the design read from the reader with the session orreryd
-// names. A nil stage answers Answer, Say and Continue unavailable. Each forwarded call runs under
-// timeout and is retried only while rpcretry.NeverConnected accepts its error, as the contract commands are.
+// orreryd stored. Dispose forwards the owner's disposition of a ledger item to stage, as the owner through serve, with
+// no caller headers, and answers the item orreryd stored. Say forwards to stage with no caller headers, and answers the
+// thread line orreryd stored. Continue forwards to stage with no caller headers, and answers the design read from the
+// reader with the session orreryd names. A nil stage answers Answer, Dispose, Say and Continue unavailable. Each
+// forwarded call runs under timeout and is retried only while rpcretry.NeverConnected accepts its error, as the
+// contract commands are.
 type designsServer struct {
 	orreryv1connect.UnimplementedDesignsHandler
 	reader  *store.Reader
@@ -62,6 +64,30 @@ func (d designsServer) Answer(
 	}
 	return connect.NewResponse(&orreryv1.DesignsAnswerResponse{
 		Answer: reply.Msg.GetQuestion().GetAnswer(),
+	}), nil
+}
+
+// Dispose forwards the owner's disposition of a ledger item of a design to orreryd, as the owner through serve, with
+// the design, item, disposition, reason and boundary the request gives, and answers the item orreryd stored.
+func (d designsServer) Dispose(
+	ctx context.Context,
+	req *connect.Request[orreryv1.DesignsDisposeRequest],
+) (*connect.Response[orreryv1.DesignsDisposeResponse], error) {
+	var reply *connect.Response[enginev1.DisposeResponse]
+	err := d.forwardStage(ctx, func(ctx context.Context, stage enginev1connect.StageClient) error {
+		var err error
+		reply, err = stage.Dispose(ctx, connect.NewRequest(&enginev1.DisposeRequest{
+			Design: req.Msg.GetDesign(), Item: req.Msg.GetItem(), Disposition: req.Msg.GetDisposition(),
+			Reason: req.Msg.GetReason(), Boundary: req.Msg.GetBoundary(),
+			Maker: &enginev1.StageMaker{Kind: store.StageMakerOwnerServe},
+		}))
+		return wrapEngine("dispose", err)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.DesignsDisposeResponse{
+		Item: designLedgerMessages([]*enginev1.StageLedgerItem{reply.Msg.GetItem()})[0],
 	}), nil
 }
 
@@ -257,22 +283,93 @@ func designStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 }
 
 // designStepMessages converts each step of a design's stage to its DesignStep, in the order given, with when it ended,
-// why, and the records it read.
+// why, the records it read, and a steelman step's typed return.
 func designStepMessages(steps []*enginev1.StageStep) []*orreryv1.DesignStep {
 	messages := make([]*orreryv1.DesignStep, 0, len(steps))
 	for _, step := range steps {
 		messages = append(messages, &orreryv1.DesignStep{
-			Step:    step.GetStep(),
-			Kind:    step.GetKind(),
-			Subject: step.GetSubject(),
-			Status:  step.GetStatus(),
-			Report:  step.GetReport(),
-			Verdict: step.GetVerdict(),
-			Counted: step.GetCounted(),
-			Created: step.GetCreated(),
-			Ended:   step.GetEnded(),
-			Reason:  step.GetReason(),
-			Reads:   designStepReadMessages(step.GetReads()),
+			Step:     step.GetStep(),
+			Kind:     step.GetKind(),
+			Subject:  step.GetSubject(),
+			Status:   step.GetStatus(),
+			Report:   step.GetReport(),
+			Verdict:  step.GetVerdict(),
+			Counted:  step.GetCounted(),
+			Created:  step.GetCreated(),
+			Ended:    step.GetEnded(),
+			Reason:   step.GetReason(),
+			Reads:    designStepReadMessages(step.GetReads()),
+			Steelman: designSteelmanMessage(step.GetSteelman()),
+		})
+	}
+	return messages
+}
+
+// designSteelmanMessage converts a steelman step's typed return to its DesignSteelmanReturn, every field as it is, or
+// nil for a step that keeps no return.
+func designSteelmanMessage(ret *enginev1.StageSteelmanReturn) *orreryv1.DesignSteelmanReturn {
+	if ret == nil {
+		return nil
+	}
+	return &orreryv1.DesignSteelmanReturn{
+		Status:               ret.GetStatus(),
+		Pass:                 ret.GetPass(),
+		Verdict:              ret.GetVerdict(),
+		StrongestCase:        ret.GetStrongestCase(),
+		StrongestAlternative: ret.GetStrongestAlternative(),
+		EvidenceAndCoverage:  ret.GetEvidenceAndCoverage(),
+		NotInspected:         ret.GetNotInspected(),
+		AsksFor:              ret.GetAsksFor(),
+		BlockedOn:            ret.GetBlockedOn(),
+		Findings:             designSteelmanFindingMessages(ret.GetFindings()),
+		Ledger:               designSteelmanWordMessages(ret.GetLedger()),
+		Concerns:             designSteelmanConcernMessages(ret.GetConcerns()),
+	}
+}
+
+// designSteelmanFindingMessages converts each finding of a steelman return to its DesignSteelmanFinding, in the order
+// given.
+func designSteelmanFindingMessages(findings []*enginev1.StageSteelmanFinding) []*orreryv1.DesignSteelmanFinding {
+	messages := make([]*orreryv1.DesignSteelmanFinding, 0, len(findings))
+	for _, finding := range findings {
+		messages = append(messages, &orreryv1.DesignSteelmanFinding{
+			Id:       finding.GetId(),
+			Contract: finding.GetContract(),
+			Impact:   finding.GetImpact(),
+			Evidence: finding.GetEvidence(),
+			Change:   finding.GetChange(),
+			Affects:  designRowRefMessages(finding.GetAffects()),
+		})
+	}
+	return messages
+}
+
+// designSteelmanWordMessages converts each ledger word of a steelman return to its DesignSteelmanWord, in the order
+// given.
+func designSteelmanWordMessages(words []*enginev1.StageSteelmanWord) []*orreryv1.DesignSteelmanWord {
+	messages := make([]*orreryv1.DesignSteelmanWord, 0, len(words))
+	for _, word := range words {
+		messages = append(messages, &orreryv1.DesignSteelmanWord{
+			Id:   word.GetId(),
+			Word: word.GetWord(),
+			Note: word.GetNote(),
+		})
+	}
+	return messages
+}
+
+// designSteelmanConcernMessages converts each concern of a steelman return to its DesignSteelmanConcern, in the order
+// given.
+func designSteelmanConcernMessages(concerns []*enginev1.StageSteelmanConcern) []*orreryv1.DesignSteelmanConcern {
+	messages := make([]*orreryv1.DesignSteelmanConcern, 0, len(concerns))
+	for _, concern := range concerns {
+		messages = append(messages, &orreryv1.DesignSteelmanConcern{
+			Id:       concern.GetId(),
+			Contract: concern.GetContract(),
+			Text:     concern.GetText(),
+			Evidence: concern.GetEvidence(),
+			Change:   concern.GetChange(),
+			Affects:  designRowRefMessages(concern.GetAffects()),
 		})
 	}
 	return messages
@@ -338,23 +435,47 @@ func designRowRefMessages(refs []*enginev1.StageRowRef) []*orreryv1.DesignRowRef
 	return messages
 }
 
-// designLedgerMessages converts each item of a design's ledger to its DesignLedgerItem, in the order given.
+// designLedgerMessages converts each item of a design's ledger to its DesignLedgerItem, in the order given, with the
+// contract rows it affects, the question raised for it, every disposition it was given with its maker and time, and the
+// newest disposition's revision note and time.
 func designLedgerMessages(items []*enginev1.StageLedgerItem) []*orreryv1.DesignLedgerItem {
 	messages := make([]*orreryv1.DesignLedgerItem, 0, len(items))
 	for _, item := range items {
 		messages = append(messages, &orreryv1.DesignLedgerItem{
-			Id:          item.GetId(),
-			Contract:    item.GetContract(),
-			Origin:      item.GetOrigin(),
-			Impact:      item.GetImpact(),
-			Evidence:    item.GetEvidence(),
-			Change:      item.GetChange(),
-			Disposition: item.GetDisposition(),
-			Reason:      item.GetReason(),
-			Boundary:    item.GetBoundary(),
-			Maker:       designRecordMaker(item.GetMaker()),
-			ClosureWord: item.GetClosureWord(),
-			ClosureNote: item.GetClosureNote(),
+			Id:           item.GetId(),
+			Contract:     item.GetContract(),
+			Origin:       item.GetOrigin(),
+			Impact:       item.GetImpact(),
+			Evidence:     item.GetEvidence(),
+			Change:       item.GetChange(),
+			Disposition:  item.GetDisposition(),
+			Reason:       item.GetReason(),
+			Boundary:     item.GetBoundary(),
+			Maker:        designRecordMaker(item.GetMaker()),
+			ClosureWord:  item.GetClosureWord(),
+			ClosureNote:  item.GetClosureNote(),
+			Affects:      designRowRefMessages(item.GetAffects()),
+			Question:     item.GetQuestion(),
+			Dispositions: designDispositionMessages(item.GetDispositions()),
+			Revised:      item.GetRevised(),
+			Disposed:     item.GetDisposed(),
+		})
+	}
+	return messages
+}
+
+// designDispositionMessages converts each disposition a ledger item was given to its DesignDisposition, in the order
+// given, with its maker as a RecordMaker and its time.
+func designDispositionMessages(dispositions []*enginev1.StageDisposition) []*orreryv1.DesignDisposition {
+	messages := make([]*orreryv1.DesignDisposition, 0, len(dispositions))
+	for _, disposition := range dispositions {
+		messages = append(messages, &orreryv1.DesignDisposition{
+			Disposition: disposition.GetDisposition(),
+			Reason:      disposition.GetReason(),
+			Boundary:    disposition.GetBoundary(),
+			Revised:     disposition.GetRevised(),
+			Maker:       designRecordMaker(disposition.GetMaker()),
+			Time:        disposition.GetAt(),
 		})
 	}
 	return messages

@@ -297,6 +297,7 @@ type DesignDisposition struct {
 	Delegation  string
 	Session     string
 	At          int64
+	Revised     string
 }
 
 type DesignEdge struct {
@@ -349,6 +350,7 @@ type DesignQuestion struct {
 	Reason         string
 	Concerns       string
 	Place          string
+	Finding        string
 }
 
 type DesignStep struct {

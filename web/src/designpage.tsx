@@ -8,7 +8,7 @@ import { DecidedForYou, DelegatedBanner } from "./designdelegated";
 import { ByMark } from "./bymark";
 import { IdChip } from "./contractline";
 import { WhoTag } from "./designmarks";
-import { DesignSteelman } from "./designsteelman";
+import { DesignSteelman, type DisposeFinding } from "./designsteelman";
 import { ago } from "./dockwords";
 import {
   clockOf,
@@ -681,6 +681,9 @@ export interface DesignPageProps {
   onAbout?: (about: RowAbout) => void;
   // aboutId is the name the composer's About holds now; the finding it names is lit.
   aboutId?: string;
+  // onDispose gives the owner's disposition of a finding of the design, as Designs.Dispose does; it rejects with the
+  // refusal's message. Absent, the findings offer no decision.
+  onDispose?: DisposeFinding;
   // inConversation is, for a question, the press that shows its thread where the conversation asked it, or undefined when
   // the conversation draws no thread for it; absent, no thread links there.
   inConversation?: (question: bigint) => (() => void) | undefined;
@@ -915,6 +918,7 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
               : (about) => props.onAbout?.({ id: `${findingsOf} ${about.id}`, text: about.text })
           }
           aboutId={props.aboutId?.startsWith(`${findingsOf} `) === true ? props.aboutId.slice(findingsOf.length + 1) : undefined}
+          onDispose={props.onDispose}
         />
       )}
       <Approaches approaches={get.approaches} choice={get.choice} steps={stage.steps} />

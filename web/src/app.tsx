@@ -2980,6 +2980,16 @@ export function App({
     },
     [clients, refetchDesign],
   );
+  // disposeDesign gives the owner's disposition of a ledger item of a design from the design's page (Designs.Dispose): its
+  // item's id, the disposition, and the reason or, for a deferral, the boundary. A refused call rejects, so the finding shows
+  // the refusal. A call that lands reads the design again.
+  const disposeDesign = useCallback(
+    async (designId: string, item: string, disposition: string, reason: string, boundary: string): Promise<void> => {
+      await clients.designs.dispose({ design: designId, item, disposition, reason, boundary });
+      await refetchDesign(designId);
+    },
+    [clients, refetchDesign],
+  );
   // A record's link in the transcript holds its design open (round 8, section 4), and one that names a question brings the
   // question's thread on the design's page into view: questionAnchor is that question's anchor and its design, until the
   // design is held with its record read, when the anchor is scrolled to if the page draws it. An anchor may also name a
@@ -3135,6 +3145,7 @@ export function App({
         onContinue={designStillOpen(design.contracts) ? () => continueDesign(design.id) : undefined}
         onAbout={talkAbout}
         aboutId={about?.id}
+        onDispose={(item, disposition, reason, boundary) => disposeDesign(design.id, item, disposition, reason, boundary)}
         inConversation={(question) =>
           askedHere.has(`Q${question}`) ? () => showInConversation(`Q${question}`) : undefined
         }

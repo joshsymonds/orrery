@@ -19,7 +19,8 @@ import (
 // way. The recommendation must be one of the options, and the reason and the concerned contract rows are stored as
 // given. The design must be a stored design or a contract that reads as a design of one. The text is required. A
 // contract that is empty names none; any other must be a contract of the design, and each concerned row must name one
-// too. The question is unanswered until Answer answers it.
+// too. A finding that is empty names none; any other must be an item of the design's ledger, as ledgerOf reads it, and
+// is refused otherwise. The question is unanswered until Answer answers it.
 func (s *Service) Ask(
 	ctx context.Context,
 	req *connect.Request[v1.AskRequest],
@@ -48,6 +49,10 @@ func (s *Service) Ask(
 	if err != nil {
 		return nil, err
 	}
+	finding := req.Msg.GetFinding()
+	if findingErr := s.checkFinding(ctx, design, finding); findingErr != nil {
+		return nil, findingErr
+	}
 	asker, _, err := s.cfg.Store.CallerSession(ctx, callerOf(req.Header()))
 	if err != nil {
 		return nil, internalError(fmt.Errorf("resolve caller: %w", err))
@@ -55,7 +60,7 @@ func (s *Service) Ask(
 	stored, err := s.cfg.Store.AskDesignQuestion(ctx, store.DesignQuestion{
 		Design: design, Contract: contract, Text: text, Options: options, Choices: choices,
 		Recommendation: recommendation, Reason: req.Msg.GetReason(), Concerns: concerns, Asker: asker,
-		Asked: s.cfg.Now(),
+		Asked: s.cfg.Now(), Finding: finding,
 	})
 	if err != nil {
 		return nil, internalError(fmt.Errorf("store question of design %s: %w", design, err))
@@ -113,6 +118,23 @@ func askConcerns(record store.DesignRecord, concerns []*v1.StageRowRef) ([]store
 		rows = append(rows, store.QuestionRow{Contract: concern.GetContract(), Row: concern.GetRow()})
 	}
 	return rows, nil
+}
+
+// checkFinding returns the refusal of a question's finding on design. An empty finding names none. Any other must be an
+// item of the design's ledger, as ledgerOf reads it, and a failed read of the ledger is an internal error.
+func (s *Service) checkFinding(ctx context.Context, design, finding string) error {
+	if finding == "" {
+		return nil
+	}
+	ledger, _, err := s.ledgerOf(ctx, design)
+	if err != nil {
+		return internalError(err)
+	}
+	if _, found := findLedgerItem(ledger, finding); !found {
+		return refuse(connect.CodeInvalidArgument,
+			fmt.Sprintf("finding: %s is not an item of design %s", finding, design))
+	}
+	return nil
 }
 
 // Answer stores an answer to a question of a design, with the maker the request names, and returns the question as
@@ -226,7 +248,7 @@ func stageQuestionOf(question store.DesignQuestion) *v1.StageQuestion {
 	message := &v1.StageQuestion{
 		Id: question.Seq, Contract: question.Contract, Text: question.Text, Options: question.Options,
 		Choices: stageOptionsOf(question.Choices), Reason: question.Reason, Concerns: stageRowRefsOf(question.Concerns),
-		Recommendation: question.Recommendation, Asked: question.Asked.Unix(),
+		Recommendation: question.Recommendation, Asked: question.Asked.Unix(), Finding: question.Finding,
 	}
 	if question.Answered.IsZero() {
 		return message

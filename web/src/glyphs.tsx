@@ -100,6 +100,7 @@ const STATE_WORDS: Readonly<Record<string, string>> = {
   done: "done",
   interrupted: "cut off",
   interrupting: "interrupting",
+  lost: "lost its process",
   failed: "failed",
   broken: "broken",
   stopped: "stopped",
@@ -143,6 +144,7 @@ function stateDrawing(state: string): JSX.Element {
       );
     case "interrupted":
     case "interrupting":
+    case "lost":
       return (
         <>
           <circle cx="8" cy="8" r="6.25" />

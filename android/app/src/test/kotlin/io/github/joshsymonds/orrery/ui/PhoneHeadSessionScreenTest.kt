@@ -4,7 +4,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -16,8 +15,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import com.google.protobuf.MessageLite
@@ -26,7 +25,6 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitExactlyOne
-import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
@@ -38,10 +36,8 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.HostStat as HostStatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.HostStatusResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
-import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,13 +57,9 @@ private const val CONVERSATION_LIST_TAG = "conversation-list"
 private const val HEAD_TAG = "head"
 private const val HEAD_MORE_TAG = "head-more"
 private const val MENU_HIDE_TAG = "head-menu-hide"
-private const val BAND_TAG = "band"
-private const val BAND_GOAL_TAG = "band-goal"
-private const val BAND_HIDE_TAG = "band-hide"
-private const val COMPACT_TAG = "compact-head"
-private const val COMPACT_ASKING_TAG = "compact-asking"
-private const val COMPACT_BADGE_TAG = "compact-badge:example-repo/rota-export"
-private const val BAND_LINE_TAG = "band-line:example-repo/rota-export"
+private const val MENU_SHOW_TAG = "head-menu-show"
+private const val MACHINE_TAG = "machine-band"
+private const val ROTA_EPIC = "example-repo/rota-export"
 private const val COMPOSER_TAG = "composer"
 private const val HOST_PATH = "/orrery.v1.Host/Status"
 private const val SERVING_HOST = "example-host"
@@ -123,7 +115,7 @@ class PhoneHeadSessionScreenTest {
     /** One steered epic, rota-export, whose one open question [question] asks; the session id steers it. */
     private fun serveAskingEpic(server: FakeOrreryServer, question: String = "Bump the embedded tz database?") {
         val epic = Epic.newBuilder()
-            .setId("example-repo/rota-export")
+            .setId(ROTA_EPIC)
             .setRepository("example-repo")
             .setSlug("rota-export")
             .setLive(true)
@@ -141,7 +133,7 @@ class PhoneHeadSessionScreenTest {
     /** The screen's instance, which a restart replaces; the device's hidden choice outlives it. */
     private val screenInstance = mutableIntStateOf(0)
 
-    /** The epics the screen opened, in the order its band lines were tapped. */
+    /** The epics the screen opened full-screen, which a work link never does: it opens the phone sheet. */
     private val opened = mutableListOf<String>()
 
     private fun setScreen(server: FakeOrreryServer) {
@@ -152,11 +144,6 @@ class PhoneHeadSessionScreenTest {
             }
         }
     }
-
-    /** The colours the compact line's asking words draw in. */
-    private fun askingColours(): List<Color> =
-        composeRule.onNodeWithTag(COMPACT_ASKING_TAG, useUnmergedTree = true).fetchSemanticsNode()
-            .config[SemanticsProperties.Text].single().spanStyles.map { it.item.color }
 
     /** Starts a fresh screen instance, as a restart does, over the same device store. */
     private fun restartScreen() {
@@ -180,8 +167,23 @@ class PhoneHeadSessionScreenTest {
         composeRule.waitForIdle()
     }
 
+    private fun chooseFromMore(tag: String) {
+        composeRule.onNodeWithTag(HEAD_MORE_TAG).performClick()
+        composeRule.onNodeWithTag(tag).performClick()
+        composeRule.waitForIdle()
+    }
+
+    // Nothing under the title row names what waits on the owner (D9), open or folded: no goal, no ask lines, no badges.
+    private fun assertNothingAsksInTheHead() {
+        listOf("band", "band-goal", "band-hide", "compact-head", "compact-asking").forEach { gone ->
+            composeRule.onAllNodesWithTag(gone, useUnmergedTree = true).assertCountEquals(0)
+        }
+    }
+
+    // Round 8 (D7, audit 1 H6 and H7): the serving host is the machine's band under the title row, with its meters, where
+    // it was the title row's label; the title row names no host while the band is drawn.
     @Test
-    fun theServingHostIsTheTitleRowsLabel() {
+    fun theServingHostIsTheMachinesBand() {
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(fullDelta()))
             server.respond(
@@ -194,9 +196,11 @@ class PhoneHeadSessionScreenTest {
             setScreen(server)
             awaitNewestReply()
 
-            composeRule.awaitExactlyOne(hasTestTag(HOST_LABEL_TAG) and hasAnyAncestor(hasTestTag(TITLE_TAG)))
-            composeRule.onNode(hasTestTag(HOST_LABEL_TAG) and hasAnyAncestor(hasTestTag(TITLE_TAG)))
-                .assertTextEquals(SERVING_HOST)
+            composeRule.awaitExactlyOne(hasTestTag(MACHINE_TAG))
+            composeRule.onNode(hasTestTag("meter:cpu") and hasAnyAncestor(hasTestTag(MACHINE_TAG)), useUnmergedTree = true)
+                .assertIsDisplayed()
+            composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool")
+            composeRule.onAllNodesWithTag(HOST_LABEL_TAG, useUnmergedTree = true).assertCountEquals(0)
         }
     }
 
@@ -208,12 +212,13 @@ class PhoneHeadSessionScreenTest {
             awaitNewestReply()
 
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
-            composeRule.onAllNodesWithTag(COMPACT_TAG).assertCountEquals(0)
+            assertNothingAsksInTheHead()
         }
     }
 
+    // Round 8 (audit 1 H2): reading older lines folds the head to its title row alone, where round 6 drew a compact line.
     @Test
-    fun readingOlderLinesFoldsTheHeadToItsCompactLine() {
+    fun readingOlderLinesFoldsTheHeadToItsTitleRowAlone() {
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(fullDelta(goal = SYNTHETIC_GOAL)))
             setScreen(server)
@@ -222,8 +227,9 @@ class PhoneHeadSessionScreenTest {
             scrollToOldest()
 
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("reading"))
-            composeRule.onNodeWithTag(COMPACT_TAG).assertIsDisplayed()
-            composeRule.onAllNodesWithTag(BAND_GOAL_TAG).assertCountEquals(0)
+            composeRule.onNodeWithTag(TITLE_TAG).assertIsDisplayed()
+            composeRule.onAllNodesWithTag(MACHINE_TAG).assertCountEquals(0)
+            assertNothingAsksInTheHead()
         }
     }
 
@@ -242,6 +248,8 @@ class PhoneHeadSessionScreenTest {
         }
     }
 
+    // A steered epic's long question once grew the band; it is now in the chat, and the head draws its work link alone, so
+    // the composer stays on screen.
     @Test
     @Config(sdk = [35], qualifiers = "w411dp-h891dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -250,140 +258,100 @@ class PhoneHeadSessionScreenTest {
             serveAskingEpic(server, question = "Which of these should the export keep? ".repeat(200))
             serveStreams(server, streamOf(fullDelta(state = "waiting", goal = SYNTHETIC_GOAL)))
             setScreen(server)
-            composeRule.awaitExactlyOne(hasTestTag(BAND_LINE_TAG))
+            composeRule.awaitExactlyOne(hasTestTag("work-link:epic:$ROTA_EPIC"))
 
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
             composeRule.onNodeWithTag(COMPOSER_TAG).assertIsDisplayed()
+            assertNothingAsksInTheHead()
         }
     }
 
+    // Round 8 (audit 1 H2, H5): with the folded line gone, Show the header is More's, as the web's More holds it.
     @Test
-    fun tappingTheFoldedLineOpensTheHeadWhileOlderLinesAreStillRead() {
+    fun showTheHeaderFromMoreOpensTheHeadWhileOlderLinesAreStillRead() {
         FakeOrreryServer().use { server ->
-            serveStreams(server, streamOf(fullDelta(goal = SYNTHETIC_GOAL)))
+            serveStreams(server, streamOf(fullDelta()))
             setScreen(server)
             awaitNewestReply()
             scrollToOldest()
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("reading"))
 
-            composeRule.onNodeWithTag(COMPACT_TAG).performClick()
-            composeRule.waitForIdle()
+            chooseFromMore(MENU_SHOW_TAG)
 
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
-            composeRule.onNodeWithTag(BAND_GOAL_TAG).assertIsDisplayed()
         }
     }
 
     @Test
-    fun hideFromMoreFoldsTheHeadAndAFreshScreenStaysFoldedUntilTheLineIsTapped() {
+    fun hideFromMoreFoldsTheHeadAndAFreshScreenStaysFoldedUntilMoreShowsIt() {
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(fullDelta()), streamOf(fullDelta()))
             setScreen(server)
             awaitNewestReply()
-            composeRule.onNodeWithTag(HEAD_MORE_TAG).performClick()
-            composeRule.onNodeWithTag(MENU_HIDE_TAG).performClick()
+            chooseFromMore(MENU_HIDE_TAG)
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("hidden"))
 
             restartScreen()
             awaitNewestReply()
 
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("hidden"))
-            composeRule.onNodeWithTag(COMPACT_TAG).assertIsDisplayed()
+            assertNothingAsksInTheHead()
 
-            composeRule.onNodeWithTag(COMPACT_TAG).performClick()
-            composeRule.waitForIdle()
+            chooseFromMore(MENU_SHOW_TAG)
 
             composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
         }
     }
 
+    // Round 8 (D9, audit 1 H1 and H2): a steered epic that asks, and the session's own waiting question, reach him in the
+    // chat and on the inbox's row; the head names neither, open or folded. The epic stays the conversation's work link.
     @Test
-    fun hideFromTheBandFoldsTheHead() {
+    fun anAskingSteeredEpicAndAWaitingSessionAreNotNamedInTheHead() {
+        FakeOrreryServer().use { server ->
+            serveAskingEpic(server)
+            serveStreams(server, streamOf(fullDelta(state = "waiting")))
+            setScreen(server)
+            awaitNewestReply()
+            composeRule.awaitExactlyOne(hasTestTag("work-link:epic:$ROTA_EPIC"))
+            assertNothingAsksInTheHead()
+
+            scrollToOldest()
+
+            composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("reading"))
+            composeRule.onNodeWithTag("work-link:epic:$ROTA_EPIC").assertIsDisplayed()
+            assertNothingAsksInTheHead()
+        }
+    }
+
+    // A steered epic's way in from the head is its work link, which opens it as the phone sheet over the chat (D9); the
+    // band line that opened its page full-screen is gone.
+    @Test
+    fun tappingASteeredEpicsWorkLinkOpensItAsTheSheet() {
+        FakeOrreryServer().use { server ->
+            serveAskingEpic(server)
+            serveStreams(server, streamOf(fullDelta()))
+            setScreen(server)
+            awaitNewestReply()
+            composeRule.awaitExactlyOne(hasTestTag("work-link:epic:$ROTA_EPIC"))
+
+            composeRule.onNodeWithTag("work-link:epic:$ROTA_EPIC").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag(SHEET_BODY_TAG_PREFIX + "epic:$ROTA_EPIC").assertExists()
+            assertEquals(emptyList<String>(), opened)
+        }
+    }
+
+    // Round 8 (D9, 2026-11-26): the goal went with the subject band, so the head draws it nowhere, and the dock does not.
+    @Test
+    fun theGoalIsDrawnNowhereInTheHeadOrTheDock() {
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(fullDelta(goal = SYNTHETIC_GOAL)))
             setScreen(server)
             awaitNewestReply()
 
-            composeRule.onNodeWithTag(BAND_HIDE_TAG).performClick()
-
-            composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("hidden"))
-            composeRule.onAllNodesWithTag(BAND_TAG).assertCountEquals(0)
-        }
-    }
-
-    @Test
-    fun aSteeredEpicAskingFoldsToItsAskingLine() {
-        FakeOrreryServer().use { server ->
-            serveStreams(server, streamOf(fullDelta()))
-            serveAskingEpic(server)
-            setScreen(server)
-            awaitNewestReply()
-            scrollToOldest()
-
-            composeRule.awaitUntil { composeRule.onAllNodesWithTag(COMPACT_ASKING_TAG, useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
-            composeRule.onNodeWithTag(COMPACT_ASKING_TAG, useUnmergedTree = true).assertTextEquals("rota-export asks")
-            composeRule.onNodeWithTag(COMPACT_BADGE_TAG, useUnmergedTree = true).assertTextEquals("rota?")
-        }
-    }
-
-    @Test
-    fun aFoldedWaitingSessionNamesItsOwnAskWithTheAttentionColour() {
-        FakeOrreryServer().use { server ->
-            serveStreams(server, streamOf(fullDelta(state = "waiting")))
-            setScreen(server)
-            awaitNewestReply()
-            scrollToOldest()
-
-            composeRule.onNodeWithTag(COMPACT_TAG).assertIsDisplayed()
-            composeRule.onNodeWithTag(COMPACT_ASKING_TAG, useUnmergedTree = true).assertTextEquals("tidepool asks")
-            assertEquals(listOf(OrreryTokens.Role.attention), askingColours())
-        }
-    }
-
-    @Test
-    fun aFoldedWaitingSessionThatIsPutOffDoesNotAskItsOwnName() {
-        FakeOrreryServer().use { server ->
-            serveStreams(server, streamOf(fullDelta(state = "waiting", putOff = true)))
-            setScreen(server)
-            awaitNewestReply()
-            scrollToOldest()
-
-            composeRule.onNodeWithTag(COMPACT_TAG).assertIsDisplayed()
-            composeRule.onAllNodesWithTag(COMPACT_ASKING_TAG, useUnmergedTree = true).assertCountEquals(0)
-        }
-    }
-
-    @Test
-    fun tappingASteeredEpicsBandLineOpensThatEpic() {
-        FakeOrreryServer().use { server ->
-            serveStreams(server, streamOf(fullDelta()))
-            serveAskingEpic(server)
-            setScreen(server)
-            awaitNewestReply()
-            // The asks land while the reader is at the newest line: the head stays open and draws them in its band.
-            composeRule.awaitExactlyOne(hasTestTag(BAND_LINE_TAG))
-            composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
-
-            composeRule.onNodeWithTag(BAND_LINE_TAG).performClick()
-            composeRule.waitForIdle()
-
-            assertEquals(listOf("example-repo/rota-export"), opened)
-        }
-    }
-
-    @Test
-    fun theGoalIsInTheBandAboveTheComposerAndNotInTheDock() {
-        FakeOrreryServer().use { server ->
-            serveStreams(server, streamOf(fullDelta(state = "working", goal = SYNTHETIC_GOAL)))
-            setScreen(server)
-            awaitNewestReply()
-
-            composeRule.onNodeWithTag(BAND_GOAL_TAG).assertIsDisplayed()
-            val goal = composeRule.onNodeWithText(SYNTHETIC_GOAL, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            val band = composeRule.onNodeWithTag(BAND_GOAL_TAG).fetchSemanticsNode().boundsInRoot
-            val composer = composeRule.onNodeWithTag(COMPOSER_TAG).fetchSemanticsNode().boundsInRoot
-            assertTrue("the goal sits inside the band", goal.top >= band.top && goal.bottom <= band.bottom)
-            assertTrue("the band sits above the composer", band.bottom <= composer.top)
+            composeRule.onAllNodesWithText(SYNTHETIC_GOAL, useUnmergedTree = true).assertCountEquals(0)
+            composeRule.onNodeWithTag(COMPOSER_TAG).assertIsDisplayed()
         }
     }
 }

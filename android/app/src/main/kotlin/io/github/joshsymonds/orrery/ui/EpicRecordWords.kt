@@ -285,6 +285,12 @@ private fun releaseNowOf(outcome: String): Pill = when (outcome) {
     else -> Pill("stopped", WordTone.BAD)
 }
 
+/**
+ * The words of an epic that released, or of a design's contract whose epic did: "released", and the release tag its epic
+ * holds after it, exactly as stored, when it holds one (web/src/recordwords.ts releasedWordsOf).
+ */
+internal fun releasedWordsOf(releaseTag: String): String = if (releaseTag.isEmpty()) "released" else "released $releaseTag"
+
 // stateWordOf is the epic's state word and tone before any duration, the title row's word.
 private fun stateWordOf(detail: EpicDetail): Pill {
     if (detail.paused) {
@@ -301,7 +307,8 @@ private fun stateWordOf(detail: EpicDetail): Pill {
         "clean" -> Pill("ready to release", WordTone.QUIET)
         "releasing" -> Pill("releasing", WordTone.ENGINE)
         "stopped" -> Pill("stopped", WordTone.BAD)
-        "released", "done" -> Pill(detail.epic.outcome, WordTone.OK)
+        "released" -> Pill(releasedWordsOf(detail.epic.releaseTag), WordTone.OK)
+        "done" -> Pill("done", WordTone.OK)
         "closed_shipped" -> Pill("shipped outside orrery", WordTone.OK)
         "ended_with_gaps" -> Pill("ended with gaps", WordTone.ATTENTION)
         "closed_superseded" -> Pill("superseded", WordTone.QUIET)

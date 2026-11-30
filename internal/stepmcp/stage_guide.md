@@ -18,7 +18,7 @@ A design records what the owner asked for, its idea. design_create takes it as i
 
 ## Questions
 
-- design_ask stores a question on a design, about a contract or about none. Give its text, its options, and a recommendation that is one of the options. Give each option a description, as choices with a label and a description, and give the recommendation's reason. Name the contract rows the question concerns, each by its contract and row. At least one option is required. The question stays unanswered until design_answer answers it.
+- design_ask stores a question on a design, about a contract or about none. Give its text, its options, and a recommendation that is one of the options. Give each option a description, as choices with a label and a description, and give the recommendation's reason. Name the contract rows the question concerns, each by its contract and row. Give finding as the id of the ledger item the question is raised for, or leave it empty for a question about no finding; any other id is refused. At least one option is required. The question stays unanswered until design_answer answers it.
 - design_answer answers a question. Its maker says where the answer came from, and the maker carries the evidence its kind needs:
   - owner_serve: the owner answered through serve. The caller resolves to no session, and the answer is all it needs.
   - owner_conversation: the owner answered in the conversation. The caller resolves to a session, and the maker quotes the owner's words.
@@ -91,6 +91,8 @@ The ledger freezes at closure: once a closure step exists or a closure is skippe
 - accepted_as_risk, with a reason, for an item that is open.
 
 Any other disposition is refused, and so is an item that already has one after the freeze.
+
+design_dispose takes revised with any disposition, before or after the freeze: the note of what was revised in the drafts for the item. It is optional, and it is stored with the disposition.
 
 ## Accepting a contract
 

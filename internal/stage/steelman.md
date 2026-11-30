@@ -12,6 +12,8 @@ The conversation, working with the person, owns every decision and every mutatio
 
 Each pass returns one JSON object matching the steelman schema, with `pass` set to the pass, `verdict` set to the status below, the sections named below as fields, and `status` set to `blocked` when `verdict` is `BLOCKED`, otherwise `done`.
 
+Every pass also fills two fields in its own words: `not_inspected`, what the pass did not inspect (the areas it omitted, could not reach, or deliberately bounded), empty when none; and `blocked_on`, when `verdict` is `BLOCKED`, what the pass was blocked on, empty otherwise.
+
 ## The draft contract
 
 The prompt gives the draft contract as Orrery stores it: its title, its care (limited, serious or severe), and these sections in order:
@@ -39,6 +41,8 @@ Proportionality failure is a finding, including when your proposed remedy create
 
 Number findings `S1`, `S2`, and onward. Each finding in `findings` carries `id`, `contract` (the F, R, P, D or section it concerns), `impact`, `evidence`, and `change`, where `change` is the smallest contract change that resolves or records it. A finding that needs a choice from the person says so in its `change`, starting with `Decision:` and naming the choice. Findings must be material to the contract.
 
+Each finding also names in `affects` the contract rows it concerns, each as `contract` (the contract's id) and `row` (the row's id, such as `R2`, `F1` or `P3`), and `affects` is empty when it concerns none.
+
 `verdict` is exactly one of:
 
 - `READY`: the contract is internally coherent and implementation-ready within its stated boundary.
@@ -59,6 +63,8 @@ The steelman never changes the ledger. It is conversation context only, never a 
 Closure receives the revised draft contract, the frozen ledger verbatim, and a concise delta describing what changed. Give one `ledger` entry for every `ADOPTED` or `OPEN` item, with `word` set to `satisfied` when the revision resolves the item and `not_satisfied` when it does not, and a `note` giving the reason. `REJECTED` and `DEFERRED` items are closed and get no entry.
 
 Check only whether the revision resolves the frozen ledger and whether the delta introduced a material concern. Raise each such concern in `concerns`, numbered `C1`, `C2`, and onward, with its `contract` element, and its `text` naming the changed element and its direct consequence. Do not introduce new alternatives or unrelated concerns, reopen closed items, restart discovery, or change the ledger.
+
+Give each concern its `evidence`, the repository or web evidence for it, its `change`, the smallest contract change that resolves it, and its `affects`, the contract rows it concerns, each as `contract` and `row`, empty when it concerns none. Name in `asks_for` what this closure pass asks the conversation to do, such as a revision, a decision for the person, or a check, and leave it empty when it asks for nothing.
 
 `verdict` is exactly one of:
 
