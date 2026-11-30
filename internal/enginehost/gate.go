@@ -12,6 +12,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/redact"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // gateHoldersName is the subdirectory of a gate's state directory that holds the holder directories, as the gate's Host
@@ -54,14 +55,16 @@ type gateRun struct {
 }
 
 // gateResult is how a gate ended: its exit status, whether Limit killed it, how many of its processes its scope's memory
-// cap killed, the last bytes it printed on stdout and on stderr, the key lines of its whole output, the members of the
-// grant the attempt that produced it held, and the gate's holder directory. The holder directory keeps the gate's exit
-// record until its caller clears it. A cap's kills are also the last line of Stderr, as the holder records them. A
-// gate whose holder an older orrery ran has no key lines.
+// cap killed, what the gate cost its scope, the last bytes it printed on stdout and on stderr, the key lines of its whole
+// output, the members of the grant the attempt that produced it held, and the gate's holder directory. The holder
+// directory keeps the gate's exit record until its caller clears it. A cap's kills are also the last line of Stderr, as
+// the holder records them. A gate whose holder an older orrery ran has no key lines. Cost is nil unless the gate ended on
+// its own and its exit record measured it, so a gate that did not end on its own reads as not measured.
 type gateResult struct {
 	Exit        int
 	TimedOut    bool
 	MemoryKills int
+	Cost        *store.GateCost
 	Stdout      string
 	Stderr      string
 	KeyLines    []string
@@ -522,9 +525,9 @@ func gateEndedOnItsOwn(exit hostexec.Exit) bool {
 // gateExitResult returns the result of a gate that ended on its own with exit, under the grant held in plan's holder
 // directory. Its Stdout and Stderr are the tails of the two streams, kept apart and each redacted, and its KeyLines are
 // the key lines of the record, each redacted, so nothing stored, shown, judged or sent back from the gate holds a
-// listed credential.
+// listed credential. Its Cost is the cost the record gave, when the gate ended on its own and the record measured one.
 func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateResult {
-	return gateResult{
+	result := gateResult{
 		Exit:        exit.Code,
 		TimedOut:    exit.Reason == hostexec.ReasonLimit,
 		MemoryKills: exit.MemoryKills,
@@ -534,6 +537,10 @@ func gateExitResult(held grants.Grant, plan gatePlan, exit hostexec.Exit) gateRe
 		Members:     held.Members,
 		Holder:      plan.dir,
 	}
+	if gateEndedOnItsOwn(exit) && exit.Cost != nil {
+		result.Cost = &store.GateCost{CPUUsec: exit.Cost.CPUUsec, PeakBytes: exit.Cost.PeakBytes}
+	}
+	return result
 }
 
 // gateRedactTail redacts a stream's tail with redact.CutTail when the tail is at least size bytes. The holder keeps at

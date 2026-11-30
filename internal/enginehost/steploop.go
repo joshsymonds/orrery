@@ -1194,7 +1194,7 @@ func stepLoopRecord(round int, c stepCheck) store.StepCheck {
 // memory cap killed, when it killed any. An exit of store.EnvironmentExit says what that exit means by convention, so
 // the session reads that the gate blamed its environment rather than the change, and that returning again runs it
 // again. Its Stdout and Stderr keep the newest stepGateCheckTail bytes of the gate's two streams apart (see
-// stepCheckTail).
+// stepCheckTail). Its Cost is the gate's measured cost, nil when it was not measured.
 func stepLoopGateCheck(round int, result gateResult, limit time.Duration) store.StepCheck {
 	check := store.StepCheck{
 		Round:  round,
@@ -1202,6 +1202,7 @@ func stepLoopGateCheck(round int, result gateResult, limit time.Duration) store.
 		OK:     !result.TimedOut && result.Exit == 0,
 		Stdout: stepCheckTail(result.Stdout),
 		Stderr: stepCheckTail(result.Stderr),
+		Cost:   result.Cost,
 	}
 	switch {
 	case result.TimedOut:

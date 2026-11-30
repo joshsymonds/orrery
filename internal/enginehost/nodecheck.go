@@ -458,6 +458,7 @@ func (n *NodeChecks) end(
 		ended.Stdout = result.Stdout
 		ended.Stderr = result.Stderr
 		ended.KeyLines = result.KeyLines
+		ended.Cost = result.Cost
 	}
 	cleanErr := errors.Join(
 		removeStepWorktree(context.WithoutCancel(ctx), host, repo, worktree),

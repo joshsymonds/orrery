@@ -265,6 +265,7 @@ func (c evidenceCapture) end(
 		holder = result.Holder
 		capture.Exit = result.Exit
 		capture.TimedOut = result.TimedOut
+		capture.Cost = result.Cost
 		switch {
 		case result.TimedOut:
 			capture.NotCaptured = evidenceCaptureKilled
