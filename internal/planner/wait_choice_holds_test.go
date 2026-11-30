@@ -47,7 +47,7 @@ func cutoverWait(decision string, seq int64, check, longest time.Duration) store
 		Epic: runnerEpicID, Seq: seq, For: "main",
 		Until:    []store.WaitCondition{{Repository: runnerRepo, Ref: "main", Path: "docs/contract.md"}},
 		Decision: decision, Start: claimedAt(), Check: check, Max: longest,
-		NextCheck: claimedAt().Add(check), Deadline: claimedAt().Add(longest), State: "standing",
+		NextCheck: claimedAt().Add(check), Deadline: claimedAt().Add(longest), Seen: []string{}, State: "standing",
 	}
 }
 

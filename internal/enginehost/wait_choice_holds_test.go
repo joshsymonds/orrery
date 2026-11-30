@@ -51,8 +51,8 @@ func answerHold(t *testing.T, client enginev1connect.EpicsClient, choice, check,
 	return err
 }
 
-// standingWaitOf returns the standing wait of epicServiceID, and fails the test when it holds none.
-func standingWaitOf(t *testing.T, st *store.Store) store.Wait {
+// answeredWaitOf returns the standing wait of epicServiceID, and fails the test when it holds none.
+func answeredWaitOf(t *testing.T, st *store.Store) store.Wait {
 	t.Helper()
 	wait, found, err := st.StandingWait(t.Context(), epicServiceID)
 	if err != nil || !found {
@@ -73,7 +73,7 @@ func TestWaitChoiceHoldsAnswerEpic(t *testing.T) {
 		if err := answerHold(t, client, "hold", "5m", "1h"); err != nil {
 			t.Fatalf("AnswerEpic with check 5m and max 1h: %v", err)
 		}
-		wait := standingWaitOf(t, st)
+		wait := answeredWaitOf(t, st)
 		if wait.Decision != "A1" || wait.Check != 5*time.Minute || wait.Max != time.Hour || wait.For != "main" {
 			t.Errorf("standing wait = decision %s check %s max %s for %q, want A1 with check 5m, max 1h, for main",
 				wait.Decision, wait.Check, wait.Max, wait.For)
@@ -85,7 +85,7 @@ func TestWaitChoiceHoldsAnswerEpic(t *testing.T) {
 		if err := answerHold(t, client, "hold", "", ""); err != nil {
 			t.Fatalf("AnswerEpic without times: %v", err)
 		}
-		wait := standingWaitOf(t, st)
+		wait := answeredWaitOf(t, st)
 		if wait.Check != store.DefaultWaitCheck || wait.Max != store.DefaultWaitMax {
 			t.Errorf("standing wait check %s max %s, want the defaults %s and %s",
 				wait.Check, wait.Max, store.DefaultWaitCheck, store.DefaultWaitMax)
