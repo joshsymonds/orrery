@@ -16,6 +16,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsListRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.BringBackRequest
@@ -146,7 +147,6 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry as RouteRegistry
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteSeat as RouteSeatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesSetContextAccountRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SeenRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.SendKeysRequest
@@ -534,17 +534,17 @@ data class LlmSeat(
     val modelMapEnvFile: String,
 )
 
-/**
- * One context that chooses seats: [defaultSeat] when no entry in [models] names the request's model, and [account],
- * whose token the context's forward seats send. An empty [account] means the session's own login.
- */
-data class LlmContext(val id: String, val defaultSeat: String, val models: Map<String, String>, val account: String)
+/** One context that chooses seats: [defaultSeat] when no entry in [models] names the request's model. */
+data class LlmContext(val id: String, val defaultSeat: String, val models: Map<String, String>)
 
 /** The route registry: the context a request uses when it names none, and the seats and contexts among which it chooses. */
 data class LlmRoutes(val defaultContext: String, val seats: List<LlmSeat>, val contexts: List<LlmContext>)
 
-/** The accounts the server stores, and the route registry they are used in. */
-data class LlmAccounts(val accounts: List<LlmAccount>, val routes: LlmRoutes)
+/**
+ * The accounts the server stores, the id of the default account, which is empty when the caller's own login is the
+ * default, and the route registry the accounts are used in.
+ */
+data class LlmAccounts(val accounts: List<LlmAccount>, val defaultAccount: String, val routes: LlmRoutes)
 
 /**
  * One reading of a usage limit for [account] and [claim], as the ledger keeps it. [utilization] is the share of the
@@ -1616,11 +1616,15 @@ class OrreryClient(
         return response.sessionsList.map { it.toEpicUsageSession() }
     }
 
-    /** The LLM accounts the server stores, then the route registry. A failed read throws, as [pools] does. */
+    /**
+     * The LLM accounts the server stores, their default account, then the route registry. A failed read throws, as
+     * [pools] does.
+     */
     fun llmAccounts(): LlmAccounts {
         val response = call(write = false) { standard.accounts.list(AccountsListRequest.getDefaultInstance(), CLIENT_HEADERS) }
         return LlmAccounts(
             accounts = response.accountsList.map { it.toLlmAccount() },
+            defaultAccount = response.defaultAccount,
             routes = llmRoutes(),
         )
     }
@@ -1676,14 +1680,12 @@ class OrreryClient(
         }
     }
 
-    /**
-     * Sets the account [context]'s forward seats send to [account], or to the session's own login when [account] is
-     * empty. Answers with the route registry as it stands after the change. A write, so it is never retried.
-     */
-    fun setContextAccount(context: String, account: String): LlmWrite<LlmRoutes> {
-        val request = RoutesSetContextAccountRequest.newBuilder().setContext(context).setAccount(account).build()
+    /** Makes the account [id] the default account. A write, so it is never retried. */
+    fun setDefaultAccount(id: String): LlmWrite<Unit> {
+        val request = AccountsSetDefaultRequest.newBuilder().setAccount(id).build()
         return llmWrite {
-            call(write = true) { standard.routes.setContextAccount(request, CLIENT_HEADERS) }.registry.toLlmRoutes()
+            call(write = true) { standard.accounts.setDefault(request, CLIENT_HEADERS) }
+            Unit
         }
     }
 
@@ -2617,7 +2619,7 @@ class OrreryClient(
         )
 
     private fun RouteContextProto.toLlmContext(): LlmContext =
-        LlmContext(id = id, defaultSeat = defaultSeat, models = modelsMap.toMap(), account = account)
+        LlmContext(id = id, defaultSeat = defaultSeat, models = modelsMap.toMap())
 
     private fun PaneProto.toPane(): Pane =
         Pane(

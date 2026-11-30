@@ -16,11 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.LlmAccount
-import io.github.joshsymonds.orrery.api.LlmAccounts
-import io.github.joshsymonds.orrery.api.LlmContext
-import io.github.joshsymonds.orrery.api.LlmRoutes
 import io.github.joshsymonds.orrery.api.LlmSeat
 import io.github.joshsymonds.orrery.api.LlmWrite
 import io.github.joshsymonds.orrery.api.OrreryClient
@@ -34,14 +30,8 @@ import java.io.IOException
 /** The page's note when a write got no answer: the accounts are read again, and show what stands. */
 private const val NO_ANSWER = "Could not tell whether that landed: no answer came. This is what stands now."
 
-/** The name of the login a context with no account sends its forward seats with. */
-private const val OWN_LOGIN = "the session's own login"
-
 /** The auth mode whose seats go to an AWS region rather than to an upstream URL. */
 private const val SIGV4 = "sigv4"
-
-/** The end of a refusal's note about a removal that is in use. */
-private const val MOVE_FIRST = "Move them to another account first, then remove it. Nothing changed."
 
 /** The sheet an act of the accounts page is open on. */
 sealed interface ActSheet {
@@ -54,18 +44,15 @@ sealed interface ActSheet {
     /** Remove's ask, which sends nothing until its Remove is tapped. */
     data class ConfirmRemove(val account: LlmAccount) : ActSheet
 
-    /** A context's ›: the session's own login, then every account, one of which the context sends with. */
-    data class Pick(val context: LlmContext) : ActSheet
-
     /** The Seats row's ›: every seat. */
     data object Seats : ActSheet
 }
 
 /**
  * The acts of the accounts page: the writes its sheets send, and what each answer does. A Done is applied to the page
- * through [onRenamed], [onRemoved] or [onRouted]. A refusal is worded for the sheet it came from. A write that got no
- * answer, or never reached the server, closes its sheet, notes that nothing is known, and calls [onNoAnswer], which
- * reads the accounts again. A send runs in [scope], so dismissing its sheet does not cancel it.
+ * through [onRenamed] or [onRemoved]. A refusal is worded for the sheet it came from. A write that got no answer, or
+ * never reached the server, closes its sheet, notes that nothing is known, and calls [onNoAnswer], which reads the
+ * accounts again. A send runs in [scope], so dismissing its sheet does not cancel it.
  *
  * [sheet] is the sheet open now, [note] what it says after a refusal, and [sending] whether one of its sends is out.
  * An answer to a send whose sheet has since closed still applies to the page, but says nothing on another sheet.
@@ -75,7 +62,6 @@ class AccountActs internal constructor(
     private val scope: CoroutineScope,
     private val onRenamed: (LlmAccount) -> Unit,
     private val onRemoved: (String) -> Unit,
-    private val onRouted: (LlmRoutes) -> Unit,
     private val onNoAnswer: () -> Unit,
 ) {
     var sheet: ActSheet? by mutableStateOf(null)
@@ -131,25 +117,7 @@ class AccountActs internal constructor(
                     onRemoved(account.id)
                     finish(token)
                 }
-                is LlmWrite.Refused -> {
-                    val inUse = if (answer.code == Code.FAILED_PRECONDITION) inUseNote(account) else null
-                    refuse(token, inUse ?: "Not removed: ${answer.reason} Nothing changed.")
-                }
-                LlmWrite.NoAnswer -> noAnswer(token)
-            }
-        }
-    }
-
-    /** Sets [context]'s forward seats to send with [account], an id, or with the session's own login when empty. */
-    fun setContextAccount(context: LlmContext, account: String) {
-        val token = begin() ?: return
-        scope.launch {
-            when (val answer = write { client.setContextAccount(context.id, account) }) {
-                is LlmWrite.Done -> {
-                    onRouted(answer.answer)
-                    finish(token)
-                }
-                is LlmWrite.Refused -> refuse(token, "Not set: ${answer.reason} Nothing changed.")
+                is LlmWrite.Refused -> refuse(token, "Not removed: ${answer.reason} Nothing changed.")
                 LlmWrite.NoAnswer -> noAnswer(token)
             }
         }
@@ -162,21 +130,6 @@ class AccountActs internal constructor(
         } catch (error: IOException) {
             LlmWrite.NoAnswer
         }
-
-    /**
-     * The note for a removal the server refused as in use: every context that holds the account, read afresh. Null
-     * when the read fails or names none, since then the refusal's own reason is all there is to say.
-     */
-    private suspend fun inUseNote(account: LlmAccount): String? {
-        val contexts = try {
-            withContext(Dispatchers.IO) { client.llmRoutes().contexts }
-        } catch (error: IOException) {
-            return null
-        }
-        val holders = contexts.filter { it.account == account.id }.map { it.id }
-        if (holders.isEmpty()) return null
-        return "${account.name} is in use by ${prose(holders)}. $MOVE_FIRST"
-    }
 
     /** Starts a send for the sheet open now, or returns null while one of its sends is out. */
     private fun begin(): Int? {
@@ -206,20 +159,15 @@ class AccountActs internal constructor(
     }
 }
 
-/** Names as prose: "a", "a and b", then "a, b and c". */
-private fun prose(names: List<String>): String =
-    if (names.size <= 1) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()
-
-/** The sheet [acts] has open, if any, drawn over the page whose [accounts] it acts on. */
+/** The sheet [acts] has open, if any, drawn over the page whose route [seats] it lists. */
 @Composable
-fun AccountActsSheet(acts: AccountActs, accounts: LlmAccounts) {
+fun AccountActsSheet(acts: AccountActs, seats: List<LlmSeat>) {
     when (val open = acts.sheet) {
         null -> Unit
         is ActSheet.Menu -> MenuSheet(open.account, acts)
         is ActSheet.Rename -> RenameSheet(open.account, acts)
         is ActSheet.ConfirmRemove -> RemoveSheet(open.account, acts)
-        is ActSheet.Pick -> PickSheet(open.context, accounts.accounts, acts)
-        ActSheet.Seats -> SeatsSheet(accounts.routes.seats, acts)
+        ActSheet.Seats -> SeatsSheet(seats, acts)
     }
 }
 
@@ -312,43 +260,6 @@ private fun RemoveSheet(account: LlmAccount, acts: AccountActs) {
             Text("Remove", color = OrreryTokens.Role.bad)
         }
     }
-}
-
-@Composable
-private fun PickSheet(context: LlmContext, accounts: List<LlmAccount>, acts: AccountActs) {
-    ActSheetFrame(tag = "act-pick", onDismiss = acts::close) {
-        SheetTitle("Account for ${context.id}")
-        PickRow(
-            tag = "pick-own",
-            title = OWN_LOGIN,
-            current = context.account.isEmpty(),
-            enabled = !acts.sending,
-        ) {
-            acts.setContextAccount(context, "")
-        }
-        accounts.forEach { account ->
-            PickRow(
-                tag = "pick-${account.id}",
-                title = account.name,
-                current = context.account == account.id,
-                enabled = !acts.sending,
-            ) {
-                acts.setContextAccount(context, account.id)
-            }
-        }
-        SheetNote(acts)
-    }
-}
-
-/** One choice of the Pick sheet: a row that picks it when [enabled], marked "now" when it is the context's account. */
-@Composable
-private fun PickRow(tag: String, title: String, current: Boolean, enabled: Boolean, onPick: () -> Unit) {
-    ListItem(
-        title = title,
-        supporting = if (current) "now" else "",
-        modifier = Modifier.testTag(tag),
-        onClick = if (enabled) onPick else null,
-    )
 }
 
 @Composable

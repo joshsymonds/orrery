@@ -9,12 +9,12 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRemoveResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsRenameResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.AccountsSetDefaultResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteContext as RouteContextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteRegistry as RouteRegistryProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RouteSeat as RouteSeatProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesGetResponse
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesSetContextAccountRequest
-import io.github.joshsymonds.orrery.gen.orrery.v1.RoutesSetContextAccountResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -25,7 +25,11 @@ class OrreryClientAccountsTest {
         FakeOrreryServer().use { server ->
             server.respond(
                 ACCOUNTS_LIST,
-                AccountsListResponse.newBuilder().addAccounts(WORK_ACCOUNT).addAccounts(HOME_ACCOUNT).build(),
+                AccountsListResponse.newBuilder()
+                    .addAccounts(WORK_ACCOUNT)
+                    .addAccounts(HOME_ACCOUNT)
+                    .setDefaultAccount("acct-example-1")
+                    .build(),
             )
             server.respond(ROUTES_GET, RoutesGetResponse.newBuilder().setRegistry(MAIN_REGISTRY).build())
 
@@ -34,6 +38,7 @@ class OrreryClientAccountsTest {
             assertEquals(
                 LlmAccounts(
                     accounts = listOf(WORK_LLM_ACCOUNT, HOME_LLM_ACCOUNT),
+                    defaultAccount = "acct-example-1",
                     routes = MAIN_LLM_ROUTES,
                 ),
                 view,
@@ -129,39 +134,19 @@ class OrreryClientAccountsTest {
     }
 
     @Test
-    fun setContextAccountSendsTheContextAndAccountAndAnswersTheRegistry() {
+    fun setDefaultAccountSendsTheAccountIdAndAnswersDone() {
         FakeOrreryServer().use { server ->
-            server.respond(
-                ROUTES_SET_CONTEXT_ACCOUNT,
-                RoutesSetContextAccountResponse.newBuilder().setRegistry(MAIN_REGISTRY).build(),
-            )
+            server.respond(ACCOUNTS_SET_DEFAULT, AccountsSetDefaultResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).setContextAccount(context = "ctx-main", account = "acct-example-2")
+            val result = OrreryClient(server.baseUrl).setDefaultAccount("acct-example-2")
 
-            assertEquals(LlmWrite.Done(MAIN_LLM_ROUTES), result)
+            assertEquals(LlmWrite.Done(Unit), result)
             val request = server.requests.single()
-            assertRequest(ROUTES_SET_CONTEXT_ACCOUNT, request)
+            assertRequest(ACCOUNTS_SET_DEFAULT, request)
             assertEquals(
-                RoutesSetContextAccountRequest.newBuilder().setContext("ctx-main").setAccount("acct-example-2").build(),
-                RoutesSetContextAccountRequest.parseFrom(request.body),
+                AccountsSetDefaultRequest.newBuilder().setAccount("acct-example-2").build(),
+                AccountsSetDefaultRequest.parseFrom(request.body),
             )
-        }
-    }
-
-    @Test
-    fun setContextAccountWithNoAccountSendsAnEmptyAccountForTheSessionsOwnLogin() {
-        FakeOrreryServer().use { server ->
-            server.respond(
-                ROUTES_SET_CONTEXT_ACCOUNT,
-                RoutesSetContextAccountResponse.newBuilder().setRegistry(OWN_LOGIN_REGISTRY).build(),
-            )
-
-            val result = OrreryClient(server.baseUrl).setContextAccount(context = "ctx-own", account = "")
-
-            assertEquals(LlmWrite.Done(OWN_LOGIN_LLM_ROUTES), result)
-            val sent = RoutesSetContextAccountRequest.parseFrom(server.requests.single().body)
-            assertEquals("ctx-own", sent.context)
-            assertEquals("", sent.account)
         }
     }
 
@@ -234,7 +219,7 @@ class OrreryClientAccountsTest {
         const val ACCOUNTS_RENAME = "/orrery.v1.Accounts/Rename"
         const val ACCOUNTS_REMOVE = "/orrery.v1.Accounts/Remove"
         const val ROUTES_GET = "/orrery.v1.Routes/Get"
-        const val ROUTES_SET_CONTEXT_ACCOUNT = "/orrery.v1.Routes/SetContextAccount"
+        const val ACCOUNTS_SET_DEFAULT = "/orrery.v1.Accounts/SetDefault"
 
         /** An invented token in the shape of a Claude OAuth token. It is sent once and asserted on, never logged. */
         const val EXAMPLE_TOKEN = "sk-ant-oat01-example-token"
@@ -302,8 +287,7 @@ class OrreryClientAccountsTest {
                     .setId("ctx-main")
                     .setDefaultSeat("seat-forward")
                     .putModels("example-model-a", "seat-forward")
-                    .putModels("example-model-b", "seat-sigv4")
-                    .setAccount("acct-example-1"),
+                    .putModels("example-model-b", "seat-sigv4"),
             )
             .addContexts(
                 RouteContextProto.newBuilder()
@@ -343,9 +327,8 @@ class OrreryClientAccountsTest {
                     id = "ctx-main",
                     defaultSeat = "seat-forward",
                     models = mapOf("example-model-a" to "seat-forward", "example-model-b" to "seat-sigv4"),
-                    account = "acct-example-1",
                 ),
-                LlmContext(id = "ctx-own", defaultSeat = "seat-forward", models = emptyMap(), account = ""),
+                LlmContext(id = "ctx-own", defaultSeat = "seat-forward", models = emptyMap()),
             ),
         )
 
@@ -380,7 +363,7 @@ class OrreryClientAccountsTest {
                 ),
             ),
             contexts = listOf(
-                LlmContext(id = "ctx-own", defaultSeat = "seat-inject", models = emptyMap(), account = ""),
+                LlmContext(id = "ctx-own", defaultSeat = "seat-inject", models = emptyMap()),
             ),
         )
     }
