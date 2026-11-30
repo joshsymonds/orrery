@@ -33,9 +33,6 @@ const contractCommandsUnavailable = "contract command service unavailable"
 // contractStageUnavailable is the fixed message for a contract's keep, strike or shown when serve has no stage client.
 const contractStageUnavailable = "contract stage service unavailable"
 
-// contractAnswerUnimplemented is the fixed message for a contract's answer, which is not built yet.
-const contractAnswerUnimplemented = "answering a contract decision is not built yet"
-
 // The by names a state change of a contract carries: the owner, or a session.
 const (
 	contractByOwner   = "owner"
@@ -46,9 +43,9 @@ const (
 // unavailable. Get reads the work of an accepted contract's requirements from store and evidence, as Epics.Get reads
 // its epic: a nil store holds no epic, and a nil evidence attaches no runs. Accept, SetAside and Reopen forward to
 // commands with no caller headers, so orreryd records the owner as the one who made each change. A nil commands answers
-// them unavailable. Keep and Strike forward to stage with no caller headers, as the owner's writes, and answer the
-// contract read from the reader; Shown forwards to stage and answers the rows orreryd marked. A nil stage answers them
-// unavailable. Each forwarded call runs under timeout and is retried only while rpcretry.NeverConnected accepts its
+// them unavailable. Keep, Strike and Answer forward to stage with no caller headers, as the owner's writes, and answer
+// the contract read from the reader; Shown forwards to stage and answers the rows orreryd marked. A nil stage answers
+// them unavailable. Each forwarded call runs under timeout and is retried only while rpcretry.NeverConnected accepts its
 // error, as the epic commands are.
 type contractsServer struct {
 	reader   *store.Reader
@@ -495,12 +492,28 @@ func (c contractsServer) Shown(
 	return connect.NewResponse(&orreryv1.ContractsShownResponse{Rows: reply.Msg.GetRows()}), nil
 }
 
-// Answer answers unimplemented: answering a contract's decision is not built yet.
+// Answer forwards the owner's answer to a decision of the named contract to stage as the owner's, and answers the
+// contract as the reader holds it after the write.
 func (c contractsServer) Answer(
-	_ context.Context,
-	_ *connect.Request[orreryv1.ContractsAnswerRequest],
+	ctx context.Context,
+	req *connect.Request[orreryv1.ContractsAnswerRequest],
 ) (*connect.Response[orreryv1.ContractsAnswerResponse], error) {
-	return nil, listError(connect.CodeUnimplemented, contractAnswerUnimplemented)
+	id, decision, answer, accept := req.Msg.GetId(), req.Msg.GetDecision(), req.Msg.GetAnswer(), req.Msg.GetAccept()
+	err := c.forwardStage(ctx, func(ctx context.Context, stage enginev1connect.StageClient) error {
+		_, err := stage.AnswerDecision(ctx, connect.NewRequest(&enginev1.AnswerDecisionRequest{
+			Contract: id, Decision: decision, Answer: answer, Accept: accept,
+			Maker: &enginev1.StageMaker{Kind: store.StageMakerOwnerServe},
+		}))
+		return wrapEngine("answer", err)
+	})
+	if err != nil {
+		return nil, err
+	}
+	contract, err := c.readListing(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.ContractsAnswerResponse{Contract: contract}), nil
 }
 
 // forwardStage runs call against the stage client. A nil client answers unavailable. A call whose connection was never
