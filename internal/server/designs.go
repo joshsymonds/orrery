@@ -39,8 +39,8 @@ type designsServer struct {
 	clock   rpcretry.Clock
 }
 
-// Answer forwards the owner's answer to a question of a design to orreryd, as the owner through serve, and answers the
-// answer orreryd stored.
+// Answer forwards the owner's answer to a question of a design to orreryd, as the owner through serve, with the place
+// the answer was given at, and answers the answer orreryd stored.
 func (d designsServer) Answer(
 	ctx context.Context,
 	req *connect.Request[orreryv1.DesignsAnswerRequest],
@@ -51,7 +51,7 @@ func (d designsServer) Answer(
 	err := d.forwardStage(ctx, func(ctx context.Context, stage enginev1connect.StageClient) error {
 		var err error
 		reply, err = stage.Answer(ctx, connect.NewRequest(&enginev1.StageAnswerRequest{
-			Design: design, Question: question, Answer: answer, Accept: accept,
+			Design: design, Question: question, Answer: answer, Accept: accept, Place: req.Msg.GetPlace(),
 			Maker: &enginev1.StageMaker{Kind: store.StageMakerOwnerServe},
 		}))
 		return wrapEngine("answer", err)
@@ -290,6 +290,7 @@ func designQuestionMessages(questions []*enginev1.StageQuestion) []*orreryv1.Des
 			Answer:         question.GetAnswer(),
 			Accepted:       question.GetAccepted(),
 			Maker:          designRecordMaker(question.GetMaker()),
+			Place:          question.GetPlace(),
 			Answered:       question.GetAnswered(),
 		})
 	}
@@ -406,6 +407,7 @@ func designLogMessages(lines []store.DesignLogLine) []*orreryv1.DesignLogLine {
 			What:    line.What,
 			Ids:     line.IDs,
 			Words:   line.Words,
+			Place:   line.Place,
 		})
 	}
 	return messages

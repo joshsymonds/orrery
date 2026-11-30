@@ -116,18 +116,23 @@ func askConcerns(record store.DesignRecord, concerns []*v1.StageRowRef) ([]store
 }
 
 // Answer stores an answer to a question of a design, with the maker the request names, and returns the question as
-// stored. The maker is checked first, as checkMaker checks it. With accept the answer is the question's recommendation,
-// and the request's answer must then be empty; otherwise the answer's words are required. A line the request names
-// must be a said line of the question's thread, as checkSaidLine checks it. A question no design holds is not found,
-// and a question already answered is a failed precondition.
+// stored. The maker is checked first, as checkMaker checks it, and the place must be empty or one of the Place
+// constants. With accept the answer is the question's recommendation, and the request's answer must then be empty;
+// otherwise the answer's words are required. A line the request names must be a said line of the question's thread, as
+// checkSaidLine checks it, and the answer then keeps that line's place in place of the request's. The answer is stored
+// beside its maker with its place. A question no design holds is not found, and a question already answered is a failed
+// precondition.
 func (s *Service) Answer(
 	ctx context.Context,
 	req *connect.Request[v1.StageAnswerRequest],
 ) (*connect.Response[v1.StageAnswerResponse], error) {
 	design, seq, answer, accept := req.Msg.GetDesign(), req.Msg.GetQuestion(), req.Msg.GetAnswer(), req.Msg.GetAccept()
-	line := req.Msg.GetLine()
+	line, place := req.Msg.GetLine(), req.Msg.GetPlace()
 	maker, answerer, err := s.checkMaker(ctx, req.Header(), req.Msg.GetMaker())
 	if err != nil {
+		return nil, err
+	}
+	if err := checkPlace(place); err != nil {
 		return nil, err
 	}
 	question, err := s.cfg.Store.DesignQuestion(ctx, design, seq)
@@ -150,10 +155,14 @@ func (s *Service) Answer(
 		if err != nil {
 			return nil, err
 		}
+		place, err = s.saidLinePlace(ctx, design, line)
+		if err != nil {
+			return nil, err
+		}
 	}
 	stored, err := s.cfg.Store.AnswerDesignQuestion(ctx, store.DesignQuestion{
 		Design: design, Seq: seq, Answer: answer, Accepted: accept, Maker: maker, Answerer: answerer,
-		Answered: s.cfg.Now(),
+		Answered: s.cfg.Now(), Place: place,
 	})
 	switch {
 	case errors.Is(err, store.ErrQuestionAnswered):
@@ -170,6 +179,22 @@ func (s *Service) Answer(
 		return nil, err
 	}
 	return connect.NewResponse(&v1.StageAnswerResponse{Question: stageQuestionOf(stored)}), nil
+}
+
+// saidLinePlace returns the place the owner gave the said line numbered line of design's log, which is "" when the
+// line's words were given at no place. checkSaidLine has checked the line, and the log keeps every line it appends, so
+// a line the log does not hold is an internal error, as is a failed read.
+func (s *Service) saidLinePlace(ctx context.Context, design string, line int64) (string, error) {
+	lines, err := s.cfg.Store.DesignLog(ctx, design)
+	if err != nil {
+		return "", internalError(fmt.Errorf("read log of design %s: %w", design, err))
+	}
+	for _, logged := range lines {
+		if logged.Seq == line {
+			return logged.Place, nil
+		}
+	}
+	return "", internalError(fmt.Errorf("find said line %d of design %s", line, design))
 }
 
 // readDesign returns the record of the design the id names, which is a stored design or a contract that reads as a
@@ -195,8 +220,8 @@ func designHolds(record store.DesignRecord, contract string) bool {
 	return false
 }
 
-// stageQuestionOf returns the StageQuestion of question as the store holds it. Its answer, accepted flag, maker and
-// answered time are set once it is answered, and empty or zero while it is open.
+// stageQuestionOf returns the StageQuestion of question as the store holds it. Its answer, accepted flag, maker, place
+// and answered time are set once it is answered, and empty or zero while it is open.
 func stageQuestionOf(question store.DesignQuestion) *v1.StageQuestion {
 	message := &v1.StageQuestion{
 		Id: question.Seq, Contract: question.Contract, Text: question.Text, Options: question.Options,
@@ -212,6 +237,7 @@ func stageQuestionOf(question store.DesignQuestion) *v1.StageQuestion {
 		Kind: question.Maker.Kind, Quote: question.Maker.Quote, Reason: question.Maker.Reason,
 		Delegation: question.Maker.Delegation,
 	}
+	message.Place = question.Place
 	message.Answered = question.Answered.Unix()
 	return message
 }
