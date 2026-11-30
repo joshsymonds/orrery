@@ -56,7 +56,7 @@ func TestDesignHeldEpicStoredHeld(t *testing.T) {
 			proposeAcceptInDesign(t, s, heldContract, "Held contract", contractProposedAt+60)
 			for _, predecessor := range tc.predecessors {
 				if err := s.AddDesignEdge(
-					ctx, heldDesign, heldContract, predecessor, time.Unix(contractProposedAt+80, 0),
+					ctx, heldDesign, heldContract, predecessor, "", time.Unix(contractProposedAt+80, 0),
 				); err != nil {
 					t.Fatalf("AddDesignEdge after %s: %v", predecessor, err)
 				}
@@ -111,7 +111,7 @@ func TestDesignHeldEpicNoPredecessorStartsAsToday(t *testing.T) {
 					designProposal("/work/synthetic-repo", "Idle contract", contractProposedAt+5),
 				)
 				if err := s.AddDesignEdge(
-					t.Context(), heldDesign, idleContract, heldContract, time.Unix(contractProposedAt+10, 0),
+					t.Context(), heldDesign, idleContract, heldContract, "", time.Unix(contractProposedAt+10, 0),
 				); err != nil {
 					t.Fatalf("AddDesignEdge: %v", err)
 				}
@@ -167,7 +167,7 @@ func TestDesignHeldEpicPredecessorPhaseDecidesHold(t *testing.T) {
 			}
 			proposeAcceptInDesign(t, s, heldContract, "Held contract", contractProposedAt+40)
 			if err := s.AddDesignEdge(
-				ctx, heldDesign, heldContract, predecessor, time.Unix(contractProposedAt+60, 0),
+				ctx, heldDesign, heldContract, predecessor, "", time.Unix(contractProposedAt+60, 0),
 			); err != nil {
 				t.Fatalf("AddDesignEdge: %v", err)
 			}

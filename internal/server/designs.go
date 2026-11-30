@@ -438,15 +438,25 @@ func conversationDesigns(designs []*orreryv1.Design, conversation string) []*orr
 // designContractMessage converts a contract of a design to its DesignContract, copying every field.
 func designContractMessage(contract store.DesignContract) *orreryv1.DesignContract {
 	return &orreryv1.DesignContract{
-		Id:         contract.ID,
-		Title:      contract.Title,
-		Repository: contract.Repository,
-		State:      contract.State,
-		Position:   contract.Position,
-		After:      contract.After,
-		Epic:       contract.Epic,
-		EpicPhase:  contract.EpicPhase,
+		Id:          contract.ID,
+		Title:       contract.Title,
+		Repository:  contract.Repository,
+		State:       contract.State,
+		Position:    contract.Position,
+		After:       contract.After,
+		Epic:        contract.Epic,
+		EpicPhase:   contract.EpicPhase,
+		StartsAfter: designStartsAfterMessages(contract.StartsAfter),
 	}
+}
+
+// designStartsAfterMessages converts each edge a contract starts after to its DesignStartAfter, in the order given.
+func designStartsAfterMessages(edges []store.DesignEdgeReason) []*orreryv1.DesignStartAfter {
+	messages := make([]*orreryv1.DesignStartAfter, 0, len(edges))
+	for _, edge := range edges {
+		messages = append(messages, &orreryv1.DesignStartAfter{After: edge.After, Reason: edge.Reason})
+	}
+	return messages
 }
 
 // newDesignsHandler returns the path and handler of the Designs service, reading designs from reader and forwarding
