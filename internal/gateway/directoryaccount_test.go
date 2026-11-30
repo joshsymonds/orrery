@@ -264,7 +264,8 @@ func wantBearer(t *testing.T, got seenRequest, want string) {
 func wantCallerCredential(t *testing.T, got seenRequest) {
 	t.Helper()
 
-	if authorization := got.header.Values("Authorization"); !slices.Equal(authorization, []string{callerAuthorization}) {
+	authorization := got.header.Values("Authorization")
+	if !slices.Equal(authorization, []string{callerAuthorization}) {
 		t.Errorf("upstream Authorization = %q; want the caller's %q", authorization, callerAuthorization)
 	}
 	if v := got.header.Get("X-Api-Key"); v != callerKeyHeader {
