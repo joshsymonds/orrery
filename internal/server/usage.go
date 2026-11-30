@@ -13,9 +13,8 @@ import (
 // usageUnavailable is the fixed message for a usage read when serve has no ledger reader.
 const usageUnavailable = "usage ledger unavailable"
 
-// usageServer answers orrery.v1.Usage from the ledger reader. A nil ledger answers each read unavailable. The account and
-// directory reads are not served yet, so the embedded Unimplemented handler answers each of them CodeUnimplemented,
-// naming the rpc.
+// usageServer answers orrery.v1.Usage from the ledger reader. A nil ledger answers each read unavailable. The account
+// spend read is not served yet, so the embedded Unimplemented handler answers it CodeUnimplemented, naming the rpc.
 type usageServer struct {
 	orreryv1connect.UnimplementedUsageHandler
 	ledger   *ledger.Reader

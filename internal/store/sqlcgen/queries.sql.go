@@ -6167,6 +6167,38 @@ func (q *Queries) ListArchivedRows(ctx context.Context) ([]ArchivedRow, error) {
 	return items, nil
 }
 
+const listBilledAccountSeats = `-- name: ListBilledAccountSeats :many
+SELECT id, seat FROM llm_accounts WHERE kind = 'billed' AND seat <> '' ORDER BY id
+`
+
+type ListBilledAccountSeatsRow struct {
+	ID   string
+	Seat string
+}
+
+func (q *Queries) ListBilledAccountSeats(ctx context.Context) ([]ListBilledAccountSeatsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBilledAccountSeats)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBilledAccountSeatsRow
+	for rows.Next() {
+		var i ListBilledAccountSeatsRow
+		if err := rows.Scan(&i.ID, &i.Seat); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBuildEpics = `-- name: ListBuildEpics :many
 SELECT epics.id FROM epics
 WHERE epics.base <> '' AND epics.phase NOT IN ('met_at_base', 'clean', 'ended_with_gaps', 'released', 'done', 'stopped',
@@ -13419,6 +13451,51 @@ func (q *Queries) ListStepBlocks(ctx context.Context, arg ListStepBlocksParams) 
 	for rows.Next() {
 		var i ListStepBlocksRow
 		if err := rows.Scan(&i.At, &i.Payload); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStepEpicsOfClaudeSessions = `-- name: ListStepEpicsOfClaudeSessions :many
+SELECT DISTINCT sessions.claude_session, steps.epic
+FROM steps JOIN sessions ON sessions.id = steps.id
+WHERE sessions.claude_session IN (/*SLICE:claude_sessions*/?)
+ORDER BY sessions.claude_session, steps.epic
+`
+
+type ListStepEpicsOfClaudeSessionsRow struct {
+	ClaudeSession string
+	Epic          string
+}
+
+func (q *Queries) ListStepEpicsOfClaudeSessions(ctx context.Context, claudeSessions []string) ([]ListStepEpicsOfClaudeSessionsRow, error) {
+	query := listStepEpicsOfClaudeSessions
+	var queryParams []interface{}
+	if len(claudeSessions) > 0 {
+		for _, v := range claudeSessions {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:claude_sessions*/?", strings.Repeat(",?", len(claudeSessions))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:claude_sessions*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListStepEpicsOfClaudeSessionsRow
+	for rows.Next() {
+		var i ListStepEpicsOfClaudeSessionsRow
+		if err := rows.Scan(&i.ClaudeSession, &i.Epic); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -154,6 +154,27 @@ func (r *Reader) Accounts(ctx context.Context) ([]Account, error) {
 	return accounts, err
 }
 
+// BilledSeats returns the id of the billed account that names each seat, keyed by seat. A seat no billed account names
+// has no entry. It returns an error that matches ErrUnavailable when the file is missing or the database is busy.
+func (r *Reader) BilledSeats(ctx context.Context) (map[string]string, error) {
+	var seats map[string]string
+	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+		rows, readErr := queries.ListBilledAccountSeats(ctx)
+		if readErr != nil {
+			return fmt.Errorf("list billed seats: %w", readErr)
+		}
+		seats = make(map[string]string, len(rows))
+		for _, row := range rows {
+			seats[row.Seat] = row.ID
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return seats, nil
+}
+
 // readAccounts returns every account, oldest first and ties by id, read with queries. Its query selects no token.
 func readAccounts(ctx context.Context, queries *sqlcgen.Queries) ([]Account, error) {
 	rows, err := queries.ListLLMAccounts(ctx)
