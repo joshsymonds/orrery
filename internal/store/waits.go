@@ -43,6 +43,13 @@ type WaitSpec struct {
 	Max   time.Duration
 }
 
+// WaitTimes are the check and the max an answer names for the wait its choice holds the epic to. Each is zero for none,
+// so the choice's own time applies, or the default when the choice names none either.
+type WaitTimes struct {
+	Check time.Duration
+	Max   time.Duration
+}
+
 // Wait is a standing wait of an epic, as its row holds it: the spec it was made from, the decision that made it, when it
 // started, when it is checked next and when its deadline falls, how many checks and wakes it has had, and its state.
 // DeadlineQuestion is the seq of the question the deadline asked, 0 when none did.
@@ -259,7 +266,7 @@ func wholeSeconds(d time.Duration) int64 {
 //
 // A condition that names the acting epic, or an epic no store holds, is a RefusalError, and writes nothing.
 func takeWait(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
-	if err := refuseWaitConditions(ctx, queries, action); err != nil {
+	if err := refuseWaitConditions(ctx, queries, action.Epic, action.Wait.Until); err != nil {
 		return err
 	}
 	start := at.Unix()
@@ -293,14 +300,53 @@ func takeWait(ctx context.Context, queries *sqlcgen.Queries, action PlannerActio
 	return insertTell(ctx, queries, action.Epic, waitTell(action.Wait.For, action.Wait.Until, next, deadline), at)
 }
 
-// refuseWaitConditions returns the RefusalError of the first condition of action's wait that names the epic action acts
-// on, or an epic that no store holds. A condition that names no epic is not checked here.
-func refuseWaitConditions(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction) error {
-	for i, condition := range action.Wait.Until {
+// insertAnswerWait stores the wait an answer to a question holds the epic to, decided by decision and starting at at,
+// in the caller's write. The epic's standing wait, if it has one, ends in the same write, decided by decision too,
+// since an epic holds one standing wait at a time. The answer adds no trigger and no tell: the wait's first check is
+// what wakes the planner.
+func insertAnswerWait(
+	ctx context.Context, queries *sqlcgen.Queries, epic, decision string, spec WaitSpec, at time.Time,
+) error {
+	if err := endStandingWait(ctx, queries, epic, decision, at); err != nil {
+		return err
+	}
+	_, _, err := insertStandingWait(ctx, queries, epic, decision, spec, at.Unix())
+	return err
+}
+
+// insertStandingWait stores spec as a standing wait of epic, decided by decision and starting at start, in the caller's
+// write. Its next check is start plus its check, and its deadline start plus its max. It returns those two times as
+// unix seconds, so a tell can name them. The wait takes the seq after the epic's highest.
+func insertStandingWait(
+	ctx context.Context, queries *sqlcgen.Queries, epic, decision string, spec WaitSpec, start int64,
+) (int64, int64, error) {
+	highest, err := queries.MaxEpicWaitSeq(ctx, epic)
+	if err != nil {
+		return 0, 0, fmt.Errorf("read waits of epic %s: %w", epic, err)
+	}
+	until, err := encodeList(spec.Until)
+	if err != nil {
+		return 0, 0, fmt.Errorf("until of wait of decision %s of epic %s: %w", decision, epic, err)
+	}
+	check, maxWait := wholeSeconds(spec.Check), wholeSeconds(spec.Max)
+	next, deadline := start+check, start+maxWait
+	if err = queries.InsertEpicWait(ctx, sqlcgen.InsertEpicWaitParams{
+		Epic: epic, Seq: highest + 1, Words: spec.For, Until: until, Decision: decision,
+		Start: start, CheckEvery: check, MaxWait: maxWait, NextCheck: next, Deadline: deadline,
+	}); err != nil {
+		return 0, 0, fmt.Errorf("insert wait %d of epic %s: %w", highest+1, epic, err)
+	}
+	return next, deadline, nil
+}
+
+// refuseWaitConditions returns the RefusalError of the first of until that names epic, the epic the wait holds, or an
+// epic that no store holds. A condition that names no epic is not checked here.
+func refuseWaitConditions(ctx context.Context, queries *sqlcgen.Queries, epic string, until []WaitCondition) error {
+	for i, condition := range until {
 		if condition.Epic == "" {
 			continue
 		}
-		if condition.Epic == action.Epic {
+		if condition.Epic == epic {
 			return RefusalError(fmt.Sprintf(
 				"until[%d] names epic %s, the epic this wait holds; a wait cannot hold its epic on its own",
 				i, condition.Epic))

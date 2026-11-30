@@ -193,7 +193,8 @@ var kebabLabel = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 // are stated here, and none when question passes. A question passes when its label is kebab-case and not park, its text
 // is not empty, it declares at least two choices, each with an id that is not empty, other or named twice, a does that
 // is not empty, and closes that names no id empty or twice and each id in its does, it recommends one of its choices
-// with a why that is not empty, its confidence is low, medium or high, and its replaces is "" or Q<n> with n >= 1.
+// with a why that is not empty, its confidence is low, medium or high, and its replaces is "" or Q<n> with n >= 1. A
+// choice that declares waits reads as a wait spec (ReadWaitSpec), and declares no releases beside them.
 func QuestionRefusals(question EpicQuestionInput) []string {
 	var refusals []string
 	switch {
@@ -230,7 +231,8 @@ func QuestionRefusals(question EpicQuestionInput) []string {
 }
 
 // choiceRefusals returns the refusals of the declared choices, each named by its position: an id that is empty, other
-// or named twice, an empty does, then the refusals of its closes (closesRefusals).
+// or named twice, an empty does, then the refusals of its closes (closesRefusals) and of its waits and releases
+// (waitsRefusals).
 func choiceRefusals(choices []EpicChoice) []string {
 	var refusals []string
 	ids := make(map[string]bool, len(choices))
@@ -248,6 +250,26 @@ func choiceRefusals(choices []EpicChoice) []string {
 			refusals = append(refusals, fmt.Sprintf("choices[%d].does: empty", i))
 		}
 		refusals = append(refusals, closesRefusals(i, choice)...)
+		refusals = append(refusals, waitsRefusals(i, choice)...)
+	}
+	return refusals
+}
+
+// waitsRefusals returns the refusals of the waits and releases of choice, the choice at position i: one line when its
+// waits do not read with ReadWaitSpec, which refuses a condition that lacks a field too, and one line when it declares
+// both waits and releases. A choice that declares no waits reads none.
+func waitsRefusals(i int, choice EpicChoice) []string {
+	if choice.Waits == "" {
+		return nil
+	}
+	var refusals []string
+	if _, lines := ReadWaitSpec(choice.Waits); len(lines) != 0 {
+		refusals = append(refusals, fmt.Sprintf("choices[%d].waits: does not read: %s", i, lines[0]))
+	}
+	if choice.Releases {
+		refusals = append(refusals, fmt.Sprintf(
+			"choices[%d]: declares both waits and releases; a choice holds the epic to a wait or releases it, "+
+				"not both", i))
 	}
 	return refusals
 }
