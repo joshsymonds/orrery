@@ -132,8 +132,8 @@ private fun dispositionChoice(disposition: String): String = capital(disposition
 
 /**
  * One decision read against the record (decidedRowOf in web/src/designdelegated.tsx): a question it settled, by its text
- * and contract; a finding it decided, by its impact; an added row it kept or struck; a contract it accepted or set aside;
- * the approach it chose; closure it skipped.
+ * and contract; a finding it decided, by its impact; an added row it kept or struck, with the contract it was on; a
+ * contract it accepted or set aside; the approach it chose; closure it skipped.
  */
 internal fun decidedRowOf(decision: DesignDecisionRow, record: DesignRecordRow): DecidedRow {
     val why = decision.reason
@@ -153,7 +153,14 @@ internal fun decidedRowOf(decision: DesignDecisionRow, record: DesignRecordRow):
             val item = record.stage?.ledger?.firstOrNull { it.id == decision.ref }
             DecidedRow(decision.ref, item?.impact ?: decision.ref, "", dispositionChoice(decision.text), why, DecidedGo.Anchor(decision.ref))
         }
-        "keep", "strike" -> DecidedRow(decision.ref, "an added row", "", if (decision.kind == "keep") "Kept" else "Struck", why, null)
+        "keep", "strike" -> DecidedRow(
+            decision.ref,
+            "an added row",
+            decision.contract.takeIf { it.isNotEmpty() }?.let(::contractSlug).orEmpty(),
+            if (decision.kind == "keep") "Kept" else "Struck",
+            why,
+            null,
+        )
         "accept" -> DecidedRow(
             "",
             contractSlug(decision.ref),

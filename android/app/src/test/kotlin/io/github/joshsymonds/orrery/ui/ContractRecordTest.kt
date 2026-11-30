@@ -20,11 +20,14 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
+import io.github.joshsymonds.orrery.gen.orrery.v1.ContractDecision
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractLeft
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractShown
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractVersion
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAcceptRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAcceptResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsShownRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsShownResponse
@@ -56,7 +59,19 @@ class ContractRecordTest {
         const val SET_ASIDE = "/orrery.v1.Contracts/SetAside"
         const val SHOWN = "/orrery.v1.Contracts/Shown"
         const val KEEP = "/orrery.v1.Contracts/Keep"
+        const val ANSWER = "/orrery.v1.Contracts/Answer"
     }
+
+    private fun decided(number: Long, answer: String): ContractVersion = version(number).toBuilder()
+        .addDecisions(
+            ContractDecision.newBuilder()
+                .setId("D1")
+                .setQuestion("Every change, or the next two days?")
+                .addAllOptions(listOf("Every change", "The next two days"))
+                .setRecommendation("The next two days")
+                .setAnswer(answer),
+        )
+        .build()
 
     @get:Rule
     val composeRule = mainThreadComposeRule()
@@ -235,6 +250,48 @@ class ContractRecordTest {
                 composeRule.onAllNodes(hasText("the version is not the newest"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(1, server.requests.count { it.rawPath == KEEP })
+        }
+    }
+
+    @Test
+    fun anAcceptedDecisionIsAnsweredThroughContractsAnswerAndDrawsSettled() {
+        FakeOrreryServer().use { server ->
+            val answered = AtomicReference(false)
+            server.route(GET) { Reply.Message(if (answered.get()) get(decided(2, "The next two days")) else get(decided(1, "")), 0L) }
+            server.route(ANSWER) {
+                answered.set(true)
+                Reply.Message(ContractsAnswerResponse.getDefaultInstance(), 0L)
+            }
+            setRecord(server, height = 800)
+            awaitTag(DECISION_ACCEPT_TAG_PREFIX + "D1")
+
+            composeRule.onNodeWithTag(CONTRACT_PAGE_TAG).performScrollToNode(hasTestTag(DECISION_ACCEPT_TAG_PREFIX + "D1"))
+            composeRule.onNodeWithTag(DECISION_ACCEPT_TAG_PREFIX + "D1").performClick()
+
+            composeRule.awaitUntil("the decision is drawn settled") {
+                composeRule.onAllNodes(hasTestTag(DECISION_BOX_TAG_PREFIX + "D1"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            val answers = server.requests.filter { it.rawPath == ANSWER }.map { ContractsAnswerRequest.parseFrom(it.body) }
+            assertEquals(listOf(Triple(ID, "D1", true)), answers.map { Triple(it.id, it.decision, it.accept) })
+            assertEquals("", answers.single().answer)
+        }
+    }
+
+    @Test
+    fun aRefusedDecisionAnswerIsDrawnInItsBlock() {
+        FakeOrreryServer().use { server ->
+            server.respond(GET, get(decided(1, "")))
+            server.fail(ANSWER, Code.FAILED_PRECONDITION, "D1 is answered.")
+            setRecord(server, height = 800)
+            awaitTag(CONTRACT_OPTION_TAG_PREFIX + "D1:0")
+
+            composeRule.onNodeWithTag(CONTRACT_PAGE_TAG).performScrollToNode(hasTestTag(CONTRACT_OPTION_TAG_PREFIX + "D1:0"))
+            composeRule.onNodeWithTag(CONTRACT_OPTION_TAG_PREFIX + "D1:0").performClick()
+
+            awaitTag(DECISION_REFUSAL_TAG_PREFIX + "D1")
+            composeRule.onNodeWithTag(DECISION_REFUSAL_TAG_PREFIX + "D1").assertTextEquals("Not answered: D1 is answered. Nothing changed.")
+            val answers = server.requests.filter { it.rawPath == ANSWER }.map { ContractsAnswerRequest.parseFrom(it.body) }
+            assertEquals(listOf("Every change" to false), answers.map { it.answer to it.accept })
         }
     }
 }

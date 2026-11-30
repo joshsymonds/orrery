@@ -43,7 +43,7 @@ internal fun DesignScreen(
             is DesignLoad.Loaded -> DesignPage(
                 record = load.record,
                 now = now(),
-                thread = { question -> DesignQuestionThread(stages, load.record, question, onOther = null) },
+                thread = { question -> DesignQuestionThread(stages, load.record, question, onOther = null, answerPlace = AnswerPlace.DESIGN) },
                 onOpenContract = onOpenContract,
                 modifier = Modifier.weight(1f),
             )

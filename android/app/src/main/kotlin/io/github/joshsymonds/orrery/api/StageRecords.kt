@@ -33,12 +33,21 @@ data class DesignStepRow(
     val counted: Boolean = false,
 )
 
+/** One option of a design's question: its [label], as the owner picks it, and its [description], what it means. */
+data class DesignOptionRow(val label: String = "", val description: String = "")
+
+/** One row of a contract a design's question concerns: the [contract]'s id and the [row]'s id within it. */
+data class DesignRowRefRow(val contract: String = "", val row: String = "")
+
 /**
  * One question a design's stage asked, numbered by [id] within [design], as the Questions section and the question thread
  * draw it (O.questionList and O.qthread in design.js). [contract] is the id of the contract it concerns, "" when none.
  * [options] are what the owner may choose and [recommendation] is the option the planner recommends. [asked] is when it was
  * asked, in unix seconds. [answer] is the answer's words, "" while it is open; [accepted] is whether the answer is the
- * recommendation; [maker] who answered, and [answered] when, in unix seconds, 0 while it is open.
+ * recommendation; [maker] who answered, and [answered] when, in unix seconds, 0 while it is open. [choices] are the same
+ * options with their descriptions, empty for a question asked with bare options; [reason] is why the planner recommends
+ * the recommendation; [concerns] are the contract rows the question concerns; and [place] is where the answer was given,
+ * "design", "contract" or "phone", "" while it is open or when no place was recorded.
  */
 data class DesignQuestionRow(
     val design: String = "",
@@ -52,6 +61,10 @@ data class DesignQuestionRow(
     val accepted: Boolean = false,
     val maker: RecordMakerRow? = null,
     val answered: Long = 0L,
+    val choices: List<DesignOptionRow> = emptyList(),
+    val reason: String = "",
+    val concerns: List<DesignRowRefRow> = emptyList(),
+    val place: String = "",
 ) {
     /** The question's label in round 8, Q and its [id], which its thread and its options are tagged with (O.idc in design.js). */
     val key: String get() = "Q$id"
@@ -115,7 +128,8 @@ data class DesignChoiceRow(
 /**
  * One line of a design's log, numbered by [seq] within the design, newest first on the page (O.dlog in design.js). [time] is
  * when it was logged and [maker] who did what it records, in unix seconds; [session] is the session that logged it. [what]
- * says what was done, [ids] are the records it touched, and [words] are the words it was logged with.
+ * says what was done, [ids] are the records it touched, and [words] are the words it was logged with. [place] is where the
+ * owner gave those words, "design", "contract" or "phone", "" when no owner's words were given or no place was recorded.
  */
 data class DesignLogRow(
     val seq: Long = 0L,
@@ -125,12 +139,14 @@ data class DesignLogRow(
     val what: String = "",
     val ids: List<String> = emptyList(),
     val words: String = "",
+    val place: String = "",
 )
 
 /**
  * One decision the conversation made for the owner under a delegation, with its choice and its reason, as the Decided for
  * you section lists it (O.decided in design.js). [kind] is the kind of decision, [ref] the id of the thing it concerns and
- * [text] its text. [reason] is why the conversation decided, and [time] when, in unix seconds.
+ * [text] its text. [reason] is why the conversation decided, and [time] when, in unix seconds. [contract] is the contract a
+ * keep, strike or accept was made on, "" for other kinds.
  */
 data class DesignDecisionRow(
     val kind: String = "",
@@ -138,6 +154,7 @@ data class DesignDecisionRow(
     val text: String = "",
     val reason: String = "",
     val time: Long = 0L,
+    val contract: String = "",
 )
 
 /**
@@ -312,4 +329,13 @@ sealed interface DesignAnswerResult {
 
     /** The server refused the answer, for the [reason] it gave. */
     data class Refused(val reason: String) : DesignAnswerResult
+}
+
+/** The answer to what the owner says in a design question's thread: the line the server stored, or its refusal. */
+sealed interface DesignSayResult {
+    /** The words landed as [line], a line of the question's thread; the question stays open. */
+    data class Done(val line: DesignLogRow) : DesignSayResult
+
+    /** The server refused the words, for the [reason] it gave. */
+    data class Refused(val reason: String) : DesignSayResult
 }

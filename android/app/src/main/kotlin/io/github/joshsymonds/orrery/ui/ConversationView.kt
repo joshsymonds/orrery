@@ -583,7 +583,8 @@ internal fun EpicQuestion(detail: EpicDetail?, question: String, now: Long, clie
 /**
  * The thread of a design's question [question] (its key, Q and its number) that the Director asked in the conversation. It
  * is the thread the design page draws for the same question, through the same [stages]: a design that is not loaded is read,
- * and an answer given here shows on the design page and the other way round. Its messages are the design's log lines that
+ * and an answer given here shows on the design page and the other way round. What is said or accepted here is given on the
+ * phone. Its messages are the design's log lines that
  * name it. [inDesign] shows the same thread on the design's page, and is null when the conversation cannot open that page,
  * so the thread offers no way there. Draws nothing while the design holds no such question.
  */
@@ -599,8 +600,8 @@ internal fun ConversationDesignQuestion(stages: DesignStages, design: String, qu
         lines = linesOfQuestion(record.log, row),
         place = ThreadPlace.CONVERSATION,
         send = stages.sendOf(design, row),
-        onAnswer = { words -> stages.answer(design, row, words, accept = false) },
-        onAccept = { stages.answer(design, row, words = "", accept = true) },
+        onSay = { words -> stages.say(design, row, words, AnswerPlace.PHONE) },
+        onAccept = { stages.accept(design, row, AnswerPlace.PHONE) },
         onOther = inDesign,
         modifier = Modifier.padding(vertical = OrreryTokens.Space.eight),
     )

@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -18,9 +19,13 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import io.github.joshsymonds.orrery.MainThreadComposeRule
 import io.github.joshsymonds.orrery.api.ContractDecisionRow
@@ -38,6 +43,7 @@ import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
+import io.github.joshsymonds.orrery.api.DesignStartAfterRow
 import io.github.joshsymonds.orrery.api.EpicAdditionRow
 import io.github.joshsymonds.orrery.api.EpicAlternativeRow
 import io.github.joshsymonds.orrery.api.EpicContractRow
@@ -349,6 +355,9 @@ class ContractPageTest {
         composeRule.cpTextIn(CONTRACT_DLINE_TAG, "Decisions needed: none")
     }
 
+    // Re-specified for round 8 K22: an open decision is answered on the page when the page is given the way to answer it
+    // (Contracts.Answer, round8-contract-fields R4), so a page given none draws the question to read and no foot, where
+    // it said "Say your answer to D1 in the conversation." while no call answered a decision.
     @Test
     fun anOpenDecisionIsAQuestionBlockAndASettledOneALine() {
         composeRule.setContractPage(cpView(cpRecord(cpVersion(1, decisions = listOf(cpOpenDecision, cpSettledDecision)))))
@@ -358,7 +367,7 @@ class ContractPageTest {
         composeRule.cpTextIn(CONTRACT_DECISION_TAG_PREFIX + "D1", "concerns")
         composeRule.cpTextIn(CONTRACT_OPTION_TAG_PREFIX + "D1:0", "recommended")
         assertEquals(0, composeRule.onAllNodes(hasText("recommended") and hasAnyAncestor(hasTestTag(CONTRACT_OPTION_TAG_PREFIX + "D1:1")), useUnmergedTree = true).fetchSemanticsNodes().size)
-        composeRule.cpTextIn(CONTRACT_DECISION_TAG_PREFIX + "D1", "Say your answer to D1 in the conversation.")
+        assertEquals(0, composeRule.cpCount(DECISION_BOX_TAG_PREFIX + "D1"))
         composeRule.cpTextIn(CONTRACT_DECISION_TAG_PREFIX + "D2", "Synthetic answer")
         composeRule.onNodeWithTag(CONTRACT_ROW_TAG_PREFIX + "F1", useUnmergedTree = true)
             .assert(SemanticsMatcher.expectValue(RailKey, Rail.ATTENTION))
@@ -510,5 +519,147 @@ class ContractPageTest {
         val order = composeRule.cpTagsInOrder("")
             .filter { it == CONTRACT_DLINE_TAG || it == "synthetic-work" || it == CONTRACT_SECTION_TAG_PREFIX + "intent" }
         assertEquals(listOf(CONTRACT_DLINE_TAG, "synthetic-work", CONTRACT_SECTION_TAG_PREFIX + "intent"), order)
+    }
+
+    private fun cpAnswering(
+        words: MutableList<Pair<String, String>> = mutableListOf(),
+        accepts: MutableList<String> = mutableListOf(),
+        sending: Boolean = false,
+        refusal: Pair<String, String>? = null,
+    ) = PageParts(
+        thread = { cpThread(it) },
+        answering = DecisionAnswering(sending, refusal, onWords = { decision, said -> words += decision to said }, onAccept = { accepts += it }),
+    )
+
+    @Test
+    fun anOpenDecisionIsAnsweredOnThePageByAnOptionsPress() {
+        val words = mutableListOf<Pair<String, String>>()
+        composeRule.setContractPage(cpView(cpRecord(cpVersion(1, decisions = listOf(cpOpenDecision)))), cpAnswering(words), height = 800)
+        composeRule.cpReach(CONTRACT_OPTION_TAG_PREFIX + "D1:1")
+
+        composeRule.onNodeWithTag(CONTRACT_OPTION_TAG_PREFIX + "D1:1").performClick()
+
+        assertEquals(listOf("D1" to "Synthetic option two"), words)
+    }
+
+    @Test
+    fun aDecisionsBoxSendsTheOwnersWordsTrimmedAndAcceptTakesTheRecommendation() {
+        val words = mutableListOf<Pair<String, String>>()
+        val accepts = mutableListOf<String>()
+        composeRule.setContractPage(cpView(cpRecord(cpVersion(1, decisions = listOf(cpOpenDecision)))), cpAnswering(words, accepts), height = 800)
+        composeRule.cpReach(DECISION_ACCEPT_TAG_PREFIX + "D1")
+
+        composeRule.onNodeWithText("Answer D1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(DECISION_SEND_TAG_PREFIX + "D1").assertIsNotEnabled()
+        composeRule.onNodeWithTag(DECISION_ACCEPT_TAG_PREFIX + "D1")
+            .assertTextEquals("Accept: Synthetic option one")
+            .assert(SemanticsMatcher.expectValue(QuestionPrimaryKey, true))
+            .performClick()
+        composeRule.onNodeWithTag(DECISION_BOX_TAG_PREFIX + "D1").performTextReplacement("  two days then  ")
+        composeRule.onNodeWithTag(DECISION_ACCEPT_TAG_PREFIX + "D1").assert(SemanticsMatcher.expectValue(QuestionPrimaryKey, false))
+        composeRule.onNodeWithTag(DECISION_SEND_TAG_PREFIX + "D1").assert(SemanticsMatcher.expectValue(QuestionPrimaryKey, true)).performClick()
+
+        assertEquals(listOf("D1"), accepts)
+        assertEquals(listOf("D1" to "two days then"), words)
+    }
+
+    @Test
+    fun whileAnAnswerIsSendingTheDecisionsControlsAreHeldAndARefusalIsDrawnInItsBlock() {
+        composeRule.setContractPage(
+            cpView(cpRecord(cpVersion(1, decisions = listOf(cpOpenDecision)))),
+            cpAnswering(sending = true, refusal = "D1" to "Not answered: D1 is answered. Nothing changed."),
+            height = 800,
+        )
+        composeRule.cpReach(DECISION_REFUSAL_TAG_PREFIX + "D1")
+
+        composeRule.onNodeWithTag(DECISION_BOX_TAG_PREFIX + "D1").assertIsNotEnabled()
+        composeRule.onNodeWithTag(DECISION_ACCEPT_TAG_PREFIX + "D1").assertIsNotEnabled()
+        composeRule.onNodeWithTag(CONTRACT_OPTION_TAG_PREFIX + "D1:0").assertIsNotEnabled()
+        composeRule.onNodeWithTag(DECISION_REFUSAL_TAG_PREFIX + "D1").assertTextEquals("Not answered: D1 is answered. Nothing changed.")
+    }
+
+    @Test
+    fun aFailuresResponseIsLedByItsVerbInBold() {
+        val failures = listOf(
+            EpicFailureRow(id = "F1", text = "Synthetic failure", rating = "severe", response = "R4", verb = "prevent"),
+            EpicFailureRow(id = "F2", text = "Synthetic other failure", rating = "limited", response = "it is rare"),
+        )
+        composeRule.setContractPage(cpView(cpRecord(cpVersion(1, contract = cpContract().copy(failures = failures)))))
+
+        val led = composeRule.onNodeWithTag(FAILURE_RESPONSE_TAG_PREFIX + "F1", useUnmergedTree = true).assertTextEquals("prevent: R4")
+            .fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        val bold = led.spanStyles.single { it.item.fontWeight != null }
+        assertEquals("prevent:", led.text.substring(bold.start, bold.end))
+        composeRule.onNodeWithTag(FAILURE_RESPONSE_TAG_PREFIX + "F2", useUnmergedTree = true).assertTextEquals("it is rare")
+    }
+
+    @Test
+    fun aPremiseSaysWhetherWhatYouAskedForSurvivesIt() {
+        val premises = listOf(
+            EpicPremiseRow(id = "P1", text = "Synthetic premise", ifWrong = "R3 reads it", survives = true),
+            EpicPremiseRow(id = "P2", text = "Synthetic other premise", ifWrong = "pushes go to nobody", survives = false),
+            EpicPremiseRow(id = "P3", text = "Synthetic unsaid premise", ifWrong = "unknown"),
+        )
+        composeRule.setContractPage(cpView(cpRecord(cpVersion(1, contract = cpContract().copy(premises = premises)))))
+
+        composeRule.onNodeWithTag(PREMISE_SURVIVES_TAG_PREFIX + "P1", useUnmergedTree = true)
+            .assertTextEquals("what you asked for survives")
+            .assert(SemanticsMatcher.expectValue(ChipToneKey, ChipTone.Ok))
+        composeRule.onNodeWithTag(PREMISE_SURVIVES_TAG_PREFIX + "P2", useUnmergedTree = true)
+            .assertTextEquals("cannot survive")
+            .assert(SemanticsMatcher.expectValue(ChipToneKey, ChipTone.Bad))
+            .assert(SemanticsMatcher.expectValue(ChipGlyphKey, Glyph.WARN))
+        assertEquals(0, composeRule.cpCount(PREMISE_SURVIVES_TAG_PREFIX + "P3"))
+    }
+
+    @Test
+    fun aRequirementsTestsAndCommandAreDrawnInCodeApartFromItsConclusion() {
+        val requirements = listOf(
+            EpicRequirementRow(
+                id = "R4",
+                text = "Synthetic retried send",
+                evidence = "",
+                kind = "check",
+                conclusion = "Synthetic conclusion",
+                capture = listOf("go", "test", "-run", "TestRetryThrice", "./push/..."),
+                tests = listOf("push/retry_test.go"),
+            ),
+        )
+        composeRule.setContractPage(
+            cpView(cpRecord(ContractVersionRow(1, cpContract(), requirements, emptyList(), "", "session", CP_TIME, emptyList(), emptyList()))),
+        )
+
+        val pieces = composeRule.onAllNodesWithTag(REQUIREMENT_ITEM_TAG_PREFIX + "R4", useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.config[SemanticsProperties.Text].single().text }
+        assertEquals(listOf("push/retry_test.go", "go test -run TestRetryThrice ./push/..."), pieces)
+        composeRule.cpTextIn(CONTRACT_ROW_TAG_PREFIX + "R4", "Synthetic conclusion")
+        assertEquals(0, composeRule.onAllNodes(hasText("no evidence named") and hasAnyAncestor(hasTestTag(CONTRACT_ROW_TAG_PREFIX + "R4")), useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun anAfterChipShowsWhyItStartsAfterOnALongPress() {
+        val first = "tidepool/change-feed"
+        val contracts = listOf(
+            DesignContractRow(first, "Change feed", "tidepool", "proposed", 1L, emptyList(), "", ""),
+            DesignContractRow(
+                CP_CONTRACT_ID,
+                CP_TITLE,
+                "tidepool",
+                "proposed",
+                2L,
+                listOf(first),
+                "",
+                "",
+                startsAfter = listOf(DesignStartAfterRow(first, "it reads the feed's changes")),
+            ),
+        )
+        composeRule.setContractPage(cpView(cpRecord(cpVersion(1)), design = cpDesign(contracts = contracts)))
+
+        composeRule.onNodeWithText("it reads the feed's changes", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(CONTRACT_AFTER_CHIP_TAG_PREFIX + first, useUnmergedTree = true)
+            .assertTextEquals("change-feed")
+            .performTouchInput { longClick() }
+
+        composeRule.onNodeWithText("it reads the feed's changes", useUnmergedTree = true).assertExists()
     }
 }

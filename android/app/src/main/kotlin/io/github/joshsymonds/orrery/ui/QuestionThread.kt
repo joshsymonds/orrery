@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import io.github.joshsymonds.orrery.api.DesignLogRow
+import io.github.joshsymonds.orrery.api.DesignOptionRow
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
@@ -40,13 +42,13 @@ internal const val QUESTION_THREAD_TAG_PREFIX = "question-thread:"
 /** The tag prefix of one option of a question, followed by the option's index, counted from 0 (O.qthread's options in design.js). */
 internal const val QUESTION_OPTION_TAG_PREFIX = "question-option:"
 
-/** The tag of a question thread's answer box, where the owner types an answer. */
+/** The tag of a question thread's box, where the owner types what he says in its thread: an answer, or a question back. */
 internal const val QUESTION_BOX_TAG = "question-box"
 
-/** The tag of a question thread's icon-only Send, which sends what is typed as the answer. */
+/** The tag of a question thread's icon-only Send, which says what is typed in the question's thread. */
 internal const val QUESTION_SEND_TAG = "question-send"
 
-/** The tag of a question thread's Accept control, which takes the recommendation and is the same as typing it. */
+/** The tag of a question thread's Accept control, which answers it with the recommendation. */
 internal const val QUESTION_ACCEPT_TAG = "question-accept"
 
 /** The tag of a settled question's one line: who settled it, the id, the question, the answer and when. */
@@ -66,6 +68,15 @@ internal const val QUESTION_ERROR_TAG = "question-error"
 
 /** The tag of the open head's chip that says how the back and forth stands. */
 internal const val QUESTION_STATE_TAG = "question-state"
+
+/** The tag prefix of a chip naming a contract row the question concerns, followed by the row's id. */
+internal const val QUESTION_CONCERNS_TAG_PREFIX = "question-concerns:"
+
+/** The tag prefix of an option's description, followed by the option's index, counted from 0. */
+internal const val QUESTION_OPTION_DESCRIPTION_TAG_PREFIX = "question-option-description:"
+
+/** The tag of the recommended option's reason, "Why: ‹reason›", under its description. */
+internal const val QUESTION_WHY_TAG = "question-why"
 
 /** The tag of the head's link that shows the same thread in the other place it is drawn. */
 internal const val QUESTION_OTHER_TAG = "question-other"
@@ -88,11 +99,14 @@ private const val ASKED_WHAT = "asked"
  * the same block from the same data. [lines] are the design's log lines that name it, oldest first, its messages but the
  * ask. While it is open its head says it asks you, its id, the state of its back and forth and the way to the other place
  * ([onOther], absent when that place draws no thread for it); under it who asked, when, and the contract it concerns. Then
- * the question, each option a row whose press puts it in the box, the thread, and the foot: a one-line box, an icon-only
- * Send that is primary only with a draft, and "Accept: ‹recommendation›" on a line of its own, primary while the box is
- * empty. [send] is what the last send is doing; [onAnswer] receives the box's words, trimmed, and [onAccept] takes the
- * recommendation. Settled, it is one line on the ok rail (the engine's when the Director settled it), how it was settled,
- * and its thread folded behind "N messages about it". The root node carries [QUESTION_THREAD_TAG_PREFIX] and its key.
+ * the question and a chip for each contract row it concerns; each option a row whose press puts it in the box, with its
+ * description under it and, under the recommended one, its reason as "Why:"; the thread; and the foot: a one-line box,
+ * "Answer Q‹n›, or ask about it", an icon-only Send that is primary only with a draft, and "Accept: ‹recommendation›" on a
+ * line of its own, primary while the box is empty. [send] is what the last send is doing; [onSay] receives the box's
+ * words, trimmed, which are said in the thread and leave the question open, and the box empties once they land; [onAccept]
+ * answers it with the recommendation. Settled, it is one line on the ok rail (the engine's when the Director settled it),
+ * how it was settled and where, and its thread folded behind "N messages about it". The root node carries
+ * [QUESTION_THREAD_TAG_PREFIX] and its key.
  */
 @Composable
 internal fun QuestionThread(
@@ -100,7 +114,7 @@ internal fun QuestionThread(
     lines: List<DesignLogRow>,
     place: ThreadPlace,
     send: ThreadSend,
-    onAnswer: (String) -> Unit,
+    onSay: (String) -> Unit,
     onAccept: () -> Unit,
     onOther: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -109,7 +123,7 @@ internal fun QuestionThread(
     if (question.answer.isNotEmpty()) {
         SettledThread(question, messages, modifier)
     } else {
-        OpenThread(question, messages, place, send, onAnswer, onAccept, onOther, modifier)
+        OpenThread(question, messages, place, send, onSay, onAccept, onOther, modifier)
     }
 }
 
@@ -119,27 +133,60 @@ private fun OpenThread(
     messages: List<DesignLogRow>,
     place: ThreadPlace,
     send: ThreadSend,
-    onAnswer: (String) -> Unit,
+    onSay: (String) -> Unit,
     onAccept: () -> Unit,
     onOther: (() -> Unit)?,
     modifier: Modifier,
 ) {
     var typed by rememberSaveable(question.design, question.id) { mutableStateOf("") }
+    // The words last sent, until their send ends: once it lands the box empties, unless the owner typed on since.
+    var said by remember(question.design, question.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(send) {
+        val sent = said ?: return@LaunchedEffect
+        if (send == ThreadSend.Sending) return@LaunchedEffect
+        if (send == ThreadSend.Idle && typed.trim() == sent) typed = ""
+        said = null
+    }
     RailRow(rail = Rail.ATTENTION, modifier = modifier.testTag(QUESTION_THREAD_TAG_PREFIX + question.key)) {
         OpenHead(question, messages, place, onOther)
         Text(codeSpans(question.text), style = OrreryTokens.Type.body, color = OrreryTokens.Ink.one)
-        question.options.forEachIndexed { index, option ->
+        if (question.concerns.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+            ) {
+                question.concerns.forEach { Chip("concerns ${it.row}", ChipTone.Neutral, Modifier.testTag(QUESTION_CONCERNS_TAG_PREFIX + it.row)) }
+            }
+        }
+        optionsOf(question).forEachIndexed { index, option ->
+            val recommended = question.recommendation.isNotEmpty() && option.label == question.recommendation
             OptionRow(
-                tag = QUESTION_OPTION_TAG_PREFIX + index,
-                text = option,
-                recommended = question.recommendation.isNotEmpty() && option == question.recommendation,
-                onPick = { typed = option },
+                index = index,
+                option = option,
+                recommended = recommended,
+                why = if (recommended) question.reason else "",
+                onPick = { typed = option.label },
             )
         }
         if (messages.isNotEmpty()) ThreadMessages(messages)
-        Foot(question, typed, { typed = it }, send, onAnswer, onAccept)
+        Foot(
+            question,
+            typed,
+            { typed = it },
+            send,
+            onSay = { words ->
+                said = words
+                onSay(words)
+            },
+            onAccept,
+        )
     }
 }
+
+// optionsOf are the options an open question draws (optionRowsOf in web/src/questionthread.tsx): its choices with their
+// descriptions when it has any, and its bare labels otherwise.
+private fun optionsOf(question: DesignQuestionRow): List<DesignOptionRow> =
+    question.choices.ifEmpty { question.options.map { DesignOptionRow(label = it) } }
 
 // OpenHead is the open thread's head, wrapped as the phone wraps it: "ASKS YOU", the id, the state chip and the way to the
 // other place on its first line, and "the Director · 13:04 · office-alerts" on its own line under it.
@@ -186,14 +233,15 @@ private fun StateChip(messages: List<DesignLogRow>) {
 }
 
 // OptionRow is one option of a question as a press that puts the option in the box (F2, question-typing), with
-// "recommended" beside the one the Director recommends. The phone draws no key caps.
+// "recommended" beside the one the Director recommends, its description under it, and under the recommended one its
+// reason, [why], as "Why: ‹reason›" (O.qthread's opts). The phone draws no key caps.
 @Composable
-private fun OptionRow(tag: String, text: String, recommended: Boolean, onPick: () -> Unit) {
+private fun OptionRow(index: Int, option: DesignOptionRow, recommended: Boolean, why: String, onPick: () -> Unit) {
     val shape = RoundedCornerShape(OrreryTokens.Radius.two)
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag(tag)
+            .testTag(QUESTION_OPTION_TAG_PREFIX + index)
             .clip(shape)
             .background(OrreryTokens.Surface.raised)
             .border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, shape)
@@ -201,11 +249,23 @@ private fun OptionRow(tag: String, text: String, recommended: Boolean, onPick: (
             .semantics(mergeDescendants = true) {}
             .heightIn(min = OrreryTokens.Size.controlTouch)
             .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.eight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two, Alignment.CenterVertically),
     ) {
-        Text(codeSpans(text), modifier = Modifier.weight(1f), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
-        if (recommended) Chip(text = "recommended", tone = ChipTone.Neutral)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+            Text(codeSpans(option.label), modifier = Modifier.weight(1f), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
+            if (recommended) Chip(text = "recommended", tone = ChipTone.Neutral)
+        }
+        if (option.description.isNotEmpty()) {
+            Text(
+                codeSpans(option.description),
+                modifier = Modifier.testTag(QUESTION_OPTION_DESCRIPTION_TAG_PREFIX + index),
+                style = OrreryTokens.Type.small,
+                color = OrreryTokens.Ink.three,
+            )
+        }
+        if (why.isNotEmpty()) {
+            Text(codeSpans("Why: $why"), modifier = Modifier.testTag(QUESTION_WHY_TAG), style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+        }
     }
 }
 
@@ -230,18 +290,18 @@ private fun ThreadMessages(messages: List<DesignLogRow>) {
     }
 }
 
-// Foot is the open thread's foot (O.qthread's box): a one-line box with the icon-only Send at its end, primary only with a
-// draft, then "Accept: ‹recommendation›" with its check across the whole width, primary while the box is empty, and
-// "sending…" while a send is out. The box says only what it does: anything sent here is stored as the answer and settles
-// the question, so it reads "Answer Q‹n›" until a call that asks back exists (round8-question-threads R2). A reason a send
-// did not land is drawn under it with the warn sign; the box keeps its words, so a failed answer can be sent again.
+// Foot is the open thread's foot (O.qthread's box): a one-line box, "Answer Q‹n›, or ask about it", with the icon-only Send
+// at its end, primary only with a draft, then "Accept: ‹recommendation›" with its check across the whole width, primary
+// while the box is empty, and "sending…" while a send is out. What is sent from the box is said in the question's thread
+// and leaves it open (Designs.Say); Accept is the one control that answers. A reason a send did not land is drawn under it
+// with the warn sign; the box keeps its words, so they can be sent again.
 @Composable
 private fun Foot(
     question: DesignQuestionRow,
     typed: String,
     onType: (String) -> Unit,
     send: ThreadSend,
-    onAnswer: (String) -> Unit,
+    onSay: (String) -> Unit,
     onAccept: () -> Unit,
 ) {
     val words = typed.trim()
@@ -254,12 +314,12 @@ private fun Foot(
                 onValueChange = onType,
                 enabled = !sending,
                 singleLine = true,
-                placeholder = { Text("Answer ${question.key}") },
+                placeholder = { Text("Answer ${question.key}, or ask about it") },
                 modifier = Modifier.weight(1f).testTag(QUESTION_BOX_TAG),
             )
             Btn(
                 label = "Send",
-                onClick = { onAnswer(words) },
+                onClick = { onSay(words) },
                 variant = if (words.isEmpty()) BtnVariant.PLAIN else BtnVariant.PRIMARY,
                 glyph = Glyph.SEND,
                 iconOnly = true,
@@ -324,20 +384,29 @@ internal fun threadInDesign(
     }
 }
 
+// placeWords says where a question was settled, by its place (placeWords in web/src/questionthread.tsx): in the design,
+// on the contract, or else in the conversation, which is where an answer with no place, or one given on the phone, is
+// taken to have been given.
+private fun placeWords(place: String): String = when (place) {
+    AnswerPlace.DESIGN.word -> "in the design"
+    AnswerPlace.CONTRACT.word -> "on the contract"
+    else -> "in the conversation"
+}
+
 // settledHow says how a settled question was settled (settledHow in web/src/questionthread.tsx): the Director's reason
-// for one it settled; that you accepted the recommendation, and where; or your words, quoted, and where you gave them:
-// in Orrery through its own call, or in your reply in the conversation.
+// for one it settled; that you accepted the recommendation, and where; or your words, quoted, and where you gave them. A
+// reply in the conversation with no place reads as your reply there; any other answer reads as your answer where its
+// place says, the place of the thread's line it was settled from for one the Director settled from your words.
 private fun settledHow(question: DesignQuestionRow): String {
     val maker = question.maker
     val kind = maker?.kind.orEmpty()
     if (kind == "conversation") return maker?.reason.orEmpty()
-    val where = if (kind == "owner_conversation") "in the conversation" else "in Orrery"
+    val where = placeWords(question.place)
     if (question.accepted) return "you accepted the recommendation, $where"
-    if (kind == "owner_conversation") {
-        val quote = maker?.quote.orEmpty().ifEmpty { question.answer }
-        return "from your reply in the conversation: “$quote”"
-    }
-    return "from your answer $where: “${question.answer}”"
+    val quote = maker?.quote.orEmpty()
+    val words = if (kind == "owner_conversation" && quote.isNotEmpty()) quote else question.answer
+    if (kind == "owner_conversation" && question.place.isEmpty()) return "from your reply in the conversation: “$words”"
+    return "from your answer $where: “$words”"
 }
 
 // SettledThread is a settled question as one line on the ok rail, the engine's when the Director settled it (Settled in

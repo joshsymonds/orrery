@@ -450,19 +450,24 @@ internal fun standOf(
     return Stand(key, words, blocker, broken)
 }
 
-/** One contract a contract starts after: its id and short name, and whether that line is met or broken. */
-internal data class AfterChip(val id: String, val name: String, val met: Boolean, val broken: Boolean)
+/**
+ * One contract a contract starts after: its id and short name, whether that line is met or broken, and the [reason] it
+ * starts after it, "" when none was given.
+ */
+internal data class AfterChip(val id: String, val name: String, val met: Boolean, val broken: Boolean, val reason: String = "")
 
 /**
  * What [contract] starts after, as chips in its after's order, read against the design's [contracts]: met once that
- * contract released, broken once it will not (set aside, ended with gaps, stopped or closed). A contract the design does
- * not hold is named by its id, neither met nor broken.
+ * contract released, broken once it will not (set aside, ended with gaps, stopped or closed), each with the reason its
+ * starts-after gives (afterChipsOf in web/src/contracts.ts). A contract the design does not hold is named by its id,
+ * neither met nor broken.
  */
 internal fun afterChipsOf(contract: DesignContractRow, contracts: List<DesignContractRow>): List<AfterChip> = contract.after.map { id ->
     val predecessor = contracts.firstOrNull { it.id == id }
     // Only an accepted or set-aside contract is met or broken, and neither reads its Get, so none is needed.
     val key = predecessor?.let { standKeyOf(it, null) } ?: StandKey.PROPOSED
-    AfterChip(id, contractSlug(id), met = key == StandKey.RELEASED, broken = key in BROKEN_STANDS)
+    val reason = contract.startsAfter.firstOrNull { it.after == id }?.reason.orEmpty()
+    AfterChip(id, contractSlug(id), met = key == StandKey.RELEASED, broken = key in BROKEN_STANDS, reason = reason)
 }
 
 /** Whether every one of a design's contracts is accepted: the design is done, and has one at least. */

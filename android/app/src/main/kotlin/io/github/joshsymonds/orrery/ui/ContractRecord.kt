@@ -554,8 +554,9 @@ internal class RecordWays(
  * a band chip leads with, when the caller holds its detail.
  *
  * Accept re-reads the contract at the press and sends one Accept only while it is still proposed at the version drawn; a
- * newer version sends nothing and says so. Set aside, Reopen, Keep and Strike each send one call, nothing shows done until
- * it answers, and a refusal's reason is shown in the bar, or in the addition's row for a Keep or Strike. The release steps
+ * newer version sends nothing and says so. Set aside, Reopen, Keep, Strike and an answer to one of its own decisions each
+ * send one call, nothing shows done until it answers, and a refusal's reason is shown in the bar, in the addition's row
+ * for a Keep or Strike, or in the decision's block for an answer. The release steps
  * the server leaves unshown are marked shown once the irreversible section is on screen.
  */
 @Composable
@@ -585,6 +586,7 @@ internal fun ContractRecord(
     var error by remember(id) { mutableStateOf("") }
     var newer by remember(id) { mutableStateOf<Pair<Long, Long>?>(null) }
     var additionRefusal by remember(id) { mutableStateOf<Pair<Int, String>?>(null) }
+    var decisionRefusal by remember(id) { mutableStateOf<Pair<String, String>?>(null) }
     var asideOpen by remember(id) { mutableStateOf(false) }
     var words by remember(id) { mutableStateOf("") }
     // The version and rows a mark was sent for, so a section that stays on screen marks them once.
@@ -721,6 +723,28 @@ internal fun ContractRecord(
             }
         }
     }
+    // answerDecision answers one open decision through Contracts.Answer, with the owner's words or, with accept, its
+    // recommendation, then reads the record again, so the decision draws settled. A refusal is drawn in that decision's
+    // block, and nothing shows done until the call answers.
+    val answerDecision: (String, String, Boolean) -> Unit = { decision, answer, accept ->
+        if (!sending) {
+            sending = true
+            error = ""
+            decisionRefusal = null
+            scope.launch {
+                try {
+                    when (val result = withContext(Dispatchers.IO) { client.answerContractDecision(id, decision, answer, accept) }) {
+                        is ContractCallResult.Refused -> decisionRefusal = decision to refusalWords(NOT_ANSWERED, result.reason)
+                        is ContractCallResult.Done -> reload()
+                    }
+                } catch (failure: IOException) {
+                    decisionRefusal = decision to refusalWords(NOT_ANSWERED, failure.message)
+                } finally {
+                    sending = false
+                }
+            }
+        }
+    }
     val markShown: (Long, List<String>) -> Unit = { version, rows ->
         if (marked != version to rows) {
             marked = version to rows
@@ -783,6 +807,16 @@ internal fun ContractRecord(
             onStrike = { index -> decide(index) { addition -> client.strikeAddition(id, addition) } },
             sending = sending,
             additionRefusal = additionRefusal,
+            answering = if (live && view.attending) {
+                DecisionAnswering(
+                    sending = sending,
+                    refusal = decisionRefusal,
+                    onWords = { decision, words -> answerDecision(decision, words, false) },
+                    onAccept = { decision -> answerDecision(decision, "", true) },
+                )
+            } else {
+                null
+            },
             onShown = markShown,
             onPick = { version ->
                 picked = if (version == newestVersion(record)?.version) null else version
@@ -825,6 +859,9 @@ private fun OpensHere(content: @Composable () -> Unit) {
     LaunchedEffect(Unit) { requester.bringIntoView() }
     Box(modifier = Modifier.bringIntoViewRequester(requester)) { content() }
 }
+
+/** What a decision's block says when an answer to it did not land, before the reason. */
+private const val NOT_ANSWERED = "Not answered"
 
 /** A call the server refused, with its [reason]. */
 private class CallRefused(val reason: String) : Exception(reason)

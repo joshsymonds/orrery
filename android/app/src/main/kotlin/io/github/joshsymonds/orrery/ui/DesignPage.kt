@@ -18,7 +18,12 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -601,7 +606,8 @@ internal fun careToneOf(care: String): ChipTone = when (care) {
 
 /**
  * What a contract starts after (O.afterChips): "starts first", or "after" and a chip per contract, met (it released) with
- * a check in ok, broken (it will not release) in attention, otherwise with the after glyph.
+ * a check in ok, broken (it will not release) in attention, otherwise with the after glyph. A chip with a reason has it
+ * as its tip, which touch shows on a long press (round 8's Tip).
  */
 @Composable
 internal fun AfterChips(chips: List<AfterChip>) {
@@ -611,17 +617,42 @@ internal fun AfterChips(chips: List<AfterChip>) {
     }
     Text("after", color = OrreryTokens.Ink.three, style = OrreryTokens.Type.small)
     chips.forEach { chip ->
-        Chip(
-            chip.name,
-            when {
-                chip.met -> ChipTone.Ok
-                chip.broken -> ChipTone.Attention
-                else -> ChipTone.Neutral
-            },
-            Modifier.testTag(CONTRACT_AFTER_CHIP_TAG_PREFIX + chip.id),
-            glyph = if (chip.met) Glyph.CHECK else Glyph.AFTER,
-        )
+        Tipped(chip.reason) {
+            Chip(
+                chip.name,
+                when {
+                    chip.met -> ChipTone.Ok
+                    chip.broken -> ChipTone.Attention
+                    else -> ChipTone.Neutral
+                },
+                Modifier.testTag(CONTRACT_AFTER_CHIP_TAG_PREFIX + chip.id),
+                glyph = if (chip.met) Glyph.CHECK else Glyph.AFTER,
+            )
+        }
     }
+}
+
+/**
+ * Round 8's Tip on touch: [content] with [tip] shown over it on a long press, in small type on the pressed surface
+ * (components.css .tip). An empty tip draws [content] alone.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Tipped(tip: String, content: @Composable () -> Unit) {
+    if (tip.isEmpty()) {
+        content()
+        return
+    }
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = {
+            PlainTooltip(containerColor = OrreryTokens.Surface.pressed, contentColor = OrreryTokens.Ink.one) {
+                Text(tip, style = OrreryTokens.Type.small)
+            }
+        },
+        state = rememberTooltipState(),
+        content = content,
+    )
 }
 
 // ---------- approaches ----------

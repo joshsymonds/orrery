@@ -16,6 +16,7 @@ import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
 import io.github.joshsymonds.orrery.api.DesignRow
 import io.github.joshsymonds.orrery.api.DesignStageRow
+import io.github.joshsymonds.orrery.api.DesignStartAfterRow
 import io.github.joshsymonds.orrery.api.DesignStepRow
 import io.github.joshsymonds.orrery.api.RecordMakerRow
 import java.util.TimeZone
@@ -300,6 +301,25 @@ class DesignWordsTest {
     }
 
     @Test
+    fun anAfterChipCarriesTheReasonItsContractStartsAfterIt() {
+        val contracts = listOf(
+            contract("o/change-feed"),
+            contract("o/pilot-push"),
+            contract("o/alerts", position = 3L, after = listOf("o/change-feed", "o/pilot-push")).copy(
+                startsAfter = listOf(DesignStartAfterRow("o/change-feed", "it reads the feed's changes"), DesignStartAfterRow("o/pilot-push")),
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                AfterChip("o/change-feed", "change-feed", met = false, broken = false, reason = "it reads the feed's changes"),
+                AfterChip("o/pilot-push", "pilot-push", met = false, broken = false, reason = ""),
+            ),
+            afterChipsOf(contracts[2], contracts),
+        )
+    }
+
+    @Test
     fun aWaitingContractSaysWhatItWaitsFor() {
         val contracts = listOf(
             contract("o/change-feed", "accepted", epicPhase = "accepted"),
@@ -498,6 +518,22 @@ class DesignWordsTest {
         assertEquals(
             DecidedRow("", "the steelman’s closure", "", "Skipped", "only words", DecidedGo.Anchor(ANCHOR_STEELMAN)),
             decidedRowOf(DesignDecisionRow(kind = "closure_skip", text = "only words"), record),
+        )
+    }
+
+    // Round 8 F4 (round8-contract-fields R4): a kept or struck added row names the contract it was on, " · office-alerts",
+    // and one recorded before the contract was names none.
+    @Test
+    fun aKeptOrStruckAddedRowNamesTheContractItWasOn() {
+        val record = record()
+
+        assertEquals(
+            DecidedRow("A1", "an added row", "office-alerts", "Kept", "it is cheap", null),
+            decidedRowOf(DesignDecisionRow(kind = "keep", ref = "A1", reason = "it is cheap", contract = "o/office-alerts"), record),
+        )
+        assertEquals(
+            DecidedRow("A2", "an added row", "", "Struck", "", null),
+            decidedRowOf(DesignDecisionRow(kind = "strike", ref = "A2"), record),
         )
     }
 

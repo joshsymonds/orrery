@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +42,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import io.github.joshsymonds.orrery.api.ContractDecisionRow
@@ -148,6 +153,27 @@ internal const val CONTRACT_DECISION_TAG_PREFIX = "contract-decision:"
  */
 internal const val CONTRACT_OPTION_TAG_PREFIX = "contract-option:"
 
+/** The tag prefix of a decision's answer box, followed by the decision's id. */
+internal const val DECISION_BOX_TAG_PREFIX = "decision-box:"
+
+/** The tag prefix of a decision's icon-only Send, which answers it with the box's words, followed by the decision's id. */
+internal const val DECISION_SEND_TAG_PREFIX = "decision-send:"
+
+/** The tag prefix of a decision's Accept, which answers it with its recommendation, followed by the decision's id. */
+internal const val DECISION_ACCEPT_TAG_PREFIX = "decision-accept:"
+
+/** The tag prefix of the reason an answer to a decision did not land, followed by the decision's id. */
+internal const val DECISION_REFUSAL_TAG_PREFIX = "decision-refused:"
+
+/** The tag prefix of a failure's response, "what we do", led by its verb in bold, followed by the failure's id. */
+internal const val FAILURE_RESPONSE_TAG_PREFIX = "failure-response:"
+
+/** The tag prefix of a premise's survival chip, followed by the premise's id (O.contractBody's premises). */
+internal const val PREMISE_SURVIVES_TAG_PREFIX = "premise-survives:"
+
+/** The tag prefix of one piece of a requirement's evidence item drawn in code, a test file or its command, followed by the requirement's id. */
+internal const val REQUIREMENT_ITEM_TAG_PREFIX = "requirement-item:"
+
 /** The tag of the decisions section's note when none is open: "None." or "None. Settled:". */
 internal const val CONTRACT_DECISIONS_NONE_TAG = "contract-decisions-none"
 
@@ -167,11 +193,24 @@ internal const val CONTRACT_CHECK_TAG_PREFIX = "contract-check:"
 internal val LengthLevelKey = SemanticsPropertyKey<LengthLevel>("LengthLevel")
 
 /**
+ * How the page answers the contract's open decisions (DecisionAnswering in web/src/contract.tsx): whether a call is
+ * [sending], the [refusal] the last answer drew, as the decision it concerns and its words, and the calls that answer a
+ * decision with the owner's words, [onWords], or with its recommendation, [onAccept].
+ */
+internal class DecisionAnswering(
+    val sending: Boolean,
+    val refusal: Pair<String, String>?,
+    val onWords: (decision: String, words: String) -> Unit,
+    val onAccept: (decision: String) -> Unit,
+)
+
+/**
  * What a contract page draws besides its record: [thread] draws one of the design's questions; [onKeep] and [onStrike]
  * take an addition's position, counted from 0, while [sending] holds them; [additionRefusal] is the refusal an addition's
- * row draws, by its position; [onShown] is told the version and rows to mark shown once the irreversible section is on
- * screen; [onPick] draws a version of the versions table and [onReadNewest] the newest again; [ways] are the record's ways
- * out; [work] draws the work of an accepted contract and [foot] the accept bar.
+ * row draws, by its position; [answering] answers the contract's open decisions on the page, null where they are drawn to
+ * read only; [onShown] is told the version and rows to mark shown once the irreversible section is on screen; [onPick]
+ * draws a version of the versions table and [onReadNewest] the newest again; [ways] are the record's ways out; [work]
+ * draws the work of an accepted contract and [foot] the accept bar.
  */
 internal class PageParts(
     val thread: @Composable (DesignQuestionRow) -> Unit = {},
@@ -179,6 +218,7 @@ internal class PageParts(
     val onStrike: (Int) -> Unit = {},
     val sending: Boolean = false,
     val additionRefusal: Pair<Int, String>? = null,
+    val answering: DecisionAnswering? = null,
     val onShown: (Long, List<String>) -> Unit = { _, _ -> },
     val onPick: (Long) -> Unit = {},
     val onReadNewest: () -> Unit = {},
@@ -727,7 +767,18 @@ private fun Failures(view: ContractView, body: DrawnBody, parts: PageParts) {
         RailRow(railOf(view, failure.id), Modifier.testTag(CONTRACT_ROW_TAG_PREFIX + failure.id)) {
             RowLead(view, failure.id, failure.text)
             Chip(failure.rating, careToneOf(failure.rating))
-            Text(failure.response, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            Text(
+                buildAnnotatedString {
+                    if (failure.verb.isNotEmpty()) {
+                        withStyle(SpanStyle(fontWeight = OrreryTokens.Font.Weight.bold, color = OrreryTokens.Ink.one)) { append("${failure.verb}:") }
+                        append(" ")
+                    }
+                    append(failure.response)
+                },
+                modifier = Modifier.testTag(FAILURE_RESPONSE_TAG_PREFIX + failure.id),
+                style = OrreryTokens.Type.small,
+                color = OrreryTokens.Ink.two,
+            )
             Talk(view, failure.id, failure.text, parts.ways)
             RowRefusal(view, failure.id)
         }
@@ -838,19 +889,32 @@ private fun Requirements(view: ContractView, body: DrawnBody, parts: PageParts) 
 }
 
 /**
- * How a requirement will be known: a check's evidence in code, or a review's in words, then the conclusion it is judged
- * against under it. A requirement that names no evidence says so in the bad role.
+ * How a requirement will be known (Evidence in web/src/contract.tsx): a check's evidence in code, or a review's in words,
+ * the test files its evidence item names and the command it runs, each in code, then the conclusion it is judged against
+ * under it. A requirement that names neither an item nor evidence says so in the bad role.
  */
 @Composable
 private fun Evidence(requirement: EpicRequirementRow) {
-    if (requirement.evidence.isEmpty()) {
+    val item = requirement.tests.isNotEmpty() || requirement.capture.isNotEmpty()
+    if (requirement.evidence.isEmpty() && !item) {
         Text("no evidence named", style = OrreryTokens.Type.small, color = OrreryTokens.Role.bad)
         return
     }
-    if (requirement.kind == "review") {
-        Text(requirement.evidence, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
-    } else {
-        Text(requirement.evidence, style = OrreryTokens.Type.code, color = OrreryTokens.Prose.code)
+    if (requirement.evidence.isNotEmpty()) {
+        if (requirement.kind == "review") {
+            Text(requirement.evidence, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+        } else {
+            Text(requirement.evidence, style = OrreryTokens.Type.code, color = OrreryTokens.Prose.code)
+        }
+    }
+    val code = requirement.tests + listOfNotNull(requirement.capture.takeIf { it.isNotEmpty() }?.joinToString(" "))
+    code.forEach { piece ->
+        Text(
+            piece,
+            modifier = Modifier.testTag(REQUIREMENT_ITEM_TAG_PREFIX + requirement.id),
+            style = OrreryTokens.Type.code,
+            color = OrreryTokens.Prose.code,
+        )
     }
     if (requirement.conclusion.isNotEmpty()) {
         Text(requirement.conclusion, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
@@ -863,6 +927,11 @@ private fun Premises(view: ContractView, body: DrawnBody, parts: PageParts) {
         RailRow(railOf(view, premise.id), Modifier.testTag(CONTRACT_ROW_TAG_PREFIX + premise.id)) {
             RowLead(view, premise.id, premise.text)
             Text(premise.ifWrong, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+            when (premise.survives) {
+                true -> Chip("what you asked for survives", ChipTone.Ok, Modifier.testTag(PREMISE_SURVIVES_TAG_PREFIX + premise.id))
+                false -> Chip("cannot survive", ChipTone.Bad, Modifier.testTag(PREMISE_SURVIVES_TAG_PREFIX + premise.id), glyph = Glyph.WARN)
+                null -> Unit
+            }
             Talk(view, premise.id, premise.text, parts.ways)
             RowRefusal(view, premise.id)
         }
@@ -967,7 +1036,7 @@ private fun Decisions(view: ContractView, body: DrawnBody, parts: PageParts) {
     val open = view.open
     Section(view, DECISIONS, count = if (open > 0) "$open" else "", attention = open > 0) {
         if (view.attending) {
-            openDecisions.forEach { DecisionThread(it, attention = true) }
+            openDecisions.forEach { DecisionThread(it, attention = true, answering = parts.answering) }
             openQuestions.forEach { parts.thread.invoke(it) }
         }
         val settled = settledDecisions.size + settledQuestions.size
@@ -987,12 +1056,15 @@ private fun Decisions(view: ContractView, body: DrawnBody, parts: PageParts) {
 }
 
 /**
- * One of the contract's own decisions as a question's block. Open: "ASKS YOU · [D1] · the Director", its question, its
- * reason, the row it concerns, its options with the recommended one marked, and the way to answer it, the conversation,
- * since the page has no call that answers a contract's decision. Settled: one line, its id, the question and the answer.
+ * One of the contract's own decisions as a question's block (DecisionThread in web/src/contract.tsx). Open: "ASKS YOU ·
+ * [D1] · the Director", its question, its reason, the row it concerns, and its options with the recommended one marked.
+ * With [answering] it is answered on the page: each option is a press that answers with it, a one-line box "Answer D1"
+ * with an icon-only Send gives an answer of the owner's own, primary only with a draft, and "Accept: ‹recommendation›"
+ * takes the recommendation, primary while the box is empty; "sending…" while a call is out, and a refused answer under
+ * it. Settled: one line, its id, the question and the answer.
  */
 @Composable
-private fun DecisionThread(decision: ContractDecisionRow, attention: Boolean) {
+private fun DecisionThread(decision: ContractDecisionRow, attention: Boolean, answering: DecisionAnswering? = null) {
     val tag = Modifier.testTag(CONTRACT_DECISION_TAG_PREFIX + decision.id)
     if (decision.answer.isNotEmpty()) {
         FlowRow(
@@ -1030,9 +1102,25 @@ private fun DecisionThread(decision: ContractDecisionRow, attention: Boolean) {
                 IdChip(decision.row)
             }
         }
+        val sending = answering?.sending == true
         decision.options.forEachIndexed { index, option ->
+            val press = if (answering == null) {
+                Modifier
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(OrreryTokens.Radius.two))
+                    .background(OrreryTokens.Surface.raised)
+                    .border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, RoundedCornerShape(OrreryTokens.Radius.two))
+                    .clickable(enabled = !sending, role = Role.Button) { answering.onWords(decision.id, option) }
+                    .heightIn(min = OrreryTokens.Size.controlTouch)
+                    .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.eight)
+            }
             Row(
-                modifier = Modifier.testTag(CONTRACT_OPTION_TAG_PREFIX + "${decision.id}:$index"),
+                modifier = Modifier
+                    .testTag(CONTRACT_OPTION_TAG_PREFIX + "${decision.id}:$index")
+                    .then(press)
+                    .semantics(mergeDescendants = true) {},
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
             ) {
@@ -1043,7 +1131,58 @@ private fun DecisionThread(decision: ContractDecisionRow, attention: Boolean) {
         if (decision.recommendation.isNotEmpty() && decision.recommendation !in decision.options) {
             InlineNote("Recommended: ${decision.recommendation}", NoteTone.Quiet)
         }
-        InlineNote("Say your answer to ${decision.id} in the conversation.", NoteTone.Quiet)
+        if (answering != null) DecisionFoot(decision, answering)
+    }
+}
+
+/**
+ * The foot of an open decision answered on the page: a one-line box "Answer D‹n›" with the icon-only Send at its end,
+ * primary only with a draft, then "Accept: ‹recommendation›" across the whole width, primary while the box is empty;
+ * "sending…" while a call is out, and the reason the last answer to this decision did not land.
+ */
+@Composable
+private fun DecisionFoot(decision: ContractDecisionRow, answering: DecisionAnswering) {
+    var typed by remember(decision.id) { mutableStateOf("") }
+    val words = typed.trim()
+    val sending = answering.sending
+    val send = { if (words.isNotEmpty() && !sending) answering.onWords(decision.id, words) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
+        OutlinedTextField(
+            value = typed,
+            onValueChange = { typed = it },
+            enabled = !sending,
+            singleLine = true,
+            placeholder = { Text("Answer ${decision.id}") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+            modifier = Modifier.weight(1f).testTag(DECISION_BOX_TAG_PREFIX + decision.id),
+        )
+        Btn(
+            label = "Send",
+            onClick = send,
+            variant = if (words.isEmpty()) BtnVariant.PLAIN else BtnVariant.PRIMARY,
+            glyph = Glyph.SEND,
+            iconOnly = true,
+            enabled = words.isNotEmpty() && !sending,
+            modifier = Modifier.testTag(DECISION_SEND_TAG_PREFIX + decision.id).semantics { set(QuestionPrimaryKey, words.isNotEmpty()) },
+        )
+    }
+    if (decision.recommendation.isNotEmpty()) {
+        Btn(
+            label = "Accept: ${decision.recommendation}",
+            onClick = { answering.onAccept(decision.id) },
+            variant = if (words.isEmpty()) BtnVariant.PRIMARY else BtnVariant.PLAIN,
+            glyph = Glyph.CHECK,
+            enabled = !sending,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(DECISION_ACCEPT_TAG_PREFIX + decision.id)
+                .semantics { set(QuestionPrimaryKey, words.isEmpty()) },
+        )
+    }
+    if (sending) Text("sending…", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+    answering.refusal?.takeIf { it.first == decision.id }?.let { (_, why) ->
+        InlineNote(why, NoteTone.Error, Modifier.testTag(DECISION_REFUSAL_TAG_PREFIX + decision.id), icon = true)
     }
 }
 

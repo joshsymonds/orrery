@@ -32,6 +32,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ContractStateChange as Contrac
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractVersion as ContractVersionProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractWorking as ContractWorkingProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAcceptRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsAnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsGetResponse
@@ -63,6 +64,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsClient
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsContinueRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineText as EngineTextProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic as EpicProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicAddition as EpicAdditionProto
@@ -713,9 +715,16 @@ data class ContractRow(
 )
 
 /**
+ * One contract a design's contract starts [after], with the [reason] it starts after it, "" when none was given. The after
+ * chip of the contract's line draws the reason as its tip (O.afterChips in design.js).
+ */
+data class DesignStartAfterRow(val after: String, val reason: String = "")
+
+/**
  * One contract of a design, as Designs.List serves it: its [position] in the design's start order, counted from 1,
  * the ids of the contracts it starts [after], and the [epic] made from it with that epic's [epicPhase], both "" when
- * none has been made.
+ * none has been made. [startsAfter] holds the same contracts as [after], each with the reason it starts after it, and is
+ * empty for a contract ordered with none.
  */
 data class DesignContractRow(
     val id: String,
@@ -726,6 +735,7 @@ data class DesignContractRow(
     val after: List<String>,
     val epic: String,
     val epicPhase: String,
+    val startsAfter: List<DesignStartAfterRow> = emptyList(),
 )
 
 /**
@@ -807,7 +817,8 @@ sealed interface ContractCallResult {
 /**
  * One requirement of an orreryd epic's contract: [kind] is "check" or "review". [conclusion] is what its evidence is
  * judged against, and [runs] are its evidence runs, oldest first. [state] is proven, failed, held, in_flight or
- * not_reached.
+ * not_reached. [capture] is the command its evidence item runs, its program first, and [tests] the test files the item
+ * names; both are empty when the item names none.
  */
 data class EpicRequirementRow(
     val id: String,
@@ -817,6 +828,8 @@ data class EpicRequirementRow(
     val conclusion: String = "",
     val runs: List<EvidenceRunRow> = emptyList(),
     val state: String = "",
+    val capture: List<String> = emptyList(),
+    val tests: List<String> = emptyList(),
 )
 
 /**
@@ -989,14 +1002,20 @@ data class EpicQuestionRow(
     val steererHeld: Boolean = false,
 )
 
-/** One failure an orreryd epic's contract guards against, with its [rating] and what the epic does about it. */
-data class EpicFailureRow(val id: String, val text: String, val rating: String, val response: String)
+/**
+ * One failure an orreryd epic's contract guards against, with its [rating] and what the epic does about it: its [verb]
+ * (prevent, reduce, recover or accept, "" when the contract names none) and the rest of its [response].
+ */
+data class EpicFailureRow(val id: String, val text: String, val rating: String, val response: String, val verb: String = "")
 
 /** One thing an orreryd epic's contract adds that the owner did not ask for. */
 data class EpicAdditionRow(val location: String, val what: String, val why: String, val cost: String)
 
-/** One assumption an orreryd epic's contract makes, with what changes if it is wrong. */
-data class EpicPremiseRow(val id: String, val text: String, val ifWrong: String)
+/**
+ * One assumption an orreryd epic's contract makes, with what changes if it is wrong, and whether what the owner asked for
+ * [survives] it being wrong: true when it does, false when it cannot, null when the contract does not say.
+ */
+data class EpicPremiseRow(val id: String, val text: String, val ifWrong: String, val survives: Boolean? = null)
 
 /** One approach an orreryd epic's contract considered and did not choose. */
 data class EpicAlternativeRow(val alternative: String, val whyNot: String, val reconsider: String)
@@ -1313,16 +1332,18 @@ class OrreryClient(
     }
 
     /**
-     * Answers question [question] of [design] with [answer], or with the question's recommendation when [accept] is set.
-     * A refused answer answers [DesignAnswerResult.Refused] with the server's reason. A landed one answers
-     * [DesignAnswerResult.Done] with the question as the design's stage holds it after the answer, read back with [design].
+     * Answers question [question] of [design] with [answer], or with the question's recommendation when [accept] is set,
+     * given at [place]: "design", "contract" or "phone", or "" when the place is not said. A refused answer answers
+     * [DesignAnswerResult.Refused] with the server's reason. A landed one answers [DesignAnswerResult.Done] with the
+     * question as the design's stage holds it after the answer, read back with [design].
      */
-    fun answerDesignQuestion(design: String, question: Long, answer: String, accept: Boolean): DesignAnswerResult {
+    fun answerDesignQuestion(design: String, question: Long, answer: String, accept: Boolean, place: String = ""): DesignAnswerResult {
         val request = DesignsAnswerRequest.newBuilder()
             .setDesign(design)
             .setQuestion(question)
             .setAnswer(answer)
             .setAccept(accept)
+            .setPlace(place)
             .build()
         try {
             call(write = true) { standard.designs.answer(request, CLIENT_HEADERS) }
@@ -1333,6 +1354,28 @@ class OrreryClient(
         val answered = this.design(design)?.stage?.questions?.firstOrNull { it.id == question }
             ?: throw IOException("design $design holds no question $question after its answer")
         return DesignAnswerResult.Done(answered)
+    }
+
+    /**
+     * Says [words] in the thread of the open question [question] of [design], at [place] ("design", "contract" or
+     * "phone"), as Designs.Say does: the words are not an answer, so the question stays open, and the design's working
+     * conversation is told. A refused say, such as one on a settled question, answers [DesignSayResult.Refused] with the
+     * server's reason; a landed one answers [DesignSayResult.Done] with the thread's line as the server stored it.
+     */
+    fun sayInDesignQuestion(design: String, question: Long, words: String, place: String): DesignSayResult {
+        val request = DesignsSayRequest.newBuilder()
+            .setDesign(design)
+            .setQuestion(question)
+            .setWords(words)
+            .setPlace(place)
+            .build()
+        val response = try {
+            call(write = true) { standard.designs.say(request, CLIENT_HEADERS) }
+        } catch (e: OrreryCallException) {
+            if (e.code in DESIGN_REFUSED) return DesignSayResult.Refused(e.message.orEmpty())
+            throw e
+        }
+        return DesignSayResult.Done(response.line.toDesignLogRow())
     }
 
     /**
@@ -1551,6 +1594,21 @@ class OrreryClient(
     fun reopenContract(id: String): ContractCallResult {
         val request = ContractsReopenRequest.newBuilder().setId(id).build()
         return contractCall { call(write = true) { standard.contracts.reopen(request, CLIENT_HEADERS) }.contract }
+    }
+
+    /**
+     * Answers the open decision [decision] of the contract [id] with [answer], or with the decision's recommendation when
+     * [accept] is set, as the owner through Contracts.Answer. The answer is the contract as it stands after it. A refused
+     * answer, such as one to a decision already answered, answers [ContractCallResult.Refused] with the server's reason.
+     */
+    fun answerContractDecision(id: String, decision: String, answer: String, accept: Boolean): ContractCallResult {
+        val request = ContractsAnswerRequest.newBuilder()
+            .setId(id)
+            .setDecision(decision)
+            .setAnswer(if (accept) "" else answer)
+            .setAccept(accept)
+            .build()
+        return contractCall { call(write = true) { standard.contracts.answer(request, CLIENT_HEADERS) }.contract }
     }
 
     /**
@@ -2172,6 +2230,7 @@ class OrreryClient(
             after = afterList.toList(),
             epic = epic,
             epicPhase = epicPhase,
+            startsAfter = startsAfterList.map { DesignStartAfterRow(after = it.after, reason = it.reason) },
         )
 
     private fun ContractVersionProto.toContractVersionRow(): ContractVersionRow =
@@ -2245,10 +2304,11 @@ class OrreryClient(
             what = what,
             ids = idsList.toList(),
             words = words,
+            place = place,
         )
 
     private fun DesignDecisionProto.toDesignDecisionRow(): DesignDecisionRow =
-        DesignDecisionRow(kind = kind, ref = ref, text = text, reason = reason, time = time)
+        DesignDecisionRow(kind = kind, ref = ref, text = text, reason = reason, time = time, contract = contract)
 
     private fun DesignDelegationProto.toDesignDelegationRow(): DesignDelegationRow =
         DesignDelegationRow(
@@ -2296,6 +2356,10 @@ class OrreryClient(
             accepted = accepted,
             maker = if (hasMaker()) maker.toRecordMakerRow() else null,
             answered = answered,
+            choices = choicesList.map { DesignOptionRow(label = it.label, description = it.description) },
+            reason = reason,
+            concerns = concernsList.map { DesignRowRefRow(contract = it.contract, row = it.row) },
+            place = place,
         )
 
     private fun DesignLedgerItemProto.toDesignLedgerItemRow(): DesignLedgerItemRow =
@@ -2381,6 +2445,8 @@ class OrreryClient(
             conclusion = conclusion,
             runs = runsList.map { it.toEvidenceRunRow() },
             state = state,
+            capture = captureList.toList(),
+            tests = testsList.toList(),
         )
 
     private fun EvidenceRunProto.toEvidenceRunRow(): EvidenceRunRow =
@@ -2569,13 +2635,13 @@ class OrreryClient(
         )
 
     private fun EpicFailureProto.toEpicFailureRow(): EpicFailureRow =
-        EpicFailureRow(id = id, text = text, rating = rating, response = response)
+        EpicFailureRow(id = id, text = text, rating = rating, response = response, verb = verb)
 
     private fun EpicAdditionProto.toEpicAdditionRow(): EpicAdditionRow =
         EpicAdditionRow(location = location, what = what, why = why, cost = cost)
 
     private fun EpicPremiseProto.toEpicPremiseRow(): EpicPremiseRow =
-        EpicPremiseRow(id = id, text = text, ifWrong = ifWrong)
+        EpicPremiseRow(id = id, text = text, ifWrong = ifWrong, survives = if (hasSurvives()) survives else null)
 
     private fun EpicAlternativeProto.toEpicAlternativeRow(): EpicAlternativeRow =
         EpicAlternativeRow(alternative = alternative, whyNot = whyNot, reconsider = reconsider)

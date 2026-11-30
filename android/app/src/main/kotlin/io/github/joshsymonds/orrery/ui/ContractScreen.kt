@@ -86,18 +86,7 @@ fun ContractScreen(
             // A question's thread, with its messages from the design's log; this screen is outside any conversation, so
             // the thread links to none.
             thread = { question ->
-                design?.let { record ->
-                    val id = record.design.id
-                    QuestionThread(
-                        question = question,
-                        lines = linesOfQuestion(record.log, question),
-                        place = ThreadPlace.DESIGN,
-                        send = stages.sendOf(id, question),
-                        onAnswer = { words -> stages.answer(id, question, words, accept = false) },
-                        onAccept = { stages.answer(id, question, words = "", accept = true) },
-                        onOther = null,
-                    )
-                }
+                design?.let { record -> DesignQuestionThread(stages, record, question, onOther = null, answerPlace = AnswerPlace.CONTRACT) }
             },
             modifier = Modifier.weight(1f),
             stamp = load,

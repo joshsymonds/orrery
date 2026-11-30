@@ -803,7 +803,9 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
             DesignPage(
                 record = load.record,
                 now = record.now,
-                thread = { question -> DesignQuestionThread(stages, load.record, question, actions.inConversation(link.id, question.key)) },
+                thread = { question ->
+                    DesignQuestionThread(stages, load.record, question, actions.inConversation(link.id, question.key), AnswerPlace.DESIGN)
+                },
                 onOpenContract = { id -> design.contracts.firstOrNull { it.id == id }?.let { actions.show(SheetSubject.Thing(contractLinkOf(it))) } },
                 modifier = padded,
                 card = DesignCardFacts(
@@ -836,19 +838,26 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
     }
 }
 
-// A design question's thread, which answers through the design stages: the owner's words, or the recommendation, sent for
-// the question of the design [record] holds. Its messages are the design's log lines that name it, and its head links to
-// the same thread in the conversation when the conversation draws one for it.
+// A design question's thread on the design's page or a contract's, [answerPlace], which speaks through the design stages:
+// the owner's words said in its thread, or the recommendation accepted, for the question of the design [record] holds,
+// each sent as given at that place. Its messages are the design's log lines that name it, and its head links to the same
+// thread in the conversation when the conversation draws one for it.
 @Composable
-internal fun DesignQuestionThread(stages: DesignStages, record: DesignRecordRow, question: DesignQuestionRow, onOther: (() -> Unit)?) {
+internal fun DesignQuestionThread(
+    stages: DesignStages,
+    record: DesignRecordRow,
+    question: DesignQuestionRow,
+    onOther: (() -> Unit)?,
+    answerPlace: AnswerPlace,
+) {
     val design = record.design.id
     QuestionThread(
         question = question,
         lines = linesOfQuestion(record.log, question),
         place = ThreadPlace.DESIGN,
         send = stages.sendOf(design, question),
-        onAnswer = { words -> stages.answer(design, question, words, accept = false) },
-        onAccept = { stages.answer(design, question, words = "", accept = true) },
+        onSay = { words -> stages.say(design, question, words, answerPlace) },
+        onAccept = { stages.accept(design, question, answerPlace) },
         onOther = onOther,
     )
 }
@@ -898,7 +907,9 @@ private fun SheetContract(link: WorkLink, record: SheetRecord, actions: SheetAct
             },
             onOpenDesign = up?.let { design -> { actions.show(SheetSubject.Thing(design)) } },
         ),
-        thread = { question -> design?.let { DesignQuestionThread(stages, it, question, actions.inConversation(it.design.id, question.key)) } },
+        thread = { question ->
+            design?.let { DesignQuestionThread(stages, it, question, actions.inConversation(it.design.id, question.key), AnswerPlace.CONTRACT) }
+        },
         modifier = Modifier.fillMaxSize().testTag(CONTRACT_SCREEN_TAG),
         stamp = load,
         now = { record.now },

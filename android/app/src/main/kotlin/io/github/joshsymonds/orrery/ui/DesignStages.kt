@@ -8,6 +8,7 @@ import io.github.joshsymonds.orrery.api.ContractRecordRow
 import io.github.joshsymonds.orrery.api.DesignAnswerResult
 import io.github.joshsymonds.orrery.api.DesignQuestionRow
 import io.github.joshsymonds.orrery.api.DesignRecordRow
+import io.github.joshsymonds.orrery.api.DesignSayResult
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.SteerResult
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +45,8 @@ internal data class ThreadReveal(val design: String, val question: String)
  * The design reads, question answers and continues of one conversation's phone sheet, held per conversation screen with
  * the [client] that serves them and the [scope] their calls run in. [start] reads a design off the main thread, then each
  * of its contracts' Contracts.Get; [loadOf] is what the design's read has found and [getsOf] the contracts read so far.
- * [answer] sends one owner's answer to a question and [sendOf] is what that send is doing; [continueDesign] continues a
+ * [say] says the owner's words in a question's thread and [accept] answers it with its recommendation, and [sendOf] is what
+ * the last of those sends is doing; [continueDesign] continues a
  * design whose conversation ended and [continueOf] is what that call is doing. [revealInDesign] and [revealed] carry a
  * question the conversation asked to show on the design's page. All of it is Compose-observable, so a page drawn from
  * them follows each read and send as it lands.
@@ -97,29 +99,53 @@ internal class DesignStages(private val client: OrreryClient, private val scope:
     }
 
     /**
-     * Sends the owner's answer [words] to [question] of [design], or the question's recommendation when [accept] is set.
-     * Nothing is sent while a send of the question is on its way or the question is settled. A refused answer or one that
-     * fails to reach the server is the send's [ThreadSend.Failed] with its reason; a landed one reads the design again and
-     * returns the send to [ThreadSend.Idle].
+     * Says the owner's [words] in the thread of [question] of [design], given at [place], through Designs.Say: they are not
+     * an answer, so the question stays open and the Director, told of them, replies in the thread or settles it from them.
+     * Nothing is sent while a send of the question is on its way or the question is settled. A refused say or one that
+     * fails to reach the server is the send's [ThreadSend.Failed] with its reason; a landed one reads the design again, so
+     * the thread draws the words, and returns the send to [ThreadSend.Idle].
      */
-    fun answer(design: String, question: DesignQuestionRow, words: String, accept: Boolean) {
+    fun say(design: String, question: DesignQuestionRow, words: String, place: AnswerPlace) {
+        send(design, question) {
+            when (val result = client.sayInDesignQuestion(design, question.id, words, place.word)) {
+                is DesignSayResult.Refused -> result.reason
+                is DesignSayResult.Done -> null
+            }
+        }
+    }
+
+    /**
+     * Answers [question] of [design] with its recommendation, given at [place], through Designs.Answer: Accept, the one
+     * press that settles a question. Sends as [say] does, and fails and lands as it does.
+     */
+    fun accept(design: String, question: DesignQuestionRow, place: AnswerPlace) {
+        send(design, question) {
+            when (val result = client.answerDesignQuestion(design, question.id, answer = "", accept = true, place = place.word)) {
+                is DesignAnswerResult.Refused -> result.reason
+                is DesignAnswerResult.Done -> null
+            }
+        }
+    }
+
+    // send runs one send of [question] of [design] off the main thread unless one is on its way or the question is
+    // settled: [call] answers the server's refusal, or null once the send landed, when the design is read again.
+    private fun send(design: String, question: DesignQuestionRow, call: () -> String?) {
         val key = keyOf(design, question)
         if (sends[key] == ThreadSend.Sending || question.answer.isNotEmpty()) return
         sends[key] = ThreadSend.Sending
         scope.launch {
-            val result = try {
-                withContext(Dispatchers.IO) { client.answerDesignQuestion(design, question.id, words, accept) }
+            val refusal = try {
+                withContext(Dispatchers.IO) { call() }
             } catch (error: IOException) {
                 sends[key] = ThreadSend.Failed(reasonOf(error.message, ANSWER_NOT_LANDED))
                 return@launch
             }
-            when (result) {
-                is DesignAnswerResult.Refused -> sends[key] = ThreadSend.Failed(reasonOf(result.reason, ANSWER_NOT_LANDED))
-                is DesignAnswerResult.Done -> {
-                    readInto(design)
-                    sends.remove(key)
-                }
+            if (refusal != null) {
+                sends[key] = ThreadSend.Failed(reasonOf(refusal, ANSWER_NOT_LANDED))
+                return@launch
             }
+            readInto(design)
+            sends.remove(key)
         }
     }
 
