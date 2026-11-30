@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -121,7 +122,11 @@ func startNodeReports(t *testing.T, relayAddr string, clock *nodeReportClock) {
 		stateDir: t.TempDir(),
 		clock:    clock,
 	}
-	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": nodeAgentLookPath(t, "sh")})
+	shell, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatalf("find sh: %v", err)
+	}
+	getenv := envFrom(map[string]string{"HOME": t.TempDir(), "SHELL": shell})
 	// The node outlives t.Context, which is cancelled before the cleanups run, so that a cleanup can still stop it.
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	done := make(chan error, 1)

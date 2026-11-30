@@ -69,7 +69,9 @@ func newFakePanes(listed []*orreryv1.Pane, events ...node.PaneEvent) *fakePanes 
 // panesHandler returns the handler that answers Panes.List with listed.
 func panesHandler(listed []*orreryv1.Pane) http.Handler {
 	list := connect.NewUnaryHandler(orreryv1connect.PanesListProcedure,
-		func(context.Context, *connect.Request[orreryv1.PanesListRequest]) (*connect.Response[orreryv1.PanesListResponse], error) {
+		func(context.Context, *connect.Request[orreryv1.PanesListRequest]) (
+			*connect.Response[orreryv1.PanesListResponse], error,
+		) {
 			return connect.NewResponse(&orreryv1.PanesListResponse{Panes: listed}), nil
 		})
 	mux := http.NewServeMux()

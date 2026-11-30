@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -31,13 +32,13 @@ const panesBase = "http://panes"
 // PaneReport, with the transition the change made when it moved the pane's state. A report that fails is logged and
 // nothing is retried: the next heartbeat carries the host's state again.
 func Report(ctx context.Context, cfg Config) error {
-	r := newReporter(cfg)
+	rep := newReporter(cfg)
 	watchCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	watched := make(chan error, 1)
 	go func() {
 		watched <- cfg.Panes.Watch(watchCtx, func(event node.PaneEvent) error {
-			return r.watchEvent(ctx, event)
+			return rep.watchEvent(ctx, event)
 		})
 	}()
 	for {
@@ -47,7 +48,7 @@ func Report(ctx context.Context, cfg Config) error {
 		case <-ctx.Done():
 			return watchEnded(ctx, <-watched)
 		case <-cfg.Clock.After(fleetctl.HeartbeatInterval):
-			r.heartbeat(ctx)
+			rep.heartbeat(ctx)
 		}
 	}
 }
@@ -242,12 +243,16 @@ func (r *reporter) paneOf(snap node.PaneSnapshot) (*orreryv1.Pane, error) {
 	if err != nil {
 		return nil, fmt.Errorf("seen of pane %s: %w", snap.Pane, err)
 	}
+	window, err := windowOf(snap.Window)
+	if err != nil {
+		return nil, fmt.Errorf("window of pane %s: %w", snap.Pane, err)
+	}
 	return &orreryv1.Pane{
 		Id:                  snap.Pane,
 		OrreryId:            snap.ID,
 		Host:                r.cfg.Host,
 		Session:             snap.Session,
-		Window:              int32(snap.Window),
+		Window:              window,
 		State:               snap.Fields.State,
 		Changed:             changed,
 		Seen:                seen,
@@ -271,7 +276,20 @@ func unixOf(stamp string) (int64, error) {
 	if stamp == "" {
 		return 0, nil
 	}
-	return strconv.ParseInt(stamp, 10, 64)
+	unix, err := strconv.ParseInt(stamp, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse stamp %q: %w", stamp, err)
+	}
+	return unix, nil
+}
+
+// windowOf returns the window index of a pane as the Pane message carries it, which is an int32. It fails when the index
+// does not fit in one.
+func windowOf(window int) (int32, error) {
+	if window < math.MinInt32 || window > math.MaxInt32 {
+		return 0, fmt.Errorf("window %d does not fit in an int32", window)
+	}
+	return int32(window), nil
 }
 
 // transitionOf returns the fleet PaneTransition of one transition the pane watch delivered.

@@ -11,10 +11,11 @@ import (
 // FoldersUnder returns the folders that rootFolders lists under each of roots, sorted by path. It is the listing of an
 // agent's folders op, and the listing that a host reports to the controller.
 func FoldersUnder(roots []string) []string {
-	var folders []string
+	listings := make([][]string, 0, len(roots))
 	for _, root := range roots {
-		folders = append(folders, rootFolders(root)...)
+		listings = append(listings, rootFolders(root))
 	}
+	folders := slices.Concat(listings...)
 	slices.Sort(folders)
 	return folders
 }
