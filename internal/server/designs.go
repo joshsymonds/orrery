@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -398,7 +399,8 @@ func designReadError(err error, message string) error {
 }
 
 // designMessage converts a design record to its Design, copying every field, with its contracts in position order and
-// its idea, the messages' unix seconds and the time as unix seconds, 0 for a design with no idea.
+// its drafts in the order given, apart from the contracts, and its idea, the messages' unix seconds and the time as unix
+// seconds, 0 for a design with no idea.
 func designMessage(record store.DesignRecord) *orreryv1.Design {
 	contracts := make([]*orreryv1.DesignContract, 0, len(record.Contracts))
 	for _, contract := range record.Contracts {
@@ -416,6 +418,7 @@ func designMessage(record store.DesignRecord) *orreryv1.Design {
 		IdeaMessages: ideaMessageSeconds(record.Idea.Messages),
 		IdeaWriter:   record.Idea.Writer,
 		IdeaTime:     ideaTimeSeconds(record.Idea.At),
+		Drafts:       designDraftMessages(record.Drafts),
 	}
 }
 
@@ -435,6 +438,37 @@ func ideaTimeSeconds(at time.Time) int64 {
 		return 0
 	}
 	return at.Unix()
+}
+
+// designDraftMessages converts each draft of a design to its DesignDraft, in the order given. Its care is the care of
+// its body, which is decoded as the EpicContract it holds; a body that does not decode serves care "" and its body as
+// stored.
+func designDraftMessages(drafts []store.ContractDraft) []*orreryv1.DesignDraft {
+	messages := make([]*orreryv1.DesignDraft, 0, len(drafts))
+	for _, draft := range drafts {
+		messages = append(messages, &orreryv1.DesignDraft{
+			Id:         draft.ID,
+			Title:      draft.Title,
+			Repository: draft.Repository,
+			Care:       draftCare(draft.Body),
+			Body:       draft.Body,
+			Words:      draft.Words,
+			Writer:     draft.Writer,
+			Created:    draft.Created.Unix(),
+			Updated:    draft.Updated.Unix(),
+		})
+	}
+	return messages
+}
+
+// draftCare returns the level of care of body, a draft's EpicContract in protobuf JSON, or "" when body does not
+// decode.
+func draftCare(body string) string {
+	var contract enginev1.EpicContract
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(body), &contract); err != nil {
+		return ""
+	}
+	return contract.GetCare()
 }
 
 // readListDesigns returns every design the store reader gives, in the order it gives them, for a list to carry. A nil
