@@ -395,26 +395,25 @@ func hostName(seam string) (string, error) {
 	return host, nil
 }
 
-// controllerHost returns the controller's host name, which hostName gives, its orrery name, and the fleet secret that
-// the --fleet-secret file of opts holds, which the controller's clients of the hosts file's agents send. The orrery name
-// is the top-level name of the hosts file that getenv locates when the file sets one, and the host name otherwise. A
-// host name that is empty, a hosts file that does not load, a hosts file whose default names neither the host, the
-// orrery name nor a listed host, and a hosts file that lists a host with no usable fleet secret are errors. With neither
-// XDG_CONFIG_HOME nor HOME set there is no hosts file to locate, so the controller is named by its host name, as it is
-// without a hosts file.
-func controllerHost(opts options, getenv func(string) string) (string, string, string, error) {
+// controllerHost returns the controller's host name, which hostName gives, and its orrery name. The orrery name is the
+// top-level name of the hosts file that getenv locates when the file sets one, and the host name otherwise. A host name
+// that is empty, a hosts file that does not load, a hosts file whose default names neither the host, the orrery name
+// nor a listed host, and a hosts file that lists a host with no usable fleet secret in the --fleet-secret file of opts
+// are errors. With neither XDG_CONFIG_HOME nor HOME set there is no hosts file to locate, so the controller is named by
+// its host name, as it is without a hosts file.
+func controllerHost(opts options, getenv func(string) string) (string, string, error) {
 	host, err := hostName(opts.host)
 	if err != nil {
-		return "", "", "", fmt.Errorf("host name: %w", err)
+		return "", "", fmt.Errorf("host name: %w", err)
 	}
 	if host == "" {
-		return "", "", "", errors.New("host name is empty")
+		return "", "", errors.New("host name is empty")
 	}
 	var file hosts.File
 	if _, pathErr := hosts.Path(getenv); pathErr == nil {
 		loaded, err := hosts.Load(getenv)
 		if err != nil {
-			return "", "", "", fmt.Errorf("load hosts: %w", err)
+			return "", "", fmt.Errorf("load hosts: %w", err)
 		}
 		file = loaded
 	}
@@ -423,15 +422,14 @@ func controllerHost(opts options, getenv func(string) string) (string, string, s
 		orrery = file.Name
 	}
 	if file.Default != "" && file.Default != host && file.Default != orrery && !listsHost(file, file.Default) {
-		return "", "", "", fmt.Errorf(
+		return "", "", fmt.Errorf(
 			"hosts file default %q names neither the controller's host %q, its orrery name %q, nor a listed host",
 			file.Default, host, orrery)
 	}
-	secret, err := fleetSecretOf(file, opts.fleetSecret)
-	if err != nil {
-		return "", "", "", err
+	if _, err := fleetSecretOf(file, opts.fleetSecret); err != nil {
+		return "", "", err
 	}
-	return host, orrery, secret, nil
+	return host, orrery, nil
 }
 
 // nameUnhosted names the rows of st that have no host as name, once the store is open: the session rows, and the
@@ -695,10 +693,10 @@ func serveRelay(opts options, home string, logger *slog.Logger, mirror *daemon.M
 // --metrics-listen, the ready time is recorded just before READY=1. With a flight recorder, a start to READY over its
 // threshold writes a start trace once READY=1 is sent. Once the store is open, serve names each row that reads no host
 // as the controller's orrery name, before the sessions start; a naming, notices or sessions start that fails stops
-// serving and returns its error. Once the store is open, serve also follows each hosts.toml host's panes into it
-// (startHostFollows), and stops the follows before the store closes.
+// serving and returns its error. Once the store is open, serve also sets the Keeper that records each hosts.toml host's
+// reports in it, which the Fleet service answers from.
 func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(string) string) error {
-	host, orrery, fleetSecret, err := controllerHost(opts, getenv)
+	host, orrery, err := controllerHost(opts, getenv)
 	if err != nil {
 		return err
 	}
@@ -787,8 +785,11 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	startErr := errors.Join(nameUnhosted(ctx, st, opts.orrery), nameUnhostedDesigns(ctx, st, host), pageErr)
 	attachStore(ctx, st, mirror, notices, router)
 	hub.attachVerdicts(st)
-	// The host follows write each hosts.toml host's panes into the open store, and stop before the store closes.
-	stopFollows := startHostFollows(ctx, st, getenv, logger, hub, fleetSecret)
+	// The Fleet service is served only once the sessions start, below, so the Keeper set here is in place before any
+	// report reads it. Without a store there is no Keeper, and reports are refused as unavailable.
+	if st != nil {
+		opts.fleet.Keeper = newHostKeeper(ctx, st, hub, time.Now, logger)
+	}
 	var sessions *sessionHost
 	if startErr == nil && opts.sessions {
 		sessions, startErr = startSessions(ctx, opts, host, st, router, pageNotices, logger, getenv)
@@ -802,7 +803,6 @@ func serve(ctx context.Context, opts options, logger *slog.Logger, getenv func(s
 	}
 	serveErr := serveError(awaitServe(ctx, logger, serveDone, watch))
 	shutdownPhase(logger, "metrics listener", opts.stopMetricsListener)
-	shutdownPhase(logger, "host follows", stopFollows)
 	sessionErr := shutdownServe(ctx, logger, pages, st, hub, sessions, router, notices)
 	return errors.Join(startErr, serveErr, sessionErr)
 }

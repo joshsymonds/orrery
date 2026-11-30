@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
@@ -48,17 +49,17 @@ type Config struct {
 // queued for it. Its methods answer the Fleet RPCs a host calls and the Hosts RPCs the controller's clients call.
 type Keeper struct {
 	cfg Config
+	// reports serializes the reports a host sends, so a pane report that reads a host's stored heartbeat is not
+	// overwritten by a heartbeat stored meanwhile.
+	reports sync.Mutex
 }
 
-// New returns a Keeper that works over cfg.
+// New returns a Keeper that works over cfg. A nil cfg.Logger discards what the Keeper logs.
 func New(cfg Config) *Keeper {
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
 	return &Keeper{cfg: cfg}
-}
-
-// Report records one report of host: its heartbeat, which renews its heard time, a pane report, which is passed to
-// Transitions, or the Result of one Work, which settles that item of its inbox.
-func (k *Keeper) Report(_ context.Context, _ string, _ *fleetv1.ReportRequest) error {
-	return errKeeperNotYet
 }
 
 // Take streams the untaken work queued for host to send, one Work to each message, marking each taken as it is sent.
