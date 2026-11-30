@@ -567,26 +567,38 @@ DELETE FROM pushed_alert_notices WHERE alert = ?;
 -- name: ListPushedAlertNotices :many
 SELECT * FROM pushed_alert_notices ORDER BY alert;
 
+-- name: UpsertPushedAccountNotice :exec
+INSERT INTO pushed_account_notices (account_key, time) VALUES (?, ?)
+ON CONFLICT (account_key) DO UPDATE SET time = excluded.time;
+
+-- name: DeletePushedAccountNotice :exec
+DELETE FROM pushed_account_notices WHERE account_key = ?;
+
+-- name: ListPushedAccountNotices :many
+SELECT * FROM pushed_account_notices ORDER BY account_key;
+
 -- name: UpdateUnreadNoticeHistory :execrows
 UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?
 WHERE id = (
     SELECT newest.id FROM notice_history AS newest
     WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ? AND newest.limit_key = ?
-        AND newest.alert = ?
+        AND newest.alert = ? AND newest.account = ?
     ORDER BY newest.id DESC LIMIT 1
 ) AND read = 0;
 
 -- name: InsertNoticeHistory :exec
-INSERT INTO notice_history (host, pane, session, epic, limit_key, alert, state, title, body, block, block_ref, time)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO notice_history (host, pane, session, epic, limit_key, alert, account, state, title, body, block, block_ref, time)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: MarkNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND time <= ?;
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND account = ?
+    AND time <= ?;
 
 -- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND read = 0;
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND account = ?
+    AND read = 0;
 
 -- name: NameUnhostedPaneHistory :execrows
 UPDATE notice_history SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -598,8 +610,19 @@ UPDATE notice_history SET read = 1;
 SELECT * FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC;
 
 -- name: ListUnreadNoticeHistoryKeys :many
-SELECT DISTINCT host, pane, session, epic, limit_key, alert FROM notice_history
-WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert;
+SELECT DISTINCT host, pane, session, epic, limit_key, alert, account FROM notice_history
+WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert, account;
+
+-- name: UpsertAccountLimitAnswer :exec
+INSERT INTO account_limit_answers (account, reset, claim, choice, answered) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (account, reset) DO UPDATE SET claim = excluded.claim, choice = excluded.choice,
+    answered = excluded.answered;
+
+-- name: GetAccountLimitAnswer :one
+SELECT * FROM account_limit_answers WHERE account = ? AND reset = ?;
+
+-- name: DeleteAccountLimitAnswer :exec
+DELETE FROM account_limit_answers WHERE account = ? AND reset = ?;
 
 -- name: InsertToldLimitStep :exec
 INSERT INTO told_limit_steps (limit_key, step) VALUES (?, ?)

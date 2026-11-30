@@ -599,7 +599,7 @@ CREATE TABLE notice_history (
     block_ref TEXT NOT NULL DEFAULT '',
     time INTEGER NOT NULL,
     read BOOLEAN NOT NULL DEFAULT 0
-, host TEXT NOT NULL DEFAULT '');
+, host TEXT NOT NULL DEFAULT '', account TEXT NOT NULL DEFAULT '');
 CREATE INDEX notice_history_time ON notice_history (time);
 CREATE TABLE planner_unresolvable (
     epic TEXT NOT NULL,
@@ -1252,6 +1252,18 @@ CREATE TABLE account_default (
     account TEXT NOT NULL
 );
 CREATE INDEX sessions_claude_session ON sessions (claude_session);
+CREATE TABLE pushed_account_notices (
+    account_key TEXT PRIMARY KEY,
+    time INTEGER NOT NULL
+);
+CREATE TABLE account_limit_answers (
+    account TEXT NOT NULL,
+    reset INTEGER NOT NULL,
+    claim TEXT NOT NULL,
+    choice TEXT NOT NULL,
+    answered INTEGER NOT NULL,
+    PRIMARY KEY (account, reset)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1287,6 +1299,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,127,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,128,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (130,129,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);

@@ -221,7 +221,9 @@ func historyError(action string, err error) error {
 // noticeKeyOf returns the notice key that key names. It is an error unless exactly one of key's fields is set.
 func noticeKeyOf(key *v1.NoticeKey) (notice.Key, error) {
 	set := 0
-	for _, field := range []string{key.GetPane(), key.GetSession(), key.GetEpic(), key.GetLimit(), key.GetAlert()} {
+	for _, field := range []string{
+		key.GetPane(), key.GetSession(), key.GetEpic(), key.GetLimit(), key.GetAlert(), key.GetAccount(),
+	} {
 		if field != "" {
 			set++
 		}
@@ -236,6 +238,7 @@ func noticeKeyOf(key *v1.NoticeKey) (notice.Key, error) {
 		Limit:   key.GetLimit(),
 		Alert:   key.GetAlert(),
 		Host:    key.GetHost(),
+		Account: key.GetAccount(),
 	}, nil
 }
 
@@ -270,6 +273,7 @@ func changeResponse(c inapp.Change) *v1.NoticesWatchResponse {
 func keyMessage(key notice.Key) *v1.NoticeKey {
 	return &v1.NoticeKey{
 		Pane: key.Pane, Session: key.Session, Epic: key.Epic, Limit: key.Limit, Alert: key.Alert, Host: key.Host,
+		Account: key.Account,
 	}
 }
 

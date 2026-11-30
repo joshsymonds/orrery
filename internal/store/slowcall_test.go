@@ -180,7 +180,8 @@ func TestSlowReadTransactionIsOneCallUntilItEnds(t *testing.T) {
 		t.Fatalf("Pushed: %v", err)
 	}
 	f.wantSlowCall(t, "wait=150ms", "run=0s",
-		"queries=BEGIN,ListPushedNotices,ListPushedEpicNotices,ListPushedLimitNotices,ListPushedAlertNotices ")
+		"queries=BEGIN,ListPushedNotices,ListPushedEpicNotices,ListPushedLimitNotices,"+
+			"ListPushedAlertNotices,ListPushedAccountNotices ")
 }
 
 // A write that gets the connection at once and then runs 150 ms is logged with no wait and that run, named by its

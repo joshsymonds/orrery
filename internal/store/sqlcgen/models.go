@@ -20,6 +20,14 @@ type AccountGroup struct {
 	Position int64
 }
 
+type AccountLimitAnswer struct {
+	Account  string
+	Reset    int64
+	Claim    string
+	Choice   string
+	Answered int64
+}
+
 type AccountPin struct {
 	Dir     string
 	Account string
@@ -1113,6 +1121,7 @@ type NoticeHistory struct {
 	Time     int64
 	Read     bool
 	Host     string
+	Account  string
 }
 
 type PaneSend struct {
@@ -1182,6 +1191,11 @@ type PromptState struct {
 	SessionID string
 	WriteID   string
 	State     string
+}
+
+type PushedAccountNotice struct {
+	AccountKey string
+	Time       int64
 }
 
 type PushedAlertNotice struct {

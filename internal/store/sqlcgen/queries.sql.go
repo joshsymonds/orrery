@@ -722,7 +722,8 @@ func (q *Queries) CountSessionPrompts(ctx context.Context, sessionID string) (in
 
 const countUnreadNoticeHistory = `-- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND read = 0
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND account = ?
+    AND read = 0
 `
 
 type CountUnreadNoticeHistoryParams struct {
@@ -732,6 +733,7 @@ type CountUnreadNoticeHistoryParams struct {
 	Epic     string
 	LimitKey string
 	Alert    string
+	Account  string
 }
 
 func (q *Queries) CountUnreadNoticeHistory(ctx context.Context, arg CountUnreadNoticeHistoryParams) (int64, error) {
@@ -742,6 +744,7 @@ func (q *Queries) CountUnreadNoticeHistory(ctx context.Context, arg CountUnreadN
 		arg.Epic,
 		arg.LimitKey,
 		arg.Alert,
+		arg.Account,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -769,6 +772,20 @@ DELETE FROM account_groups WHERE id = ?
 
 func (q *Queries) DeleteAccountGroup(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, deleteAccountGroup, id)
+	return err
+}
+
+const deleteAccountLimitAnswer = `-- name: DeleteAccountLimitAnswer :exec
+DELETE FROM account_limit_answers WHERE account = ? AND reset = ?
+`
+
+type DeleteAccountLimitAnswerParams struct {
+	Account string
+	Reset   int64
+}
+
+func (q *Queries) DeleteAccountLimitAnswer(ctx context.Context, arg DeleteAccountLimitAnswerParams) error {
+	_, err := q.db.ExecContext(ctx, deleteAccountLimitAnswer, arg.Account, arg.Reset)
 	return err
 }
 
@@ -972,6 +989,15 @@ DELETE FROM pending_notices WHERE id = ?
 
 func (q *Queries) DeletePendingNotice(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, deletePendingNotice, id)
+	return err
+}
+
+const deletePushedAccountNotice = `-- name: DeletePushedAccountNotice :exec
+DELETE FROM pushed_account_notices WHERE account_key = ?
+`
+
+func (q *Queries) DeletePushedAccountNotice(ctx context.Context, accountKey string) error {
+	_, err := q.db.ExecContext(ctx, deletePushedAccountNotice, accountKey)
 	return err
 }
 
@@ -1490,6 +1516,28 @@ func (q *Queries) GetAccountGroup(ctx context.Context, id string) (GetAccountGro
 	row := q.db.QueryRowContext(ctx, getAccountGroup, id)
 	var i GetAccountGroupRow
 	err := row.Scan(&i.ID, &i.Name, &i.Colour)
+	return i, err
+}
+
+const getAccountLimitAnswer = `-- name: GetAccountLimitAnswer :one
+SELECT account, reset, claim, choice, answered FROM account_limit_answers WHERE account = ? AND reset = ?
+`
+
+type GetAccountLimitAnswerParams struct {
+	Account string
+	Reset   int64
+}
+
+func (q *Queries) GetAccountLimitAnswer(ctx context.Context, arg GetAccountLimitAnswerParams) (AccountLimitAnswer, error) {
+	row := q.db.QueryRowContext(ctx, getAccountLimitAnswer, arg.Account, arg.Reset)
+	var i AccountLimitAnswer
+	err := row.Scan(
+		&i.Account,
+		&i.Reset,
+		&i.Claim,
+		&i.Choice,
+		&i.Answered,
+	)
 	return i, err
 }
 
@@ -5540,8 +5588,8 @@ func (q *Queries) InsertLLMAccount(ctx context.Context, arg InsertLLMAccountPara
 }
 
 const insertNoticeHistory = `-- name: InsertNoticeHistory :exec
-INSERT INTO notice_history (host, pane, session, epic, limit_key, alert, state, title, body, block, block_ref, time)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notice_history (host, pane, session, epic, limit_key, alert, account, state, title, body, block, block_ref, time)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertNoticeHistoryParams struct {
@@ -5551,6 +5599,7 @@ type InsertNoticeHistoryParams struct {
 	Epic     string
 	LimitKey string
 	Alert    string
+	Account  string
 	State    string
 	Title    string
 	Body     string
@@ -5567,6 +5616,7 @@ func (q *Queries) InsertNoticeHistory(ctx context.Context, arg InsertNoticeHisto
 		arg.Epic,
 		arg.LimitKey,
 		arg.Alert,
+		arg.Account,
 		arg.State,
 		arg.Title,
 		arg.Body,
@@ -11433,7 +11483,7 @@ func (q *Queries) ListLoneContracts(ctx context.Context) ([]ListLoneContractsRow
 }
 
 const listNoticeHistorySince = `-- name: ListNoticeHistorySince :many
-SELECT id, pane, session, epic, limit_key, alert, state, title, body, block, block_ref, time, read, host FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC
+SELECT id, pane, session, epic, limit_key, alert, state, title, body, block, block_ref, time, read, host, account FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC
 `
 
 func (q *Queries) ListNoticeHistorySince(ctx context.Context, time int64) ([]NoticeHistory, error) {
@@ -11460,6 +11510,7 @@ func (q *Queries) ListNoticeHistorySince(ctx context.Context, time int64) ([]Not
 			&i.Time,
 			&i.Read,
 			&i.Host,
+			&i.Account,
 		); err != nil {
 			return nil, err
 		}
@@ -12458,6 +12509,33 @@ func (q *Queries) ListPromptsOfWrites(ctx context.Context, arg ListPromptsOfWrit
 			&i.Text,
 			&i.Sender,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPushedAccountNotices = `-- name: ListPushedAccountNotices :many
+SELECT account_key, time FROM pushed_account_notices ORDER BY account_key
+`
+
+func (q *Queries) ListPushedAccountNotices(ctx context.Context) ([]PushedAccountNotice, error) {
+	rows, err := q.db.QueryContext(ctx, listPushedAccountNotices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PushedAccountNotice
+	for rows.Next() {
+		var i PushedAccountNotice
+		if err := rows.Scan(&i.AccountKey, &i.Time); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -13790,8 +13868,8 @@ func (q *Queries) ListUnfinishedEngineText(ctx context.Context) ([]EngineText, e
 }
 
 const listUnreadNoticeHistoryKeys = `-- name: ListUnreadNoticeHistoryKeys :many
-SELECT DISTINCT host, pane, session, epic, limit_key, alert FROM notice_history
-WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert
+SELECT DISTINCT host, pane, session, epic, limit_key, alert, account FROM notice_history
+WHERE read = 0 ORDER BY host, pane, session, epic, limit_key, alert, account
 `
 
 type ListUnreadNoticeHistoryKeysRow struct {
@@ -13801,6 +13879,7 @@ type ListUnreadNoticeHistoryKeysRow struct {
 	Epic     string
 	LimitKey string
 	Alert    string
+	Account  string
 }
 
 func (q *Queries) ListUnreadNoticeHistoryKeys(ctx context.Context) ([]ListUnreadNoticeHistoryKeysRow, error) {
@@ -13819,6 +13898,7 @@ func (q *Queries) ListUnreadNoticeHistoryKeys(ctx context.Context) ([]ListUnread
 			&i.Epic,
 			&i.LimitKey,
 			&i.Alert,
+			&i.Account,
 		); err != nil {
 			return nil, err
 		}
@@ -14113,7 +14193,8 @@ func (q *Queries) MarkEvidenceCaptureDelivered(ctx context.Context, id string) e
 
 const markNoticeHistoryRead = `-- name: MarkNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND time <= ?
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND limit_key = ? AND alert = ? AND account = ?
+    AND time <= ?
 `
 
 type MarkNoticeHistoryReadParams struct {
@@ -14123,6 +14204,7 @@ type MarkNoticeHistoryReadParams struct {
 	Epic     string
 	LimitKey string
 	Alert    string
+	Account  string
 	Time     int64
 }
 
@@ -14134,6 +14216,7 @@ func (q *Queries) MarkNoticeHistoryRead(ctx context.Context, arg MarkNoticeHisto
 		arg.Epic,
 		arg.LimitKey,
 		arg.Alert,
+		arg.Account,
 		arg.Time,
 	)
 	return err
@@ -16610,7 +16693,7 @@ UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref =
 WHERE id = (
     SELECT newest.id FROM notice_history AS newest
     WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ? AND newest.limit_key = ?
-        AND newest.alert = ?
+        AND newest.alert = ? AND newest.account = ?
     ORDER BY newest.id DESC LIMIT 1
 ) AND read = 0
 `
@@ -16628,6 +16711,7 @@ type UpdateUnreadNoticeHistoryParams struct {
 	Epic     string
 	LimitKey string
 	Alert    string
+	Account  string
 }
 
 func (q *Queries) UpdateUnreadNoticeHistory(ctx context.Context, arg UpdateUnreadNoticeHistoryParams) (int64, error) {
@@ -16644,11 +16728,37 @@ func (q *Queries) UpdateUnreadNoticeHistory(ctx context.Context, arg UpdateUnrea
 		arg.Epic,
 		arg.LimitKey,
 		arg.Alert,
+		arg.Account,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const upsertAccountLimitAnswer = `-- name: UpsertAccountLimitAnswer :exec
+INSERT INTO account_limit_answers (account, reset, claim, choice, answered) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (account, reset) DO UPDATE SET claim = excluded.claim, choice = excluded.choice,
+    answered = excluded.answered
+`
+
+type UpsertAccountLimitAnswerParams struct {
+	Account  string
+	Reset    int64
+	Claim    string
+	Choice   string
+	Answered int64
+}
+
+func (q *Queries) UpsertAccountLimitAnswer(ctx context.Context, arg UpsertAccountLimitAnswerParams) error {
+	_, err := q.db.ExecContext(ctx, upsertAccountLimitAnswer,
+		arg.Account,
+		arg.Reset,
+		arg.Claim,
+		arg.Choice,
+		arg.Answered,
+	)
+	return err
 }
 
 const upsertArchivedRow = `-- name: UpsertArchivedRow :exec
@@ -16896,6 +17006,21 @@ func (q *Queries) UpsertPendingNotice(ctx context.Context, arg UpsertPendingNoti
 		arg.LimitKey,
 		arg.Host,
 	)
+	return err
+}
+
+const upsertPushedAccountNotice = `-- name: UpsertPushedAccountNotice :exec
+INSERT INTO pushed_account_notices (account_key, time) VALUES (?, ?)
+ON CONFLICT (account_key) DO UPDATE SET time = excluded.time
+`
+
+type UpsertPushedAccountNoticeParams struct {
+	AccountKey string
+	Time       int64
+}
+
+func (q *Queries) UpsertPushedAccountNotice(ctx context.Context, arg UpsertPushedAccountNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, upsertPushedAccountNotice, arg.AccountKey, arg.Time)
 	return err
 }
 
