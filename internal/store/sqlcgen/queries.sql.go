@@ -8157,7 +8157,7 @@ func (q *Queries) ListEpicLedger(ctx context.Context, epic string) ([]EpicLedger
 
 const listEpicListings = `-- name: ListEpicListings :many
 SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.phase_at, epics.created, epics.changed,
-    epics.steerer, epics.paused, epics.pause_source, epics.parked,
+    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.release_tag,
     CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision, epic_seen.at AS seen_at,
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
@@ -8182,6 +8182,7 @@ type ListEpicListingsRow struct {
 	Paused        int64
 	PauseSource   string
 	Parked        string
+	ReleaseTag    string
 	Revision      int64
 	SeenAt        sql.NullInt64
 	OpenQuestions int64
@@ -8210,6 +8211,7 @@ func (q *Queries) ListEpicListings(ctx context.Context) ([]ListEpicListingsRow, 
 			&i.Paused,
 			&i.PauseSource,
 			&i.Parked,
+			&i.ReleaseTag,
 			&i.Revision,
 			&i.SeenAt,
 			&i.OpenQuestions,
@@ -15326,6 +15328,20 @@ func (q *Queries) SetEpicQuestionReplaced(ctx context.Context, arg SetEpicQuesti
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setEpicReleaseTag = `-- name: SetEpicReleaseTag :exec
+UPDATE epics SET release_tag = ? WHERE id = ?
+`
+
+type SetEpicReleaseTagParams struct {
+	ReleaseTag string
+	ID         string
+}
+
+func (q *Queries) SetEpicReleaseTag(ctx context.Context, arg SetEpicReleaseTagParams) error {
+	_, err := q.db.ExecContext(ctx, setEpicReleaseTag, arg.ReleaseTag, arg.ID)
+	return err
 }
 
 const setEpicReport = `-- name: SetEpicReport :exec

@@ -44,6 +44,23 @@ func tagFacts(tag versionTag, candidate string) []string {
 	return append(facts, fmt.Sprintf("tag %s contains candidate %s", tag.name, candidate))
 }
 
+// ReleasedTag returns the name of the tag a tag step's stdout names: the name in its last `tag <name> on origin peels
+// to <commit>` fact, which the step's facts end with, so the tag the step pushed or found already holding the
+// candidate. It is "" when stdout holds no such fact.
+func ReleasedTag(stdout string) string {
+	var name string
+	for line := range strings.Lines(stdout) {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "tag ")
+		if !ok {
+			continue
+		}
+		if tag, _, found := strings.Cut(rest, " on "+Remote+" peels to "); found {
+			name = tag
+		}
+	}
+	return name
+}
+
 // act creates a signed annotated tag at the candidate and pushes it. Its name is the next patch above the newest version
 // among origin's tags and the repository's own, so a name either already has is skipped. When origin refuses the push
 // because the name was taken there meanwhile, the next free name is tried, at most tagAttempts names in all. No tag is
