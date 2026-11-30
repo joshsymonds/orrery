@@ -19,6 +19,8 @@ const (
 	inboxHostE = "e"
 	// inboxKind is the kind of every item the inbox tests queue.
 	inboxKind = "synthetic-kind"
+	// inboxController names the controller of TestInboxFullnessHostEntryFields, which has its own hosts.toml.
+	inboxController = "inbox-controller"
 )
 
 // queuedItem is one untaken inbox item that a test queues for host, at queued.
@@ -59,7 +61,7 @@ func seedInbox(t *testing.T, reports []storedReport, items []queuedItem) string 
 // it shows neither.
 func TestInboxFullnessHostEntryFields(t *testing.T) {
 	t.Parallel()
-	file := loadHostsFile(t, routingController, []hosts.Host{
+	file := loadHostsFile(t, inboxController, []hosts.Host{
 		{Name: statusHostB, Address: refusedAddress(t)},
 		{Name: statusHostC, Address: refusedAddress(t)},
 		{Name: inboxHostD, Address: refusedAddress(t)},
@@ -81,7 +83,7 @@ func TestInboxFullnessHostEntryFields(t *testing.T) {
 		{host: inboxHostD, queued: time.Unix(reportUnix-300, 0)},
 	})
 	handler := statusHandler(t, server.Config{
-		HostName:   routingController,
+		HostName:   inboxController,
 		HostStatus: hoststatus.New(writeHostStatusScript(t, "[]", 0), statusNow, time.Minute),
 		LocalLoad:  statusLocal(),
 		Hosts:      statusClients(file, instantClocks),
@@ -90,7 +92,7 @@ func TestInboxFullnessHostEntryFields(t *testing.T) {
 	})
 
 	requireHostEntries(t, []*orreryv1.HostEntry{
-		{Name: routingController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
+		{Name: inboxController, LoadPercent: statusLocalLoad, MemoryPercent: statusLocalMemory, Reachable: true},
 		{Name: statusHostB, LoadPercent: statusBLoad, MemoryPercent: statusBMemory, Heard: reportUnix,
 			Reachable: true, InboxQueued: 2, InboxOldestAge: 90, Waiting: true},
 		{Name: statusHostC, LoadPercent: statusCLoad, MemoryPercent: statusCMemory, Heard: reportUnix,
