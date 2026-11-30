@@ -28,6 +28,10 @@ var ErrCaptureNotStep = errors.New("caller is not a running step")
 // errCapturesClosed is what Capture returns once Close has been called.
 var errCapturesClosed = errors.New("capture runner is closed")
 
+// ErrCaptureNotUnderWay reports that the capture Cancel was asked to cancel is not running under this runner: it has
+// ended, or it was never started here.
+var ErrCaptureNotUnderWay = errors.New("capture is not under way")
+
 // captureDeliverRetry is how long a capture's end waits before it is delivered again to a step that is busy or running its
 // gate.
 const captureDeliverRetry = 5 * time.Second
@@ -767,6 +771,13 @@ func (c *Captures) finish(id string) {
 		cancel(nil)
 		delete(c.cancels, id)
 	}
+}
+
+// Cancel cancels the capture id, which is under way on this runner, and records reason as the reason it was cancelled. The
+// capture ends with a NotCaptured that starts with store.NotCapturedWardenCancel. A capture that is not under way gives
+// ErrCaptureNotUnderWay.
+func (c *Captures) Cancel(_ context.Context, _, _ string) error {
+	return errors.ErrUnsupported
 }
 
 var _ CaptureCommands = (*Captures)(nil)

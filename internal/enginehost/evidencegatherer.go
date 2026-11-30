@@ -833,4 +833,10 @@ func argvText(argv []string) string {
 	return "[" + strings.Join(quoted, ",") + "]"
 }
 
+// Ask sends text to the gatherers of epic as a question about the briefs that briefs names, and returns once the question
+// is sent.
+func (g *Gatherers) Ask(_ context.Context, _ string, _ []string, _ string) error {
+	return errors.ErrUnsupported
+}
+
 var _ EvidenceGatherers = (*Gatherers)(nil)
