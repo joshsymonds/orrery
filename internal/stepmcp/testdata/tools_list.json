@@ -915,26 +915,67 @@
   },
   {
     "name": "design_create",
-    "description": "Create a design under id with title. host names the host the design runs on: omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused. A design holds the contracts one conversation works, in the order they start, and starts with none: contract_propose adds one with its design argument. Returns the design with its contracts and state.",
+    "description": "Create a design under id with title and idea. idea is what the owner asked for, in your own words as you judge it; messages are the RFC 3339 times of the owner's messages it came from. host names the host the design runs on: omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused. A design holds the contracts one conversation works, in the order they start, and starts with none: contract_propose adds one with its design argument. Returns the design with its contracts and state.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "host": {
+          "description": "the host the design runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused",
+          "type": "string"
+        },
         "id": {
           "description": "the id the new design takes: no contract or design may hold it",
           "type": "string"
         },
-        "title": {
-          "description": "the design's title, on one line",
+        "idea": {
+          "description": "what the owner asked for, in your own words, as you judge it now; write it yourself, not a copy of the first prompt",
           "type": "string"
         },
-        "host": {
-          "description": "the host the design runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused",
+        "messages": {
+          "description": "the RFC 3339 times of the owner's messages the idea came from; omitted when none",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "title": {
+          "description": "the design's title, on one line",
           "type": "string"
         }
       },
       "required": [
         "id",
-        "title"
+        "title",
+        "idea"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "design_idea",
+    "description": "Replace a design's idea with idea, what the owner asked for in your own words as you judge it now, and its messages, the RFC 3339 times of the owner's messages it came from. Use it when the owner's ask changes. Writes the design's log. Returns the design with its idea.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "design": {
+          "description": "the id of the design whose idea is revised",
+          "type": "string"
+        },
+        "idea": {
+          "description": "what the owner asked for, in your own words, as you judge it now; it replaces the design's idea",
+          "type": "string"
+        },
+        "messages": {
+          "description": "the RFC 3339 times of the owner's messages the idea came from, which replace the design's; omitted when none",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "design",
+        "idea"
       ],
       "type": "object"
     }
