@@ -567,6 +567,19 @@ DELETE FROM pushed_alert_notices WHERE alert = ?;
 -- name: ListPushedAlertNotices :many
 SELECT * FROM pushed_alert_notices ORDER BY alert;
 
+-- name: UpsertPushedDesignNotice :exec
+INSERT INTO pushed_design_notices (design, design_epic, design_contract, design_question, design_step, time)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, design_epic, design_contract, design_question, design_step) DO UPDATE SET time = excluded.time;
+
+-- name: DeletePushedDesignNotice :exec
+DELETE FROM pushed_design_notices WHERE design = ? AND design_epic = ? AND design_contract = ?
+    AND design_question = ? AND design_step = ?;
+
+-- name: ListPushedDesignNotices :many
+SELECT * FROM pushed_design_notices
+ORDER BY design, design_epic, design_contract, design_question, design_step;
+
 -- name: UpdateUnreadNoticeHistory :execrows
 UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
 WHERE id = (

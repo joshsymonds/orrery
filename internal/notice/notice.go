@@ -47,6 +47,7 @@ type Rows interface {
 	DeletePushed(ctx context.Context, host, pane, session string) error
 	DeletePushedEpic(ctx context.Context, epic string) error
 	DeletePushedAlert(ctx context.Context, alert string) error
+	DeletePushedDesign(ctx context.Context, design, designEpic, designContract, designQuestion, designStep string) error
 	Pushed(context.Context) ([]store.PushedRow, error)
 }
 
@@ -151,6 +152,11 @@ func (n *Notices) Notify(
 		note.Session = key.Session
 		note.Epic = key.Epic
 		note.Alert = key.Alert
+		note.Design = key.Design
+		note.DesignEpic = key.DesignEpic
+		note.DesignContract = key.DesignContract
+		note.DesignQuestion = key.DesignQuestion
+		note.DesignStep = key.DesignStep
 		if sendErr := n.sender.Publish(ctx, note); sendErr != nil {
 			n.logger.ErrorContext(ctx, "publish push notice", "error", push.RedactEndpoints(sendErr))
 		}
@@ -231,11 +237,16 @@ func (n *Notices) mergeLocked(ctx context.Context, rows Rows, stored []store.Pus
 	}
 	for _, row := range stored {
 		key := Key{
-			Host:    row.Host,
-			Pane:    row.Pane,
-			Session: row.Session,
-			Epic:    row.Epic,
-			Alert:   row.Alert,
+			Host:           row.Host,
+			Pane:           row.Pane,
+			Session:        row.Session,
+			Epic:           row.Epic,
+			Alert:          row.Alert,
+			Design:         row.Design,
+			DesignEpic:     row.DesignEpic,
+			DesignContract: row.DesignContract,
+			DesignQuestion: row.DesignQuestion,
+			DesignStep:     row.DesignStep,
 		}
 		if pushed[key] {
 			continue
@@ -303,6 +314,8 @@ func (n *Notices) clearSend(key Key, seen int64, rows Rows) func(context.Context
 	return func(ctx context.Context) {
 		c := push.Clear{
 			Host: host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
+			Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
+			DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
 			Seen: seen,
 		}
 		if err := n.sender.PublishClear(ctx, c); err != nil {
@@ -318,12 +331,17 @@ func (n *Notices) clearSend(key Key, seen int64, rows Rows) func(context.Context
 // stored, Retry and Close).
 func (n *Notices) putRow(ctx context.Context, rows Rows, key Key, at int64) {
 	row := store.PushedRow{
-		Host:    key.Host,
-		Pane:    key.Pane,
-		Session: key.Session,
-		Epic:    key.Epic,
-		Alert:   key.Alert,
-		Time:    at,
+		Host:           key.Host,
+		Pane:           key.Pane,
+		Session:        key.Session,
+		Epic:           key.Epic,
+		Alert:          key.Alert,
+		Design:         key.Design,
+		DesignEpic:     key.DesignEpic,
+		DesignContract: key.DesignContract,
+		DesignQuestion: key.DesignQuestion,
+		DesignStep:     key.DesignStep,
+		Time:           at,
 	}
 	if err := n.bounded(ctx, func(ctx context.Context) error { return rows.PutPushed(ctx, row) }); err != nil {
 		n.logger.ErrorContext(ctx, "put pushed notice", "key", key, "error", err)
@@ -380,14 +398,20 @@ func (n *Notices) retryRow(ctx context.Context, rows Rows, key Key) {
 
 // compareKeys orders keys by their fields, so retries are queued in one order.
 func compareKeys(a, b Key) int {
-	return strings.Compare(
-		strings.Join([]string{a.Host, a.Pane, a.Session, a.Epic, a.Alert}, "\x00"),
-		strings.Join([]string{b.Host, b.Pane, b.Session, b.Epic, b.Alert}, "\x00"),
-	)
+	return strings.Compare(keyFields(a), keyFields(b))
 }
 
-// deleteRow deletes key's row, bounded. An epic key's row is deleted by its epic, and an alert key's by its alert. A failure is logged, and the delete is kept to be stored again (see stored, Retry and
-// Close).
+// keyFields joins key's fields in one order, so compareKeys orders keys by all of them.
+func keyFields(key Key) string {
+	return strings.Join([]string{
+		key.Host, key.Pane, key.Session, key.Epic, key.Alert,
+		key.Design, key.DesignEpic, key.DesignContract, key.DesignQuestion, key.DesignStep,
+	}, "\x00")
+}
+
+// deleteRow deletes key's row, bounded. An epic key's row is deleted by its epic, an alert key's by its alert, and a
+// design key's by its design fields. A failure is logged, and the delete is kept to be stored again (see stored, Retry
+// and Close).
 func (n *Notices) deleteRow(ctx context.Context, rows Rows, key Key) {
 	if err := n.bounded(ctx, func(ctx context.Context) error {
 		if key.Epic != "" {
@@ -395,6 +419,11 @@ func (n *Notices) deleteRow(ctx context.Context, rows Rows, key Key) {
 		}
 		if key.Alert != "" {
 			return rows.DeletePushedAlert(ctx, key.Alert)
+		}
+		if key.Design != "" {
+			return rows.DeletePushedDesign(
+				ctx, key.Design, key.DesignEpic, key.DesignContract, key.DesignQuestion, key.DesignStep,
+			)
 		}
 		return rows.DeletePushed(ctx, key.Host, key.Pane, key.Session)
 	}); err != nil {
