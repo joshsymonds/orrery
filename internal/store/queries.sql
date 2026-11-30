@@ -2630,3 +2630,16 @@ SELECT * FROM contract_shown WHERE contract = ? ORDER BY version, row;
 UPDATE contract_states SET maker = sqlc.arg(maker), quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason),
     delegation = sqlc.arg(delegation)
 WHERE contract = sqlc.arg(contract) AND seq = sqlc.arg(seq);
+
+-- name: SessionEventsOfKind :many
+SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
+WHERE session_id = sqlc.arg(session) AND kind = sqlc.arg(kind)
+ORDER BY seq DESC;
+
+-- name: ListDesignNoticesTold :many
+SELECT design, epic, contract, question, step FROM design_notices_told
+ORDER BY design, epic, contract, question, step;
+
+-- name: InsertDesignNoticeTold :exec
+INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
