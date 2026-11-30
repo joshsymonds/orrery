@@ -26,6 +26,31 @@ func stageStoreUp(t *testing.T) *Store {
 const insertQuestion106SQL = `INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker,
 	asked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 
+// selectSteps106SQL reads the steps of a design with the columns 00106 gave design_steps, oldest first and ties by step
+// id. Today's ListDesignSteps names the column 00173 adds, which a store at version 106 does not have.
+const selectSteps106SQL = `SELECT step, design, kind, subject, repository, revision, delta, created FROM design_steps
+	WHERE design = ? ORDER BY created, step`
+
+// listSteps106 reads the steps of design with the columns 00106 gave design_steps, as ListDesignSteps does for a store
+// at the newest version. Each step reads with the zero Doing.
+func listSteps106(ctx context.Context, s *Store, design string) ([]sqlcgen.DesignStep, error) {
+	rows, err := s.db.QueryContext(ctx, selectSteps106SQL, design)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var steps []sqlcgen.DesignStep
+	for rows.Next() {
+		var step sqlcgen.DesignStep
+		if err := rows.Scan(&step.Step, &step.Design, &step.Kind, &step.Subject, &step.Repository, &step.Revision,
+			&step.Delta, &step.Created); err != nil {
+			return nil, err
+		}
+		steps = append(steps, step)
+	}
+	return steps, rows.Err()
+}
+
 // insertDisposition106SQL writes a disposition with the columns 00106 gave design_dispositions. Today's
 // InsertDesignDisposition names the column 00163 adds, which a store at version 106 does not have, so the disposition is
 // written with this SQL.
@@ -130,7 +155,8 @@ func TestStageSchema(t *testing.T) {
 	t.Run("design_steps", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
-		q := stageStoreUp(t).fixtureQueries()
+		s := stageStoreUp(t)
+		q := s.fixtureQueries()
 		if err := q.InsertDesignStep(ctx, sqlcgen.InsertDesignStepParams{
 			Step: "step-research", Design: "design-one", Kind: StepResearch, Subject: "Does the store keep rows?",
 			Repository: "/work/repo", Revision: "abc123", Delta: "", Created: 1700000500,
@@ -144,7 +170,7 @@ func TestStageSchema(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("insert reproduce step: %v", err)
 		}
-		listed, err := q.ListDesignSteps(ctx, "design-one")
+		listed, err := listSteps106(ctx, s, "design-one")
 		if err != nil {
 			t.Fatalf("list steps: %v", err)
 		}

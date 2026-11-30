@@ -147,6 +147,9 @@ type ContractRowWrite struct {
 	Delegation  string
 	Session     string
 	At          int64
+	Step        string
+	Value       string
+	Rated       int64
 }
 
 type ContractShown struct {
@@ -362,6 +365,7 @@ type DesignStep struct {
 	Revision   string
 	Delta      string
 	Created    int64
+	Doing      string
 }
 
 type DesignStepRead struct {
