@@ -353,11 +353,12 @@ func designDelegationMessages(delegations []store.DelegationWithDecisions) []*or
 		decisions := make([]*orreryv1.DesignDecision, 0, len(delegation.Decisions))
 		for _, decision := range delegation.Decisions {
 			decisions = append(decisions, &orreryv1.DesignDecision{
-				Kind:   decision.Kind,
-				Ref:    decision.Ref,
-				Text:   decision.Text,
-				Reason: decision.Reason,
-				Time:   decision.At,
+				Kind:     decision.Kind,
+				Ref:      decision.Ref,
+				Text:     decision.Text,
+				Reason:   decision.Reason,
+				Time:     decision.At,
+				Contract: decision.Contract,
 			})
 		}
 		messages = append(messages, &orreryv1.DesignDelegation{
