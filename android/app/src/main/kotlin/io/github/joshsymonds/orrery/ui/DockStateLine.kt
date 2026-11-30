@@ -159,7 +159,7 @@ private fun stateColour(tone: String): Color = when (tone) {
     "waiting" -> OrreryTokens.State.waiting
     "held" -> OrreryTokens.State.held
     "done" -> OrreryTokens.State.done
-    "interrupted" -> OrreryTokens.State.interrupted
+    "interrupted", "lost" -> OrreryTokens.State.interrupted
     "interrupting" -> OrreryTokens.State.interrupting
     "failed" -> OrreryTokens.State.failed
     "stopped" -> OrreryTokens.State.stopped
