@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path"
 	"runtime"
 	"strconv"
 	"strings"
@@ -16,6 +17,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/node"
 )
+
+// pressureFile is the memory pressure file, relative to the root of a host's filesystem. It is absent on a kernel
+// without PSI.
+const pressureFile = "proc/pressure/memory"
+
+// bytesPerKB is the number of bytes in the kB unit /proc/meminfo reports in.
+const bytesPerKB = 1024
 
 // Local reads the load of the running host, with runtime.NumCPU CPUs, from the root of its proc filesystem.
 func Local() (node.Load, error) {
@@ -68,9 +76,127 @@ func GateSliceDir(uid int) string {
 }
 
 // ReadState reads the state of a host from fsys: its memory pressure, its memory, its CPUs, and the gate slice whose
-// directory under fsys is sliceDir. It is not implemented yet and returns an error.
-func ReadState(_ fs.FS, _ string, _ int) (grants.HostState, error) {
-	return grants.HostState{}, errors.New("hostload: ReadState is not implemented")
+// directory under fsys is sliceDir. PressureSomeAvg10 is the avg10 of the some line of proc/pressure/memory, and
+// PressureRead is false, with no error, when that file does not exist, as on a kernel without PSI. MemTotal and
+// MemAvailable are proc/meminfo's kB in bytes. The slice's usage is its cpu.stat usage_usec and its memory.current,
+// and Scopes holds the memory.current of each *.scope directory under it, by name. A slice directory that does not
+// exist reads as no gate work: zero usage and no scopes. ReadState returns an error naming the file if one is
+// malformed or missing, and an error if cpus is below 1.
+func ReadState(fsys fs.FS, sliceDir string, cpus int) (grants.HostState, error) {
+	if cpus < 1 {
+		return grants.HostState{}, fmt.Errorf("hostload: cpus %d, want at least 1", cpus)
+	}
+	state := grants.HostState{CPUs: cpus, Scopes: make(map[string]uint64)}
+	pressure, err := fs.ReadFile(fsys, pressureFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return grants.HostState{}, fmt.Errorf("hostload: read %s: %w", pressureFile, err)
+	}
+	if err == nil {
+		avg10, parseErr := parsePressure(pressure)
+		if parseErr != nil {
+			return grants.HostState{}, parseErr
+		}
+		state.PressureSomeAvg10 = avg10
+		state.PressureRead = true
+	}
+	meminfo, err := fs.ReadFile(fsys, "proc/meminfo")
+	if err != nil {
+		return grants.HostState{}, fmt.Errorf("hostload: read proc/meminfo: %w", err)
+	}
+	total, available, err := parseMeminfo(meminfo)
+	if err != nil {
+		return grants.HostState{}, err
+	}
+	state.MemTotal = total * bytesPerKB
+	state.MemAvailable = available * bytesPerKB
+
+	_, err = fs.Stat(fsys, sliceDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return state, nil
+	}
+	if err != nil {
+		return grants.HostState{}, fmt.Errorf("hostload: stat %s: %w", sliceDir, err)
+	}
+	state.GateSliceCPUUsec, err = readCPUUsec(fsys, path.Join(sliceDir, "cpu.stat"))
+	if err != nil {
+		return grants.HostState{}, err
+	}
+	state.GateSliceMemory, err = readBytes(fsys, path.Join(sliceDir, "memory.current"))
+	if err != nil {
+		return grants.HostState{}, err
+	}
+	entries, err := fs.ReadDir(fsys, sliceDir)
+	if err != nil {
+		return grants.HostState{}, fmt.Errorf("hostload: read directory %s: %w", sliceDir, err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasSuffix(entry.Name(), ".scope") {
+			continue
+		}
+		scope, scopeErr := readBytes(fsys, path.Join(sliceDir, entry.Name(), "memory.current"))
+		if scopeErr != nil {
+			return grants.HostState{}, scopeErr
+		}
+		state.Scopes[entry.Name()] = scope
+	}
+	return state, nil
+}
+
+// readCPUUsec returns the usage_usec line of the cpu.stat file name, in microseconds.
+func readCPUUsec(fsys fs.FS, name string) (uint64, error) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return 0, fmt.Errorf("hostload: read %s: %w", name, err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || fields[0] != "usage_usec" {
+			continue
+		}
+		usec, parseErr := strconv.ParseUint(fields[1], 10, 64)
+		if parseErr != nil {
+			return 0, fmt.Errorf("hostload: %s usage_usec %q is malformed: %w", name, fields[1], parseErr)
+		}
+		return usec, nil
+	}
+	return 0, fmt.Errorf("hostload: %s has no usage_usec line", name)
+}
+
+// readBytes returns the number in the file name, a byte count such as a memory.current.
+func readBytes(fsys fs.FS, name string) (uint64, error) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return 0, fmt.Errorf("hostload: read %s: %w", name, err)
+	}
+	value, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("hostload: %s %q is not a byte count: %w", name, data, err)
+	}
+	return value, nil
+}
+
+// parsePressure returns the avg10 of the some line of a memory pressure file, such as
+// "some avg10=0.00 avg60=0.07 avg300=0.05 total=N". It must be a finite, non-negative number.
+func parsePressure(data []byte) (float64, error) {
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != "some" {
+			continue
+		}
+		for _, field := range fields[1:] {
+			value, ok := strings.CutPrefix(field, "avg10=")
+			if !ok {
+				continue
+			}
+			avg10, err := strconv.ParseFloat(value, 64)
+			if err != nil || math.IsNaN(avg10) || math.IsInf(avg10, 0) || avg10 < 0 {
+				return 0, fmt.Errorf("hostload: %s some avg10 %q is not a percentage", pressureFile, value)
+			}
+			return avg10, nil
+		}
+		return 0, fmt.Errorf("hostload: %s some line has no avg10", pressureFile)
+	}
+	return 0, fmt.Errorf("hostload: %s has no some line", pressureFile)
 }
 
 // parseLoadavg returns the first field of a loadavg file, the one-minute load average. It must be a finite,
