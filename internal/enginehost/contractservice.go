@@ -54,18 +54,18 @@ type ContractStore interface {
 }
 
 // Contracts is what orreryd's Contracts service answers with. Now is the clock every stored time is read from. Getenv
-// is the environment a contract's checks resolve in; nil reads the process environment. OriginMain returns the commit
-// origin's main names in a contract's repository, which an accept stores as the contract's base; nil fetches origin's
-// main with git. Hosts resolves host names to the Hosts that run a contract's git, and Host names the controller's
-// host: a contract's checks and its origin's fetch run on the Host that Hosts resolves Host to. A nil Hosts resolves
-// every name to this machine. AcceptCheck is what an accept asks of the contract's id after it reads the contract and
-// before it fetches origin's main: a refusal it returns stops the accept and stores nothing. A nil AcceptCheck checks
-// nothing.
+// is the environment a contract's checks resolve in; nil reads the process environment. OriginHead returns the commit
+// origin's default branch names in a contract's repository, which an accept stores as the contract's base; nil fetches
+// origin's default branch with git (fetchOriginHead). Hosts resolves host names to the Hosts that run a contract's git,
+// and Host names the controller's host: a contract's checks and its origin's fetch run on the Host that Hosts resolves
+// Host to. A nil Hosts resolves every name to this machine. AcceptCheck is what an accept asks of the contract's id after
+// it reads the contract and before it fetches origin's default branch: a refusal it returns stops the accept and stores
+// nothing. A nil AcceptCheck checks nothing.
 type Contracts struct {
 	Store       ContractStore
 	Now         func() time.Time
 	Getenv      func(string) string
-	OriginMain  func(ctx context.Context, repository string) (string, error)
+	OriginHead  func(ctx context.Context, repository string) (string, error)
 	Hosts       hostexec.Hosts
 	Host        string
 	AcceptCheck func(ctx context.Context, contract string) error
@@ -134,8 +134,9 @@ func (s *contractService) ProposeContract(
 }
 
 // storeProposal stores version as the new contract id, in design when design is not "", and answers a refusal of the
-// store as a propose of the contract is answered: a held id is already held, a design no one holds is not found, and any
-// other error is internal.
+// store as a propose of the contract is answered: a writer that is not the design's working conversation is refused as
+// a revise by one is (workingRefusal), a held id is already held, a design no one holds is not found, and any other
+// error is internal.
 func (s *contractService) storeProposal(ctx context.Context, id, design string, version store.ContractVersion) error {
 	var err error
 	if design == "" {
@@ -143,9 +144,12 @@ func (s *contractService) storeProposal(ctx context.Context, id, design string, 
 	} else {
 		err = s.contracts.Store.ProposeContractInDesign(ctx, design, id, version)
 	}
+	var working *store.WorkingConversationError
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, &working):
+		return workingRefusal(working)
 	case errors.Is(err, store.ErrContractExists):
 		return refuseEpic(connect.CodeAlreadyExists, fmt.Sprintf("id: %s is already held by a contract or an epic", id))
 	case errors.Is(err, store.ErrNoDesign):
@@ -284,7 +288,9 @@ func (s *contractService) controllerHost() (hostexec.Host, error) {
 }
 
 // checkContract refuses a contract whose id is not id, whose body fails the checks of a contract, or whose decisions are
-// malformed. Propose and revise both check their requests this way. The body's git runs on the controller's host.
+// malformed. Propose and revise both check their requests this way. The body's git runs on the controller's host. Once
+// the body passes, checkContract gives its checks the Quality Bar line when they lack it (contracttext.WithQualityBar),
+// so the version stored, and the rows and sections it is compared by, carry the line the writer did not type.
 func (s *contractService) checkContract(
 	ctx context.Context,
 	id string,
@@ -301,9 +307,7 @@ func (s *contractService) checkContract(
 	if err = checkContractBody(ctx, host, contract, s.contractGetenv()); err != nil {
 		return refuseEpic(connect.CodeInvalidArgument, err.Error())
 	}
-	if !contracttext.QualityBarLine(contract.GetChecks()) {
-		return refuseEpic(connect.CodeInvalidArgument, "checks: the Quality Bar line is not verbatim")
-	}
+	contract.Checks = contracttext.WithQualityBar(contract.GetChecks())
 	if err = checkContractDecisions(decisions); err != nil {
 		return refuseEpic(connect.CodeInvalidArgument, err.Error())
 	}
@@ -358,6 +362,13 @@ func (s *contractService) callerSession(ctx context.Context, header http.Header)
 	return session, ok, nil
 }
 
+// ContractWriterRefusal is the message a write of a contract version is refused with when its caller resolves to no
+// session. It says who writes versions, and what the owner through serve does instead.
+const ContractWriterRefusal = "caller: resolves to no session: a contract's versions and drafts are written by a " +
+	"session, the design's working conversation, so contract_propose, contract_revise, contract_draft and " +
+	"contract_propose_working are called from it; the owner through serve accepts, sets aside, reopens and continues " +
+	"the design"
+
 // contractWriter returns the sessions row a contract version is written by. A caller that resolves to no session is
 // refused, since only a session writes a version.
 func (s *contractService) contractWriter(ctx context.Context, header http.Header) (string, error) {
@@ -366,7 +377,7 @@ func (s *contractService) contractWriter(ctx context.Context, header http.Header
 		return "", err
 	}
 	if !ok {
-		return "", refuseEpic(connect.CodePermissionDenied, "caller: resolves to no session")
+		return "", refuseEpic(connect.CodePermissionDenied, ContractWriterRefusal)
 	}
 	return session, nil
 }

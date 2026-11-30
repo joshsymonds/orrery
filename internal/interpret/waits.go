@@ -8,11 +8,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
+// The phases an epic condition of a standing wait holds at, besides the closed phases (waitHolds).
+const (
+	phaseReleased = "released"
+	phaseDone     = "done"
+)
+
 // waitHolds reports whether an epic condition of a standing wait holds once the epic it names is in phase: the epic is
-// released, done, ended_with_gaps, met_at_base, or closed.
+// released, done, ended_with_gaps, or closed.
 func waitHolds(phase string) bool {
 	switch phase {
-	case phaseReleased, phaseDone, phaseEndedWithGaps, phaseMetAtBase:
+	case phaseReleased, phaseDone, phaseEndedWithGaps:
 		return true
 	}
 	return store.IsClosedPhase(phase)

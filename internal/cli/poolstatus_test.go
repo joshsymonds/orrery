@@ -67,6 +67,7 @@ func TestPoolStatusRendersPoolsAndOutsideHolds(t *testing.T) {
 		Pools: []*v1.PoolStatus{
 			{
 				Name: "builds",
+				Host: "box",
 				Cap:  2,
 				Members: []*v1.PoolMemberStatus{
 					{
@@ -115,6 +116,7 @@ func TestPoolStatusRendersPoolsAndOutsideHolds(t *testing.T) {
 			},
 			{
 				Name: "deploy",
+				Host: "box",
 				Cap:  1,
 				Members: []*v1.PoolMemberStatus{
 					{Name: "d1", State: "asleep"},
@@ -122,8 +124,9 @@ func TestPoolStatusRendersPoolsAndOutsideHolds(t *testing.T) {
 			},
 		},
 		Holds: []*v1.PoolHold{
-			{Member: "m2", Since: ago(3 * time.Minute)},
-			{Member: "spare", Since: ago(time.Hour)},
+			{Member: "m2", Host: "box", Since: ago(3 * time.Minute)},
+			{Member: "m2", Host: "desk", Since: ago(2 * time.Hour)},
+			{Member: "spare", Host: "box", Since: ago(time.Hour)},
 		},
 	}}
 
@@ -133,7 +136,7 @@ func TestPoolStatusRendersPoolsAndOutsideHolds(t *testing.T) {
 	}
 
 	want := strings.Join([]string{
-		"builds (cap 2)",
+		"builds on box (cap 2)",
 		"  m1           awake        granted /work/orrery pid 4242 make test 12m",
 		"  m2           asleep       held 3m",
 		"  m3           awake        granted /work/app pid 77 npm run dev 4h; held 30s",
@@ -142,11 +145,12 @@ func TestPoolStatusRendersPoolsAndOutsideHolds(t *testing.T) {
 		"    1  /work/other  npm test  count 2  5s",
 		"    2  /work/third  go test ./...  count 1  2d",
 		"",
-		"deploy (cap 1)",
+		"deploy on box (cap 1)",
 		"  d1           asleep       free",
 		"",
 		"holds outside pools in use",
-		"  spare        held 1h",
+		"  m2           desk         held 2h",
+		"  spare        box          held 1h",
 		"",
 	}, "\n")
 	if got := buf.String(); got != want {

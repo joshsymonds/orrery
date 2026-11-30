@@ -167,50 +167,6 @@ func TestDependsOnRefusesBadNames(t *testing.T) {
 	}
 }
 
-// TestDependsOnClimbToGap checks that a climb of an open task at attempt 0 onto GapRung for a dependency ends the task
-// as a gap: rung 1 ends failed, rung 6 is stored moved by the dependency and ends gapped, the status is gap, and the
-// gap trigger T1-gap is pending.
-func TestDependsOnClimbToGap(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openEpicStore(t)
-	from := climbFrom()
-	from.Attempt = 0
-	seedClimbTask(t, s, from)
-	move := RungMove{MovedBy: MovedByDependency, Cause: climbCause, To: GapRung}
-	to := ClimbedBuild(from, GapRung, move.Cause)
-	if err := s.ClimbTask(ctx, climbEpic, 1, from, to, move, nil, nil, climbedAt()); err != nil {
-		t.Fatalf("ClimbTask: %v", err)
-	}
-
-	got := climbTaskOf(ctx, t, s, 1)
-	if got.Status != TaskGap {
-		t.Errorf("status = %q, want %q", got.Status, TaskGap)
-	}
-	wantRungs := []TaskRung{
-		{Rung: 1, Kind: RungAttempt, Created: climbedAt(), Outcome: RungFailed, Reason: climbCause, Ended: climbedAt()},
-		{
-			Rung: GapRung, Kind: RungGap, MovedBy: MovedByDependency, Cause: climbCause, Created: climbedAt(),
-			Outcome: RungGapped, Reason: climbCause, Ended: climbedAt(),
-		},
-	}
-	if !reflect.DeepEqual(got.Rungs, wantRungs) {
-		t.Errorf("rungs:\n got %+v\nwant %+v", got.Rungs, wantRungs)
-	}
-
-	history, err := s.EpicHistory(ctx, climbEpic)
-	if err != nil {
-		t.Fatalf("EpicHistory: %v", err)
-	}
-	wantTriggers := []EpicTrigger{
-		{ID: "created", Cause: "epic created", State: triggerPending, Created: epicCreated()},
-		{ID: "T1-gap", Cause: "task T1 ended as a gap: " + climbCause, State: triggerPending, Created: climbedAt()},
-	}
-	if !reflect.DeepEqual(history.Triggers, wantTriggers) {
-		t.Errorf("triggers:\n got %+v\nwant %+v", history.Triggers, wantTriggers)
-	}
-}
-
 // TestDependsOnRefusesSplitTask checks that CompleteTurn refuses a task whose dependency names a task a split action
 // split, with ErrBadDependency naming the task's position and the entry. The refused turn stores no task and stays
 // running.

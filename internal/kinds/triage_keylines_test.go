@@ -27,24 +27,23 @@ func keyedOutput() store.NodeCheck {
 func TestTriageEvidenceInTheKeyLinesStands(t *testing.T) {
 	t.Parallel()
 	check := keyedOutput()
-	both := []string{TriageEnvironment, TriageFlake}
 	environment := map[string]string{"verdict": "environment", "evidence": keyedLoadLine, "reason": "loaded"}
 	quoted := []byte(`{"verdict":"environment","evidence":"` + keyedLoadLine + `"}`)
 	if failures := TriageFailures(check, quoted); failures != nil {
 		t.Errorf("TriageFailures() of the load line = %q, want none", failures)
 	}
-	got := JudgeTriage(check, triageRow(t, "done", environment), both)
+	got := JudgeTriage(check, triageRow(t, "done", environment))
 	if got.Verdict != TriageEnvironment || got.Evidence != keyedLoadLine {
 		t.Errorf("JudgeTriage() of the load line = %+v, want environment quoting it", got)
 	}
 
 	change := map[string]string{"verdict": "change", "citation": "--- FAIL: TestSlow (3.46s)", "reason": "it hangs"}
-	if got = JudgeTriage(check, triageRow(t, "done", change), both); got.Citation != "--- FAIL: TestSlow (3.46s)" {
+	if got = JudgeTriage(check, triageRow(t, "done", change)); got.Citation != "--- FAIL: TestSlow (3.46s)" {
 		t.Errorf("JudgeTriage() of a citation in the key lines = %+v, want it kept", got)
 	}
 
 	missing := map[string]string{"verdict": "environment", "evidence": "load 300 on 4 CPUs", "reason": "loaded"}
-	got = JudgeTriage(check, triageRow(t, "done", missing), both)
+	got = JudgeTriage(check, triageRow(t, "done", missing))
 	if got.Verdict != TriageChange ||
 		!strings.Contains(got.Reason, `"load 300 on 4 CPUs" does not appear in the gate's output`) {
 		t.Errorf("JudgeTriage() of a line in neither = %+v, want a change naming the line", got)

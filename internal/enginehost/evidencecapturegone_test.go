@@ -64,8 +64,9 @@ func TestCaptureGoneCaptureThroughCapturesAddsItsWorktreeAndTakesItsGrant(t *tes
 	waittest.UntilIdle(t, c.workFinished, "the grant of the capture is stored", func() bool {
 		return captureTestStored(t, st, capture.ID).Grant != ""
 	})
-	if _, err = os.Stat(filepath.Join(rig.stateDir, "evidence-worktrees", capture.ID)); err != nil {
-		t.Fatalf("worktree of capture %s while its gate runs: %v, want it added", capture.ID, err)
+	worktree := captureWorktreePath(filepath.Join(rig.stateDir, "evidence-worktrees"), repo, head)
+	if _, err = os.Stat(worktree); err != nil {
+		t.Fatalf("worktree of capture %s at %s while its gate runs: %v, want it added", capture.ID, head, err)
 	}
 	if n := len(rig.pools.requested()); n != 1 {
 		t.Fatalf("%d grant requests for the capture, want its one", n)

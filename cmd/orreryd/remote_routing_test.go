@@ -768,7 +768,7 @@ func routingLocalSites() []routingSite {
 		},
 		{
 			file:    "internal/enginehost/contractstates.go",
-			snippet: "fetchOriginMain(ctx, hostexec.NewLocal(), repository)",
+			snippet: "fetchOriginHead(ctx, hostexec.NewLocal(), repository)",
 			work:    "the contract stage's fetch of origin, which runs on the controller",
 		},
 		{

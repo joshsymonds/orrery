@@ -5,10 +5,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.connectrpc.Code
@@ -20,6 +22,7 @@ import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.gen.orrery.v1.BackgroundTask as BackgroundTaskProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract
@@ -30,6 +33,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.WatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,7 +53,10 @@ class WorkLinkScreenTest {
         const val SESSION_ID = "synthetic-session"
         const val PANE_ID = "%7"
         const val ORRERY_ID = "synthetic-orrery-id"
-        const val DESIGN_ID = "synthetic-design"
+        const val DESIGN_ID = "synthetic-owner/synthetic-design"
+        // Round 8 (D22, audit 1 H10, audit 3 G1): a design's link reads its short name, its id past the last slash, where it
+        // read the design's title.
+        const val DESIGN_SHORT_NAME = "synthetic-design"
         const val DESIGN_TITLE = "Synthetic design"
         const val CONTRACT_ID = "synthetic-owner/synthetic-contract"
         const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
@@ -60,6 +67,7 @@ class WorkLinkScreenTest {
         const val EPICS_PATH = "/orrery.v1.Epics/List"
         const val CONTRACTS_PATH = "/orrery.v1.Contracts/List"
         const val DESIGN_LINK_TAG = "work-link:design:$DESIGN_ID"
+        const val PANE_REPLY = "Synthetic pane reply."
     }
 
     @get:Rule
@@ -75,7 +83,7 @@ class WorkLinkScreenTest {
     private fun setPane(server: FakeOrreryServer) {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
-            MaterialTheme { PaneScreen(PANE_ID, client, clock = { NOW }) }
+            MaterialTheme { PaneScreen(PANE_ID, host = "", client = client, clock = { NOW }) }
         }
     }
 
@@ -119,6 +127,31 @@ class WorkLinkScreenTest {
             .setSeen(NOW - 10)
             .build()
         server.respond(PANES_PATH, PanesListResponse.newBuilder().addPanes(pane).build())
+    }
+
+    /**
+     * Streams the pane [PANE_ID] with one reply and [background] as the running tasks its transcript reports (round 8,
+     * contract round8-epics-notices-activity R4).
+     */
+    private fun streamPane(server: FakeOrreryServer, background: List<BackgroundTaskProto>) {
+        val pane = PaneProto.newBuilder()
+            .setId(PANE_ID)
+            .setOrreryId(ORRERY_ID)
+            .setHost("example-host")
+            .setCwd("/home/user/lighthouse")
+            .setCommand("claude")
+            .setState("working")
+            .setLabel("synthetic pane")
+            .setChanged(NOW - 30)
+            .setSeen(NOW - 10)
+            .build()
+        val delta = WatchConversationResponse.newBuilder()
+            .setTranscript("synthetic-transcript")
+            .setSeq(1L)
+            .addItems(ConversationItem.newBuilder().setKind("reply").setTime(NOW - 60).setText(PANE_REPLY))
+            .setState(ConversationState.newBuilder().setOrigin("synthetic origin").setPane(pane).addAllBackground(background))
+            .build()
+        server.route(PANE_WATCH_PATH) { Reply.Stream(listOf(delta), StreamEnd.Open) }
     }
 
     /** No epics, and one proposed contract that [conversation] proposed. */
@@ -212,7 +245,7 @@ class WorkLinkScreenTest {
 
             awaitNode(hasTestTag(DESIGN_LINK_TAG))
             assertInHeadTitle(DESIGN_LINK_TAG)
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_SHORT_NAME)
             assertNoTileStrip()
         }
     }
@@ -233,6 +266,33 @@ class WorkLinkScreenTest {
             awaitNode(hasTestTag("activity-lines"))
             awaitNode(hasTestTag("dock"))
             assertLinesAboveDock()
+        }
+    }
+
+    // Round 8 (D11, audit 1 S10): a running thing's line opens its own sheet, where it opened the list of every task, and
+    // the line is lit while the sheet is open; a real tap on its X closes the sheet and the line is no longer lit.
+    @Test
+    fun anActivityLineOpensItsRunningSheetAndIsLitWhileItIsOpen() {
+        FakeOrreryServer().use { server ->
+            serveSession(server, background = listOf(backgroundTask("synthetic-agent", "agent", "running")))
+            serveHeadLists(server, SESSION_ID)
+            setSession(server)
+            awaitNode(hasTestTag("activity:synthetic-agent"))
+
+            composeRule.onNodeWithTag("activity:synthetic-agent").performClick()
+
+            awaitNode(hasTestTag("sheet-body:running:synthetic-agent"))
+            composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("agent · synthetic agent task")
+            composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true).assertTextEquals("running · 1:30")
+            composeRule.onAllNodes(hasTestTag("list-head"), useUnmergedTree = true).assertCountEquals(0)
+            composeRule.onNodeWithTag("activity:synthetic-agent").assertIsSelected()
+
+            composeRule.onNodeWithTag(SHEET_CLOSE_TAG).performClick()
+
+            composeRule.awaitUntil("the running sheet closes") {
+                composeRule.onAllNodes(hasTestTag("sheet-body:running:synthetic-agent"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            composeRule.onNodeWithTag("activity:synthetic-agent").assertIsNotSelected()
         }
     }
 
@@ -264,6 +324,56 @@ class WorkLinkScreenTest {
         }
     }
 
+    // Round 8 (audit 1 I7): a pane's running tasks are its lines above the composer, as a headless session's are.
+    @Test
+    fun aPanesRunningTasksDrawTheirLinesAboveTheDock() {
+        FakeOrreryServer().use { server ->
+            streamPane(
+                server,
+                background = listOf(
+                    backgroundTask("synthetic-agent", "agent", "running"),
+                    backgroundTask("synthetic-shell", "shell", "running"),
+                    backgroundTask("synthetic-ended", "agent", "done"),
+                ),
+            )
+            serveHeadLists(server, ORRERY_ID)
+            setPane(server)
+
+            awaitNode(hasTestTag("activity:synthetic-agent"))
+            awaitNode(hasTestTag("dock"))
+            assertLinesAboveDock()
+            awaitNode(hasTestTag("activity:synthetic-shell"))
+            composeRule.onAllNodes(hasTestTag("activity:synthetic-ended"), useUnmergedTree = true).assertCountEquals(0)
+        }
+    }
+
+    // Round 8 (audit 1 I7, S13): a pane's line opens its running thing as the sheet, lit while it is open, over the
+    // conversation, its lines and the dock, which stay drawn under it; the sheet's X closes it.
+    @Test
+    fun aPanesActivityLineOpensItsRunningSheetOverTheStillDrawnConversation() {
+        FakeOrreryServer().use { server ->
+            streamPane(server, background = listOf(backgroundTask("synthetic-agent", "agent", "running")))
+            serveHeadLists(server, ORRERY_ID)
+            setPane(server)
+            awaitNode(hasTestTag("activity:synthetic-agent"))
+
+            composeRule.onNodeWithTag("activity:synthetic-agent").performClick()
+
+            awaitNode(hasTestTag("sheet-body:running:synthetic-agent"))
+            composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("agent · synthetic agent task")
+            composeRule.onNodeWithTag("activity:synthetic-agent").assertIsSelected()
+            composeRule.onAllNodes(hasText(PANE_REPLY), useUnmergedTree = true).assertCountEquals(1)
+            composeRule.onAllNodes(hasTestTag("dock"), useUnmergedTree = true).assertCountEquals(1)
+
+            composeRule.onNodeWithTag(SHEET_CLOSE_TAG).performClick()
+
+            composeRule.awaitUntil("the running sheet closes") {
+                composeRule.onAllNodes(hasTestTag("sheet-body:running:synthetic-agent"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            composeRule.onNodeWithTag("activity:synthetic-agent").assertIsNotSelected()
+        }
+    }
+
     @Test
     fun aPaneNamesItsDesignAsAWorkLinkInItsTitleAndDrawsNoTileStrip() {
         FakeOrreryServer().use { server ->
@@ -274,7 +384,7 @@ class WorkLinkScreenTest {
 
             awaitNode(hasTestTag(DESIGN_LINK_TAG))
             assertInHeadTitle(DESIGN_LINK_TAG)
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_SHORT_NAME)
             assertNoTileStrip()
         }
     }

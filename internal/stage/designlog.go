@@ -63,10 +63,11 @@ func questionID(seq int64) string {
 	return fmt.Sprintf("Q%d", seq)
 }
 
-// stageLogLineOf returns the StageLogLine of line as the design log holds it. Its maker is the line's maker kind.
+// stageLogLineOf returns the StageLogLine of line as the design log holds it. Its maker is the line's maker kind, and
+// its place is the place the line's words were given at, "" when none was.
 func stageLogLineOf(line store.DesignLogLine) *v1.StageLogLine {
 	return &v1.StageLogLine{
 		Seq: line.Seq, At: line.At, Maker: &v1.StageMaker{Kind: line.Maker}, Session: line.Session,
-		What: line.What, Ids: line.IDs, Words: line.Words,
+		What: line.What, Ids: line.IDs, Words: line.Words, Place: line.Place,
 	}
 }

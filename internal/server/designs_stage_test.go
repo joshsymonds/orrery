@@ -83,11 +83,21 @@ func wantDesignStage() *orreryv1.DesignStage {
 			{
 				Step: designStageResearch, Kind: store.StepResearch, Subject: "Does the scout read the store?",
 				Status: "done", Report: designStageResearchReport, Created: designAnswerTime,
+				Ended: designAnswerTime, Reason: "returned",
 			},
 			{
 				Step: designStageDiscovery, Kind: store.StepDiscovery, Subject: "Find the gaps in the scout.",
 				Status: "done", Report: designStageDiscoveryReturn, Verdict: "REVISE", Counted: true,
-				Created: designStageDiscoveryAt,
+				Created: designStageDiscoveryAt, Ended: designStageDiscoveryAt, Reason: "returned",
+				Steelman: &orreryv1.DesignSteelmanReturn{
+					Status: "done", Pass: "discovery", Verdict: "REVISE",
+					StrongestCase: "the draft holds", StrongestAlternative: "a queue",
+					EvidenceAndCoverage: "read the repository",
+					Findings: []*orreryv1.DesignSteelmanFinding{{
+						Id: "S1", Impact: "the scout reads the store", Evidence: "read the store",
+						Change: "name the store",
+					}},
+				},
 			},
 		},
 		Questions: []*orreryv1.DesignQuestion{{
@@ -336,6 +346,8 @@ func wantStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 		want.Steps = append(want.Steps, &orreryv1.DesignStep{
 			Step: step.GetStep(), Kind: step.GetKind(), Subject: step.GetSubject(), Created: step.GetCreated(),
 			Status: step.GetStatus(), Report: step.GetReport(), Verdict: step.GetVerdict(), Counted: step.GetCounted(),
+			Ended: step.GetEnded(), Reason: step.GetReason(), Reads: wantStepReads(step.GetReads()),
+			Steelman: wantSteelman(step.GetSteelman()),
 		})
 	}
 	for _, question := range stage.GetQuestions() {
@@ -352,7 +364,75 @@ func wantStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 			Evidence: item.GetEvidence(), Change: item.GetChange(), Disposition: item.GetDisposition(),
 			Reason: item.GetReason(), Boundary: item.GetBoundary(), Maker: wantRecordMaker(item.GetMaker()),
 			ClosureWord: item.GetClosureWord(), ClosureNote: item.GetClosureNote(),
+			Affects: wantRowRefs(item.GetAffects()), Question: item.GetQuestion(),
+			Dispositions: wantDispositions(item.GetDispositions()), Revised: item.GetRevised(),
+			Disposed: item.GetDisposed(),
 		})
+	}
+	return want
+}
+
+// wantDispositions converts dispositions, the dispositions a ledger item was given oldest first, to the
+// DesignDisposition messages Get answers, in order.
+func wantDispositions(dispositions []*enginev1.StageDisposition) []*orreryv1.DesignDisposition {
+	want := make([]*orreryv1.DesignDisposition, 0, len(dispositions))
+	for _, disposition := range dispositions {
+		want = append(want, &orreryv1.DesignDisposition{
+			Disposition: disposition.GetDisposition(), Reason: disposition.GetReason(),
+			Boundary: disposition.GetBoundary(), Revised: disposition.GetRevised(),
+			Maker: wantRecordMaker(disposition.GetMaker()), Time: disposition.GetAt(),
+		})
+	}
+	return want
+}
+
+// wantStepReads converts reads, the records of a stage step, to the DesignStepRead messages Get answers, in order.
+func wantStepReads(reads []*enginev1.StageStepRead) []*orreryv1.DesignStepRead {
+	want := make([]*orreryv1.DesignStepRead, 0, len(reads))
+	for _, read := range reads {
+		want = append(want, &orreryv1.DesignStepRead{Contract: read.GetContract(), Version: read.GetVersion()})
+	}
+	return want
+}
+
+// wantSteelman converts ret, the typed return of a stage step, to the DesignSteelmanReturn Get answers, field for
+// field, or nil for a step that keeps none.
+func wantSteelman(ret *enginev1.StageSteelmanReturn) *orreryv1.DesignSteelmanReturn {
+	if ret == nil {
+		return nil
+	}
+	want := &orreryv1.DesignSteelmanReturn{
+		Status: ret.GetStatus(), Pass: ret.GetPass(), Verdict: ret.GetVerdict(),
+		StrongestCase: ret.GetStrongestCase(), StrongestAlternative: ret.GetStrongestAlternative(),
+		EvidenceAndCoverage: ret.GetEvidenceAndCoverage(), NotInspected: ret.GetNotInspected(),
+		AsksFor: ret.GetAsksFor(), BlockedOn: ret.GetBlockedOn(),
+	}
+	for _, finding := range ret.GetFindings() {
+		want.Findings = append(want.Findings, &orreryv1.DesignSteelmanFinding{
+			Id: finding.GetId(), Contract: finding.GetContract(), Impact: finding.GetImpact(),
+			Evidence: finding.GetEvidence(), Change: finding.GetChange(), Affects: wantRowRefs(finding.GetAffects()),
+		})
+	}
+	for _, word := range ret.GetLedger() {
+		want.Ledger = append(want.Ledger, &orreryv1.DesignSteelmanWord{
+			Id: word.GetId(), Word: word.GetWord(), Note: word.GetNote(),
+		})
+	}
+	for _, concern := range ret.GetConcerns() {
+		want.Concerns = append(want.Concerns, &orreryv1.DesignSteelmanConcern{
+			Id: concern.GetId(), Contract: concern.GetContract(), Text: concern.GetText(),
+			Evidence: concern.GetEvidence(), Change: concern.GetChange(), Affects: wantRowRefs(concern.GetAffects()),
+		})
+	}
+	return want
+}
+
+// wantRowRefs converts refs, the contract rows a steelman finding or concern concerns, to the DesignRowRef messages
+// Get answers, in order.
+func wantRowRefs(refs []*enginev1.StageRowRef) []*orreryv1.DesignRowRef {
+	want := make([]*orreryv1.DesignRowRef, 0, len(refs))
+	for _, ref := range refs {
+		want = append(want, &orreryv1.DesignRowRef{Contract: ref.GetContract(), Row: ref.GetRow()})
 	}
 	return want
 }

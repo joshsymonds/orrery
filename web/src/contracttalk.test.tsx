@@ -12,7 +12,7 @@ import { tideProposed } from "./fixtures/contractrecords";
 import { type Contract, ContractsGetResponseSchema } from "./gen/orrery/v1/contracts_pb";
 import { type Address } from "./router";
 import type { Row } from "./rows";
-import { assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until } from "./testwait";
 
 // Each test's name carries one of the tokens: ContractMine for a row's control and the dock's About, ContractLines for
@@ -23,6 +23,8 @@ const now = 1000;
 const contractId = "tidepool/tide-alerts";
 const conversation = "sess-tide-16";
 const firstRow = "F1";
+// firstRowName is the first row named with its contract, as the dock's About and the sent message name it.
+const firstRowName = "tide-alerts F1";
 const firstRowText = "The office was alerted about a table that had not changed.";
 
 const contractAddress: Address = { view: "inbox", entry: { kind: "contract", id: contractId } };
@@ -268,9 +270,9 @@ async function typeAndSend(container: HTMLElement, text: string): Promise<void> 
   });
 }
 
-// bandContract is the band's contract line for the contract, or null when none is drawn.
-function bandContract(container: HTMLElement): HTMLElement | null {
-  return container.querySelector<HTMLElement>(`[data-contract="${contractId}"]`);
+// inboxContract is the inbox tree's row for the contract, or null when none is drawn.
+function inboxContract(container: HTMLElement, id = contractId): HTMLElement | null {
+  return container.querySelector<HTMLElement>(`.inbox [data-key="contract:${id}"]`);
 }
 
 test("ContractMine: a row's control sets the dock's About, and the next send leads with it", (t) =>
@@ -280,12 +282,11 @@ test("ContractMine: a row's control sets the dock's About, and the next send lea
     assert.ok(control !== undefined, "the record draws a row's control");
     await click(control);
     await settle(t.signal, () => aboutLine(container) !== null, "the dock draws its About");
-    assert.ok(aboutLine(container)?.includes(firstRow), "the About names the row");
-    assert.ok(aboutLine(container)?.includes(firstRowText), "the About says the row's text");
+    assert.equal(aboutLine(container), `about ${firstRowName} · ${firstRowText}`, "the About names the row with its contract, then its text");
 
     await typeAndSend(container, "Why?");
     await settle(t.signal, () => probe.said.length === 1, "the message is sent");
-    assert.equal(probe.said[0], `About ${firstRow}: ${firstRowText}\n\nWhy?`, "the sent text leads with the About");
+    assert.equal(probe.said[0], `About ${firstRowName}: ${firstRowText}\n\nWhy?`, "the sent text leads with the About");
     await settle(t.signal, () => aboutLine(container) === null, "the send clears the About");
   }));
 
@@ -298,8 +299,8 @@ test("ContractMine: opening another contract clears the About the first one set"
     assert.ok(control !== undefined, "the record draws a row's control");
     await click(control);
     await settle(t.signal, () => aboutLine(container) !== null, "the dock draws its About");
-    const line = container.querySelector<HTMLElement>(`[data-contract="${other}"]`);
-    assert.ok(line !== null, "the band draws the other contract's line");
+    const line = inboxContract(container, other);
+    assert.ok(line !== null, "the inbox draws the other contract's row");
     await click(line);
     await settle(t.signal, () => recordDrawn(container, "tide-other"), "the other contract opens");
     assert.equal(aboutLine(container), null, "the first contract's About is cleared");
@@ -320,17 +321,19 @@ test("ContractMine: the row the dock's About names draws its control lit, and no
     assert.equal(lit[0].closest("[data-row]")?.getAttribute("data-row"), firstRow, "the lit control is the About's row");
   }));
 
-test("ContractDoc: the contract page's title row carries the contract's state pill", async (t) => {
-  for (const [state, pill] of [
-    ["proposed", "proposed · waits for you"],
-    ["accepted", "accepted"],
-    ["set_aside", "set aside"],
+test("ContractDoc: the held contract's head carries its state as a pill, toned by the state, and the page under it no title row", async (t) => {
+  for (const [state, word, tone] of [
+    ["proposed", "proposed", "attention"],
+    ["accepted", "accepted", "ok"],
+    ["set_aside", "set aside", "quiet"],
   ] as const) {
     const shown: Contract[] = listed.map((entry) => ({ ...entry, state }));
     await withApp(t.signal, 1600, { rows: [conversationRow()], address: contractAddress, contracts: shown }, async ({ container }) => {
       await settle(t.signal, () => recordDrawn(container, "tide-alerts"), "the record is drawn in the panel");
-      const title = panelOf(container, "tide-alerts")?.querySelector(".state");
-      assert.equal(title?.textContent, pill, `a ${state} contract's title row says its state`);
+      const pill = panelOf(container, "tide-alerts")?.querySelector<HTMLElement>(".held-head .held-pills > .pill");
+      assert.ok(pill?.textContent?.startsWith(word), `a ${state} contract's head says its state: ${pill?.textContent}`);
+      assert.equal(pill?.dataset.tone, tone, `a ${state} contract's pill takes its tone`);
+      assertNone(panelOf(container, "tide-alerts")?.querySelector(".contract-page > .title-row") ?? null, "one head");
     });
   }
 });
@@ -362,7 +365,7 @@ test("ContractMine: a send with an About on a pane conversation clears its sendi
 
     await typeAndSend(container, "Why?");
     await settle(t.signal, () => probe.said.length === 1, "the message is sent");
-    assert.equal(probe.said[0], `About ${firstRow}: ${firstRowText}\n\nWhy?`, "the sent text leads with the About");
+    assert.equal(probe.said[0], `About ${firstRowName}: ${firstRowText}\n\nWhy?`, "the sent text leads with the About");
     await settle(t.signal, () => sendingRowCount(container) === 1, "the send's row is drawn as sending");
 
     await settle(t.signal, () => probe.stream !== null, "the pane's conversation stream is open");
@@ -381,37 +384,31 @@ test("ContractMine: with no live conversation the record draws no row control", 
     assert.equal(recordDrawn(container, "tide-alerts"), true, "the record is still drawn");
   }));
 
-test("ContractLines: the band's contract line says what is left, and a press opens the contract", (t) =>
+test("ContractLines: a contract that waits draws no line in the conversation's head, and its inbox row opens it", (t) =>
   withApp(t.signal, 1600, { rows: [conversationRow()], contracts: listed }, async ({ container }) => {
-    await settle(t.signal, () => bandContract(container) !== null, "the band draws the contract's line");
-    const line = bandContract(container);
-    if (line === null) {
-      throw new Error("the band draws no contract line");
-    }
-    assert.ok(line.textContent?.includes("tide-alerts contract"), "the line names the contract");
-    assert.ok(
-      line.textContent?.includes("1 decision is yours; read “can’t be undone” before Accept"),
-      "the line says what is left",
-    );
-    assert.ok(line.textContent?.includes("Read and decide"), "the line offers the way in");
-    await click(line);
+    await settle(t.signal, () => inboxContract(container) !== null, "the inbox draws the contract's row");
+    const head = container.querySelector('section[aria-label="reader"] .convo-head');
+    assert.ok(head !== null, "the head is drawn");
+    assertNone(head.querySelector("[data-contract]"), "the head draws no contract line");
+    assert.equal(head.textContent?.includes("Read and decide") ?? true, false, "the head offers no way into the contract");
+    await click(inboxContract(container) as HTMLElement);
     await settle(t.signal, () => recordDrawn(container, "tide-alerts"), "the press opens the record");
   }));
 
-test("ContractLines: the band's contract line says it is open on the right while the contract is open", (t) =>
-  withApp(
-    t.signal,
-    1600,
-    { rows: [conversationRow()], address: contractAddress, contracts: listed },
-    async ({ container }) => {
-      await settle(
-        t.signal,
-        () => bandContract(container)?.classList.contains("here") === true,
-        "the band's line says the contract is open",
-      );
-      assert.ok(bandContract(container)?.textContent?.includes("open on the right"), "the line says open on the right");
-    },
-  ));
+test("ContractLines: the cursor on a contract's row draws the conversation that wrote it in the middle, never a blank page", (t) =>
+  withApp(t.signal, 1600, { rows: [conversationRow()], contracts: listed }, async ({ container }) => {
+    await settle(t.signal, () => inboxContract(container) !== null, "the inbox draws the contract's row");
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true }));
+    });
+    await settle(t.signal, () => inboxContract(container)?.classList.contains("cur") === true, "the cursor moves onto the contract's row");
+    await settle(
+      t.signal,
+      () => container.querySelector('section[aria-label="reader"] .convo-head .crumb.here')?.textContent === "tide work",
+      "the middle draws the contract's conversation",
+    );
+  }));
 
 test("ContractLines: the transcript's contract line is drawn in the middle reader, and a press opens it", (t) =>
   withApp(

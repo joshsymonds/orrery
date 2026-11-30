@@ -98,16 +98,26 @@ type SteelmanReturn struct {
 	Ledger               []SteelmanLedgerItem
 	Concerns             []SteelmanConcern
 	EvidenceAndCoverage  string
+	NotInspected         string
+	AsksFor              string
+	BlockedOn            string
 }
 
-// SteelmanFinding is one discovery finding: the contract element it concerns, its impact, the evidence for it, and the
-// smallest contract change that resolves or records it.
-type SteelmanFinding struct {
-	ID       string `json:"id"`
+// SteelmanRowRef names one row of a contract's body, as a finding or a concern concerns it.
+type SteelmanRowRef struct {
 	Contract string `json:"contract"`
-	Impact   string `json:"impact"`
-	Evidence string `json:"evidence"`
-	Change   string `json:"change"`
+	Row      string `json:"row"`
+}
+
+// SteelmanFinding is one discovery finding: the contract element it concerns, its impact, the evidence for it, the
+// smallest contract change that resolves or records it, and the contract rows it concerns.
+type SteelmanFinding struct {
+	ID       string           `json:"id"`
+	Contract string           `json:"contract"`
+	Impact   string           `json:"impact"`
+	Evidence string           `json:"evidence"`
+	Change   string           `json:"change"`
+	Affects  []SteelmanRowRef `json:"affects"`
 }
 
 // SteelmanLedgerItem is the closure pass's word on one ledger item: satisfied or not_satisfied, with its note.
@@ -117,11 +127,15 @@ type SteelmanLedgerItem struct {
 	Note string `json:"note"`
 }
 
-// SteelmanConcern is one concern a closure pass raises: the contract element it concerns and the text of the concern.
+// SteelmanConcern is one concern a closure pass raises: the contract element it concerns, the text of the concern, the
+// evidence for it, the smallest contract change that resolves it, and the contract rows it concerns.
 type SteelmanConcern struct {
-	ID       string `json:"id"`
-	Contract string `json:"contract"`
-	Text     string `json:"text"`
+	ID       string           `json:"id"`
+	Contract string           `json:"contract"`
+	Text     string           `json:"text"`
+	Evidence string           `json:"evidence"`
+	Change   string           `json:"change"`
+	Affects  []SteelmanRowRef `json:"affects"`
 }
 
 // DecodeSteelman decodes a steelman return's fields from its JSON object. A field the object lacks keeps its zero
@@ -146,6 +160,9 @@ func DecodeSteelman(result string) (SteelmanReturn, error) {
 		{"ledger", &ret.Ledger},
 		{"concerns", &ret.Concerns},
 		{"evidence_and_coverage", &ret.EvidenceAndCoverage},
+		{"not_inspected", &ret.NotInspected},
+		{"asks_for", &ret.AsksFor},
+		{"blocked_on", &ret.BlockedOn},
 	}
 	for _, target := range targets {
 		raw, ok := fields[target.name]

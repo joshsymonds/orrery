@@ -68,7 +68,7 @@ func TestJudgeCarryRegressionNamesReason(t *testing.T) {
 		checkDecisions(t, Integrate{}, []decideCase{{
 			"the round's failure names the reason", batchNode("cand-1", conflictLeftOut(), true), rows,
 			Action{
-				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1"}, Tasks: []int64{2},
+				Kind: ActTaskIntegrator, Items: []string{TaskFail, "1", "captures R1 regressed"}, Tasks: []int64{2},
 				Output: "R1 was green at the stored base base-1, and its capture on commit m1 exited 0 and was " +
 					"judged fails: the output shows TestX failing\n" + roundFallbackLine,
 			},

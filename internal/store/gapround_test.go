@@ -82,8 +82,8 @@ func TestStartGapRoundStartsRunTriggersAndTurns(t *testing.T) {
 			t.Fatalf("GapTurns: %v", err)
 		}
 		wantTurns := []GapTurn{
-			{Gap: "gap-a", Turn: 1, Reason: "the spec and the code disagree", Created: gapsAt(), Mark: mark},
-			{Gap: "gap-b", Turn: 1, Reason: "the release needs a credential", Created: gapsAt(), Mark: mark},
+			{Gap: "gap-a", Turn: 1, Reason: "the spec and the code disagree", Created: gapsAt(), Mark: mark.Counts()},
+			{Gap: "gap-b", Turn: 1, Reason: "the release needs a credential", Created: gapsAt(), Mark: mark.Counts()},
 		}
 		if !reflect.DeepEqual(gotTurns, wantTurns) {
 			t.Errorf("GapTurns = %+v, want %+v", gotTurns, wantTurns)
@@ -94,6 +94,63 @@ func TestStartGapRoundStartsRunTriggersAndTurns(t *testing.T) {
 	check()
 	start()
 	check()
+}
+
+// TestStartGapRoundGivesAThirdTurn checks that a gap with turns 1 and 2 recorded takes turn 3 in a gap round, with
+// the round's run, its trigger and its other gap's first turn stored in the same write.
+func TestStartGapRoundGivesAThirdTurn(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openIntegrateStore(t)
+	const gap = "gap-a"
+	for _, turn := range []int64{1, 2} {
+		if err := s.RecordGapTurn(
+			ctx,
+			integrateEpic,
+			GapTurn{Gap: gap, Turn: turn, Reason: "earlier turn"},
+			gapsAt(),
+		); err != nil {
+			t.Fatalf("RecordGapTurn of turn %d: %v", turn, err)
+		}
+	}
+
+	if err := s.StartGapRound(ctx, integrateEpic, gapRoundRun(),
+		[]NodeTrigger{{ID: "gap:gap-a", Cause: "gap-a needs the planner"}},
+		[]GapTurn{
+			{Gap: "gap-b", Turn: 1, Reason: "a gap with no turns yet"},
+			{Gap: gap, Turn: 3, Reason: "a third round"},
+		},
+		gapsAt()); err != nil {
+		t.Fatalf("StartGapRound of a gap's third round: %v", err)
+	}
+	nodes, err := s.NodeRuns(ctx, integrateEpic)
+	if err != nil {
+		t.Fatalf("NodeRuns: %v", err)
+	}
+	if len(nodes) != 1 {
+		t.Errorf("NodeRuns = %+v, want the gap round's run", nodes)
+	}
+	if got := gapTriggersOf(ctx, t, s); len(got) != 1 {
+		t.Errorf("gap triggers = %+v, want the round's one trigger", got)
+	}
+	got, err := s.GapTurns(ctx, integrateEpic)
+	if err != nil {
+		t.Fatalf("GapTurns: %v", err)
+	}
+	// The round's run is stored in the same write, so the mark the new turns hold counts it.
+	mark, err := s.StallMark(ctx, integrateEpic)
+	if err != nil {
+		t.Fatalf("StallMark: %v", err)
+	}
+	want := []GapTurn{
+		{Gap: gap, Turn: 1, Reason: "earlier turn", Created: gapsAt()},
+		{Gap: gap, Turn: 2, Reason: "earlier turn", Created: gapsAt()},
+		{Gap: gap, Turn: 3, Reason: "a third round", Created: gapsAt(), Mark: mark.Counts()},
+		{Gap: "gap-b", Turn: 1, Reason: "a gap with no turns yet", Created: gapsAt(), Mark: mark.Counts()},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("GapTurns = %+v, want %+v", got, want)
+	}
 }
 
 // TestReplaceReviewerVerdictReplacesGap checks that replacing test_parsimony's verdict of an ended review, a gap, with
@@ -214,7 +271,12 @@ func TestEpicFlowReadsGapRecords(t *testing.T) {
 	ctx := context.Background()
 	s := openIntegrateStore(t)
 	storeReviewVerdict(t, s, integrateEpic, "security", "gap")
-	if err := s.RecordGapTurn(ctx, integrateEpic, "gap-a", 1, "first turn", gapsAt()); err != nil {
+	if err := s.RecordGapTurn(
+		ctx,
+		integrateEpic,
+		GapTurn{Gap: "gap-a", Turn: 1, Reason: "first turn"},
+		gapsAt(),
+	); err != nil {
 		t.Fatalf("RecordGapTurn: %v", err)
 	}
 	if _, err := s.ClaimTurn(ctx, integrateEpic, claimedAt()); err != nil {

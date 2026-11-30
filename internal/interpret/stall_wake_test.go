@@ -10,10 +10,17 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// stallWakeCause is the cause of the stall the test epic gets once it has the open task of stallOpenTask: its phase, its
-// open task and its running plan run.
-const stallWakeCause = "no progress since the last pass; phase accepted; " +
-	`open tasks: T1 "Parse the flag" at build stage implement; running node runs: plan`
+// stallWakeHead and stallWakeTasks are the two parts of the cause of the stall the test epic gets once it has the open
+// task of stallOpenTask: its phase and its running plan run, then its open task with why it is idle. A park adds its
+// reason between them.
+const (
+	stallWakeHead  = "no progress since the last pass; phase accepted; running node runs: plan"
+	stallWakeTasks = "\nopen tasks, each with why it is idle:\n" +
+		`- T1 "Parse the flag": stage implement on rung 1; no hold; last end: none`
+)
+
+// stallWakeCause is the cause of the stall the test epic gets once it has the open task of stallOpenTask.
+const stallWakeCause = stallWakeHead + stallWakeTasks
 
 // stallWakeStore is the store a stall test gives the runner. Each EpicFlow it returns is the store's, changed by edit
 // when edit is set, and OpenAmendments returns amending. A test sets them between passes, so each pass reads what the
@@ -151,7 +158,7 @@ func TestEpicStallWakesIdleEpicGetsOneStallTriggerThePlannerClaims(t *testing.T)
 	if err != nil || !ok {
 		t.Fatalf("LatestStall = %v, %v; want the stall the pass wrote", ok, err)
 	}
-	wantStall := store.EpicStall{Seq: 1, At: runClock(), Mark: store.StallMark{Runs: 1}}
+	wantStall := store.EpicStall{Seq: 1, At: runClock(), Mark: store.StallMark{Runs: 1, Base: runBase}}
 	if !reflect.DeepEqual(latest, wantStall) {
 		t.Errorf("LatestStall = %+v, want %+v", latest, wantStall)
 	}
@@ -218,10 +225,9 @@ func TestEpicStallWakesBusyStatesKeepAnIdleEpicFromStalling(t *testing.T) {
 		}},
 		{name: "a pause", edit: func(flow *store.EpicFlow) { flow.Epic.Paused = true }},
 		{name: "a park", edit: func(flow *store.EpicFlow) { flow.Epic.Parked = "waiting for the owner" }},
-		{name: "the met_at_base phase", edit: setPhase(phaseMetAtBase)},
 		{name: "the ended_with_gaps phase", edit: setPhase(phaseEndedWithGaps)},
-		{name: "the done phase", edit: setPhase(phaseDone)},
-		{name: "the released phase", edit: setPhase(phaseReleased)},
+		{name: "the done phase", edit: setPhase("done")},
+		{name: "the released phase", edit: setPhase("released")},
 		{name: "the stopped phase", edit: setPhase(store.PhaseStopped)},
 	}
 	for _, tc := range busy {

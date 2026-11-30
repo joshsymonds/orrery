@@ -155,16 +155,14 @@ func (s *Store) StopEpic(ctx context.Context, epic string, maker Maker, at time.
 	return step, nil
 }
 
-// RetryEpic ends the park of epic in one write and leaves its triggers pending. The failed turns up to the epic's
-// highest turn seq stop counting toward a park. Each loop of epic parked by ParkLoop turns running with one more
-// granted round. Each parked evidence run that an open park question for a red run judged holding at base names turns
-// running at its next attempt, and each open park question of epic is answered retry, in the same write. A retry that
-// ends a stall park also adds the pending trigger stall-retry:<latest stall seq>, which wakes the planner. The write
+// RetryEpic ends the park of epic in one write and leaves its triggers pending. It stores the epic's highest turn seq
+// as its retried seq, so a park that a turn claimed before the retry decides is void (parkVoided). Each loop of epic
+// parked by ParkLoop turns running with one more granted round. Each parked node run that an open park question names
+// turns running at its next attempt, and each open park question of epic is answered retry, in the same write. The write
 // appends one retry action made by maker at at. An unknown epic is ErrNoEpic, an epic that is not parked is a
-// RefusalError, and an epic in phase met_at_base, which the owner ended, is a RefusalError that changes nothing. An epic
-// in phase stopped is retried by replanning its release, whatever stopped it, and whoever stopped it, which sends its
-// release back to planning (retryStoppedRelease). A stopped epic with no parked release run is a RefusalError that changes
-// nothing.
+// RefusalError. An epic in phase stopped is retried by replanning its release, whatever stopped it, and whoever stopped
+// it, which sends its release back to planning (retryStoppedRelease). A stopped epic with no parked release run is a
+// RefusalError that changes nothing.
 // An epic with a standing wait has the wait ended in the same write, and a retry that is refused then adds the
 // pending trigger wait-retry:<seq>, which wakes the planner, in place of the refusal (retryWaitingEpic).
 func (s *Store) RetryEpic(ctx context.Context, epic string, maker Maker, at time.Time) error {
@@ -177,26 +175,18 @@ func (s *Store) RetryEpic(ctx context.Context, epic string, maker Maker, at time
 	})
 }
 
-// retryEpicIn ends the park of epic in the caller's write, as RetryEpic does. A retry that ends a stall park also adds
-// the pending trigger that wakes the planner (insertStallRetryTrigger), stamped at at. A stopped epic's release is
-// replanned instead (retryStoppedRelease), whoever stopped it.
+// retryEpicIn ends the park of epic in the caller's write, as RetryEpic does. A stopped epic's release is replanned
+// instead (retryStoppedRelease), whoever stopped it.
 func retryEpicIn(ctx context.Context, queries *sqlcgen.Queries, epic string, at time.Time) error {
 	head, err := epicHead(ctx, queries, epic)
 	if err != nil {
 		return err
-	}
-	if head.Phase == phaseMetAtBase {
-		return metAtBaseRefusal(epic, head.Parked)
 	}
 	if head.Phase == PhaseStopped {
 		return retryStoppedRelease(ctx, queries, head, at)
 	}
 	if head.Parked == "" {
 		return RefusalError(fmt.Sprintf("epic %s is not parked", epic))
-	}
-	err = rerunMetAtBaseRuns(ctx, queries, epic)
-	if err != nil {
-		return err
 	}
 	err = rerunOpenParkRuns(ctx, queries, epic)
 	if err != nil {
@@ -206,38 +196,7 @@ func retryEpicIn(ctx context.Context, queries *sqlcgen.Queries, epic string, at 
 	if err != nil {
 		return err
 	}
-	err = endPark(ctx, queries, epic)
-	if err != nil {
-		return err
-	}
-	if ParkClass(head.ParkClass) == ParkClassStall {
-		return insertStallRetryTrigger(ctx, queries, epic, at)
-	}
-	return nil
-}
-
-// rerunMetAtBaseRuns turns each parked evidence run that an open park question of epic names running at its next
-// attempt, in the caller's write. A park question that names no run, such as a planner's, changes nothing.
-func rerunMetAtBaseRuns(ctx context.Context, queries *sqlcgen.Queries, epic string) error {
-	open, err := queries.ListOpenEpicParkQuestions(ctx, epic)
-	if err != nil {
-		return fmt.Errorf("read open park questions of epic %s: %w", epic, err)
-	}
-	for _, question := range open {
-		var met sqlcgen.EpicMetAtBase
-		met, err = queries.GetEpicMetAtBase(ctx, sqlcgen.GetEpicMetAtBaseParams{Epic: epic, Question: question.Seq})
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			continue
-		case err != nil:
-			return fmt.Errorf("read park question %d of epic %s: %w", question.Seq, epic, err)
-		}
-		_, err = rerunParkedRun(ctx, queries, epic, met.Path)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return endPark(ctx, queries, epic)
 }
 
 // rerunOpenParkRuns turns each parked node run that an open park question of epic names running at its next attempt,
@@ -272,8 +231,9 @@ func rerunParkQuestionRun(ctx context.Context, queries *sqlcgen.Queries, epic st
 	return err
 }
 
-// endPark ends the park of epic in the caller's write: the failed turns up to the epic's highest turn seq stop counting
-// toward a park, and each loop of epic parked by ParkLoop turns running with one more granted round.
+// endPark ends the park of epic in the caller's write: the epic's highest turn seq becomes its retried seq, so a park
+// that a turn claimed before the retry decides is void (parkVoided), and each loop of epic parked by ParkLoop turns
+// running with one more granted round.
 func endPark(ctx context.Context, queries *sqlcgen.Queries, epic string) error {
 	highest, err := queries.MaxEpicTurnSeq(ctx, epic)
 	if err != nil {
@@ -307,19 +267,21 @@ func closeParkQuestions(ctx context.Context, queries *sqlcgen.Queries, epic stri
 // (IsClosedPhase).
 func EndedPhase(phase string) bool {
 	switch phase {
-	case "met_at_base", "clean", "ended_with_gaps", "released", "done", "stopped":
+	case "clean", "ended_with_gaps", "released", "done", "stopped":
 		return true
 	}
 	return IsClosedPhase(phase)
 }
 
-// KickEpic records text on epic as a decision and adds a pending trigger whose cause carries text, in one write. For
-// an owner maker the decision's id is `owner-kick:<seq>` and the trigger's cause is `owner kick: <text>`; for any other
+// KickEpic records text on epic as a decision and adds a pending trigger whose cause carries text, in one write. For an
+// owner maker the decision's id is `owner-kick:<seq>` and the trigger's cause is `owner kick: <text>`; for any other
 // maker they are `kick:<seq>` and `kick by <maker.Phrase()>: <text>`. The seq is the decision's, which the store
 // assigns, and the trigger has the decision's id, so the planner claims it at the epic's next plan run and its turn
-// prompt shows text. An unknown epic is ErrNoEpic. An epic in an ended phase, a paused epic and a parked epic are
-// refused and write nothing; the refusal for a parked epic names orrery epic retry, which ends the park. The decision
-// records maker as who made it.
+// prompt shows text. An unknown epic is ErrNoEpic. An epic in an ended phase, a paused epic and an epic whose park is
+// held for the owner (a question class or release_owner_stop) are refused and write nothing; the refusal for such a
+// park names what ends it: answering its question, or orrery epic retry. A planner-class park takes the kick, since the
+// planner answers that park and claims the kick's trigger with the park's own. The decision records maker as who made
+// it.
 func (s *Store) KickEpic(ctx context.Context, epic, text string, maker Maker, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		head, err := epicHead(ctx, queries, epic)
@@ -331,9 +293,11 @@ func (s *Store) KickEpic(ctx context.Context, epic, text string, maker Maker, at
 			return RefusalError(fmt.Sprintf("epic %s is %s, an ended phase, and takes no kick", epic, head.Phase))
 		case head.Paused != 0:
 			return RefusalError(fmt.Sprintf("epic %s is paused; resume it before kicking it", epic))
-		case head.Parked != "":
+		case questionPark(head.Parked, head.ParkClass) != "":
 			return RefusalError(fmt.Sprintf(
-				"epic %s is parked; orrery epic retry %s ends the park before a kick", epic, epic,
+				"epic %s is parked on a question the planner does not answer, so no turn claims a kick until the park "+
+					"ends; answer the park question with epic_answer, or end the park with orrery epic retry %s, then kick it",
+				epic, epic,
 			))
 		}
 		next, err := queries.MaxEpicDecisionSeq(ctx, epic)

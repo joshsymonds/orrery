@@ -305,21 +305,24 @@ type storedHead interface {
 	GetPauseSource() string
 	GetParked() string
 	GetHost() string
+	GetReleaseTag() string
+	GetCreated() int64
 }
 
-// storedPhaseLive reports whether an orreryd epic in phase is live: it is not met_at_base, released or done, which end an
-// epic, and not a closed phase, which a close ends it in, the phases the store calls final (store.FinalPhase). Each
+// storedPhaseLive reports whether an orreryd epic in phase is live: it is not released or done, which end an epic, and
+// not a closed phase, which a close ends it in, the phases the store calls final (store.FinalPhase). Each
 // list that reads a stored epic's phase applies this rule.
 func storedPhaseLive(phase string) bool {
 	return !store.FinalPhase(phase)
 }
 
 // storedEpicMessage returns the Epic of an epic orreryd's database holds, from its head: its outcome is the phase,
-// which for a closed epic is the closed phase of its kind, its phase time, changed time, seen time and revision are the
-// database's, and it is live unless the phase is met_at_base, released or done, which end an epic, or a closed phase,
-// which a close ends it in; ended_with_gaps and stopped stay live. Its host, steering and whether it is heard, paused,
-// pause source and park are the head's, its path is the repository path given and its open questions are the count
-// given, since the two heads answer them differently. Its running steps and its count of ended steps are counts'.
+// which for a closed epic is the closed phase of its kind, its created time, phase time, changed time, seen time and
+// revision are the database's, and it is live unless the phase is released or done, which end an epic, or
+// a closed phase, which a close ends it in; ended_with_gaps and stopped stay live. Its host, steering and whether it is
+// heard, paused, pause source, park and release tag are the head's, its path is the repository path given and its open
+// questions are the count given, since the two heads answer them differently. Its running steps and its count of ended
+// steps are counts'.
 func storedEpicMessage(
 	id string,
 	head storedHead,
@@ -339,6 +342,7 @@ func storedEpicMessage(
 		Seen:          head.GetSeen(),
 		Revision:      head.GetRevision(),
 		Live:          storedPhaseLive(phase),
+		Created:       head.GetCreated(),
 		RunningSteps:  counts.running,
 		EndedSteps:    counts.ended,
 		Source:        epicSourceOrreryd,
@@ -350,6 +354,7 @@ func storedEpicMessage(
 		OpenQuestions: openQuestions,
 		SteererHeard:  head.GetSteererHeard(),
 		Host:          head.GetHost(),
+		ReleaseTag:    head.GetReleaseTag(),
 	}
 }
 
@@ -383,8 +388,9 @@ func runningCounts(running []*enginev1.Step, ended int32) epicStepCounts {
 }
 
 // epicRequirementMessages converts each requirement of a contract to its EpicRequirement, in order. A requirement with
-// an item carries the item's conclusion and the runs whose item is its id, in the order runs lists them. A requirement
-// with no item, a legacy one, carries no conclusion and no runs.
+// an item carries the item's conclusion, its capture command, its test files and the runs whose item is its id, in the
+// order runs lists them. A requirement with no item, a legacy one, carries no conclusion, no capture, no tests and no
+// runs.
 func epicRequirementMessages(
 	requirements []*enginev1.EpicRequirement,
 	runs []*enginev1.EvidenceRun,
@@ -403,6 +409,8 @@ func epicRequirementMessages(
 		}
 		if item := req.GetItem(); item != nil {
 			msg.Conclusion = item.GetConclusion()
+			msg.Capture = item.GetCapture()
+			msg.Tests = item.GetTests()
 			msg.Runs = epicRunMessages(runsByItem[req.GetId()])
 		}
 		out = append(out, msg)
@@ -528,6 +536,7 @@ func epicFailureMessages(failures []*enginev1.EpicFailure) []*orreryv1.EpicFailu
 			Text:     failure.GetText(),
 			Rating:   failure.GetRating(),
 			Response: failure.GetResponse(),
+			Verb:     failure.GetVerb(),
 		})
 	}
 	return out
@@ -552,9 +561,10 @@ func epicPremiseMessages(premises []*enginev1.EpicPremise) []*orreryv1.EpicPremi
 	out := make([]*orreryv1.EpicPremise, 0, len(premises))
 	for _, premise := range premises {
 		out = append(out, &orreryv1.EpicPremise{
-			Id:      premise.GetId(),
-			Text:    premise.GetText(),
-			IfWrong: premise.GetIfWrong(),
+			Id:       premise.GetId(),
+			Text:     premise.GetText(),
+			IfWrong:  premise.GetIfWrong(),
+			Survives: premise.Survives,
 		})
 	}
 	return out

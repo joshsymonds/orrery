@@ -358,4 +358,24 @@ public interface ConversationItemOrBuilder extends
    * @return The design.
    */
   io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign getDesign();
+
+  /**
+   * <pre>
+   * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+   * </pre>
+   *
+   * <code>string parent = 21 [json_name = "parent"];</code>
+   * @return The parent.
+   */
+  java.lang.String getParent();
+  /**
+   * <pre>
+   * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+   * </pre>
+   *
+   * <code>string parent = 21 [json_name = "parent"];</code>
+   * @return The bytes for parent.
+   */
+  com.google.protobuf.ByteString
+      getParentBytes();
 }

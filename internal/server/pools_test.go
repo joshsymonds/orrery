@@ -24,6 +24,9 @@ import (
 // syntheticMember is the member name the Hold and Free tests name, and the owner hold the status fixture carries.
 const syntheticMember = "synthetic-member-c"
 
+// syntheticHost is the host whose pool the status fixture shows and whose member the Hold and Free tests name.
+const syntheticHost = "synthetic-host"
+
 // fakePoolsEngine is a recording orreryd Pools. Each call records its request, then blocks until block closes or the
 // call's context ends, when block is set, and returns err when err is set. Status returns status.
 type fakePoolsEngine struct {
@@ -129,6 +132,7 @@ func syntheticPoolsStatus() *enginev1.PoolsStatusResponse {
 	return &enginev1.PoolsStatusResponse{
 		Pools: []*enginev1.PoolStatus{{
 			Name: "synthetic-pool",
+			Host: syntheticHost,
 			Cap:  2,
 			Members: []*enginev1.PoolMemberStatus{
 				{
@@ -154,7 +158,7 @@ func syntheticPoolsStatus() *enginev1.PoolsStatusResponse {
 				Since:    1700000002,
 			}},
 		}},
-		Holds: []*enginev1.PoolHold{{Member: syntheticMember, Since: 1700000003}},
+		Holds: []*enginev1.PoolHold{{Member: syntheticMember, Since: 1700000003, Host: syntheticHost}},
 	}
 }
 
@@ -164,6 +168,7 @@ func wantPoolsStatus() *orreryv1.PoolsStatusResponse {
 	return &orreryv1.PoolsStatusResponse{
 		Pools: []*orreryv1.PoolStatus{{
 			Name: "synthetic-pool",
+			Host: syntheticHost,
 			Cap:  2,
 			Members: []*orreryv1.PoolMemberStatus{
 				{
@@ -187,7 +192,7 @@ func wantPoolsStatus() *orreryv1.PoolsStatusResponse {
 				Since:    1700000002,
 			}},
 		}},
-		Holds: []*orreryv1.PoolHold{{Member: syntheticMember, Since: 1700000003}},
+		Holds: []*orreryv1.PoolHold{{Member: syntheticMember, Since: 1700000003, Host: syntheticHost}},
 	}
 }
 
@@ -214,18 +219,18 @@ func TestPoolsHoldAndFreeForwardTheMember(t *testing.T) {
 	fake := &fakePoolsEngine{}
 	pools := poolsClient(t, guardedPoolsHandler(t, newFakePoolsOrreryd(t, fake), 0))
 
-	hold := connect.NewRequest(&orreryv1.PoolsHoldRequest{Member: syntheticMember})
+	hold := connect.NewRequest(&orreryv1.PoolsHoldRequest{Member: syntheticMember, Host: syntheticHost})
 	if _, err := pools.Hold(t.Context(), hold); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	free := connect.NewRequest(&orreryv1.PoolsFreeRequest{Member: syntheticMember})
+	free := connect.NewRequest(&orreryv1.PoolsFreeRequest{Member: syntheticMember, Host: syntheticHost})
 	if _, err := pools.Free(t.Context(), free); err != nil {
 		t.Fatalf("Free: %v", err)
 	}
 	calls := fake.recorded()
 	if len(calls) != 2 ||
-		!proto.Equal(calls[0], &enginev1.PoolsHoldRequest{Member: syntheticMember}) ||
-		!proto.Equal(calls[1], &enginev1.PoolsFreeRequest{Member: syntheticMember}) {
+		!proto.Equal(calls[0], &enginev1.PoolsHoldRequest{Member: syntheticMember, Host: syntheticHost}) ||
+		!proto.Equal(calls[1], &enginev1.PoolsFreeRequest{Member: syntheticMember, Host: syntheticHost}) {
 		t.Fatalf("Hold and Free forwarded %v, want a hold then a free of %s", calls, syntheticMember)
 	}
 }

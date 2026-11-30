@@ -85,7 +85,7 @@ func (r *Runner) batchMigrationsOf(
 
 // collidingTasks splits tasks, in order, into the tasks the batch composes on base and the tasks it leaves out for a
 // migration collision, as checked says to check them: a task whose revision adds a goose migration, one neither origin's
-// commit nor base holds, whose version origin's main uses for another file (migrations.Check). Each such task is left
+// commit nor base holds, whose version origin's main or base uses for another file (migrations.Check). Each such task is left
 // out with its colliding migrations as its conflicts, so its task integrator rounds take it and renumber them, and with
 // a reason that names the collisions and the renumber (migrations.Plan.Summary). A batch that checks nothing composes
 // every task.
@@ -112,8 +112,8 @@ func collidingTasks(
 		}
 		collided = append(collided, compose.LeftOut{
 			Seq: task.Seq,
-			Reason: fmt.Sprintf("T%d adds a migration whose version origin's main %s uses for another file: %s",
-				task.Seq, checked.Origin, plan.Summary(sideTask)),
+			Reason: fmt.Sprintf("T%d adds a migration whose version another file uses, on origin's main %s or in the "+
+				"batch base: %s", task.Seq, checked.Origin, plan.Summary(sideTask)),
 			Conflicts: paths,
 		})
 	}
@@ -133,7 +133,7 @@ func taskMigrationCheck(result, candidate string) migrationCheck {
 
 // taskCollisions returns the lines of the Migration collisions section of a task integrator round that finishes merge:
 // each migration the task's revision adds, one neither origin's commit nor the candidate holds, whose version origin's
-// main uses for another file, and the renumber of the task's new migrations after every version origin and the
+// main or the candidate uses for another file, and the renumber of the task's new migrations after every version origin and the
 // candidate use (migrations.Plan.Lines). A merge that checks no migrations, or a task with no collision, has none.
 func taskCollisions(ctx context.Context, host hostexec.Host, merge integratorMerge) ([]string, error) {
 	check := merge.migrations
@@ -147,7 +147,8 @@ func taskCollisions(ctx context.Context, host hostexec.Host, merge integratorMer
 	return plan.Lines(sideTask), nil
 }
 
-// migrationFailure names each new migration of commit whose version origin's main still uses for another file, when
+// migrationFailure names each new migration of commit whose version origin's main, or the tree it merges into, still
+// uses for another file, when
 // merge checks its migrations (migrationCheck), as the line the return check fails on. A check git cannot make fails
 // with git's error.
 func migrationFailure(

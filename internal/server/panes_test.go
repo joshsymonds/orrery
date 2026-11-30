@@ -1,13 +1,16 @@
 package server_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +20,7 @@ import (
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
 	"github.com/joshsymonds/orrery/internal/protocol"
+	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/tmuxctl"
 )
 
@@ -100,6 +104,8 @@ func TestPanesListParity(t *testing.T) {
 	t.Fatalf("pane %s is not in Panes.List %v", full, panes)
 }
 
+// TestPanesListErrorParity lists the panes of a tmux that fails with a permission error. Panes.List answers internal
+// with the contract's fixed message, and serve logs the failure behind it.
 func TestPanesListErrorParity(t *testing.T) {
 	t.Parallel()
 
@@ -122,7 +128,15 @@ func TestPanesListErrorParity(t *testing.T) {
 		t.Fatalf("New(Socket): %v", err)
 	}
 
-	_, err = panesClient(t, newHandler(t, tmux)).List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
+	var logged lockedBuffer
+	handler, err := server.New(server.Config{
+		Logins: []string{allowedLogin}, Tmux: tmux, Push: newPushStore(t),
+		Logger: slog.New(slog.NewTextHandler(&logged, nil)),
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	_, err = panesClient(t, handler).List(t.Context(), connect.NewRequest(&orreryv1.PanesListRequest{}))
 	var connectErr *connect.Error
 	if !errors.As(err, &connectErr) {
 		t.Fatalf("Panes.List error = %v, want a *connect.Error", err)
@@ -133,6 +147,30 @@ func TestPanesListErrorParity(t *testing.T) {
 	if connectErr.Message() != "internal server error" {
 		t.Fatalf("Panes.List message = %q, want %q", connectErr.Message(), "internal server error")
 	}
+	// The caller sees only the fixed message; serve's log names the procedure and the tmux failure behind it.
+	if log := logged.String(); !strings.Contains(log, "Panes/List") || !strings.Contains(log, "server: list panes") {
+		t.Errorf("serve logged %q, want the procedure and the listing's tmux failure", log)
+	}
+}
+
+// lockedBuffer is a bytes.Buffer that serve's handler goroutines may write while a test reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+// Write appends p under the lock.
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+// String returns what was written, under the lock.
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // screenParityCommand prints historyCount numbered lines, then the synthetic color marker in red, then keeps the

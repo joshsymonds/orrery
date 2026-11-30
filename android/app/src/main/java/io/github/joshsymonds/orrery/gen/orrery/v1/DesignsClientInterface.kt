@@ -27,7 +27,19 @@ public interface DesignsClientInterface {
   public suspend fun answer(request: DesignsAnswerRequest, headers: Headers = emptyMap()): ResponseMessage<DesignsAnswerResponse>
 
   /**
+   *  Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+   *  and reaches the working conversation. serve forwards each call to orreryd.
+   */
+  public suspend fun say(request: DesignsSayRequest, headers: Headers = emptyMap()): ResponseMessage<DesignsSayResponse>
+
+  /**
    *  Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
    */
   public suspend fun `continue`(request: DesignsContinueRequest, headers: Headers = emptyMap()): ResponseMessage<DesignsContinueResponse>
+
+  /**
+   *  Dispose stores the owner's disposition of a ledger item of a design, and returns the item. serve forwards each call
+   *  to orreryd.
+   */
+  public suspend fun dispose(request: DesignsDisposeRequest, headers: Headers = emptyMap()): ResponseMessage<DesignsDisposeResponse>
 }

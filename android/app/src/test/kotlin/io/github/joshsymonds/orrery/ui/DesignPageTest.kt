@@ -10,12 +10,20 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import io.github.joshsymonds.orrery.api.ContractLeftRow
+import io.github.joshsymonds.orrery.api.ContractRecordRow
+import io.github.joshsymonds.orrery.api.ContractRow
+import io.github.joshsymonds.orrery.api.ContractStageRow
 import io.github.joshsymonds.orrery.api.DesignApproachRow
 import io.github.joshsymonds.orrery.api.DesignChoiceRow
 import io.github.joshsymonds.orrery.api.DesignContractRow
@@ -43,13 +51,13 @@ import java.util.TimeZone
 // 1_700_000_000 is 22:13:20 in UTC, the zone these tests run in, so a time at BASE reads 22:13.
 private const val BASE = 1_700_000_000L
 
-// NOW is a minute after BASE, so a step started at BASE has run for one minute.
+// NOW is a minute after BASE, so a step started at BASE has run for 1:00.
 private const val NOW = BASE + 60L
 
-private val STAGE_NAMES = listOf("Research", "Questions", "Design", "Steelman", "Closure", "Proposed")
+private val STAGES = listOf("Research", "Questions", "Design", "Steelman", "Closure", "Proposed")
 
 private fun design(contracts: List<DesignContractRow> = emptyList(), state: String = "") = DesignRow(
-    id = "example-design",
+    id = "example-owner/example-design",
     title = "Example design",
     conversation = "example-conversation",
     created = BASE,
@@ -79,7 +87,7 @@ private fun contract(
 private fun step(
     id: String,
     kind: String,
-    status: String = "returned",
+    status: String = "done",
     subject: String = "Example subject",
     report: String = "",
     verdict: String = "",
@@ -96,7 +104,7 @@ private fun step(
 )
 
 private fun question(id: Long, answer: String = "", text: String = "Which way?") = DesignQuestionRow(
-    design = "example-design",
+    design = "example-owner/example-design",
     id = id,
     contract = "",
     text = text,
@@ -117,10 +125,11 @@ private fun item(
     boundary: String = "",
     closureWord: String = "",
     closureNote: String = "",
+    origin: String = "discovery",
 ) = DesignLedgerItemRow(
     id = id,
-    contract = "example-a",
-    origin = "discovery",
+    contract = "example-owner/example-a",
+    origin = origin,
     impact = "Impact $id",
     evidence = "Evidence $id",
     change = "Change $id",
@@ -152,18 +161,15 @@ private fun approach(
     shape: String,
     cost: String,
     recommended: Boolean = false,
-    reason: String = "",
+    research: List<String> = emptyList(),
 ) = DesignApproachRow(
     seq = seq,
     name = name,
     shape = shape,
     cost = cost,
-    wins = "",
-    loses = "",
-    reconsider = "",
-    research = emptyList(),
+    research = research,
     recommended = recommended,
-    reason = reason,
+    reason = "it fits",
     time = BASE,
 )
 
@@ -183,6 +189,11 @@ private fun record(
     stage = stage,
 )
 
+private fun listed(id: String, version: Long, care: String) =
+    ContractRow(id, "example-repo", "Example", care, "proposed", version, 0L, "example-conversation", BASE, BASE)
+
+// A design's page as round 8 draws it on the phone (O.designBody; web/src/designpage.tsx), read through the semantics tree
+// alone at a fixed clock.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DesignPageTest {
@@ -201,24 +212,23 @@ class DesignPageTest {
         TimeZone.setDefault(originalZone)
     }
 
+    // Re-specified for round 8 D26: the note in the strip's place says "the stage record is unavailable", the web's words.
     @Test
     fun aDesignWithNoStageDrawsOnlyTheStageNoteForItsStageParts() {
-        val contracts = listOf(contract("example-a", 1L, state = "accepted"))
+        val contracts = listOf(contract("example-owner/example-a", 1L, state = "accepted"))
         val delegation = DesignDelegationRow(
             seq = 1L,
-            kinds = listOf("question"),
+            kinds = listOf("answer"),
             message = "Decide the rest for me",
-            session = "example-session",
             time = BASE,
-            decisions = listOf(DesignDecisionRow(kind = "question", ref = "Q1", text = "use the table", reason = "it fits", time = BASE)),
+            decisions = listOf(DesignDecisionRow(kind = "accept", ref = "example-owner/example-a", reason = "it fits", time = BASE)),
         )
 
         draw(record(design = design(contracts = contracts), stage = null, delegations = listOf(delegation)))
 
-        composeRule.onNodeWithTag(DESIGN_STAGE_NOTE_TAG).assertTextEquals("The design's stage is not served.")
-        STAGE_NAMES.forEach { name -> assertNoNode(DESIGN_STAGE_TAG_PREFIX + name) }
-        listOf("steelman", "questions", "research").forEach { name -> assertNoNode(DESIGN_SECTION_TAG_PREFIX + name) }
-        assertNoNode(DESIGN_BUDGET_TAG_PREFIX + "discovery")
+        composeRule.onNodeWithTag(DESIGN_STAGE_NOTE_TAG).assertTextEquals("the stage record is unavailable")
+        STAGES.forEach { name -> assertNoNode(DESIGN_STAGE_TAG_PREFIX + name) }
+        listOf("now", "steelman", "questions", "research").forEach { name -> assertNoNode(DESIGN_SECTION_TAG_PREFIX + name) }
         assertOneNode(DESIGN_SECTION_TAG_PREFIX + "decided")
         assertOneNode(DESIGN_SECTION_TAG_PREFIX + "contracts")
     }
@@ -229,6 +239,24 @@ class DesignPageTest {
 
         assertStrip("now", "ahead", "ahead", "ahead", "ahead", "ahead")
         composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Questions").assertTextEquals("Questions", "not reached")
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Research").assertTextEquals("Research", "starting")
+        composeRule.onNodeWithTag(DESIGN_STAGE_LINE_TAG).assertTextEquals("Research · starting")
+    }
+
+    @Test
+    fun theCurrentStageIsInAttentionWhileTheDesignWaitsOnTheOwnerAndLiveOtherwise() {
+        draw(record(stage = stage(questions = listOf(question(1L)))))
+
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Questions").assert(SemanticsMatcher.expectValue(StageToneKey, WordTone.ATTENTION))
+    }
+
+    @Test
+    fun aRunningScoutIsTheCurrentStageInLive() {
+        draw(record(stage = stage(steps = listOf(step("r1", "research", status = "running")))))
+
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Research")
+            .assert(SemanticsMatcher.expectValue(StageToneKey, WordTone.LIVE))
+            .assertTextEquals("Research", "1 scout out")
     }
 
     @Test
@@ -238,11 +266,12 @@ class DesignPageTest {
         draw(record(stage = stage(questions = questions)))
 
         assertStrip("done", "now", "ahead", "ahead", "ahead", "ahead")
-        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Questions").assertTextEquals("Questions", "1 of 2 settled")
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Questions").assertTextEquals("Questions", "1 of 2 settled · Q2 open")
     }
 
+    // Re-specified for round 8 D5: a contract, not only an approach, puts the design at Design.
     @Test
-    fun anApproachPutsTheDesignAtDesign() {
+    fun anApproachOrAContractPutsTheDesignAtDesign() {
         val approaches = listOf(approach(1L, "Use the table", shape = "A table", cost = "Cheap", recommended = true))
 
         draw(record(stage = stage(questions = listOf(question(1L, answer = "use the table"))), approaches = approaches))
@@ -250,14 +279,15 @@ class DesignPageTest {
         assertStrip("done", "done", "now", "ahead", "ahead", "ahead")
     }
 
+    // Re-specified for round 8 D6: a used discovery with no findings says "ready · no findings".
     @Test
-    fun aDiscoveryStepPutsTheDesignAtSteelmanWithItsVerdict() {
+    fun aDiscoveryStepPutsTheDesignAtSteelmanWithWhatItFound() {
         val steps = listOf(step("example-discovery", "discovery", verdict = "READY", counted = true))
 
         draw(record(stage = stage(steps = steps)))
 
         assertStrip("done", "done", "done", "now", "ahead", "ahead")
-        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Steelman").assertTextEquals("Steelman", "ready")
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Steelman").assertTextEquals("Steelman", "ready · no findings")
     }
 
     @Test
@@ -273,43 +303,171 @@ class DesignPageTest {
         composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Closure").assertTextEquals("Closure", "ready")
     }
 
+    // Re-specified for round 8 D6: a skipped closure says who skipped it.
     @Test
-    fun aSkippedClosureAlsoPutsTheDesignAtClosureAndSaysSkipped() {
+    fun aSkippedClosureAlsoPutsTheDesignAtClosureAndSaysWhoSkippedIt() {
         val steps = listOf(step("example-discovery", "discovery", verdict = "READY", counted = true))
 
         draw(record(stage = stage(steps = steps, closureSkipped = true)))
 
         assertStrip("done", "done", "done", "done", "now", "ahead")
-        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Closure").assertTextEquals("Closure", "skipped")
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Closure").assertTextEquals("Closure", "skipped by the Director")
     }
 
+    // Re-specified for round 8 D5: a set-aside contract also puts the design at Proposed.
     @Test
-    fun aProposedContractPutsTheDesignAtProposed() {
-        val steps = listOf(
-            step("example-discovery", "discovery", verdict = "READY", counted = true),
-            step("example-closure", "closure", verdict = "READY", counted = true),
-        )
-        val contracts = listOf(contract("example-a", 1L, state = "proposed"))
+    fun aProposedOrSetAsideContractPutsTheDesignAtProposed() {
+        val contracts = listOf(contract("example-owner/example-a", 1L, state = "set_aside"))
 
-        draw(record(design = design(contracts = contracts), stage = stage(steps = steps)))
+        draw(record(design = design(contracts = contracts), stage = stage()))
 
         assertStrip("done", "done", "done", "done", "done", "now")
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Proposed").assertTextEquals("Proposed", "0 of 1 accepted · 1 set aside")
     }
 
+    // Re-specified for round 8 D4: a done stage carries the check icon, not a "✓" character in its name.
     @Test
     fun aDesignWithEveryContractAcceptedHasEveryStageDone() {
-        val contracts = listOf(contract("example-a", 1L, state = "accepted"), contract("example-b", 2L, state = "accepted"))
+        val contracts = listOf(
+            contract("example-owner/example-a", 1L, state = "accepted"),
+            contract("example-owner/example-b", 2L, state = "accepted"),
+        )
 
         draw(record(design = design(contracts = contracts), stage = stage()))
 
         assertStrip("done", "done", "done", "done", "done", "done")
-        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Proposed").assertTextEquals("✓ Proposed")
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Proposed").assertTextEquals("Proposed", "2 of 2 accepted")
+        assertNoNode(DESIGN_STAGE_LINE_TAG)
+    }
+
+    // Re-specified for round 8 D8: Now's sentence is composed from the record, not the server's state phrase.
+    @Test
+    fun nowsSentenceIsComposedFromTheRecord() {
+        val questions = listOf(question(1L, answer = "use the table"), question(2L, text = "Which store?"))
+
+        draw(record(design = design(state = "drafting: 1 of 2 accepted"), stage = stage(questions = questions)))
+
+        composeRule.onAllNodesWithText("drafting: 1 of 2 accepted").assertCountEquals(0)
+        composeRule.onNodeWithTag(DESIGN_NOW_TAG)
+            .assertTextEquals("One question is settled, each in its own thread. One is open, each with its own box here and in the conversation.")
+    }
+
+    // Re-specified for round 8 D9: each need has its ids, its words and an act that carries itself out.
+    @Test
+    fun anOpenQuestionsNeedGoesToItsThread() {
+        val questions = listOf(question(1L, answer = "use the table"), question(2L, text = "Which store?"))
+
+        draw(record(stage = stage(questions = questions)), thread = { Text("thread ${it.key}", Modifier.testTag("thread:${it.key}")) })
+
+        composeRule.onNodeWithTag(DESIGN_NEED_TAG_PREFIX + 0).assertTextEquals("Q2", "Which store?", "Go to it")
+        assertNoNode(DESIGN_NEED_TAG_PREFIX + 1)
+        composeRule.onNodeWithTag(DESIGN_NEED_TAG_PREFIX + 0).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("thread:Q2").assertIsDisplayed()
     }
 
     @Test
-    fun researchReportsDrawTheirSubjectStatusAndReportForResearchAndReproduceOnly() {
+    fun aProposedContractsNeedOpensTheContract() {
+        val contracts = listOf(contract("example-owner/office-alerts", 1L))
+        val gets = mapOf("example-owner/office-alerts" to get("example-owner/office-alerts", listOf(ContractLeftRow(kind = "addition", ref = "A1"))))
+        var opened = ""
+
+        draw(record(design = design(contracts = contracts), stage = stage()), onOpenContract = { opened = it }, card = DesignCardFacts(gets = gets))
+        composeRule.onNodeWithTag(DESIGN_NEED_TAG_PREFIX + 0)
+            .assertTextEquals("A1", "office-alerts: one added row. Keep it or strike it", "Decide")
+            .performClick()
+
+        assertEquals("example-owner/office-alerts", opened)
+    }
+
+    @Test
+    fun eachSectionHeadHasItsCountInWordsAndQuestionsIsInAttentionWhileOneIsOpen() {
+        val contracts = listOf(contract("example-owner/example-a", 1L), contract("example-owner/example-b", 2L))
+
+        draw(record(design = design(contracts = contracts), stage = stage(questions = listOf(question(1L)))))
+
+        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "contracts").assertTextEquals("CONTRACTS", "2 proposed · 0 accepted")
+        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "questions")
+            .assertTextEquals("QUESTIONS", "0 of 1 settled")
+            .assert(SemanticsMatcher.expectValue(AttentionKey, true))
+    }
+
+    // Re-specified for round 8 D12: a row names the contract by its short name with its version, its title, what blocks
+    // it, its care, what it starts after as chips and its state as a toned pill, where round 6 drew the full id and raw state.
+    @Test
+    fun theContractsAreDrawnInStartOrderAsRowsOfTheirOwn() {
+        val contracts = listOf(
+            contract("example-owner/change-feed", 2L, state = "proposed", after = listOf("example-owner/pilot-push")),
+            contract("example-owner/pilot-push", 1L, state = "set_aside"),
+        )
+        val card = DesignCardFacts(listed = listOf(listed("example-owner/change-feed", 2L, "severe")))
+
+        draw(record(design = design(contracts = contracts), stage = stage()), card = card)
+
+        assertEquals(
+            listOf(
+                DESIGN_HEAD_TAG_PREFIX + "contracts",
+                DESIGN_CONTRACT_TAG_PREFIX + "example-owner/pilot-push",
+                DESIGN_CONTRACT_TAG_PREFIX + "example-owner/change-feed",
+                DESIGN_ORDER_NOTE_TAG,
+            ),
+            childTagsOf(DESIGN_SECTION_TAG_PREFIX + "contracts"),
+        )
+        composeRule.onNodeWithTag(DESIGN_CONTRACT_TAG_PREFIX + "example-owner/change-feed")
+            .assert(SemanticsMatcher.expectValue(StandKeyKey, StandKey.PROPOSED))
+            .assertTextEquals(
+                "change-feed v2",
+                "Example example-owner/change-feed",
+                "starts after pilot-push, which is set aside",
+                "severe",
+                "after",
+                "pilot-push",
+                "proposed",
+            )
+        composeRule.onNodeWithTag(DESIGN_CONTRACT_TAG_PREFIX + "example-owner/pilot-push")
+            .assert(SemanticsMatcher.expectValue(StandKeyKey, StandKey.ASIDE))
+            .assertTextEquals("pilot-push", "Example example-owner/pilot-push", "not yet rated", "starts first", "set aside")
+        composeRule.onNodeWithTag(DESIGN_ORDER_NOTE_TAG)
+            .assertTextEquals("The Director set this division and this order. To change either, say so in the conversation.")
+    }
+
+    @Test
+    fun aContractWithAnEpicHeadsContractsAndTheirEpics() {
+        val contracts = listOf(contract("example-owner/example-a", 1L, state = "accepted", epic = "example-owner/example-a", epicPhase = "accepted"))
+
+        draw(record(design = design(contracts = contracts), stage = stage()))
+
+        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "contracts").assertTextEquals("CONTRACTS AND THEIR EPICS", "1 accepted · 1 building")
+        composeRule.onNodeWithTag(DESIGN_CONTRACT_TAG_PREFIX + "example-owner/example-a").assertTextEquals(
+            "example-a",
+            "Example example-owner/example-a",
+            "not yet rated",
+            "starts first",
+            "building",
+        )
+    }
+
+    @Test
+    fun tappingAContractOpensThatContract() {
+        val contracts = listOf(
+            contract("example-owner/example-c1", 1L, state = "accepted"),
+            contract("example-owner/example-c2", 2L, state = "proposed"),
+        )
+        var opened = ""
+
+        draw(record(design = design(contracts = contracts), stage = stage()), onOpenContract = { opened = it })
+        composeRule.onNodeWithTag(DESIGN_CONTRACT_TAG_PREFIX + "example-owner/example-c2").performScrollTo().performClick()
+
+        assertEquals("example-owner/example-c2", opened)
+    }
+
+    // Re-specified for round 8 D18/D19: a row reads a scout's return as its answer, never its JSON, and opens to its
+    // fields, the root cause among them.
+    @Test
+    fun aResearchRowReadsItsAnswerAndOpensToItsFields() {
+        val report = """{"status":"done","answer":"The queue is in `queue.go`.","evidence":["queue.go:12 — the list"],"not_inspected":"","root_cause":"no lock"}"""
         val steps = listOf(
-            step("example-research", "research", status = "returned", subject = "Where is the queue?", report = "The queue is in queue.go"),
+            step("example-research", "research", subject = "Where is the queue?", report = report),
             step("example-reproduce", "reproduce", status = "running", subject = "go test ./queue"),
             step("example-discovery", "discovery", status = "running"),
         )
@@ -317,116 +475,68 @@ class DesignPageTest {
         draw(record(stage = stage(steps = steps)))
 
         composeRule.onNodeWithTag(DESIGN_RESEARCH_TAG_PREFIX + "example-research")
-            .assertTextEquals("Where is the queue?", "returned", "The queue is in queue.go")
-        composeRule.onNodeWithTag(DESIGN_RESEARCH_TAG_PREFIX + "example-reproduce").assertTextEquals("go test ./queue", "running")
+            .assertTextEquals("Where is the queue?", "The queue is in queue.go.", "22:13")
+        composeRule.onNodeWithTag(DESIGN_RESEARCH_TAG_PREFIX + "example-reproduce").assertTextEquals("go test ./queue", "running", "1:00")
         assertNoNode(DESIGN_RESEARCH_TAG_PREFIX + "example-discovery")
-        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Research").assertTextEquals("✓ Research", "1 of 2 returned")
+        assertNoNode(DESIGN_REPORT_TAG_PREFIX + "example-research")
+        composeRule.onAllNodes(hasText(report)).assertCountEquals(0)
+
+        composeRule.onNodeWithTag(DESIGN_RESEARCH_TAG_PREFIX + "example-research").performScrollTo().performClick()
+
+        composeRule.onNodeWithTag(DESIGN_RESEARCH_TAG_PREFIX + "example-research").assert(SemanticsMatcher.expectValue(RailLitKey, true))
+        composeRule.onNodeWithText("ROOT CAUSE").assertExists()
+        composeRule.onNodeWithText("no lock").assertExists()
+        composeRule.onNodeWithText("queue.go:12").assertExists()
+        composeRule.onNodeWithText("the list").assertExists()
+        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "research").assertTextEquals("RESEARCH", "1 returned · 1 running")
     }
 
     @Test
-    fun theBudgetCellsAreLeftWhenNoPassHasStarted() {
-        draw(record(stage = stage()))
+    fun aNotFoundAnswerIsMarkedOnItsRow() {
+        val report = """{"status":"done","answer":"NOT FOUND. No retry exists.","evidence":[],"not_inspected":""}"""
 
-        composeRule.onNodeWithTag(DESIGN_BUDGET_TAG_PREFIX + "discovery")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "left"))
-            .assertTextEquals("Discovery · 1", "1 left · the Director runs it when the drafts are whole")
-        composeRule.onNodeWithTag(DESIGN_BUDGET_TAG_PREFIX + "closure")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "left"))
-            .assertTextEquals("Closure · at most 1", "1 left · after discovery")
+        draw(record(stage = stage(steps = listOf(step("r1", "research", report = report)))))
+
+        composeRule.onNodeWithTag(DESIGN_RESEARCH_TAG_PREFIX + "r1").assertTextEquals("Example subject", "NOT FOUND. No retry exists.", "not found", "22:13")
     }
 
+    // Re-specified for round 8 D21/D22: facts in the label face and no "Recommended because" line, research as chips by
+    // their steps' subjects, and the choice as a ByMark with the owner's words.
     @Test
-    fun aRunningDiscoveryIsRunningAndSaysForHowLong() {
-        draw(record(stage = stage(steps = listOf(step("example-discovery", "discovery", status = "running")))), now = NOW)
-
-        composeRule.onNodeWithTag(DESIGN_BUDGET_TAG_PREFIX + "discovery")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "running"))
-            .assertTextEquals("Discovery · 1", "running · 1 min")
-        composeRule.onNodeWithTag(DESIGN_PASS_TAG_PREFIX + "example-discovery").assertTextEquals("Discovery is running · 1 min")
-    }
-
-    @Test
-    fun aCountedDiscoveryIsUsedWithItsVerdictAndClosureIsLeftAfterRevising() {
-        val steps = listOf(step("example-discovery", "discovery", verdict = "READY", counted = true))
-
-        draw(record(stage = stage(steps = steps)))
-
-        composeRule.onNodeWithTag(DESIGN_BUDGET_TAG_PREFIX + "discovery")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "used"))
-            .assertTextEquals("Discovery · 1", "used · 22:13 · ready")
-        composeRule.onNodeWithTag(DESIGN_BUDGET_TAG_PREFIX + "closure")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "left"))
-            .assertTextEquals("Closure · at most 1", "1 left · the Director runs it after revising")
-        composeRule.onNodeWithTag(DESIGN_PASS_TAG_PREFIX + "example-discovery").assertTextEquals("Discovery returned ready · 22:13")
-    }
-
-    @Test
-    fun aDiscoveryThatDidNotCountIsNotCountedAndSaysItsVerdict() {
-        val steps = listOf(step("example-discovery", "discovery", verdict = "BLOCKED", counted = false))
-
-        draw(record(stage = stage(steps = steps)))
-
-        composeRule.onNodeWithTag(DESIGN_BUDGET_TAG_PREFIX + "discovery")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "not counted"))
-            .assertTextEquals("Discovery · 1", "not counted · blocked")
-        composeRule.onNodeWithTag(DESIGN_PASS_TAG_PREFIX + "example-discovery").assertTextEquals("Discovery returned blocked · 22:13")
-    }
-
-    @Test
-    fun aSkippedClosureWillNotBeUsed() {
-        val steps = listOf(step("example-discovery", "discovery", verdict = "READY", counted = true))
-
-        draw(record(stage = stage(steps = steps, closureSkipped = true)))
-
-        composeRule.onNodeWithTag(DESIGN_BUDGET_TAG_PREFIX + "closure")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "will not be used"))
-            .assertTextEquals("Closure · at most 1", "closure was skipped")
-    }
-
-    @Test
-    fun theLedgerDrawsEachDispositionWithItsMakerMarkAndSaysItIsFrozen() {
-        val ledger = listOf(
-            item("F1", disposition = "open"),
-            item("F2", disposition = "adopted", kind = "owner_serve", closureWord = "satisfied", closureNote = "checked"),
-            item("F3", disposition = "rejected", kind = "conversation", reason = "Out of scope"),
-            item("F4", disposition = "deferred", kind = "orreryd", boundary = "after the migration"),
-        )
-
-        draw(record(stage = stage(ledger = ledger, frozen = true)))
-
-        composeRule.onNodeWithTag(DESIGN_LEDGER_TAG)
-            .assertTextEquals("LEDGER", "4 findings · 1 open · 1 adopted · 1 rejected · 1 deferred", "frozen")
-        composeRule.onNodeWithTag(DESIGN_LEDGER_ITEM_TAG_PREFIX + "F1")
-            .assert(SemanticsMatcher.keyNotDefined(MakerKey))
-            .assertTextEquals("F1", "Impact F1", "Evidence: Evidence F1", "Change: Change F1", "open")
-        composeRule.onNodeWithTag(DESIGN_LEDGER_ITEM_TAG_PREFIX + "F2")
-            .assert(SemanticsMatcher.expectValue(MakerKey, "you"))
-            .assertTextEquals("F2", "Impact F2", "Evidence: Evidence F2", "Change: Change F2", "adopted", "you", "closure · satisfied · checked")
-        composeRule.onNodeWithTag(DESIGN_LEDGER_ITEM_TAG_PREFIX + "F3")
-            .assert(SemanticsMatcher.expectValue(MakerKey, "director"))
-            .assertTextEquals("F3", "Impact F3", "Evidence: Evidence F3", "Change: Change F3", "rejected because: Out of scope", "the Director")
-        composeRule.onNodeWithTag(DESIGN_LEDGER_ITEM_TAG_PREFIX + "F4")
-            .assert(SemanticsMatcher.expectValue(MakerKey, "orreryd"))
-            .assertTextEquals("F4", "Impact F4", "Evidence: Evidence F4", "Change: Change F4", "deferred until after the migration", "orreryd")
-    }
-
-    @Test
-    fun theChosenApproachIsMarkedWithItsMakerAndWords() {
+    fun theChosenApproachIsMarkedAndItsChoiceIsAByMark() {
         val approaches = listOf(
-            approach(1L, "Use the table", shape = "A table", cost = "Cheap", recommended = true, reason = "it fits the repo"),
+            approach(1L, "Use the table", shape = "A table", cost = "Cheap", recommended = true, research = listOf("r1")),
             approach(2L, "Use a list", shape = "A list", cost = "Dear"),
         )
         val choice = DesignChoiceRow(approach = 2L, words = "use the list", maker = RecordMakerRow(kind = "owner_serve"), time = BASE)
 
-        draw(record(stage = stage(), approaches = approaches, choice = choice))
+        draw(record(stage = stage(steps = listOf(step("r1", "research", subject = "Where is the table?"))), approaches = approaches, choice = choice))
 
         composeRule.onNodeWithTag(DESIGN_APPROACH_TAG_PREFIX + "1")
-            .assertTextEquals("Use the table", "recommended", "Shape: A table", "Costs: Cheap", "Recommended because: it fits the repo")
-        composeRule.onNodeWithTag(DESIGN_APPROACH_TAG_PREFIX + "2")
-            .assertTextEquals("Use a list", "chosen", "Shape: A list", "Costs: Dear")
+            .assertTextEquals("Use the table", "recommended", "SHAPE", "A table", "COSTS", "Cheap", "FROM RESEARCH", "Where is the table?")
+        composeRule.onNodeWithTag(DESIGN_APPROACH_TAG_PREFIX + "2").assertTextEquals("Use a list", "chosen", "SHAPE", "A list", "COSTS", "Dear")
         composeRule.onNodeWithTag(DESIGN_CHOSEN_TAG)
             .assert(SemanticsMatcher.expectValue(MakerKey, "you"))
-            .assertTextEquals("Chosen · Use a list", "you", "22:13", "“use the list”")
+            .assertTextEquals("Chosen by you · 22:13", "“use the list”")
+    }
+
+    @Test
+    fun theApproachesPutToTheOwnerSayTheDirectorGoesOnWithTheRecommendedOne() {
+        draw(record(stage = stage(), approaches = listOf(approach(1L, "Use the table", shape = "A table", cost = "Cheap", recommended = true))))
+
+        composeRule.onNodeWithTag(DESIGN_CHOSEN_TAG)
+            .assertTextEquals("Put to you in the conversation 22:13. The Director goes on with the recommended one unless you say otherwise.")
+    }
+
+    @Test
+    fun theDirectorsChoiceSaysItsReason() {
+        val choice = DesignChoiceRow(approach = 1L, words = "", maker = RecordMakerRow(kind = "conversation", reason = "the table is enough"), time = BASE)
+
+        draw(record(stage = stage(), approaches = listOf(approach(1L, "Use the table", shape = "A table", cost = "Cheap")), choice = choice))
+
+        composeRule.onNodeWithTag(DESIGN_CHOSEN_TAG)
+            .assert(SemanticsMatcher.expectValue(MakerKey, "director"))
+            .assertTextEquals("Chosen by the Director · 22:13", "the table is enough")
     }
 
     @Test
@@ -438,120 +548,187 @@ class DesignPageTest {
             thread = { question -> Text("thread ${question.key}", modifier = Modifier.testTag("thread:${question.key}")) },
         )
 
-        // The count is in the strip's Questions stage and in the section's head.
-        composeRule.onAllNodesWithText("1 of 3 settled").assertCountEquals(2)
-        assertEquals(listOf("thread:Q2", "thread:Q3", "thread:Q1"), childTagsOf(DESIGN_SECTION_TAG_PREFIX + "questions"))
+        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "questions").assertTextEquals("QUESTIONS", "1 of 3 settled")
+        assertEquals(listOf("thread:Q2", "thread:Q3", "thread:Q1"), threadTags())
     }
 
+    // Re-specified for round 8 D23: each line is a sentence with its ids in bold under its time and WhoTag, his words
+    // quoted under it, where round 6 wrote "‹what› · ‹ids›".
     @Test
-    fun theLogIsNewestFirstWithItsMakers() {
+    fun theLogIsNewestFirstWithSentencesAndTheirMakers() {
         val log = listOf(
-            DesignLogRow(seq = 1L, time = BASE, maker = RecordMakerRow(kind = "owner_serve"), what = "created", ids = listOf("example-design"), words = "Let's design it"),
+            DesignLogRow(seq = 1L, time = BASE, maker = RecordMakerRow(kind = "owner"), session = "s", what = "delegated", words = "Decide for me"),
             DesignLogRow(seq = 2L, time = BASE, maker = RecordMakerRow(kind = "conversation"), what = "asked", ids = listOf("Q1"), words = "Which way?"),
-            DesignLogRow(seq = 3L, time = BASE, maker = null, what = "proposed", ids = listOf("example-a")),
+            DesignLogRow(seq = 3L, time = BASE, maker = null, what = "proposed", ids = listOf("example-owner/example-a")),
         )
 
         draw(record(stage = stage(), log = log))
 
-        assertEquals(listOf("design-log:3", "design-log:2", "design-log:1"), childTagsOf(DESIGN_SECTION_TAG_PREFIX + "log"))
-        composeRule.onNodeWithTag(DESIGN_LOG_TAG_PREFIX + "3").assert(SemanticsMatcher.expectValue(MakerKey, "orreryd"))
+        assertEquals(
+            listOf(DESIGN_HEAD_TAG_PREFIX + "log", "design-log:3", "design-log:2", "design-log:1"),
+            childTagsOf(DESIGN_SECTION_TAG_PREFIX + "log"),
+        )
+        composeRule.onNodeWithTag(DESIGN_LOG_TAG_PREFIX + "3")
+            .assert(SemanticsMatcher.expectValue(MakerKey, "orreryd"))
+            .assertTextEquals("22:13", "orreryd", "Proposed example-a.")
         composeRule.onNodeWithTag(DESIGN_LOG_TAG_PREFIX + "2")
             .assert(SemanticsMatcher.expectValue(MakerKey, "director"))
-            .assertTextEquals("22:13", "the Director", "asked · Q1", "Which way?")
+            .assertTextEquals("22:13", "the Director", "Asked Q1: Which way?")
         composeRule.onNodeWithTag(DESIGN_LOG_TAG_PREFIX + "1")
             .assert(SemanticsMatcher.expectValue(MakerKey, "you"))
-            .assertTextEquals("22:13", "you", "created · example-design", "“Let's design it”")
+            .assertTextEquals("22:13", "you", "Delegated this design’s decisions to the Director.", "“Decide for me”")
     }
 
     @Test
-    fun aDecisionTheDirectorMadeUnderADelegationIsMarkedAsTheDirectors() {
+    fun aDoneDesignsLogFoldsToItsNewestFive() {
+        val contracts = listOf(contract("example-owner/example-a", 1L, state = "accepted"))
+        val log = (1L..7L).map { DesignLogRow(seq = it, time = BASE, maker = null, what = "proposed", ids = listOf("example-owner/example-a")) }
+
+        draw(record(design = design(contracts = contracts), stage = stage(), log = log))
+
+        assertNoNode(DESIGN_LOG_TAG_PREFIX + "2")
+        composeRule.onNodeWithTag(DESIGN_LOG_FOLD_TAG).assertTextEquals("2 earlier").performScrollTo().performClick()
+        assertOneNode(DESIGN_LOG_TAG_PREFIX + "1")
+    }
+
+    // Re-specified for round 8 D3 and F1–F3: the delegation is the page's banner, and Decided for you is one table per kind
+    // in the engine's hue, each row the decision's id, what it touched and what it chose with why, where round 6 drew the
+    // delegation's raw kinds and each decision's kind and ref inside the section.
+    @Test
+    fun theDelegationLeadsThePageAndEachDecisionIsInItsKindsTable() {
         val delegation = DesignDelegationRow(
             seq = 1L,
-            kinds = listOf("question", "finding"),
+            kinds = listOf("answer", "disposition"),
             message = "Decide the rest for me",
             session = "example-session",
             time = BASE,
             decisions = listOf(
-                DesignDecisionRow(kind = "question", ref = "Q2", text = "use the table", reason = "it is the recommendation", time = BASE),
+                DesignDecisionRow(kind = "answer", ref = "Q2", text = "use the table", reason = "it is the recommendation", time = BASE),
+                DesignDecisionRow(kind = "closure_skip", ref = "", text = "only words changed", time = BASE),
             ),
         )
 
-        draw(record(stage = stage(), delegations = listOf(delegation)))
+        draw(record(stage = stage(questions = listOf(question(2L, answer = "use the table", text = "Which store?"))), delegations = listOf(delegation)))
 
+        assertEquals(DESIGN_DELEGATED_TAG, childTagsOf(DESIGN_PAGE_TAG).first())
         composeRule.onNodeWithTag(DESIGN_DELEGATION_TAG_PREFIX + "1")
             .assert(SemanticsMatcher.expectValue(MakerKey, "you"))
-            .assertTextEquals("Delegated by you · 22:13", "“Decide the rest for me”", "question · finding")
+            .assertTextEquals("Delegated by you · 22:13", "“Decide the rest for me”")
+        composeRule.onNodeWithTag(DESIGN_DELEGATED_DID_TAG).assertTextEquals("Under it the Director settled one question and skipped closure.")
+        composeRule.onNodeWithTag(DESIGN_HEAD_TAG_PREFIX + "decided").assertTextEquals("DECIDED FOR YOU", "2")
         composeRule.onNodeWithTag(DESIGN_DECISION_TAG_PREFIX + "1:0")
             .assert(SemanticsMatcher.expectValue(MakerKey, "director"))
-            .assertTextEquals("question · Q2", "the Director", "use the table", "it is the recommendation")
+            .assertTextEquals("Q2", "Which store?", "use the table it is the recommendation")
+        composeRule.onNodeWithTag(DESIGN_DECISION_TAG_PREFIX + "1:1").assertTextEquals("the steelman’s closure", "Skipped only words changed")
+        composeRule.onNodeWithText("QUESTIONS IT SETTLED", substring = true).assertExists()
+        composeRule.onNodeWithText("PASSES IT SKIPPED", substring = true).assertExists()
     }
 
     @Test
-    fun theContractsAreDrawnInStartOrderWithWhatTheyStartAfterAndTheirEpics() {
-        val contracts = listOf(
-            contract("example-c2", 2L, state = "proposed", after = listOf("example-c1")),
-            contract("example-c1", 1L, state = "accepted", epic = "example-epic", epicPhase = "building"),
+    fun theDoorNamesTheConversationAndWhenItEndedAndGoesToIt() {
+        var opened = 0
+
+        draw(record(stage = stage()), door = DesignDoor("example conversation", endedAt = NOW - 2 * 86_400L) { opened++ })
+        composeRule.onNodeWithTag(DESIGN_DOOR_TAG).assertTextEquals("Worked in example conversation · ended 2d ago").performClick()
+
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun aDesignWhoseConversationEndedOffersToContinueItInANewOne() {
+        var runs = 0
+
+        draw(
+            record(stage = stage()),
+            door = DesignDoor("example conversation", endedAt = 0L) {},
+            continuation = DesignContinuation(ThreadSend.Idle) { runs++ },
         )
 
-        draw(record(design = design(contracts = contracts), stage = stage()))
+        composeRule.onNodeWithTag(DESIGN_NOW_TAG).assertTextEquals("No scout is out yet. The conversation that worked this design has ended.")
+        composeRule.onNodeWithText("You can still accept a contract or set it aside. Nothing can be answered or revised until a conversation works the design again.")
+            .assertExists()
+        composeRule.onNodeWithTag(DESIGN_CONTINUE_TAG).assertTextEquals("Continue in a new conversation").performClick()
+        composeRule.onNodeWithTag(DESIGN_CONTINUE_BAR_TAG).performClick()
+        assertEquals(2, runs)
+    }
 
-        assertEquals(
-            listOf("design-contract:example-c1", "design-contract:example-c2"),
-            childTagsOf(DESIGN_SECTION_TAG_PREFIX + "contracts"),
+    @Test
+    fun aLiveConversationOffersNoContinue() {
+        draw(record(stage = stage()), door = DesignDoor("example conversation", endedAt = null) {}, continuation = DesignContinuation(ThreadSend.Idle) {})
+
+        assertNoNode(DESIGN_CONTINUE_TAG)
+        assertNoNode(DESIGN_CONTINUE_BAR_TAG)
+    }
+
+    @Test
+    fun aRevealBringsItsThreadIntoView() {
+        val questions = (1L..12L).map { question(it) }
+        var revealed = 0
+
+        draw(
+            record(stage = stage(questions = questions)),
+            thread = { Text("thread ${it.key}\n\n\n\n\n\n", Modifier.testTag("thread:${it.key}")) },
+            reveal = "Q12",
+            onRevealed = { revealed++ },
         )
-        composeRule.onNodeWithTag(DESIGN_CONTRACT_TAG_PREFIX + "example-c1")
-            .assertTextEquals("example-c1", "Example example-c1", "starts first", "epic example-epic · building", "accepted")
-        composeRule.onNodeWithTag(DESIGN_CONTRACT_TAG_PREFIX + "example-c2")
-            .assertTextEquals("example-c2", "Example example-c2", "after example-c1", "proposed")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("thread:Q12").assertIsDisplayed()
+        composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + "Research").assertIsNotDisplayed()
+        assertEquals(1, revealed)
     }
 
-    @Test
-    fun tappingAContractOpensThatContract() {
-        val contracts = listOf(contract("example-c1", 1L, state = "accepted"), contract("example-c2", 2L, state = "proposed"))
-        var opened: DesignContractRow? = null
-
-        draw(record(design = design(contracts = contracts), stage = stage()), onOpenContract = { opened = it })
-        composeRule.onNodeWithTag(DESIGN_CONTRACT_TAG_PREFIX + "example-c2").performScrollTo().performClick()
-
-        assertEquals("example-c2", opened?.id)
-    }
-
-    @Test
-    fun theNowSectionSaysWhatTheDesignIsDoingAndEachOpenQuestion() {
-        val questions = listOf(question(1L, answer = "use the table"), question(2L, text = "Which store?"))
-
-        draw(record(design = design(state = "drafting: 1 of 2 accepted"), stage = stage(questions = questions)))
-
-        composeRule.onAllNodesWithText("drafting: 1 of 2 accepted").assertCountEquals(1)
-        composeRule.onNodeWithTag(DESIGN_NEED_TAG_PREFIX + "Q2").assertTextEquals("Q2 · Which store?")
-        assertNoNode(DESIGN_NEED_TAG_PREFIX + "Q1")
-    }
-
+    // Re-specified for round 8: the web draws no Steelman section for a stage with no steelman step, finding or skip.
     @Test
     fun aPartWithNothingInTheRecordIsNotDrawn() {
         draw(record(stage = stage()))
 
-        listOf("now", "decided", "contracts", "approach", "questions", "research", "log").forEach { name ->
+        listOf("decided", "contracts", "steelman", "approach", "questions", "research", "log").forEach { name ->
             assertNoNode(DESIGN_SECTION_TAG_PREFIX + name)
         }
         assertNoNode(DESIGN_LEDGER_TAG)
-        assertOneNode(DESIGN_SECTION_TAG_PREFIX + "steelman")
+        assertNoNode(DESIGN_DELEGATED_TAG)
+        assertOneNode(DESIGN_SECTION_TAG_PREFIX + "now")
     }
+
+    private fun get(id: String, left: List<ContractLeftRow>) = ContractRecordRow(
+        contract = listed(id, 1L, "serious"),
+        versions = emptyList(),
+        states = emptyList(),
+        stage = ContractStageRow(left = left),
+    )
 
     private fun draw(
         record: DesignRecordRow,
         now: Long = NOW,
         thread: @Composable (DesignQuestionRow) -> Unit = {},
-        onOpenContract: (DesignContractRow) -> Unit = {},
+        onOpenContract: (String) -> Unit = {},
+        card: DesignCardFacts = DesignCardFacts(),
+        door: DesignDoor? = null,
+        continuation: DesignContinuation? = null,
+        reveal: String? = null,
+        onRevealed: () -> Unit = {},
     ) {
         composeRule.setContent {
-            MaterialTheme { DesignPage(record = record, now = now, thread = thread, onOpenContract = onOpenContract) }
+            MaterialTheme {
+                DesignPage(
+                    record = record,
+                    now = now,
+                    thread = thread,
+                    onOpenContract = onOpenContract,
+                    card = card,
+                    door = door,
+                    continuation = continuation,
+                    reveal = reveal,
+                    onRevealed = onRevealed,
+                )
+            }
         }
     }
 
     // assertStrip checks the six stages' states, in strip order: done, now or ahead.
     private fun assertStrip(vararg states: String) {
-        STAGE_NAMES.zip(states.toList()).forEach { (name, state) ->
+        STAGES.zip(states.toList()).forEach { (name, state) ->
             composeRule.onNodeWithTag(DESIGN_STAGE_TAG_PREFIX + name)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
         }
@@ -562,8 +739,18 @@ class DesignPageTest {
 
     private fun assertOneNode(tag: String) = composeRule.onAllNodesWithTag(tag).assertCountEquals(1)
 
-    // childTagsOf is the test tags of the nodes directly under the node tagged tag, in the order they are drawn.
+    // childTagsOf is the test tags of the nodes under the node tagged tag that carry one, nearest first, in drawn order.
     private fun childTagsOf(tag: String): List<String> =
-        composeRule.onNodeWithTag(tag).fetchSemanticsNode().children
-            .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+        tagsUnder(composeRule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode())
+
+    private fun tagsUnder(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+        node.children.flatMap { child -> child.config.getOrNull(SemanticsProperties.TestTag)?.let { listOf(it) } ?: tagsUnder(child) }
+
+    // threadTags is the tags of the question threads the page drew under Questions, in drawn order.
+    private fun threadTags(): List<String> =
+        tagsDeep(composeRule.onNodeWithTag(DESIGN_SECTION_TAG_PREFIX + "questions", useUnmergedTree = true).fetchSemanticsNode())
+            .filter { it.startsWith("thread:") }
+
+    private fun tagsDeep(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+        node.children.flatMap { child -> listOfNotNull(child.config.getOrNull(SemanticsProperties.TestTag)) + tagsDeep(child) }
 }

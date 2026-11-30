@@ -16,8 +16,8 @@ func waitRoleNow() time.Time {
 
 // The sections and the park line the wait subtests look for in a prompt.
 const (
-	waitRoleSectionWait = "\n## Wait\n"
-	waitRoleSectionPark = "\n## Planner park\n"
+	waitRoleSectionWait  = "\n## Wait\n"
+	waitRoleSectionChain = "\n## Park chain\n"
 )
 
 // waitRoleWait returns the standing wait of the subtests: invented epic epic-2 and a repository, of which the ref
@@ -46,7 +46,7 @@ func waitRoleHeld() Held {
 // waitRolePrompt returns the prompt of turn of epic woken by triggers, holding held, and fails the test if it errs.
 func waitRolePrompt(t *testing.T, epic store.EpicRow, triggers []store.EpicTrigger, held Held) string {
 	t.Helper()
-	prompt, err := Prompt(epic, 3, triggers, nil, nil, held)
+	prompt, err := Prompt(epic, 3, triggers, nil, nil, held, store.ParkHistory{})
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestWaitRoleText(t *testing.T) {
 		t.Parallel()
 		waitRoleAsserts(t, role,
 			`{"epic": "<epic id>"}, which holds once that epic reaches an end phase `+
-				`(released, done, ended_with_gaps, met_at_base or closed)`,
+				`(released, done, ended_with_gaps or closed)`,
 			`{"repository": "<absolute path>", "ref": "<origin ref>", "contains": "<commit id>"}, `+
 				`which holds when the ref's commit contains that commit`,
 			`{"repository", "ref", "path"}, which holds when the ref's tree has the path`,
@@ -194,15 +194,17 @@ func TestWaitRoleText(t *testing.T) {
 		epic := syntheticEpic()
 		epic.Parked = "node run R2 failed: its capture exited 1"
 		epic.ParkClass = store.ParkClassNode
-		prompt := waitRolePrompt(t, epic, syntheticTriggers(), Held{})
-		waitRoleAsserts(t, prompt,
-			waitRoleSectionPark+"Class: node\nReason: node run R2 failed: its capture exited 1\n")
+		history := store.ParkHistory{Seq: 1, Park: epic.Parked}
+		prompt, err := Prompt(epic, 3, syntheticTriggers(), nil, nil, Held{}, history)
+		if err != nil {
+			t.Fatalf("Prompt: %v", err)
+		}
+		waitRoleAsserts(t, prompt, waitRoleSectionChain+
+			"Park: node run R2 failed: its capture exited 1\nClass: node\nThis park starts its chain.\n")
 
-		owned := syntheticEpic()
-		owned.Parked = "branch epic-1 is gone"
-		owned.ParkClass = store.ParkClassBranch
-		if strings.Contains(waitRolePrompt(t, owned, syntheticTriggers(), Held{}), waitRoleSectionPark) {
-			t.Errorf("a park the owner answers has a Planner park section")
+		plain := waitRolePrompt(t, syntheticEpic(), syntheticTriggers(), Held{})
+		if strings.Contains(plain, waitRoleSectionChain) {
+			t.Errorf("a turn holding no planner park has a Park chain section")
 		}
 	})
 	t.Run("park_refusal_names_wait", func(t *testing.T) {

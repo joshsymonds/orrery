@@ -19,6 +19,7 @@ class WaitsOnYouTest {
         changed: Long = 100L,
         putOff: Boolean = false,
         archived: Boolean = false,
+        started: Long = 0L,
     ) = Pane(
         id = id,
         host = serving,
@@ -38,6 +39,7 @@ class WaitsOnYouTest {
         orreryId = orreryId,
         putOff = putOff,
         archived = archived,
+        started = started,
     )
 
     private fun headless(id: String, state: String, putOff: Boolean = false, archived: Boolean = false) = Pane(
@@ -131,17 +133,18 @@ class WaitsOnYouTest {
     }
 
     @Test
-    fun aPutOffWaitingRowRanksAsNotWaiting() {
+    fun aPutOffWaitingRowKeepsItsStartedPlaceAndDoesNotWaitOnYou() {
         val projects = tree(
             panes = listOf(
-                pane("%1", "o1", "waiting", changed = 100L, putOff = true),
-                pane("%2", "o2", "working", changed = 200L),
+                pane("%1", "o1", "waiting", putOff = true, started = 200L),
+                pane("%2", "o2", "working", started = 100L),
             ),
         )
         assertEquals(
-            listOf("pane:laptop:%2", "pane:laptop:%1"),
+            listOf("pane:laptop:%1", "pane:laptop:%2"),
             projects.single().convos.map { it.key },
         )
+        assertFalse(convoWaits(projects.single().convos.single { it.key == "pane:laptop:%1" }))
     }
 
     @Test
@@ -182,11 +185,12 @@ class WaitsOnYouTest {
         assertEquals(emptyList<Project>(), narrow(projects, Narrow.WAITING))
     }
 
+    // The folded head's ownAsks went with its line of asks (round 8, audit 1 H2); the rule it read is waitsOnYou's own.
     @Test
-    fun ownAsksLeavesOutAPutOffAndAnArchivedWaitingPane() {
-        assertFalse(ownAsks(pane("%1", "o1", "waiting", putOff = true)))
-        assertFalse(ownAsks(pane("%1", "o1", "waiting", archived = true)))
-        assertTrue(ownAsks(pane("%1", "o1", "waiting", putOff = false)))
+    fun waitsOnYouLeavesOutAPutOffAndAnArchivedWaitingPane() {
+        assertFalse(waitsOnYou(pane("%1", "o1", "waiting", putOff = true)))
+        assertFalse(waitsOnYou(pane("%1", "o1", "waiting", archived = true)))
+        assertTrue(waitsOnYou(pane("%1", "o1", "waiting", putOff = false)))
     }
 
     @Test

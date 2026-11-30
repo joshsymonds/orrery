@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/designs.proto.
  */
 export const file_orrery_v1_designs: GenFile = /*@__PURE__*/
-  fileDesc("ChdvcnJlcnkvdjEvZGVzaWducy5wcm90bxIJb3JyZXJ5LnYxIhQKEkRlc2lnbnNMaXN0UmVxdWVzdCI5ChNEZXNpZ25zTGlzdFJlc3BvbnNlEiIKB2Rlc2lnbnMYASADKAsyES5vcnJlcnkudjEuRGVzaWduIh8KEURlc2lnbnNHZXRSZXF1ZXN0EgoKAmlkGAEgASgJIo8CChJEZXNpZ25zR2V0UmVzcG9uc2USIQoGZGVzaWduGAEgASgLMhEub3JyZXJ5LnYxLkRlc2lnbhItCgphcHByb2FjaGVzGAIgAygLMhkub3JyZXJ5LnYxLkRlc2lnbkFwcHJvYWNoEicKBmNob2ljZRgDIAEoCzIXLm9ycmVyeS52MS5EZXNpZ25DaG9pY2USJQoDbG9nGAQgAygLMhgub3JyZXJ5LnYxLkRlc2lnbkxvZ0xpbmUSMAoLZGVsZWdhdGlvbnMYBSADKAsyGy5vcnJlcnkudjEuRGVzaWduRGVsZWdhdGlvbhIlCgVzdGFnZRgGIAEoCzIWLm9ycmVyeS52MS5EZXNpZ25TdGFnZSJfCgtSZWNvcmRNYWtlchIMCgRraW5kGAEgASgJEg0KBXF1b3RlGAIgASgJEg4KBnJlYXNvbhgDIAEoCRISCgpkZWxlZ2F0aW9uGAQgASgJEg8KB3Nlc3Npb24YBSABKAkivgEKDkRlc2lnbkFwcHJvYWNoEgsKA3NlcRgBIAEoAxIMCgRuYW1lGAIgASgJEg0KBXNoYXBlGAMgASgJEgwKBGNvc3QYBCABKAkSDAoEd2lucxgFIAEoCRINCgVsb3NlcxgGIAEoCRISCgpyZWNvbnNpZGVyGAcgASgJEhAKCHJlc2VhcmNoGAggAygJEhMKC3JlY29tbWVuZGVkGAkgASgIEg4KBnJlYXNvbhgKIAEoCRIMCgR0aW1lGAsgASgDImQKDERlc2lnbkNob2ljZRIQCghhcHByb2FjaBgBIAEoAxINCgV3b3JkcxgCIAEoCRIlCgVtYWtlchgDIAEoCzIWLm9ycmVyeS52MS5SZWNvcmRNYWtlchIMCgR0aW1lGAQgASgDIowBCg1EZXNpZ25Mb2dMaW5lEgsKA3NlcRgBIAEoAxIMCgR0aW1lGAIgASgDEiUKBW1ha2VyGAMgASgLMhYub3JyZXJ5LnYxLlJlY29yZE1ha2VyEg8KB3Nlc3Npb24YBCABKAkSDAoEd2hhdBgFIAEoCRILCgNpZHMYBiADKAkSDQoFd29yZHMYByABKAkijAEKEERlc2lnbkRlbGVnYXRpb24SCwoDc2VxGAEgASgDEg0KBWtpbmRzGAIgAygJEg8KB21lc3NhZ2UYAyABKAkSDwoHc2Vzc2lvbhgEIAEoCRIMCgR0aW1lGAUgASgDEiwKCWRlY2lzaW9ucxgGIAMoCzIZLm9ycmVyeS52MS5EZXNpZ25EZWNpc2lvbiJXCg5EZXNpZ25EZWNpc2lvbhIMCgRraW5kGAEgASgJEgsKA3JlZhgCIAEoCRIMCgR0ZXh0GAMgASgJEg4KBnJlYXNvbhgEIAEoCRIMCgR0aW1lGAUgASgDIowBCgpEZXNpZ25TdGVwEgwKBHN0ZXAYASABKAkSDAoEa2luZBgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBnN0YXR1cxgEIAEoCRIOCgZyZXBvcnQYBSABKAkSDwoHdmVyZGljdBgGIAEoCRIPCgdjb3VudGVkGAcgASgIEg8KB2NyZWF0ZWQYCCABKAMizwEKDkRlc2lnblF1ZXN0aW9uEgoKAmlkGAEgASgDEhAKCGNvbnRyYWN0GAIgASgJEgwKBHRleHQYAyABKAkSDwoHb3B0aW9ucxgEIAMoCRIWCg5yZWNvbW1lbmRhdGlvbhgFIAEoCRINCgVhc2tlZBgGIAEoAxIOCgZhbnN3ZXIYByABKAkSEAoIYWNjZXB0ZWQYCCABKAgSJQoFbWFrZXIYCSABKAsyFi5vcnJlcnkudjEuUmVjb3JkTWFrZXISEAoIYW5zd2VyZWQYCiABKAMi/AEKEERlc2lnbkxlZGdlckl0ZW0SCgoCaWQYASABKAkSEAoIY29udHJhY3QYAiABKAkSDgoGb3JpZ2luGAMgASgJEg4KBmltcGFjdBgEIAEoCRIQCghldmlkZW5jZRgFIAEoCRIOCgZjaGFuZ2UYBiABKAkSEwoLZGlzcG9zaXRpb24YByABKAkSDgoGcmVhc29uGAggASgJEhAKCGJvdW5kYXJ5GAkgASgJEiUKBW1ha2VyGAogASgLMhYub3JyZXJ5LnYxLlJlY29yZE1ha2VyEhQKDGNsb3N1cmVfd29yZBgLIAEoCRIUCgxjbG9zdXJlX25vdGUYDCABKAki6wEKC0Rlc2lnblN0YWdlEiQKBXN0ZXBzGAEgAygLMhUub3JyZXJ5LnYxLkRlc2lnblN0ZXASLAoJcXVlc3Rpb25zGAIgAygLMhkub3JyZXJ5LnYxLkRlc2lnblF1ZXN0aW9uEisKBmxlZGdlchgDIAMoCzIbLm9ycmVyeS52MS5EZXNpZ25MZWRnZXJJdGVtEg4KBmZyb3plbhgEIAEoCBIXCg9jbG9zdXJlX3NraXBwZWQYBSABKAgSGQoRZGlzY292ZXJ5X2NvdW50ZWQYBiABKAgSFwoPY2xvc3VyZV9jb3VudGVkGAcgASgIIpcBCgZEZXNpZ24SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSFAoMY29udmVyc2F0aW9uGAMgASgJEg8KB2NyZWF0ZWQYBCABKAMSDgoGb2Zfb25lGAUgASgIEg0KBXN0YXRlGAYgASgJEiwKCWNvbnRyYWN0cxgHIAMoCzIZLm9ycmVyeS52MS5EZXNpZ25Db250cmFjdCKRAQoORGVzaWduQ29udHJhY3QSCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEgoKcmVwb3NpdG9yeRgDIAEoCRINCgVzdGF0ZRgEIAEoCRIQCghwb3NpdGlvbhgFIAEoAxINCgVhZnRlchgGIAMoCRIMCgRlcGljGAcgASgJEhIKCmVwaWNfcGhhc2UYCCABKAkiWAoURGVzaWduc0Fuc3dlclJlcXVlc3QSDgoGZGVzaWduGAEgASgJEhAKCHF1ZXN0aW9uGAIgASgDEg4KBmFuc3dlchgDIAEoCRIOCgZhY2NlcHQYBCABKAgiJwoVRGVzaWduc0Fuc3dlclJlc3BvbnNlEg4KBmFuc3dlchgBIAEoCSIkChZEZXNpZ25zQ29udGludWVSZXF1ZXN0EgoKAmlkGAEgASgJIk0KF0Rlc2lnbnNDb250aW51ZVJlc3BvbnNlEiEKBmRlc2lnbhgBIAEoCzIRLm9ycmVyeS52MS5EZXNpZ24SDwoHc2Vzc2lvbhgCIAEoCTK0AgoHRGVzaWducxJFCgRMaXN0Eh0ub3JyZXJ5LnYxLkRlc2lnbnNMaXN0UmVxdWVzdBoeLm9ycmVyeS52MS5EZXNpZ25zTGlzdFJlc3BvbnNlEkIKA0dldBIcLm9ycmVyeS52MS5EZXNpZ25zR2V0UmVxdWVzdBodLm9ycmVyeS52MS5EZXNpZ25zR2V0UmVzcG9uc2USSwoGQW5zd2VyEh8ub3JyZXJ5LnYxLkRlc2lnbnNBbnN3ZXJSZXF1ZXN0GiAub3JyZXJ5LnYxLkRlc2lnbnNBbnN3ZXJSZXNwb25zZRJRCghDb250aW51ZRIhLm9ycmVyeS52MS5EZXNpZ25zQ29udGludWVSZXF1ZXN0GiIub3JyZXJ5LnYxLkRlc2lnbnNDb250aW51ZVJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChdvcnJlcnkvdjEvZGVzaWducy5wcm90bxIJb3JyZXJ5LnYxIhQKEkRlc2lnbnNMaXN0UmVxdWVzdCI5ChNEZXNpZ25zTGlzdFJlc3BvbnNlEiIKB2Rlc2lnbnMYASADKAsyES5vcnJlcnkudjEuRGVzaWduIh8KEURlc2lnbnNHZXRSZXF1ZXN0EgoKAmlkGAEgASgJIo8CChJEZXNpZ25zR2V0UmVzcG9uc2USIQoGZGVzaWduGAEgASgLMhEub3JyZXJ5LnYxLkRlc2lnbhItCgphcHByb2FjaGVzGAIgAygLMhkub3JyZXJ5LnYxLkRlc2lnbkFwcHJvYWNoEicKBmNob2ljZRgDIAEoCzIXLm9ycmVyeS52MS5EZXNpZ25DaG9pY2USJQoDbG9nGAQgAygLMhgub3JyZXJ5LnYxLkRlc2lnbkxvZ0xpbmUSMAoLZGVsZWdhdGlvbnMYBSADKAsyGy5vcnJlcnkudjEuRGVzaWduRGVsZWdhdGlvbhIlCgVzdGFnZRgGIAEoCzIWLm9ycmVyeS52MS5EZXNpZ25TdGFnZSJfCgtSZWNvcmRNYWtlchIMCgRraW5kGAEgASgJEg0KBXF1b3RlGAIgASgJEg4KBnJlYXNvbhgDIAEoCRISCgpkZWxlZ2F0aW9uGAQgASgJEg8KB3Nlc3Npb24YBSABKAkivgEKDkRlc2lnbkFwcHJvYWNoEgsKA3NlcRgBIAEoAxIMCgRuYW1lGAIgASgJEg0KBXNoYXBlGAMgASgJEgwKBGNvc3QYBCABKAkSDAoEd2lucxgFIAEoCRINCgVsb3NlcxgGIAEoCRISCgpyZWNvbnNpZGVyGAcgASgJEhAKCHJlc2VhcmNoGAggAygJEhMKC3JlY29tbWVuZGVkGAkgASgIEg4KBnJlYXNvbhgKIAEoCRIMCgR0aW1lGAsgASgDImQKDERlc2lnbkNob2ljZRIQCghhcHByb2FjaBgBIAEoAxINCgV3b3JkcxgCIAEoCRIlCgVtYWtlchgDIAEoCzIWLm9ycmVyeS52MS5SZWNvcmRNYWtlchIMCgR0aW1lGAQgASgDIpsBCg1EZXNpZ25Mb2dMaW5lEgsKA3NlcRgBIAEoAxIMCgR0aW1lGAIgASgDEiUKBW1ha2VyGAMgASgLMhYub3JyZXJ5LnYxLlJlY29yZE1ha2VyEg8KB3Nlc3Npb24YBCABKAkSDAoEd2hhdBgFIAEoCRILCgNpZHMYBiADKAkSDQoFd29yZHMYByABKAkSDQoFcGxhY2UYCCABKAkijAEKEERlc2lnbkRlbGVnYXRpb24SCwoDc2VxGAEgASgDEg0KBWtpbmRzGAIgAygJEg8KB21lc3NhZ2UYAyABKAkSDwoHc2Vzc2lvbhgEIAEoCRIMCgR0aW1lGAUgASgDEiwKCWRlY2lzaW9ucxgGIAMoCzIZLm9ycmVyeS52MS5EZXNpZ25EZWNpc2lvbiJpCg5EZXNpZ25EZWNpc2lvbhIMCgRraW5kGAEgASgJEgsKA3JlZhgCIAEoCRIMCgR0ZXh0GAMgASgJEg4KBnJlYXNvbhgEIAEoCRIMCgR0aW1lGAUgASgDEhAKCGNvbnRyYWN0GAYgASgJIogCCgpEZXNpZ25TdGVwEgwKBHN0ZXAYASABKAkSDAoEa2luZBgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBnN0YXR1cxgEIAEoCRIOCgZyZXBvcnQYBSABKAkSDwoHdmVyZGljdBgGIAEoCRIPCgdjb3VudGVkGAcgASgIEg8KB2NyZWF0ZWQYCCABKAMSDQoFZW5kZWQYCSABKAMSDgoGcmVhc29uGAogASgJEigKBXJlYWRzGAsgAygLMhkub3JyZXJ5LnYxLkRlc2lnblN0ZXBSZWFkEjEKCHN0ZWVsbWFuGAwgASgLMh8ub3JyZXJ5LnYxLkRlc2lnblN0ZWVsbWFuUmV0dXJuIjMKDkRlc2lnblN0ZXBSZWFkEhAKCGNvbnRyYWN0GAEgASgJEg8KB3ZlcnNpb24YAiABKAMiMgoMRGVzaWduT3B0aW9uEg0KBWxhYmVsGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJIi0KDERlc2lnblJvd1JlZhIQCghjb250cmFjdBgBIAEoCRILCgNyb3cYAiABKAkiwwIKDkRlc2lnblF1ZXN0aW9uEgoKAmlkGAEgASgDEhAKCGNvbnRyYWN0GAIgASgJEgwKBHRleHQYAyABKAkSDwoHb3B0aW9ucxgEIAMoCRIWCg5yZWNvbW1lbmRhdGlvbhgFIAEoCRINCgVhc2tlZBgGIAEoAxIOCgZhbnN3ZXIYByABKAkSEAoIYWNjZXB0ZWQYCCABKAgSJQoFbWFrZXIYCSABKAsyFi5vcnJlcnkudjEuUmVjb3JkTWFrZXISEAoIYW5zd2VyZWQYCiABKAMSKAoHY2hvaWNlcxgLIAMoCzIXLm9ycmVyeS52MS5EZXNpZ25PcHRpb24SDgoGcmVhc29uGAwgASgJEikKCGNvbmNlcm5zGA0gAygLMhcub3JyZXJ5LnYxLkRlc2lnblJvd1JlZhINCgVwbGFjZRgOIAEoCSKPAwoQRGVzaWduTGVkZ2VySXRlbRIKCgJpZBgBIAEoCRIQCghjb250cmFjdBgCIAEoCRIOCgZvcmlnaW4YAyABKAkSDgoGaW1wYWN0GAQgASgJEhAKCGV2aWRlbmNlGAUgASgJEg4KBmNoYW5nZRgGIAEoCRITCgtkaXNwb3NpdGlvbhgHIAEoCRIOCgZyZWFzb24YCCABKAkSEAoIYm91bmRhcnkYCSABKAkSJQoFbWFrZXIYCiABKAsyFi5vcnJlcnkudjEuUmVjb3JkTWFrZXISFAoMY2xvc3VyZV93b3JkGAsgASgJEhQKDGNsb3N1cmVfbm90ZRgMIAEoCRIoCgdhZmZlY3RzGA0gAygLMhcub3JyZXJ5LnYxLkRlc2lnblJvd1JlZhIQCghxdWVzdGlvbhgOIAEoAxIyCgxkaXNwb3NpdGlvbnMYDyADKAsyHC5vcnJlcnkudjEuRGVzaWduRGlzcG9zaXRpb24SDwoHcmV2aXNlZBgQIAEoCRIQCghkaXNwb3NlZBgRIAEoAyKQAQoRRGVzaWduRGlzcG9zaXRpb24SEwoLZGlzcG9zaXRpb24YASABKAkSDgoGcmVhc29uGAIgASgJEhAKCGJvdW5kYXJ5GAMgASgJEg8KB3JldmlzZWQYBCABKAkSJQoFbWFrZXIYBSABKAsyFi5vcnJlcnkudjEuUmVjb3JkTWFrZXISDAoEdGltZRgGIAEoAyLvAgoURGVzaWduU3RlZWxtYW5SZXR1cm4SDgoGc3RhdHVzGAEgASgJEgwKBHBhc3MYAiABKAkSDwoHdmVyZGljdBgDIAEoCRIWCg5zdHJvbmdlc3RfY2FzZRgEIAEoCRIdChVzdHJvbmdlc3RfYWx0ZXJuYXRpdmUYBSABKAkSHQoVZXZpZGVuY2VfYW5kX2NvdmVyYWdlGAYgASgJEhUKDW5vdF9pbnNwZWN0ZWQYByABKAkSEAoIYXNrc19mb3IYCCABKAkSEgoKYmxvY2tlZF9vbhgJIAEoCRIyCghmaW5kaW5ncxgKIAMoCzIgLm9ycmVyeS52MS5EZXNpZ25TdGVlbG1hbkZpbmRpbmcSLQoGbGVkZ2VyGAsgAygLMh0ub3JyZXJ5LnYxLkRlc2lnblN0ZWVsbWFuV29yZBIyCghjb25jZXJucxgMIAMoCzIgLm9ycmVyeS52MS5EZXNpZ25TdGVlbG1hbkNvbmNlcm4ikQEKFURlc2lnblN0ZWVsbWFuRmluZGluZxIKCgJpZBgBIAEoCRIQCghjb250cmFjdBgCIAEoCRIOCgZpbXBhY3QYAyABKAkSEAoIZXZpZGVuY2UYBCABKAkSDgoGY2hhbmdlGAUgASgJEigKB2FmZmVjdHMYBiADKAsyFy5vcnJlcnkudjEuRGVzaWduUm93UmVmIo8BChVEZXNpZ25TdGVlbG1hbkNvbmNlcm4SCgoCaWQYASABKAkSEAoIY29udHJhY3QYAiABKAkSDAoEdGV4dBgDIAEoCRIQCghldmlkZW5jZRgEIAEoCRIOCgZjaGFuZ2UYBSABKAkSKAoHYWZmZWN0cxgGIAMoCzIXLm9ycmVyeS52MS5EZXNpZ25Sb3dSZWYiPAoSRGVzaWduU3RlZWxtYW5Xb3JkEgoKAmlkGAEgASgJEgwKBHdvcmQYAiABKAkSDAoEbm90ZRgDIAEoCSLrAQoLRGVzaWduU3RhZ2USJAoFc3RlcHMYASADKAsyFS5vcnJlcnkudjEuRGVzaWduU3RlcBIsCglxdWVzdGlvbnMYAiADKAsyGS5vcnJlcnkudjEuRGVzaWduUXVlc3Rpb24SKwoGbGVkZ2VyGAMgAygLMhsub3JyZXJ5LnYxLkRlc2lnbkxlZGdlckl0ZW0SDgoGZnJvemVuGAQgASgIEhcKD2Nsb3N1cmVfc2tpcHBlZBgFIAEoCBIZChFkaXNjb3ZlcnlfY291bnRlZBgGIAEoCBIXCg9jbG9zdXJlX2NvdW50ZWQYByABKAgijAIKBkRlc2lnbhIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIUCgxjb252ZXJzYXRpb24YAyABKAkSDwoHY3JlYXRlZBgEIAEoAxIOCgZvZl9vbmUYBSABKAgSDQoFc3RhdGUYBiABKAkSLAoJY29udHJhY3RzGAcgAygLMhkub3JyZXJ5LnYxLkRlc2lnbkNvbnRyYWN0EgwKBGlkZWEYCCABKAkSFQoNaWRlYV9tZXNzYWdlcxgJIAMoAxITCgtpZGVhX3dyaXRlchgKIAEoCRIRCglpZGVhX3RpbWUYCyABKAMSJgoGZHJhZnRzGAwgAygLMhYub3JyZXJ5LnYxLkRlc2lnbkRyYWZ0IpkBCgtEZXNpZ25EcmFmdBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRISCgpyZXBvc2l0b3J5GAMgASgJEgwKBGNhcmUYBCABKAkSDAoEYm9keRgFIAEoCRINCgV3b3JkcxgGIAEoCRIOCgZ3cml0ZXIYByABKAkSDwoHY3JlYXRlZBgIIAEoAxIPCgd1cGRhdGVkGAkgASgDIjEKEERlc2lnblN0YXJ0QWZ0ZXISDQoFYWZ0ZXIYASABKAkSDgoGcmVhc29uGAIgASgJIsQBCg5EZXNpZ25Db250cmFjdBIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRISCgpyZXBvc2l0b3J5GAMgASgJEg0KBXN0YXRlGAQgASgJEhAKCHBvc2l0aW9uGAUgASgDEg0KBWFmdGVyGAYgAygJEgwKBGVwaWMYByABKAkSEgoKZXBpY19waGFzZRgIIAEoCRIxCgxzdGFydHNfYWZ0ZXIYCSADKAsyGy5vcnJlcnkudjEuRGVzaWduU3RhcnRBZnRlciJnChREZXNpZ25zQW5zd2VyUmVxdWVzdBIOCgZkZXNpZ24YASABKAkSEAoIcXVlc3Rpb24YAiABKAMSDgoGYW5zd2VyGAMgASgJEg4KBmFjY2VwdBgEIAEoCBINCgVwbGFjZRgFIAEoCSInChVEZXNpZ25zQW5zd2VyUmVzcG9uc2USDgoGYW5zd2VyGAEgASgJIlMKEURlc2lnbnNTYXlSZXF1ZXN0Eg4KBmRlc2lnbhgBIAEoCRIQCghxdWVzdGlvbhgCIAEoAxINCgV3b3JkcxgDIAEoCRINCgVwbGFjZRgEIAEoCSI8ChJEZXNpZ25zU2F5UmVzcG9uc2USJgoEbGluZRgBIAEoCzIYLm9ycmVyeS52MS5EZXNpZ25Mb2dMaW5lIiQKFkRlc2lnbnNDb250aW51ZVJlcXVlc3QSCgoCaWQYASABKAkiTQoXRGVzaWduc0NvbnRpbnVlUmVzcG9uc2USIQoGZGVzaWduGAEgASgLMhEub3JyZXJ5LnYxLkRlc2lnbhIPCgdzZXNzaW9uGAIgASgJImwKFURlc2lnbnNEaXNwb3NlUmVxdWVzdBIOCgZkZXNpZ24YASABKAkSDAoEaXRlbRgCIAEoCRITCgtkaXNwb3NpdGlvbhgDIAEoCRIOCgZyZWFzb24YBCABKAkSEAoIYm91bmRhcnkYBSABKAkiQwoWRGVzaWduc0Rpc3Bvc2VSZXNwb25zZRIpCgRpdGVtGAEgASgLMhsub3JyZXJ5LnYxLkRlc2lnbkxlZGdlckl0ZW0yyAMKB0Rlc2lnbnMSRQoETGlzdBIdLm9ycmVyeS52MS5EZXNpZ25zTGlzdFJlcXVlc3QaHi5vcnJlcnkudjEuRGVzaWduc0xpc3RSZXNwb25zZRJCCgNHZXQSHC5vcnJlcnkudjEuRGVzaWduc0dldFJlcXVlc3QaHS5vcnJlcnkudjEuRGVzaWduc0dldFJlc3BvbnNlEksKBkFuc3dlchIfLm9ycmVyeS52MS5EZXNpZ25zQW5zd2VyUmVxdWVzdBogLm9ycmVyeS52MS5EZXNpZ25zQW5zd2VyUmVzcG9uc2USQgoDU2F5Ehwub3JyZXJ5LnYxLkRlc2lnbnNTYXlSZXF1ZXN0Gh0ub3JyZXJ5LnYxLkRlc2lnbnNTYXlSZXNwb25zZRJRCghDb250aW51ZRIhLm9ycmVyeS52MS5EZXNpZ25zQ29udGludWVSZXF1ZXN0GiIub3JyZXJ5LnYxLkRlc2lnbnNDb250aW51ZVJlc3BvbnNlEk4KB0Rpc3Bvc2USIC5vcnJlcnkudjEuRGVzaWduc0Rpc3Bvc2VSZXF1ZXN0GiEub3JyZXJ5LnYxLkRlc2lnbnNEaXNwb3NlUmVzcG9uc2ViBnByb3RvMw");
 
 /**
  * DesignsListRequest asks for every design.
@@ -362,6 +362,14 @@ export type DesignLogLine = Message<"orrery.v1.DesignLogLine"> & {
    * @generated from field: string words = 7;
    */
   words: string;
+
+  /**
+   * Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+   * were given, or when they were given before places were recorded.
+   *
+   * @generated from field: string place = 8;
+   */
+  place: string;
 };
 
 /**
@@ -468,6 +476,13 @@ export type DesignDecision = Message<"orrery.v1.DesignDecision"> & {
    * @generated from field: int64 time = 5;
    */
   time: bigint;
+
+  /**
+   * The contract a keep, strike or accept was made on. Empty for other kinds.
+   *
+   * @generated from field: string contract = 6;
+   */
+  contract: string;
 };
 
 /**
@@ -538,6 +553,35 @@ export type DesignStep = Message<"orrery.v1.DesignStep"> & {
    * @generated from field: int64 created = 8;
    */
   created: bigint;
+
+  /**
+   * When the step ended, in unix seconds; zero while it runs.
+   *
+   * @generated from field: int64 ended = 9;
+   */
+  ended: bigint;
+
+  /**
+   * Why the step failed or ended without a return; empty while it runs, and when it returned.
+   *
+   * @generated from field: string reason = 10;
+   */
+  reason: string;
+
+  /**
+   * The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+   * step runs.
+   *
+   * @generated from field: repeated orrery.v1.DesignStepRead reads = 11;
+   */
+  reads: DesignStepRead[];
+
+  /**
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   *
+   * @generated from field: orrery.v1.DesignSteelmanReturn steelman = 12;
+   */
+  steelman?: DesignSteelmanReturn | undefined;
 };
 
 /**
@@ -546,6 +590,90 @@ export type DesignStep = Message<"orrery.v1.DesignStep"> & {
  */
 export const DesignStepSchema: GenMessage<DesignStep> = /*@__PURE__*/
   messageDesc(file_orrery_v1_designs, 10);
+
+/**
+ * DesignStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
+ *
+ * @generated from message orrery.v1.DesignStepRead
+ */
+export type DesignStepRead = Message<"orrery.v1.DesignStepRead"> & {
+  /**
+   * The contract the step was read over.
+   *
+   * @generated from field: string contract = 1;
+   */
+  contract: string;
+
+  /**
+   * The contract's version the step was read over; 0 for a draft.
+   *
+   * @generated from field: int64 version = 2;
+   */
+  version: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.DesignStepRead.
+ * Use `create(DesignStepReadSchema)` to create a new message.
+ */
+export const DesignStepReadSchema: GenMessage<DesignStepRead> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 11);
+
+/**
+ * DesignOption is one option of a question, with what the option means for the design.
+ *
+ * @generated from message orrery.v1.DesignOption
+ */
+export type DesignOption = Message<"orrery.v1.DesignOption"> & {
+  /**
+   * The option's label, as the owner picks it.
+   *
+   * @generated from field: string label = 1;
+   */
+  label: string;
+
+  /**
+   * What the option means, in the planner's words; empty when the question gave the option no description.
+   *
+   * @generated from field: string description = 2;
+   */
+  description: string;
+};
+
+/**
+ * Describes the message orrery.v1.DesignOption.
+ * Use `create(DesignOptionSchema)` to create a new message.
+ */
+export const DesignOptionSchema: GenMessage<DesignOption> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 12);
+
+/**
+ * DesignRowRef names one row of a contract's body, as a question concerns it.
+ *
+ * @generated from message orrery.v1.DesignRowRef
+ */
+export type DesignRowRef = Message<"orrery.v1.DesignRowRef"> & {
+  /**
+   * The id of the contract the row belongs to.
+   *
+   * @generated from field: string contract = 1;
+   */
+  contract: string;
+
+  /**
+   * The row's id within the contract.
+   *
+   * @generated from field: string row = 2;
+   */
+  row: string;
+};
+
+/**
+ * Describes the message orrery.v1.DesignRowRef.
+ * Use `create(DesignRowRefSchema)` to create a new message.
+ */
+export const DesignRowRefSchema: GenMessage<DesignRowRef> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 13);
 
 /**
  * DesignQuestion is a question a design's stage asks, about one of its contracts, with its answer once one is given.
@@ -575,7 +703,8 @@ export type DesignQuestion = Message<"orrery.v1.DesignQuestion"> & {
   text: string;
 
   /**
-   * The options the owner may choose between.
+   * The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+   * and not choices; choices carries the same options with their descriptions.
    *
    * @generated from field: repeated string options = 4;
    */
@@ -622,6 +751,36 @@ export type DesignQuestion = Message<"orrery.v1.DesignQuestion"> & {
    * @generated from field: int64 answered = 10;
    */
   answered: bigint;
+
+  /**
+   * The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+   * and for a question stored before choices were recorded.
+   *
+   * @generated from field: repeated orrery.v1.DesignOption choices = 11;
+   */
+  choices: DesignOption[];
+
+  /**
+   * Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+   *
+   * @generated from field: string reason = 12;
+   */
+  reason: string;
+
+  /**
+   * The contract rows the question concerns; empty when it concerns none.
+   *
+   * @generated from field: repeated orrery.v1.DesignRowRef concerns = 13;
+   */
+  concerns: DesignRowRef[];
+
+  /**
+   * Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+   * before places were recorded.
+   *
+   * @generated from field: string place = 14;
+   */
+  place: string;
 };
 
 /**
@@ -629,7 +788,7 @@ export type DesignQuestion = Message<"orrery.v1.DesignQuestion"> & {
  * Use `create(DesignQuestionSchema)` to create a new message.
  */
 export const DesignQuestionSchema: GenMessage<DesignQuestion> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 11);
+  messageDesc(file_orrery_v1_designs, 14);
 
 /**
  * DesignLedgerItem is a finding a design's stage raised, with its disposition once one is given.
@@ -720,6 +879,42 @@ export type DesignLedgerItem = Message<"orrery.v1.DesignLedgerItem"> & {
    * @generated from field: string closure_note = 12;
    */
   closureNote: string;
+
+  /**
+   * The contract rows the item concerns; empty when it concerns none.
+   *
+   * @generated from field: repeated orrery.v1.DesignRowRef affects = 13;
+   */
+  affects: DesignRowRef[];
+
+  /**
+   * The question raised for the item, as the stage gave it; zero for none.
+   *
+   * @generated from field: int64 question = 14;
+   */
+  question: bigint;
+
+  /**
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   *
+   * @generated from field: repeated orrery.v1.DesignDisposition dispositions = 15;
+   */
+  dispositions: DesignDisposition[];
+
+  /**
+   * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+   * disposition notes no revision, and while the item is open.
+   *
+   * @generated from field: string revised = 16;
+   */
+  revised: string;
+
+  /**
+   * When the newest disposition was given, in unix seconds; zero while the item is open.
+   *
+   * @generated from field: int64 disposed = 17;
+   */
+  disposed: bigint;
 };
 
 /**
@@ -727,7 +922,311 @@ export type DesignLedgerItem = Message<"orrery.v1.DesignLedgerItem"> & {
  * Use `create(DesignLedgerItemSchema)` to create a new message.
  */
 export const DesignLedgerItemSchema: GenMessage<DesignLedgerItem> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 12);
+  messageDesc(file_orrery_v1_designs, 15);
+
+/**
+ * DesignDisposition is one disposition a ledger item was given, with the maker it came from.
+ *
+ * @generated from message orrery.v1.DesignDisposition
+ */
+export type DesignDisposition = Message<"orrery.v1.DesignDisposition"> & {
+  /**
+   * The disposition: adopted, rejected or deferred.
+   *
+   * @generated from field: string disposition = 1;
+   */
+  disposition: string;
+
+  /**
+   * Why the item was rejected or deferred; empty otherwise.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+
+  /**
+   * The boundary the item was deferred to; empty unless it was deferred.
+   *
+   * @generated from field: string boundary = 3;
+   */
+  boundary: string;
+
+  /**
+   * The revision note of the disposition: what the contract was revised to for the item. Empty when none is noted.
+   *
+   * @generated from field: string revised = 4;
+   */
+  revised: string;
+
+  /**
+   * Who gave the disposition and the evidence it rests on.
+   *
+   * @generated from field: orrery.v1.RecordMaker maker = 5;
+   */
+  maker?: RecordMaker | undefined;
+
+  /**
+   * When the disposition was given, in unix seconds.
+   *
+   * @generated from field: int64 time = 6;
+   */
+  time: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.DesignDisposition.
+ * Use `create(DesignDispositionSchema)` to create a new message.
+ */
+export const DesignDispositionSchema: GenMessage<DesignDisposition> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 16);
+
+/**
+ * DesignSteelmanReturn is the typed return of one steelman pass a design's stage kept: its verdict, its strongest case
+ * and alternative, and the findings, ledger words and concerns the pass raised.
+ *
+ * @generated from message orrery.v1.DesignSteelmanReturn
+ */
+export type DesignSteelmanReturn = Message<"orrery.v1.DesignSteelmanReturn"> & {
+  /**
+   * The pass's status: done, or blocked when the verdict is BLOCKED.
+   *
+   * @generated from field: string status = 1;
+   */
+  status: string;
+
+  /**
+   * The pass the return is for: discovery or closure.
+   *
+   * @generated from field: string pass = 2;
+   */
+  pass: string;
+
+  /**
+   * The pass's verdict: READY, REVISE, NEEDS_DECISION, BLOCKED, STILL_OPEN or CHANGE_INDUCED_CONCERN.
+   *
+   * @generated from field: string verdict = 3;
+   */
+  verdict: string;
+
+  /**
+   * The strongest case the pass makes for the contract.
+   *
+   * @generated from field: string strongest_case = 4;
+   */
+  strongestCase: string;
+
+  /**
+   * The strongest alternative the pass sets against the contract.
+   *
+   * @generated from field: string strongest_alternative = 5;
+   */
+  strongestAlternative: string;
+
+  /**
+   * The evidence the pass rests on and what it covered.
+   *
+   * @generated from field: string evidence_and_coverage = 6;
+   */
+  evidenceAndCoverage: string;
+
+  /**
+   * What the pass did not inspect: the areas it omitted, could not reach or deliberately bounded. Empty when none.
+   *
+   * @generated from field: string not_inspected = 7;
+   */
+  notInspected: string;
+
+  /**
+   * What the pass asks for from the owner or the conversation. Empty when it asks for none.
+   *
+   * @generated from field: string asks_for = 8;
+   */
+  asksFor: string;
+
+  /**
+   * What the pass is blocked on; set when the verdict is BLOCKED, and empty otherwise.
+   *
+   * @generated from field: string blocked_on = 9;
+   */
+  blockedOn: string;
+
+  /**
+   * The findings a discovery pass raised, oldest first; empty for a closure pass.
+   *
+   * @generated from field: repeated orrery.v1.DesignSteelmanFinding findings = 10;
+   */
+  findings: DesignSteelmanFinding[];
+
+  /**
+   * The closure pass's word on each ledger item it checked; empty for a discovery pass.
+   *
+   * @generated from field: repeated orrery.v1.DesignSteelmanWord ledger = 11;
+   */
+  ledger: DesignSteelmanWord[];
+
+  /**
+   * The concerns a closure pass raised; empty for a discovery pass.
+   *
+   * @generated from field: repeated orrery.v1.DesignSteelmanConcern concerns = 12;
+   */
+  concerns: DesignSteelmanConcern[];
+};
+
+/**
+ * Describes the message orrery.v1.DesignSteelmanReturn.
+ * Use `create(DesignSteelmanReturnSchema)` to create a new message.
+ */
+export const DesignSteelmanReturnSchema: GenMessage<DesignSteelmanReturn> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 17);
+
+/**
+ * DesignSteelmanFinding is one finding a discovery pass raised: the contract element it concerns, its impact, the
+ * evidence for it, and the smallest contract change that resolves or records it.
+ *
+ * @generated from message orrery.v1.DesignSteelmanFinding
+ */
+export type DesignSteelmanFinding = Message<"orrery.v1.DesignSteelmanFinding"> & {
+  /**
+   * The finding's id, as the pass gave it.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The id of the contract element the finding concerns.
+   *
+   * @generated from field: string contract = 2;
+   */
+  contract: string;
+
+  /**
+   * What the finding would change if it held.
+   *
+   * @generated from field: string impact = 3;
+   */
+  impact: string;
+
+  /**
+   * The evidence the finding rests on.
+   *
+   * @generated from field: string evidence = 4;
+   */
+  evidence: string;
+
+  /**
+   * The smallest change to the contract that resolves or records the finding.
+   *
+   * @generated from field: string change = 5;
+   */
+  change: string;
+
+  /**
+   * The contract rows the finding concerns; empty when it concerns none.
+   *
+   * @generated from field: repeated orrery.v1.DesignRowRef affects = 6;
+   */
+  affects: DesignRowRef[];
+};
+
+/**
+ * Describes the message orrery.v1.DesignSteelmanFinding.
+ * Use `create(DesignSteelmanFindingSchema)` to create a new message.
+ */
+export const DesignSteelmanFindingSchema: GenMessage<DesignSteelmanFinding> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 18);
+
+/**
+ * DesignSteelmanConcern is one concern a closure pass raised: the contract element it concerns, the text of the
+ * concern, the evidence for it, and the smallest contract change that resolves it.
+ *
+ * @generated from message orrery.v1.DesignSteelmanConcern
+ */
+export type DesignSteelmanConcern = Message<"orrery.v1.DesignSteelmanConcern"> & {
+  /**
+   * The concern's id, as the pass gave it.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The id of the contract element the concern concerns.
+   *
+   * @generated from field: string contract = 2;
+   */
+  contract: string;
+
+  /**
+   * The text of the concern.
+   *
+   * @generated from field: string text = 3;
+   */
+  text: string;
+
+  /**
+   * The evidence the concern rests on.
+   *
+   * @generated from field: string evidence = 4;
+   */
+  evidence: string;
+
+  /**
+   * The smallest change to the contract that resolves the concern.
+   *
+   * @generated from field: string change = 5;
+   */
+  change: string;
+
+  /**
+   * The contract rows the concern concerns; empty when it concerns none.
+   *
+   * @generated from field: repeated orrery.v1.DesignRowRef affects = 6;
+   */
+  affects: DesignRowRef[];
+};
+
+/**
+ * Describes the message orrery.v1.DesignSteelmanConcern.
+ * Use `create(DesignSteelmanConcernSchema)` to create a new message.
+ */
+export const DesignSteelmanConcernSchema: GenMessage<DesignSteelmanConcern> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 19);
+
+/**
+ * DesignSteelmanWord is a closure pass's word on one ledger item it checked, with its note.
+ *
+ * @generated from message orrery.v1.DesignSteelmanWord
+ */
+export type DesignSteelmanWord = Message<"orrery.v1.DesignSteelmanWord"> & {
+  /**
+   * The id of the ledger item the word is on.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The word: satisfied or not_satisfied.
+   *
+   * @generated from field: string word = 2;
+   */
+  word: string;
+
+  /**
+   * The pass's note on the item.
+   *
+   * @generated from field: string note = 3;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message orrery.v1.DesignSteelmanWord.
+ * Use `create(DesignSteelmanWordSchema)` to create a new message.
+ */
+export const DesignSteelmanWordSchema: GenMessage<DesignSteelmanWord> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 20);
 
 /**
  * DesignStage is the stage of one design: the steps it started, the questions it asked, the ledger of its findings and
@@ -791,7 +1290,7 @@ export type DesignStage = Message<"orrery.v1.DesignStage"> & {
  * Use `create(DesignStageSchema)` to create a new message.
  */
 export const DesignStageSchema: GenMessage<DesignStage> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 13);
+  messageDesc(file_orrery_v1_designs, 21);
 
 /**
  * Design is a design as the clients read it: its contracts and the order they start in.
@@ -847,6 +1346,43 @@ export type Design = Message<"orrery.v1.Design"> & {
    * @generated from field: repeated orrery.v1.DesignContract contracts = 7;
    */
   contracts: DesignContract[];
+
+  /**
+   * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+   * recorded, and for a design of one.
+   *
+   * @generated from field: string idea = 8;
+   */
+  idea: string;
+
+  /**
+   * The unix seconds of the owner's messages the idea came from.
+   *
+   * @generated from field: repeated int64 idea_messages = 9;
+   */
+  ideaMessages: bigint[];
+
+  /**
+   * The sessions row id of the session that wrote the idea.
+   *
+   * @generated from field: string idea_writer = 10;
+   */
+  ideaWriter: string;
+
+  /**
+   * The unix seconds the idea was written.
+   *
+   * @generated from field: int64 idea_time = 11;
+   */
+  ideaTime: bigint;
+
+  /**
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   *
+   * @generated from field: repeated orrery.v1.DesignDraft drafts = 12;
+   */
+  drafts: DesignDraft[];
 };
 
 /**
@@ -854,7 +1390,113 @@ export type Design = Message<"orrery.v1.Design"> & {
  * Use `create(DesignSchema)` to create a new message.
  */
 export const DesignSchema: GenMessage<Design> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 14);
+  messageDesc(file_orrery_v1_designs, 22);
+
+/**
+ * DesignDraft is a contract the design's stage is writing and has not yet proposed.
+ *
+ * @generated from message orrery.v1.DesignDraft
+ */
+export type DesignDraft = Message<"orrery.v1.DesignDraft"> & {
+  /**
+   * The draft's id.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The draft's title.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * The repository the draft changes.
+   *
+   * @generated from field: string repository = 3;
+   */
+  repository: string;
+
+  /**
+   * The draft's level of care: limited, serious or severe.
+   *
+   * @generated from field: string care = 4;
+   */
+  care: string;
+
+  /**
+   * The EpicContract the draft holds, in protobuf JSON. It is a string because this file cannot import epics.proto,
+   * which imports this one.
+   *
+   * @generated from field: string body = 5;
+   */
+  body: string;
+
+  /**
+   * The owner's words the draft was written with.
+   *
+   * @generated from field: string words = 6;
+   */
+  words: string;
+
+  /**
+   * The sessions row id of the session that wrote the draft.
+   *
+   * @generated from field: string writer = 7;
+   */
+  writer: string;
+
+  /**
+   * The unix seconds the draft was first written.
+   *
+   * @generated from field: int64 created = 8;
+   */
+  created: bigint;
+
+  /**
+   * The unix seconds the draft was last written.
+   *
+   * @generated from field: int64 updated = 9;
+   */
+  updated: bigint;
+};
+
+/**
+ * Describes the message orrery.v1.DesignDraft.
+ * Use `create(DesignDraftSchema)` to create a new message.
+ */
+export const DesignDraftSchema: GenMessage<DesignDraft> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 23);
+
+/**
+ * DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+ *
+ * @generated from message orrery.v1.DesignStartAfter
+ */
+export type DesignStartAfter = Message<"orrery.v1.DesignStartAfter"> & {
+  /**
+   * The id of the contract the design's contract starts after.
+   *
+   * @generated from field: string after = 1;
+   */
+  after: string;
+
+  /**
+   * Why the contract starts after it. Empty when none is given.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message orrery.v1.DesignStartAfter.
+ * Use `create(DesignStartAfterSchema)` to create a new message.
+ */
+export const DesignStartAfterSchema: GenMessage<DesignStartAfter> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 24);
 
 /**
  * DesignContract is a contract as its design holds it: its place in the start order and the contracts it starts after.
@@ -917,6 +1559,14 @@ export type DesignContract = Message<"orrery.v1.DesignContract"> & {
    * @generated from field: string epic_phase = 8;
    */
   epicPhase: string;
+
+  /**
+   * The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+   * none.
+   *
+   * @generated from field: repeated orrery.v1.DesignStartAfter starts_after = 9;
+   */
+  startsAfter: DesignStartAfter[];
 };
 
 /**
@@ -924,7 +1574,7 @@ export type DesignContract = Message<"orrery.v1.DesignContract"> & {
  * Use `create(DesignContractSchema)` to create a new message.
  */
 export const DesignContractSchema: GenMessage<DesignContract> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 15);
+  messageDesc(file_orrery_v1_designs, 25);
 
 /**
  * DesignsAnswerRequest asks for the owner's answer to a question of a design's stage to be stored.
@@ -959,6 +1609,13 @@ export type DesignsAnswerRequest = Message<"orrery.v1.DesignsAnswerRequest"> & {
    * @generated from field: bool accept = 4;
    */
   accept: boolean;
+
+  /**
+   * Where the owner gave the answer: design, contract or phone. Empty when the place is not said.
+   *
+   * @generated from field: string place = 5;
+   */
+  place: string;
 };
 
 /**
@@ -966,7 +1623,7 @@ export type DesignsAnswerRequest = Message<"orrery.v1.DesignsAnswerRequest"> & {
  * Use `create(DesignsAnswerRequestSchema)` to create a new message.
  */
 export const DesignsAnswerRequestSchema: GenMessage<DesignsAnswerRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 16);
+  messageDesc(file_orrery_v1_designs, 26);
 
 /**
  * DesignsAnswerResponse carries the answer orreryd stored.
@@ -987,7 +1644,70 @@ export type DesignsAnswerResponse = Message<"orrery.v1.DesignsAnswerResponse"> &
  * Use `create(DesignsAnswerResponseSchema)` to create a new message.
  */
 export const DesignsAnswerResponseSchema: GenMessage<DesignsAnswerResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 17);
+  messageDesc(file_orrery_v1_designs, 27);
+
+/**
+ * DesignsSayRequest carries something the owner says in an open question's thread that is not an answer.
+ *
+ * @generated from message orrery.v1.DesignsSayRequest
+ */
+export type DesignsSayRequest = Message<"orrery.v1.DesignsSayRequest"> & {
+  /**
+   * The design the question belongs to.
+   *
+   * @generated from field: string design = 1;
+   */
+  design: string;
+
+  /**
+   * The id of the question, as the stage gave it.
+   *
+   * @generated from field: int64 question = 2;
+   */
+  question: bigint;
+
+  /**
+   * The owner's words.
+   *
+   * @generated from field: string words = 3;
+   */
+  words: string;
+
+  /**
+   * Where the owner said the words: design, contract or phone.
+   *
+   * @generated from field: string place = 4;
+   */
+  place: string;
+};
+
+/**
+ * Describes the message orrery.v1.DesignsSayRequest.
+ * Use `create(DesignsSayRequestSchema)` to create a new message.
+ */
+export const DesignsSayRequestSchema: GenMessage<DesignsSayRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 28);
+
+/**
+ * DesignsSayResponse carries the line of the question's thread orreryd stored.
+ *
+ * @generated from message orrery.v1.DesignsSayResponse
+ */
+export type DesignsSayResponse = Message<"orrery.v1.DesignsSayResponse"> & {
+  /**
+   * The line orreryd stored.
+   *
+   * @generated from field: orrery.v1.DesignLogLine line = 1;
+   */
+  line?: DesignLogLine | undefined;
+};
+
+/**
+ * Describes the message orrery.v1.DesignsSayResponse.
+ * Use `create(DesignsSayResponseSchema)` to create a new message.
+ */
+export const DesignsSayResponseSchema: GenMessage<DesignsSayResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 29);
 
 /**
  * DesignsContinueRequest names the design whose stage continues.
@@ -1008,7 +1728,7 @@ export type DesignsContinueRequest = Message<"orrery.v1.DesignsContinueRequest">
  * Use `create(DesignsContinueRequestSchema)` to create a new message.
  */
 export const DesignsContinueRequestSchema: GenMessage<DesignsContinueRequest> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 18);
+  messageDesc(file_orrery_v1_designs, 30);
 
 /**
  * DesignsContinueResponse carries the design and the session that continues its stage.
@@ -1036,7 +1756,77 @@ export type DesignsContinueResponse = Message<"orrery.v1.DesignsContinueResponse
  * Use `create(DesignsContinueResponseSchema)` to create a new message.
  */
 export const DesignsContinueResponseSchema: GenMessage<DesignsContinueResponse> = /*@__PURE__*/
-  messageDesc(file_orrery_v1_designs, 19);
+  messageDesc(file_orrery_v1_designs, 31);
+
+/**
+ * DesignsDisposeRequest asks for the owner's disposition of a ledger item of a design to be stored.
+ *
+ * @generated from message orrery.v1.DesignsDisposeRequest
+ */
+export type DesignsDisposeRequest = Message<"orrery.v1.DesignsDisposeRequest"> & {
+  /**
+   * The design the item belongs to.
+   *
+   * @generated from field: string design = 1;
+   */
+  design: string;
+
+  /**
+   * The id of the ledger item, as the stage gave it.
+   *
+   * @generated from field: string item = 2;
+   */
+  item: string;
+
+  /**
+   * The disposition: adopted, rejected or deferred.
+   *
+   * @generated from field: string disposition = 3;
+   */
+  disposition: string;
+
+  /**
+   * Why the item is rejected or deferred.
+   *
+   * @generated from field: string reason = 4;
+   */
+  reason: string;
+
+  /**
+   * The boundary the item is deferred to; set when disposition is deferred.
+   *
+   * @generated from field: string boundary = 5;
+   */
+  boundary: string;
+};
+
+/**
+ * Describes the message orrery.v1.DesignsDisposeRequest.
+ * Use `create(DesignsDisposeRequestSchema)` to create a new message.
+ */
+export const DesignsDisposeRequestSchema: GenMessage<DesignsDisposeRequest> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 32);
+
+/**
+ * DesignsDisposeResponse carries the ledger item orreryd stored.
+ *
+ * @generated from message orrery.v1.DesignsDisposeResponse
+ */
+export type DesignsDisposeResponse = Message<"orrery.v1.DesignsDisposeResponse"> & {
+  /**
+   * The ledger item, with its disposition.
+   *
+   * @generated from field: orrery.v1.DesignLedgerItem item = 1;
+   */
+  item?: DesignLedgerItem | undefined;
+};
+
+/**
+ * Describes the message orrery.v1.DesignsDisposeResponse.
+ * Use `create(DesignsDisposeResponseSchema)` to create a new message.
+ */
+export const DesignsDisposeResponseSchema: GenMessage<DesignsDisposeResponse> = /*@__PURE__*/
+  messageDesc(file_orrery_v1_designs, 33);
 
 /**
  * Designs reads the designs orreryd stores. serve forwards each call of the service to orreryd.
@@ -1075,6 +1865,17 @@ export const Designs: GenService<{
     output: typeof DesignsAnswerResponseSchema;
   },
   /**
+   * Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+   * and reaches the working conversation. serve forwards each call to orreryd.
+   *
+   * @generated from rpc orrery.v1.Designs.Say
+   */
+  say: {
+    methodKind: "unary";
+    input: typeof DesignsSayRequestSchema;
+    output: typeof DesignsSayResponseSchema;
+  },
+  /**
    * Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
    *
    * @generated from rpc orrery.v1.Designs.Continue
@@ -1083,6 +1884,17 @@ export const Designs: GenService<{
     methodKind: "unary";
     input: typeof DesignsContinueRequestSchema;
     output: typeof DesignsContinueResponseSchema;
+  },
+  /**
+   * Dispose stores the owner's disposition of a ledger item of a design, and returns the item. serve forwards each call
+   * to orreryd.
+   *
+   * @generated from rpc orrery.v1.Designs.Dispose
+   */
+  dispose: {
+    methodKind: "unary";
+    input: typeof DesignsDisposeRequestSchema;
+    output: typeof DesignsDisposeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_orrery_v1_designs, 0);

@@ -1,6 +1,6 @@
 import type { JSX } from "preact";
 
-import type { BackgroundTask, ConversationItem } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { Icon } from "./glyphs";
 import { partCurrent } from "./lines";
 import { MarkedText } from "./text";
@@ -21,9 +21,13 @@ interface TaskLineProps {
   current?: number;
 }
 
+// The end words that mark a task's line: a failure, whose end is in the bad role, and a stop, which is quiet.
+const markedEnds: ReadonlySet<string> = new Set(["failed", "stopped"]);
+
 // TaskLine draws a task as a Line: its icon, its name, its description, its latest activity, its end word, and the
-// running mark while it runs. A line that opens something is a button. The name and the description are marked with the
-// find's query.
+// running mark while it runs. A line whose task failed or was stopped carries that word as a class, so a failure's end is
+// in the bad role (round 8, section 4). A line that opens something is a button. The name and the description are marked
+// with the find's query.
 export function TaskLine({
   type,
   name,
@@ -35,7 +39,7 @@ export function TaskLine({
   query = "",
   current = -1,
 }: TaskLineProps): JSX.Element {
-  const className = running ? "line task running" : "line task";
+  const className = ["line", "task", running && "running", markedEnds.has(end) && end].filter(Boolean).join(" ");
   const line = (
     <>
       <Icon name={type} />
@@ -64,31 +68,6 @@ export function TaskLine({
   );
 }
 
-// BackgroundRow draws one background task a headless session reported, as a TaskLine: the agent icon and the sub-agent
-// type an agent task runs (agent when it names none), or the shell icon and shell for a shell task; then its description,
-// its latest activity, its status once it has ended, and the running mark while it runs. An agent task with a tool use id
-// is a link: a click calls onOpen with that id, and the reader brings the Agent call with it into view and opens it.
-export function BackgroundRow({
-  task,
-  onOpen,
-}: {
-  task: BackgroundTask;
-  onOpen: (toolUseId: string) => void;
-}): JSX.Element {
-  const running = task.status === "running";
-  return (
-    <TaskLine
-      type={task.type === "agent" ? "agent" : "shell"}
-      name={backgroundLabel(task)}
-      description={task.description}
-      activity={task.activity}
-      end={running ? "" : taskEndWord(task.status)}
-      running={running}
-      onOpen={isLink(task) ? () => onOpen(task.toolUseId) : undefined}
-    />
-  );
-}
-
 // agentFinishedTask is the TaskLine an agent_finished item draws: the agent icon, the item's sub-agent type, its
 // description, and its end word: finished when the agent is done, else the item's notice, failed or stopped.
 export function agentFinishedTask(item: ConversationItem): TaskLineProps {
@@ -104,18 +83,4 @@ export function agentFinishedTask(item: ConversationItem): TaskLineProps {
 // other end reads as its status or notice does.
 function taskEndWord(status: string): string {
   return status === "done" ? "finished" : status;
-}
-
-// backgroundLabel is a task's label: its sub-agent type, or agent when it names none, for an agent task, and shell for
-// a shell task.
-function backgroundLabel(task: BackgroundTask): string {
-  if (task.type !== "agent") {
-    return "shell";
-  }
-  return task.subagentType !== "" ? task.subagentType : "agent";
-}
-
-// isLink is whether a task's row is a link: an agent task whose tool use id names the Agent call that started it.
-function isLink(task: BackgroundTask): boolean {
-  return task.type === "agent" && task.toolUseId !== "";
 }

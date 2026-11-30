@@ -75,6 +75,30 @@ class PhoneHeadStoreTest {
         composeRule.runOnIdle { assertTrue(hidden!!.value) }
     }
 
+    // Round 8 (audit 1 H5): Hide the machine is kept on the device as the header's hide is, and apart from it.
+    @Test
+    fun theMachineReadsAsShownUntilHiddenAndStaysHiddenAfterARestartApartFromTheHeader() {
+        assertFalse(HeadStore(context).machineHidden)
+
+        HeadStore(context).machineHidden = true
+
+        assertTrue(HeadStore(context).machineHidden)
+        assertFalse(HeadStore(context).hidden)
+    }
+
+    @Test
+    fun rememberMachineHiddenStartsFromTheStoredChoiceAndWritesAChangeThrough() {
+        HeadStore(context).machineHidden = true
+        var hidden: MutableState<Boolean>? = null
+        composeRule.setContent { hidden = rememberMachineHidden() }
+
+        composeRule.runOnIdle { assertTrue(hidden!!.value) }
+        composeRule.runOnIdle { hidden!!.value = false }
+
+        composeRule.runOnIdle { assertFalse(hidden!!.value) }
+        assertFalse(HeadStore(context).machineHidden)
+    }
+
     @Test
     fun rememberHeadHiddenWritesAChangeThroughToTheStore() {
         var hidden: MutableState<Boolean>? = null

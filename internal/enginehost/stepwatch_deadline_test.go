@@ -136,44 +136,54 @@ func stepDeadlineWaitEnd(t *testing.T, f *watchLoopFixture) store.StepRow {
 }
 
 // TestStepWatchOvertimeStepLimitDeadline covers R2: a step whose model-time limit is under watchPeriod is due overtime
-// at the limit, so that moment is its deadline and no check runs before it. A check one second short ends nothing and
-// arms the second left; the check at the limit ends the step overtime, once.
+// at the limit, so that moment is its deadline and no check runs before it. A check one second short asks nothing and
+// arms the second left; the check at the limit asks the monitor, whose progressing verdict keeps the step open and arms
+// the next overtime trip one more limit on.
 func TestStepWatchOvertimeStepLimitDeadline(t *testing.T) {
 	t.Parallel()
 	limit := 2 * time.Minute
-	f := newWatchLoopFixture(t, nil, &stepLoopSessions{}, limit)
+	haiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictProgressing, "building")}}
+	f := newWatchLoopFixture(t, haiku, &stepLoopSessions{}, limit)
 	f.event(0, session.Started{})
 	stepDeadlineWantArmed(t, f.run, f.timers, limit)
 
 	f.tick(t, limit-time.Second)
 	stepDeadlineWantArmed(t, f.run, f.timers, time.Second)
 	stepDeadlineWantOpen(t, f)
+	if got := haiku.recorded(); len(got) != 0 {
+		t.Fatalf("monitor calls = %d before the limit, want none", len(got))
+	}
 
 	f.tick(t, limit)
-	if row := stepDeadlineWaitEnd(t, f); row.End != string(watchEndOvertime) {
-		t.Fatalf("end = %q, want overtime", row.End)
-	}
+	verdicts := f.waitVerdicts(t, 1)
+	watchLoopWantVerdict(t, verdicts[0], watchTripOvertime, watchVerdictProgressing, "building", false, "none")
+	stepDeadlineWantOpen(t, f)
+	stepDeadlineWantArmed(t, f.run, f.timers, limit)
 }
 
-// TestStepWatchSilentStepLimitDeadline covers R2: a step whose one nudge is spent is due silent ten minutes of model
-// time after its last event, so that moment is its deadline. The run arms the periodic check at five minutes first. The
-// test fires the timer at nine minutes fifty-nine seconds, where that periodic check is due and takes no action, which
-// leaves silence one second off. A check one second short of silence ends nothing; the check at the moment ends the
-// step silent, once.
+// TestStepWatchSilentStepLimitDeadline covers R2: a step whose nudge is open is due silent ten minutes of model time
+// after its last event, so that moment is its deadline. The run arms the periodic check at five minutes first. The
+// test fires the timer at nine minutes fifty-nine seconds, where that periodic check is due and its progressing verdict
+// takes no action, which leaves silence one second off. A check one second short of silence asks nothing more; the
+// check at the moment asks the monitor, and its looping verdict, with the nudge open, ends the step looping, once.
 func TestStepWatchSilentStepLimitDeadline(t *testing.T) {
 	t.Parallel()
-	f := newWatchLoopFixture(t, nil, &stepLoopSessions{}, watchLoopModelLimit)
-	f.run.watch.restore(true, false, false, watchEpoch())
+	haiku := &watchLoopHaiku{replies: []watchLoopReply{
+		watchLoopVerdict(watchVerdictProgressing, "reading"), watchLoopVerdict(watchVerdictLooping, "rereading"),
+	}}
+	f := newWatchLoopFixture(t, haiku, &stepLoopSessions{}, watchLoopModelLimit)
 	f.event(0, session.Started{})
 	stepDeadlineWantArmed(t, f.run, f.timers, watchPeriod)
 
 	f.tick(t, watchSilence-time.Second)
+	f.waitVerdicts(t, 1)
+	f.run.watch.restore(true, true, false)
 	stepDeadlineWantArmed(t, f.run, f.timers, time.Second)
 	stepDeadlineWantOpen(t, f)
 
 	f.tick(t, watchSilence)
-	if row := stepDeadlineWaitEnd(t, f); row.End != string(watchEndSilent) {
-		t.Fatalf("end = %q, want silent", row.End)
+	if row := stepDeadlineWaitEnd(t, f); row.End != watchVerdictLooping {
+		t.Fatalf("end = %q, want looping", row.End)
 	}
 }
 

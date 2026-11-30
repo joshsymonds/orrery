@@ -31,16 +31,9 @@ const (
 // (offersOther), and no question declares it.
 const ChoiceOther = "other"
 
-// ChoiceRetry is the choice a park question that is not final declares: ending the park and starting a turn on the
-// waiting triggers. On a park question that a red run judged holding at base opens, it reruns the red run.
+// ChoiceRetry is the choice a park question declares: ending the park and starting a turn on the waiting triggers. On a
+// park question that a node run's park opened, it reruns that run.
 const ChoiceRetry = "retry"
-
-// ChoiceDrop and ChoiceEnd are the choices a park question for a red run judged holding at base declares beside retry:
-// dropping the Requirements the run found met, and ending the epic.
-const (
-	ChoiceDrop = "drop"
-	ChoiceEnd  = "end"
-)
 
 // ParkLabel is the label of the questions orrery asks when it parks an epic. A planner question never takes it.
 const ParkLabel = "park"
@@ -57,20 +50,12 @@ const (
 	ChoiceClose   = "close"
 )
 
-// The advice a park question that is not final gives its retry choice: what retry does, why orrery recommends it, and
-// how confident that recommendation is.
+// The advice a park question gives its retry choice: what retry does, why orrery recommends it, and how confident that
+// recommendation is.
 const (
 	parkRetryDoes  = "end the park and start a turn on the waiting triggers, as orrery epic retry does"
 	parkRetryWhy   = "no model judges a park; retry runs the epic again on its waiting triggers"
 	parkConfidence = "low"
-)
-
-// The advice a park question for a red run judged holding at base gives: why orrery recommends retry, and how confident
-// that recommendation is. A fresh judge is the check on a judgement that may have read the conclusion loosely.
-const (
-	metAtBaseWhy = "the judge read the conclusion as already holding at the base, " +
-		"and a fresh judge checks that reading before anything is dropped"
-	metAtBaseConfidence = "medium"
 )
 
 // EpicChoice is one declared choice of a question: its id, what choosing it does, and the ids of the confirmed ledger
@@ -107,18 +92,14 @@ type questionKind int
 const (
 	// kindPlanner is a question a planner turn asks, or the question of an orchestrator's ask. It offers other.
 	kindPlanner questionKind = iota
-	// kindGaps is the question of an epic that ends with gaps. It does not offer other.
+	// kindGaps is the question of an epic that ends with gaps. It offers other, which correctGaps carries out as correct
+	// is: the owner's words go to the planner as the correction.
 	kindGaps
 	// kindHeld is the question of a held epic. It does not offer other.
 	kindHeld
 	// kindPark is a park question, and the wait-deadline question (ReachWaitDeadline). It offers other only when the epic
 	// has a running plan run or holds a planner park (parkOffersOther).
 	kindPark
-	// kindFinalPark is the park question of an epic in met_at_base. It declares no choice, so other is its one answer.
-	kindFinalPark
-	// kindMetAtBase is the park question of a Requirement an evidence run found met at the base. It offers other
-	// whatever the epic holds: the rule of kindPark does not apply to it.
-	kindMetAtBase
 )
 
 // offersOther reports whether a question of kind that epic opens offers other. A question kind a rule does not name is
@@ -126,9 +107,9 @@ const (
 // caller asks before it sets the park.
 func offersOther(ctx context.Context, queries *sqlcgen.Queries, epic string, kind questionKind) (bool, error) {
 	switch kind {
-	case kindPlanner, kindFinalPark, kindMetAtBase:
+	case kindPlanner, kindGaps:
 		return true, nil
-	case kindGaps, kindHeld:
+	case kindHeld:
 		return false, nil
 	case kindPark:
 		return parkOffersOther(ctx, queries, epic)
@@ -157,30 +138,6 @@ func parkOffersOther(ctx context.Context, queries *sqlcgen.Queries, epic string)
 // runningPlanRun reports whether run is a plan run that is running, the run the stall check looks for (hasRunningPlan).
 func runningPlanRun(run sqlcgen.EpicNodeRun) bool {
 	return run.Kind == "plan" && run.State == NodeRunning
-}
-
-// parkKindOf returns the kind of park question an epic opens when its head row is head: a final park when the epic is
-// met_at_base, and a park otherwise (parkQuestion).
-func parkKindOf(head sqlcgen.Epic) questionKind {
-	if head.Phase == phaseMetAtBase {
-		return kindFinalPark
-	}
-	return kindPark
-}
-
-// parkQuestionKind returns the kind of park question a park of class opens on epic: the met-at-base park's own kind
-// when class is ParkClassMetAtBase, and otherwise the kind parkKindOf gives the epic's head row.
-func parkQuestionKind(
-	ctx context.Context, queries *sqlcgen.Queries, epic string, class ParkClass,
-) (questionKind, error) {
-	if class == ParkClassMetAtBase {
-		return kindMetAtBase, nil
-	}
-	head, err := epicHead(ctx, queries, epic)
-	if err != nil {
-		return 0, err
-	}
-	return parkKindOf(head), nil
 }
 
 // minChoices is the fewest choices a question declares.
@@ -343,34 +300,11 @@ func replaceQuestion(ctx context.Context, queries *sqlcgen.Queries, epic string,
 	return nil
 }
 
-// parkQuestion returns the question a park with reason asks. A park that is not final declares retry and recommends it.
-// A final park declares no choice and recommends none, so only other is offered.
-func parkQuestion(reason string, final bool) EpicQuestionInput {
-	question := EpicQuestionInput{Label: ParkLabel, Text: reason, Choices: []EpicChoice{}}
-	if !final {
-		question.Choices = []EpicChoice{{ID: ChoiceRetry, Does: parkRetryDoes}}
-		question.Recommended, question.Why, question.Confidence = ChoiceRetry, parkRetryWhy, parkConfidence
-	}
-	return question
-}
-
-// metAtBaseQuestion returns the question the park of an evidence run that judged the Requirements in met holding at base
-// asks. It offers retry, which reruns the run, drop, which marks the Requirements dropped as met, and end, which ends the
-// epic, and it recommends retry.
-func metAtBaseQuestion(reason string, met []string) EpicQuestionInput {
-	ids := strings.Join(met, ", ")
+// parkQuestion returns the question a park with reason asks: it declares retry and recommends it.
+func parkQuestion(reason string) EpicQuestionInput {
 	return EpicQuestionInput{
-		Label: ParkLabel,
-		Text:  reason,
-		Choices: []EpicChoice{
-			{ID: ChoiceRetry, Does: "run the red check of " + ids + " again with a fresh judge"},
-			{ID: ChoiceDrop, Does: "drop " + ids + " as already met, recorded as your decision, " +
-				"and go on without their red"},
-			{ID: ChoiceEnd, Does: "end the epic"},
-		},
-		Recommended: ChoiceRetry,
-		Why:         metAtBaseWhy,
-		Confidence:  metAtBaseConfidence,
+		Label: ParkLabel, Text: reason, Choices: []EpicChoice{{ID: ChoiceRetry, Does: parkRetryDoes}},
+		Recommended: ChoiceRetry, Why: parkRetryWhy, Confidence: parkConfidence,
 	}
 }
 

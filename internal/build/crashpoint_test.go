@@ -57,9 +57,9 @@ type crashResult struct {
 	gitCalls int
 }
 
-// crashWindow is a span of the uninterrupted run between two named actions: it opens at the last action from before the
-// first action to, and closes at that action to. A kill after any action in the span, from the action from through
-// the action to, must restart to the uninterrupted rows.
+// crashWindow is a span of the uninterrupted run between two named actions: it closes at the first action to that an
+// action from comes before, and opens at the last action from before it. A kill after any action in the span, from the
+// action from through the action to, must restart to the uninterrupted rows.
 type crashWindow struct {
 	name, from, to string
 }
@@ -72,11 +72,12 @@ func TestCrashPointRestartsToTheUninterruptedRows(t *testing.T) {
 	t.Parallel()
 	want := crashUninterrupted(t)
 	// The windows the brief names: a planner step's start and its turn record, a notice and its told marker, and a
-	// resume prompt and its cleared limit. The run's one routed notice is the limit's. Its tell is a ref move that
-	// carries no park question, so it routes no notice, and its window runs from its write to its told marker.
+	// resume prompt and its cleared limit. The run's one routed notice is the question its second turn asks: the limit
+	// that freed its first turn has a due row that resumes it, so it routes none. Its tell is a ref move for no one, so
+	// it routes no notice, and its window runs from its write to its told marker.
 	windows := []crashWindow{
 		{name: "planner step start to turn record", from: "planner step start", to: "SetTurnStep"},
-		{name: "limit notice route to told marker", from: "notice route", to: "MarkTold"},
+		{name: "question notice route to told marker", from: "notice route", to: "MarkTold"},
 		{name: "ref move tell write to told marker", from: "SetTaskBuildTelling", to: "MarkTellTold"},
 		{name: "resume prompt to cleared limit", from: "resume prompt", to: "resume clear"},
 	}
@@ -96,13 +97,17 @@ func TestCrashPointRestartsToTheUninterruptedRows(t *testing.T) {
 	for _, window := range windows {
 		t.Run(window.name, func(t *testing.T) {
 			t.Parallel()
-			end := slices.Index(want.labels, window.to)
-			if end < 0 {
-				t.Fatalf("the uninterrupted run performs no %q action", window.to)
+			end, start := -1, -1
+			for i, label := range want.labels {
+				if label == window.to {
+					if start = lastBefore(want.labels, window.from, i); start >= 0 {
+						end = i
+						break
+					}
+				}
 			}
-			start := lastBefore(want.labels, window.from, end)
-			if start < 0 {
-				t.Fatalf("the uninterrupted run performs no %q action before %q", window.from, window.to)
+			if end < 0 {
+				t.Fatalf("the uninterrupted run performs no %q action after a %q action", window.to, window.from)
 			}
 			mu.Lock()
 			defer mu.Unlock()

@@ -1,7 +1,7 @@
 // UsagePanel draws a session's usage as the Usage panel does: its list total at list price with its requests and what it
 // was billed, its four token kinds as one bar with a legend, and its model-and-agent rows, largest first, each with billed
 // beside list and a bar of its share. The bar weighs its kinds by dollars when every kind's cost is known, and by tokens
-// otherwise. headless leaves out the head, for a panel in a sheet whose title already names it, as ListPanel does.
+// otherwise. headless leaves out the head, for a panel in a sheet whose title already names it.
 
 import type { UsageSessionTotal } from "./gen/orrery/v1/usage_pb";
 import { dollars, type KindFigure, type KindName, kindsView, modelRows, sessionSum, tokens } from "./usagefigures";

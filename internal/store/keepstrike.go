@@ -229,7 +229,7 @@ func proposedContract(ctx context.Context, queries *sqlcgen.Queries, id string) 
 	if errors.Is(err, ErrNoContract) {
 		_, draftErr := readContractDraft(ctx, queries, id)
 		if draftErr == nil {
-			return ContractListing{}, fmt.Errorf("contract %s is a draft: %w", id, ErrContractState)
+			return ContractListing{}, &ContractStateError{Contract: id, State: ContractDraftState}
 		}
 		if !errors.Is(draftErr, ErrNoDraft) {
 			return ContractListing{}, draftErr
@@ -240,7 +240,7 @@ func proposedContract(ctx context.Context, queries *sqlcgen.Queries, id string) 
 		return ContractListing{}, err
 	}
 	if listing.State != ContractProposed {
-		return ContractListing{}, fmt.Errorf("contract %s is %s: %w", id, listing.State, ErrContractState)
+		return ContractListing{}, &ContractStateError{Contract: id, State: listing.State}
 	}
 	return listing, nil
 }

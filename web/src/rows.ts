@@ -1,4 +1,4 @@
-import type { HeadlessSession, Pane, Session } from "./gen/orrery/v1/orrery_pb";
+import type { ConversationContext, HeadlessSession, Pane, Session } from "./gen/orrery/v1/orrery_pb";
 
 // The kind Epics.Archive takes to archive a row: session for a Sessions.List row, and for a pane with an orrery_id,
 // which archives as the session that id names; headless for a headless session; and none for a pane with no
@@ -14,8 +14,9 @@ export interface Row {
   // session's id for a session or headless row, and empty for a pane with no orrery_id.
   archiveId: string;
   kind: "pane" | "session";
-  // The row's line, which its title draws after its directory: a pane's summary, a headless session's served headline,
-  // or a Sessions.List row's label, which reads 'session' when it is empty.
+  // The conversation's name, which its title draws after its directory: a pane's Pane.label, its stored title, which is
+  // empty until one is written; a headless session's HeadlessSession.label, its stored title or serve's fallback; or a
+  // Sessions.List row's label, which reads 'session' when it is empty. Never the summary or the headline.
   label: string;
   // The directory the row runs in, which its title draws as the last element of its path. Empty for a Sessions.List row.
   project: string;
@@ -24,6 +25,10 @@ export interface Row {
   host: string;
   state: string;
   summary: string;
+  // The conversation's stored summary of what it is about and where it stands, at most two lines: a pane's
+  // Pane.conversationSummary, a Sessions.List row's Session.conversationSummary, or a headless session's
+  // HeadlessSession.conversationSummary. Absent reads as empty, and an empty summary draws no second line.
+  conversationSummary?: string;
   question: string;
   // The pane's question_hash, which answers a waiting question by hash. Empty for a session row.
   questionHash: string;
@@ -46,11 +51,23 @@ export interface Row {
   // The unix seconds serve's ended_at gives when the session ended, or 0 while it runs or when unknown.
   // Absent reads as 0.
   endedAt?: number;
+  // The unix seconds the row's conversation started: a pane's Session with its orrery_id, a Sessions.List row's Session, or
+  // a headless session's HeadlessSession. 0 when unknown, and a pane with no orrery_id reads 0. Absent reads as 0.
+  started?: number;
   // Whether the pane is unbound (Pane.unbound). Absent reads as false, and always false for a session or headless row.
   unbound?: boolean;
   // Whether the row's host does not answer: a pane's Pane.unreachable. Absent reads as false, and a session or headless
   // row is marked by app.tsx from the host status, so it is never set here for one.
   unreachable?: boolean;
+  // The row's context figure, read from its transcript: a Sessions.List row's Session.contextFigure, or a headless
+  // session's HeadlessSession.contextFigure. Absent when none was read, and always absent for a pane row.
+  contextFigure?: ConversationContext;
+}
+
+// figureOf is a session row's context figure as a row carries it: the figure its session read, and no key at all when it
+// read none.
+function figureOf(figure: ConversationContext | undefined): { contextFigure?: ConversationContext } {
+  return figure === undefined ? {} : { contextFigure: figure };
 }
 
 // Panes in a tmux session with this prefix are internal to orrery and are not listed.
@@ -61,8 +78,8 @@ const sessionLabel = "session";
 
 // rowsFrom makes a row of each pane outside orrery's own shells that has a conversation or is unbound, of each session
 // that names no pane, and of each headless session. A pane with no claudeSession and not unbound is a plain shell and
-// makes no row. A row's project is its directory and its label is its line: a pane's summary, a headless session's served
-// headline, or a Sessions.List row's label. A session row is driven by its id, through the session row path,
+// makes no row. A row's project is its directory and its label is its name: a pane's stored title, a headless session's
+// label, or a Sessions.List row's label. A session row is driven by its id, through the session row path,
 // Sessions.WatchConversation and Control.
 export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessSession[] = []): Row[] {
   const archivedSessions = new Map(sessions.map((session) => [session.id, session.archived]));
@@ -84,11 +101,12 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       id: pane.id,
       archiveId: pane.orreryId,
       kind: "pane",
-      label: pane.summary,
+      label: pane.label,
       project: pane.cwd,
       host: pane.host,
       state: pane.state,
       summary: pane.summary,
+      conversationSummary: pane.conversationSummary,
       question: pane.question,
       questionHash: pane.questionHash,
       tool: pane.tool,
@@ -100,6 +118,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       archiveKind: archivable ? "session" : "none",
       ended: owner?.ended ?? false,
       endedAt: owner ? Number(owner.endedAt) : 0,
+      started: owner ? Number(owner.started) : 0,
       unbound: pane.unbound,
       unreachable: pane.unreachable,
     });
@@ -120,6 +139,7 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       host: "",
       state: session.state,
       summary: session.summary,
+      conversationSummary: session.conversationSummary,
       question: session.question,
       questionHash: "",
       tool: "",
@@ -131,7 +151,9 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       archiveKind: "session",
       ended: session.ended,
       endedAt: Number(session.endedAt),
+      started: Number(session.started),
       unbound: false,
+      ...figureOf(session.contextFigure),
     });
   }
   for (const session of headless) {
@@ -142,11 +164,12 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       id: session.id,
       archiveId: session.id,
       kind: "session",
-      label: session.headline,
+      label: session.label,
       project: session.dir,
       host: session.host,
       state: session.state,
       summary: session.summary,
+      conversationSummary: session.conversationSummary,
       question: session.question,
       questionHash: "",
       tool: "",
@@ -158,7 +181,9 @@ export function rowsFrom(panes: Pane[], sessions: Session[], headless: HeadlessS
       archiveKind: "headless",
       ended: session.ended,
       endedAt: Number(session.endedAt),
+      started: Number(session.started),
       unbound: false,
+      ...figureOf(session.contextFigure),
     });
   }
   return rows;

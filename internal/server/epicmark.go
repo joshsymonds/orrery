@@ -39,7 +39,6 @@ const (
 	taskStatusIntegrated = "integrated"
 	releaseStepFailed    = "failed"
 	phaseEndedWithGaps   = "ended_with_gaps"
-	epicPhaseMetAtBase   = "met_at_base"
 )
 
 // markTask is a task as the Requirement states and the center read it: the label its labeled steps carry, its status,
@@ -203,7 +202,7 @@ func asksOwner(resp *orreryv1.EpicsGetResponse, stored *enginev1.StoredEpic) boo
 // keeps unexported, so it is repeated here.
 func endedPhase(phase string) bool {
 	switch phase {
-	case epicPhaseMetAtBase, "clean", phaseEndedWithGaps, epicPhaseReleased, epicPhaseDone, "stopped":
+	case "clean", phaseEndedWithGaps, epicPhaseReleased, epicPhaseDone, "stopped":
 		return true
 	}
 	return store.IsClosedPhase(phase)

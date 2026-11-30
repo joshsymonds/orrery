@@ -57,7 +57,7 @@ func TestSendBackHistoryPromptShowsOnlyTheCurrentLadder(t *testing.T) {
 		}
 	}
 
-	prompt, err := Prompt(epicOf(t, s), 2, nil, nil, nil, Held{})
+	prompt, err := Prompt(epicOf(t, s), 2, nil, nil, nil, Held{}, store.ParkHistory{})
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}

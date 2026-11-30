@@ -59,8 +59,8 @@ class FakeConnect {
     this.finish(index, envelope(2, {}));
   }
 
-  fail(index: number): void {
-    this.finish(index, envelope(2, { error: { code: "unavailable", message: "stream failed" } }));
+  fail(index: number, code: string = "unavailable", message: string = "stream failed"): void {
+    this.finish(index, envelope(2, { error: { code, message } }));
   }
 
   // answer sends a unary call its page.
@@ -149,10 +149,6 @@ function clientsSpying(fake: FakeConnect): { clients: ReturnType<typeof createCl
   return { clients, asks };
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 // settle lets the work already queued run, so a page that is to be dropped has been dropped before a test checks. A
 // page's handler runs in the promise jobs a response queues, and each setImmediate turn runs every job queued
 // before it. It waits on no time, so no test here reads a clock.
@@ -169,12 +165,13 @@ function texts(conversation: Conversation | undefined): string[] {
 test("a pane row streams its conversation, and onChange receives each delta folded in", async (t) => {
   const fake = new FakeConnect();
   const seen: Conversation[] = [];
-  const row: Followed = { kind: "pane", id: "%1" };
-  const { stop } = follow(clientsFor(fake), row, (conversation) => seen.push(conversation), retryMs);
+  const row: Followed = { kind: "pane", id: "%1", host: "vermissian" };
+  const { stop } = follow(clientsFor(fake), row, (conversation) => seen.push(conversation), { retryMs });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request");
     assert.equal(fake.served[0].path, panesPath);
     assert.equal(fake.served[0].body.pane, "%1");
+    assert.equal(fake.served[0].body.host, "vermissian", "the pane stream did not name the pane's host");
     assert.equal(fake.served[0].body.transcript ?? "", "");
     assert.equal(Number(fake.served[0].body.after ?? 0), 0);
 
@@ -218,10 +215,9 @@ test("a stream that ends or fails reconnects after retryMs with the held transcr
   const seen: Conversation[] = [];
   const { stop } = follow(
     clientsFor(fake),
-    { kind: "pane", id: "%1" },
+    { kind: "pane", id: "%1", host: "vermissian" },
     (conversation) => seen.push(conversation),
-    retryMs,
-    held.schedule,
+    { retryMs, schedule: held.schedule },
   );
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request");
@@ -236,6 +232,7 @@ test("a stream that ends or fails reconnects after retryMs with the held transcr
     await until(t.signal, () => fake.served.length === 2, "the reconnect after a clean end");
     assert.equal(fake.served[1].path, panesPath);
     assert.equal(fake.served[1].body.pane, "%1");
+    assert.equal(fake.served[1].body.host, "vermissian", "the reconnect did not name the pane's host");
     assert.equal(fake.served[1].body.transcript, "t1");
     assert.equal(Number(fake.served[1].body.after), 3);
 
@@ -259,7 +256,7 @@ test("a stream that ends or fails reconnects after retryMs with the held transcr
 test("a session row streams through Sessions.WatchConversation with its id", async (t) => {
   const fake = new FakeConnect();
   const seen: Conversation[] = [];
-  const { stop } = follow(clientsFor(fake), { kind: "session", id: "s1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop } = follow(clientsFor(fake), { kind: "session", id: "s1", host: "" }, (conversation) => seen.push(conversation), { retryMs });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request");
     assert.equal(fake.served[0].path, sessionsPath);
@@ -282,34 +279,71 @@ test("a session row streams through Sessions.WatchConversation with its id", asy
 
 test("after stop, onChange is not called and no request is made", async (t) => {
   const fake = new FakeConnect();
+  const held = new HeldSchedule();
   const seen: Conversation[] = [];
-  const { stop } = follow(clientsFor(fake), { kind: "pane", id: "%1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop } = follow(
+    clientsFor(fake),
+    { kind: "pane", id: "%1", host: "vermissian" },
+    (conversation) => seen.push(conversation),
+    { retryMs, schedule: held.schedule },
+  );
   await until(t.signal, () => fake.served.length === 1, "the first request");
   fake.emit(0, { transcript: "t1", seq: "3", reset: true, items: [{ kind: "assistant", text: "one" }] });
   await until(t.signal, () => seen.length === 1, "the reset delta");
 
   stop();
   fake.emit(0, { transcript: "t1", seq: "4", items: [{ kind: "assistant", text: "two" }] });
-  await sleep(retryMs * 3);
+  await settle();
   assert.equal(seen.length, 1);
   assert.equal(fake.served.length, 1);
+  assert.equal(held.waits.length, 0, "a stopped follow armed a retry");
 });
 
 test("stop cancels a pending retry", async (t) => {
   const fake = new FakeConnect();
+  const held = new HeldSchedule();
   const seen: Conversation[] = [];
-  const { stop } = follow(clientsFor(fake), { kind: "pane", id: "%1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop } = follow(
+    clientsFor(fake),
+    { kind: "pane", id: "%1", host: "vermissian" },
+    (conversation) => seen.push(conversation),
+    { retryMs, schedule: held.schedule },
+  );
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request");
     fake.emit(0, { transcript: "t1", seq: "3", reset: true, items: [{ kind: "assistant", text: "one" }] });
     await until(t.signal, () => seen.length === 1, "the reset delta");
     fake.fail(0);
 
-    await sleep(10);
+    await until(t.signal, () => held.waits.length === 1, "the retry wait after the failure");
     stop();
-    await sleep(retryMs * 3);
+    assert.equal(held.waits[0].cancelled, true, "stop left the pending retry armed");
+    await settle();
     assert.equal(fake.served.length, 1);
     assert.equal(seen.length, 1);
+  } finally {
+    stop();
+  }
+});
+
+test("a stream refused as invalid_argument is reported through onRefused and not retried", async (t) => {
+  // The forced order: the refusal must reach onRefused before any retry wait is armed, and none is armed after it.
+  const fake = new FakeConnect();
+  const held = new HeldSchedule();
+  const refusals: string[] = [];
+  const { stop } = follow(clientsFor(fake), { kind: "pane", id: "%1", host: "vermissian" }, () => {}, {
+    retryMs,
+    schedule: held.schedule,
+    onRefused: (reason) => refusals.push(reason),
+  });
+  try {
+    await until(t.signal, () => fake.served.length === 1, "the first request");
+    fake.fail(0, "invalid_argument", "pane call names no host");
+    await until(t.signal, () => refusals.length === 1, "the refusal");
+    assert.deepEqual(refusals, ["pane call names no host"]);
+    await settle();
+    assert.equal(held.waits.length, 0, "a refused stream armed a retry");
+    assert.equal(fake.served.length, 1, "a refused stream was asked for again");
   } finally {
     stop();
   }
@@ -319,7 +353,7 @@ test("older asks a session for the page before its reset's oldest, and prepends 
   const fake = new FakeConnect();
   const { clients, asks } = clientsSpying(fake);
   const seen: Conversation[] = [];
-  const { stop, older } = follow(clients, { kind: "session", id: "s1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop, older } = follow(clients, { kind: "session", id: "s1", host: "" }, (conversation) => seen.push(conversation), { retryMs });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
     fake.emit(0, {
@@ -357,7 +391,7 @@ test("older asks a pane for the page before its reset's oldest, with the held tr
   const fake = new FakeConnect();
   const { clients, asks } = clientsSpying(fake);
   const seen: Conversation[] = [];
-  const { stop, older } = follow(clients, { kind: "pane", id: "%1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop, older } = follow(clients, { kind: "pane", id: "%1", host: "vermissian" }, (conversation) => seen.push(conversation), { retryMs });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
     fake.emit(0, {
@@ -374,6 +408,7 @@ test("older asks a pane for the page before its reset's oldest, with the held tr
     assert.equal(asks.length, 1);
     assert.equal(fake.olderCalls()[0].path, panesOlderPath);
     assert.equal(fake.olderCalls()[0].body.pane, "%1");
+    assert.equal(fake.olderCalls()[0].body.host, "vermissian", "the older page did not name the pane's host");
     assert.equal(fake.olderCalls()[0].body.transcript, "t1");
     assert.equal(Number(fake.olderCalls()[0].body.before), 120);
   } finally {
@@ -385,7 +420,7 @@ test("older chains pages back until more is false, and then asks no more", async
   const fake = new FakeConnect();
   const { clients, asks } = clientsSpying(fake);
   const seen: Conversation[] = [];
-  const { stop, older } = follow(clients, { kind: "pane", id: "%1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop, older } = follow(clients, { kind: "pane", id: "%1", host: "vermissian" }, (conversation) => seen.push(conversation), { retryMs });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
     fake.emit(0, { transcript: "t1", seq: "3", reset: true, oldest: "120", items: [{ kind: "assistant", text: "c" }] });
@@ -416,7 +451,7 @@ test("older chains pages back until more is false, and then asks no more", async
 test("older does nothing before a delta is held", () => {
   const fake = new FakeConnect();
   const { clients, asks } = clientsSpying(fake);
-  const { stop, older } = follow(clients, { kind: "session", id: "s1" }, () => {}, retryMs);
+  const { stop, older } = follow(clients, { kind: "session", id: "s1", host: "" }, () => {}, { retryMs });
   try {
     older();
     assert.equal(asks.length, 0);
@@ -429,7 +464,7 @@ test("older does nothing after stop, and a page that answers after stop is dropp
   const fake = new FakeConnect();
   const { clients, asks } = clientsSpying(fake);
   const seen: Conversation[] = [];
-  const { stop, older } = follow(clients, { kind: "pane", id: "%1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop, older } = follow(clients, { kind: "pane", id: "%1", host: "vermissian" }, (conversation) => seen.push(conversation), { retryMs });
   await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
   fake.emit(0, { transcript: "t1", seq: "3", reset: true, oldest: "120", items: [{ kind: "assistant", text: "c" }] });
   await until(t.signal, () => seen.length === 1, "the reset delta", { step: turn });
@@ -453,7 +488,7 @@ test("a page that answers after a reset moved the held oldest is dropped", async
   const fake = new FakeConnect();
   const { clients } = clientsSpying(fake);
   const seen: Conversation[] = [];
-  const { stop, older } = follow(clients, { kind: "pane", id: "%1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop, older } = follow(clients, { kind: "pane", id: "%1", host: "vermissian" }, (conversation) => seen.push(conversation), { retryMs });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
     fake.emit(0, { transcript: "t1", seq: "3", reset: true, oldest: "120", items: [{ kind: "assistant", text: "c" }] });
@@ -479,7 +514,7 @@ test("only one older page is in flight at a time", async (t) => {
   const fake = new FakeConnect();
   const { clients, asks } = clientsSpying(fake);
   const seen: Conversation[] = [];
-  const { stop, older } = follow(clients, { kind: "session", id: "s1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop, older } = follow(clients, { kind: "session", id: "s1", host: "" }, (conversation) => seen.push(conversation), { retryMs });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
     fake.emit(0, { transcript: "s-t", seq: "7", reset: true, oldest: "9", items: [{ kind: "assistant", text: "nine" }] });
@@ -504,7 +539,7 @@ test("failed_precondition ends the history, and no page is asked for after it", 
   const fake = new FakeConnect();
   const { clients, asks } = clientsSpying(fake);
   const seen: Conversation[] = [];
-  const { stop, older } = follow(clients, { kind: "pane", id: "%1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop, older } = follow(clients, { kind: "pane", id: "%1", host: "vermissian" }, (conversation) => seen.push(conversation), { retryMs });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
     fake.emit(0, { transcript: "t1", seq: "3", reset: true, oldest: "120", items: [{ kind: "assistant", text: "c" }] });
@@ -528,7 +563,7 @@ test("another failure leaves more set, so a later call asks again", async (t) =>
   const fake = new FakeConnect();
   const { clients, asks } = clientsSpying(fake);
   const seen: Conversation[] = [];
-  const { stop, older } = follow(clients, { kind: "session", id: "s1" }, (conversation) => seen.push(conversation), retryMs);
+  const { stop, older } = follow(clients, { kind: "session", id: "s1", host: "" }, (conversation) => seen.push(conversation), { retryMs });
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
     fake.emit(0, { transcript: "s-t", seq: "7", reset: true, oldest: "9", items: [{ kind: "assistant", text: "nine" }] });
@@ -555,10 +590,9 @@ test("RenderOnce: a keepalive delta calls no onChange, and the next reconnect re
   const seen: Conversation[] = [];
   const { stop } = follow(
     clientsFor(fake),
-    { kind: "pane", id: "%1" },
+    { kind: "pane", id: "%1", host: "vermissian" },
     (conversation) => seen.push(conversation),
-    retryMs,
-    held.schedule,
+    { retryMs, schedule: held.schedule },
   );
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });
@@ -590,9 +624,9 @@ test("a delta with no items reaches onChange when it changes the unfinished set,
   const seen: Conversation[] = [];
   const { stop } = follow(
     clientsFor(fake),
-    { kind: "session", id: "s1" },
+    { kind: "session", id: "s1", host: "" },
     (conversation) => seen.push(conversation),
-    retryMs,
+    { retryMs },
   );
   try {
     await until(t.signal, () => fake.served.length === 1, "the first request", { step: turn });

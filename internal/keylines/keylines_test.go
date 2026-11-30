@@ -9,8 +9,8 @@ import (
 	"unicode/utf8"
 )
 
-// loadLine is the line scripts/gate-remote.sh prints as it starts a command here, with the load and CPU count.
-const loadLine = "gate-remote: running just check here (no box; load 139.20 121.48 131.33, nproc 32)"
+// headLine is a line a runner that wraps a gate prints as it starts the gate, with where it runs and the load there.
+const headLine = "runner: running just check here (no box; load 139.20 121.48 131.33, nproc 32)"
 
 // collect returns the key lines c keeps once each of writes has been written to one Writer of c in turn and the
 // Writer flushed.
@@ -26,16 +26,12 @@ func collect(writes ...string) []string {
 	return c.Lines()
 }
 
-// TestKeyNamesTheGateRemoteAndFailureLines: each shape of gate-remote and failure line is a key line, read without
-// its terminal escapes and with each part a carriage return ends read as a line, and the other lines of a gate's output
-// are not.
-func TestKeyNamesTheGateRemoteAndFailureLines(t *testing.T) {
+// TestFailureNamesTheFailureLines: each shape of failure line, of Go, Gradle and Kotlin, TypeScript, node:test, just
+// and the system, is a failure line, read without its terminal escapes and with each part a carriage return ends read
+// as a line, and the other lines of a gate's output, a wrapper's lines about where it runs included, are not.
+func TestFailureNamesTheFailureLines(t *testing.T) {
 	t.Parallel()
 	for _, line := range []string{
-		loadLine,
-		"gate-remote: running just check on orrery@orrery-gate-khw (load 3.10 2.00 1.50, nproc 64)",
-		"gate-remote: just check exited 124 after 647s here",
-		"gate-remote: orrery@orrery-gate-lqz did not answer; waiting for an orrery-gate box (log: /run/x.log)",
 		"--- FAIL: TestX (0.10s)",
 		"    --- FAIL: TestX/sub (0.00s)",
 		"    b_test.go:12: got 1, want 2",
@@ -63,23 +59,24 @@ func TestKeyNamesTheGateRemoteAndFailureLines(t *testing.T) {
 		"\x1b[31m--- FAIL: TestColored (0.01s)\x1b[0m",
 		"building 3/9\r--- FAIL: TestAfterProgress (0.02s)",
 	} {
-		if !Key(line) {
-			t.Errorf("Key(%q) = false, want a key line", line)
+		if !Failure(line) {
+			t.Errorf("Failure(%q) = false, want a failure line", line)
 		}
 	}
 	for _, line := range []string{
 		"",
 		"ok  \tgithub.com/joshsymonds/orrery/internal/store\t47.378s\tcoverage: 14.7% of statements",
-		"    gate-remote: running bash -c x on orrery@fake-box (load 66.79 126.85 158.07, nproc 32)",
+		headLine,
+		"gate-remote: running just check on orrery@orrery-gate-khw (load 3.10 2.00 1.50, nproc 64)",
+		"gate-remote: just check exited 124 after 647s here",
 		"golangci-lint run",
-		"scripts/gate-remote.sh just check",
 		"=== RUN   TestX",
 		"FAILURES are counted below",
 		"✓ Building devenv-shell in 129ms",
 		"the gate was killed by its limit",
 	} {
-		if Key(line) {
-			t.Errorf("Key(%q) = true, want no key line", line)
+		if Failure(line) {
+			t.Errorf("Failure(%q) = true, want no failure line", line)
 		}
 	}
 }
@@ -95,25 +92,26 @@ func TestWriterSplitsLinesAcrossWrites(t *testing.T) {
 			t.Fatalf("Write(%q) = %d, %v; want %d, nil", write, n, err, len(write))
 		}
 	}
-	if got, want := c.Lines(), []string{"--- FAIL: TestX (0.10s)"}; !slices.Equal(got, want) {
-		t.Errorf("Lines() before Flush = %q, want %q: the unterminated line waits for its end", got, want)
+	before := []string{"ok  \tpkg\t1s", "--- FAIL: TestX (0.10s)", "ok"}
+	if got := c.Lines(); !slices.Equal(got, before) {
+		t.Errorf("Lines() before Flush = %q, want %q: the unterminated line waits for its end", got, before)
 	}
 	w.Flush()
-	if got, want := c.Lines(), []string{"--- FAIL: TestX (0.10s)", "FAIL\tpkg"}; !slices.Equal(got, want) {
+	if got, want := c.Lines(), append(slices.Clone(before), "FAIL\tpkg"); !slices.Equal(got, want) {
 		t.Errorf("Lines() after Flush = %q, want %q", got, want)
 	}
 	w.Flush()
-	if got := c.Lines(); len(got) != 2 {
-		t.Errorf("Lines() after a second Flush = %q, want the same two lines", got)
+	if got := c.Lines(); len(got) != 4 {
+		t.Errorf("Lines() after a second Flush = %q, want the same four lines", got)
 	}
 }
 
 // TestLongLineKeepsItsStartAndEnd: a line longer than LineMax keeps its start and its end around the cut mark, in at
-// most LineMax bytes, however it was written, so a gate-remote line keeps both its command and its load. The word that
+// most LineMax bytes, however it was written, so a wrapper's line keeps both its command and its load. The word that
 // runs into the cut on either side is left out whole.
 func TestLongLineKeepsItsStartAndEnd(t *testing.T) {
 	t.Parallel()
-	start := "gate-remote: running just check here (no orrery-gate box could come up:"
+	start := "runner: running just check here (no gate box could come up:"
 	// The token starts 6 bytes before the end of the start the line keeps, so the cut runs into it.
 	line := start + " " + strings.Repeat("w", cutHalf-8-len(start)) + " ghp_EXAMPLE0123456789abcdefABCDEF0123" +
 		strings.Repeat(" more", 400) + "; load 16.56 28.07 22.10, nproc 32)"
@@ -150,41 +148,54 @@ func TestLongLineCutKeepsWholeRunes(t *testing.T) {
 	}
 }
 
-// TestCollectorKeepsTheFirstAndLastGateRemoteLines: of many gate-remote lines, the first remoteFirst and the last
-// remoteLast are kept, in order among the failure lines.
-func TestCollectorKeepsTheFirstAndLastGateRemoteLines(t *testing.T) {
+// TestCollectorKeepsTheHeadOfEachStream: of each stream, the first HeadLines lines that are not blank are kept whatever
+// they say, and after them only failure lines, so a wrapper's line about where the gate runs is kept from either stream.
+func TestCollectorKeepsTheHeadOfEachStream(t *testing.T) {
 	t.Parallel()
-	var writes []string
-	for i := 1; i <= 10; i++ {
-		writes = append(writes, fmt.Sprintf("gate-remote: line %d\n", i))
-		if i == 3 {
-			writes = append(writes, "--- FAIL: TestMiddle (0.01s)\n")
+	var c Collector
+	stderr, stdout := c.Writer(), c.Writer()
+	write := func(w *Writer, text string) {
+		if _, err := w.Write([]byte(text)); err != nil {
+			t.Fatalf("Write: %v", err)
 		}
 	}
-	got := collect(writes...)
-	want := []string{
-		"gate-remote: line 1", "gate-remote: line 2", "gate-remote: line 3", "--- FAIL: TestMiddle (0.01s)",
-		"gate-remote: line 4", "gate-remote: line 5", "gate-remote: line 6", "gate-remote: line 9",
-		"gate-remote: line 10",
+	write(stderr, "\n   \n"+headLine+"\n")
+	for i := 2; i <= 10; i++ {
+		write(stderr, fmt.Sprintf("setup %d\n", i))
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("Lines() = %q, want %q", got, want)
+	write(stderr, "--- FAIL: TestLate (0.01s)\n")
+	for i := 1; i <= 9; i++ {
+		write(stdout, fmt.Sprintf("out %d\n", i))
+	}
+	var want []string
+	want = append(want, headLine)
+	for i := 2; i <= HeadLines; i++ {
+		want = append(want, fmt.Sprintf("setup %d", i))
+	}
+	want = append(want, "--- FAIL: TestLate (0.01s)")
+	for i := 1; i <= HeadLines; i++ {
+		want = append(want, fmt.Sprintf("out %d", i))
+	}
+	if got := c.Lines(); !slices.Equal(got, want) {
+		t.Errorf("Lines() = %q, want %q: each stream's first %d lines that are not blank, then its failures",
+			got, want, HeadLines)
 	}
 }
 
-// TestCollectorKeepsTheNewestFailureLinesThatFit: failure lines fill the room the gate-remote lines leave, newest first,
-// up to MaxLines lines and MaxBytes bytes.
+// TestCollectorKeepsTheNewestFailureLinesThatFit: failure lines fill the room the head lines leave, newest first, up
+// to MaxLines lines and MaxBytes bytes, so a long output keeps both its head and its newest failures.
 func TestCollectorKeepsTheNewestFailureLinesThatFit(t *testing.T) {
 	t.Parallel()
-	writes := []string{loadLine + "\n"}
+	writes := []string{headLine + "\n"}
 	for i := range 100 {
 		writes = append(writes, fmt.Sprintf("FAIL: check %03d\n", i))
 	}
 	got := collect(writes...)
-	if len(got) != MaxLines || got[0] != loadLine || got[1] != "FAIL: check 037" ||
-		got[MaxLines-1] != "FAIL: check 099" {
-		t.Errorf("Lines() = %d lines from %q to %q, want %d: the load line, then checks 037 to 099", len(got),
-			got[0], got[len(got)-1], MaxLines)
+	// The head is the first line and checks 000 to 006; the newest failures fill the other 56 lines, 044 to 099.
+	if len(got) != MaxLines || got[0] != headLine || got[HeadLines-1] != "FAIL: check 006" ||
+		got[HeadLines] != "FAIL: check 044" || got[MaxLines-1] != "FAIL: check 099" {
+		t.Errorf("Lines() = %d lines %q, want %d: the head line, checks 000 to 006, then checks 044 to 099", len(got),
+			got, MaxLines)
 	}
 
 	long := strings.Repeat("x", 490)
@@ -197,23 +208,97 @@ func TestCollectorKeepsTheNewestFailureLinesThatFit(t *testing.T) {
 	for _, line := range got {
 		used += len(line) + 1
 	}
-	if used > MaxBytes || got[0] != loadLine || !strings.HasPrefix(got[1], "FAIL: 24 ") ||
+	// Each long failure line takes 500 bytes. The head takes the head line and lines 00 to 06, and the newest of the
+	// rest fill what room is left.
+	lineSize := len(fmt.Sprintf("FAIL: %02d %s", 0, long)) + 1
+	room := MaxBytes - (len(headLine) + 1) - (HeadLines-1)*lineSize
+	oldest := 40 - room/lineSize
+	if used > MaxBytes || got[0] != headLine || !strings.HasPrefix(got[HeadLines-1], "FAIL: 06 ") ||
+		!strings.HasPrefix(got[HeadLines], fmt.Sprintf("FAIL: %02d ", oldest)) ||
 		!strings.HasPrefix(got[len(got)-1], "FAIL: 39 ") {
-		t.Errorf("Lines() = %d lines holding %d bytes, from %.12q, %.12q to %.12q; want at most %d bytes: the load "+
-			"line, then the newest that fit, 24 to 39", len(got), used, got[0], got[1], got[len(got)-1], MaxBytes)
+		t.Errorf("Lines() = %d lines holding %d bytes, from %.12q, %.12q, %.12q to %.12q; want at most %d bytes: the "+
+			"head line, 00 to 06, then the newest that fit, %02d to 39", len(got), used, got[0], got[HeadLines-1],
+			got[HeadLines], got[len(got)-1], MaxBytes, oldest)
 	}
 }
 
-// TestCollectorCountsARepeatedFailureLineOnce: a failure line equal to one kept already is kept once, at its newest
-// place.
+// TestHeadLinesLeaveRoomForTheFailureLines: two streams each begin with eight lines of LineMax bytes, so their heads
+// alone would take more than MaxBytes. The head lines stop at HeadBytes, and the newest failure lines still fill the
+// rest of the room.
+func TestHeadLinesLeaveRoomForTheFailureLines(t *testing.T) {
+	t.Parallel()
+	var c Collector
+	long := strings.Repeat("h", LineMax-2)
+	for _, stream := range []string{"o", "e"} {
+		w := c.Writer()
+		for i := range HeadLines {
+			fmt.Fprintf(w, "%s%d%s\n", stream, i, long[:len(long)-1])
+		}
+		for i := range 4 {
+			fmt.Fprintf(w, "FAIL: %s check %d\n", stream, i)
+		}
+		w.Flush()
+	}
+	got := c.Lines()
+	head, failures := 0, 0
+	for _, line := range got {
+		if strings.HasPrefix(line, "FAIL: ") {
+			failures++
+			continue
+		}
+		head += len(line) + 1
+	}
+	if head > HeadBytes || failures != 8 {
+		t.Errorf("Lines() keep %d bytes of head lines and %d failure lines, want at most %d bytes of head and all 8 "+
+			"failure lines", head, failures, HeadBytes)
+	}
+}
+
+// TestEachStreamsHeadKeepsItsShare: the first stream begins with eight lines of LineMax bytes, enough to fill HeadBytes
+// alone, and the second with one short line. The second stream's head line is still kept, since each stream's head
+// takes no more than its share.
+func TestEachStreamsHeadKeepsItsShare(t *testing.T) {
+	t.Parallel()
+	var c Collector
+	first, second := c.Writer(), c.Writer()
+	long := strings.Repeat("h", LineMax-3)
+	for i := range HeadLines {
+		fmt.Fprintf(first, "o%d%s\n", i, long)
+	}
+	fmt.Fprintf(second, "gate-runner: running on box-1 (load 3.2, nproc 64)\n")
+	first.Flush()
+	second.Flush()
+	got := c.Lines()
+	if !slices.Contains(got, "gate-runner: running on box-1 (load 3.2, nproc 64)") {
+		t.Errorf("Lines() = %d lines, without the second stream's head line", len(got))
+	}
+	firstBytes := 0
+	for _, line := range got {
+		if strings.HasPrefix(line, "o") {
+			firstBytes += len(line) + 1
+		}
+	}
+	if firstBytes > HeadBytes/2 {
+		t.Errorf("the first stream's head keeps %d bytes, want at most its share %d", firstBytes, HeadBytes/2)
+	}
+}
+
+// TestCollectorCountsARepeatedFailureLineOnce: a failure line after the head equal to one kept already is kept once, at
+// its newest place, and an output of blank lines keeps nothing.
 func TestCollectorCountsARepeatedFailureLineOnce(t *testing.T) {
 	t.Parallel()
-	got := collect("FAIL\n", "--- FAIL: TestA (0.00s)\n", "FAIL\n")
-	if want := []string{"--- FAIL: TestA (0.00s)", "FAIL"}; !slices.Equal(got, want) {
+	writes := make([]string, 0, HeadLines+4)
+	want := make([]string, 0, HeadLines+2)
+	for i := range HeadLines {
+		writes = append(writes, fmt.Sprintf("setup %d\n", i))
+		want = append(want, fmt.Sprintf("setup %d", i))
+	}
+	got := collect(append(writes, "FAIL\n", "ok\n", "--- FAIL: TestA (0.00s)\n", "FAIL\n")...)
+	if want := append(want, "--- FAIL: TestA (0.00s)", "FAIL"); !slices.Equal(got, want) {
 		t.Errorf("Lines() = %q, want %q", got, want)
 	}
-	if got := collect("ok\n"); got != nil {
-		t.Errorf("Lines() of an output with no key line = %q, want nil", got)
+	if got := collect("\n", "  \t\n", "\x1b[0m\n"); got != nil {
+		t.Errorf("Lines() of an output of blank lines = %q, want nil", got)
 	}
 }
 
@@ -249,12 +334,12 @@ func TestCollectorTakesStreamsAtOnce(t *testing.T) {
 }
 
 // TestCapHoldsLinesToTheCaps: Cap returns a Collector's lines as they are, keeps every other line within the same caps,
-// a line that is not a gate-remote line counting as a failure line, cuts a long line, reads a line with newlines as the
-// lines they end, and leaves a blank line out.
+// its first HeadLines lines as the head and the newest of the rest that fit, cuts a long line, reads a line with
+// newlines as the lines they end, and leaves a blank line out.
 func TestCapHoldsLinesToTheCaps(t *testing.T) {
 	t.Parallel()
 	writes := make([]string, 0, 82)
-	writes = append(writes, loadLine+"\n", "--- FAIL: TestX (0.10s)\n")
+	writes = append(writes, headLine+"\n", "--- FAIL: TestX (0.10s)\n")
 	for i := range 80 {
 		writes = append(writes, fmt.Sprintf("FAIL: check %03d\n", i))
 	}
@@ -273,8 +358,10 @@ func TestCapHoldsLinesToTheCaps(t *testing.T) {
 	for i := range 100 {
 		many = append(many, fmt.Sprintf("line %03d", i))
 	}
-	if got := Cap(many); len(got) != MaxLines || got[0] != "line 036" {
-		t.Errorf("Cap() of 100 lines = %d lines from %q, want the newest %d", len(got), got[0], MaxLines)
+	if got := Cap(many); len(got) != MaxLines || got[0] != "line 000" || got[HeadLines-1] != "line 007" ||
+		got[HeadLines] != "line 044" || got[MaxLines-1] != "line 099" {
+		t.Errorf("Cap() of 100 lines = %d lines %q, want the first %d and then the newest, 044 to 099", len(got), got,
+			HeadLines)
 	}
 }
 

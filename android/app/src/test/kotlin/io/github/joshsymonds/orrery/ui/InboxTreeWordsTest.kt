@@ -1,5 +1,6 @@
 package io.github.joshsymonds.orrery.ui
 
+import io.github.joshsymonds.orrery.api.ContractLeftRow
 import io.github.joshsymonds.orrery.api.ContractRow
 import io.github.joshsymonds.orrery.api.EpicBuildTaskRow
 import io.github.joshsymonds.orrery.api.EpicDetail
@@ -113,14 +114,16 @@ class InboxTreeWordsTest {
         state: String = "proposed",
         version: Long = 3L,
         changed: Long = now - 180,
+        care: String = "",
+        openDecisions: Long = 0L,
     ) = ContractRow(
         id = "lighthouse/tide-alerts",
         repository = "/home/user/lighthouse",
         title = "tide alerts",
-        care = "",
+        care = care,
         state = state,
         version = version,
-        openDecisions = 0L,
+        openDecisions = openDecisions,
         conversation = "conv-1",
         created = 0L,
         changed = changed,
@@ -355,24 +358,65 @@ class InboxTreeWordsTest {
         assertEquals(CentreTone.ATTENTION, words.mark?.centre?.tone)
     }
 
+    // Re-specified for round 8 (D6, D7): a contract's row says its care, not its age, as D.row's "contract · proposed ·
+    // serious care", and with nothing left it is ready for you to read and accept. The old reading said "· 3 min ago" and
+    // "waits to be read and accepted".
     @Test
-    fun aProposedContractReadsItsNameVersionAgeAndWaitsToBeAccepted() {
-        val words = epicRowWords(ContractNode(contract()), now)
+    fun aProposedContractReadsItsNameVersionCareAndIsReadyToBeAccepted() {
+        val words = epicRowWords(ContractNode(contract(care = "serious")), now)
 
         assertEquals("tide-alerts", words.name)
-        assertEquals("v3", words.count)
-        assertEquals("contract · proposed · 3 min ago", words.words)
-        assertEquals("waits to be read and accepted", words.blocker)
+        assertEquals("v3", words.version)
+        assertEquals("contract · proposed · serious care", words.words)
+        assertEquals("ready for you to read and accept", words.blocker)
         assertNull(words.mark)
     }
 
+    @Test
+    fun aContractSetAsideReadsSetAsideAndAsksNothing() {
+        val words = epicRowWords(ContractNode(contract(state = "set_aside")), now)
+
+        assertEquals("contract · set aside", words.words)
+        assertEquals("", words.blocker)
+    }
+
+    @Test
+    fun aProposedContractsBlockerNamesWhatIsLeft() {
+        val left = listOf(
+            ContractLeftRow(kind = "decision", ref = "D1"),
+            ContractLeftRow(kind = "addition", ref = "A1"),
+            ContractLeftRow(kind = "not_shown", ref = "S2"),
+            ContractLeftRow(kind = "question", ref = "Q1"),
+        )
+        val node = ContractNode(contract(openDecisions = 1L), left = left)
+
+        assertEquals("1 decision · 2 questions · 1 added row · a step that cannot be undone", epicRowWords(node, now, questions = 2).blocker)
+    }
+
+    @Test
+    fun aProposedContractWhoseLeftIsNotReadNamesItsDecisionsAndQuestions() {
+        val node = ContractNode(contract(openDecisions = 2L))
+
+        assertEquals("2 decisions · 1 question", epicRowWords(node, now, questions = 1).blocker)
+    }
+
+    // Re-specified for round 8 (D6): an epic carrying a proposed contract reads as the contract, with its care and no age.
     @Test
     fun anEpicCarryingAProposedContractReadsAsTheContract() {
         val words = epicWords(node(contract = contract()))
 
         assertEquals("tide-alerts", words.name)
-        assertEquals("contract · proposed · 3 min ago", words.words)
+        assertEquals("contract · proposed", words.words)
         assertNull(words.mark)
+    }
+
+    @Test
+    fun anEpicThatEndedWithGapsSaysSoLiveOrEnded() {
+        val live = epic(outcome = "ended_with_gaps")
+        val ended = epic(outcome = "ended_with_gaps", live = false)
+
+        assertEquals("ended with gaps · 49 min", epicWords(node(epic = live, detail = detail(epic = live))).words)
+        assertEquals("ended with gaps · 49 min ago", epicWords(node(epic = ended, detail = detail(epic = ended))).words)
     }
 
     @Test

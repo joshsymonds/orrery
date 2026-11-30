@@ -51,6 +51,22 @@
           },
           "change": {
             "type": "string"
+          },
+          "affects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["contract", "row"],
+              "properties": {
+                "contract": {
+                  "type": "string"
+                },
+                "row": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -90,11 +106,42 @@
           },
           "text": {
             "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "change": {
+            "type": "string"
+          },
+          "affects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["contract", "row"],
+              "properties": {
+                "contract": {
+                  "type": "string"
+                },
+                "row": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
     },
     "evidence_and_coverage": {
+      "type": "string"
+    },
+    "not_inspected": {
+      "type": "string"
+    },
+    "asks_for": {
+      "type": "string"
+    },
+    "blocked_on": {
       "type": "string"
     }
   }

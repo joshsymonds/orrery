@@ -27,7 +27,7 @@ const noticesSeenPath = "/orrery.v1.Notices/Seen";
 const noticesListPath = "/orrery.v1.Notices/List";
 const apiRow = "pane:box:%1";
 const webRow = "pane:box:%2";
-const limitKey = "five-hour@1800000000";
+const alertKey = "five-hour-alert";
 // clockSeconds is the page's instant in unix seconds, which the age test sets on the mocked clock.
 const clockSeconds = 1_800_000_000;
 // A poll interval far longer than any test waits, so the rows load once, when the page starts.
@@ -213,7 +213,7 @@ function rowOf(root: HTMLElement, title: string): HTMLElement | undefined {
   return stackRows(root).find((row) => row.querySelector(".b")?.textContent === `${title} body`);
 }
 
-// clickRowControl clicks the control of the stack's row titled title: its Answer or Open, or its Mark read when quiet is
+// clickRowControl clicks the control of the stack's row titled title: its Answer or Open, or its Dismiss when quiet is
 // set. It reports whether such a row and control were drawn.
 function clickRowControl(root: HTMLElement, title: string, quiet = false): boolean {
   const selector = quiet ? ".acts > button.quiet" : ".acts > button:not(.quiet)";
@@ -276,9 +276,14 @@ function epicKeyOf(epic: Epic): string {
   return `epic:${epic.id}`;
 }
 
-// pageCrumb reads the current crumb of the epic page: its slug, or the page it has moved to. Empty when no page is drawn.
+// pageCrumb reads the current crumb of the epic page: the page it has moved to, or else its slug, which the held card's head
+// names where a card holds the epic (round 8, recordTitle). Empty when no page is drawn.
 function pageCrumb(root: HTMLElement): string {
-  return root.querySelector('[aria-label="epic"] .crumb.here')?.textContent ?? "";
+  return (
+    root.querySelector('[aria-label="epic"] .crumb.here')?.textContent ??
+    root.querySelector('article.held-card[data-kind="epic"] .held-title')?.textContent ??
+    ""
+  );
 }
 
 // pageButtons reads the labels of the buttons the epic page draws.
@@ -353,7 +358,7 @@ test("NoticeStack: Open on a pane notice sends Seen with its key and moves the c
     assert.equal(isCursored(root, apiRow), false, "the cursor is still on the api row");
   }));
 
-test("NoticeStack: Answer on a waiting pane notice sends Seen with its key and moves the cursor to that pane's row", (t) =>
+test("NoticeStack: Open the conversation on a waiting pane notice sends Seen with its key and moves the cursor to that pane's row", (t) =>
   withPage(t.signal, async (root, server) => {
     sendNotice(server, {
       shown: { key: { pane: "%2" }, state: "waiting", title: "web needs you", body: "web needs you body" },
@@ -361,30 +366,30 @@ test("NoticeStack: Answer on a waiting pane notice sends Seen with its key and m
     await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
     assert.equal(
       rowOf(root, "web needs you")?.querySelector(".acts > button:not(.quiet)")?.textContent,
-      "Answer",
-      "the waiting pane notice has no Answer",
+      "Open the conversation",
+      "the waiting pane notice does not open its conversation",
     );
-    assert.equal(clickRowControl(root, "web needs you"), true, "no Answer control for the notice");
+    assert.equal(clickRowControl(root, "web needs you"), true, "no Open the conversation control for the notice");
     await until(t.signal, () => server.seen.length === 1, "the Seen report");
     assert.equal(server.seen[0].pane, "%2");
     await until(t.signal, () => isCursored(root, webRow), "the cursor on the web row");
     assert.equal(isCursored(root, apiRow), false, "the cursor is still on the api row");
   }));
 
-test("NoticeStack: a limit notice has no open control, and its Mark read sends Seen and moves nothing", (t) =>
+test("NoticeStack: an alert notice has no open control, and its Dismiss sends Seen and moves nothing", (t) =>
   withPage(t.signal, async (root, server) => {
     assert.equal(clickRow(root, webRow), true, "no row for the web pane");
     await until(t.signal, () => isCursored(root, webRow), "the cursor on the web row");
-    sendNotice(server, shownMessage({ limit: limitKey }, "limit reached"));
-    await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "the limit notice in the stack");
+    sendNotice(server, shownMessage({ alert: alertKey }, "limit reached"));
+    await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "the alert notice in the stack");
     assert.deepEqual(
       [...(rowOf(root, "limit reached")?.querySelectorAll("button") ?? [])].map((button) => button.textContent),
-      ["Mark read"],
-      "the limit notice has an open control",
+      ["Dismiss"],
+      "the alert notice has an open control",
     );
-    assert.equal(clickRowControl(root, "limit reached", true), true, "no Mark read for the notice");
+    assert.equal(clickRowControl(root, "limit reached", true), true, "no Dismiss for the notice");
     await until(t.signal, () => server.seen.length === 1, "the Seen report");
-    assert.equal(server.seen[0].limit, limitKey);
+    assert.equal(server.seen[0].alert, alertKey);
     assert.equal(isCursored(root, webRow), true, "the cursor left the web row");
     assert.equal(isCursored(root, apiRow), false, "the cursor moved to the api row");
   }));
@@ -443,18 +448,18 @@ test("NoticeStack: the stack is drawn inside .panes, the reading area it sits ov
   );
 });
 
-test("NoticeStack: Mark read takes its row off at once, sends Seen for its key, and the other notices stay", (t) => {
+test("NoticeStack: Dismiss takes its row off at once, sends Seen for its key, and the other notices stay", (t) => {
   mockTimers(t, ["setTimeout"]);
   return withPage(
     t.signal,
     async (root, server) => {
       sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
-      sendNotice(server, shownMessage({ limit: limitKey }, "limit reached"));
+      sendNotice(server, shownMessage({ alert: alertKey }, "limit reached"));
       await until(t.signal, () => stackRows(root).length === 2, "both notices in the stack", { step: settle });
       await act(() => {
         clickRowControl(root, "web needs you", true);
       });
-      assert.equal(rowOf(root, "web needs you"), undefined, "the row stayed after its Mark read");
+      assert.equal(rowOf(root, "web needs you"), undefined, "the row stayed after its Dismiss");
       assert.notEqual(rowOf(root, "limit reached"), undefined, "the other notice left the stack");
       await until(t.signal, () => server.seen.length === 1, "the Seen report", { step: settle });
       assert.equal(server.seen[0].pane, "%2", "the Seen report names another notice");
@@ -464,7 +469,7 @@ test("NoticeStack: Mark read takes its row off at once, sends Seen for its key, 
   );
 });
 
-test("NoticeStack: Mark read lists the notice log again once its Seen lands", (t) =>
+test("NoticeStack: Dismiss lists the notice log again once its Seen lands", (t) =>
   withPage(t.signal, async (root, server) => {
     sendNotice(server, shownMessage({ pane: "%2" }, "web needs you"));
     await until(t.signal, () => rowOf(root, "web needs you") !== undefined, "the notice in the stack");
@@ -682,7 +687,7 @@ test("NoticeStack: a notice for an epic the list does not hold moves the cursor 
       await until(t.signal, () => rowOf(root, title) !== undefined, "the notice in the stack");
       assert.equal(clickRowControl(root, title), true, "no control for the notice");
       await until(t.signal, () => server.seen.length === 1, "the Seen report");
-      sendNotice(server, shownMessage({ limit: limitKey }, "limit reached"));
+      sendNotice(server, shownMessage({ alert: alertKey }, "limit reached"));
       await until(t.signal, () => rowOf(root, "limit reached") !== undefined, "a later notice, drawn after the click");
       assert.equal(isCursored(root, epicKeyOf(asking)), true, "the cursor left the epic");
       assert.deepEqual(scrolled, []);

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,9 +24,11 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.joshsymonds.orrery.api.HostEntry
 import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 import io.github.joshsymonds.orrery.ui.theme.inLabelCase
+import kotlin.math.roundToInt
 
 /** Semantics key: the colour a meter's name, fill or value is drawn in, on that part's node. */
 val MeterColourKey = SemanticsPropertyKey<Color>("MeterColour")
@@ -67,6 +70,103 @@ fun HostMeters(stats: List<HostStat>, modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+}
+
+/** How many columns the machine's band stacks its label and meters in on the phone (round 8, .touch .strip). */
+private const val MACHINE_COLUMNS = 4
+
+/** The machine's band's inset from the head's sides, as the conversation's title row insets its own. */
+private val MACHINE_INSET: Dp = OrreryTokens.Space.twelve + OrreryTokens.Space.two
+
+/**
+ * What the machine's band draws for a conversation: the [host] it runs on, its [stats] as meters, and whether the host is
+ * [down], which draws the host marked unreachable and no meters.
+ */
+internal data class MachineView(val host: String, val stats: List<HostStat>, val down: Boolean)
+
+/**
+ * The machine a conversation on [host] runs on, as the web's stripHost reads it (round 8, D7). The serving host, or a
+ * conversation that names no host, draws the serving host's [stats] as Host.Status gives them (cpu, ram, disk, net);
+ * another host draws its load and memory from its entry in [hosts] while it answers, and no meters while it does not or
+ * the status lists none. [unreachable] draws the host down. Null while Host.Status has not been read ([stats] null) and
+ * the host is not known to be down, so no band is drawn before there is anything to draw.
+ */
+internal fun machineOf(
+    host: String,
+    servingHost: String,
+    stats: List<HostStat>?,
+    hosts: List<HostEntry>,
+    unreachable: Boolean,
+): MachineView? {
+    if (unreachable) return MachineView(host, emptyList(), down = true)
+    if (stats == null) return null
+    if (host.isEmpty() || host == servingHost) return MachineView(servingHost, stats, down = false)
+    val entry = hosts.firstOrNull { it.name == host }
+    val meters = if (entry == null || !entry.reachable) emptyList() else entryStats(entry)
+    return MachineView(host, meters, down = false)
+}
+
+// A host's entry as meters: its load and its memory, each its percent rounded to a whole number with its bar filled to
+// that number up to 100. An entry has no warn or crit level, so its meters take the ok level.
+private fun entryStats(entry: HostEntry): List<HostStat> = listOf(
+    HostStat("load", "${entry.loadPercent.roundToInt()}%", entry.loadPercent.roundToInt().coerceAtMost(100).toDouble(), "ok"),
+    HostStat("memory", "${entry.memoryPercent.roundToInt()}%", entry.memoryPercent.roundToInt().coerceAtMost(100).toDouble(), "ok"),
+)
+
+/**
+ * The machine's band of a conversation's head on the phone, as round 8 draws it on touch (D7, O.strip): a grid of four
+ * columns that begins by saying what it is, the word "machine", then each of the host's meters stacked, its name over its
+ * value over its bar, in its series colour in turn. The host's name is not drawn: the band names the machine, and the
+ * title row names no host while the band is drawn. A [MachineView.down] host draws its label marked unreachable under the
+ * word, and no meters. It is information: nothing in it is pressed.
+ */
+@Composable
+internal fun MachineBand(machine: MachineView, modifier: Modifier = Modifier) {
+    val cells: List<@Composable () -> Unit> = buildList {
+        add {
+            Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
+                Text(
+                    "machine".inLabelCase(),
+                    modifier = Modifier.testTag("machine-label"),
+                    style = OrreryTokens.Type.label,
+                    color = OrreryTokens.Ink.three,
+                    maxLines = 1,
+                )
+                if (machine.down) HostLabel(machine.host, unreachable = true, modifier = Modifier.testTag("machine-host"))
+            }
+        }
+        if (!machine.down) {
+            machine.stats.forEachIndexed { index, stat -> add { StackedMeter(stat, index) } }
+        }
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("machine-band")
+            .padding(start = MACHINE_INSET, end = MACHINE_INSET, top = OrreryTokens.Space.four, bottom = OrreryTokens.Space.eight),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+    ) {
+        cells.chunked(MACHINE_COLUMNS).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve)) {
+                row.forEach { cell -> Box(modifier = Modifier.weight(1f)) { cell() } }
+                repeat(MACHINE_COLUMNS - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+// One meter of the machine's band, stacked across its cell: its name, its value, then its bar the cell's width.
+@Composable
+private fun StackedMeter(stat: HostStat, index: Int) {
+    val hue = fillColour(index, stat.level)
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("meter:${stat.label}"),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),
+    ) {
+        MeterName(stat.label, hue)
+        MeterValue(stat.value, stat.level, valueColour(stat.level))
+        stat.percent?.let { percent -> MeterBar(stat, percent, hue, Modifier.fillMaxWidth()) }
     }
 }
 

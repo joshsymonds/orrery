@@ -143,6 +143,85 @@ func TestGapRoundUnmovedTurnGetsNoSecondRound(t *testing.T) {
 	}
 }
 
+// TestGapRoundSecondRoundThenEndsOnceDeclared: once the first round's plan ends with the gap still there, a round after
+// another needs the epic to have moved, so the owner kicks it between the rounds. Each kick then gives the gap its next
+// turn, and a third after that, since a gap has no bound on its turns. Once a turn declares the gap and its plan ends, the
+// epic ends ended_with_gaps with no further round, and asks the owner one question that holds the planner's reason and
+// each turn's reason.
+func TestGapRoundSecondRoundThenEndsOnceDeclared(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openRunStore(t)
+	createRunEpic(t, s, store.EpicWorkflow{})
+	runner := gapRoundReachConclude(t, s, gapRoundPlanned())
+
+	completeTurn(t, s, gapRoundPlanned())
+	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	turns, err := s.GapTurns(ctx, runEpic)
+	if err != nil {
+		t.Fatalf("GapTurns: %v", err)
+	}
+	if len(turns) != 1 || turns[0].Turn != 1 {
+		t.Fatalf("gap turns = %+v, want turn 1 of %s alone", turns, gapRoundGap)
+	}
+
+	kickEpic(ctx, t, s)
+	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	if run := runAt(t, s, "conclude/G2/fix"); run.State != store.NodeRunning {
+		t.Fatalf("second gap round plan = %+v, want it running", run)
+	}
+	turns, err = s.GapTurns(ctx, runEpic)
+	if err != nil {
+		t.Fatalf("GapTurns: %v", err)
+	}
+	if len(turns) != 2 || turns[1].Turn != 2 {
+		t.Fatalf("gap turns = %+v, want turns 1 and 2 of %s", turns, gapRoundGap)
+	}
+
+	kickEpic(ctx, t, s)
+	completeTurn(t, s, gapRoundPlanned())
+	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	if run := runAt(t, s, "conclude/G3/fix"); run.State != store.NodeRunning {
+		t.Fatalf("third gap round plan = %+v, want it running", run)
+	}
+
+	const declared = "the gap needs the owner"
+	plan := gapRoundPlanned()
+	plan.Unresolvable = []store.GapDeclaration{{Gap: gapRoundGap, Reason: declared, Recommended: store.ChoiceCorrect}}
+	completeTurn(t, s, plan)
+	runner.passFlow(ctx, store.EpicRow{ID: runEpic}, gapRoundFlow())
+	if phase := epicOf(t, s).Phase; phase != "ended_with_gaps" {
+		t.Errorf("epic phase = %q, want ended_with_gaps", phase)
+	}
+	want := []string{"conclude/G1/fix", "conclude/G2/fix", "conclude/G3/fix"}
+	if paths := gapRoundPaths(t, s); !slices.Equal(paths, want) {
+		t.Errorf("gap round plans = %q, want %q", paths, want)
+	}
+	questions, err := s.OpenQuestions(ctx, runEpic)
+	if err != nil {
+		t.Fatalf("OpenQuestions: %v", err)
+	}
+	if len(questions) != 1 || questions[0].Label != store.GapsLabel {
+		t.Fatalf("open questions = %+v, want one gaps question", questions)
+	}
+	for _, turn := range []string{
+		"planner: " + declared, "gap round G1: " + gapRoundFullReason, "gap round G2: " + gapRoundFullReason,
+		"gap round G3: " + gapRoundFullReason,
+	} {
+		if !strings.Contains(questions[0].Text, turn) {
+			t.Errorf("gaps question %q does not hold %q", questions[0].Text, turn)
+		}
+	}
+}
+
+// kickEpic has the owner kick runEpic at runClock, which moves no count but is a movement the gap rounds read.
+func kickEpic(ctx context.Context, t *testing.T, s *store.Store) {
+	t.Helper()
+	if err := s.KickEpic(ctx, runEpic, "the owner has a word", store.Maker{}, runClock()); err != nil {
+		t.Fatalf("KickEpic: %v", err)
+	}
+}
+
 // TestGapRoundDeclaredGapEndsAskingOwner: a latest succeeded turn that declares the gap with release starts no round,
 // and the epic ends ended_with_gaps with a gaps question that recommends release.
 func TestGapRoundDeclaredGapEndsAskingOwner(t *testing.T) {

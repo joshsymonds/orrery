@@ -45,6 +45,9 @@ class DesignPageSheetTest {
         const val SESSION_ID = "synthetic-session"
         const val DESIGN_ID = "synthetic-design"
         const val DESIGN_TITLE = "Synthetic design"
+        // Round 8 (D22, audit 1 H10 and S3): the sheet names a design by its short name, its id past the last slash, where it
+        // named it by its title; this id has no slash, so its short name is the id.
+        const val DESIGN_NAME = DESIGN_ID
         const val CONTRACT_ID = "synthetic-owner/synthetic-contract"
         const val CONTRACT_NAME = "synthetic-contract"
         const val QUESTION_KEY = "Q1"
@@ -158,7 +161,7 @@ class DesignPageSheetTest {
             openDesignPage()
 
             awaitTag(PHONE_SHEET_TAG)
-            composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_NAME)
             assertBodyHolds("sheet-body:design:$DESIGN_ID", "design-page")
             // The question's thread and the contract row are the stage's and the design's, which only Designs.Get carries.
             awaitTag("question-thread:$QUESTION_KEY")
@@ -178,7 +181,7 @@ class DesignPageSheetTest {
 
             awaitTag("sheet-body:contract:$CONTRACT_ID")
             composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(CONTRACT_NAME)
-            composeRule.onNodeWithTag(SHEET_UP_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(SHEET_UP_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_NAME)
             composeRule.onAllNodesWithTag("sheet-body:design:$DESIGN_ID", useUnmergedTree = true).assertCountEquals(0)
         }
     }

@@ -153,4 +153,19 @@ public class PanesClient(
     ),
   )
 
+
+  /**
+   *  Rename sets a pane's title, its &#64;orrery_label option, to the owner's words.
+   */
+  override suspend fun rename(request: PanesRenameRequest, headers: Headers): ResponseMessage<PanesRenameResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Panes/Rename",
+      io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.PanesRenameResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

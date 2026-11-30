@@ -31,7 +31,8 @@ const gathererTask = "gatherer"
 const gathererEventPrefix = "brief:"
 
 // gathererSchema is the schema a gatherer's return follows. The step's done value is read from status, which the schema
-// declares as a string; note is the reason the gatherer gives for the briefs it leaves unattached.
+// declares as a string; note is the reason the gatherer gives for the briefs it leaves without a capture, which those
+// briefs end not captured with.
 const gathererSchema = `{"type":"object","additionalProperties":false,"required":["note"],` +
 	`"properties":{"status":{"type":"string"},"note":{"type":"string"}}}`
 
@@ -40,9 +41,6 @@ const gathererIDNamespace = "orrery-evidence-gatherer"
 
 // gathererIDLen is the number of hex digits of a gatherer's step id, the form StepStart.ID requires.
 const gathererIDLen = 32
-
-// gathererHistoryLimit is how many earlier judged runs of a brief's item the brief's block lists: the latest 3.
-const gathererHistoryLimit = 3
 
 // GathererStore is the store a gatherer records its steps in, takes its briefs with, and reads the earlier judged runs
 // of each brief's item and their captures from. *store.Store satisfies it.
@@ -53,14 +51,16 @@ type GathererStore interface {
 	StartEvidenceGatherer(ctx context.Context, epic, step string, at time.Time) (store.EvidenceGatherer, error)
 	TakeEvidenceBrief(ctx context.Context, run, step string) error
 	EndEvidenceGatherer(
-		ctx context.Context, epic, step, leftReason string, at time.Time,
+		ctx context.Context, epic, step string, left store.GathererLeft, at time.Time,
 	) ([]store.EvidenceRun, error)
 	RunningEvidenceGatherer(ctx context.Context, epic string) (store.EvidenceGatherer, bool, error)
 	RunningEvidenceGatherers(ctx context.Context) ([]store.EvidenceGatherer, error)
 	EvidenceGathererOf(ctx context.Context, step string) (store.EvidenceGatherer, bool, error)
 	CapturesAt(ctx context.Context, repository, commit string) ([]store.Capture, error)
 	Capture(ctx context.Context, id string) (store.Capture, error)
+	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
 	EvidenceRuns(ctx context.Context, epic string) ([]store.EvidenceRun, error)
+	BriefHistory(ctx context.Context, run string) (store.BriefHistory, error)
 	EpicHost(ctx context.Context, epic string) (string, error)
 }
 
@@ -69,7 +69,9 @@ type GathererStore interface {
 // the Host its project file is read through, and a nil Hosts is hostexec.LocalHosts. Getenv reads the environment a step
 // runs under. A nil Now is time.Now, and a nil Logger discards. After returns the channel a wake waits on before it reads an
 // epic again, and nil is time.After. NewTimer arms a timer that sends on its channel once, after a duration, and
-// returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Getenv is os.Getenv.
+// returns the timer's stop; a nil NewTimer wraps time.NewTimer. A nil Getenv is os.Getenv. Worktree gives the path of the
+// worktree of an epic's repository at a commit, and the func that releases it, as Captures.WorktreeAt does; the state argvs
+// of the runners run in it.
 type GatherersConfig struct {
 	Store    GathererStore
 	Steps    EvidenceSteps
@@ -80,6 +82,7 @@ type GatherersConfig struct {
 	Logger   *slog.Logger
 	After    func(time.Duration) <-chan time.Time
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
+	Worktree func(ctx context.Context, epic, commit string) (string, func(), error)
 }
 
 // Gatherers starts the gatherer step of an epic whose briefs wait, watches it, and delivers each brief filed while it runs.
@@ -351,11 +354,20 @@ func (g *Gatherers) awaitResume(ctx context.Context, epic string) (store.EpicRow
 // watch follows gatherer until it ends or ctx ends. The briefs inPrompt holds are the ones its prompt gave it, so they
 // are not delivered again. Every other brief the gatherer holds, and every brief that waits, is delivered to it as an
 // event, and a delivery refused as busy is tried again each gathererBriefRetry. The end of the gatherer is recorded
-// when its step ends, and the loop then reads the epic again, so a gatherer starts for the briefs the end left waiting.
+// when its step ends, with the briefs it was given (see recordEnd), and the loop then reads the epic again, so a
+// gatherer starts for the briefs the end left waiting. A gatherer whose step has no row will never end, so its end is
+// recorded at once as failed, with no progress, and its briefs are settled as any end that made no progress is.
 func (g *Gatherers) watch(
 	ctx context.Context, epic string, loop *gathererLoop, gatherer store.EvidenceGatherer, inPrompt map[string]bool,
 ) {
 	sub, err := g.subscribe(ctx, gatherer.Step)
+	if errors.Is(err, store.ErrNoStep) {
+		g.recordEnd(ctx, epic, gatherer.Step, store.StepRow{
+			ID: gatherer.Step, End: stepLoopEndFailed, Reason: "its step is not stored",
+		}, inPrompt)
+		loop.signal()
+		return
+	}
 	if err != nil {
 		g.logFailure(ctx, err, "watch evidence gatherer", "epic", epic, "step", gatherer.Step)
 		return
@@ -381,7 +393,7 @@ func (g *Gatherers) watch(
 			return
 		case <-sub.Ready():
 			if row, ok := judgeEndRow(sub.Take()); ok {
-				g.recordEnd(ctx, epic, gatherer.Step, row)
+				g.recordEnd(ctx, epic, gatherer.Step, row, delivered)
 				loop.signal()
 				return
 			}
@@ -472,16 +484,21 @@ func (g *Gatherers) deliver(ctx context.Context, epic, step string, delivered ma
 	return busy
 }
 
-// recordEnd records that step, the gatherer of epic, ended, releasing the briefs it held back to waiting with the
-// reason its end gives (see gathererLeftReason). A write the store refuses is tried again until it lands or ctx ends,
-// and a gatherer left unrecorded at close is watched again by a restart's Resume.
-func (g *Gatherers) recordEnd(ctx context.Context, epic, step string, row store.StepRow) {
-	reason := gathererLeftReason(row)
+// recordEnd records that step, the gatherer of epic, ended as row says, having been given the briefs given holds, and
+// settles the briefs it still holds with no running capture as gathererLeft reads row (see store.GathererLeft). A write
+// the store refuses is tried again until it lands or ctx ends, and a gatherer left unrecorded at close is watched again
+// by a restart's Resume.
+func (g *Gatherers) recordEnd(ctx context.Context, epic, step string, row store.StepRow, given map[string]bool) {
+	left := gathererLeft(row)
+	for id := range given {
+		left.Given = append(left.Given, id)
+	}
+	slices.Sort(left.Given)
 	err := retryStore(ctx, g.cfg.After, g.cfg.Logger, "evidence gatherer end", []any{"epic", epic, "step", step},
 		func(storeCtx context.Context) error {
-			_, err := g.cfg.Store.EndEvidenceGatherer(storeCtx, epic, step, reason, g.cfg.Now())
-			if err != nil {
-				return fmt.Errorf("end gatherer %s of epic %s: %w", step, epic, err)
+			_, endErr := g.cfg.Store.EndEvidenceGatherer(storeCtx, epic, step, left, g.cfg.Now())
+			if endErr != nil {
+				return fmt.Errorf("end gatherer %s of epic %s: %w", step, epic, endErr)
 			}
 			return nil
 		})
@@ -491,38 +508,80 @@ func (g *Gatherers) recordEnd(ctx context.Context, epic, step string, row store.
 	}
 }
 
-// gathererLeftReason returns the reason a gatherer's end gives for the briefs it leaves unattached: the note its return
-// gives when it ends done with one, and otherwise its end, with the reason the row gives.
-func gathererLeftReason(row store.StepRow) string {
-	if row.End == stepLoopEndDone {
-		var ret struct {
-			Note string `json:"note"`
-		}
-		if json.Unmarshal([]byte(row.Result), &ret) == nil && ret.Note != "" {
-			return ret.Note
-		}
+// gathererLeft returns how row, the end of a gatherer's step, ended, as store.GathererLeft holds it: whether the step was
+// restarted, which was not the gatherer's doing, how it ended as a reason names it (gathererEndText), and the note its
+// return gave when it ended done (gathererNote). The briefs it was given are added by recordEnd.
+func gathererLeft(row store.StepRow) store.GathererLeft {
+	return store.GathererLeft{
+		Restarted: row.End == stepRestartedEnd, Ending: gathererEndText(row), Note: gathererNote(row),
 	}
+}
+
+// gathererNote returns the note a gatherer's return gives when its step ended done with one, and "" otherwise.
+func gathererNote(row store.StepRow) string {
+	if row.End != stepLoopEndDone {
+		return ""
+	}
+	var ret struct {
+		Note string `json:"note"`
+	}
+	if json.Unmarshal([]byte(row.Result), &ret) != nil {
+		return ""
+	}
+	return ret.Note
+}
+
+// gathererEndText returns how row's step ended, as a reason names it: its end, then its reason after ": " when it has
+// one.
+func gathererEndText(row store.StepRow) string {
 	if row.Reason == "" {
 		return row.End
 	}
 	return row.End + ": " + row.Reason
 }
 
-// briefText returns the block a gatherer is told of run, as block gives it, with the judged runs of the epic of row.
+// briefText returns the text a gatherer is told of run when it is delivered as an event: the block of run, as block gives it,
+// with the judged runs of the epic of row, then the runners the project names at the epic's base, with their states.
 func (g *Gatherers) briefText(ctx context.Context, row store.EpicRow, run store.EvidenceRun) (string, error) {
 	judged, err := g.judgedRuns(ctx, row.ID)
 	if err != nil {
 		return "", err
 	}
-	return g.block(ctx, row, run, judged)
+	block, err := g.block(ctx, row, run, judged)
+	if err != nil {
+		return "", err
+	}
+	runners, states, err := g.runnersAt(ctx, row)
+	if err != nil {
+		return "", err
+	}
+	return block + "\n\n" + strings.Join(runnerLines(runners, states), "\n"), nil
 }
 
-// block returns the block a gatherer is told of run, as briefBlock gives it: the brief, the ended captures at its
-// commit in the repository of row, and the runs of judged that earlierJudged gives for it.
+// runnersAt returns the runners the project of row names at its base, read on the host the epic lives on, and the state each
+// runner that names a state argv gives (see runnerStates).
+func (g *Gatherers) runnersAt(ctx context.Context, row store.EpicRow) ([]ProjectRunner, map[string]string, error) {
+	host, err := hostOfEpic(ctx, g.cfg.Store, g.cfg.Hosts, row.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	runners, err := ReadProjectRunners(ctx, host, row.Repository, row.Base)
+	if err != nil {
+		return nil, nil, fmt.Errorf("runners of epic %s: %w", row.ID, err)
+	}
+	return runners, g.runnerStates(ctx, host, row, runners), nil
+}
+
+// block returns the block a gatherer is told of run, as briefBlock gives it: the brief, every capture at its commit in the
+// repository of row from every epic, the runs of judged that earlierJudged gives for it, and the history of the brief.
 func (g *Gatherers) block(
 	ctx context.Context, row store.EpicRow, run store.EvidenceRun, judged []store.EvidenceRun,
 ) (string, error) {
-	captures, err := g.endedCapturesAt(ctx, row.Repository, run.Revision)
+	captures, err := g.cfg.Store.CapturesAt(ctx, row.Repository, run.Revision)
+	if err != nil {
+		return "", fmt.Errorf("captures at %s: %w", run.Revision, err)
+	}
+	lines, err := renderCaptureLines(ctx, g.cfg.Store, captures)
 	if err != nil {
 		return "", err
 	}
@@ -530,7 +589,11 @@ func (g *Gatherers) block(
 	if err != nil {
 		return "", err
 	}
-	return strings.Join(briefBlock(run, captures, earlier), "\n"), nil
+	history, err := g.cfg.Store.BriefHistory(ctx, run.ID)
+	if err != nil {
+		return "", fmt.Errorf("history of brief %s: %w", run.ID, err)
+	}
+	return strings.Join(briefBlock(run, lines, earlier, history), "\n"), nil
 }
 
 // judgedRun is an earlier judged run of a brief's item, as the brief's block lists it: the run, and the argv its
@@ -541,8 +604,8 @@ type judgedRun struct {
 	captured bool
 }
 
-// judgedRuns returns the runs of epic that a judge gave a verdict, in the order EvidenceRuns gives them: by created,
-// then id.
+// judgedRuns returns the runs of epic that a judge gave a verdict, holds, fails or undetermined, in the order
+// EvidenceRuns gives them: by created, then id.
 func (g *Gatherers) judgedRuns(ctx context.Context, epic string) ([]store.EvidenceRun, error) {
 	runs, err := g.cfg.Store.EvidenceRuns(ctx, epic)
 	if err != nil {
@@ -551,8 +614,8 @@ func (g *Gatherers) judgedRuns(ctx context.Context, epic string) ([]store.Eviden
 	return slices.DeleteFunc(runs, func(run store.EvidenceRun) bool { return run.Verdict == "" }), nil
 }
 
-// earlierJudged returns the runs of judged that are of run's item, in any phase, other than run itself: the latest
-// gathererHistoryLimit of them, oldest first, each with the argv of the capture it names, which it reads from the store.
+// earlierJudged returns the runs of judged that are of run's item, in any phase, other than run itself: every one of
+// them, oldest first, each with the argv of the capture it names, which it reads from the store.
 func (g *Gatherers) earlierJudged(
 	ctx context.Context, judged []store.EvidenceRun, run store.EvidenceRun,
 ) ([]judgedRun, error) {
@@ -562,7 +625,6 @@ func (g *Gatherers) earlierJudged(
 			same = append(same, prior)
 		}
 	}
-	same = same[max(0, len(same)-gathererHistoryLimit):]
 	earlier := make([]judgedRun, 0, len(same))
 	for _, prior := range same {
 		if prior.Capture == "" {
@@ -578,25 +640,12 @@ func (g *Gatherers) earlierJudged(
 	return earlier, nil
 }
 
-// endedCapturesAt returns the ended captures of repository at commit, in the order CapturesAt gives them.
-func (g *Gatherers) endedCapturesAt(ctx context.Context, repository, commit string) ([]store.Capture, error) {
-	captures, err := g.cfg.Store.CapturesAt(ctx, repository, commit)
-	if err != nil {
-		return nil, fmt.Errorf("captures at %s: %w", commit, err)
-	}
-	return slices.DeleteFunc(captures, func(capture store.Capture) bool { return capture.Ended.IsZero() }), nil
-}
-
 // prompt returns the prompt of the gatherer of the epic row describes, which holds the block of each brief of open, as
-// block gives it, and the runners the project names at the epic's base, read on the host the epic lives on.
+// block gives it, and the runners the project names at the epic's base, with their states (see runnersAt).
 func (g *Gatherers) prompt(ctx context.Context, row store.EpicRow, open []store.EvidenceRun) (string, error) {
-	host, err := hostOfEpic(ctx, g.cfg.Store, g.cfg.Hosts, row.ID)
+	runners, states, err := g.runnersAt(ctx, row)
 	if err != nil {
 		return "", err
-	}
-	runners, err := ReadProjectRunners(ctx, host, row.Repository, row.Base)
-	if err != nil {
-		return "", fmt.Errorf("runners of epic %s: %w", row.ID, err)
 	}
 	judged, err := g.judgedRuns(ctx, row.ID)
 	if err != nil {
@@ -611,15 +660,16 @@ func (g *Gatherers) prompt(ctx context.Context, row store.EpicRow, open []store.
 		}
 		blocks = append(blocks, text)
 	}
-	return gathererPrompt(row.ID, runners, blocks), nil
+	return gathererPrompt(row.ID, runners, states, blocks), nil
 }
 
 // briefBlock returns the lines that tell a gatherer of run: its run id, item, phase, commit, capture argv, limit,
-// artifacts and conclusion, then each capture of its commit that has ended, with its id, argv, runner, exit, whether it
-// timed out and its end, or a line that there is none, then each run of earlier, with its id, revision, phase, the argv
-// its capture ran (its brief's capture argv when it names no capture), exit, verdict and judge reason, or a line that
-// there is none. A judge reason's later lines are indented under its run's line.
-func briefBlock(run store.EvidenceRun, captures []store.Capture, earlier []judgedRun) []string {
+// artifacts and conclusion, then the history of the brief (see briefHistoryLines), then each line of captures, which
+// renderCaptureLines gives for every capture at its commit from every epic, oldest first, or a line that there is none,
+// then each run of earlier, with its id, revision, phase, the argv its capture ran (its brief's capture argv when it names
+// no capture), exit, verdict and judge reason, or a line that there is none. A judge reason's later lines are indented
+// under its run's line.
+func briefBlock(run store.EvidenceRun, captures []string, earlier []judgedRun, history store.BriefHistory) []string {
 	lines := []string{
 		"Brief " + run.ID + ":",
 		"  item: " + run.Item,
@@ -629,17 +679,14 @@ func briefBlock(run store.EvidenceRun, captures []store.Capture, earlier []judge
 		fmt.Sprintf("  limit: %d seconds", run.Spec.Limit),
 		"  artifacts: " + listOrNone(run.Spec.Artifacts),
 		"  conclusion: " + run.Spec.Conclusion,
-		"  ended captures at " + run.Revision + ":",
 	}
+	lines = append(lines, briefHistoryLines(history)...)
+	lines = append(lines, "  captures at "+run.Revision+", oldest first:")
 	if len(captures) == 0 {
 		lines = append(lines, "    none")
 	}
 	for _, capture := range captures {
-		lines = append(lines, fmt.Sprintf(
-			"    %s: argv %s, runner %s, exit %d, timed out %t, ended %s",
-			capture.ID, argvText(capture.Argv), capture.Runner, capture.Exit, capture.TimedOut,
-			capture.Ended.UTC().Format(time.RFC3339),
-		))
+		lines = append(lines, "    "+capture)
 	}
 	lines = append(lines, "  earlier judged runs of "+run.Item+", oldest first:")
 	if len(earlier) == 0 {
@@ -659,14 +706,41 @@ func briefBlock(run store.EvidenceRun, captures []store.Capture, earlier []judge
 	return lines
 }
 
+// briefHistoryLines returns the lines that tell of a brief's history: the earlier gatherers that held it, each with how
+// it ended, oldest first, then the captures of it that captured nothing, each with its reason. A list with nothing in it
+// is a line that there is none.
+func briefHistoryLines(history store.BriefHistory) []string {
+	lines := []string{"  earlier gatherers that held it, oldest first:"}
+	if len(history.Gatherers) == 0 {
+		lines = append(lines, "    none")
+	}
+	for _, gatherer := range history.Gatherers {
+		lines = append(lines, fmt.Sprintf(
+			"    %s ended: %s", gatherer.Step, strings.ReplaceAll(gatherer.EndReason, "\n", "\n      "),
+		))
+	}
+	lines = append(lines, "  earlier captures of it that captured nothing, oldest first:")
+	if len(history.Captures) == 0 {
+		lines = append(lines, "    none")
+	}
+	for _, capture := range history.Captures {
+		lines = append(lines, fmt.Sprintf(
+			"    %s by %s, argv %s: %s",
+			capture.ID, capture.Step, argvText(capture.Argv), strings.ReplaceAll(capture.NotCaptured, "\n", "\n      "),
+		))
+	}
+	return lines
+}
+
 // gathererPrompt returns the prompt of the gatherer of epic. It says what the gatherer is for, lists the runners a
-// capture can run under, with local first, names the orrery commands that capture and attach evidence, which the
-// gatherer runs from its shell, since a step has no orrery MCP tools, and says that a capture reaches its briefs when it
-// ends, so the gatherer does not wait for it. It states the rules it gathers by, among them that a command an earlier
-// judged run showed to run no test, or not the tests its conclusion names, is changed rather than run again, and that a
-// brief no command can show is left with a note that its item's evidence needs amending. blocks are the briefs, each as
-// briefBlock gives it.
-func gathererPrompt(epic string, runners []ProjectRunner, blocks []string) string {
+// capture can run under, with local first and each runner's state (see runnerLines), names the orrery commands that
+// capture, list, attach and leave evidence, which the gatherer runs from its shell, since a step has no orrery MCP
+// tools, and says that a capture reaches its briefs when it ends, so the gatherer does not wait for it. It states the
+// rules it gathers by: what a command costs, how captures are shared, that a command an earlier judged run showed to run
+// no test, or not the tests its conclusion names, is changed rather than run again, and that a brief no command can show
+// is left with `orrery evidence leave` and a reason that names its item's evidence as needing amending. blocks are the
+// briefs, each as briefBlock gives it. states holds the state of each runner that names a state argv, by runner name.
+func gathererPrompt(epic string, runners []ProjectRunner, states map[string]string, blocks []string) string {
 	lines := make([]string, 0, 3+2*len(blocks)+len(runners)+13)
 	lines = append(lines,
 		"You are the evidence gatherer of epic "+epic+". Each brief below asks for evidence that one conclusion holds "+
@@ -679,16 +753,7 @@ func gathererPrompt(epic string, runners []ProjectRunner, blocks []string) strin
 	for _, block := range blocks {
 		lines = append(lines, block, "")
 	}
-	lines = append(lines,
-		"Runners. A capture runs under one of these, and its argv prefix runs ahead of the capture's argv.",
-		"  local: always available, with no prefix.",
-	)
-	for _, runner := range runners {
-		lines = append(
-			lines,
-			fmt.Sprintf("  %s: argv prefix %s; note: %s", runner.Name, argvText(runner.Argv), runner.Note),
-		)
-	}
+	lines = append(lines, runnerLines(runners, states)...)
 	lines = append(
 		lines,
 		"",
@@ -697,32 +762,66 @@ func gathererPrompt(epic string, runners []ProjectRunner, blocks []string) strin
 			"ARGV...: runs ARGV at SHA under the runner (local when --runner is left out), as a capture of each brief "+
 			"RUN it answers, and keeps each file listed. It prints the capture's id. When the capture ends, orrery "+
 			"attaches it to each of those briefs still open, so do not wait for it or attach it yourself.",
-		"  orrery evidence attach CAPTURE RUN...: attaches an ended capture, such as an earlier one at a brief's "+
-			"commit, to the briefs it answers, and prints each run it moved.",
+		"  orrery evidence captures --commit SHA: lists every capture at SHA, from every epic, with its state (queued, "+
+			"running or ended) and the briefs it answers.",
+		"  orrery evidence attach CAPTURE RUN...: attaches a capture to the briefs it answers and prints each run it "+
+			"moved. The capture may be queued or running as well as ended, such as an earlier one at a brief's commit: "+
+			"a capture that has not ended joins its briefs, so it reaches them when it ends.",
+		"  orrery evidence leave RUN... --reason TEXT: leaves each brief RUN without a capture, with TEXT as the reason.",
 		"  orrery evidence get RUN [NAME]: writes an evidence run's kept file NAME, or its log, to stdout.",
 		"",
 		"Rules:",
-		"  Run one capture per distinct command at a commit, with a --brief for every brief it shows.",
+		"  A command costs what it builds, not what it runs: a test-name filter still builds and links every package "+
+			"its pattern names. Prefer a command scoped to the packages that hold the tests a conclusion names.",
+		"  Briefs at one commit whose tests can run in one command may share one capture, such as `-run 'A|B'` over "+
+			"their packages, since each brief is judged on its own tests. Such a capture must keep every brief's "+
+			"results within the limit below.",
+		"  Before starting a capture, look at the captures at the commit (the brief block lists every one with its state) "+
+			"and attach to one that shows the brief, queued or running, rather than start the same build again.",
+		"  Captures at one commit take turns in one worktree.",
+		"  A capture keeps only the newest 1 MiB of its stdout and of its stderr, so a shared command must keep every "+
+			"brief's results within that. A brief whose item names artifacts needs a capture that keeps them, with --file.",
 		"  Run the narrowest command that shows each conclusion.",
 		"  Run a heavy command on the runner whose note favors it.",
+		"  Choose a runner by its state as well as its note, since captures already queued or running on it start later.",
 		"  An earlier capture at a brief's commit may be attached to that brief when it shows the conclusion; "+
 			"judge that yourself.",
 		"  When an earlier judged run of a brief's item was judged not to show its conclusion because its command "+
 			"ran no test, or not the tests the conclusion names, the same command at a commit with the same tests "+
 			"shows the same. Change the command so it runs what the conclusion names: a capture may run any argv, "+
-			"not only the brief's capture argv. When no command at the brief's commit can show it although the tests "+
-			"its conclusion names are there, leave the brief without a capture, and say in the note that the item's "+
-			"evidence needs amending, naming the item and the judge's reason.",
-		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or "+
-			"before a later task adds them, run the brief's capture argv as given. A run that finds no test, such as "+
-			"pytest's exit 5, is the evidence that the conclusion does not hold there yet; the judge records it, so "+
-			"never leave such a brief without a capture.",
+			"not only the brief's capture argv. When no command at the brief's commit can show it, leave the brief "+
+			"with `orrery evidence leave`, and a reason that names the item and the judge's reason and says that the "+
+			"item's evidence needs amending.",
+		"  When the tests a brief's conclusion names are not at its commit yet, as before its task is built or before a "+
+			"later task adds them, the brief may take any capture that shows its tests are not there yet, the cheapest "+
+			"the gatherer judges will show it, such as its capture argv narrowed to the packages it names. A run that "+
+			"finds no test, such as pytest's exit 5, is the evidence that the conclusion does not hold there yet; the "+
+			"judge records it. Such a brief is never left without a capture.",
 		"",
-		"Finish as soon as every brief has a capture started or attached, with status done and a note: what you "+
-			"started or attached, and the reason any brief is left without a capture. A capture that captures "+
-			"nothing brings its brief back to a gatherer.",
+		"Finish once every brief has a capture started, attached or joined, or is left with `orrery evidence leave`, "+
+			"with status done and a note: what you started, attached or joined, and the reason any brief is left. A "+
+			"capture that captures nothing brings its brief back to a gatherer.",
 	)
 	return strings.Join(lines, "\n")
+}
+
+// runnerLines returns the lines that list the runners a capture can run under: a header that says what a runner is and how its
+// state is read, local, then each runner with its argv prefix and note, and with its state when states holds one for it.
+func runnerLines(runners []ProjectRunner, states map[string]string) []string {
+	lines := make([]string, 0, 2+len(runners))
+	lines = append(lines,
+		"Runners. A capture runs under one of these, and its argv prefix runs ahead of the capture's argv. A runner's "+
+			"state, where one is given, is the first line its state argv printed when this text was built.",
+		"  local: always available, with no prefix.",
+	)
+	for _, runner := range runners {
+		line := fmt.Sprintf("  %s: argv prefix %s; note: %s", runner.Name, argvText(runner.Argv), runner.Note)
+		if state, ok := states[runner.Name]; ok {
+			line += "; state: " + state
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // argvText returns argv as a list of quoted strings, the form a brief and a capture name a command in.

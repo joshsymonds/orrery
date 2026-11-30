@@ -17,7 +17,7 @@ func TestEpicBaseFirstTaskPlannerStepStartsAtMovedBase(t *testing.T) {
 	s := openRunnerStore(t)
 	createBaseStartEpic(t, s, repo)
 
-	started := runBaseStartTurn(t, s, enginehost.FetchOriginMain)
+	started := runBaseStartTurn(t, s, enginehost.FetchOriginHead)
 
 	requireStartsAt(t, started, ahead)
 }

@@ -1,6 +1,7 @@
 package kinds
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
@@ -8,26 +9,27 @@ import (
 	"github.com/joshsymonds/orrery/internal/workflow"
 )
 
-// environmentReason ends the reason a run parks with when its last run exits store.EnvironmentExit.
-const environmentReason = "an environment result, not a verdict"
-
-// environmentCheck returns an ended check of the work part of the test run that exited store.EnvironmentExit.
-func environmentCheck(part string) store.NodeCheck {
-	return store.NodeCheck{ID: workID(part), State: store.NodeEnded, Exit: store.EnvironmentExit}
-}
-
-// environmentCapture returns an ended green capture of the work part of the test run that exited store.EnvironmentExit,
-// as enginehost records it: not captured, with its exit.
-func environmentCapture(part string) store.EvidenceRun {
-	return store.EvidenceRun{
-		ID: workID(part), Phase: evidence.PhaseGreen, State: runEnded, Exit: store.EnvironmentExit,
-		NotCaptured: store.NotCapturedEnvironment,
+// environmentCheck returns an ended check of the work part of the test run that exited store.EnvironmentExit, with
+// stderr as its stderr tail.
+func environmentCheck(part, stderr string) store.NodeCheck {
+	return store.NodeCheck{
+		ID: workID(part), State: store.NodeEnded, Revision: testRev, Exit: store.EnvironmentExit, Stderr: stderr,
 	}
 }
 
-// environmentRunOf returns an ended green evidence run of the test run's part that exited store.EnvironmentExit.
-func environmentRunOf(part string) store.EvidenceRun {
-	run := environmentCapture(part)
+// environmentCapture returns an ended green capture of the work part of the test run that exited store.EnvironmentExit
+// with stderr, as enginehost records it: not captured, with its exit, and a reason that quotes stderr.
+func environmentCapture(part, stderr string) store.EvidenceRun {
+	return store.EvidenceRun{
+		ID: workID(part), Phase: evidence.PhaseGreen, State: runEnded, Revision: testRev, Exit: store.EnvironmentExit,
+		NotCaptured: store.EnvironmentNotCaptured("", stderr),
+	}
+}
+
+// environmentRunOf returns an ended green evidence run of the test run's part that exited store.EnvironmentExit with
+// stderr.
+func environmentRunOf(part, stderr string) store.EvidenceRun {
+	run := environmentCapture(part, stderr)
 	run.Item = part
 	return run
 }
@@ -51,65 +53,171 @@ func gateNode(kind string, refsChecked bool) Node {
 	}
 }
 
-func TestIntegrateEnvironmentExitDoneGates(t *testing.T) {
+// noSlot and lostBox are the stderr of two different environment exits of a gate: no slot on the box, and a box that
+// went away mid-run. noSlotAt and noSlotAgain are one more environment exit, a gate that waited for a slot in vain, as
+// two runs of it print it: their load figures, box ids and waits differ, and nothing else.
+const (
+	noSlot      = "gate-remote: cannot hold a slot on box-1; the run ends without a slot (exit 75)"
+	lostBox     = "gate-remote: box-1 went away after the command started (exit 75)"
+	noSlotAt    = "gate-remote: load 3.12 2.80 2.11 nproc 64; no slot on i-0abc1234 after 12s (exit 75)"
+	noSlotAgain = "gate-remote: load 41.07 39.90 30.00 nproc 64; no slot on i-0fed9876 after 1m2.5s (exit 75)"
+)
+
+// distinctStderrs are the stderr of environment exits that each failed otherwise than every other.
+func distinctStderrs() []string {
+	return []string{
+		noSlot,
+		lostBox,
+		"gate-remote: ssh to the box was refused (exit 75)",
+		"gate-remote: the run was killed on the box (exit 75)",
+		"gate-remote: the box ran out of disk (exit 75)",
+		"gate-remote: the box lost its network (exit 75)",
+	}
+}
+
+// distinct returns count checks of part that each exited store.EnvironmentExit, the first and then each rerun, each
+// with a stderr that differs from every other's (distinctStderrs).
+func distinct(part string, count int) []store.NodeCheck {
+	checks := make([]store.NodeCheck, 0, count)
+	for k := range count {
+		checks = append(checks, environmentCheck(runWork(part, k), distinctStderrs()[k]))
+	}
+	return checks
+}
+
+// stall is why a run that exited 75 was not run again when it repeated the earlier run whose work is part.
+func stall(part string) string {
+	return "it exited 75, its gate's word that its environment failed it, as the earlier run " + workID(part) +
+		" did at the same commit with the same stderr, so nothing changed between the runs and it was not run again"
+}
+
+// triageStallOf is why a check whose triage answered verdict was not run again when its triage repeated the triage of
+// the earlier check whose work is part.
+func triageStallOf(verdict, part string) string {
+	return "its triage answered " + verdict + " as the triage of the earlier run " + workID(part) + " did, which " +
+		"exited the same way at the same commit with the same failure in its output, so rerunning changed nothing and " +
+		"the gate was not run again"
+}
+
+// lostStallOf returns why a run lost at a restart just after the run of part was is not run again.
+func lostStallOf(part string) string {
+	return "it was lost at a restart as the run " + workID(part) + " before it was, at the same commit with no run " +
+		"between them getting further, so it may be what takes orreryd down and it was not run again"
+}
+
+// TestExitSeventyFiveIsTriagedAtADoneGate: a Done gate that exits 75 is triaged like any other failure, an environment
+// verdict reruns it however many runs came before while each triage quotes something no earlier triage did, and a
+// verdict that repeats an earlier triage's, quoting the same evidence but for its numbers and ids, on a check that
+// exited the same way, fails the batch with that fact for the planner instead of parking. The earlier triage need not
+// be the one just before it. A check that exited otherwise than the earlier one is rerun on the same evidence.
+func TestExitSeventyFiveIsTriagedAtADoneGate(t *testing.T) {
 	t.Parallel()
 	epic := integrateEpic()
+	five := distinct("done 1", 5)
+	fiveTriages := make([]store.GateTriage, 0, len(five))
+	for _, check := range five {
+		fiveTriages = append(fiveTriages, triaged(check.ID, TriageEnvironment, check.Stderr))
+	}
+	exitOne := environmentCheck("done 1 rerun", noSlotAgain)
+	exitOne.Exit = 1
+	before := make([]string, 0, len(five))
+	for _, check := range five {
+		before = append(before, check.ID)
+	}
 	cases := []decideCase{
 		{
-			"Done gate that exits 75 reruns",
+			"Done gate that exits 75 starts its triage",
 			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: []store.NodeCheck{environmentCheck("done 1")}},
-			Action{Kind: ActStart, IDs: []string{workID("done 1 rerun")}, Items: []string{"just check"}},
+			Rows{Epic: epic, Checks: []store.NodeCheck{environmentCheck("done 1", noSlot)}},
+			triageStart("done 1", nil, "just check"),
 		},
 		{
-			"rerun that exits 75 reruns once more",
+			"Done gate that exits 75 and times out starts its triage",
 			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: []store.NodeCheck{environmentCheck("done 1"), environmentCheck("done 1 rerun")}},
-			Action{Kind: ActStart, IDs: []string{workID("done 1 rerun rerun")}, Items: []string{"just check"}},
-		},
-		{
-			"rerun that exits 75 waits while it runs",
-			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: []store.NodeCheck{environmentCheck("done 1"), runningCheck("done 1 rerun")}},
-			Action{Kind: ActNone},
-		},
-		{
-			"Done gate that exits 75 and whose rerun passes moves to the next gate",
-			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: []store.NodeCheck{environmentCheck("done 1"), passedCheck("done 1 rerun")}},
-			Action{Kind: ActStart, IDs: []string{workID("done 2")}, Items: []string{"just lint"}},
-		},
-		{
-			"Done gate that exits 75 on its last run parks",
-			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: []store.NodeCheck{
-				environmentCheck("done 1"), environmentCheck("done 1 rerun"), environmentCheck("done 1 rerun rerun"),
-			}},
-			Action{
-				Kind: ActPark,
-				Output: "integrate plan/S1/integrate: Done gate just check exited 75 on its last run: " +
-					environmentReason,
-			},
-		},
-		{
-			"Done gate lost at a restart and then exiting 75 reruns on the same budget",
-			batchNode(testRev, composedOne(), false),
-			Rows{Epic: epic, Checks: []store.NodeCheck{lostCheck("done 1"), environmentCheck("done 1 rerun")}},
-			Action{Kind: ActStart, IDs: []string{workID("done 1 rerun rerun")}, Items: []string{"just check"}},
-		},
-		{
-			"Done gate that exits 75 and times out fails at once",
-			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: []store.NodeCheck{{
 				ID: workID("done 1"), State: store.NodeEnded, Exit: store.EnvironmentExit, TimedOut: true,
 			}}},
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "Done gate just check failed"},
+			triageStart("done 1", nil, "just check"),
 		},
 		{
-			"Done gate that exits 1 is not rerun once its triage finds a change",
+			"an environment verdict on a fifth exit of 75 reruns the gate a sixth time",
+			batchNode(testRev, composedOne(), false),
+			Rows{Epic: epic, Checks: five, Triages: fiveTriages},
+			Action{
+				Kind: ActStart, IDs: []string{workID(runWork("done 1", 5))}, Items: []string{"just check"},
+			},
+		},
+		{
+			"a sixth exit of 75 starts its own triage",
+			batchNode(testRev, composedOne(), false),
+			Rows{
+				Epic: epic, Checks: append(five, environmentCheck(runWork("done 1", 5), noSlot)),
+				Triages: fiveTriages,
+			},
+			triageStart(runWork("done 1", 5), before, "just check"),
+		},
+		{
+			"an environment verdict quoting the last triage's evidence fails the batch for the planner",
 			batchNode(testRev, composedOne(), true),
 			Rows{
-				Epic: epic, Checks: []store.NodeCheck{failedCheck("done 1")},
+				Epic: epic,
+				Checks: []store.NodeCheck{
+					environmentCheck("done 1", noSlotAt), environmentCheck("done 1 rerun", noSlotAgain+"\nretrying"),
+				},
+				Triages: []store.GateTriage{
+					triaged(workID("done 1"), TriageEnvironment, noSlotAt),
+					triaged(workID("done 1 rerun"), TriageEnvironment, "  "+noSlotAgain),
+				},
+			},
+			Action{
+				Kind: ActEnd, Outcome: outcomeFailed,
+				Output: "Done gate just check failed; triage: environment, quoting \"  " + noSlotAgain + "\"; the " +
+					"gate was rerun on its earlier triages' verdicts (environment) and failed again; " +
+					triageStallOf(TriageEnvironment, "done 1"),
+			},
+		},
+		{
+			"an environment verdict quoting an earlier triage's evidence, after another, fails the batch",
+			batchNode(testRev, composedOne(), true),
+			Rows{
+				Epic: epic,
+				Checks: []store.NodeCheck{
+					environmentCheck("done 1", noSlotAt), environmentCheck("done 1 rerun", lostBox),
+					environmentCheck("done 1 rerun rerun", noSlotAgain),
+				},
+				Triages: []store.GateTriage{
+					triaged(workID("done 1"), TriageEnvironment, noSlotAt),
+					triaged(workID("done 1 rerun"), TriageEnvironment, lostBox),
+					triaged(workID("done 1 rerun rerun"), TriageEnvironment, noSlotAgain),
+				},
+			},
+			Action{
+				Kind: ActEnd, Outcome: outcomeFailed,
+				Output: "Done gate just check failed; triage: environment, quoting \"" + noSlotAgain + "\"; the " +
+					"gate was rerun on its earlier triages' verdicts (environment, environment) and failed again; " +
+					triageStallOf(TriageEnvironment, "done 1"),
+			},
+		},
+		{
+			"the same evidence on a check that exited otherwise reruns the gate",
+			batchNode(testRev, composedOne(), true),
+			Rows{
+				Epic:   epic,
+				Checks: []store.NodeCheck{environmentCheck("done 1", noSlotAt), exitOne},
+				Triages: []store.GateTriage{
+					triaged(workID("done 1"), TriageEnvironment, noSlotAt),
+					triaged(exitOne.ID, TriageEnvironment, noSlotAgain),
+				},
+			},
+			Action{
+				Kind: ActStart, IDs: []string{workID("done 1 rerun rerun")}, Items: []string{"just check"},
+			},
+		},
+		{
+			"a change verdict on an exit of 75 fails the batch",
+			batchNode(testRev, composedOne(), true),
+			Rows{
+				Epic: epic, Checks: []store.NodeCheck{environmentCheck("done 1", noSlot)},
 				Triages: []store.GateTriage{changeTriaged(workID("done 1"))},
 			},
 			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "Done gate just check failed; " + changeNote},
@@ -118,50 +226,161 @@ func TestIntegrateEnvironmentExitDoneGates(t *testing.T) {
 	checkDecisions(t, Integrate{}, cases)
 }
 
+// TestExitSeventyFiveIsTriagedAtAGate: a gate or command check that exits 75 is triaged, reruns on an environment
+// verdict, and ends failed when its verdict repeats an earlier one on the same evidence but for its numbers and ids,
+// the way a change failure does, so the planner takes it up; it never parks.
+func TestExitSeventyFiveIsTriagedAtAGate(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []Kind{Gate{}, Command{}} {
+		cases := []decideCase{
+			{
+				"check that exits 75 starts its triage",
+				gateNode("gate", false),
+				Rows{Checks: []store.NodeCheck{environmentCheck("check", noSlot)}},
+				triageStart("check", nil, ""),
+			},
+			{
+				"environment verdict reruns the check",
+				gateNode("gate", false),
+				Rows{
+					Checks:  []store.NodeCheck{environmentCheck("check", noSlot)},
+					Triages: []store.GateTriage{triaged(workID("check"), TriageEnvironment, noSlot)},
+				},
+				Action{Kind: ActStart, IDs: []string{workID("check rerun")}},
+			},
+			{
+				"rerun that passes passes",
+				gateNode("gate", true),
+				Rows{
+					Checks:  []store.NodeCheck{environmentCheck("check", noSlot), passedCheck("check rerun")},
+					Triages: []store.GateTriage{triaged(workID("check"), TriageEnvironment, noSlot)},
+				},
+				Action{Kind: ActEnd, Outcome: outcomePassed},
+			},
+			{
+				"a repeated verdict on the same evidence ends the check failed",
+				gateNode("gate", true),
+				Rows{
+					Checks: []store.NodeCheck{
+						environmentCheck("check", noSlotAt), environmentCheck("check rerun", noSlotAgain),
+					},
+					Triages: []store.GateTriage{
+						triaged(workID("check"), TriageEnvironment, noSlotAt),
+						triaged(workID("check rerun"), TriageEnvironment, noSlotAgain),
+					},
+				},
+				Action{
+					Kind: ActEnd, Outcome: outcomeFailed,
+					Output: "triage: environment, quoting \"" + noSlotAgain + "\"; the gate was rerun on its earlier " +
+						"triages' verdicts (environment) and failed again; " +
+						triageStallOf(TriageEnvironment, "check") + "\n" + noSlotAgain,
+				},
+			},
+		}
+		checkDecisions(t, kind, cases)
+	}
+}
+
+// TestCostEnvironmentExit: a cost check, which no triage judges, reruns on an exit of 75 however often while each run
+// fails otherwise than every run before it, and ends passed, measured as it ran, once a run repeats an earlier one, its
+// stderr the same but for its numbers and ids: the one just before it, or one before that.
+func TestCostEnvironmentExit(t *testing.T) {
+	t.Parallel()
+	cases := []decideCase{
+		{
+			"a fifth exit of 75 that differs from every earlier one reruns",
+			gateNode("cost", false),
+			Rows{Checks: distinct("check", 5)},
+			Action{Kind: ActStart, IDs: []string{workID(runWork("check", 5))}},
+		},
+		{
+			"an exit of 75 with the same stderr as the run before it ends with why",
+			gateNode("cost", true),
+			Rows{Checks: []store.NodeCheck{
+				environmentCheck("check", noSlotAt), environmentCheck("check rerun", noSlotAgain),
+			}},
+			Action{Kind: ActEnd, Outcome: outcomePassed, Output: stall("check") + "\n" + noSlotAgain},
+		},
+		{
+			"an exit of 75 with the same stderr as a run before the one before it ends with why",
+			gateNode("cost", true),
+			Rows{Checks: []store.NodeCheck{
+				environmentCheck("check", noSlotAt), environmentCheck("check rerun", lostBox),
+				environmentCheck("check rerun rerun", noSlotAgain),
+			}},
+			Action{Kind: ActEnd, Outcome: outcomePassed, Output: stall("check") + "\n" + noSlotAgain},
+		},
+	}
+	checkDecisions(t, Cost{}, cases)
+}
+
+// TestIntegrateEnvironmentExitCaptures: a capture that exits 75 reruns however often while each run fails otherwise
+// than every run before it, and one that repeats an earlier run, with the same stderr but for its numbers and ids at
+// the same commit, fails the batch with that fact and the stderr, a cause the planner reads, and never parks.
 func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 	t.Parallel()
 	epic := integrateEpic()
+	five := make([]store.EvidenceRun, 0, 6)
+	for k := range 5 {
+		five = append(five, environmentCapture(runWork("capture R1", k), distinctStderrs()[k]))
+	}
+	repeated := func(earlier string) string {
+		return "R1 capture failed: not captured: " + store.EnvironmentNotCaptured(
+			"",
+			noSlotAgain,
+		) + "; " + stall(
+			earlier,
+		)
+	}
 	cases := []decideCase{
 		{
 			"capture that exits 75 reruns",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				environmentCapture("capture R1"), greenCapture("capture R2", true),
+				environmentCapture("capture R1", "slot"), greenCapture("capture R2", true),
 			}},
 			Action{Kind: ActCapture, IDs: []string{workID("capture R1 rerun")}, Items: []string{"R1"}},
 		},
 		{
-			"rerun that exits 75 reruns once more",
+			"a fifth exit of 75 that differs from every earlier one reruns",
 			batchNode(testRev, composedOne(), true),
-			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				environmentCapture("capture R1"), environmentCapture("capture R1 rerun"),
-				greenCapture("capture R2", true),
-			}},
-			Action{Kind: ActCapture, IDs: []string{workID("capture R1 rerun rerun")}, Items: []string{"R1"}},
+			Rows{Epic: epic, Checks: gatesPassed(), Evidence: append(five, greenCapture("capture R2", true))},
+			Action{
+				Kind: ActCapture, IDs: []string{workID(runWork("capture R1", 5))}, Items: []string{"R1"},
+			},
 		},
 		{
 			"rerun that exits 75 waits while it runs",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				environmentCapture("capture R1"), runningCapture("capture R1 rerun"), greenCapture("capture R2", true),
+				environmentCapture("capture R1", "slot"), runningCapture("capture R1 rerun"),
+				greenCapture("capture R2", true),
 			}},
 			Action{Kind: ActNone},
 		},
 		{
-			"capture that exits 75 on its last run parks",
+			"capture that exits 75 as the run before it did fails the batch with why",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				environmentCapture("capture R1"), environmentCapture("capture R1 rerun"),
-				environmentCapture("capture R1 rerun rerun"), greenCapture("capture R2", true),
+				environmentCapture("capture R1", noSlotAt), environmentCapture("capture R1 rerun", noSlotAgain),
+				greenCapture("capture R2", true),
 			}},
-			Action{Kind: ActPark, Output: "integrate plan/S1/integrate: capture R1 exited 75 on its last run: " +
-				environmentReason},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: repeated("capture R1")},
+		},
+		{
+			"capture that exits 75 as a run before the one before it did fails the batch with why",
+			batchNode(testRev, composedOne(), true),
+			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
+				environmentCapture("capture R1", noSlotAt), environmentCapture("capture R1 rerun", lostBox),
+				environmentCapture("capture R1 rerun rerun", noSlotAgain), greenCapture("capture R2", true),
+			}},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: repeated("capture R1")},
 		},
 		{
 			"rerun that passes stands for its capture that exited 75",
 			batchNode(testRev, composedOne(), true),
 			Rows{Epic: epic, Checks: gatesPassed(), Evidence: []store.EvidenceRun{
-				environmentCapture("capture R1"),
+				environmentCapture("capture R1", "slot"),
 				greenCapture("capture R1 rerun", true),
 				greenCapture("capture R2", true),
 			}},
@@ -180,99 +399,72 @@ func TestIntegrateEnvironmentExitCaptures(t *testing.T) {
 	checkDecisions(t, Integrate{}, cases)
 }
 
-// environmentCheckCases returns the decisions a gate or command node of kind makes for a check that exits 75.
-func environmentCheckCases(kind string) []decideCase {
-	return []decideCase{
-		{
-			"check that exits 75 reruns",
-			gateNode(kind, false),
-			Rows{Checks: []store.NodeCheck{environmentCheck("check")}},
-			Action{Kind: ActStart, IDs: []string{workID("check rerun")}},
-		},
-		{
-			"rerun that exits 75 reruns once more",
-			gateNode(kind, false),
-			Rows{Checks: []store.NodeCheck{environmentCheck("check"), environmentCheck("check rerun")}},
-			Action{Kind: ActStart, IDs: []string{workID("check rerun rerun")}},
-		},
-		{
-			"rerun that exits 75 waits while it runs",
-			gateNode(kind, false),
-			Rows{Checks: []store.NodeCheck{environmentCheck("check"), runningCheck("check rerun")}},
-			Action{Kind: ActNone},
-		},
-		{
-			"rerun that passes passes without a second rerun",
-			gateNode(kind, true),
-			Rows{Checks: []store.NodeCheck{environmentCheck("check"), passedCheck("check rerun")}},
-			Action{Kind: ActEnd, Outcome: outcomePassed},
-		},
-		{
-			"check that exits 75 on its last run parks",
-			gateNode(kind, false),
-			Rows{Checks: []store.NodeCheck{
-				environmentCheck("check"), environmentCheck("check rerun"), environmentCheck("check rerun rerun"),
-			}},
-			Action{Kind: ActPark, Output: kind + " plan/S1/unit exited 75 on its last run: " +
-				environmentReason},
-		},
-		{
-			"check that exits 75 and times out fails at once",
-			gateNode(kind, true),
-			Rows{Checks: []store.NodeCheck{{
-				ID: workID("check"), State: store.NodeEnded, Exit: store.EnvironmentExit, TimedOut: true,
-			}}},
-			Action{Kind: ActEnd, Outcome: outcomeFailed},
-		},
-		{
-			"check that exits 1 is not rerun once its triage finds a change",
-			gateNode(kind, true),
-			Rows{
-				Checks:  []store.NodeCheck{failedCheck("check")},
-				Triages: []store.GateTriage{changeTriaged(workID("check"))},
-			},
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: changeNote},
-		},
-	}
-}
-
-func TestGateEnvironmentExit(t *testing.T) {
-	t.Parallel()
-	checkDecisions(t, Gate{}, environmentCheckCases("gate"))
-}
-
-func TestCommandEnvironmentExit(t *testing.T) {
-	t.Parallel()
-	checkDecisions(t, Command{}, environmentCheckCases("command"))
-}
-
+// TestEvidenceEnvironmentExit: an evidence node's capture that exits 75 reruns while it fails otherwise than every run
+// before it, and one that repeats an earlier run, the one before it or one before that, ends the node failed with its
+// stderr and why, so a top-level node takes the planner's node park and never a question to the owner.
 func TestEvidenceEnvironmentExit(t *testing.T) {
 	t.Parallel()
 	r1 := store.EpicRequirement{ID: "R1", Text: "the suite passes", Item: evidenceItem("the suite passes")}
 	epic := store.EpicRow{Requirements: []store.EpicRequirement{r1}}
+	repeated := "R1 green: failed: not captured: " + store.EnvironmentNotCaptured("", noSlotAgain) + "; " + stall("R1")
 	cases := []decideCase{
 		{
 			"capture that exits 75 reruns",
 			nodeWith(testRev, false),
-			Rows{Epic: epic, Evidence: []store.EvidenceRun{environmentRunOf("R1")}},
+			Rows{Epic: epic, Evidence: []store.EvidenceRun{environmentRunOf("R1", "slot")}},
 			Action{Kind: ActStart, IDs: []string{workID("R1 rerun")}, Items: []string{"R1"}},
 		},
 		{
-			"capture that exits 75 on its last run parks",
+			"a third exit of 75 that differs from both before it reruns",
 			nodeWith(testRev, false),
 			Rows{Epic: epic, Evidence: []store.EvidenceRun{
-				environmentRunOf("R1"), environmentRunOf("R1 rerun"), environmentRunOf("R1 rerun rerun"),
+				environmentRunOf("R1", noSlot), environmentRunOf("R1 rerun", lostBox),
+				environmentRunOf("R1 rerun rerun", distinctStderrs()[2]),
 			}},
-			Action{Kind: ActPark, Output: "capture R1 exited 75 on its last run: " + environmentReason},
+			Action{Kind: ActStart, IDs: []string{workID("R1 rerun rerun rerun")}, Items: []string{"R1"}},
+		},
+		{
+			"capture that exits 75 as the run before it did ends the node failed with why",
+			nodeWith(testRev, true),
+			Rows{Epic: epic, Evidence: []store.EvidenceRun{
+				environmentRunOf("R1", noSlotAt), environmentRunOf("R1 rerun", noSlotAgain),
+			}},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: repeated},
+		},
+		{
+			"capture that exits 75 as a run before the one before it did ends the node failed with why",
+			nodeWith(testRev, true),
+			Rows{Epic: epic, Evidence: []store.EvidenceRun{
+				environmentRunOf("R1", noSlotAt), environmentRunOf("R1 rerun", "box"),
+				environmentRunOf("R1 rerun rerun", noSlotAgain),
+			}},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: repeated},
 		},
 		{
 			"rerun that passes passes the evidence node",
 			nodeWith(testRev, true),
 			Rows{Epic: epic, Evidence: []store.EvidenceRun{
-				environmentRunOf("R1"),
+				environmentRunOf("R1", "slot"),
 				{ID: workID("R1 rerun"), Item: "R1", Phase: evidence.PhaseGreen, State: "ended", Passed: true},
 			}},
 			Action{Kind: ActEnd, Outcome: outcomePassed, Output: "R1 green: passed"},
+		},
+		{
+			"capture lost at a restart again after a run that got further reruns",
+			nodeWith(testRev, false),
+			Rows{Epic: epic, Evidence: []store.EvidenceRun{
+				lostCapture("R1"), environmentRunOf("R1 rerun", noSlot), lostCapture("R1 rerun rerun"),
+			}},
+			Action{Kind: ActStart, IDs: []string{workID("R1 rerun rerun rerun")}, Items: []string{"R1"}},
+		},
+		{
+			"capture lost at a restart twice in a row ends the node failed with why",
+			nodeWith(testRev, true),
+			Rows{Epic: epic, Evidence: []store.EvidenceRun{lostCapture("R1"), lostCapture("R1 rerun")}},
+			Action{
+				Kind: ActEnd, Outcome: outcomeFailed,
+				Output: "R1 green: failed: not captured: lost at a restart; " + lostStallOf("R1"),
+			},
 		},
 		{
 			"capture that exits 1 fails at once",
@@ -280,44 +472,95 @@ func TestEvidenceEnvironmentExit(t *testing.T) {
 			Rows{Epic: epic, Evidence: []store.EvidenceRun{
 				failedCapture("R1"),
 			}},
-			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 green: failed"},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "R1 green: failed: judged fails"},
 		},
 	}
 	checkDecisions(t, Evidence{}, cases)
 }
 
-// TestRerunsAfterEnvironmentExit: with no triage rerun spent, the rule reruns as it always did, by position. A triage
-// rerun does not count toward the reruns an exit of 75 gets, and a triaged check reruns within its budget.
-func TestRerunsAfterEnvironmentExit(t *testing.T) {
+// TestRerunsAfter: a run lost at a restart, an untriaged exit of 75 that differs from every run before it, and a
+// triaged environment or flake verdict are each followed by a rerun, with no count; every other end decides its part.
+func TestRerunsAfter(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name    string
-		k       int
 		outcome chainOutcome
-		spent   triageSpent
 		want    bool
 	}{
-		{"first run lost at a restart reruns", 0, chainLost, triageSpent{}, true},
-		{"rerun lost at a restart does not rerun again", 1, chainLost, triageSpent{}, false},
-		{"first run exiting 75 reruns", 0, chainEnvironment, triageSpent{}, true},
-		{"first rerun exiting 75 reruns once more", 1, chainEnvironment, triageSpent{}, true},
-		{"last run exiting 75 does not rerun", 2, chainEnvironment, triageSpent{}, false},
-		{"run that ended otherwise does not rerun", 0, chainEnded, triageSpent{}, false},
-		{"running run does not rerun", 1, chainRunning, triageSpent{}, false},
-		{"run exiting 75 after a triage rerun keeps its own two reruns", 2, chainEnvironment, triageSpent{flake: 1},
-			true},
-		{"third run exiting 75 past a triage rerun does not rerun", 3, chainEnvironment, triageSpent{flake: 1}, false},
-		{"untriaged check does not rerun", 0, chainTriage, triageSpent{}, false},
-		{"first environment verdict reruns", 0, chainTriagedEnvironment, triageSpent{}, true},
-		{"second environment verdict reruns", 1, chainTriagedEnvironment, triageSpent{environment: 1}, true},
-		{"third environment verdict does not rerun", 2, chainTriagedEnvironment, triageSpent{environment: 2}, false},
-		{"first flake verdict reruns", 0, chainTriagedFlake, triageSpent{}, true},
-		{"second flake verdict does not rerun", 1, chainTriagedFlake, triageSpent{flake: 1}, false},
-		{"flake verdict after two environment reruns reruns", 2, chainTriagedFlake, triageSpent{environment: 2}, true},
+		{chainNone, false},
+		{chainRunning, false},
+		{chainLost, true},
+		{chainEnvironment, true},
+		{chainEnded, false},
+		{chainTriage, false},
+		{chainTriagedEnvironment, true},
+		{chainTriagedFlake, true},
 	}
 	for _, tc := range cases {
-		if got := rerunsAfter(tc.k, tc.outcome, tc.spent); got != tc.want {
-			t.Errorf("%s: rerunsAfter(%d, %d, %+v) = %v, want %v", tc.name, tc.k, tc.outcome, tc.spent, got, tc.want)
+		if got := rerunsAfter(tc.outcome); got != tc.want {
+			t.Errorf("rerunsAfter(%d) = %v, want %v", tc.outcome, got, tc.want)
 		}
 	}
+}
+
+// TestChainWalkHasNoCount: a walk over a part's runs passes over many lost runs and changing exits of 75 alike, and
+// stops only at a run that decides.
+func TestChainWalkHasNoCount(t *testing.T) {
+	t.Parallel()
+	run := store.NodeRun{ID: testRunID, Attempt: 1}
+	var checks []store.NodeCheck
+	for k := range 12 {
+		if k%3 == 0 {
+			checks = append(checks, lostCheck(runWork("check", k)))
+			continue
+		}
+		checks = append(
+			checks,
+			environmentCheck(runWork("check", k), "gate-remote: cause "+strings.Repeat("x", k)+" (exit 75)"),
+		)
+	}
+	checks = append(checks, passedCheck(runWork("check", 12)))
+	check, end := checkChain(run, Rows{Checks: checks}, "check", false)
+	if end.id != workID(runWork("check", 12)) || len(end.before) != 12 || !checkPassed(check) || end.stalled != "" {
+		t.Errorf("checkChain stopped at %s after %d runs (stalled %q), want the passed thirteenth run", end.id,
+			len(end.before), end.stalled)
+	}
+}
+
+// TestGateCheckLostAtARestartReruns: a gate or command check lost at a restart, which is never the change's doing, is
+// run again however many times a restart lost it, where it failed the node before.
+func TestGateCheckLostAtARestartReruns(t *testing.T) {
+	t.Parallel()
+	cases := []decideCase{
+		{
+			"check lost at a restart reruns",
+			gateNode("gate", true),
+			Rows{Checks: []store.NodeCheck{lostCheck("check")}},
+			Action{Kind: ActStart, IDs: []string{workID("check rerun")}},
+		},
+		{
+			"check lost at a restart again after a run that got further reruns",
+			gateNode("gate", true),
+			Rows{
+				Checks: []store.NodeCheck{
+					lostCheck("check"), environmentCheck("check rerun", noSlot), lostCheck("check rerun rerun"),
+				},
+				Triages: []store.GateTriage{triaged(workID("check rerun"), TriageEnvironment, noSlot)},
+			},
+			Action{Kind: ActStart, IDs: []string{workID("check rerun rerun rerun")}},
+		},
+		{
+			"check lost at a restart twice in a row fails with why",
+			gateNode("gate", true),
+			Rows{Checks: []store.NodeCheck{lostCheck("check"), lostCheck("check rerun")}},
+			Action{Kind: ActEnd, Outcome: outcomeFailed, Output: "lost at a restart; " + lostStallOf("check")},
+		},
+		{
+			"rerun that passes stands for the lost check",
+			gateNode("gate", true),
+			Rows{Checks: []store.NodeCheck{lostCheck("check"), passedCheck("check rerun")}},
+			Action{Kind: ActEnd, Outcome: outcomePassed},
+		},
+	}
+	checkDecisions(t, Gate{}, cases)
+	checkDecisions(t, Command{}, cases)
 }

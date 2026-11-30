@@ -32,7 +32,9 @@ public  final class Session extends
     tool_ = "";
     claudeSession_ = "";
     transcript_ = "";
+    conversationSummary_ = "";
   }
+  private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
   /**
@@ -1022,6 +1024,186 @@ public  final class Session extends
   private void clearEndedAt() {
 
     endedAt_ = 0L;
+  }
+
+  public static final int STARTED_FIELD_NUMBER = 17;
+  private long started_;
+  /**
+   * <pre>
+   * The unix seconds the conversation started: when its row was first stored and, for a pane, when its current Claude
+   * session was bound; 0 when unknown.
+   * </pre>
+   *
+   * <code>int64 started = 17 [json_name = "started"];</code>
+   * @return The started.
+   */
+  @java.lang.Override
+  public long getStarted() {
+    return started_;
+  }
+  /**
+   * <pre>
+   * The unix seconds the conversation started: when its row was first stored and, for a pane, when its current Claude
+   * session was bound; 0 when unknown.
+   * </pre>
+   *
+   * <code>int64 started = 17 [json_name = "started"];</code>
+   * @param value The started to set.
+   */
+  private void setStarted(long value) {
+    
+    started_ = value;
+  }
+  /**
+   * <pre>
+   * The unix seconds the conversation started: when its row was first stored and, for a pane, when its current Claude
+   * session was bound; 0 when unknown.
+   * </pre>
+   *
+   * <code>int64 started = 17 [json_name = "started"];</code>
+   */
+  private void clearStarted() {
+
+    started_ = 0L;
+  }
+
+  public static final int CONVERSATION_SUMMARY_FIELD_NUMBER = 18;
+  private java.lang.String conversationSummary_;
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+   * &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @return The conversationSummary.
+   */
+  @java.lang.Override
+  public java.lang.String getConversationSummary() {
+    return conversationSummary_;
+  }
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+   * &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @return The bytes for conversationSummary.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getConversationSummaryBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(conversationSummary_);
+  }
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+   * &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @param value The conversationSummary to set.
+   */
+  private void setConversationSummary(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    conversationSummary_ = value;
+  }
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+   * &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   */
+  private void clearConversationSummary() {
+
+    conversationSummary_ = getDefaultInstance().getConversationSummary();
+  }
+  /**
+   * <pre>
+   * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+   * &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+   * @param value The bytes for conversationSummary to set.
+   */
+  private void setConversationSummaryBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    conversationSummary_ = value.toStringUtf8();
+
+  }
+
+  public static final int CONTEXT_FIGURE_FIELD_NUMBER = 19;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext contextFigure_;
+  /**
+   * <pre>
+   * The row's context figure, read from its transcript; unset when none was read.
+   * </pre>
+   *
+   * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+   */
+  @java.lang.Override
+  public boolean hasContextFigure() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * The row's context figure, read from its transcript; unset when none was read.
+   * </pre>
+   *
+   * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext getContextFigure() {
+    return contextFigure_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext.getDefaultInstance() : contextFigure_;
+  }
+  /**
+   * <pre>
+   * The row's context figure, read from its transcript; unset when none was read.
+   * </pre>
+   *
+   * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+   */
+  private void setContextFigure(io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext value) {
+    java.util.Objects.requireNonNull(value);
+    contextFigure_ = value;
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The row's context figure, read from its transcript; unset when none was read.
+   * </pre>
+   *
+   * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeContextFigure(io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext value) {
+    java.util.Objects.requireNonNull(value);
+    if (contextFigure_ != null &&
+        contextFigure_ != io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext.getDefaultInstance()) {
+      contextFigure_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext.newBuilder(contextFigure_).mergeFrom(value).buildPartial();
+    } else {
+      contextFigure_ = value;
+    }
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The row's context figure, read from its transcript; unset when none was read.
+   * </pre>
+   *
+   * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+   */
+  private void clearContextFigure() {
+    contextFigure_ = null;
+    bitField0_ = (bitField0_ & ~0x00000001);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Session parseFrom(
@@ -2148,6 +2330,194 @@ public  final class Session extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The unix seconds the conversation started: when its row was first stored and, for a pane, when its current Claude
+     * session was bound; 0 when unknown.
+     * </pre>
+     *
+     * <code>int64 started = 17 [json_name = "started"];</code>
+     * @return The started.
+     */
+    @java.lang.Override
+    public long getStarted() {
+      return instance.getStarted();
+    }
+    /**
+     * <pre>
+     * The unix seconds the conversation started: when its row was first stored and, for a pane, when its current Claude
+     * session was bound; 0 when unknown.
+     * </pre>
+     *
+     * <code>int64 started = 17 [json_name = "started"];</code>
+     * @param value The started to set.
+     * @return This builder for chaining.
+     */
+    public Builder setStarted(long value) {
+      copyOnWrite();
+      instance.setStarted(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The unix seconds the conversation started: when its row was first stored and, for a pane, when its current Claude
+     * session was bound; 0 when unknown.
+     * </pre>
+     *
+     * <code>int64 started = 17 [json_name = "started"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearStarted() {
+      copyOnWrite();
+      instance.clearStarted();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+     * &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @return The conversationSummary.
+     */
+    @java.lang.Override
+    public java.lang.String getConversationSummary() {
+      return instance.getConversationSummary();
+    }
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+     * &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @return The bytes for conversationSummary.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getConversationSummaryBytes() {
+      return instance.getConversationSummaryBytes();
+    }
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+     * &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @param value The conversationSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConversationSummary(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setConversationSummary(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+     * &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearConversationSummary() {
+      copyOnWrite();
+      instance.clearConversationSummary();
+      return this;
+    }
+    /**
+     * <pre>
+     * The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
+     * &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 18 [json_name = "conversationSummary"];</code>
+     * @param value The bytes for conversationSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConversationSummaryBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setConversationSummaryBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The row's context figure, read from its transcript; unset when none was read.
+     * </pre>
+     *
+     * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+     */
+    @java.lang.Override
+    public boolean hasContextFigure() {
+      return instance.hasContextFigure();
+    }
+    /**
+     * <pre>
+     * The row's context figure, read from its transcript; unset when none was read.
+     * </pre>
+     *
+     * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext getContextFigure() {
+      return instance.getContextFigure();
+    }
+    /**
+     * <pre>
+     * The row's context figure, read from its transcript; unset when none was read.
+     * </pre>
+     *
+     * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+     */
+    public Builder setContextFigure(io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext value) {
+      copyOnWrite();
+      instance.setContextFigure(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The row's context figure, read from its transcript; unset when none was read.
+     * </pre>
+     *
+     * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+     */
+    public Builder setContextFigure(
+        io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext.Builder builderForValue) {
+      copyOnWrite();
+      instance.setContextFigure(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The row's context figure, read from its transcript; unset when none was read.
+     * </pre>
+     *
+     * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+     */
+    public Builder mergeContextFigure(io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext value) {
+      copyOnWrite();
+      instance.mergeContextFigure(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The row's context figure, read from its transcript; unset when none was read.
+     * </pre>
+     *
+     * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+     */
+    public Builder clearContextFigure() {  copyOnWrite();
+      instance.clearContextFigure();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Session)
   }
   @java.lang.Override
@@ -2164,6 +2534,7 @@ public  final class Session extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "id_",
             "server_",
             "pane_",
@@ -2180,11 +2551,15 @@ public  final class Session extends
             "archived_",
             "ended_",
             "endedAt_",
+            "started_",
+            "conversationSummary_",
+            "contextFigure_",
           };
           java.lang.String info =
-              "\u0000\u0010\u0000\u0000\u0001\u0010\u0010\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0013\u0000\u0001\u0001\u0013\u0013\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0208" +
-              "\u000b\u0208\f\u0208\r\u0208\u000e\u0007\u000f\u0007\u0010\u0002";
+              "\u000b\u0208\f\u0208\r\u0208\u000e\u0007\u000f\u0007\u0010\u0002\u0011\u0002\u0012" +
+              "\u0208\u0013\u1009\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

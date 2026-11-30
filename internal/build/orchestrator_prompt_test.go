@@ -79,6 +79,10 @@ func TestPeerLinesListOpenPendingIntegratedSinceTheBaseAndFailedTasks(t *testing
 	}
 }
 
+// TestHistoryOfListsEachDecisionAndWhatCameBack: History names each earlier decision with its version or question and
+// how the implementer's next run ended, or, for a rerun, grant or re_brief another orchestrator followed before any
+// implementer ran, that orreryd did not carry it out; a blocked return with what it lacked, and a step with no
+// decision, and says nothing of a count of decisions left.
 func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 	t.Parallel()
 	task := store.EpicTask{Seq: 1, Build: store.TaskBuild{Decisions: 2}}
@@ -95,6 +99,11 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 		})},
 		{ID: "o2", Schema: OrchestratorSchema, End: "failed"},
 		{ID: "o3", Schema: OrchestratorSchema},
+		{ID: "o6", Schema: OrchestratorSchema, End: endReturned, Status: statusBlocked, Result: orchReturn(t,
+			map[string]any{"status": "blocked", "evidence": "which field R1 means"})},
+		{ID: "o7", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{
+			"decision": "re_brief", "version": filesVersion("c.go"),
+		})},
 		{ID: "o4", Schema: OrchestratorSchema, End: endDone, Result: orchReturn(t, map[string]any{
 			"decision": "grant", "version": filesVersion("b.go"),
 		})},
@@ -108,34 +117,39 @@ func TestHistoryOfListsEachDecisionAndWhatCameBack(t *testing.T) {
 		"- T1 ask (contract-cannot-hold): the code says so", "  question: R1's capture exits 2 as written",
 		"  then: no implementer run since",
 		"- o2: no decision (failed)",
+		"- o6: blocked, lacking: which field R1 means",
+		"- T1 re_brief: the code says so", "  version: changes files",
+		"  then: orreryd did not carry it out, and o4 decided the request again",
 		"- T1 grant b.go: the code says so", "  version: changes files",
-		"  then: no implementer run since",
+		"  then: orreryd did not carry it out, and o5 decided the request again",
 		"- T1 rerun: the code says so", "  version: changes nothing",
 		"  then: no implementer run since",
-		"Decisions left before orreryd settles the request without one: 1",
 	}
 	if got := historyOf(rows, task); !slices.Equal(got, want) {
 		t.Errorf("historyOf =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
+// The Return section gives the last round's failed checks whole and an earlier round's by name and distinct failure
+// lines, so twenty rounds of 4 KiB tails do not make twenty tails.
 func TestReturnLinesCarryTheWholeReturnAndEachSendBack(t *testing.T) {
 	t.Parallel()
+	noise := strings.Repeat("ok  \texample.test/pkg\t0.10s\n", 200)
 	step := &store.StepRow{
-		End: endReturned, Status: "blocked", Result: `{"status":"blocked","summary":"gave up"}`,
+		End: endChecksFailed, Status: "done", Result: `{"status":"done","summary":"tried"}`,
 		Checks: []store.StepCheck{
-			{Round: 1, Name: "gate", OK: false, Detail: "gate exited 1", Stdout: "FAIL thing_test.go:9\n"},
-			{Round: 2, Name: "gate", OK: true, Detail: "gate exited 0"},
-		},
-		Verdicts: []store.StepVerdict{
-			{Kind: judgeKind, Round: 2, Verdict: "unmet", Detail: "add a test", Action: judgeContinue},
-			{Kind: "monitor", Round: 2, Verdict: "stuck", Action: "continue"},
+			{Round: 1, Name: "gate", OK: false, Detail: "gate exited 1",
+				Stdout: noise + "--- FAIL: TestThing (0.01s)\n--- FAIL: TestThing (0.01s)\nFAIL\texample.test/pkg\n"},
+			{Round: 2, Name: "owned", OK: false, Detail: "changed paths outside owned: a.go; take a.go out"},
+			{Round: 3, Name: "gate", OK: false, Detail: "gate exited 2", Stdout: "FAIL thing_test.go:9\n"},
 		},
 	}
 	want := []string{
-		"Step end: returned", "Status: blocked", `Kept return: {"status":"blocked","summary":"gave up"}`,
-		"Send-backs:", "- round 1, check gate: gate exited 1", "  stdout:", "    FAIL thing_test.go:9",
-		"- round 2, judge unmet: add a test",
+		"Step end: checks_failed", "Status: done", `Kept return: {"status":"done","summary":"tried"}`,
+		"Send-backs:",
+		"- round 1, check gate:", "    --- FAIL: TestThing (0.01s)", "    FAIL\texample.test/pkg",
+		"- round 2, check owned:", "    changed paths outside owned: a.go", "    take a.go out",
+		"- round 3, check gate: gate exited 2", "  stdout:", "    FAIL thing_test.go:9",
 	}
 	if got := returnLines(step); !slices.Equal(got, want) {
 		t.Errorf("returnLines =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

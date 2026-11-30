@@ -814,8 +814,8 @@ const orbitGet: EpicsGetResponse = create(EpicsGetResponseSchema, {
 // orrery/notices-usable
 // ---------------------------------------------------------------------------------------------------------------------
 
-// noticesR5Red is R5's red run as the engine ran it at the epic's base: the check passed there, so the requirement is
-// already met and its red is not proven.
+// noticesR5Red is R5's red run as the engine ran it at the epic's base: the check passed there, so its red is not
+// proven, and the evidence node recorded R5 as met there and went on.
 const noticesR5Red = run("ev-notices-r5-red", "", { phase: "red", exit: 0, verdict: "holds", passed: false, created: at("@-1d 09:41") });
 
 const noticesGet: EpicsGetResponse = create(EpicsGetResponseSchema, {
@@ -828,17 +828,15 @@ const noticesGet: EpicsGetResponse = create(EpicsGetResponseSchema, {
   summary:
     "Notices name a directory and what its session is doing, never an id; they stack three deep and count the rest; a click " +
     "goes to the thing the notice is about.",
-  parked: "R5 is already met at the epic’s base",
+  parked: "workflow node lint failed: just check exited 1",
   questions: [{
     id: "Q1",
-    text: "Requirement R5 is already met before any change. Its red check ran at the epic’s base and passed, so there is nothing to prove red. Run the check again with a fresh judge, drop R5 as already met, or end the epic.",
-    turn: 2n, asked: at("@-1d 09:41"), offersOther: true,
+    text: "workflow node lint failed: just check exited 1",
+    turn: 0n, asked: at("@-1d 09:41"),
     choices: [
-      { id: "retry", does: "Run R5’s red check again with a fresh judge." },
-      { id: "drop", does: "Record R5 as already met, as your decision, and go on without its red." },
-      { id: "end", does: "Stop here. The epic ends as “already met”." },
+      { id: "retry", does: "end the park and start a turn on the waiting triggers, as orrery epic retry does" },
     ],
-    recommendation: { choice: "retry", why: "The first judge may have read stale output.", confidence: "medium" },
+    recommendation: { choice: "retry", why: "no model judges a park; retry runs the epic again on its waiting triggers", confidence: "low" },
   } satisfies QuestionInit],
   contract: {
     title: "notices-usable",
@@ -1057,7 +1055,7 @@ const epicRows: EpicInit[] = [
   {
     id: "orrery/notices-usable", repository: "orrery", path: "/home/owner/code/orrery", slug: "notices-usable", steering: "sess-follow-22", outcome: "accepted", changed: at("@-1d 09:41"),
     live: true, runningSteps: [], endedSteps: 0, source: "orreryd",
-    phaseAt: at("@-1d 09:41"), seen: 0n, parked: "R5 is already met at the epic’s base",
+    phaseAt: at("@-1d 09:41"), seen: 0n, parked: "workflow node lint failed: just check exited 1",
   },
   {
     id: "orrery/harbour-map", repository: "orrery", path: "/home/owner/code/orrery", slug: "harbour-map", steering: "sess-follow-22", outcome: "accepted", changed: at("@11:41"),

@@ -48,12 +48,12 @@ run = ["update"]
 units = ["orreryd", "orrery-serve"]
 
 [[release.steps]]
-step = "5 Switch each host the controller's hosts.toml lists to the pinned build with nixos-rebuild --target-host, and check that its orrery node unit runs a build that contains the candidate; the controller is switched by step 4's update; a host that does not answer is skipped, named in the step's evidence, and upgraded on the next release; with no hosts.toml nothing is switched, as today."
+step = "5 Switch each host the controller's hosts.toml lists to the pinned build with nixos-rebuild --build-host and --target-host both the host, so each host builds its own system and the controller never builds another host's, and check that its orrery node unit runs a build that contains the candidate; the controller is switched by step 4's update; a host that does not answer is skipped, named in the step's evidence, and upgraded on the next release; with no hosts.toml nothing is switched, as today."
 target = "each host the controller's hosts.toml lists, over ssh"
 undo = "Undo step 3, then run this step again; fix forward when the tag added a store migration"
 kind = "hosts"
 flake = "~/nix-config"
-run = ["nixos-rebuild", "switch", "--flake", ".#{host}", "--target-host", "{target}", "--sudo"]
+run = ["nixos-rebuild", "switch", "--flake", ".#{host}", "--build-host", "{target}", "--target-host", "{target}", "--sudo"]
 units = ["orrery-node"]
 
 # The runner sits under [release], not at the top level: orreryd refuses any unknown top-level key of this file on every
@@ -61,4 +61,5 @@ units = ["orrery-node"]
 [[release.runners]]
 name = "box"
 argv = ["scripts/gate-remote.sh"]
-note = "Use box for module-wide Go tests (go test over many packages or ./...), web-check and Android tests, which are heavy. Run single-package or narrow Go tests locally."
+note = "Send heavy captures to box unless its state is down: module-wide Go tests (go test over many packages or ./...), web-check and Android tests. Run single-package or narrow Go tests locally."
+state = ["scripts/gate-remote.sh", "state"]

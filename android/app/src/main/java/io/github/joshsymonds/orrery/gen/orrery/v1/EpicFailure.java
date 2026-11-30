@@ -23,6 +23,7 @@ public  final class EpicFailure extends
     text_ = "";
     rating_ = "";
     response_ = "";
+    verb_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -289,6 +290,78 @@ public  final class EpicFailure extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     response_ = value.toStringUtf8();
+
+  }
+
+  public static final int VERB_FIELD_NUMBER = 5;
+  private java.lang.String verb_;
+  /**
+   * <pre>
+   * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+   * response then holds the rows and any further clause.
+   * </pre>
+   *
+   * <code>string verb = 5 [json_name = "verb"];</code>
+   * @return The verb.
+   */
+  @java.lang.Override
+  public java.lang.String getVerb() {
+    return verb_;
+  }
+  /**
+   * <pre>
+   * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+   * response then holds the rows and any further clause.
+   * </pre>
+   *
+   * <code>string verb = 5 [json_name = "verb"];</code>
+   * @return The bytes for verb.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getVerbBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(verb_);
+  }
+  /**
+   * <pre>
+   * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+   * response then holds the rows and any further clause.
+   * </pre>
+   *
+   * <code>string verb = 5 [json_name = "verb"];</code>
+   * @param value The verb to set.
+   */
+  private void setVerb(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    verb_ = value;
+  }
+  /**
+   * <pre>
+   * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+   * response then holds the rows and any further clause.
+   * </pre>
+   *
+   * <code>string verb = 5 [json_name = "verb"];</code>
+   */
+  private void clearVerb() {
+
+    verb_ = getDefaultInstance().getVerb();
+  }
+  /**
+   * <pre>
+   * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+   * response then holds the rows and any further clause.
+   * </pre>
+   *
+   * <code>string verb = 5 [json_name = "verb"];</code>
+   * @param value The bytes for verb to set.
+   */
+  private void setVerbBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    verb_ = value.toStringUtf8();
 
   }
 
@@ -669,6 +742,80 @@ public  final class EpicFailure extends
       return this;
     }
 
+    /**
+     * <pre>
+     * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+     * response then holds the rows and any further clause.
+     * </pre>
+     *
+     * <code>string verb = 5 [json_name = "verb"];</code>
+     * @return The verb.
+     */
+    @java.lang.Override
+    public java.lang.String getVerb() {
+      return instance.getVerb();
+    }
+    /**
+     * <pre>
+     * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+     * response then holds the rows and any further clause.
+     * </pre>
+     *
+     * <code>string verb = 5 [json_name = "verb"];</code>
+     * @return The bytes for verb.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getVerbBytes() {
+      return instance.getVerbBytes();
+    }
+    /**
+     * <pre>
+     * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+     * response then holds the rows and any further clause.
+     * </pre>
+     *
+     * <code>string verb = 5 [json_name = "verb"];</code>
+     * @param value The verb to set.
+     * @return This builder for chaining.
+     */
+    public Builder setVerb(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setVerb(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+     * response then holds the rows and any further clause.
+     * </pre>
+     *
+     * <code>string verb = 5 [json_name = "verb"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearVerb() {
+      copyOnWrite();
+      instance.clearVerb();
+      return this;
+    }
+    /**
+     * <pre>
+     * How the epic answers the failure: prevent, reduce, recover or accept. Empty when the contract names none, and
+     * response then holds the rows and any further clause.
+     * </pre>
+     *
+     * <code>string verb = 5 [json_name = "verb"];</code>
+     * @param value The bytes for verb to set.
+     * @return This builder for chaining.
+     */
+    public Builder setVerbBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setVerbBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EpicFailure)
   }
   @java.lang.Override
@@ -689,10 +836,11 @@ public  final class EpicFailure extends
             "text_",
             "rating_",
             "response_",
+            "verb_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208";
+              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

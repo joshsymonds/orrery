@@ -6,7 +6,7 @@ import type { JSX } from "preact";
 
 import type { ReleaseView } from "./ending";
 import { ReleaseTable } from "./release";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 async function withRender(node: JSX.Element, check: (container: HTMLElement) => void | Promise<void>): Promise<void> {
   const window = installTestDom();
@@ -101,7 +101,7 @@ test("ReleaseTable: a step with no target draws no target", () =>
   withRender(
     <ReleaseTable view={viewOf([row({ position: 1, step: "Merge the epic branch to main", state: "passed", tone: "ok" })])} />,
     (container) => {
-      assert.equal(rowOf(container, 1).querySelector(".to"), null);
+      assertNone(rowOf(container, 1).querySelector(".to"));
       assert.equal(rowOf(container, 1).querySelector(".wide .strong")?.textContent, "Merge the epic branch to main");
     },
   ));
@@ -174,6 +174,6 @@ test("ReleaseTable: the Then line draws under the table when there is one", asyn
     assert.equal(container.querySelector("p.inote.then")?.textContent, then);
   });
   await withRender(<ReleaseTable view={viewOf([row({ position: 1, step: "a" })])} />, (container) => {
-    assert.equal(container.querySelector("p.inote.then"), null);
+    assertNone(container.querySelector("p.inote.then"));
   });
 });

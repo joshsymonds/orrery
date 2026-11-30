@@ -30,14 +30,14 @@ func (n *NodeChecks) Resume(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// readoptStart drives check in the background at its epic's repository, as Run starts a new check, under a context that
-// Close cancels. The check is read again under mu, so one that a drive ended after Resume listed it is left alone, and
-// the drive starts from the stored row. It returns an error when the epic or the check cannot be read or the runner is
-// closed.
+// readoptStart drives check in the background at its repository (see checkRepository), as Run starts a new check, under
+// a context that Close cancels. The check is read again under mu, so one that a drive ended after Resume listed it is
+// left alone, and the drive starts from the stored row. It returns an error when the check's epic or step or the check
+// cannot be read or the runner is closed.
 func (n *NodeChecks) readoptStart(ctx context.Context, check store.NodeCheck) error {
-	row, err := n.store.Epic(ctx, check.Epic)
+	repo, err := n.checkRepository(ctx, check)
 	if err != nil {
-		return fmt.Errorf("epic %s: %w", check.Epic, err)
+		return err
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -56,26 +56,62 @@ func (n *NodeChecks) readoptStart(ctx context.Context, check store.NodeCheck) er
 	}
 	driveCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	n.cancels[check.ID] = cancel
+	n.ends[check.ID] = make(chan struct{})
 	n.drives.Go(func() {
-		n.readoptDrive(driveCtx, row.Repository, current)
+		n.readoptDrive(driveCtx, repo, current)
 		n.finish(check.ID)
 	})
 	return nil
 }
 
-// readoptDrive takes up check at repo, on the host its epic lives on. A check with a stored grant readopts its gate, and any
-// other check runs from the start. A check whose epic's host cannot be read is left for a restart.
+// readoptDrive takes up check at repo, on its host (see checkHost). A test run of a step that has ended is run no
+// further, since nothing will read it (readoptOrphan). A check with a stored grant readopts its gate, and any other
+// check runs from the start. A check whose host or step cannot be read is left for a restart.
 func (n *NodeChecks) readoptDrive(ctx context.Context, repo string, check store.NodeCheck) {
-	host, err := hostOfEpic(ctx, n.store, n.hosts, check.Epic)
+	host, hostName, err := n.checkHost(ctx, check)
 	if err != nil {
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
+		return
+	}
+	if orphaned, ended, stepErr := n.stepEnded(ctx, check); stepErr != nil {
+		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", stepErr)
+		return
+	} else if orphaned {
+		n.record(ctx, check.ID, n.readoptOrphan(ctx, host, repo, check, ended))
 		return
 	}
 	if check.Grant == "" {
 		n.readoptUnlaunched(ctx, host, repo, check)
 		return
 	}
-	n.readoptGranted(ctx, host, repo, check)
+	n.readoptGranted(ctx, host, hostName, repo, check)
+}
+
+// stepEnded reports whether check is a test run of a step that has ended, and how the step ended. A check of no step is
+// not such a one.
+func (n *NodeChecks) stepEnded(ctx context.Context, check store.NodeCheck) (bool, string, error) {
+	if check.Step == "" {
+		return false, "", nil
+	}
+	row, err := n.store.Step(ctx, check.Step)
+	if err != nil {
+		return false, "", fmt.Errorf("step %s of node check %s: %w", check.Step, check.ID, err)
+	}
+	return row.End != "", row.End, nil
+}
+
+// readoptOrphan ends check, a test run whose step ended with end while it ran, as a check that did not run: the gate
+// that asked for it will read no output, so its holder is stopped and cleared and its worktree removed rather than run
+// on, and a later return of a resumed step that asks again runs it afresh.
+func (n *NodeChecks) readoptOrphan(
+	ctx context.Context, host hostexec.Host, repo string, check store.NodeCheck, end string,
+) store.NodeCheckEnd {
+	if clearErr := gateClear(ctx, host, check.Holder); clearErr != nil {
+		n.logger.WarnContext(ctx, "node check cleanup failed", "check", check.ID, "holder", check.Holder,
+			"err", clearErr)
+	}
+	reason := fmt.Sprintf("its step %s ended %s before the run finished, so nothing would read it", check.Step, end)
+	return n.end(ctx, host, repo, filepath.Join(n.worktrees, check.ID), nil, reason)
 }
 
 // readoptUnlaunched runs check from the start when no grant is stored, so its gate never launched. A worktree a restart
@@ -92,8 +128,10 @@ func (n *NodeChecks) readoptUnlaunched(ctx context.Context, host hostexec.Host, 
 
 // readoptGranted readopts the gate of check under its stored grant on host, and records its end as drive does (see
 // record). A gate that detaches again records nothing, so the next restart readopts it.
-func (n *NodeChecks) readoptGranted(ctx context.Context, host hostexec.Host, repo string, check store.NodeCheck) {
-	end, err := n.readoptEnd(ctx, host, repo, check)
+func (n *NodeChecks) readoptGranted(
+	ctx context.Context, host hostexec.Host, hostName, repo string, check store.NodeCheck,
+) {
+	end, err := n.readoptEnd(ctx, host, hostName, repo, check)
 	if err != nil {
 		n.logger.InfoContext(ctx, "node check left for a restart", "check", check.ID, "err", err)
 		return
@@ -101,14 +139,15 @@ func (n *NodeChecks) readoptGranted(ctx context.Context, host hostexec.Host, rep
 	n.record(ctx, check.ID, end)
 }
 
-// readoptEnd readopts the gate of check under its stored grant on host and returns how the check ended. A gate that cannot
-// be readopted ends lost. It returns an error matching errGateDetach when the gate detaches again, and an error when ctx
-// ends before the gate is touched, so the check is left running with its holder for a restart.
+// readoptEnd readopts the gate of check under its stored grant on host, stored as hostName, and returns how the check
+// ended. A gate that cannot be readopted ends lost. It returns an error matching errGateDetach when the gate detaches
+// again, and an error when ctx ends before the gate is touched, so the check is left running with its holder for a
+// restart.
 func (n *NodeChecks) readoptEnd(
-	ctx context.Context, host hostexec.Host, repo string, check store.NodeCheck,
+	ctx context.Context, host hostexec.Host, hostName, repo string, check store.NodeCheck,
 ) (store.NodeCheckEnd, error) {
 	worktree := filepath.Join(n.worktrees, check.ID)
-	req, err := n.readoptRequest(ctx, host, repo, worktree, check)
+	req, err := n.readoptRequest(ctx, host, hostName, repo, worktree, check)
 	if err != nil {
 		if ctx.Err() != nil {
 			return store.NodeCheckEnd{}, fmt.Errorf("readopt node check %s: %w", check.ID, err)
@@ -131,25 +170,32 @@ func (n *NodeChecks) readoptEnd(
 // readoptRequest re-adds check's worktree on host when a restart removed it, and returns the grant request the check queues
 // in it.
 func (n *NodeChecks) readoptRequest(
-	ctx context.Context, host hostexec.Host, repo, worktree string, check store.NodeCheck,
+	ctx context.Context, host hostexec.Host, hostName, repo, worktree string, check store.NodeCheck,
 ) (grants.Request, error) {
 	if err := captureEnsureWorktree(ctx, host, repo, check.Revision, worktree); err != nil {
 		return grants.Request{}, err
 	}
-	return n.request(ctx, host, worktree, check)
+	return n.request(ctx, host, hostName, worktree, check)
 }
 
 // readoptLost ends check, whose gate cannot be readopted because of cause, as lost at a restart. Nothing reads its
-// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to clear it is kept as
-// not finished.
+// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to clear it is logged,
+// as end logs a failed clean-up.
 func (n *NodeChecks) readoptLost(
 	ctx context.Context, host hostexec.Host, repo, worktree string, check store.NodeCheck, cause error,
 ) store.NodeCheckEnd {
 	n.logger.WarnContext(ctx, "node check lost at a restart", "check", check.ID, "err", cause)
-	clearErr := gateClear(ctx, host, check.Holder)
-	ended := n.end(ctx, host, repo, worktree, nil, store.LostAtRestart)
-	if clearErr != nil {
-		ended.NotRun += "; " + captureNotFinished(clearErr)
+	if clearErr := gateClear(ctx, host, check.Holder); clearErr != nil {
+		n.logger.WarnContext(
+			ctx,
+			"node check cleanup failed",
+			"check",
+			check.ID,
+			"holder",
+			check.Holder,
+			"err",
+			clearErr,
+		)
 	}
-	return ended
+	return n.end(ctx, host, repo, worktree, nil, store.LostAtRestart)
 }

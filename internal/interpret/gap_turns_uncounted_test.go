@@ -93,7 +93,7 @@ func uncountedTurn(
 	if err != nil {
 		t.Fatalf("GapHistory of turn %d: %v", turn.Seq, err)
 	}
-	prompt, err := planner.Prompt(row, turn.Seq, triggers, nil, nil, planner.Held{Gaps: gaps})
+	prompt, err := planner.Prompt(row, turn.Seq, triggers, nil, nil, planner.Held{Gaps: gaps}, store.ParkHistory{})
 	if err != nil {
 		t.Fatalf("Prompt of turn %d: %v", turn.Seq, err)
 	}
@@ -170,20 +170,20 @@ func TestGapTurnsUncounted(t *testing.T) {
 		seq, causes, prompt := uncountedTurn(t, s, clock, plan)
 		seqs = append(seqs, seq)
 		prompts = append(prompts, prompt)
-		gapCauses += gapBoundCountGapCauses(causes)
+		gapCauses += countGapCauses(causes)
 		if round == rounds {
 			uncountedDrive(t, s, runner, clock, nil)
 			continue
 		}
 		uncountedCarryOut(t, s, clock)
-		path := gapBoundRerunPath(seq)
-		uncountedDrive(t, s, runner, clock, gapBoundRerunCostly(path))
+		path := rerunReviewPath(seq)
+		uncountedDrive(t, s, runner, clock, rerunReviewCostly(path))
 		if run := runAt(t, s, path); run.State != store.NodeEnded {
 			t.Fatalf("rerun run of turn %d = %+v, want it ended", seq, run)
 		}
 	}
 
-	gapBoundWantTurns(t, s, rounds)
+	wantGapTurnsOf(t, s, rounds)
 	if gapCauses != rounds {
 		t.Errorf("planner turns claimed with a gap trigger = %d, want %d", gapCauses, rounds)
 	}
@@ -200,9 +200,7 @@ func TestGapTurnsUncounted(t *testing.T) {
 	if phase := epicOf(t, s).Phase; phase == phaseEndedWithGaps {
 		t.Errorf("epic phase = %q, want the epic to rest in review", phase)
 	}
-	if park := epicOf(t, s).ParkClass; park != store.ParkClassStall {
-		t.Errorf("park class = %q, want the stall park %q", park, store.ParkClassStall)
-	}
+	requireStallPark(context.Background(), t, s)
 
 	if strings.Contains(prompts[0], "\n## Gap turns\n") {
 		t.Errorf("round 1 prompt has a Gap turns section with no earlier turn:\n%s", prompts[0])
@@ -217,12 +215,167 @@ func TestGapTurnsUncounted(t *testing.T) {
 			uncountedWantParts(t, line,
 				fmt.Sprintf("planner turns %d; actions rerun_review %s; tasks planned none;",
 					seqs[earlier-1], reviewers.TestParsimony),
-				"node runs moved ", gapBoundRerunPath(seqs[earlier-1]),
+				"node runs moved ", rerunReviewPath(seqs[earlier-1]),
 			)
 		}
 		// The last earlier turn is round-1. Its rerun_review is the action the since line counts, so the actions move
 		// from round-2 to round-1.
 		line := uncountedLine(t, prompt, fmt.Sprintf("since gap %s turn %d ", gap, round-1))
 		uncountedWantParts(t, line, "the epic has moved: ", fmt.Sprintf("actions %d to %d", round-2, round-1))
+	}
+}
+
+// rerunReviewPath returns the path of the rerun that the rerun_review action of planner turn turn starts.
+func rerunReviewPath(turn int64) string {
+	return fmt.Sprintf("%s/R%d.1/rerun", concludeNodeKind, turn)
+}
+
+// rerunReviewCostly returns the answers of the rerun at path of test_parsimony's review, whose two tries both end
+// failed, so the rerun gives no verdict.
+func rerunReviewCostly(path string) []reviewLoopEnd {
+	return []reviewLoopEnd{
+		{path: path, part: "reviewer 1", end: "failed", status: "failed", reason: gapTurnFailure},
+		{path: path, part: "reviewer 1 try 2", end: "failed", status: "failed", reason: gapTurnFailure},
+	}
+}
+
+// noPlannerTurn completes no planner turn, so a pass leaves each planner turn to the test.
+func noPlannerTurn(*testing.T, *store.Store) []string {
+	return nil
+}
+
+// countGapCauses returns how many of causes are the cause of a gap trigger of test_parsimony's reviewer.
+func countGapCauses(causes []string) int {
+	count := 0
+	for _, cause := range causes {
+		if strings.HasPrefix(cause, "gap reviewer:"+reviewers.TestParsimony+": ") {
+			count++
+		}
+	}
+	return count
+}
+
+// wantGapTurnsOf fails the test unless the gap turns of the test epic are turns 1 to n of test_parsimony's reviewer,
+// and nothing more.
+func wantGapTurnsOf(t *testing.T, s *store.Store, n int) []store.GapTurn {
+	t.Helper()
+	turns, err := s.GapTurns(context.Background(), runEpic)
+	if err != nil {
+		t.Fatalf("GapTurns: %v", err)
+	}
+	gap := "reviewer:" + reviewers.TestParsimony
+	if len(turns) != n {
+		t.Fatalf("gap turns = %+v, want turns 1 to %d of %s and no other", turns, n, gap)
+	}
+	for i, turn := range turns {
+		if turn.Gap != gap || turn.Turn != int64(i+1) {
+			t.Fatalf("gap turns = %+v, want turns 1 to %d of %s and no other", turns, n, gap)
+		}
+	}
+	return turns
+}
+
+// TestReviewerWithoutVerdictGetsTurnsWhileTheyMove: a test_parsimony reviewer that gives no verdict reaches the conclusion,
+// which starts G1 with its gap trigger. Turn 1 reruns the review, and the rerun gives no verdict either, so the epic has
+// moved since that turn and the conclusion starts G2. Turn 2 reruns the review once more, which moves the epic again, and
+// G3 starts. Turn 3 moves nothing, so no fourth round starts: the epic is not ended, and the stall check parks it.
+func TestReviewerWithoutVerdictGetsTurnsWhileTheyMove(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _ := openNodeStore(t)
+	createReviewLoopEpic(t, s)
+	runner := gapTurnRunner(t, s, &reviewLoopSteps{store: s}, kinds.Reviewer{Name: reviewers.TestParsimony})
+	claimed := reviewLoopDrive(t, s, runner, gapTurnCostlyScript(), gapTurnPlanBefore)
+	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+	if plan := runAt(t, s, "conclude/G1/fix"); plan.State != store.NodeRunning {
+		t.Fatalf("first gap round plan = %+v, want it running", plan)
+	}
+
+	turn1, causes1 := gapTurnClaim(t, s, gapTurnRerunPlan())
+	gapTurnCarryOut(t, s)
+	path1 := rerunReviewPath(turn1)
+	claimed = append(claimed, causes1...)
+	reviewLoopDrive(t, s, runner, rerunReviewCostly(path1), noPlannerTurn)
+	if run := runAt(t, s, path1); run.State != store.NodeEnded {
+		t.Fatalf("rerun run after turn 1 = %+v, want it ended", run)
+	}
+	review, err := s.EpicReview(ctx, runEpic)
+	if err != nil {
+		t.Fatalf("EpicReview: %v", err)
+	}
+	if len(review.Verdicts) != 1 || review.Verdicts[0].Reviewer != reviewers.TestParsimony ||
+		review.Verdicts[0].Verdict != "gap" {
+		t.Fatalf("verdicts after turn 1 = %+v, want the one gap verdict of test_parsimony", review.Verdicts)
+	}
+	if plan := runAt(t, s, "conclude/G2/fix"); plan.State != store.NodeRunning {
+		t.Fatalf("second gap round plan = %+v, want it running", plan)
+	}
+	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+
+	turn2, causes2 := gapTurnClaim(t, s, gapTurnRerunPlan())
+	gapTurnCarryOut(t, s)
+	path2 := rerunReviewPath(turn2)
+	claimed = append(claimed, causes2...)
+	reviewLoopDrive(t, s, runner, rerunReviewCostly(path2), noPlannerTurn)
+	if run := runAt(t, s, path2); run.State != store.NodeEnded {
+		t.Fatalf("rerun run after turn 2 = %+v, want it ended", run)
+	}
+	if plan := runAt(t, s, "conclude/G3/fix"); plan.State != store.NodeRunning {
+		t.Fatalf("third gap round plan = %+v, want it running: the second rerun moved the epic", plan)
+	}
+	gapTurnWantPending(t, s, "gap reviewer:"+reviewers.TestParsimony+": ")
+
+	_, causes3 := gapTurnClaim(t, s, store.EpicPlan{
+		Decisions: []string{}, Outline: "nothing to change", Outcome: "complete",
+	})
+	claimed = append(claimed, causes3...)
+	reviewLoopDrive(t, s, runner, nil, noPlannerTurn)
+	for _, run := range runsOf(t, s) {
+		if strings.HasPrefix(run.Path, "conclude/G4") {
+			t.Errorf("node run %s started after the gap's third turn moved nothing", run.Path)
+		}
+	}
+	if phase := epicOf(t, s).Phase; phase == phaseEndedWithGaps {
+		t.Errorf("epic phase = %q, want the epic to rest in review", phase)
+	}
+	requireStallPark(context.Background(), t, s)
+
+	wantGapTurnsOf(t, s, 3)
+	if got := countGapCauses(claimed); got != 3 {
+		t.Errorf("planner turns claimed with a gap trigger = %d, want 3", got)
+	}
+}
+
+// requireStallPark fails unless the test epic holds the stall park the check opened once its gap turns moved nothing: a
+// planner park of class stall, which opens no park question and adds one park trigger whose cause is its reason, which a
+// planner turn may already have claimed.
+func requireStallPark(ctx context.Context, t *testing.T, s *store.Store) {
+	t.Helper()
+	row, err := s.Epic(ctx, runEpic)
+	if err != nil {
+		t.Fatalf("Epic: %v", err)
+	}
+	if row.ParkClass != store.ParkClassStall {
+		t.Errorf("park class = %q, want the stall park %q", row.ParkClass, store.ParkClassStall)
+	}
+	questions, err := s.OpenQuestions(ctx, runEpic)
+	if err != nil {
+		t.Fatalf("OpenQuestions: %v", err)
+	}
+	if len(questions) != 0 {
+		t.Errorf("open questions = %+v, want none: the planner answers a stall park", questions)
+	}
+	history, err := s.EpicHistory(ctx, runEpic)
+	if err != nil {
+		t.Fatalf("EpicHistory: %v", err)
+	}
+	var causes []string
+	for _, trigger := range history.Triggers {
+		if strings.HasPrefix(trigger.ID, "park:") {
+			causes = append(causes, trigger.Cause)
+		}
+	}
+	if !reflect.DeepEqual(causes, []string{row.Parked}) {
+		t.Errorf("park triggers = %v, want the one stall park trigger %q", causes, row.Parked)
 	}
 }

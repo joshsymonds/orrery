@@ -5,7 +5,7 @@ import { type JSX, render } from "preact";
 import { act } from "preact/test-utils";
 
 import { Rule } from "./rules";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // withRule renders the element into a fresh test DOM, runs the check on its container, and removes the DOM.
 async function withRule(element: JSX.Element, check: (container: HTMLElement) => void | Promise<void>): Promise<void> {
@@ -34,7 +34,7 @@ test("Shapes: a new rule draws a rule of its kind with its label and no detail",
     assert.equal(root.classList.contains("rule"), true);
     assert.equal(root.classList.contains("new"), true);
     assert.equal(root.querySelector(".label")?.textContent, "New since you looked");
-    assert.equal(root.querySelector(".detail"), null, "no detail is drawn");
+    assertNone(root.querySelector(".detail"), "no detail is drawn");
   }));
 
 test("Shapes: an interrupted rule draws its label and its time as detail", () =>
@@ -50,7 +50,7 @@ test("Shapes: a day rule draws the day as its label, with no detail", () =>
     const root = rootOf(container);
     assert.equal(root.classList.contains("day"), true);
     assert.equal(root.querySelector(".label")?.textContent, "Monday 16 November");
-    assert.equal(root.querySelector(".detail"), null, "no detail is drawn");
+    assertNone(root.querySelector(".detail"), "no detail is drawn");
   }));
 
 test("Shapes: a compaction rule with a toggle is a button that shows its detail and a chevron, and calls the toggle on click", async () => {
@@ -90,5 +90,5 @@ test("Shapes: an open compaction rule carries the open class and an upward chevr
 test("Shapes: a compaction rule without a toggle is a plain rule, not a button", () =>
   withRule(<Rule kind="compaction" label="Compacted" />, (container) => {
     assert.equal(rootOf(container).tagName, "DIV");
-    assert.equal(container.querySelector("button"), null);
+    assertNone(container.querySelector("button"));
   }));

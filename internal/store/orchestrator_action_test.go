@@ -251,7 +251,7 @@ func TestOrchestratorActionRetryOnAnOwnerParkIsRefusedAndKeepsThePark(t *testing
 			action:  EpicActionInput{Kind: ActionRetryEpic, Reason: "the credit is back"},
 			park:    "credit ran out",
 			summary: "retry epic",
-			refusal: "epic " + claimEpic + " holds a branch park, which its park question answers; the planner does not retry it",
+			refusal: "epic " + claimEpic + " holds a branch park, which its park question answers; the planner does not retry it: the answer retry to that question, the steerer's or the owner's, reruns it, and an action that does not retry the park, such as send_back, fail_task or amend_evidence, is carried out",
 		},
 		{
 			name: "retry_node on a node of an epic parked as branch",
@@ -273,7 +273,7 @@ func TestOrchestratorActionRetryOnAnOwnerParkIsRefusedAndKeepsThePark(t *testing
 			},
 			park:    "integrate is red",
 			summary: "retry node integrate",
-			refusal: "epic " + integrateEpic + " holds a branch park, which its park question answers; the planner does not retry it",
+			refusal: "epic " + integrateEpic + " holds a branch park, which its park question answers; the planner does not retry it: the answer retry to that question, the steerer's or the owner's, reruns it, and an action that does not retry the park, such as send_back, fail_task or amend_evidence, is carried out",
 		},
 	}
 	for _, c := range cases {

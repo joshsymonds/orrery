@@ -81,7 +81,7 @@ func recordReportRun(t *testing.T, st *store.Store, epic, id, requirement, phase
 		t.Fatalf("SetEvidenceJudge %s: %v", id, err)
 	}
 	if err := st.RecordEvidenceVerdict(ctx, id, store.EvidenceVerdict{
-		Verdict: verdict, Reason: "Synthetic reason.", Passed: evidence.Passed(phase, "", exit, verdict), At: at,
+		Verdict: verdict, Reason: "Synthetic reason.", Passed: evidence.Passed(phase, "", verdict), At: at,
 	}); err != nil {
 		t.Fatalf("RecordEvidenceVerdict %s: %v", id, err)
 	}

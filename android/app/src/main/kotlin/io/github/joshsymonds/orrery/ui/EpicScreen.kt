@@ -118,7 +118,8 @@ internal fun EpicTitleRow(
  * settles on. [listState] is the list's state, so the caller keeps its scroll; [openAt] scrolls it to its section when
  * the list is composed. A tap on a task calls [onOpenPhase]. An ended orreryd epic the owner has not seen is marked
  * seen once the screen has rested on it for a second while resumed. [titled] false leaves out the title row, as the
- * phone sheet's body draws the epic.
+ * phone sheet's body draws the epic, and its foot is then [EpicSheetFoot]'s Pause and Stop, with no Talk: the
+ * conversation that steers it is under the sheet.
  */
 @Composable
 fun EpicScreen(
@@ -307,7 +308,19 @@ fun EpicScreen(
                 modifier = Modifier.weight(1f),
             )
         }
-        detail?.let { loaded ->
+        detail?.takeIf { !titled }?.let { loaded ->
+            val controls = controlsOf(loaded)
+            EpicSheetFoot(
+                detail = loaded,
+                canPause = controls.pause,
+                canResume = controls.resume,
+                canStop = controls.stop,
+                onPause = pause,
+                onResume = resume,
+                onStop = stop,
+            )
+        }
+        detail?.takeIf { titled }?.let { loaded ->
             val controls = controlsOf(loaded)
             EpicFoot(
                 client = client,

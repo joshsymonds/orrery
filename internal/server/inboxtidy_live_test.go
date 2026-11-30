@@ -15,10 +15,10 @@ type inboxTidyLiveCase struct {
 	live      bool
 }
 
-// inboxTidyLiveCases returns one case each: a met_at_base epic is not live, and ended_with_gaps and stopped epics are.
+// inboxTidyLiveCases returns one case each: a released epic is not live, and ended_with_gaps and stopped epics are.
 func inboxTidyLiveCases() []inboxTidyLiveCase {
 	return []inboxTidyLiveCase{
-		{id: "repoa/tidy-met", phase: "met_at_base", live: false},
+		{id: "repoa/tidy-released", phase: "released", live: false},
 		{id: "repoa/tidy-gaps", phase: "ended_with_gaps", live: true},
 		{id: "repoa/tidy-stopped", phase: "stopped", live: true},
 	}
@@ -34,9 +34,9 @@ func inboxTidyLiveClient(t *testing.T, cases []inboxTidyLiveCase) orreryv1connec
 	return epicStoreServe(t, &epicsFake{}, &epicStoreFake{stored: stored})
 }
 
-// TestInboxTidyMetAtBaseListLiveness lists stored epics in met_at_base, ended_with_gaps and stopped: the met_at_base
-// epic is not live, and the other two are.
-func TestInboxTidyMetAtBaseListLiveness(t *testing.T) {
+// TestInboxTidyEndedListLiveness lists stored epics in released, ended_with_gaps and stopped: the released epic is not
+// live, and the other two are.
+func TestInboxTidyEndedListLiveness(t *testing.T) {
 	t.Parallel()
 	cases := inboxTidyLiveCases()
 	client := inboxTidyLiveClient(t, cases)
@@ -57,9 +57,9 @@ func TestInboxTidyMetAtBaseListLiveness(t *testing.T) {
 	}
 }
 
-// TestInboxTidyMetAtBaseGetLiveness gets stored epics in met_at_base, ended_with_gaps and stopped: the met_at_base
-// epic is not live, and the other two are.
-func TestInboxTidyMetAtBaseGetLiveness(t *testing.T) {
+// TestInboxTidyEndedGetLiveness gets stored epics in released, ended_with_gaps and stopped: the released epic is not
+// live, and the other two are.
+func TestInboxTidyEndedGetLiveness(t *testing.T) {
 	t.Parallel()
 	cases := inboxTidyLiveCases()
 	client := inboxTidyLiveClient(t, cases)

@@ -61,7 +61,7 @@ func (s panesServer) pullQueued(ctx context.Context, pane *v1.Pane, path string)
 	case err != nil && text != "":
 		return "", routeError{status: http.StatusConflict, message: "input not empty"}
 	case err != nil:
-		return "", internalError()
+		return "", internalError(err)
 	}
 	return text, nil
 }

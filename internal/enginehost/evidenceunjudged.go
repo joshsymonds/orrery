@@ -6,17 +6,16 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/joshsymonds/orrery/internal/evidence"
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// unjudgedVerdict returns the verdict and reason run is recorded with without a judge, and whether it has one. A green run
-// whose capture exited non-zero has the verdict greenExitReason gives, since evidence.Passed passes no such run whatever a
-// judge finds. A run an earlier judged run of its item matches exactly has that run's verdict (see reusedVerdict). Any other
-// run has none and goes to its judge, and so does a run whose match could not be read, which is logged.
+// unjudgedVerdict returns the verdict and reason run is recorded with without a judge, and whether it has one. A run an
+// earlier judged run of its item matches exactly has that run's verdict (see reusedVerdict), unless a retry of its node
+// started it: the retry is there to have the run judged again, so its judge rules afresh. Any other run has none and goes
+// to its judge, whatever its capture exited, and so does a run whose match could not be read, which is logged.
 func (e *Evidence) unjudgedVerdict(ctx context.Context, repo string, run store.EvidenceRun) (string, string, bool) {
-	if run.Phase == evidence.PhaseGreen && run.Exit != 0 {
-		return evidence.VerdictFails, greenExitReason(run.Exit), true
+	if run.Retried {
+		return "", "", false
 	}
 	verdict, reason, ok, err := e.reusedVerdict(ctx, repo, run)
 	if err != nil {
@@ -24,17 +23,6 @@ func (e *Evidence) unjudgedVerdict(ctx context.Context, repo string, run store.E
 		return "", "", false
 	}
 	return verdict, reason, ok
-}
-
-// greenExitReason returns the reason a green run whose capture exited exit is recorded fails with, without a judge: green
-// requires exit 0, and a conclusion that expects another exit wraps its command so that it exits 0 when it holds.
-func greenExitReason(exit int) string {
-	return fmt.Sprintf(
-		"orrery recorded fails without a judge: the capture exited %d, and a green run passes only when its capture "+
-			"exits 0, so no verdict could pass it. A conclusion that expects another exit must wrap its command so that it "+
-			"exits 0 when the conclusion holds, such as `! git grep …` for text that must be absent.",
-		exit,
-	)
 }
 
 // reusedVerdict returns the verdict and reason of the latest earlier judged run that run matches exactly, with a note

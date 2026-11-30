@@ -74,7 +74,7 @@ func appendContinuedLine(ctx context.Context, queries *sqlcgen.Queries, line Des
 	}
 	if err = queries.InsertDesignLogLine(ctx, sqlcgen.InsertDesignLogLineParams{
 		Design: line.Design, Seq: next, At: line.At, Maker: line.Maker, Session: "", What: line.What, Ids: ids,
-		Words: line.Words,
+		Words: line.Words, Place: line.Place,
 	}); err != nil {
 		return fmt.Errorf("insert log line %d of design %s: %w", next, line.Design, err)
 	}

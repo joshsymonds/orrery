@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
@@ -57,10 +56,10 @@ func (s *Store) RecordNodeResult(ctx context.Context, epic, path string, attempt
 }
 
 // CheckNodeRefs records, in one write, that the refs of the running run at path of epic at attempt were checked, and
-// adds each of tells as a tell. A run whose refs were checked already, a run at another attempt and a run that is not
-// running change nothing, so a repeat adds no tell.
+// adds each of tells as a tell for its audience. A run whose refs were checked already, a run at another attempt and a
+// run that is not running change nothing, so a repeat adds no tell.
 func (s *Store) CheckNodeRefs(
-	ctx context.Context, epic, path string, attempt int64, tells []string, at time.Time,
+	ctx context.Context, epic, path string, attempt int64, tells []Tell, at time.Time,
 ) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		checked, err := queries.CheckEpicNodeRefs(ctx, sqlcgen.CheckEpicNodeRefsParams{
@@ -72,7 +71,7 @@ func (s *Store) CheckNodeRefs(
 		if checked == 0 {
 			return nil
 		}
-		return insertTells(ctx, queries, epic, tells, at)
+		return insertTellsOf(ctx, queries, epic, tells, at)
 	})
 }
 
@@ -91,8 +90,7 @@ func (s *Store) ParkNode(
 
 // parkNodeRun parks the running run at path of epic at attempt with outcome and output, and parks epic with reason as
 // class, in the caller's write. A question class's park question names the run. A planner park's row has the run's path
-// as its subject, so the question boundPark opens when it sends the park to the owner, in this write or a later one,
-// names the run.
+// as its subject, so the park joins the chain of the run's earlier parks.
 func parkNodeRun(
 	ctx context.Context, queries *sqlcgen.Queries, epic, path string, attempt int64, outcome, output string,
 	class ParkClass, reason string, at time.Time,
@@ -102,7 +100,7 @@ func parkNodeRun(
 		return err
 	}
 	question, err := parkEpicQuestion(ctx, queries, epic, class, path, reason, at)
-	if err != nil || question == 0 || !class.OpensQuestion() {
+	if err != nil || question == 0 {
 		return err
 	}
 	return insertParkQuestionRun(ctx, queries, epic, question, path)
@@ -179,7 +177,7 @@ const (
 // decides again on the same candidate. An integrate run named by its path is that run: it is rerun when it is its
 // node's latest and ended failed, and an earlier one is refused, naming the latest. The latest integrate run is the one in the newest settle walk of the plan (latestIntegrateRun). The park
 // ends as RetryEpic ends it, and each open park question of epic is answered retry. A node with nothing to rerun is a
-// RefusalError, and so is an epic parked for good, which changes nothing. So is the release node, which only
+// RefusalError, which changes nothing. So is the release node, which only
 // ReleaseEpic resumes: retried here, it would run while the phase stays stopped and wait for good. The write appends one
 // retry action made by maker at at.
 func (s *Store) RetryNode(ctx context.Context, epic, node string, maker Maker, at time.Time) error {
@@ -226,15 +224,14 @@ func rerunNodeIn(ctx context.Context, queries *sqlcgen.Queries, epic, node strin
 }
 
 // retryNode turns the parked run of node in epic running at its next attempt, answers each open park question of epic
-// retry and unparks epic, in the caller's write, as RetryNode does. A node with no parked run is a RefusalError, and so
-// is an epic parked for good.
+// retry and unparks epic, in the caller's write, as RetryNode does. A node with no parked run is a RefusalError.
 func retryNode(ctx context.Context, queries *sqlcgen.Queries, epic, node string) error {
 	parked, err := retryParkedNode(ctx, queries, epic, node)
 	if err != nil {
 		return err
 	}
 	if !parked {
-		return notParkedRefusal(epic, node)
+		return notParkedRefusal(ctx, queries, epic, node)
 	}
 	return nil
 }
@@ -276,7 +273,7 @@ func retryFailedIntegrate(
 		named = path
 	}
 	if !ok || run.State != NodeEnded || run.Outcome != nodeFailedOutcome {
-		return notParkedRefusal(epic, named)
+		return notParkedRefusal(ctx, queries, epic, named)
 	}
 	rerun, err := queries.RetryFailedEpicIntegrateRun(ctx, sqlcgen.RetryFailedEpicIntegrateRunParams{
 		Epic: epic, Path: run.Path,
@@ -285,7 +282,7 @@ func retryFailedIntegrate(
 		return fmt.Errorf("retry integrate run %s of epic %s: %w", run.Path, epic, err)
 	}
 	if rerun == 0 {
-		return notParkedRefusal(epic, named)
+		return notParkedRefusal(ctx, queries, epic, named)
 	}
 	return unparkRetried(ctx, queries, epic)
 }
@@ -342,17 +339,12 @@ func settleSeq(path string) (uint64, bool) {
 	return seq, err == nil
 }
 
-// unparkRetried answers each open park question of epic retry and unparks epic, in the caller's write. An epic in phase
-// met_at_base is parked for good, so it is a RefusalError and the write changes nothing.
+// unparkRetried answers each open park question of epic retry and unparks epic, in the caller's write.
 func unparkRetried(ctx context.Context, queries *sqlcgen.Queries, epic string) error {
-	head, err := epicHead(ctx, queries, epic)
-	if err != nil {
+	if _, err := epicHead(ctx, queries, epic); err != nil {
 		return err
 	}
-	if head.Phase == phaseMetAtBase {
-		return metAtBaseRefusal(epic, head.Parked)
-	}
-	err = closeParkQuestions(ctx, queries, epic)
+	err := closeParkQuestions(ctx, queries, epic)
 	if err != nil {
 		return err
 	}
@@ -366,21 +358,91 @@ func unparkRetried(ctx context.Context, queries *sqlcgen.Queries, epic string) e
 	return nil
 }
 
-// notParkedRefusal is the refusal of a retry of node in epic that has no run to rerun.
-func notParkedRefusal(epic, node string) RefusalError {
-	return RefusalError(fmt.Sprintf("node %s of epic %s is not parked", node, epic))
+// notParkedRefusal returns the refusal of a retry of node in epic that has no run to rerun, read in the caller's write.
+// The refusal names what a retry can do instead (retryableRuns): the runs a retry by path reruns, and the parked loops
+// a retry of the epic with no node grants one more round, or says there is nothing, so the caller picks one of those. A
+// read that fails is returned as that error.
+func notParkedRefusal(ctx context.Context, queries *sqlcgen.Queries, epic, node string) error {
+	runs, err := readNodeRuns(ctx, queries, epic)
+	if err != nil {
+		return err
+	}
+	rerun, loops, err := retryableRuns(ctx, queries, epic, runs)
+	if err != nil {
+		return err
+	}
+	var instead []string
+	if len(rerun) != 0 {
+		instead = append(instead, "a retry of one of these paths reruns it: "+strings.Join(rerun, ", "))
+	}
+	if len(loops) != 0 {
+		instead = append(instead, "a retry of the epic with no node grants one more round to the parked loop "+
+			strings.Join(loops, ", "))
+	}
+	if len(instead) == 0 {
+		return RefusalError(fmt.Sprintf("node %s of epic %s is not parked, and no run of the epic is parked or its "+
+			"node's latest failed integrate run, so no retry reruns anything", node, epic))
+	}
+	return RefusalError(fmt.Sprintf("node %s of epic %s is not parked; %s", node, epic, strings.Join(instead, "; ")))
 }
 
-// capNodeOutput returns output cut to NodeOutputMax bytes at a UTF-8 rune start.
+// RetryableRuns returns what a retry of epic can rerun, as the refusal of a retry with nothing to rerun names it
+// (retryableRuns): each run a retry by its path reruns, as `<path> (parked)` or `<path> (failed integrate)`, and the path
+// of each parked loop run a retry of the epic with no node grants a round.
+func (s *Store) RetryableRuns(ctx context.Context, epic string) (rerun, loops []string, err error) {
+	queries := sqlcgen.New(s.read)
+	runs, err := readNodeRuns(ctx, queries, epic)
+	if err != nil {
+		return nil, nil, err
+	}
+	return retryableRuns(ctx, queries, epic, runs)
+}
+
+// retryableRuns returns what a retry of epic can rerun, from runs in the order they list them. rerun holds each run a
+// retry by its path reruns: a parked run that is neither the release's, which only ReleaseEpic resumes, nor a loop's,
+// as `<path> (parked)`, and the latest integrate run of each integrate node when it ended failed (latestIntegrateRun),
+// as `<path> (failed integrate)`. loops holds the path of each parked loop run, which a retry of the epic with no node
+// grants a round (grantParkedLoops).
+func retryableRuns(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, runs []NodeRun,
+) (rerun, loops []string, err error) {
+	latest := make(map[string]string)
+	for _, run := range runs {
+		if run.Kind != integrateKind {
+			continue
+		}
+		if _, read := latest[run.Node]; read {
+			continue
+		}
+		stored, listErr := queries.ListEpicIntegrateRunPaths(
+			ctx, sqlcgen.ListEpicIntegrateRunPathsParams{Epic: epic, Node: run.Node},
+		)
+		if listErr != nil {
+			return nil, nil, fmt.Errorf("list integrate runs of node %s of epic %s: %w", run.Node, epic, listErr)
+		}
+		latest[run.Node] = ""
+		if last, ok := latestIntegrateRun(runs, stored); ok && last.State == NodeEnded &&
+			last.Outcome == nodeFailedOutcome {
+			latest[run.Node] = last.Path
+		}
+	}
+	for _, run := range runs {
+		switch {
+		case run.State == NodeParked && run.Kind == loopKind:
+			loops = append(loops, run.Path)
+		case run.State == NodeParked && run.Kind != releaseKind:
+			rerun = append(rerun, run.Path+" (parked)")
+		case run.Kind == integrateKind && latest[run.Node] == run.Path:
+			rerun = append(rerun, run.Path+" (failed integrate)")
+		}
+	}
+	return rerun, loops, nil
+}
+
+// capNodeOutput returns output cut to NodeOutputMax bytes, keeping its head, the lines before the stream it quotes, and
+// its end (cutKeepingEnd), since the output of a run that failed ends with how it failed.
 func capNodeOutput(output string) string {
-	if len(output) <= NodeOutputMax {
-		return output
-	}
-	cut := NodeOutputMax
-	for cut > 0 && !utf8.RuneStart(output[cut]) {
-		cut--
-	}
-	return output[:cut]
+	return cutKeepingEnd(output, NodeOutputMax)
 }
 
 // RebuildTask turns the build run at path of epic, which ended at attempt, running at its next attempt with its outcome,

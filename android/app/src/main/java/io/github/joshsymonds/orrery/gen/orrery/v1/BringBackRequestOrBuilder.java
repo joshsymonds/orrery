@@ -99,4 +99,26 @@ public interface BringBackRequestOrBuilder extends
    * @return The changed.
    */
   long getChanged();
+
+  /**
+   * <pre>
+   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * controller's own host.
+   * </pre>
+   *
+   * <code>string host = 6 [json_name = "host"];</code>
+   * @return The host.
+   */
+  java.lang.String getHost();
+  /**
+   * <pre>
+   * The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+   * controller's own host.
+   * </pre>
+   *
+   * <code>string host = 6 [json_name = "host"];</code>
+   * @return The bytes for host.
+   */
+  com.google.protobuf.ByteString
+      getHostBytes();
 }

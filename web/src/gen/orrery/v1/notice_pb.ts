@@ -10,11 +10,12 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file orrery/v1/notice.proto.
  */
 export const file_orrery_v1_notice: GenFile = /*@__PURE__*/
-  fileDesc("ChZvcnJlcnkvdjEvbm90aWNlLnByb3RvEglvcnJlcnkudjEiZAoJTm90aWNlS2V5EgwKBHBhbmUYASABKAkSDwoHc2Vzc2lvbhgCIAEoCRIMCgRlcGljGAMgASgJEg0KBWxpbWl0GAQgASgJEg0KBWFsZXJ0GAUgASgJEgwKBGhvc3QYBiABKAkiKAoLTm90aWNlQmxvY2sSDAoEa2luZBgBIAEoCRILCgNyZWYYAiABKAkigwEKC0luQXBwTm90aWNlEiEKA2tleRgBIAEoCzIULm9ycmVyeS52MS5Ob3RpY2VLZXkSDQoFc3RhdGUYAiABKAkSDQoFdGl0bGUYAyABKAkSDAoEYm9keRgEIAEoCRIlCgVibG9jaxgFIAEoCzIWLm9ycmVyeS52MS5Ob3RpY2VCbG9jayIVChNOb3RpY2VzV2F0Y2hSZXF1ZXN0InAKFE5vdGljZXNXYXRjaFJlc3BvbnNlEicKBXNob3duGAEgASgLMhYub3JyZXJ5LnYxLkluQXBwTm90aWNlSAASJQoFZW5kZWQYAiABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5SABCCAoGY2hhbmdlIjcKEk5vdGljZXNTZWVuUmVxdWVzdBIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5IhUKE05vdGljZXNTZWVuUmVzcG9uc2UioAEKDExpc3RlZE5vdGljZRIhCgNrZXkYASABKAsyFC5vcnJlcnkudjEuTm90aWNlS2V5Eg0KBXN0YXRlGAIgASgJEg0KBXRpdGxlGAMgASgJEgwKBGJvZHkYBCABKAkSJQoFYmxvY2sYBSABKAsyFi5vcnJlcnkudjEuTm90aWNlQmxvY2sSDAoEdGltZRgGIAEoAxIMCgRyZWFkGAcgASgIIhQKEk5vdGljZXNMaXN0UmVxdWVzdCI/ChNOb3RpY2VzTGlzdFJlc3BvbnNlEigKB25vdGljZXMYASADKAsyFy5vcnJlcnkudjEuTGlzdGVkTm90aWNlIhcKFU5vdGljZXNSZWFkQWxsUmVxdWVzdCIYChZOb3RpY2VzUmVhZEFsbFJlc3BvbnNlMrMCCgdOb3RpY2VzEkoKBVdhdGNoEh4ub3JyZXJ5LnYxLk5vdGljZXNXYXRjaFJlcXVlc3QaHy5vcnJlcnkudjEuTm90aWNlc1dhdGNoUmVzcG9uc2UwARJFCgRTZWVuEh0ub3JyZXJ5LnYxLk5vdGljZXNTZWVuUmVxdWVzdBoeLm9ycmVyeS52MS5Ob3RpY2VzU2VlblJlc3BvbnNlEkUKBExpc3QSHS5vcnJlcnkudjEuTm90aWNlc0xpc3RSZXF1ZXN0Gh4ub3JyZXJ5LnYxLk5vdGljZXNMaXN0UmVzcG9uc2USTgoHUmVhZEFsbBIgLm9ycmVyeS52MS5Ob3RpY2VzUmVhZEFsbFJlcXVlc3QaIS5vcnJlcnkudjEuTm90aWNlc1JlYWRBbGxSZXNwb25zZWIGcHJvdG8z");
+  fileDesc("ChZvcnJlcnkvdjEvbm90aWNlLnByb3RvEglvcnJlcnkudjEizgEKCU5vdGljZUtleRIMCgRwYW5lGAEgASgJEg8KB3Nlc3Npb24YAiABKAkSDAoEZXBpYxgDIAEoCRINCgVhbGVydBgFIAEoCRIMCgRob3N0GAYgASgJEg4KBmRlc2lnbhgHIAEoCRITCgtkZXNpZ25fZXBpYxgIIAEoCRIXCg9kZXNpZ25fY29udHJhY3QYCSABKAkSFwoPZGVzaWduX3F1ZXN0aW9uGAogASgJEhMKC2Rlc2lnbl9zdGVwGAsgASgJSgQIBBAFUgVsaW1pdCIoCgtOb3RpY2VCbG9jaxIMCgRraW5kGAEgASgJEgsKA3JlZhgCIAEoCSKUAQoLSW5BcHBOb3RpY2USIQoDa2V5GAEgASgLMhQub3JyZXJ5LnYxLk5vdGljZUtleRINCgVzdGF0ZRgCIAEoCRINCgV0aXRsZRgDIAEoCRIMCgRib2R5GAQgASgJEiUKBWJsb2NrGAUgASgLMhYub3JyZXJ5LnYxLk5vdGljZUJsb2NrEg8KB21lc3NhZ2UYBiABKAMiFQoTTm90aWNlc1dhdGNoUmVxdWVzdCJwChROb3RpY2VzV2F0Y2hSZXNwb25zZRInCgVzaG93bhgBIAEoCzIWLm9ycmVyeS52MS5JbkFwcE5vdGljZUgAEiUKBWVuZGVkGAIgASgLMhQub3JyZXJ5LnYxLk5vdGljZUtleUgAQggKBmNoYW5nZSI3ChJOb3RpY2VzU2VlblJlcXVlc3QSIQoDa2V5GAEgASgLMhQub3JyZXJ5LnYxLk5vdGljZUtleSIVChNOb3RpY2VzU2VlblJlc3BvbnNlIrEBCgxMaXN0ZWROb3RpY2USIQoDa2V5GAEgASgLMhQub3JyZXJ5LnYxLk5vdGljZUtleRINCgVzdGF0ZRgCIAEoCRINCgV0aXRsZRgDIAEoCRIMCgRib2R5GAQgASgJEiUKBWJsb2NrGAUgASgLMhYub3JyZXJ5LnYxLk5vdGljZUJsb2NrEgwKBHRpbWUYBiABKAMSDAoEcmVhZBgHIAEoCBIPCgdtZXNzYWdlGAggASgDIhQKEk5vdGljZXNMaXN0UmVxdWVzdCI/ChNOb3RpY2VzTGlzdFJlc3BvbnNlEigKB25vdGljZXMYASADKAsyFy5vcnJlcnkudjEuTGlzdGVkTm90aWNlIhcKFU5vdGljZXNSZWFkQWxsUmVxdWVzdCIYChZOb3RpY2VzUmVhZEFsbFJlc3BvbnNlMrMCCgdOb3RpY2VzEkoKBVdhdGNoEh4ub3JyZXJ5LnYxLk5vdGljZXNXYXRjaFJlcXVlc3QaHy5vcnJlcnkudjEuTm90aWNlc1dhdGNoUmVzcG9uc2UwARJFCgRTZWVuEh0ub3JyZXJ5LnYxLk5vdGljZXNTZWVuUmVxdWVzdBoeLm9ycmVyeS52MS5Ob3RpY2VzU2VlblJlc3BvbnNlEkUKBExpc3QSHS5vcnJlcnkudjEuTm90aWNlc0xpc3RSZXF1ZXN0Gh4ub3JyZXJ5LnYxLk5vdGljZXNMaXN0UmVzcG9uc2USTgoHUmVhZEFsbBIgLm9ycmVyeS52MS5Ob3RpY2VzUmVhZEFsbFJlcXVlc3QaIS5vcnJlcnkudjEuTm90aWNlc1JlYWRBbGxSZXNwb25zZWIGcHJvdG8z");
 
 /**
- * NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit and alert is set. host is set with
- * pane and only with pane.
+ * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
+ * design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
+ * and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
  *
  * @generated from message orrery.v1.NoticeKey
  */
@@ -41,13 +42,6 @@ export type NoticeKey = Message<"orrery.v1.NoticeKey"> & {
   epic: string;
 
   /**
-   * The usage limit, its kind and reset as kind@unix-seconds.
-   *
-   * @generated from field: string limit = 4;
-   */
-  limit: string;
-
-  /**
    * The alert's name.
    *
    * @generated from field: string alert = 5;
@@ -60,6 +54,44 @@ export type NoticeKey = Message<"orrery.v1.NoticeKey"> & {
    * @generated from field: string host = 6;
    */
   host: string;
+
+  /**
+   * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
+   *
+   * @generated from field: string design = 7;
+   */
+  design: string;
+
+  /**
+   * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+   *
+   * @generated from field: string design_epic = 8;
+   */
+  designEpic: string;
+
+  /**
+   * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+   * part.
+   *
+   * @generated from field: string design_contract = 9;
+   */
+  designContract: string;
+
+  /**
+   * The question's id, Q<n>, for a notice about a question of the design. Set with design and no other design part.
+   *
+   * @generated from field: string design_question = 10;
+   */
+  designQuestion: string;
+
+  /**
+   * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+   *
+   * @generated from field: string design_step = 11;
+   */
+  designStep: string;
 };
 
 /**
@@ -137,6 +169,14 @@ export type InAppNotice = Message<"orrery.v1.InAppNotice"> & {
    * @generated from field: orrery.v1.NoticeBlock block = 5;
    */
   block?: NoticeBlock | undefined;
+
+  /**
+   * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+   * contract's contract_propose call. It is 0 when none.
+   *
+   * @generated from field: int64 message = 6;
+   */
+  message: bigint;
 };
 
 /**
@@ -287,6 +327,14 @@ export type ListedNotice = Message<"orrery.v1.ListedNotice"> & {
    * @generated from field: bool read = 7;
    */
   read: boolean;
+
+  /**
+   * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+   * contract's contract_propose call. It is 0 when none.
+   *
+   * @generated from field: int64 message = 8;
+   */
+  message: bigint;
 };
 
 /**
@@ -383,8 +431,9 @@ export const Notices: GenService<{
     output: typeof NoticesWatchResponseSchema;
   },
   /**
-   * Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that sets none or
-   * more than one of its fields is invalid_argument. With no orreryd to forward to, Seen is unavailable.
+   * Seen records that the owner opened the notice under key, as seen at orreryd's own clock. A key that is not valid is
+   * invalid_argument: a valid key sets exactly one of pane, session, epic and alert, or design with exactly one
+   * design part. With no orreryd to forward to, Seen is unavailable.
    *
    * @generated from rpc orrery.v1.Notices.Seen
    */

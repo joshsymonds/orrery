@@ -21,10 +21,11 @@ const waitRefPrefix = "refs/orrery/wait/"
 // waitFetchGrace is how long a wait's fetch waits, after its ctx ends, for git's output to finish.
 const waitFetchGrace = 2 * time.Second
 
-// originRemote is the name of a checkout's origin remote, and gitCatFile is git's cat-file, as the reads of a wait name them.
+// waitOrigin is the name of the origin remote a wait's fetch reads, and gitCatFile is git's cat-file, as the reads of a
+// wait name them.
 const (
-	originRemote = "origin"
-	gitCatFile   = "cat-file"
+	waitOrigin = "origin"
+	gitCatFile = "cat-file"
 )
 
 // RootLister lists a host's roots: the absolute directories whose folders the host's agent reports, under which a
@@ -44,7 +45,7 @@ type Request struct {
 // OriginURL returns the URL of the origin remote of the checkout at repository on host, with the surrounding space
 // trimmed. It fails when git fails, as it does for a repository with no origin.
 func OriginURL(ctx context.Context, host hostexec.Host, repository string) (string, error) {
-	out, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: []string{"remote", "get-url", "origin"}})
+	out, err := host.Git(ctx, hostexec.GitCall{Dir: repository, Args: []string{"remote", "get-url", originRemote}})
 	if err != nil {
 		return "", fmt.Errorf("origin of %s: %w", repository, err)
 	}
@@ -202,7 +203,7 @@ func FetchWaitRef(ctx context.Context, host hostexec.Host, checkout, ref string)
 	call := hostexec.GitCall{
 		Dir: checkout,
 		Args: []string{
-			"fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", originRemote,
+			"fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "--prune", waitOrigin,
 			"+" + ref + ":" + waitRefPrefix + ref,
 		},
 		Remote:    true,

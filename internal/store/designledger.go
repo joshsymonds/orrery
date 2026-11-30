@@ -27,6 +27,7 @@ func (s *Store) AddDesignDisposition(ctx context.Context, disposition DesignDisp
 			Reason: disposition.Reason, Boundary: disposition.Boundary, Maker: disposition.Maker.Kind,
 			Quote: disposition.Maker.Quote, MakerReason: disposition.Maker.Reason,
 			Delegation: disposition.Maker.Delegation, Session: disposition.Session, At: disposition.At.Unix(),
+			Revised: disposition.Revised,
 		}); err != nil {
 			return fmt.Errorf("insert disposition %d of design %s: %w", next, disposition.Design, err)
 		}
@@ -45,7 +46,7 @@ func (s *Store) DesignDispositions(ctx context.Context, design string) ([]Design
 	for _, row := range rows {
 		dispositions = append(dispositions, DesignDisposition{
 			Design: row.Design, Seq: row.Seq, Item: row.Item, Disposition: row.Disposition, Reason: row.Reason,
-			Boundary: row.Boundary,
+			Boundary: row.Boundary, Revised: row.Revised,
 			Maker: StageMaker{
 				Kind: row.Maker, Quote: row.Quote, Reason: row.MakerReason, Delegation: row.Delegation,
 			},

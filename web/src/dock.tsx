@@ -134,7 +134,7 @@ export function Dock(props: {
   resume?: () => Promise<void>; // the state line's Resume on a cut-off session; no Resume control when absent
   pending?: PendingEvent[]; // the session's pending events, for the waits line
   about?: string; // what the message is about; no about line when absent
-  aboutId?: string; // the id of what the message is about, such as F2, drawn as its chip before the words
+  aboutId?: string; // the name of what the message is about, such as office-alerts R4: the row with its contract, in bold before the words
   onClearAbout?: () => void; // Not about this: the about line is cleared, and this is called
   stepCalls?: { hold: () => Promise<void>; stop: () => Promise<void> }; // a step's hold and stop; its send nudges it
 }): JSX.Element {
@@ -605,9 +605,8 @@ export function Dock(props: {
               {"about "}
               {aboutId !== undefined && (
                 <>
-                  <span class="idc" data-k={aboutId.charAt(0)}>
-                    {aboutId}
-                  </span>{" "}
+                  <b class="about-row">{aboutId}</b>
+                  {" · "}
                 </>
               )}
               {shownAbout}

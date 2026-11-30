@@ -6,17 +6,22 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
+// conversationSummaryRunes is the most runes of a conversation summary the store keeps.
+const conversationSummaryRunes = 240
+
 // HeadlineDueSession is an engine session whose newest engine_turn_ended event is later than its headline_at. It holds
-// the session's id, its dir, the text of its oldest engine_prompt event ("" when it has none), the unix seconds of that
-// newest turn end, and the unix seconds of its last headline write.
+// the session's id, its dir, its stored title ("" until one is stored), the text of its oldest engine_prompt event ("" when
+// it has none), its stored conversation summary ("" until one is written), the unix seconds of that newest turn end, and
+// the unix seconds of its last headline write.
 type HeadlineDueSession struct {
-	ID, Dir, FirstPrompt string
-	TurnAt, HeadlineAt   int64
+	ID, Dir, Title, FirstPrompt, ConversationSummary string
+	TurnAt, HeadlineAt                               int64
 }
 
 // HeadlineDueSessions returns the engine sessions whose newest engine_turn_ended event is later than their headline_at,
@@ -29,7 +34,8 @@ func (s *Store) HeadlineDueSessions(ctx context.Context) ([]HeadlineDueSession, 
 	due := make([]HeadlineDueSession, 0, len(rows))
 	for _, row := range rows {
 		due = append(due, HeadlineDueSession{
-			ID: row.ID, Dir: row.Dir, FirstPrompt: row.FirstPrompt, TurnAt: row.TurnAt, HeadlineAt: row.HeadlineAt,
+			ID: row.ID, Dir: row.Dir, Title: row.Title, FirstPrompt: row.FirstPrompt,
+			ConversationSummary: row.ConversationSummary, TurnAt: row.TurnAt, HeadlineAt: row.HeadlineAt,
 		})
 	}
 	return due, nil
@@ -47,7 +53,8 @@ func (s *Store) HeadlineDueSession(ctx context.Context, id string) (HeadlineDueS
 		return HeadlineDueSession{}, false, fmt.Errorf("get headline due session %s: %w", id, err)
 	}
 	return HeadlineDueSession{
-		ID: row.ID, Dir: row.Dir, FirstPrompt: row.FirstPrompt, TurnAt: row.TurnAt, HeadlineAt: row.HeadlineAt,
+		ID: row.ID, Dir: row.Dir, Title: row.Title, FirstPrompt: row.FirstPrompt,
+		ConversationSummary: row.ConversationSummary, TurnAt: row.TurnAt, HeadlineAt: row.HeadlineAt,
 	}, true, nil
 }
 
@@ -73,15 +80,28 @@ func (s *Store) RecentTurns(ctx context.Context, id string, items int) ([]Recent
 	return turns, nil
 }
 
-// SetSessionHeadline stores headline, and at as the time of the write, as the headline of the engine session id. A pane
-// or step session, and an unknown id, is not written and is not an error.
-func (s *Store) SetSessionHeadline(ctx context.Context, id, headline string, at time.Time) error {
+// SetSessionHeadline stores headline, summary and at as the headline, conversation summary and time of the write of the
+// engine session id, in one statement. The summary is trimmed and cut to conversationSummaryRunes runes, and a blank
+// summary leaves the stored one. A pane or step session, and an unknown id, is not written and is not an error.
+func (s *Store) SetSessionHeadline(ctx context.Context, id, headline, summary string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := queries.SetSessionHeadline(ctx, sqlcgen.SetSessionHeadlineParams{
-			Headline: headline, HeadlineAt: at.Unix(), ID: id,
+			Headline:            headline,
+			HeadlineAt:          at.Unix(),
+			ConversationSummary: cutRunes(strings.TrimSpace(summary), conversationSummaryRunes),
+			ID:                  id,
 		}); err != nil {
 			return fmt.Errorf("set headline of session %s: %w", id, err)
 		}
 		return nil
 	})
+}
+
+// cutRunes returns text cut to at most limit runes.
+func cutRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit])
 }

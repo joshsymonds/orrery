@@ -87,7 +87,7 @@ class HostsDroidUnreachableTest {
         const val STEP_LABEL = "synthetic step"
         const val GOAL = "synthetic goal text"
         const val HEAD_TITLE = "head-title"
-        const val HOST_LABEL = "host-label"
+        const val MACHINE_BAND = "machine-band"
         const val HOST_UNREACHABLE = "host-unreachable"
         const val DOCK = "dock"
         const val DOCK_WORD = "dock-word"
@@ -202,7 +202,7 @@ class HostsDroidUnreachableTest {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
-                PaneScreen(PANE_ID, client, clock = { NOW })
+                PaneScreen(PANE_ID, host = "", client = client, clock = { NOW })
             }
         }
     }
@@ -281,16 +281,18 @@ class HostsDroidUnreachableTest {
         }
     }
 
+    // Round 8 (D7, audit 1 H6 and H7): the open head names a down host in the machine's band, with its mark, where the
+    // title row's label carried it; the band is drawn for a down host even with the machine hidden.
     @Test
-    fun aPaneFlaggedUnreachableDrawsTheMarkInItsTitleRowAndItsDockSaysOnlyUnreachable() {
+    fun aPaneFlaggedUnreachableDrawsTheMarkInItsMachineBandAndItsDockSaysOnlyUnreachable() {
         FakeOrreryServer().use { server ->
             servePane(server, host = SILENT, unreachable = true)
             setPane(server)
 
-            composeRule.awaitExactlyOne(hasTestTag(HOST_UNREACHABLE) and hasAnyAncestor(hasTestTag(HEAD_TITLE)))
-            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(HEAD_TITLE)))
-            under(HEAD_TITLE, hasText(UNREACHABLE)).assertCountEquals(1)
-            under(HEAD_TITLE, hasContentDescription("stopped")).assertCountEquals(0)
+            composeRule.awaitExactlyOne(hasTestTag(HOST_UNREACHABLE) and hasAnyAncestor(hasTestTag(MACHINE_BAND)))
+            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(MACHINE_BAND)))
+            under(MACHINE_BAND, hasText(UNREACHABLE)).assertCountEquals(1)
+            under(MACHINE_BAND, hasContentDescription("stopped")).assertCountEquals(0)
 
             assertDockSaysOnlyUnreachable(SILENT)
             quickKeyLabels.forEach { label -> assertEquals("no $label quick key", 0, countText(label)) }
@@ -298,15 +300,15 @@ class HostsDroidUnreachableTest {
     }
 
     @Test
-    fun aSessionOnAHostThatDoesNotAnswerDrawsTheMarkInItsTitleRowAndItsDockSaysUnreachable() {
+    fun aSessionOnAHostThatDoesNotAnswerDrawsTheMarkInItsMachineBandAndItsDockSaysUnreachable() {
         FakeOrreryServer().use { server ->
             serveSession(server, host = SILENT)
             setSession(server)
 
-            composeRule.awaitExactlyOne(hasTestTag(HOST_UNREACHABLE) and hasAnyAncestor(hasTestTag(HEAD_TITLE)))
-            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(HEAD_TITLE)))
-            under(HEAD_TITLE, hasText(UNREACHABLE)).assertCountEquals(1)
-            under(HEAD_TITLE, hasContentDescription("stopped")).assertCountEquals(0)
+            composeRule.awaitExactlyOne(hasTestTag(HOST_UNREACHABLE) and hasAnyAncestor(hasTestTag(MACHINE_BAND)))
+            assertEquals(listOf(OrreryTokens.Ink.three), ringColours(hasTestTag(MACHINE_BAND)))
+            under(MACHINE_BAND, hasText(UNREACHABLE)).assertCountEquals(1)
+            under(MACHINE_BAND, hasContentDescription("stopped")).assertCountEquals(0)
 
             assertDockSaysOnlyUnreachable(SILENT)
         }
@@ -411,7 +413,7 @@ class HostsDroidUnreachableTest {
             servePane(server, host = "", unreachable = false)
             setPane(server)
 
-            composeRule.awaitExactlyOne(hasTestTag(HOST_LABEL) and hasAnyAncestor(hasTestTag(HEAD_TITLE)))
+            composeRule.awaitExactlyOne(hasTestTag(MACHINE_BAND) and hasAnyAncestor(hasTestTag("head")))
             composeRule.awaitExactlyOne(hasTestTag("dock-tray"))
             assertEquals(0, countTag(HOST_UNREACHABLE))
             composeRule.onNodeWithTag(DOCK_WORD).assertTextEquals("working")
@@ -505,7 +507,6 @@ class HostsDroidUnreachableTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = {},
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     now = { NOW },

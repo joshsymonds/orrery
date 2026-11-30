@@ -14,9 +14,15 @@ func noCountClasses() []ParkClass {
 	return []ParkClass{ParkClassNode, ParkClassLoop, ParkClassTask}
 }
 
-// noCountRefusal is the cause of the trigger a refused retry of a node that is not parked adds (noCountRefuse).
-func noCountRefusal() string {
-	return "planner retry node other refused: node other of epic " + claimEpic + " is not parked"
+// noCountRefusal is the cause of the trigger a refused retry of a node that is not parked adds (noCountRefuse), on a park
+// of class. A task park leaves no run parked, so its refusal says so, and a node or loop park names the parked check run
+// a retry does rerun.
+func noCountRefusal(class ParkClass) string {
+	cause := "planner retry node other refused: node other of epic " + claimEpic + " is not parked"
+	if class == ParkClassTask {
+		return cause + ", and no run of the epic is parked or its node's latest failed integrate run, so no retry reruns anything"
+	}
+	return cause + "; a retry of one of these paths reruns it: check (parked)"
 }
 
 // TestParkNoCount checks that no count sends a planner park to the owner: a park the planner holds on one chain is the
@@ -92,7 +98,7 @@ func runNoCountRefused(t *testing.T, refusals int) {
 			requireNoCountPark(t, s, class, reason)
 			for range refusals {
 				noCountRefuse(t, s)
-				requireNoCountRefusal(t, s, reason)
+				requireNoCountRefusal(t, s, class, reason)
 			}
 		})
 	}
@@ -103,7 +109,7 @@ func runNoCountRefused(t *testing.T, refusals int) {
 func noCountSetUp(t *testing.T, s *Store, class ParkClass) {
 	t.Helper()
 	if class == ParkClassTask {
-		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{retryBoundTask("write the store")}})
+		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store")}})
 		return
 	}
 	startCheckRun(t, s)
@@ -118,7 +124,7 @@ func noCountPark(t *testing.T, s *Store, class ParkClass, n int64) string {
 		parkTaskBuild(t, s, n, reason)
 		return reason
 	}
-	if err := s.ParkNode(context.Background(), claimEpic, retryBoundCheck, n, "failed", "no verdict", class, reason,
+	if err := s.ParkNode(context.Background(), claimEpic, parkedCheck, n, "failed", "no verdict", class, reason,
 		completedAt()); err != nil {
 		t.Fatalf("ParkNode of a %s park: %v", class, err)
 	}
@@ -135,8 +141,8 @@ func noCountSettle(t *testing.T, s *Store, class ParkClass, n int64, reason stri
 		return
 	}
 	answerPark(t, s, EpicActionInput{Kind: ActionFailTask, Task: n, Reason: reason})
-	retryBoundFailedTrigger(t, s, n, reason)
-	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{retryBoundTask(fmt.Sprintf("write the store %d", n+1))}})
+	failedTaskTrigger(t, s, n, reason)
+	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask(fmt.Sprintf("write the store %d", n+1))}})
 }
 
 // noCountRefuse answers the park the planner holds with an action the engine refuses: a retry of a node that is not
@@ -166,7 +172,7 @@ func requireNoCountPark(t *testing.T, s *Store, class ParkClass, reason string) 
 
 // requireNoCountRefusal fails unless the park of claimEpic is still reason, no question is open, and the one pending
 // trigger is the refusal, which wakes the planner.
-func requireNoCountRefusal(t *testing.T, s *Store, reason string) {
+func requireNoCountRefusal(t *testing.T, s *Store, class ParkClass, reason string) {
 	t.Helper()
 	if epic := closeRow(t, s, claimEpic); epic.Parked != reason {
 		t.Errorf("park of epic after a refusal = %q, want %q: a refusal sends nothing to the owner",
@@ -175,7 +181,7 @@ func requireNoCountRefusal(t *testing.T, s *Store, reason string) {
 	if got := questionsOf(t, s); len(got) != 0 {
 		t.Errorf("questions after a refusal = %+v, want none", got)
 	}
-	if got, want := pendingCauses(t, s), []string{noCountRefusal()}; !reflect.DeepEqual(got, want) {
+	if got, want := pendingCauses(t, s), []string{noCountRefusal(class)}; !reflect.DeepEqual(got, want) {
 		t.Errorf("pending triggers after a refusal = %v, want %v", got, want)
 	}
 }
@@ -246,19 +252,19 @@ func TestParkNoCountReplacedTaskParkContinuesItsChain(t *testing.T) {
 	t.Parallel()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
-	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{retryBoundTask("write the store")}})
+	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store")}})
 	parkTaskBuild(t, s, 1, "the build of T1 parked")
 	answerPark(t, s, EpicActionInput{
 		Kind: ActionFailTask, Task: 1, Reason: "the build cannot reach the store",
 	})
-	retryBoundFailedTrigger(t, s, 1, "the build cannot reach the store")
-	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{retryBoundTask("write the store again")}})
+	failedTaskTrigger(t, s, 1, "the build cannot reach the store")
+	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store again")}})
 	parkTaskBuild(t, s, 2, "the build of T2 parked")
 	answerPark(t, s, EpicActionInput{
 		Kind: ActionFailTask, Task: 2, Reason: "the build cannot reach the store again",
 	})
-	retryBoundFailedTrigger(t, s, 2, "the build cannot reach the store again")
-	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{retryBoundTask("write the store a third time")}})
+	failedTaskTrigger(t, s, 2, "the build cannot reach the store again")
+	completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store a third time")}})
 	const third = "the build of T3 parked"
 	parkTaskBuild(t, s, 3, third)
 
@@ -295,7 +301,7 @@ func TestParkNoCountParkOfAnotherClassStartsItsOwnChain(t *testing.T) {
 	carryOutPending(t, s)
 
 	const loop = "the loop ran out of rounds"
-	if err := s.ParkNode(context.Background(), claimEpic, retryBoundCheck, 3, "failed", "no verdict",
+	if err := s.ParkNode(context.Background(), claimEpic, parkedCheck, 3, "failed", "no verdict",
 		ParkClassLoop, loop, completedAt()); err != nil {
 		t.Fatalf("ParkNode of the loop class: %v", err)
 	}

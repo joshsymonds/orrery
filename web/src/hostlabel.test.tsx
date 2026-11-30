@@ -239,17 +239,47 @@ test("HostsWebHostLabel: the rows under a card name no host, and a row with no d
   });
 });
 
-test("HostsWebHostLabel: a headless session keeps the host it runs on, and its title row's strip names that host", async () => {
+test("HostsWebHostLabel: a headless session keeps the host it runs on, and its machine band names that host with its meters, round 8's D7", async () => {
   const onBrine = onlyRow(rowsFrom([], [], [headless("sess-1", "brine", "/srv/app")]));
   assert.equal(onBrine.host, "brine", "the headless session's row keeps its host");
   await withDrawn(<PaneStrip host={stripHost(onBrine, status)} band />, (container) => {
     assert.deepEqual(hostNames(container, ".pane-strip-host .host-label"), ["brine"], "the strip names the row's host");
-    assertNone(container.querySelector(".meter"), "a row on another host draws no stats");
+    assertNone(container.querySelector(".meter"), "a row on another host the status lists no entry for draws no meters");
+  });
+  const withBrine = create(HostStatusResponseSchema, {
+    host: status.host,
+    stats: status.stats,
+    hosts: [{ name: "brine", loadPercent: 41.6, memoryPercent: 72.2, reachable: true }],
+  });
+  await withDrawn(<PaneStrip host={stripHost(onBrine, withBrine)} band />, (container) => {
+    assert.deepEqual(
+      Array.from(container.querySelectorAll(".meter")).map((meter) => [
+        meter.querySelector(".name")?.textContent,
+        meter.querySelector(".value")?.textContent,
+      ]),
+      [
+        ["load", "42%"],
+        ["memory", "72%"],
+      ],
+      "a row on another host draws that host's load and memory from its entry",
+    );
+  });
+  const unanswered = create(HostStatusResponseSchema, {
+    host: status.host,
+    stats: status.stats,
+    hosts: [{ name: "brine", loadPercent: 0, memoryPercent: 0, reachable: false }],
+  });
+  await withDrawn(<PaneStrip host={stripHost(onBrine, unanswered)} band />, (container) => {
+    assertNone(container.querySelector(".meter"), "a host that does not answer has no meters");
   });
   const onServing = onlyRow(rowsFrom([], [], [headless("sess-2", serving, "/srv/app")]));
   await withDrawn(<PaneStrip host={stripHost(onServing, status)} band />, (container) => {
     assert.deepEqual(hostNames(container, ".pane-strip-host .host-label"), [serving], "the strip names the serving host");
-    assertNone(container.querySelector(".meter"), "a row on the serving host draws no meters");
+    assert.deepEqual(
+      Array.from(container.querySelectorAll(".meter .name")).map((name) => name.textContent),
+      ["cpu"],
+      "a row on the serving host draws its stats as meters",
+    );
   });
 });
 

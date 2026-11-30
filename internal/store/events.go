@@ -59,6 +59,8 @@ type FieldChanges struct {
 	Tool          *string
 	ClaudeSession *string
 	Transcript    *string
+	// ConversationSummary is set when a session_changed event changes the pane's conversation summary.
+	ConversationSummary *string
 }
 
 // set records value as the change to the field named name. It reports false when name is not a mirrored field.
@@ -84,6 +86,8 @@ func (c *FieldChanges) set(name, value string) bool {
 		c.ClaudeSession = &value
 	case "transcript":
 		c.Transcript = &value
+	case "conversation_summary":
+		c.ConversationSummary = &value
 	default:
 		return false
 	}

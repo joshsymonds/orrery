@@ -1,8 +1,7 @@
 // The stories of the Lines: ToolLine draws one call, and ToolRun three or more in a row; ThinkingLine a thought, NoticeLine
 // a notice, and EngineFold a brief or an engine prompt, in round 6's states. Every state draws inside the reader's element,
-// where the reader's CSS applies. A tool state that opens holds a reveal of the call it opens, which the reader gives a call
-// the find brings into view. A thinking state and a brief that open are clicked open once they are drawn, as the owner would
-// open them.
+// where the reader's CSS applies. A tool line, a run, a thinking state and a brief that open are clicked open once they are
+// drawn, as the owner would open them.
 
 import { create } from "@bufbuild/protobuf";
 import type { ComponentChildren } from "preact";
@@ -11,7 +10,6 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { type Stories, inReader } from "./catalog/story";
 import { type ConversationItem, ConversationItemSchema } from "./gen/orrery/v1/orrery_pb";
 import {
-  type CallReveal,
   EngineFold as Fold,
   NoticeLine as Notice,
   ThinkingLine as Thinking,
@@ -19,8 +17,6 @@ import {
   ToolRun as Run,
   type RunCall,
 } from "./lines";
-
-const noop = () => {};
 
 // callItem is a tool call under id, made by tool with input.
 function callItem(tool: string, input: string, id: string): ConversationItem {
@@ -30,11 +26,6 @@ function callItem(tool: string, input: string, id: string): ConversationItem {
 // resultItem is the result of the call under id, failed when error is set.
 function resultItem(id: string, text: string, error = false): ConversationItem {
   return create(ConversationItemSchema, { kind: "result", id, text, error });
-}
-
-// revealOf is the reveal of the call under id that opens its result.
-function revealOf(id: string): CallReveal {
-  return { id, done: noop };
 }
 
 // runCall is a call of a run under key, with its result when one is given.
@@ -62,24 +53,26 @@ export const ToolLine: Stories = inReader({
     />
   ),
   open: () => (
-    <Line
-      item={callItem("Grep", "keeperFor\\(", "g1")}
-      result={resultItem("g1", "14 matches in 3 files")}
-      running={false}
-      query=""
-      current={-1}
-      reveal={revealOf("g1")}
-    />
+    <Clicked>
+      <Line
+        item={callItem("Grep", "keeperFor\\(", "g1")}
+        result={resultItem("g1", "14 matches in 3 files")}
+        running={false}
+        query=""
+        current={-1}
+      />
+    </Clicked>
   ),
   "open-failed": () => (
-    <Line
-      item={callItem("Bash", "go test ./internal/roster -run Slow -count=1", "v1")}
-      result={resultItem("v1", "--- FAIL: TestSlowWeek (4.21s)\n    roster_test.go:88: week of 44 shifts took 4.1s, want under 500ms\nFAIL", true)}
-      running={false}
-      query=""
-      current={-1}
-      reveal={revealOf("v1")}
-    />
+    <Clicked>
+      <Line
+        item={callItem("Bash", "go test ./internal/roster -run Slow -count=1", "v1")}
+        result={resultItem("v1", "--- FAIL: TestSlowWeek (4.21s)\n    roster_test.go:88: week of 44 shifts took 4.1s, want under 500ms\nFAIL", true)}
+        running={false}
+        query=""
+        current={-1}
+      />
+    </Clicked>
   ),
   running: () => (
     <Line
@@ -105,15 +98,17 @@ export const ToolRun: Stories = inReader({
     />
   ),
   open: () => (
-    <Run
-      calls={[
-        { ...runCall("a", "Read", "internal/roster/query.go", resultItem("a", "ok")), reveal: revealOf("a") },
-        runCall("b", "Read", "internal/roster/keeper.go", resultItem("b", "ok")),
-        runCall("c", "Edit", "internal/roster/query.go", resultItem("c", "ok")),
-        runCall("d", "Bash", "go vet ./...", resultItem("d", "vet: unused variable", true)),
-      ]}
-      query=""
-    />
+    <Clicked>
+      <Run
+        calls={[
+          runCall("a", "Read", "internal/roster/query.go", resultItem("a", "ok")),
+          runCall("b", "Read", "internal/roster/keeper.go", resultItem("b", "ok")),
+          runCall("c", "Edit", "internal/roster/query.go", resultItem("c", "ok")),
+          runCall("d", "Bash", "go vet ./...", resultItem("d", "vet: unused variable", true)),
+        ]}
+        query=""
+      />
+    </Clicked>
   ),
   running: () => (
     <Run

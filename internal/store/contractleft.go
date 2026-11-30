@@ -114,7 +114,7 @@ func markContractShown(
 		return err
 	}
 	if listing.State != ContractProposed {
-		return fmt.Errorf("contract %s is %s: %w", id, listing.State, ErrContractState)
+		return &ContractStateError{Contract: id, State: listing.State}
 	}
 	if version != listing.Version {
 		return fmt.Errorf("contract %s has version %d, not %d: %w", id, listing.Version, version, ErrContractVersion)

@@ -2,38 +2,69 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 /** A state's tone: Neutral is plain, the others take their role's colours. */
 enum class ChipTone { Neutral, Ok, Bad, Attention, Live, Engine, New }
 
-/** Semantics key: the tone of a [Chip], on its text node. */
+/** Semantics key: the tone of a [Chip], on its node. */
 val ChipToneKey = SemanticsPropertyKey<ChipTone>("ChipTone")
 
-/** A state as a small rounded label: its text in the tone's colour, on the tone's fill with its line. */
+/** Semantics key: the glyph a [Chip] leads with, on its node, when it has one. */
+val ChipGlyphKey = SemanticsPropertyKey<Glyph>("ChipGlyph")
+
+/**
+ * A state as a small rounded label: its text in the tone's colour, on the tone's fill with its line. With a [glyph] the
+ * chip leads with it in the same colour, at round 8's chip icon size (round 8's chips with an icon: verdicts,
+ * dispositions, kept and struck, after chips, chosen, the undo-none chip). Either way the chip is one node that holds its
+ * words and carries its tone, and its glyph when it has one, so a test or a reader finds it by its words and a line that
+ * merges its parts reads the chip's words with the rest.
+ */
 @Composable
-fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier) {
+fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier, glyph: Glyph? = null) {
     val shape = RoundedCornerShape(OrreryTokens.Radius.round)
-    Text(
-        text,
-        modifier = modifier
-            .clip(shape)
-            .border(OrreryTokens.Size.hairline, chipLine(tone), shape)
-            .background(chipFill(tone))
-            .padding(horizontal = OrreryTokens.Space.eight)
-            .semantics { set(ChipToneKey, tone) },
-        color = chipInk(tone),
-        style = OrreryTokens.Type.small,
-    )
+    val framed = modifier
+        .clip(shape)
+        .border(OrreryTokens.Size.hairline, chipLine(tone), shape)
+        .background(chipFill(tone))
+        .padding(horizontal = OrreryTokens.Space.eight)
+    if (glyph == null) {
+        Text(
+            text,
+            modifier = framed.semantics { set(ChipToneKey, tone) },
+            color = chipInk(tone),
+            style = OrreryTokens.Type.small,
+        )
+        return
+    }
+    Row(
+        modifier = framed.semantics {
+            this.text = AnnotatedString(text)
+            set(ChipToneKey, tone)
+            set(ChipGlyphKey, glyph)
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+    ) {
+        GlyphIcon(glyph, chipInk(tone), Modifier.size(OrreryTokens.Space.twelve))
+        Text(text, modifier = Modifier.clearAndSetSemantics {}, color = chipInk(tone), style = OrreryTokens.Type.small)
+    }
 }
 
 private fun chipInk(tone: ChipTone): Color = when (tone) {

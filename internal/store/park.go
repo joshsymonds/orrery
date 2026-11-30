@@ -1,5 +1,14 @@
 package store
 
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
+
 // ParkClass is the class of an epic's park, which says who answers it first. A question class opens the epic's park
 // question and adds its tell: the epic's steerer is told of the question and answers it, and the owner is asked only once
 // the steerer escalates it, or when no steering session hears the epic (see SteererHolds). A planner class is answered
@@ -19,16 +28,12 @@ const (
 	ParkClassBranch ParkClass = "branch"
 	// ParkClassRefMove is a ref move the ref guard parks as unexplained.
 	ParkClassRefMove ParkClass = "ref_move"
-	// ParkClassMetAtBase is a Requirement the evidence found met at the epic's base.
-	ParkClassMetAtBase ParkClass = "met_at_base"
 	// ParkClassOrchestrator is an orchestrator unable to run: its role or agent does not resolve, or its pinned workflow
 	// does not load.
 	ParkClassOrchestrator ParkClass = "orchestrator"
 	// ParkClassHandedOver is a planner park the planner handed to the owner with hand_over. The planner is not woken again
 	// for it: the owner answers it.
 	ParkClassHandedOver ParkClass = "handed_over"
-	// ParkClassStall is an epic the stall check found idle twice with nothing changed, or idle with no plan run to wake.
-	ParkClassStall ParkClass = "stall"
 )
 
 // The planner classes. Each is answered by the planner's next turn.
@@ -41,6 +46,10 @@ const (
 	ParkClassLoop ParkClass = "loop"
 	// ParkClassNotBuilt is a plan run that ended with Requirements unbuilt.
 	ParkClassNotBuilt ParkClass = "not_built"
+	// ParkClassStall is an epic the stall check found idle with no plan run to wake, or idle again with nothing changed
+	// since its last stall. Its reason says what each idle task waits on (interpret.stallCause), so the planner settles
+	// the stall; a stall with nothing changed since the last one says so in its reason.
+	ParkClassStall ParkClass = "stall"
 	// ParkClassReleaseStep is a release stop the owner did not make: at its candidate, a refused review of it included, at
 	// a release step, or at its judge. The planner may resume it, except one its judge stopped with a verdict (judgeVerdictAt),
 	// which the planner asks the steerer about.
@@ -54,9 +63,9 @@ const (
 func (c ParkClass) OpensQuestion() bool {
 	switch c {
 	case "", ParkClassReleaseOwnerStop, ParkClassBranch, ParkClassRefMove,
-		ParkClassMetAtBase, ParkClassOrchestrator, ParkClassHandedOver, ParkClassStall:
+		ParkClassOrchestrator, ParkClassHandedOver:
 		return true
-	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassReleaseStep:
+	case ParkClassNode, ParkClassTask, ParkClassLoop, ParkClassNotBuilt, ParkClassStall, ParkClassReleaseStep:
 		return false
 	}
 	return false
@@ -86,4 +95,72 @@ func plannerPark(reason, class string) string {
 		return ""
 	}
 	return reason
+}
+
+// The states of a planner park row: a park the planner answers, and a park the planner handed to the owner with hand_over.
+const (
+	parkStatePlanner = "planner"
+	parkStateOwner   = "owner"
+)
+
+// handOver carries out a hand_over action in the caller's write: the planner hands the planner park its epic holds to the
+// owner. The park's row is stored owner, and epic is parked as handed_over with a park question whose text handOverText
+// gives, so the owner answers it and no planner turn is woken. The question names the run of a node park, so its retry
+// reruns that run as a question park of a run does (insertParkQuestionRun). An epic that holds no planner park is a
+// RefusalError, and writes nothing.
+func handOver(ctx context.Context, queries *sqlcgen.Queries, action PlannerAction, at time.Time) error {
+	head, err := epicHead(ctx, queries, action.Epic)
+	if err != nil {
+		return err
+	}
+	held, found, err := heldPlannerPark(ctx, queries, action.Epic, head)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return RefusalError(fmt.Sprintf("epic %s holds no planner park to hand over", action.Epic))
+	}
+	if err = queries.SetEpicParkState(ctx, sqlcgen.SetEpicParkStateParams{
+		State: parkStateOwner, Epic: action.Epic, Seq: held.Seq,
+	}); err != nil {
+		return fmt.Errorf("hand park %d of epic %s to the owner: %w", held.Seq, action.Epic, err)
+	}
+	chain, err := readParkHistory(ctx, queries, action.Epic, head, held)
+	if err != nil {
+		return err
+	}
+	text := handOverText(held.Reason, chain)
+	question, err := openPark(ctx, queries, action.Epic, held.Reason, ParkClassHandedOver, parkQuestion(text))
+	if err != nil {
+		return err
+	}
+	if held.Class == string(ParkClassNode) && held.Subject != "" {
+		if linkErr := insertParkQuestionRun(ctx, queries, action.Epic, question, held.Subject); linkErr != nil {
+			return linkErr
+		}
+	}
+	return insertQuestionTell(ctx, queries, action.Epic, text, question, at)
+}
+
+// handOverText returns the text of the question a hand_over sends to the owner: park, then each earlier park of the chain
+// as its reason, then each action on the chain with its outcome, which holds the planner's reason, then what changed since
+// the chain's previous park. Each list is written under its label only when it has items.
+func handOverText(park string, chain ParkHistory) string {
+	var text strings.Builder
+	text.WriteString(park)
+	writeListLines(&text, "Earlier parks on this chain:", chain.Earlier)
+	writeListLines(&text, "Planner actions on this chain:", chain.Actions)
+	writeListLines(&text, "Changed since the chain's previous park:", chain.Changes)
+	return text.String()
+}
+
+// writeListLines writes label, then each of items as a `- item` line, to text, when items is not empty.
+func writeListLines(text *strings.Builder, label string, items []string) {
+	if len(items) == 0 {
+		return
+	}
+	text.WriteString("\n" + label)
+	for _, item := range items {
+		text.WriteString("\n- " + item)
+	}
 }

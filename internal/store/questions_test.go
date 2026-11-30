@@ -417,15 +417,6 @@ func parkQuestionOf(seq int64, text string) EpicQuestion {
 	}
 }
 
-// finalParkQuestionOf returns the open park question a store reads back for a final park with text at seq: no
-// declared choice and no recommendation.
-func finalParkQuestionOf(seq int64, text string) EpicQuestion {
-	return EpicQuestion{
-		Seq: seq, Turn: 0, Text: text, State: QuestionOpen, Label: ParkLabel, Choices: []EpicChoice{},
-		OffersOther: true,
-	}
-}
-
 // questionsOf returns the questions of claimEpic a store reads back.
 func questionsOf(t *testing.T, s *Store) []EpicQuestion {
 	t.Helper()
@@ -517,43 +508,5 @@ func TestParkAgainReplacesTheOpenParkQuestion(t *testing.T) {
 	}
 	if want := []EpicQuestion{successor}; !reflect.DeepEqual(open, want) {
 		t.Errorf("OpenQuestions after parking again = %+v, want %+v", open, want)
-	}
-}
-
-// TestParkNodeMetAtBaseOpensThreeChoiceQuestionOnlyWhenItParks checks that ParkNodeMetAtBase opens its park question
-// only when it parks a run. R4: the park used to open a final question that declared no choice, with the phase set to
-// met_at_base. It now opens the question of the three choices and leaves the phase as it was.
-func TestParkNodeMetAtBaseOpensThreeChoiceQuestionOnlyWhenItParks(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := openEpicStore(t)
-	createEpic(t, s, fullEpic(claimEpic))
-	runs := []NodeRun{{Path: "red", ID: "id-red", Node: "red", Kind: "evidence", Attempt: 1}}
-	if err := s.StartNodes(ctx, claimEpic, runs, nil, claimedAt()); err != nil {
-		t.Fatalf("StartNodes: %v", err)
-	}
-
-	if err := s.ParkNodeMetAtBase(ctx, claimEpic, "red", 2, "failed", "wrong attempt", metAtBaseParkReason,
-		[]string{"R1"}, completedAt()); err != nil {
-		t.Fatalf("ParkNodeMetAtBase at another attempt: %v", err)
-	}
-	if got := questionsOf(t, s); len(got) != 0 {
-		t.Errorf("questions after a ParkNodeMetAtBase that parks nothing = %+v, want none", got)
-	}
-
-	if err := s.ParkNodeMetAtBase(ctx, claimEpic, "red", 1, "failed", "R1 red: failed", metAtBaseParkReason,
-		[]string{"R1"}, completedAt()); err != nil {
-		t.Fatalf("ParkNodeMetAtBase: %v", err)
-	}
-	want := []EpicQuestion{metAtBaseQuestionR1()}
-	if got := questionsOf(t, s); !reflect.DeepEqual(got, want) {
-		t.Errorf("questions after ParkNodeMetAtBase = %+v, want %+v", got, want)
-	}
-	head, err := s.fixtureQueries().GetEpic(ctx, claimEpic)
-	if err != nil {
-		t.Fatalf("GetEpic: %v", err)
-	}
-	if head.Phase != "accepted" {
-		t.Errorf("phase after ParkNodeMetAtBase = %q, want accepted", head.Phase)
 	}
 }

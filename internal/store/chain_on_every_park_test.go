@@ -8,11 +8,11 @@ import (
 )
 
 // epicParkChain returns the park chain of claimEpic, failing the test on error.
-func epicParkChain(t *testing.T, s *Store) ParkChain {
+func epicParkChain(t *testing.T, s *Store) ParkHistory {
 	t.Helper()
-	chain, err := s.ParkChain(context.Background(), claimEpic)
+	chain, err := s.ParkHistory(context.Background(), claimEpic)
 	if err != nil {
-		t.Fatalf("ParkChain: %v", err)
+		t.Fatalf("ParkHistory: %v", err)
 	}
 	return chain
 }
@@ -26,7 +26,7 @@ func TestChainOnEveryPark(t *testing.T) {
 		t.Parallel()
 		s := openEpicStore(t)
 		createEpic(t, s, fullEpic(claimEpic))
-		if chain := epicParkChain(t, s); !reflect.DeepEqual(chain, ParkChain{}) {
+		if chain := epicParkChain(t, s); !reflect.DeepEqual(chain, ParkHistory{}) {
 			t.Fatalf("park chain before any park = %+v, want none", chain)
 		}
 		parkChainNode(t, s, 1)
@@ -76,7 +76,8 @@ func TestChainOnEveryPark(t *testing.T) {
 
 		chain := epicParkChain(t, s)
 		want := []string{
-			"retry node other: a node that is not parked (refused: node other of epic " + claimEpic + " is not parked)",
+			"retry node other: a node that is not parked (refused: node other of epic " + claimEpic + " is not parked, " +
+				"and no run of the epic is parked or its node's latest failed integrate run, so no retry reruns anything)",
 			"retry epic: the check runs again (taken)",
 		}
 		earlier := []string{parkChainReason(1)}
@@ -95,7 +96,7 @@ func TestChainOnEveryPark(t *testing.T) {
 		answerPark(t, s, retryEpicAction("the check runs again"))
 		startCheckRun(t, s)
 		if err := s.EndNodes(context.Background(), claimEpic, []NodeEnd{
-			{Path: retryBoundCheck, Outcome: "passed"},
+			{Path: parkedCheck, Outcome: "passed"},
 		}, parkChainAt(1).Add(30*time.Second)); err != nil {
 			t.Fatalf("EndNodes: %v", err)
 		}
@@ -103,7 +104,7 @@ func TestChainOnEveryPark(t *testing.T) {
 		parkChainNode(t, s, 2)
 		sinceFirst := []string{
 			"stored base: unchanged at " + commitOrNone(base), "candidate: unchanged at none",
-			"node runs passed since: " + retryBoundCheck, "release steps passed since: none",
+			"node runs passed since: " + parkedCheck, "release steps passed since: none",
 		}
 		if got := epicParkChain(t, s).Changes; !reflect.DeepEqual(got, sinceFirst) {
 			t.Errorf("changes of park 2 = %q, want %q: the node run passed after park 1", got, sinceFirst)
@@ -124,14 +125,14 @@ func TestChainOnEveryPark(t *testing.T) {
 		t.Parallel()
 		s := openEpicStore(t)
 		createEpic(t, s, fullEpic(claimEpic))
-		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{retryBoundTask("write the store")}})
+		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store")}})
 		parkTaskBuild(t, s, 1, "the build of T1 parked")
 		completePlannerTurn(t, s, EpicPlan{Actions: []EpicActionInput{{
 			Kind: ActionFailTask, Task: 1, Reason: "the build cannot reach the store",
 		}}})
 		carryOutPending(t, s)
-		retryBoundFailedTrigger(t, s, 1, "the build cannot reach the store")
-		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{retryBoundTask("write the store again")}})
+		failedTaskTrigger(t, s, 1, "the build cannot reach the store")
+		completePlannerTurn(t, s, EpicPlan{Tasks: []EpicTaskInput{chainTask("write the store again")}})
 		parkTaskBuild(t, s, 2, "the build of T2 parked")
 
 		chain := epicParkChain(t, s)

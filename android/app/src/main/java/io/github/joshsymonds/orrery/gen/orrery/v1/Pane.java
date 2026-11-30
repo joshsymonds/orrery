@@ -34,6 +34,7 @@ public  final class Pane extends
     claudeSession_ = "";
     questionHash_ = "";
     orreryId_ = "";
+    conversationSummary_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -1398,6 +1399,73 @@ public  final class Pane extends
   private void clearUnreachable() {
 
     unreachable_ = false;
+  }
+
+  public static final int CONVERSATION_SUMMARY_FIELD_NUMBER = 26;
+  private java.lang.String conversationSummary_;
+  /**
+   * <pre>
+   * The pane's &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+   * @return The conversationSummary.
+   */
+  @java.lang.Override
+  public java.lang.String getConversationSummary() {
+    return conversationSummary_;
+  }
+  /**
+   * <pre>
+   * The pane's &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+   * @return The bytes for conversationSummary.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getConversationSummaryBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(conversationSummary_);
+  }
+  /**
+   * <pre>
+   * The pane's &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+   * @param value The conversationSummary to set.
+   */
+  private void setConversationSummary(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    conversationSummary_ = value;
+  }
+  /**
+   * <pre>
+   * The pane's &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+   */
+  private void clearConversationSummary() {
+
+    conversationSummary_ = getDefaultInstance().getConversationSummary();
+  }
+  /**
+   * <pre>
+   * The pane's &#64;orrery_conversation_summary option.
+   * </pre>
+   *
+   * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+   * @param value The bytes for conversationSummary to set.
+   */
+  private void setConversationSummaryBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    conversationSummary_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Pane parseFrom(
@@ -2917,6 +2985,75 @@ public  final class Pane extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The pane's &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+     * @return The conversationSummary.
+     */
+    @java.lang.Override
+    public java.lang.String getConversationSummary() {
+      return instance.getConversationSummary();
+    }
+    /**
+     * <pre>
+     * The pane's &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+     * @return The bytes for conversationSummary.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getConversationSummaryBytes() {
+      return instance.getConversationSummaryBytes();
+    }
+    /**
+     * <pre>
+     * The pane's &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+     * @param value The conversationSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConversationSummary(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setConversationSummary(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The pane's &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearConversationSummary() {
+      copyOnWrite();
+      instance.clearConversationSummary();
+      return this;
+    }
+    /**
+     * <pre>
+     * The pane's &#64;orrery_conversation_summary option.
+     * </pre>
+     *
+     * <code>string conversation_summary = 26 [json_name = "conversationSummary"];</code>
+     * @param value The bytes for conversationSummary to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConversationSummaryBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setConversationSummaryBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Pane)
   }
   @java.lang.Override
@@ -2958,13 +3095,14 @@ public  final class Pane extends
             "unbound_",
             "held_",
             "unreachable_",
+            "conversationSummary_",
           };
           java.lang.String info =
-              "\u0000\u0019\u0000\u0000\u0001\u0019\u0019\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u001a\u0000\u0000\u0001\u001a\u001a\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0004\u0005\u0004\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0208" +
               "\u000b\u0002\f\u0002\r\u0208\u000e\u0208\u000f\u0002\u0010\u0208\u0011\u0208\u0012" +
               "\u0208\u0013\u0002\u0014\u0002\u0015\u0208\u0016\u0007\u0017\u0007\u0018\u0007\u0019" +
-              "\u0007";
+              "\u0007\u001a\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

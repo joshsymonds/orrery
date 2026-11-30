@@ -30,6 +30,7 @@ public  final class Epic extends
     pauseSource_ = "";
     parked_ = "";
     host_ = "";
+    releaseTag_ = "";
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -1233,6 +1234,116 @@ public  final class Epic extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     host_ = value.toStringUtf8();
+
+  }
+
+  public static final int CREATED_FIELD_NUMBER = 25;
+  private long created_;
+  /**
+   * <pre>
+   * When the epic was created, in unix seconds.
+   * </pre>
+   *
+   * <code>int64 created = 25 [json_name = "created"];</code>
+   * @return The created.
+   */
+  @java.lang.Override
+  public long getCreated() {
+    return created_;
+  }
+  /**
+   * <pre>
+   * When the epic was created, in unix seconds.
+   * </pre>
+   *
+   * <code>int64 created = 25 [json_name = "created"];</code>
+   * @param value The created to set.
+   */
+  private void setCreated(long value) {
+    
+    created_ = value;
+  }
+  /**
+   * <pre>
+   * When the epic was created, in unix seconds.
+   * </pre>
+   *
+   * <code>int64 created = 25 [json_name = "created"];</code>
+   */
+  private void clearCreated() {
+
+    created_ = 0L;
+  }
+
+  public static final int RELEASE_TAG_FIELD_NUMBER = 26;
+  private java.lang.String releaseTag_;
+  /**
+   * <pre>
+   * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+   * a step passed.
+   * </pre>
+   *
+   * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+   * @return The releaseTag.
+   */
+  @java.lang.Override
+  public java.lang.String getReleaseTag() {
+    return releaseTag_;
+  }
+  /**
+   * <pre>
+   * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+   * a step passed.
+   * </pre>
+   *
+   * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+   * @return The bytes for releaseTag.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getReleaseTagBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(releaseTag_);
+  }
+  /**
+   * <pre>
+   * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+   * a step passed.
+   * </pre>
+   *
+   * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+   * @param value The releaseTag to set.
+   */
+  private void setReleaseTag(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    releaseTag_ = value;
+  }
+  /**
+   * <pre>
+   * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+   * a step passed.
+   * </pre>
+   *
+   * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+   */
+  private void clearReleaseTag() {
+
+    releaseTag_ = getDefaultInstance().getReleaseTag();
+  }
+  /**
+   * <pre>
+   * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+   * a step passed.
+   * </pre>
+   *
+   * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+   * @param value The bytes for releaseTag to set.
+   */
+  private void setReleaseTagBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    releaseTag_ = value.toStringUtf8();
 
   }
 
@@ -2594,6 +2705,120 @@ public  final class Epic extends
       return this;
     }
 
+    /**
+     * <pre>
+     * When the epic was created, in unix seconds.
+     * </pre>
+     *
+     * <code>int64 created = 25 [json_name = "created"];</code>
+     * @return The created.
+     */
+    @java.lang.Override
+    public long getCreated() {
+      return instance.getCreated();
+    }
+    /**
+     * <pre>
+     * When the epic was created, in unix seconds.
+     * </pre>
+     *
+     * <code>int64 created = 25 [json_name = "created"];</code>
+     * @param value The created to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCreated(long value) {
+      copyOnWrite();
+      instance.setCreated(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * When the epic was created, in unix seconds.
+     * </pre>
+     *
+     * <code>int64 created = 25 [json_name = "created"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCreated() {
+      copyOnWrite();
+      instance.clearCreated();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+     * a step passed.
+     * </pre>
+     *
+     * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+     * @return The releaseTag.
+     */
+    @java.lang.Override
+    public java.lang.String getReleaseTag() {
+      return instance.getReleaseTag();
+    }
+    /**
+     * <pre>
+     * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+     * a step passed.
+     * </pre>
+     *
+     * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+     * @return The bytes for releaseTag.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getReleaseTagBytes() {
+      return instance.getReleaseTagBytes();
+    }
+    /**
+     * <pre>
+     * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+     * a step passed.
+     * </pre>
+     *
+     * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+     * @param value The releaseTag to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReleaseTag(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setReleaseTag(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+     * a step passed.
+     * </pre>
+     *
+     * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReleaseTag() {
+      copyOnWrite();
+      instance.clearReleaseTag();
+      return this;
+    }
+    /**
+     * <pre>
+     * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+     * a step passed.
+     * </pre>
+     *
+     * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+     * @param value The bytes for releaseTag to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReleaseTagBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setReleaseTagBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Epic)
   }
   @java.lang.Override
@@ -2632,12 +2857,14 @@ public  final class Epic extends
             "openQuestions_",
             "steererHeard_",
             "host_",
+            "created_",
+            "releaseTag_",
           };
           java.lang.String info =
-              "\u0000\u0015\u0000\u0000\u0001\u0018\u0015\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0017\u0000\u0000\u0001\u001a\u0017\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0002\u0006\u0007\u0007\u001b\b\u0004\n\u0208\r\u0002" +
               "\u000e\u0002\u000f\u0007\u0010\u0002\u0011\u0208\u0012\u0208\u0013\u0007\u0014\u0208" +
-              "\u0015\u0208\u0016\u0004\u0017\u0007\u0018\u0208";
+              "\u0015\u0208\u0016\u0004\u0017\u0007\u0018\u0208\u0019\u0002\u001a\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

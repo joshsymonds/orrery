@@ -11,9 +11,9 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// waitReturn returns a planner return with outcome that holds one wait action for each of args, each args written as the
+// waitActionReturn returns a planner return with outcome that holds one wait action for each of args, each args written as the
 // JSON string a return gives it.
-func waitReturn(t *testing.T, outcome string, args ...string) json.RawMessage {
+func waitActionReturn(t *testing.T, outcome string, args ...string) json.RawMessage {
 	t.Helper()
 	actions := make([]string, 0, len(args))
 	for _, arg := range args {
@@ -30,7 +30,7 @@ func waitReturn(t *testing.T, outcome string, args ...string) json.RawMessage {
 // waitLines returns the refusals Check gives a planner return with outcome that holds one wait for each of args.
 func waitLines(t *testing.T, outcome string, args ...string) []string {
 	t.Helper()
-	ret, err := Parse(waitReturn(t, outcome, args...))
+	ret, err := Parse(waitActionReturn(t, outcome, args...))
 	if err != nil {
 		t.Fatalf("Parse(wait %q, outcome %s): %v", args, outcome, err)
 	}
@@ -176,11 +176,11 @@ func TestWaitActionHoldsCheck(t *testing.T) {
 			"actions: the epic is parked (" + reason + "); " +
 				"return an action for the park, a wait, or a catastrophe question",
 		}
-		waiting := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, true)
+		waiting := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, true, nil)
 		if got := waiting(bare); len(got) != 0 {
 			t.Errorf("ReturnCheck of a return with no action or question under a standing wait = %q, want none", got)
 		}
-		unwaited := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, false)
+		unwaited := returnCheck(ctx, nodePark, store.Review{}, testResolver{}, false, nil)
 		if got := unwaited(bare); !reflect.DeepEqual(got, want) {
 			t.Errorf("ReturnCheck of a return with no action or question and no wait = %q, want %q", got, want)
 		}

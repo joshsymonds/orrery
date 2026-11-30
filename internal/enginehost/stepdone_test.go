@@ -198,7 +198,7 @@ func TestStepDoneGateKeepsStdoutAndStderrApart(t *testing.T) {
 	f := newStepDoneFixture(t, stepDoneWriting(dir, start, []string{gate}, time.Minute, &fakeGatePools{}))
 	_, done := f.start(t)
 
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(commit))
 	}
 	waitRunEnd(t, done)
@@ -237,7 +237,7 @@ func TestStepDoneUnownedPathSendsBackOwnedAndRunsNoGate(t *testing.T) {
 	f := newStepDoneFixture(t, stepDoneWriting(dir, start, []string{gate}, time.Minute, &fakeGatePools{}))
 	_, done := f.start(t)
 
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(commit))
 	}
 	waitRunEnd(t, done)
@@ -257,7 +257,7 @@ func TestStepDoneUnownedPathSendsBackOwnedAndRunsNoGate(t *testing.T) {
 			t.Errorf("Continue text %q does not name the owned check", text)
 		}
 	}
-	for round := 1; round <= stepLoopMaxContinues+1; round++ {
+	for round := 1; round <= stepLoopRepeatRounds; round++ {
 		checks := stepDoneRoundChecks(row.Checks, round)
 		if got := len(checks); got != 5 {
 			t.Errorf("round %d stored %d checks, want 5 with no gate: %+v", round, got, checks)
@@ -277,7 +277,7 @@ func TestStepDoneGateOverLimitFailsGateNamingLimit(t *testing.T) {
 	f := newStepDoneFixture(t, stepDoneWriting(dir, start, []string{gate}, 200*time.Millisecond, &fakeGatePools{}))
 	_, done := f.start(t)
 
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(commit))
 	}
 	waitRunEnd(t, done)
@@ -442,7 +442,7 @@ func TestStepDoneFallbackAtStart(t *testing.T) {
 	f := newStepDoneFixture(t, stepDoneWriting(dir, start, nil, time.Minute, &fakeGatePools{}))
 	_, done := f.start(t)
 
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"DONE"}`)})
 	}
 	waitRunEnd(t, done)
@@ -467,7 +467,7 @@ func TestStepDoneNamedGoverns(t *testing.T) {
 	f := newStepDoneFixture(t, stepDoneWriting(dir, start, nil, time.Minute, &fakeGatePools{}))
 	_, done := f.start(t)
 
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(start))
 	}
 	waitRunEnd(t, done)
@@ -489,7 +489,7 @@ func TestStepDoneFallbackOwned(t *testing.T) {
 	f := newStepDoneFixture(t, stepDoneWriting(dir, start, nil, time.Minute, &fakeGatePools{}))
 	_, done := f.start(t)
 
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"DONE"}`)})
 	}
 	waitRunEnd(t, done)
@@ -522,7 +522,7 @@ func TestStepDoneFailedGateKeepsItsOutputInALog(t *testing.T) {
 			`echo 'Authorization: synthetic-secret-value' >&2; echo err-tail >&2; exit 1`, stepGateLogLines))
 	f := newStepDoneFixture(t, stepDoneWriting(dir, start, []string{gate}, time.Minute, &fakeGatePools{}))
 	_, done := f.start(t)
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(commit))
 	}
 	waitRunEnd(t, done)
@@ -601,7 +601,7 @@ func TestStepUnownedDoneReturnSkipsOwnedCheckAndRunsGate(t *testing.T) {
 
 	// Returns after the run ends are no-ops, so a run that still fails its owned check ends checks_failed here and the
 	// assertions below fail, rather than the run waiting on a return that never comes.
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(commit))
 	}
 	waitRunEnd(t, done)

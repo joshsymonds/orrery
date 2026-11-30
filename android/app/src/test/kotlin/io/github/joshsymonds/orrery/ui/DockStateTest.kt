@@ -462,7 +462,7 @@ class DockStateTest {
             }
             val client = OrreryClient(server.baseUrl)
             composeRule.setContent {
-                MaterialTheme { PaneScreen(PANE_ID, client) }
+                MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
             }
 
             composeRule.awaitExactlyOne(hasTestTag(DOCK_INTERRUPT))

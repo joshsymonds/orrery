@@ -254,7 +254,8 @@ func TestRecordsConversationContinueStartsInWorkingDirectory(t *testing.T) {
 }
 
 // TestRecordsConversationNewAdmittedOldRefused checks that once a design continues, the conversation it replaced is
-// refused its writes, naming the new working conversation, and the new session is admitted.
+// refused its writes, naming the new working conversation and the owner's Continue that moved it, and the new session is
+// admitted.
 func TestRecordsConversationNewAdmittedOldRefused(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -265,7 +266,8 @@ func TestRecordsConversationNewAdmittedOldRefused(t *testing.T) {
 
 	_, err := fx.service.Approach(ctx, fromSession(connect.NewRequest(approachRequestOf(approachDrop, false)),
 		conversationWorking))
-	requireRefusal(t, "old conversation Approach", err, connect.CodePermissionDenied, conversationNext)
+	requireRefusal(t, "old conversation Approach", err, connect.CodePermissionDenied, conversationNext,
+		"the owner's Continue moves it")
 
 	reply, err := fx.service.Approach(ctx, fromSession(connect.NewRequest(approachRequestOf(approachDrop, false)),
 		conversationNext))

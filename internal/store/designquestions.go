@@ -21,6 +21,14 @@ func (s *Store) AskDesignQuestion(ctx context.Context, question DesignQuestion) 
 	if err != nil {
 		return DesignQuestion{}, fmt.Errorf("encode options of a question of design %s: %w", question.Design, err)
 	}
+	choices, err := encodeList(question.Choices)
+	if err != nil {
+		return DesignQuestion{}, fmt.Errorf("encode choices of a question of design %s: %w", question.Design, err)
+	}
+	concerns, err := encodeList(question.Concerns)
+	if err != nil {
+		return DesignQuestion{}, fmt.Errorf("encode concerns of a question of design %s: %w", question.Design, err)
+	}
 	var seq int64
 	err = s.write(ctx, func(queries *sqlcgen.Queries) error {
 		next, nextErr := queries.NextDesignQuestionSeq(ctx, question.Design)
@@ -30,6 +38,7 @@ func (s *Store) AskDesignQuestion(ctx context.Context, question DesignQuestion) 
 		if insertErr := queries.InsertDesignQuestion(ctx, sqlcgen.InsertDesignQuestionParams{
 			Design: question.Design, Seq: next, Contract: question.Contract, Text: question.Text, Options: options,
 			Recommendation: question.Recommendation, Asker: question.Asker, Asked: question.Asked.Unix(),
+			Choices: choices, Reason: question.Reason, Concerns: concerns, Finding: question.Finding,
 		}); insertErr != nil {
 			return fmt.Errorf("insert question %d of design %s: %w", next, question.Design, insertErr)
 		}
@@ -45,13 +54,17 @@ func (s *Store) AskDesignQuestion(ctx context.Context, question DesignQuestion) 
 		Contract:       question.Contract,
 		Text:           question.Text,
 		Options:        question.Options,
+		Choices:        question.Choices,
 		Recommendation: question.Recommendation,
+		Reason:         question.Reason,
 		Asker:          question.Asker,
 		Asked:          question.Asked,
+		Concerns:       question.Concerns,
+		Finding:        question.Finding,
 	}, nil
 }
 
-// AnswerDesignQuestion stores answer's words, accepted flag, maker, answerer and answered time on the question of
+// AnswerDesignQuestion stores answer's words, accepted flag, maker, answerer, answered time and place on the question of
 // answer.Design numbered answer.Seq, and returns the question as stored. A question no design holds is ErrNoQuestion,
 // and a question already answered is ErrQuestionAnswered. Either refusal stores nothing.
 func (s *Store) AnswerDesignQuestion(ctx context.Context, answer DesignQuestion) (DesignQuestion, error) {
@@ -71,7 +84,8 @@ func (s *Store) AnswerDesignQuestion(ctx context.Context, answer DesignQuestion)
 		changed, updateErr := queries.AnswerDesignQuestion(ctx, sqlcgen.AnswerDesignQuestionParams{
 			Answer: answer.Answer, Accepted: boolInt(answer.Accepted), Maker: answer.Maker.Kind,
 			Quote: answer.Maker.Quote, MakerReason: answer.Maker.Reason, Delegation: answer.Maker.Delegation,
-			Answerer: answer.Answerer, Answered: answer.Answered.Unix(), Design: answer.Design, Seq: answer.Seq,
+			Answerer: answer.Answerer, Answered: answer.Answered.Unix(), Place: answer.Place, Design: answer.Design,
+			Seq: answer.Seq,
 		})
 		if updateErr != nil {
 			return fmt.Errorf("answer question %d of design %s: %w", answer.Seq, answer.Design, updateErr)
@@ -131,9 +145,18 @@ func designQuestionOf(row sqlcgen.DesignQuestion) (DesignQuestion, error) {
 	if err != nil {
 		return DesignQuestion{}, fmt.Errorf("decode options of question %d of design %s: %w", row.Seq, row.Design, err)
 	}
+	choices, err := decodeList[QuestionChoice](row.Choices)
+	if err != nil {
+		return DesignQuestion{}, fmt.Errorf("decode choices of question %d of design %s: %w", row.Seq, row.Design, err)
+	}
+	concerns, err := decodeList[QuestionRow](row.Concerns)
+	if err != nil {
+		return DesignQuestion{}, fmt.Errorf("decode concerns of question %d of design %s: %w", row.Seq, row.Design, err)
+	}
 	question := DesignQuestion{
 		Design: row.Design, Seq: row.Seq, Contract: row.Contract, Text: row.Text, Options: options,
-		Recommendation: row.Recommendation, Asker: row.Asker, Asked: time.Unix(row.Asked, 0),
+		Choices: choices, Recommendation: row.Recommendation, Reason: row.Reason, Asker: row.Asker,
+		Asked: time.Unix(row.Asked, 0), Concerns: concerns, Finding: row.Finding,
 	}
 	if row.Answered == 0 {
 		return question, nil
@@ -143,5 +166,6 @@ func designQuestionOf(row sqlcgen.DesignQuestion) (DesignQuestion, error) {
 	question.Maker = StageMaker{Kind: row.Maker, Quote: row.Quote, Reason: row.MakerReason, Delegation: row.Delegation}
 	question.Answerer = row.Answerer
 	question.Answered = time.Unix(row.Answered, 0)
+	question.Place = row.Place
 	return question, nil
 }

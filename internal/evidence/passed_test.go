@@ -2,13 +2,14 @@ package evidence
 
 import "testing"
 
-func TestPassed(t *testing.T) {
+// TestGreenPassesOnVerdict checks that green passes on the verdict alone, and that a run not captured passes neither
+// phase.
+func TestGreenPassesOnVerdict(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name        string
 		phase       string
 		notCaptured string
-		exit        int
 		verdict     string
 		want        bool
 	}{
@@ -19,30 +20,16 @@ func TestPassed(t *testing.T) {
 			want:    true,
 		},
 		{
-			name:    "red with fails and exit 1 passes, since red does not read the exit",
-			phase:   PhaseRed,
-			exit:    1,
-			verdict: VerdictFails,
-			want:    true,
-		},
-		{
 			name:    "red with holds fails",
 			phase:   PhaseRed,
 			verdict: VerdictHolds,
 			want:    false,
 		},
 		{
-			name:    "green with holds and exit 0 passes",
+			name:    "green with holds passes",
 			phase:   PhaseGreen,
 			verdict: VerdictHolds,
 			want:    true,
-		},
-		{
-			name:    "green with holds and exit 1 fails",
-			phase:   PhaseGreen,
-			exit:    1,
-			verdict: VerdictHolds,
-			want:    false,
 		},
 		{
 			name:    "green with fails fails",
@@ -98,9 +85,9 @@ func TestPassed(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Passed(tc.phase, tc.notCaptured, tc.exit, tc.verdict); got != tc.want {
-				t.Errorf("Passed(%q, %q, %d, %q) = %t, want %t",
-					tc.phase, tc.notCaptured, tc.exit, tc.verdict, got, tc.want)
+			if got := Passed(tc.phase, tc.notCaptured, tc.verdict); got != tc.want {
+				t.Errorf("Passed(%q, %q, %q) = %t, want %t",
+					tc.phase, tc.notCaptured, tc.verdict, got, tc.want)
 			}
 		})
 	}

@@ -71,11 +71,12 @@ private val QUICK_KEYS = listOf(
  * shows what the pane is now. When the window ends with no change seen, one read
  * of the pane shows nothing changed, or what the pane is now. A key not sent says
  * why, in the error tone, until a later key is sent. The row folds away while the
- * draft has text.
+ * draft has text. [paneHost] is the host the pane runs on, which every pane call names.
  */
 @Composable
 fun QuickKeys(
     paneId: String,
+    paneHost: String,
     client: OrreryClient,
     state: String,
     changed: Long,
@@ -88,12 +89,19 @@ fun QuickKeys(
         exit = shrinkVertically(Move.LAYOUT.spec(animated = true)) + fadeOut(Move.LAYOUT.spec(animated = true)),
         label = "quick-keys",
     ) {
-        QuickKeysRow(paneId, client, state, changed, modifier)
+        QuickKeysRow(paneId, paneHost, client, state, changed, modifier)
     }
 }
 
 @Composable
-private fun QuickKeysRow(paneId: String, client: OrreryClient, state: String, changed: Long, modifier: Modifier) {
+private fun QuickKeysRow(
+    paneId: String,
+    paneHost: String,
+    client: OrreryClient,
+    state: String,
+    changed: Long,
+    modifier: Modifier,
+) {
     val scope = rememberCoroutineScope()
     var failure by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
@@ -124,7 +132,7 @@ private fun QuickKeysRow(paneId: String, client: OrreryClient, state: String, ch
                         windowClose?.cancel()
                         val sentAt = ReadWindow(label, state, changed)
                         scope.launch {
-                            val notSent = sendKey(client, paneId, key)
+                            val notSent = sendKey(client, paneId, paneHost, key)
                             failure = notSent?.let { "$label was not sent: ${it.reason}" }
                             if (notSent == null && key in WINDOW_KEYS) {
                                 windowClose?.cancel()
@@ -132,7 +140,7 @@ private fun QuickKeysRow(paneId: String, client: OrreryClient, state: String, ch
                                 windowClose = scope.launch {
                                     delay(WINDOW_MILLIS)
                                     window = null
-                                    result = readEnd(client, paneId, sentAt)
+                                    result = readEnd(client, paneId, paneHost, sentAt)
                                 }
                             }
                         }
@@ -162,8 +170,8 @@ private fun sentText(label: String, words: String): String = "$label sent. $word
  * The note a window shows when it ends with no change seen: nothing changed when the pane's state and changed
  * time are the window's, else what the pane is now. Null when the read fails or the pane is gone.
  */
-private suspend fun readEnd(client: OrreryClient, paneId: String, sentAt: ReadWindow): String? {
-    val pane = readPane(client, paneId) ?: return null
+private suspend fun readEnd(client: OrreryClient, paneId: String, paneHost: String, sentAt: ReadWindow): String? {
+    val pane = readPane(client, paneId, paneHost) ?: return null
     val words = if (pane.state == sentAt.state && pane.changed == sentAt.changed) {
         NOTHING_CHANGED
     } else {
@@ -172,20 +180,20 @@ private suspend fun readEnd(client: OrreryClient, paneId: String, sentAt: ReadWi
     return sentText(sentAt.label, words)
 }
 
-private suspend fun readPane(client: OrreryClient, paneId: String): Pane? =
+private suspend fun readPane(client: OrreryClient, paneId: String, paneHost: String): Pane? =
     withContext(Dispatchers.IO) {
         try {
-            client.panes().firstOrNull { it.id == paneId }
+            client.panes().firstOrNull { it.id == paneId && it.host == paneHost }
         } catch (e: IOException) {
             null
         }
     }
 
 /** Sends [key]; null when it was sent, else why it was not. */
-private suspend fun sendKey(client: OrreryClient, paneId: String, key: String): NotSent? =
+private suspend fun sendKey(client: OrreryClient, paneId: String, paneHost: String, key: String): NotSent? =
     withContext(Dispatchers.IO) {
         try {
-            when (client.sendKeys(paneId, listOf(key), expectQuestion = null)) {
+            when (client.sendKeys(paneId, paneHost, listOf(key), expectQuestion = null)) {
                 KeysResult.Sent -> null
                 KeysResult.PromptChanged -> NotSent.Refused
             }

@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/joshsymonds/orrery/internal/protocol"
@@ -52,6 +53,14 @@ type PaneEvent struct {
 	Transition *PaneTransition `json:"transition,omitempty"`
 }
 
+// ErrQuestionNotOpen reports a pane decline whose pane does not ask the question it names, or whose guard refused it.
+// Nothing is sent to the pane.
+var ErrQuestionNotOpen = errors.New("question not open")
+
+// ErrPaneInMode reports a pane decline of a pane in a tmux mode, such as copy mode, which would take the Escape in
+// place of the pane. Nothing is sent to the pane.
+var ErrPaneInMode = errors.New("pane is in a tmux mode")
+
 // HostPanes serves the panes of one host to a controller: the panes of this machine's own tmux servers. An AgentConfig
 // names one, and the agent's pane ops answer with it.
 type HostPanes interface {
@@ -62,4 +71,8 @@ type HostPanes interface {
 	Watch(ctx context.Context, send func(PaneEvent) error) error
 	// Load returns the host's Load.
 	Load(ctx context.Context) (Load, error)
+	// DeclinePane declines the open question of pane on this host's own tmux by sending it a guarded Escape, when the
+	// pane asks the question whose protocol.QuestionHash is questionHash. A refusal wraps ErrQuestionNotOpen or
+	// ErrPaneInMode, and sends nothing.
+	DeclinePane(ctx context.Context, pane, questionHash string) error
 }

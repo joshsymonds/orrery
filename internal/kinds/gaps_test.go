@@ -44,6 +44,64 @@ func TestGapListKeysEachGapSource(t *testing.T) {
 	}
 }
 
+func TestGapListGivesEachFindingTheGapOfItsLatestClosure(t *testing.T) {
+	t.Parallel()
+	undetermined := func(round int64, reason string) store.Closure {
+		return store.Closure{Finding: "security-1", Round: round, Result: "undetermined", Reason: reason}
+	}
+	rounds := []store.ReviewRound{{Round: 1, Outcome: outcomeFailed}, {Round: 2, Outcome: outcomeFailed}}
+	tests := []struct {
+		name     string
+		closures []store.Closure
+		want     []Gap
+	}{
+		{
+			name: "an undetermined closure a later round closed is no gap",
+			closures: []store.Closure{
+				undetermined(1, "cannot tell"),
+				{Finding: "security-1", Round: 2, Result: "closed"},
+			},
+		},
+		{
+			name: "an undetermined closure a later round left open is the open gap alone",
+			closures: []store.Closure{
+				undetermined(1, "cannot tell"),
+				{Finding: "security-1", Round: 2, Result: "open"},
+			},
+			want: []Gap{{Key: "open:security-1", Reason: "security-1: open after 2 rounds"}},
+		},
+		{
+			name:     "a finding undetermined in two rounds is the gap of the later round alone",
+			closures: []store.Closure{undetermined(1, "cannot tell"), undetermined(2, "still cannot tell")},
+			want: []Gap{{
+				Key: "closure:security-1:2", Reason: "security-1: closure undetermined in round 2: still cannot tell",
+			}},
+		},
+		{
+			name: "an open closure a later round left undetermined is the closure gap alone",
+			closures: []store.Closure{
+				{Finding: "security-1", Round: 1, Result: "open"},
+				undetermined(2, "cannot tell"),
+			},
+			want: []Gap{{
+				Key: "closure:security-1:2", Reason: "security-1: closure undetermined in round 2: cannot tell",
+			}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			review := store.Review{
+				Frozen: testRev, Ledger: []store.LedgerFinding{closureFinding(1, "confirmed", tc.closures...)},
+				Rounds: rounds,
+			}
+			if got := GapList(review, nil); !slices.Equal(got, tc.want) {
+				t.Errorf("GapList() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGapCauseHoldsReasonAndLedger(t *testing.T) {
 	t.Parallel()
 	confirmed := closureFinding(1, "confirmed",

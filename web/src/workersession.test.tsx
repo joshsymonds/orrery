@@ -14,7 +14,7 @@ import {
 } from "./gen/orrery/v1/epics_pb";
 import { ConversationItemSchema, ConversationStateSchema, type ConversationItem } from "./gen/orrery/v1/orrery_pb";
 import { clock } from "./reader";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { WorkerSessionPage } from "./workersession";
 
 type Props = Parameters<typeof WorkerSessionPage>[0];
@@ -344,8 +344,8 @@ test("WorkerSession: an ended step shows no dock, and its end is the last block"
     summary: "the endpoint answers\nits tests pass",
   });
   await withStep([], { step: ended, conversation: conversation([]) }, async (container) => {
-    assert.equal(container.querySelector(".dock"), null, "no dock is drawn");
-    assert.equal(container.querySelector("textarea"), null, "no compose box is drawn");
+    assertNone(container.querySelector(".dock"), "no dock is drawn");
+    assertNone(container.querySelector("textarea"), "no compose box is drawn");
     const last = find(container, ".worker-session").lastElementChild;
     assert.equal(last?.classList.contains("step-end-row"), true, "the step's end is the last block");
     assert.equal(last?.querySelector(".t > .body > .step-card") !== null, true, "the end sits in the conversation's column");

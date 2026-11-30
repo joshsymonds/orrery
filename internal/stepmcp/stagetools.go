@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"slices"
 
 	"connectrpc.com/connect"
 
@@ -43,13 +44,31 @@ type designStageArgs struct {
 	Design string `json:"design" jsonschema:"the id of the design or contract whose stage to read"`
 }
 
-// designAskArgs is the arguments of design_ask, described for its input schema.
+// designAskArgs is the arguments of design_ask, described for its input schema. Options and Choices are the two ways a
+// question offers its options: bare labels, or labels with what each means. Reason and Concerns say why the
+// recommendation is recommended and which contract rows the question concerns.
 type designAskArgs struct {
-	Design         string   `json:"design"             jsonschema:"the design or contract the question is on"`
-	Contract       string   `json:"contract,omitempty" jsonschema:"the contract the question concerns, or empty"`
-	Text           string   `json:"text"               jsonschema:"the question's text"`
-	Options        []string `json:"options"            jsonschema:"the options the owner may choose between"`
-	Recommendation string   `json:"recommendation"     jsonschema:"the option the planner recommends"`
+	Design         string             `json:"design"             jsonschema:"the design or contract the question is on"`
+	Contract       string             `json:"contract,omitempty" jsonschema:"the contract the question concerns, or empty"`
+	Text           string             `json:"text"               jsonschema:"the question's text"`
+	Options        []string           `json:"options,omitempty"  jsonschema:"the options the owner may choose between, as bare labels; give either options or choices, not both"`
+	Choices        []designAskChoice  `json:"choices,omitempty"  jsonschema:"the options the owner may choose between, each with its description; give either options or choices, not both"`
+	Recommendation string             `json:"recommendation"     jsonschema:"the option the planner recommends"`
+	Reason         string             `json:"reason,omitempty"   jsonschema:"why the planner recommends the recommendation"`
+	Concerns       []designAskConcern `json:"concerns,omitempty" jsonschema:"the contract rows the question concerns, each by its contract and row id"`
+	Finding        string             `json:"finding,omitempty"  jsonschema:"the id of the ledger item the question is raised for, or empty"`
+}
+
+// designAskChoice is one of design_ask's choices, described for its input schema.
+type designAskChoice struct {
+	Label       string `json:"label"                 jsonschema:"the option's label, as the owner picks it"`
+	Description string `json:"description,omitempty" jsonschema:"what the option means for the design"`
+}
+
+// designAskConcern is one contract row design_ask's question concerns, described for its input schema.
+type designAskConcern struct {
+	Contract string `json:"contract" jsonschema:"the id of the contract the row belongs to"`
+	Row      string `json:"row"      jsonschema:"the row's id within the contract"`
 }
 
 // designAnswerArgs is the arguments of design_answer, described for its input schema.
@@ -62,16 +81,25 @@ type designAnswerArgs struct {
 	Delegation string `json:"delegation,omitempty" jsonschema:"the owner's words it decides on, for conversation"`
 	Answer     string `json:"answer,omitempty"     jsonschema:"the answer's words; empty with accept"`
 	Accept     bool   `json:"accept,omitempty"     jsonschema:"true to answer with the recommendation"`
+	Line       int64  `json:"line,omitempty"       jsonschema:"the seq of a said line in the question's thread that the answer settles from, or 0"`
+}
+
+// designReplyArgs is the arguments of design_reply, described for its input schema.
+type designReplyArgs struct {
+	Design   string `json:"design"   jsonschema:"the design or contract the question is on"`
+	Question int64  `json:"question" jsonschema:"the question id design_ask gave"`
+	Words    string `json:"words"    jsonschema:"the conversation's reply to the owner's words in the question's thread"`
 }
 
 // designDisposeArgs is the arguments of design_dispose, described for its input schema. Reason is the item's reason
-// and MakerReason the maker's, since the two are kept apart.
+// and MakerReason the maker's, since the two are kept apart. Revised is the note of what was revised for the item.
 type designDisposeArgs struct {
 	Design      string `json:"design"                jsonschema:"the design or contract the item belongs to"`
 	Item        string `json:"item"                  jsonschema:"the id of the ledger item, as design_stage lists it"`
 	Disposition string `json:"disposition"           jsonschema:"adopted, rejected, deferred or open before closure; revised_after_closure or accepted_as_risk after it"`
 	Reason      string `json:"reason,omitempty"      jsonschema:"why the item is rejected, or why an open item closes after closure"`
 	Boundary    string `json:"boundary,omitempty"    jsonschema:"the boundary the item is deferred to, for deferred"`
+	Revised     string `json:"revised,omitempty"     jsonschema:"what was revised in the drafts for the item"`
 	Maker       string `json:"maker"                 jsonschema:"owner_serve, owner_conversation or conversation"`
 	Quote       string `json:"quote,omitempty"       jsonschema:"the owner's words, for owner_conversation"`
 	MakerReason string `json:"makerReason,omitempty" jsonschema:"why the conversation decides, for conversation"`
@@ -113,7 +141,7 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	answer, err := argumentSchema[designAnswerArgs](nil)
+	answers, err := answerTools(stage)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +153,7 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []Tool{
+	return slices.Concat([]Tool{
 		{
 			Name: "design_guide",
 			Description: "Return the contract stage's rules as text: how to research, ask and answer questions, draft and " +
@@ -163,15 +191,7 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 			InputSchema: ask,
 			Handler:     designAskHandler(stage),
 		},
-		{
-			Name: "design_answer",
-			Description: "Store an answer to a question of design, with the maker it came from: owner_serve for the owner " +
-				"through serve, owner_conversation for the owner in the conversation with quote, or conversation for " +
-				"the owner with reason and delegation. accept answers with the recommendation. Returns the question with " +
-				"its answer.",
-			InputSchema: answer,
-			Handler:     designAnswerHandler(stage),
-		},
+	}, answers, []Tool{
 		{
 			Name: "design_dispose",
 			Description: "Store a disposition of a ledger item of design, with the maker it came from: owner_serve for " +
@@ -190,6 +210,37 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 				"verdict is BLOCKED, or that returns nothing, does not count.",
 			InputSchema: steelman,
 			Handler:     designSteelmanHandler(stage),
+		},
+	}), nil
+}
+
+// answerTools returns the tools that answer a question of a design and reply in its thread, each calling stage:
+// design_answer, then design_reply.
+func answerTools(stage enginev1connect.StageClient) ([]Tool, error) {
+	answer, err := argumentSchema[designAnswerArgs](nil)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := argumentSchema[designReplyArgs](nil)
+	if err != nil {
+		return nil, err
+	}
+	return []Tool{
+		{
+			Name: "design_answer",
+			Description: "Store an answer to a question of design, with the maker it came from: owner_serve for the owner " +
+				"through serve, owner_conversation for the owner in the conversation with quote, or conversation for " +
+				"the owner with reason and delegation. accept answers with the recommendation. line settles the " +
+				"question from a said line of its thread, by that line's seq. Returns the question with its answer.",
+			InputSchema: answer,
+			Handler:     designAnswerHandler(stage),
+		},
+		{
+			Name: "design_reply",
+			Description: "Store the conversation's reply in an open question's thread on design, to the owner's words " +
+				"there. It does not settle the question; design_answer does. Returns the thread line it logged.",
+			InputSchema: reply,
+			Handler:     designReplyHandler(stage),
 		},
 	}, nil
 }
@@ -277,13 +328,32 @@ func designAskHandler(stage enginev1connect.StageClient) ToolHandler {
 		}
 		asked, err := stage.Ask(ctx, connect.NewRequest(&v1.AskRequest{
 			Design: args.Design, Contract: args.Contract, Text: args.Text, Options: args.Options,
-			Recommendation: args.Recommendation,
+			Choices: stageOptionsArgs(args.Choices), Recommendation: args.Recommendation, Reason: args.Reason,
+			Concerns: stageRowRefsArgs(args.Concerns), Finding: args.Finding,
 		}))
 		if err != nil {
 			return toolFailure(err), nil
 		}
 		return protoResult(asked.Msg)
 	}
+}
+
+// stageOptionsArgs returns the StageOption of each choice design_ask was given, in the order given.
+func stageOptionsArgs(choices []designAskChoice) []*v1.StageOption {
+	options := make([]*v1.StageOption, 0, len(choices))
+	for _, choice := range choices {
+		options = append(options, &v1.StageOption{Label: choice.Label, Description: choice.Description})
+	}
+	return options
+}
+
+// stageRowRefsArgs returns the StageRowRef of each concern design_ask was given, in the order given.
+func stageRowRefsArgs(concerns []designAskConcern) []*v1.StageRowRef {
+	refs := make([]*v1.StageRowRef, 0, len(concerns))
+	for _, concern := range concerns {
+		refs = append(refs, &v1.StageRowRef{Contract: concern.Contract, Row: concern.Row})
+	}
+	return refs
 }
 
 func designAnswerHandler(stage enginev1connect.StageClient) ToolHandler {
@@ -300,11 +370,31 @@ func designAnswerHandler(stage enginev1connect.StageClient) ToolHandler {
 			Maker: &v1.StageMaker{
 				Kind: args.Maker, Quote: args.Quote, Reason: args.Reason, Delegation: args.Delegation,
 			},
+			Line: args.Line,
 		}))
 		if err != nil {
 			return toolFailure(err), nil
 		}
 		return protoResult(answered.Msg)
+	}
+}
+
+func designReplyHandler(stage enginev1connect.StageClient) ToolHandler {
+	return func(ctx context.Context, call Call) (ToolResult, error) {
+		var args designReplyArgs
+		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return ToolResult{}, err
+		}
+		if stage == nil {
+			return stageUnavailable(), nil
+		}
+		replied, err := stage.Reply(ctx, connect.NewRequest(&v1.StageReplyRequest{
+			Design: args.Design, Question: args.Question, Words: args.Words,
+		}))
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		return protoResult(replied.Msg)
 	}
 }
 
@@ -319,7 +409,7 @@ func designDisposeHandler(stage enginev1connect.StageClient) ToolHandler {
 		}
 		disposed, err := stage.Dispose(ctx, connect.NewRequest(&v1.DisposeRequest{
 			Design: args.Design, Item: args.Item, Disposition: args.Disposition, Reason: args.Reason,
-			Boundary: args.Boundary, Maker: &v1.StageMaker{
+			Boundary: args.Boundary, Revised: args.Revised, Maker: &v1.StageMaker{
 				Kind: args.Maker, Quote: args.Quote, Reason: args.MakerReason, Delegation: args.Delegation,
 			},
 		}))

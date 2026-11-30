@@ -23,14 +23,14 @@ const (
 	heldStartCommit      = "5f0c1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b"
 )
 
-// heldOrigin is the OriginMain of the held-start tests: it returns commit for every fetch, and counts the fetches.
+// heldOrigin is the OriginHead of the held-start tests: it returns commit for every fetch, and counts the fetches.
 type heldOrigin struct {
 	commit  string
 	fetches atomic.Int64
 }
 
-// OriginMain returns the commit the origin was given, and counts the call.
-func (o *heldOrigin) OriginMain(_ context.Context, _ hostexec.Host, _ string) (string, error) {
+// OriginHead returns the commit the origin was given, and counts the call.
+func (o *heldOrigin) OriginHead(_ context.Context, _ hostexec.Host, _ string) (string, error) {
 	o.fetches.Add(1)
 	return o.commit, nil
 }
@@ -44,7 +44,7 @@ type heldRun struct {
 	cancel context.CancelFunc
 }
 
-// startHeldRun starts a Runner over s with origin as its OriginMain and waits for its start pass. With ticks set, the
+// startHeldRun starts a Runner over s with origin as its OriginHead and waits for its start pass. With ticks set, the
 // runner passes at start and once per tick; with ticks nil, it passes on the store's writes made after its start pass.
 func startHeldRun(t *testing.T, s *store.Store, origin *heldOrigin, ticks chan time.Time) *heldRun {
 	t.Helper()
@@ -52,7 +52,7 @@ func startHeldRun(t *testing.T, s *store.Store, origin *heldOrigin, ticks chan t
 	t.Cleanup(cancel)
 	run := &heldRun{ticks: ticks, passed: make(chan struct{}), done: make(chan struct{}), cancel: cancel}
 	runner := New(Config{
-		Store: s, Planner: &fakePlanner{}, Builder: &fakeBuilder{}, Now: runClock, OriginMain: origin.OriginMain,
+		Store: s, Planner: &fakePlanner{}, Builder: &fakeBuilder{}, Now: runClock, OriginHead: origin.OriginHead,
 		Ticks: ticks,
 		Passed: func() {
 			select {
@@ -108,7 +108,7 @@ func heldStartWorld(t *testing.T, s *store.Store, predecessors ...string) {
 	}
 	heldStartAccepted(t, s, heldStartEpic)
 	for _, predecessor := range predecessors {
-		if err := s.AddDesignEdge(ctx, heldStartDesign, heldStartEpic, predecessor, runClock()); err != nil {
+		if err := s.AddDesignEdge(ctx, heldStartDesign, heldStartEpic, predecessor, "", runClock()); err != nil {
 			t.Fatalf("AddDesignEdge after %s: %v", predecessor, err)
 		}
 	}
@@ -181,10 +181,10 @@ func heldStartPlanRunning(t *testing.T, s *store.Store, epic string) bool {
 	return false
 }
 
-// TestDesignHeldEpicStartsFromOriginMain asserts that when the last predecessor's epic moves to released, the next pass
-// stores the commit OriginMain returns as the held epic's base and stored base, in phase accepted, with a decision that
+// TestDesignHeldEpicStartsFromOriginHead asserts that when the last predecessor's epic moves to released, the next pass
+// stores the commit OriginHead returns as the held epic's base and stored base, in phase accepted, with a decision that
 // names that commit, and that the epic's plan run starts.
-func TestDesignHeldEpicStartsFromOriginMain(t *testing.T) {
+func TestDesignHeldEpicStartsFromOriginHead(t *testing.T) {
 	t.Parallel()
 	s := openRunStore(t)
 	heldStartWorld(t, s, heldStartPredecessor)
@@ -212,7 +212,8 @@ func TestDesignHeldEpicStartsFromOriginMain(t *testing.T) {
 	started := false
 	for _, decision := range row.Decisions {
 		if decision.ID == "held-start" && decision.Maker.By == store.MakerOrreryd &&
-			strings.Contains(decision.Text, heldStartCommit) {
+			strings.Contains(decision.Text, heldStartCommit) &&
+			strings.Contains(decision.Text, "once its last predecessor shipped") {
 			started = true
 		}
 	}

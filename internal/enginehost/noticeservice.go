@@ -218,10 +218,15 @@ func historyError(action string, err error) error {
 	return errors.Join(connect.NewError(connect.CodeInternal, fmt.Errorf("%s: %w", action, err)))
 }
 
-// noticeKeyOf returns the notice key that key names. It is an error unless exactly one of key's fields is set.
+// noticeKeyOf returns the notice key that key names. A key that sets any design field is a design key, and must set
+// design and exactly one design part, and no other field. Any other key must set exactly one of its pane, session,
+// epic and alert fields. It is an error otherwise.
 func noticeKeyOf(key *v1.NoticeKey) (notice.Key, error) {
+	if isDesignKey(key) {
+		return designKeyOf(key)
+	}
 	set := 0
-	for _, field := range []string{key.GetPane(), key.GetSession(), key.GetEpic(), key.GetLimit(), key.GetAlert()} {
+	for _, field := range []string{key.GetPane(), key.GetSession(), key.GetEpic(), key.GetAlert()} {
 		if field != "" {
 			set++
 		}
@@ -233,20 +238,57 @@ func noticeKeyOf(key *v1.NoticeKey) (notice.Key, error) {
 		Pane:    key.GetPane(),
 		Session: key.GetSession(),
 		Epic:    key.GetEpic(),
-		Limit:   key.GetLimit(),
 		Alert:   key.GetAlert(),
 		Host:    key.GetHost(),
+	}, nil
+}
+
+// isDesignKey reports whether key sets any design field.
+func isDesignKey(key *v1.NoticeKey) bool {
+	return key.GetDesign() != "" || key.GetDesignEpic() != "" || key.GetDesignContract() != "" ||
+		key.GetDesignQuestion() != "" || key.GetDesignStep() != ""
+}
+
+// designKeyOf returns the design notice key that key names. It is an error unless key sets design and exactly one of
+// design epic, contract, question and step, and none of pane, session, epic, alert and host.
+func designKeyOf(key *v1.NoticeKey) (notice.Key, error) {
+	if key.GetDesign() == "" {
+		return notice.Key{}, errors.New("notice key sets a design part without a design")
+	}
+	others := []string{key.GetPane(), key.GetSession(), key.GetEpic(), key.GetAlert(), key.GetHost()}
+	for _, field := range others {
+		if field != "" {
+			return notice.Key{}, errors.New("design notice key sets a field other than design and one design part")
+		}
+	}
+	parts := 0
+	designParts := []string{key.GetDesignEpic(), key.GetDesignContract(), key.GetDesignQuestion(), key.GetDesignStep()}
+	for _, part := range designParts {
+		if part != "" {
+			parts++
+		}
+	}
+	if parts != 1 {
+		return notice.Key{}, fmt.Errorf("design notice key sets %d design parts, want exactly one", parts)
+	}
+	return notice.Key{
+		Design:         key.GetDesign(),
+		DesignEpic:     key.GetDesignEpic(),
+		DesignContract: key.GetDesignContract(),
+		DesignQuestion: key.GetDesignQuestion(),
+		DesignStep:     key.GetDesignStep(),
 	}, nil
 }
 
 // shownResponse is the change that tells a stream the notice shown is showing now.
 func shownResponse(shown inapp.Notice) *v1.NoticesWatchResponse {
 	return &v1.NoticesWatchResponse{Change: &v1.NoticesWatchResponse_Shown{Shown: &v1.InAppNotice{
-		Key:   keyMessage(shown.Key),
-		State: shown.State,
-		Title: shown.Title,
-		Body:  shown.Body,
-		Block: blockMessage(shown),
+		Key:     keyMessage(shown.Key),
+		State:   shown.State,
+		Title:   shown.Title,
+		Body:    shown.Body,
+		Block:   blockMessage(shown),
+		Message: shown.Message,
 	}}}
 }
 
@@ -269,19 +311,22 @@ func changeResponse(c inapp.Change) *v1.NoticesWatchResponse {
 // keyMessage returns the message for key.
 func keyMessage(key notice.Key) *v1.NoticeKey {
 	return &v1.NoticeKey{
-		Pane: key.Pane, Session: key.Session, Epic: key.Epic, Limit: key.Limit, Alert: key.Alert, Host: key.Host,
+		Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert, Host: key.Host,
+		Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
+		DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
 	}
 }
 
 // listedNotice returns the message for the notice history row row, with the block it opens on only when it names one.
 func listedNotice(row store.NoticeHistoryRow) *v1.ListedNotice {
 	msg := &v1.ListedNotice{
-		Key:   keyMessage(notice.Key(row.Key)),
-		State: row.State,
-		Title: row.Title,
-		Body:  row.Body,
-		Time:  row.Time,
-		Read:  row.Read,
+		Key:     keyMessage(notice.Key(row.Key)),
+		State:   row.State,
+		Title:   row.Title,
+		Body:    row.Body,
+		Time:    row.Time,
+		Read:    row.Read,
+		Message: row.Message,
 	}
 	if row.Block != "" {
 		msg.Block = &v1.NoticeBlock{Kind: row.Block, Ref: row.BlockRef}

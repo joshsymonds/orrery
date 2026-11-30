@@ -1,6 +1,7 @@
 import type { Contract } from "./gen/orrery/v1/contracts_pb";
-import type { Design, DesignContract } from "./gen/orrery/v1/designs_pb";
+import type { Design, DesignContract, DesignsGetResponse } from "./gen/orrery/v1/designs_pb";
 import type { Epic, EpicsGetResponse } from "./gen/orrery/v1/epics_pb";
+import { recordQuestionsOf, shippedPhase } from "./designrows";
 import { blockOf, type EpicBlock, repositoryName } from "./epics";
 import type { HostReach } from "./hostreach";
 import { epicNeeds } from "./needs";
@@ -14,8 +15,16 @@ export interface EpicNode { kind: "epic"; key: string /* `epic:${id}` */; block:
 export interface ContractItem { kind: "contract"; key: string /* `contract:${id}` */; contract: Contract }
 export type Hung = EpicNode | ContractItem;
 // DesignNode is a design hung under its conversation, keyed `design:${id}`. hung is the design's children in its
-// contracts' position order, and they are the same Hung objects the conversation's hung holds.
-export interface DesignNode { kind: "design"; key: string /* `design:${id}` */; design: Design; hung: Hung[] }
+// contracts' position order, those of each contract whose epic shipped after the rest (a released epic is quiet at the
+// foot), and they are the same Hung objects the conversation's hung holds. record is the design's record from Designs.Get,
+// when the app holds it.
+export interface DesignNode {
+  kind: "design";
+  key: string /* `design:${id}` */;
+  design: Design;
+  hung: Hung[];
+  record?: DesignsGetResponse;
+}
 
 export interface Convo {
   key: string;        // row.key; a thing with no drawn conversation is its own row, keyed by the thing's key
@@ -35,8 +44,8 @@ export interface Project {
   name: string;       // last path element ("~" for the home itself); repositoryName(repository); "No directory"
   path: string;       // the shown path: the whole directory with home as ~ (e.g. "~/code/lighthouse"); "" for repo:/nodir
   host: string;       // the host the rows run on, the serving host included; "" for repo: and nodir cards
-  convos: Convo[];    // in the tree, ranked
-  ended: Convo[];     // behind the project's ended line, ranked newest first
+  convos: Convo[];    // in the tree: conversations newest started first, then stand-ins oldest made first
+  ended: Convo[];     // behind the project's ended line, newest ended first
 }
 
 export type View = "inbox" | "archived";
@@ -46,6 +55,7 @@ export interface TreeInput {
   details: ReadonlyMap<string, EpicsGetResponse>; // Epics.Get answers by id
   contracts: readonly Contract[];                 // Contracts.List
   designs?: readonly Design[];                    // the designs; absent reads as none
+  records?: ReadonlyMap<string, DesignsGetResponse>; // each design's record the app holds, by its id; absent holds none
   host: string;                                   // the serving host, "" when unknown
   reach?: HostReach;                              // each listed host's reach; absent reads every host as reachable
   view: View;
@@ -55,13 +65,6 @@ const homeParents = ["home", "Users"];
 const worktreeSuffixes = [".worktrees", "-worktrees"];
 const noDirectoryKey = "nodir";
 const noDirectoryName = "No directory";
-
-// Rank of a conversation, smallest first: waiting (its row waits on you, or a hung thing that waits), unseen, working, then
-// the rest.
-const rankWaiting = 0;
-const rankUnseen = 1;
-const rankWorking = 2;
-const rankRest = 3;
 
 type Place = ReturnType<typeof projectOf>;
 
@@ -120,6 +123,12 @@ function idOf(hung: Hung): string {
   return hung.kind === "epic" ? hung.listed.id : hung.contract.id;
 }
 
+// standIn reports whether design is the stand-in the server makes for a contract proposed with no design: a design of one
+// whose id is its one contract's own. A real design with one contract is a design like any other, and is drawn (round 8).
+export function standIn(design: Design): boolean {
+  return design.ofOne && design.contracts.length === 1 && design.contracts[0].id === design.id;
+}
+
 // byCreated orders designs by when they were created, then by id.
 function byCreated(left: Design, right: Design): number {
   return Number(left.created - right.created) || left.id.localeCompare(right.id);
@@ -131,19 +140,35 @@ function byPosition(left: DesignContract, right: DesignContract): number {
 }
 
 // designChildren are the unclaimed items a design takes: each whose id is a contract's id or its non-empty epic, in the
-// order of the contracts' positions.
+// order of the contracts' positions, with the things of each contract whose epic shipped after the rest, so a released epic
+// is quiet at the foot of its design.
 function designChildren(design: Design, items: readonly Item[], claimed: ReadonlySet<Item>): Item[] {
   const children: Item[] = [];
+  const shipped: Item[] = [];
   for (const contract of [...design.contracts].sort(byPosition)) {
+    const into = shippedPhase(contract.epicPhase) ? shipped : children;
     for (const id of [contract.id, contract.epic]) {
       for (const item of items) {
-        if (id !== "" && idOf(item.hung) === id && !claimed.has(item) && !children.includes(item)) {
-          children.push(item);
+        const taken = children.includes(item) || shipped.includes(item);
+        if (id !== "" && idOf(item.hung) === id && !claimed.has(item) && !taken) {
+          into.push(item);
         }
       }
     }
   }
-  return children;
+  return [...children, ...shipped];
+}
+
+// inStartOrder is what a design's node holds in its contracts' start order, a shipped epic in its own place, as the list of
+// a conversation's designs reads them (round 8's designsPage). The node's own order, the tree's, puts what shipped at its
+// foot. A thing no contract of the design names, which the node never holds, would go last.
+export function inStartOrder(node: DesignNode): Hung[] {
+  const at = (hung: Hung): number => {
+    const id = idOf(hung);
+    const contract = node.design.contracts.find((listed) => listed.id === id || (listed.epic !== "" && listed.epic === id));
+    return contract === undefined ? Number.MAX_SAFE_INTEGER : Number(contract.position);
+  };
+  return [...node.hung].sort((left, right) => at(left) - at(right));
 }
 
 // placeOf is the project a thing sits in: the project of its absolute path at the serving host, or else a card named by
@@ -157,7 +182,7 @@ function placeOf(path: string, repository: string, serving: string): Place {
 
 // buildTree places what the view draws: each drawn conversation's row with the epics and contracts that hang under it,
 // each thing with no drawn conversation as a row of its own, and the ended lines; then it groups them into projects and
-// ranks them.
+// orders them. Nothing moves for a state change: only starting, ending, archiving and unarchiving place a row.
 export function buildTree(input: TreeInput): Project[] {
   const inbox = input.view === "inbox";
   const serving = input.host;
@@ -224,16 +249,19 @@ export function buildTree(input: TreeInput): Project[] {
     });
   }
 
-  // A design that is not of one is placed where its conversation is drawn: under that row, or in the inbox as a conversation
-  // of its own when no drawn conversation works it but a thing it holds is drawn. Its children are the items its contracts
-  // name, by id or by epic, in position order. A thing one design takes is no other design's child. The Archived view leaves
-  // out a design with no drawn conversation, so its things stay as they are, ungrouped.
+  // A design that is not a stand-in is placed where its conversation is drawn: under that row, or in the inbox as a
+  // conversation of its own when no drawn conversation works it but a thing it holds is drawn, or its record holds questions
+  // open, since it still waits on the owner, an archived conversation's design among them. Its children are the items its
+  // contracts name, by id or by epic, in position order. A thing one design takes is no other design's child. The Archived
+  // view leaves out a design with no drawn conversation, so its things stay as they are, ungrouped.
+  const records = input.records ?? new Map<string, DesignsGetResponse>();
   const claimed = new Set<Item>();
   const placed: DesignPlace[] = [];
-  for (const design of (input.designs ?? []).filter((candidate) => !candidate.ofOne).sort(byCreated)) {
+  for (const design of (input.designs ?? []).filter((candidate) => !standIn(candidate)).sort(byCreated)) {
     const conversation = drawnRow(rowByConvo.get(design.conversation));
     const children = designChildren(design, items, claimed);
-    if (conversation === undefined && (!inbox || children.length === 0)) {
+    const asks = recordQuestionsOf(records.get(design.id)).length > 0;
+    if (conversation === undefined && (!inbox || (children.length === 0 && !asks))) {
       continue;
     }
     for (const child of children) {
@@ -246,6 +274,7 @@ export function buildTree(input: TreeInput): Project[] {
     key: `design:${place.design.id}`,
     design: place.design,
     hung: place.children.map((child) => child.hung),
+    record: records.get(place.design.id),
   });
 
   const anchoredTo = (row: Row): Item[] => items.filter((item) => item.row === row && !claimed.has(item));
@@ -314,7 +343,9 @@ export function buildTree(input: TreeInput): Project[] {
   }
 
   // A design with no drawn conversation is a conversation of its own, holding its children, in the project of the first of
-  // them. It is behind the ended line only when every child has ended.
+  // them; a design with none, which is placed because it waits, is in its conversation's project when the list holds that
+  // conversation, and in No directory otherwise. It is behind the ended line only when it has children and every one has
+  // ended.
   for (const place of placed) {
     if (place.row !== null) {
       continue;
@@ -322,8 +353,9 @@ export function buildTree(input: TreeInput): Project[] {
     const node = nodeOf(place);
     const convo: Convo = { key: node.key, row: null, hung: node.hung, folded: [], designs: [node] };
     const [first] = place.children;
-    const project = projectAt(first.place);
-    if (place.children.every((child) => child.ended)) {
+    const listed = rowByConvo.get(place.design.conversation);
+    const project = projectAt(first?.place ?? (listed === undefined ? noDirectoryPlace : placeOfRow(listed)));
+    if (place.children.length > 0 && place.children.every((child) => child.ended)) {
       project.ended.push(convo);
     } else {
       project.convos.push(convo);
@@ -331,15 +363,68 @@ export function buildTree(input: TreeInput): Project[] {
   }
 
   for (const project of projects.values()) {
-    project.convos.sort((left, right) => rankOf(left) - rankOf(right) || changedOf(right) - changedOf(left));
-    project.ended.sort((left, right) => changedOf(right) - changedOf(left));
+    project.convos.sort(byStarted);
+    project.ended.sort(byEndedAt);
   }
-  return [...projects.values()].sort(
-    (left, right) =>
-      Number(left.key === noDirectoryKey) - Number(right.key === noDirectoryKey) ||
-      bestOf(left) - bestOf(right) ||
-      newestOf(right) - newestOf(left),
+  return [...projects.values()].sort(byProjectName);
+}
+
+// compareText orders two strings by their code units.
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+// byStarted orders a project's conversations: the rows newest started first, ties by key, where a row with no start (0)
+// comes after every row with one, since no start is the smallest; then the stand-ins, oldest made first, ties by key.
+function byStarted(left: Convo, right: Convo): number {
+  if (left.row !== null && right.row !== null) {
+    return (right.row.started ?? 0) - (left.row.started ?? 0) || compareText(left.key, right.key);
+  }
+  if (left.row !== null || right.row !== null) {
+    return left.row !== null ? -1 : 1;
+  }
+  return madeOf(left) - madeOf(right) || compareText(left.key, right.key);
+}
+
+// byEndedAt orders a project's ended line newest ended first, ties by key.
+function byEndedAt(left: Convo, right: Convo): number {
+  return endedOf(right) - endedOf(left) || compareText(left.key, right.key);
+}
+
+// byProjectName orders projects by name, lowercased, then path, host and key, with No directory last.
+function byProjectName(left: Project, right: Project): number {
+  return (
+    Number(left.key === noDirectoryKey) - Number(right.key === noDirectoryKey) ||
+    compareText(left.name.toLowerCase(), right.name.toLowerCase()) ||
+    compareText(left.path, right.path) ||
+    compareText(left.host, right.host) ||
+    compareText(left.key, right.key)
   );
+}
+
+// madeOf is when a stand-in's first thing was made: the earliest created of its epics and contracts, and of its designs.
+function madeOf(convo: Convo): number {
+  const made = (convo.designs ?? []).map((node) => Number(node.design.created));
+  for (const hung of convo.hung) {
+    made.push(createdOf(hung));
+    if (hung.kind === "epic" && hung.contract !== null) {
+      made.push(Number(hung.contract.created));
+    }
+  }
+  return Math.min(...made);
+}
+
+// createdOf is when a hung thing was created: its epic's, or its contract's.
+function createdOf(hung: Hung): number {
+  return Number(hung.kind === "epic" ? hung.listed.created : hung.contract.created);
+}
+
+// endedOf is when a conversation ended: its row's endedAt, or for a stand-in, the newest phaseAt of its epics.
+function endedOf(convo: Convo): number {
+  if (convo.row !== null) {
+    return convo.row.endedAt ?? 0;
+  }
+  return Math.max(0, ...convo.hung.flatMap((hung) => (hung.kind === "epic" ? [Number(hung.listed.phaseAt)] : [])));
 }
 
 // waits says whether a hung thing waits on you (R4, DL27): a proposed contract, or a live, unarchived epic that raises a
@@ -360,42 +445,58 @@ export function waits(hung: Hung): boolean {
   );
 }
 
-// convoWaits says whether a conversation waits on you: its row waits on you, or a thing hung under it waits.
+// designWaits says whether a design waits on you of itself: its record holds questions with no answer yet.
+export function designWaits(node: DesignNode): boolean {
+  return recordQuestionsOf(node.record).length > 0;
+}
+
+// restingStates are the states of a row whose conversation is at rest: it is not working, and has neither failed nor
+// stopped, so the owner can answer it.
+const restingStates: ReadonlySet<string> = new Set(["", "done", "idle", "waiting", "interrupted"]);
+
+// asksThroughDesign says whether a conversation's row turns to waiting because a design it works has questions open (round 8,
+// section 4): its row is drawn and at rest, and is not archived, put off or ended, and one of its designs waits. The design's
+// questions are asked in this conversation, so it is the conversation that waits while they are open.
+export function asksThroughDesign(convo: Convo): boolean {
+  const row = convo.row;
+  return (
+    row !== null &&
+    restingStates.has(row.state) &&
+    !row.archived &&
+    !row.putOff &&
+    row.ended !== true &&
+    (convo.designs ?? []).some((node) => designWaits(node))
+  );
+}
+
+// rowWaits says whether a conversation's own row waits on you: the row waits, or it turns to waiting through its design.
+export function rowWaits(convo: Convo): boolean {
+  return (convo.row !== null && waitsOnYou(convo.row)) || asksThroughDesign(convo);
+}
+
+// convoWaits says whether a conversation waits on you: its row waits on you, a thing hung under it waits, or, with no row,
+// the design it is waits.
 export function convoWaits(convo: Convo): boolean {
-  return (convo.row !== null && waitsOnYou(convo.row)) || convo.hung.some((hung) => waits(hung));
+  return (
+    rowWaits(convo) ||
+    convo.hung.some((hung) => waits(hung)) ||
+    (convo.row === null && (convo.designs ?? []).some((node) => designWaits(node)))
+  );
 }
 
-function rankOf(convo: Convo): number {
-  if (convoWaits(convo)) {
-    return rankWaiting;
-  }
-  if (convo.row?.unseen) {
-    return rankUnseen;
-  }
-  if (convo.row?.state === "working") {
-    return rankWorking;
-  }
-  return rankRest;
-}
-
-// changedOf is when a conversation last changed: its row's, or for a row-less one its hung thing's.
+// changedOf is when a conversation last changed: its row's, or for a row-less one the newest of its hung things', or, for a
+// design that holds none, when the design was created.
 export function changedOf(convo: Convo): number {
   if (convo.row !== null) {
     return convo.row.changed;
   }
-  return Math.max(...convo.hung.map((hung) => changedThing(hung)));
+  return Math.max(
+    ...convo.hung.map((hung) => changedThing(hung)),
+    ...(convo.hung.length > 0 ? [] : (convo.designs ?? []).map((node) => Number(node.design.created))),
+  );
 }
 
 // changedThing is when a hung thing last changed: its epic's listed change, or its contract's.
 function changedThing(hung: Hung): number {
   return Number(hung.kind === "epic" ? hung.listed.changed : hung.contract.changed);
-}
-
-// bestOf is a project's best conversation's rank, after every rank when it has none in the tree.
-function bestOf(project: Project): number {
-  return Math.min(rankRest + 1, ...project.convos.map((convo) => rankOf(convo)));
-}
-
-function newestOf(project: Project): number {
-  return Math.max(...[...project.convos, ...project.ended].map((convo) => changedOf(convo)));
 }

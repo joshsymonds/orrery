@@ -158,34 +158,34 @@ test("InboxTree archived view draws only the archived rows", () => {
   assert.deepEqual(labels, ["gone"]);
 });
 
-test("InboxTree ranks conversations waiting, unseen, working, rest, newest first", () => {
+test("InboxTree orders conversations newest started first, whatever their state", () => {
   const rows = [
-    makeRow({ key: "rest-old", label: "rest old", state: "done", changed: 5, seen: 5 }),
-    makeRow({ key: "rest-new", label: "rest new", state: "done", changed: 40, seen: 40 }),
-    makeRow({ key: "working", label: "working", state: "working", changed: 30, seen: 30 }),
-    makeRow({ key: "unseen", label: "unseen", state: "done", changed: 20, seen: 10, unseen: true }),
-    makeRow({ key: "waiting", label: "waiting", state: "waiting", changed: 10, seen: 10 }),
-    makeRow({ key: "terminal", label: "terminal", state: "", changed: 50, seen: 50 }),
+    makeRow({ key: "rest-old", label: "rest old", state: "done", started: 5, changed: 40, seen: 40 }),
+    makeRow({ key: "rest-new", label: "rest new", state: "done", started: 40, changed: 5, seen: 5 }),
+    makeRow({ key: "working", label: "working", state: "working", started: 30, changed: 30, seen: 30 }),
+    makeRow({ key: "unseen", label: "unseen", state: "done", started: 20, changed: 20, seen: 10, unseen: true }),
+    makeRow({ key: "waiting", label: "waiting", state: "waiting", started: 10, changed: 10, seen: 10 }),
+    makeRow({ key: "terminal", label: "terminal", state: "", started: 50, changed: 50, seen: 50 }),
   ];
   const [project] = treeOf(rows);
   assert.deepEqual(labelsOf(project), [
-    "waiting",
-    "unseen",
-    "working",
     "terminal",
     "rest new",
+    "working",
+    "unseen",
+    "waiting",
     "rest old",
   ]);
 });
 
-test("InboxTree ranks projects by their best conversation, then newest change", () => {
+test("InboxTree orders projects by name, lowercased, whatever their conversations' states", () => {
   const rows = [
     makeRow({ key: "rest", label: "rest", project: "/srv/rest", state: "done", changed: 100, seen: 100 }),
     makeRow({ key: "working-old", label: "working old", project: "/srv/working-old", state: "working", changed: 1, seen: 1 }),
     makeRow({ key: "working-new", label: "working new", project: "/srv/working-new", state: "working", changed: 9, seen: 9 }),
     makeRow({ key: "waiting", label: "waiting", project: "/srv/waiting", state: "waiting", changed: 1, seen: 1 }),
   ];
-  assert.deepEqual(treeOf(rows).map((project) => project.name), ["waiting", "working-new", "working-old", "rest"]);
+  assert.deepEqual(treeOf(rows).map((project) => project.name), ["rest", "waiting", "working-new", "working-old"]);
 });
 
 test("InboxTree shows each inbox row once", () => {
@@ -473,6 +473,7 @@ test("InboxTree places a headless session by serve's ended and not its state: on
       archiveKind: "headless",
       state: "failed",
       unseen: true,
+      started: 10,
       changed: 10,
     }),
     makeRow({
@@ -484,8 +485,9 @@ test("InboxTree places a headless session by serve's ended and not its state: on
       kind: "session",
       archiveKind: "headless",
       state: "failed",
-      changed: 30,
+      changed: 20,
       ended: true,
+      endedAt: 30,
     }),
     makeRow({
       key: "h3",
@@ -496,8 +498,9 @@ test("InboxTree places a headless session by serve's ended and not its state: on
       kind: "session",
       archiveKind: "headless",
       state: "stopped",
-      changed: 20,
+      changed: 30,
       ended: true,
+      endedAt: 20,
     }),
     makeRow({
       key: "h4",
@@ -508,6 +511,7 @@ test("InboxTree places a headless session by serve's ended and not its state: on
       kind: "session",
       archiveKind: "headless",
       state: "stopped",
+      started: 5,
       changed: 5,
     }),
   ];
@@ -516,23 +520,23 @@ test("InboxTree places a headless session by serve's ended and not its state: on
   assert.deepEqual(nodir.ended.map((convo) => convo.row?.label), ["h2", "h3"]);
 });
 
-test("InboxTree ranks a conversation that waits through an epic's open question ahead of an older-changed one that does not", () => {
+test("InboxTree keeps a conversation that waits through an epic's open question in its started place", () => {
   const rows = [
-    makeRow({ key: "x", label: "x", archiveId: "sess-x", project: "/srv/app", state: "done", changed: 10 }),
-    makeRow({ key: "y", label: "y", archiveId: "sess-y", project: "/srv/app", state: "done", changed: 50 }),
+    makeRow({ key: "x", label: "x", archiveId: "sess-x", project: "/srv/app", state: "done", started: 10, changed: 10 }),
+    makeRow({ key: "y", label: "y", archiveId: "sess-y", project: "/srv/app", state: "done", started: 50, changed: 50 }),
   ];
   const details = new Map([["repo-a/alpha", makeDetail({ questions: [{ id: "Q1", text: "Use Postgres?" }] })]]);
   const projects = buildTree(inputOf(rows, { epics: [makeEpic({ steering: "sess-x" })], details }));
-  assert.deepEqual(projectAt(projects, "|/srv/app").convos.map((convo) => convo.row?.label), ["x", "y"]);
+  assert.deepEqual(projectAt(projects, "|/srv/app").convos.map((convo) => convo.row?.label), ["y", "x"]);
 });
 
-test("InboxTree ranks a conversation that waits through a proposed contract it wrote ahead of a newer one", () => {
+test("InboxTree keeps a conversation that waits through a proposed contract it wrote in its started place", () => {
   const rows = [
-    makeRow({ key: "p", label: "p", archiveId: "sess-p", project: "/srv/app", state: "done", changed: 10 }),
-    makeRow({ key: "q", label: "q", archiveId: "sess-q", project: "/srv/app", state: "done", changed: 50 }),
+    makeRow({ key: "p", label: "p", archiveId: "sess-p", project: "/srv/app", state: "done", started: 10, changed: 10 }),
+    makeRow({ key: "q", label: "q", archiveId: "sess-q", project: "/srv/app", state: "done", started: 50, changed: 50 }),
   ];
   const projects = buildTree(inputOf(rows, { contracts: [makeContract({ conversation: "sess-p" })] }));
-  assert.deepEqual(projectAt(projects, "|/srv/app").convos.map((convo) => convo.row?.label), ["p", "q"]);
+  assert.deepEqual(projectAt(projects, "|/srv/app").convos.map((convo) => convo.row?.label), ["q", "p"]);
 });
 
 test("InboxTree counts a live epic with an open question and a proposed contract as waiting, and an ended epic as not", () => {
@@ -669,22 +673,22 @@ test("InboxTree places an ended epic with no drawn conversation behind the ended
   assert.deepEqual(layout(app.ended), { "epic:repo-a/alpha": ["epic:repo-a/alpha"] });
 });
 
-test("WaitsOnYou: a put-off waiting conversation ranks by its state, not as waiting", () => {
+test("WaitsOnYou: a put-off waiting conversation keeps its started place, not a waiting one's", () => {
   const rows = [
-    makeRow({ key: "put-off", label: "put off", state: "waiting", putOff: true, changed: 10, seen: 10 }),
-    makeRow({ key: "working", label: "working", state: "working", changed: 1, seen: 1 }),
-    makeRow({ key: "rest", label: "rest", state: "done", changed: 40, seen: 40 }),
+    makeRow({ key: "put-off", label: "put off", state: "waiting", putOff: true, started: 10, changed: 10, seen: 10 }),
+    makeRow({ key: "working", label: "working", state: "working", started: 1, changed: 1, seen: 1 }),
+    makeRow({ key: "rest", label: "rest", state: "done", started: 40, changed: 40, seen: 40 }),
   ];
-  assert.deepEqual(labelsOf(treeOf(rows)[0]), ["working", "rest", "put off"]);
+  assert.deepEqual(labelsOf(treeOf(rows)[0]), ["rest", "put off", "working"]);
 });
 
-test("WaitsOnYou: an archived waiting conversation ranks by its state in the archived view, not as waiting", () => {
+test("WaitsOnYou: an archived waiting conversation keeps its started place in the archived view, not a waiting one's", () => {
   const rows = [
-    makeRow({ key: "waiting", label: "waiting", archiveId: "sess-w", state: "waiting", archived: true, changed: 10, seen: 10 }),
-    makeRow({ key: "working", label: "working", archiveId: "sess-k", state: "working", archived: true, changed: 1, seen: 1 }),
-    makeRow({ key: "rest", label: "rest", archiveId: "sess-r", state: "done", archived: true, changed: 40, seen: 40 }),
+    makeRow({ key: "waiting", label: "waiting", archiveId: "sess-w", state: "waiting", archived: true, started: 10, changed: 10, seen: 10 }),
+    makeRow({ key: "working", label: "working", archiveId: "sess-k", state: "working", archived: true, started: 1, changed: 1, seen: 1 }),
+    makeRow({ key: "rest", label: "rest", archiveId: "sess-r", state: "done", archived: true, started: 40, changed: 40, seen: 40 }),
   ];
-  assert.deepEqual(labelsOf(treeOf(rows, "archived")[0]), ["working", "rest", "waiting"]);
+  assert.deepEqual(labelsOf(treeOf(rows, "archived")[0]), ["rest", "waiting", "working"]);
 });
 
 type DesignInit = MessageInitShape<typeof DesignSchema>;
@@ -741,14 +745,14 @@ test("DesignTree a designless epic of the same conversation comes first in hung,
   assert.deepEqual(designLayout(convo), { "design:design-x": ["epic:repo-a/alpha"] });
 });
 
-test("DesignTree a design of one draws no DesignNode, and its things hang in the conversation as they did", () => {
+test("DesignTree the stand-in design of a contract proposed with no design draws no DesignNode, and its thing hangs in the conversation as it did", () => {
   const rows = [makeRow({ key: "a", label: "a", archiveId: "sess-a", project: "/srv/app", state: "working" })];
   const projects = buildTree(
     inputOf(rows, {
       epics: [makeEpic({ id: "repo-a/alpha", steering: "sess-a" })],
       contracts: [makeContract({ id: "repo-a/beta", conversation: "sess-a" })],
       designs: [
-        makeDesign({ id: "design-one", ofOne: true, contracts: [{ id: "repo-a/alpha", position: 1n }] }),
+        makeDesign({ id: "repo-a/alpha", ofOne: true, contracts: [{ id: "repo-a/alpha", position: 1n }] }),
         makeDesign({ id: "design-two", contracts: [{ id: "repo-a/beta", position: 1n }] }),
       ],
     }),
@@ -756,6 +760,18 @@ test("DesignTree a design of one draws no DesignNode, and its things hang in the
   const convo = rowConvo(projects, "a");
   assert.deepEqual(convo?.designs?.map((node) => node.key), ["design:design-two"]);
   assert.deepEqual(convo?.hung.map((hung) => hung.key), ["epic:repo-a/alpha", "contract:repo-a/beta"]);
+});
+
+test("DesignTree a real design with one contract is a design like any other, and draws its DesignNode with its one child, round 8", () => {
+  const rows = [makeRow({ key: "a", label: "a", archiveId: "sess-a", project: "/srv/app", state: "working" })];
+  const projects = buildTree(
+    inputOf(rows, {
+      epics: [makeEpic({ id: "repo-a/alpha", steering: "sess-a" })],
+      designs: [makeDesign({ id: "design-one", ofOne: true, contracts: [{ id: "repo-a/alpha", position: 1n }] })],
+    }),
+  );
+  const convo = rowConvo(projects, "a");
+  assert.deepEqual(designLayout(convo), { "design:design-one": ["epic:repo-a/alpha"] });
 });
 
 test("DesignTree a design's ended epic stays among its children, and is not folded under the conversation", () => {

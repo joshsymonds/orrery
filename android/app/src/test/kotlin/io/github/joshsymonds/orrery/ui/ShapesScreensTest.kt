@@ -240,17 +240,59 @@ class ShapesScreensTest {
         }
     }
 
+    // Re-specified for round 8 (BUILD-GAPS 4 "no duplicate task line at the reader's foot", D1, audit I5): a running
+    // background task was also a task line at the transcript's foot; it is now only its activity line above the composer.
     @Test
-    fun backgroundTaskDrawsATaskLineWithItsWords() {
+    fun aRunningBackgroundTaskIsItsActivityLineAndNoLineOfTheTranscript() {
         FakeOrreryServer().use { server ->
             serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("working", listOf(backgroundTask())))))
             setScreen(server)
 
-            composeRule.awaitExactlyOne(hasTestTag("line:task"))
-            composeRule.onNodeWithTag("line:task")
+            composeRule.awaitExactlyOne(hasTestTag("activity:synthetic-task"))
+            composeRule.onNodeWithTag("activity:synthetic-task")
                 .assertTextContains("Explore")
                 .assertTextContains(SYNTHETIC_DESCRIPTION)
-                .assertTextContains("running")
+            composeRule.onAllNodesWithTag("line:task").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun anActivityLineOpensItsRunningThingAsThePhoneSheet() {
+        FakeOrreryServer().use { server ->
+            serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("working", listOf(backgroundTask())))))
+            setScreen(server)
+            composeRule.awaitExactlyOne(hasTestTag("activity:synthetic-task"))
+
+            composeRule.onNodeWithTag("activity:synthetic-task").performClick()
+
+            composeRule.awaitExactlyOne(hasTestTag("sheet-body:running:synthetic-task"))
+            composeRule.onNodeWithTag(SHEET_NAME_TAG).assertTextContains("Explore · $SYNTHETIC_DESCRIPTION")
+            composeRule.onNodeWithTag(SHEET_KIND_TAG).assertTextContains("RUNNING")
+            composeRule.onNodeWithTag(RUNNING_STARTER_TAG, useUnmergedTree = true)
+                .assertTextContains("Started by this conversation’s turn", substring = true)
+            composeRule.onNodeWithText(RUNNING_NOTE, useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aSessionOpenedOnARunningStepDrawsItsSheetOnceTheStreamSaysItRuns() {
+        val step = BackgroundTaskProto.newBuilder()
+            .setId("synthetic-step")
+            .setType("step")
+            .setDescription("discovery · the four drafts")
+            .setStatus("running")
+            .build()
+        FakeOrreryServer().use { server ->
+            serveStreams(server, streamOf(delta(seq = 1L, state = stateOf("working", listOf(step)))))
+            val client = OrreryClient(server.baseUrl)
+            composeRule.setContent {
+                MaterialTheme {
+                    SessionScreen(SESSION_ID, client, clock = { T1 }, openSheet = SheetSubject.Running("synthetic-step"))
+                }
+            }
+
+            composeRule.awaitExactlyOne(hasTestTag("sheet-body:running:synthetic-step"))
+            composeRule.onNodeWithTag(SHEET_NAME_TAG).assertTextContains("steelman · discovery · the four drafts")
         }
     }
 

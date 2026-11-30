@@ -34,12 +34,31 @@ type AttachCommands interface {
 	Attach(ctx context.Context, caller, capture string, briefs []string) ([]store.EvidenceRun, error)
 }
 
-// evidenceService implements the Evidence RPCs over evidence, captures and attacher. A nil captures refuses
-// CaptureEvidence as unavailable, and a nil attacher refuses AttachEvidence as unavailable.
+// CaptureListCommands is the set of operations the Evidence service answers ListCaptures with. *Evidence satisfies it.
+type CaptureListCommands interface {
+	ListCaptures(ctx context.Context, caller, commit string) ([]string, error)
+}
+
+// LeaveCommands is the set of operations the Evidence service answers LeaveEvidence with. *Evidence satisfies it.
+type LeaveCommands interface {
+	Leave(ctx context.Context, caller, reason string, briefs []string) ([]store.EvidenceRun, error)
+}
+
+// ErrCapturesRefused reports a bad request to list captures. ListCaptures wraps it with the reason.
+var ErrCapturesRefused = errors.New("evidence captures are refused")
+
+// ErrLeaveRefused reports a bad request to leave briefs unattached. Leave wraps it with the reason.
+var ErrLeaveRefused = errors.New("evidence leave is refused")
+
+// evidenceService implements the Evidence RPCs over evidence, captures, attacher, lister and leaver. A nil captures
+// refuses CaptureEvidence as unavailable, a nil attacher refuses AttachEvidence as unavailable, a nil lister refuses
+// ListCaptures as unavailable, and a nil leaver refuses LeaveEvidence as unavailable.
 type evidenceService struct {
 	evidence EvidenceCommands
 	captures CaptureCommands
 	attacher AttachCommands
+	lister   CaptureListCommands
+	leaver   LeaveCommands
 }
 
 // ready returns the refusal every evidence RPC gets when there is no evidence runner.
@@ -187,6 +206,52 @@ func (s *evidenceService) AttachEvidence(
 		return nil, evidenceServiceStoreError(err)
 	}
 	return connect.NewResponse(&v1.AttachEvidenceResponse{Runs: msgs}), nil
+}
+
+// ListCaptures refuses as unavailable when there is no capture lister. Otherwise it lists the captures at the commit
+// for the caller session, the session in the Orrery-Session header, and returns one rendered line per capture. A
+// refused request is FailedPrecondition with its reason.
+func (s *evidenceService) ListCaptures(
+	ctx context.Context,
+	req *connect.Request[v1.ListCapturesRequest],
+) (*connect.Response[v1.ListCapturesResponse], error) {
+	if s.lister == nil {
+		return nil, evidenceServiceRefuse(connect.CodeUnavailable, evidenceServiceUnavailableMessage)
+	}
+	lines, err := s.lister.ListCaptures(ctx, req.Header().Get(protocol.HeaderSession), req.Msg.GetCommit())
+	switch {
+	case errors.Is(err, ErrCapturesRefused):
+		return nil, evidenceServiceRefuse(connect.CodeFailedPrecondition, err.Error())
+	case err != nil:
+		return nil, evidenceServiceStoreError(err)
+	}
+	return connect.NewResponse(&v1.ListCapturesResponse{Captures: lines}), nil
+}
+
+// LeaveEvidence refuses as unavailable when there is no leaver. Otherwise it leaves the briefs unattached for the
+// caller session, the session in the Orrery-Session header, for the reason given, and returns the runs it left. A
+// refused request is FailedPrecondition with its reason.
+func (s *evidenceService) LeaveEvidence(
+	ctx context.Context,
+	req *connect.Request[v1.LeaveEvidenceRequest],
+) (*connect.Response[v1.LeaveEvidenceResponse], error) {
+	if s.leaver == nil {
+		return nil, evidenceServiceRefuse(connect.CodeUnavailable, evidenceServiceUnavailableMessage)
+	}
+	runs, err := s.leaver.Leave(
+		ctx, req.Header().Get(protocol.HeaderSession), req.Msg.GetReason(), req.Msg.GetBriefs(),
+	)
+	switch {
+	case errors.Is(err, ErrLeaveRefused):
+		return nil, evidenceServiceRefuse(connect.CodeFailedPrecondition, err.Error())
+	case err != nil:
+		return nil, evidenceServiceStoreError(err)
+	}
+	msgs, err := evidenceServiceRunMessages(runs)
+	if err != nil {
+		return nil, evidenceServiceStoreError(err)
+	}
+	return connect.NewResponse(&v1.LeaveEvidenceResponse{Runs: msgs}), nil
 }
 
 // evidenceServiceCheckRun returns the refusal of a run request whose epic, item, revision or phase is empty, naming the

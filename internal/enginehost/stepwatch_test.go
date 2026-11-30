@@ -52,6 +52,16 @@ func watchApply(w *stepWatch, d time.Duration, trip watchTrip, verdict string) w
 	return w.apply(watchAt(d), trip, verdict)
 }
 
+// watchNudgeLands applies verdict to trip at d, asserts that it calls for a nudge, and lands that nudge at d, as the run
+// does once its interrupt lands.
+func watchNudgeLands(t *testing.T, w *stepWatch, d time.Duration, trip watchTrip, verdict string) {
+	t.Helper()
+	if got := watchApply(w, d, trip, verdict); got != (watchAction{Kind: watchActNudge}) {
+		t.Fatalf("%s trip judged %s at %s: got %+v, want a nudge", trip.Kind, verdict, d, got)
+	}
+	w.nudged(watchAt(d), trip, verdict, "doing "+string(trip.Kind))
+}
+
 // watchPeriodicChecks answers each periodic check due after from and before until with a progressing verdict.
 func watchPeriodicChecks(t *testing.T, w *stepWatch, from, until time.Duration) {
 	t.Helper()
@@ -124,30 +134,31 @@ func TestWatchTimeBetweenTurnsIsNotModelTime(t *testing.T) {
 	watchWantDue(t, w, 80*time.Minute, watchTripOvertime)
 }
 
-// A silent step is nudged at ten minutes of model time, and an event resets the count.
-func TestWatchSilentTripAndReset(t *testing.T) {
+// A silent trip at ten minutes of model time that the monitor judges progressing carries the step on: nothing is sent,
+// and the next silent trip is ten more minutes of silence on. Its why names the whole silence.
+func TestWatchSilentProgressingCarriesOn(t *testing.T) {
 	t.Parallel()
-	w := watchNewAt(time.Hour)
+	w := watchNewAt(2 * time.Hour)
 	watchStart(w, 0)
 	watchApply(w, 5*time.Minute, watchWantDue(t, w, 5*time.Minute, watchTripPeriodic), watchVerdictProgressing)
 	// Silent wins over the periodic check that is also due at ten minutes.
 	silent := watchWantDue(t, w, 10*time.Minute, watchTripSilent)
-	if got := watchApply(
-		w,
-		10*time.Minute,
-		silent,
-		watchVerdictProgressing,
-	); got != (watchAction{Kind: watchActNudge}) {
-		t.Fatalf("first silent trip: got %+v, want nudge", got)
+	if got := watchApply(w, 10*time.Minute, silent, watchVerdictProgressing); got != (watchAction{Kind: watchActNone}) {
+		t.Fatalf("silent trip judged progressing: got %+v, want none", got)
 	}
-	// The nudge quiets the watch until its interrupt ends the turn; the next silent trip is ten fresh minutes into
-	// the nudge's turn.
-	watchWantQuiet(t, w, 10*time.Minute+time.Second/2)
-	watchInterrupt(w, 10*time.Minute)
-	const next = 10*time.Minute + 2*time.Second
-	periodic := watchWantDue(t, w, next+5*time.Minute, watchTripPeriodic)
-	watchApply(w, next+5*time.Minute, periodic, watchVerdictProgressing)
-	watchWantDue(t, w, next+10*time.Minute, watchTripSilent)
+	watchApply(w, 15*time.Minute, watchWantDue(t, w, 15*time.Minute, watchTripPeriodic), watchVerdictProgressing)
+	watchWantQuiet(t, w, 19*time.Minute)
+	silent = watchWantDue(t, w, 20*time.Minute, watchTripSilent)
+	if !strings.Contains(silent.Why, "20m0s") {
+		t.Fatalf("second silent why = %q, want it to name the twenty minutes of silence", silent.Why)
+	}
+	if got := watchApply(w, 20*time.Minute, silent, watchVerdictLongCommand); got != (watchAction{Kind: watchActNone}) {
+		t.Fatalf("silent trip judged long_command: got %+v, want none", got)
+	}
+	// An event restarts the silence count from zero.
+	watchNotice(w, 21*time.Minute)
+	watchApply(w, 25*time.Minute, watchWantDue(t, w, 25*time.Minute, watchTripPeriodic), watchVerdictProgressing)
+	watchWantDue(t, w, 31*time.Minute, watchTripSilent)
 }
 
 // Any event resets the silence count, not only tool results.
@@ -175,23 +186,20 @@ func TestWatchToolStuckAtThirtyMinutes(t *testing.T) {
 	}
 }
 
-// A long_command verdict extends the named call once, to sixty minutes, and then the call ends the step.
-func TestWatchToolStuckExtendsOnceToSixtyMinutes(t *testing.T) {
+// A long_command verdict extends the named call on each of its trips: the call trips again thirty minutes after each
+// verdict, and its time never ends the step.
+func TestWatchLongCommandExtendsOnEachTrip(t *testing.T) {
 	t.Parallel()
-	w := watchNewAt(time.Hour)
+	w := watchNewAt(3 * time.Hour)
 	watchStart(w, 0)
 	watchOpen(w, 0)
-	watchPeriodicChecks(t, w, 0, 30*time.Minute)
-	trip := watchWantDue(t, w, 30*time.Minute, watchTripToolStuck)
-	if got := watchApply(w, 30*time.Minute, trip, watchVerdictLongCommand); got != (watchAction{Kind: watchActExtend}) {
-		t.Fatalf("first tool_stuck: got %+v, want extend", got)
-	}
-	watchPeriodicChecks(t, w, 30*time.Minute, 60*time.Minute)
-	watchWantQuiet(t, w, 59*time.Minute)
-	trip = watchWantDue(t, w, 60*time.Minute, watchTripToolStuck)
-	want := watchAction{Kind: watchActEnd, End: watchEndToolStuck}
-	if got := watchApply(w, 60*time.Minute, trip, watchVerdictLongCommand); got != want {
-		t.Fatalf("extended call at sixty minutes: got %+v, want %+v", got, want)
+	for _, at := range []time.Duration{30 * time.Minute, 60 * time.Minute, 90 * time.Minute} {
+		watchPeriodicChecks(t, w, at-30*time.Minute, at)
+		watchWantQuiet(t, w, at-time.Minute)
+		trip := watchWantDue(t, w, at, watchTripToolStuck)
+		if got := watchApply(w, at, trip, watchVerdictLongCommand); got != (watchAction{Kind: watchActExtend}) {
+			t.Fatalf("tool_stuck at %s: got %+v, want extend", at, got)
+		}
 	}
 }
 
@@ -208,141 +216,213 @@ func TestWatchTripOrderOvertimeFirst(t *testing.T) {
 	watchWantDue(t, w, 50*time.Minute, watchTripOvertime)
 }
 
-// Overtime fires at the step's model-time limit whatever the verdict, and the verdict is not consulted.
-func TestWatchOvertimeEndsAtLimit(t *testing.T) {
+// Overtime asks the monitor at the step's model-time limit, and a progressing verdict carries the step on: the next
+// overtime trip is one more limit of model time on, and its why names the model time used.
+func TestWatchOvertimeAsksAtEachLimit(t *testing.T) {
 	t.Parallel()
 	w := watchNewAt(10 * time.Minute)
 	watchStart(w, 0)
 	// At nine minutes the only trip is the periodic check, so overtime has not reached its limit yet.
 	watchApply(w, 9*time.Minute, watchWantDue(t, w, 9*time.Minute, watchTripPeriodic), watchVerdictProgressing)
 	trip := watchWantDue(t, w, 10*time.Minute, watchTripOvertime)
-	want := watchAction{Kind: watchActEnd, End: watchEndOvertime}
-	if got := watchApply(w, 10*time.Minute, trip, watchVerdictProgressing); got != want {
-		t.Fatalf("overtime: got %+v, want %+v", got, want)
+	if got := watchApply(w, 10*time.Minute, trip, watchVerdictProgressing); got != (watchAction{Kind: watchActNone}) {
+		t.Fatalf("overtime judged progressing: got %+v, want none", got)
+	}
+	watchNotice(w, 14*time.Minute)
+	watchApply(w, 15*time.Minute, watchWantDue(t, w, 15*time.Minute, watchTripPeriodic), watchVerdictProgressing)
+	watchNotice(w, 19*time.Minute)
+	watchWantQuiet(t, w, 19*time.Minute+30*time.Second)
+	trip = watchWantDue(t, w, 20*time.Minute, watchTripOvertime)
+	if !strings.Contains(trip.Why, "20m0s") {
+		t.Fatalf("second overtime why = %q, want it to name twenty minutes of model time", trip.Why)
+	}
+	if got := watchApply(w, 20*time.Minute, trip, watchVerdictLongCommand); got != (watchAction{Kind: watchActNone}) {
+		t.Fatalf("overtime judged long_command: got %+v, want none", got)
 	}
 }
 
-// Silent steps: the first silent trip nudges whatever the verdict, and the second ends the step with the
-// verdict's kind when it is looping or wedged, else silent.
-func TestWatchSilentPolicy(t *testing.T) {
+// A progressing or long_command verdict on each trip kind carries the step on: its action is none, or extend for a
+// stuck call, and the backstop that tripped counts afresh, so the same trip is not due again at the next check.
+func TestWatchCarryOnVerdictRestartsTheTrippedBackstop(t *testing.T) {
 	t.Parallel()
-	nudge := watchAction{Kind: watchActNudge}
-	end := func(e watchEnd) watchAction { return watchAction{Kind: watchActEnd, End: e} }
-	cases := []struct {
-		name                string
-		first, second       string
-		wantFirst, wantNext watchAction
+	kinds := []struct {
+		kind  watchTripKind
+		limit time.Duration
+		at    time.Duration
+		open  bool
+		carry watchActionKind
 	}{
-		{"progressing", watchVerdictProgressing, watchVerdictProgressing, nudge, end(watchEndSilent)},
-		{"failed call", "", "", nudge, end(watchEndSilent)},
-		{"long command", watchVerdictLongCommand, watchVerdictProgressing, nudge, end(watchEndSilent)},
-		{"looping twice", watchVerdictLooping, watchVerdictLooping, nudge, end(watchEnd(watchVerdictLooping))},
-		{"wedged then looping", watchVerdictWedged, watchVerdictLooping, nudge, end(watchEnd(watchVerdictLooping))},
-		{"looping then progressing", watchVerdictLooping, watchVerdictProgressing, nudge, end(watchEndSilent)},
+		{kind: watchTripOvertime, limit: 4 * time.Minute, at: 4 * time.Minute, carry: watchActNone},
+		{kind: watchTripToolStuck, limit: time.Hour, at: 30 * time.Minute, open: true, carry: watchActExtend},
+		{kind: watchTripSilent, limit: time.Hour, at: 10 * time.Minute, carry: watchActNone},
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			w := watchNewAt(time.Hour)
-			watchStart(w, 0)
-			trip := watchWantDue(t, w, 10*time.Minute, watchTripSilent)
-			if got := watchApply(w, 10*time.Minute, trip, c.first); got != c.wantFirst {
-				t.Fatalf("first silent: got %+v, want %+v", got, c.wantFirst)
-			}
-			watchInterrupt(w, 10*time.Minute)
-			const next = 10*time.Minute + 2*time.Second
-			watchApply(
-				w,
-				next+5*time.Minute,
-				watchWantDue(t, w, next+5*time.Minute, watchTripPeriodic),
-				watchVerdictProgressing,
-			)
-			trip = watchWantDue(t, w, next+10*time.Minute, watchTripSilent)
-			if got := watchApply(w, next+10*time.Minute, trip, c.second); got != c.wantNext {
-				t.Fatalf("second silent: got %+v, want %+v", got, c.wantNext)
-			}
-		})
+	for _, k := range kinds {
+		for _, verdict := range []string{watchVerdictProgressing, watchVerdictLongCommand} {
+			t.Run(string(k.kind)+" "+verdict, func(t *testing.T) {
+				t.Parallel()
+				w := watchNewAt(k.limit)
+				watchStart(w, 0)
+				if k.open {
+					watchOpen(w, 0)
+				}
+				watchPeriodicChecks(t, w, 0, k.at)
+				trip := watchWantDue(t, w, k.at, k.kind)
+				if got := watchApply(w, k.at, trip, verdict); got != (watchAction{Kind: k.carry}) {
+					t.Fatalf("got %+v, want %s", got, k.carry)
+				}
+				watchWantQuiet(t, w, k.at+stepCheckRetry)
+			})
+		}
 	}
 }
 
-// Periodic checks do nothing on progressing and long_command, and a looping or wedged verdict nudges once
-// and ends with its kind when it repeats.
-func TestWatchPeriodicPolicy(t *testing.T) {
+// A looping or wedged verdict on any trip nudges the step. The nudge is open once it lands, and the next looping or
+// wedged verdict ends the step with that verdict.
+func TestWatchLoopingOrWedgedNudgesThenEnds(t *testing.T) {
 	t.Parallel()
-	none := watchAction{Kind: watchActNone}
-	nudge := watchAction{Kind: watchActNudge}
-	end := func(e watchEnd) watchAction { return watchAction{Kind: watchActEnd, End: e} }
-	cases := []struct {
-		name                string
-		first, second       string
-		wantFirst, wantNext watchAction
+	kinds := []struct {
+		kind  watchTripKind
+		limit time.Duration
+		at    time.Duration
+		open  bool
 	}{
-		{"progressing", watchVerdictProgressing, watchVerdictProgressing, none, none},
-		{"long command", watchVerdictLongCommand, watchVerdictLongCommand, none, none},
-		{"failed call", "", "", none, none},
-		{"looping twice", watchVerdictLooping, watchVerdictLooping, nudge, end(watchEnd(watchVerdictLooping))},
-		{"wedged twice", watchVerdictWedged, watchVerdictWedged, nudge, end(watchEnd(watchVerdictWedged))},
-		{"looping then progressing", watchVerdictLooping, watchVerdictProgressing, nudge, none},
+		{kind: watchTripOvertime, limit: 4 * time.Minute, at: 4 * time.Minute},
+		{kind: watchTripToolStuck, limit: 2 * time.Hour, at: 30 * time.Minute, open: true},
+		{kind: watchTripSilent, limit: time.Hour, at: 10 * time.Minute},
+		{kind: watchTripPeriodic, limit: time.Hour, at: 5 * time.Minute},
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			w := watchNewAt(time.Hour)
-			watchStart(w, 0)
-			// A notice before each check keeps silence from tripping on the same ticks.
-			watchNotice(w, 5*time.Minute)
-			trip := watchWantDue(t, w, 5*time.Minute, watchTripPeriodic)
-			if got := watchApply(w, 5*time.Minute, trip, c.first); got != c.wantFirst {
-				t.Fatalf("first periodic: got %+v, want %+v", got, c.wantFirst)
-			}
-			// Every case ends the turn and starts the next, as a nudge's interrupt does.
-			watchInterrupt(w, 5*time.Minute)
-			const next = 5*time.Minute + 2*time.Second
-			watchNotice(w, next+5*time.Minute)
-			trip = watchWantDue(t, w, next+5*time.Minute, watchTripPeriodic)
-			if got := watchApply(w, next+5*time.Minute, trip, c.second); got != c.wantNext {
-				t.Fatalf("second periodic: got %+v, want %+v", got, c.wantNext)
-			}
-		})
+	for _, k := range kinds {
+		for _, verdict := range []string{watchVerdictLooping, watchVerdictWedged} {
+			t.Run(string(k.kind)+" "+verdict, func(t *testing.T) {
+				t.Parallel()
+				w := watchNewAt(k.limit)
+				watchStart(w, 0)
+				if k.open {
+					watchOpen(w, 0)
+				}
+				if k.kind == watchTripPeriodic {
+					watchNotice(w, k.at-time.Minute)
+				}
+				watchPeriodicChecks(t, w, 0, k.at)
+				watchNudgeLands(t, w, k.at, watchWantDue(t, w, k.at, k.kind), verdict)
+				// The nudge's interrupt ends the turn and its text starts the next. Its first trip, by five minutes in, is
+				// its periodic check, or overtime for the step whose short limit comes round first.
+				watchInterrupt(w, k.at)
+				next := k.at + 2*time.Second + watchPeriod
+				watchNotice(w, next-time.Second)
+				trip, ok := w.due(watchAt(next))
+				if !ok {
+					t.Fatalf("no trip due at %s after the nudge", next)
+				}
+				want := watchAction{Kind: watchActEnd, End: watchEnd(verdict)}
+				if got := watchApply(w, next, trip, verdict); got != want {
+					t.Fatalf("second %s: got %+v, want %+v", verdict, got, want)
+				}
+			})
+		}
 	}
 }
 
-// tool_stuck: long_command extends, and every other verdict, including a failed call, ends the step with
-// tool_stuck. A looping verdict follows the same once-then-end rule as the other trips.
-func TestWatchToolStuckPolicy(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name    string
-		verdict string
-		want    watchAction
-	}{
-		{"progressing", watchVerdictProgressing, watchAction{Kind: watchActEnd, End: watchEndToolStuck}},
-		{"failed call", "", watchAction{Kind: watchActEnd, End: watchEndToolStuck}},
-		{"looping nudges first", watchVerdictLooping, watchAction{Kind: watchActNudge}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			w := watchNewAt(time.Hour)
-			watchStart(w, 0)
-			watchOpen(w, 0)
-			watchPeriodicChecks(t, w, 0, 30*time.Minute)
-			trip := watchWantDue(t, w, 30*time.Minute, watchTripToolStuck)
-			if got := watchApply(w, 30*time.Minute, trip, c.verdict); got != c.want {
-				t.Fatalf("tool_stuck with %q: got %+v, want %+v", c.verdict, got, c.want)
-			}
-		})
-	}
-}
-
-// A failed monitor call on a silent step leaves the mechanical action: one nudge, then end.
-func TestWatchFailedCallIsMechanical(t *testing.T) {
+// A verdict that carries the step on closes the open nudge, so the next looping verdict nudges again instead of ending
+// the step.
+func TestWatchCarryOnVerdictClosesTheNudge(t *testing.T) {
 	t.Parallel()
 	w := watchNewAt(time.Hour)
 	watchStart(w, 0)
-	trip := watchWantDue(t, w, 10*time.Minute, watchTripSilent)
-	if got := watchApply(w, 10*time.Minute, trip, ""); got != (watchAction{Kind: watchActNudge}) {
-		t.Fatalf("failed silent call: got %+v, want nudge", got)
+	watchNotice(w, 4*time.Minute)
+	watchNudgeLands(t, w, 5*time.Minute, watchWantDue(t, w, 5*time.Minute, watchTripPeriodic), watchVerdictWedged)
+	watchInterrupt(w, 5*time.Minute)
+	const next = 5*time.Minute + 2*time.Second
+	watchNotice(w, next+4*time.Minute)
+	watchApply(
+		w,
+		next+5*time.Minute,
+		watchWantDue(t, w, next+5*time.Minute, watchTripPeriodic),
+		watchVerdictProgressing,
+	)
+	if w.nudgeIsOpen() {
+		t.Fatal("the nudge is still open after a progressing verdict")
+	}
+	watchNotice(w, next+9*time.Minute)
+	watchNudgeLands(t, w, next+10*time.Minute, watchWantDue(t, w, next+10*time.Minute, watchTripPeriodic),
+		watchVerdictLooping)
+	if !w.nudgeIsOpen() {
+		t.Fatal("the second nudge is not open once it landed")
+	}
+}
+
+// A nudge apply calls for changes nothing until it lands: a looping verdict whose interrupt failed leaves the next
+// looping verdict a nudge too, not an end.
+func TestWatchNudgeCountsOnlyOnceLanded(t *testing.T) {
+	t.Parallel()
+	w := watchNewAt(time.Hour)
+	watchStart(w, 0)
+	watchNotice(w, 4*time.Minute)
+	trip := watchWantDue(t, w, 5*time.Minute, watchTripPeriodic)
+	if got := watchApply(w, 5*time.Minute, trip, watchVerdictLooping); got != (watchAction{Kind: watchActNudge}) {
+		t.Fatalf("first looping: got %+v, want nudge", got)
+	}
+	watchNotice(w, 9*time.Minute)
+	trip = watchWantDue(t, w, 10*time.Minute, watchTripPeriodic)
+	if got := watchApply(w, 10*time.Minute, trip, watchVerdictLooping); got != (watchAction{Kind: watchActNudge}) {
+		t.Fatalf("looping after a nudge that never landed: got %+v, want nudge", got)
+	}
+	if w.nudgeIsOpen() {
+		t.Fatal("a nudge is open though none landed")
+	}
+}
+
+// A failed monitor call asks again after a wait that starts at thirty seconds and doubles with each failure in a row, up
+// to ten minutes. No trip is due before the wait has passed, next reports the wait's end, and a verdict ends the waiting.
+func TestWatchFailedCallWaitsAndAsksAgain(t *testing.T) {
+	t.Parallel()
+	w := watchNewAt(24 * time.Hour)
+	watchStart(w, 0)
+	at := 10 * time.Minute
+	trip := watchWantDue(t, w, at, watchTripSilent)
+	waits := []time.Duration{
+		30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 10 * time.Minute,
+		10 * time.Minute,
+	}
+	for i, wait := range waits {
+		w.failed(watchAt(at))
+		if moment, ok := w.next(watchAt(at)); !ok || !moment.Equal(watchAt(at+wait)) {
+			t.Fatalf("failure %d: next = %v, %v, want the wait's end %v", i+1, moment, ok, watchAt(at+wait))
+		}
+		watchWantQuiet(t, w, at+wait-time.Second)
+		at += wait
+		trip = watchWantDue(t, w, at, watchTripSilent)
+	}
+	if got := watchApply(w, at, trip, watchVerdictProgressing); got != (watchAction{Kind: watchActNone}) {
+		t.Fatalf("silent judged progressing after the failures: got %+v, want none", got)
+	}
+	// A verdict ends the waiting, so the next failure waits thirty seconds again.
+	watchNotice(w, at+watchPeriod-time.Second)
+	watchWantDue(t, w, at+watchPeriod, watchTripPeriodic)
+	w.failed(watchAt(at + watchPeriod))
+	watchWantQuiet(t, w, at+watchPeriod+29*time.Second)
+	watchWantDue(t, w, at+watchPeriod+30*time.Second, watchTripPeriodic)
+}
+
+// The monitor is told of each nudge that landed: when, the trip and verdict that called for it and its doing line, and
+// what a looping or wedged verdict does now.
+func TestWatchNudgeLogNamesEarlierNudges(t *testing.T) {
+	t.Parallel()
+	w := watchNewAt(time.Hour)
+	if got := w.nudgeLog(watchAt(0)); !strings.Contains(got, "not been nudged") ||
+		!strings.Contains(got, "nudges it") {
+		t.Fatalf("log of a step never nudged = %q, want it to say so and that a looping verdict nudges", got)
+	}
+	watchStart(w, 0)
+	watchNotice(w, 4*time.Minute)
+	trip := watchWantDue(t, w, 5*time.Minute, watchTripPeriodic)
+	watchApply(w, 5*time.Minute, trip, watchVerdictLooping)
+	w.nudged(watchAt(5*time.Minute), trip, watchVerdictLooping, "rerunning the grep")
+	got := w.nudgeLog(watchAt(17 * time.Minute))
+	for _, want := range []string{"12m0s ago", "periodic trip judged looping", `"rerunning the grep"`, "ends it"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("nudge log %q is missing %q", got, want)
+		}
 	}
 }
 
@@ -460,6 +540,10 @@ func TestWatchRecentLabels(t *testing.T) {
 func TestWatchSeedKeepsStoredBlocksAsRecent(t *testing.T) {
 	t.Parallel()
 	w := watchNewAt(time.Hour)
+	w.seed(nil, nil)
+	if got := w.recent(watchAt(0)); got != "" {
+		t.Fatalf("recent after an empty seed = %q, want none", got)
+	}
 	w.seed([]store.StepBlock{
 		{At: watchAt(0), Block: store.EngineBlock{Kind: string(session.BlockThinking), Text: "hmm"}},
 		{At: watchAt(time.Second), Block: store.EngineBlock{
@@ -468,7 +552,7 @@ func TestWatchSeedKeepsStoredBlocksAsRecent(t *testing.T) {
 		{At: watchAt(2 * time.Second), Block: store.EngineBlock{
 			Kind: string(session.BlockToolResult), Content: "boom", IsError: true,
 		}},
-	})
+	}, nil)
 	w.event(watchAt(3*time.Second), session.Block{Kind: session.BlockText, Text: "after the restart"})
 	want := strings.Join([]string{
 		"10s ago thinking: hmm",
@@ -485,9 +569,40 @@ func TestWatchSeedKeepsStoredBlocksAsRecent(t *testing.T) {
 		many[i] = store.StepBlock{At: watchAt(0), Block: store.EngineBlock{Kind: "text", Text: fmt.Sprint(i)}}
 	}
 	w = watchNewAt(time.Hour)
-	w.seed(many)
+	w.seed(many, nil)
 	if n := strings.Count(w.recent(watchAt(0)), "\n") + 1; n != watchRecentLen {
 		t.Fatalf("seeded recent has %d lines, want the window of %d", n, watchRecentLen)
+	}
+}
+
+// seed keeps the stored monitor verdicts whose nudge landed as the nudges the monitor is shown, each at the second it was
+// stored, and leaves out every other verdict.
+func TestWatchSeedKeepsStoredNudges(t *testing.T) {
+	t.Parallel()
+	w := watchNewAt(time.Hour)
+	at := watchAt(0).Unix()
+	w.seed(nil, []store.StepVerdict{
+		{At: at, Kind: watchLoopKind, Trip: "periodic", Verdict: "progressing", Detail: "reading", Action: "none"},
+		{At: at + 60, Kind: watchLoopKind, Trip: "silent", Verdict: "wedged", Detail: "stuck on the grep",
+			Action: "nudge"},
+		{At: at + 90, Kind: "judge", Verdict: "unmet", Detail: "no test", Action: "continue"},
+		{
+			At:      at + 120,
+			Kind:    watchLoopKind,
+			Trip:    "tool_stuck",
+			Verdict: "looping",
+			Detail:  "rerunning",
+			Action:  "none",
+		},
+	})
+	got := w.nudgeLog(watchAt(10 * time.Minute))
+	if strings.Count(got, " ago: ") != 1 {
+		t.Fatalf("nudge log %q, want the one landed nudge", got)
+	}
+	for _, want := range []string{"9m0s ago", "silent trip judged wedged", `"stuck on the grep"`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("nudge log %q is missing %q", got, want)
+		}
 	}
 }
 
@@ -527,10 +642,7 @@ func TestWatchNudgeQuietsUntilNextTurn(t *testing.T) {
 	watchStart(w, 0)
 	watchOpen(w, 0)
 	watchPeriodicChecks(t, w, 0, 30*time.Minute)
-	trip := watchWantDue(t, w, 30*time.Minute, watchTripToolStuck)
-	if got := watchApply(w, 30*time.Minute, trip, watchVerdictLooping); got.Kind != watchActNudge {
-		t.Fatalf("looping on a stuck call: got %+v, want nudge", got)
-	}
+	watchNudgeLands(t, w, 30*time.Minute, watchWantDue(t, w, 30*time.Minute, watchTripToolStuck), watchVerdictLooping)
 	watchWantQuiet(t, w, 30*time.Minute+5*time.Second)
 	watchWantQuiet(t, w, 40*time.Minute)
 	watchEndTurn(w, 40*time.Minute+time.Second)

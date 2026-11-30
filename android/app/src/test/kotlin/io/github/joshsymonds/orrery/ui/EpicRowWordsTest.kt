@@ -63,6 +63,8 @@ class EpicRowWordsTest {
 
     private fun wordsOf(node: EpicNode): EpicRowWords = epicRowWords(node, now)
 
+    // Re-specified for round 8 (D2): the name stands alone on the first line, and the count follows the state words on
+    // the second, as the web's epicRow draws them. The old reading put "‹slug› · N of M proven" first.
     @Test
     fun anEpicRowWordsShowsItsThreeLinesWithItsBlockerBeforeItsNewestSentence() {
         val words = wordsOf(
@@ -77,8 +79,8 @@ class EpicRowWordsTest {
             ),
         )
 
-        assertEquals("rota-export · 2 of 3 proven", titleLineOf(words))
-        assertEquals("planning · 49 min", words.words)
+        assertEquals("rota-export", words.name)
+        assertEquals("planning · 49 min · 2 of 3 proven", secondLineOf(words))
         assertEquals("? waits on your answer · 2 min", thirdLineOf(words))
     }
 
@@ -95,9 +97,21 @@ class EpicRowWordsTest {
         assertEquals("", thirdLineOf(wordsOf(node())))
     }
 
+    // Re-specified for round 8 (D2): with no requirements the count is the epic line's, its tasks done, and it follows the
+    // state words on the second line; the first line is the name alone. The old reading put "0 of 0 proven" on the first.
     @Test
-    fun anEpicRowWordsFirstLineReadsZeroOfZeroProvenWhenItHasNoRequirements() {
-        assertEquals("rota-export · 0 of 0 proven", titleLineOf(wordsOf(node())))
+    fun anEpicRowWordsSecondLineCountsItsTasksWhenItHasNoRequirements() {
+        val words = wordsOf(node())
+
+        assertEquals("rota-export", words.name)
+        assertEquals("planning · 49 min · 0 of 0 tasks done", secondLineOf(words))
+    }
+
+    @Test
+    fun anEpicWithNoDetailHasNoCount() {
+        val words = epicRowWords(EpicNode(epic(), detail = null, contract = null), now)
+
+        assertEquals("", words.count)
     }
 
     @Test
@@ -106,7 +120,7 @@ class EpicRowWordsTest {
             node(epic = epic(endedSteps = 3, runningSteps = listOf(runningStep())), newest = "Ran the tests."),
         )
 
-        for (line in listOf(titleLineOf(words), words.words, thirdLineOf(words))) {
+        for (line in listOf(words.name, secondLineOf(words), thirdLineOf(words))) {
             assertFalse(line, line.contains("ended"))
         }
     }

@@ -51,6 +51,9 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // UsageBand draws the usage band under the inbox head: each account's 5h, 7d and Fable windows and its reset, which round 6
   // does not draw. The inbox page stands for it.
   "usage-band": { replacement: "inbox-home", epic: "F2" },
+  // RenameField draws the Rename field over the inbox: the conversation's title in a field, with Save and Cancel, and a refusal's
+  // reason under them. Round 6 draws no rename field, and the inbox page stands nearest, for the page the field opens over.
+  "rename-field": { replacement: "inbox-home", epic: "F2" },
   // ActivityLines draws what runs under a conversation as lines above its composer, with a count past three. Round 6
   // draws each running thing as a task line in the transcript, and no line above the composer.
   "activity-lines": { replacement: "TaskLine", epic: "F3" },
@@ -66,12 +69,55 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // DesignCard draws a design held at the desk: its state, then its contracts in position order, each with its state. Round 6
   // draws a design's contracts as Work cards, and no design's record.
   "design-card": { replacement: "WorkCard", epic: "F4" },
+  // DesignWorkCard draws a design on its project's page as one card, a line for each of its contracts or epics (round 8,
+  // section 4). Round 6 draws a project's contracts and epics as a Work card each.
+  "design-work-card": { replacement: "WorkCard", epic: "F4" },
+  // DesignsList draws the list of all a conversation works on, which "+n" in its title holds as a card: each design a block
+  // headed by its tab, its epics in its well, then what it steers with no design. Round 6 draws a conversation's things as
+  // its Work cards.
+  "designs-list": { replacement: "WorkCard", epic: "F4" },
+  // DesignFace draws a design's face: a grid of one dot per contract in its tone, or the design's mark with none. Round 6 draws
+  // no design, and the rail's tiles, which draw a thing's face, stand nearest.
+  "design-face": { replacement: "Tile", epic: "F3" },
+  // EpicHeadCommands draws an epic's commands in its head: Pause, Resume, Stop… and its steering, with Stop's question in
+  // place. Round 6 draws them in the epic's title row.
+  "epic-head-commands": { replacement: "TitleRow", epic: "F4" },
   // ContractWork draws an accepted contract's work by requirement: the epic's door, then each requirement with its state,
   // its tasks and its proof. Round 6 draws an accepted contract as its document, and no work by requirement.
   "contract-work": { replacement: "contract-accepted", epic: "F4" },
+  // ContractBand draws the band under a held contract's head: its design's pin and a chip for each of the design's
+  // contracts (round 8, contractBand). Round 6 draws an epic's pin over a task's record, and EpicPin stands nearest.
+  "contract-band": { replacement: "EpicPin", epic: "F4" },
+  // ContractFoot draws the foot of a contract's page in each state round 8 draws it (acceptBar): what is left and Accept,
+  // the set-aside form, and what was done. Round 6 draws the contract waiting to be accepted, which stands for it.
+  "contract-foot": { replacement: "contract-to-accept", epic: "F4" },
+  // DecisionLine draws the line under a contract's title: its care, decisions open, length, record, who made it, the
+  // conversation that wrote it, its versions, start order and epic. Round 6 draws it in the contract waiting to be accepted.
+  "decision-line": { replacement: "contract-to-accept", epic: "F4" },
+  // VersionsTable draws a contract's versions with the steelman pass that read each. Round 6 draws the versions alone.
+  "versions-table": { replacement: "contract-versions", epic: "F4" },
+  // AfterChips draws what a contract starts after, as chips met or broken. Round 6 draws no start order; Chip stands nearest.
+  "after-chips": { replacement: "Chip", epic: "F4" },
+  // RatingChip draws a failure's rating, or a contract's level of care, as a chip in its tone. Chip stands for it.
+  "rating-chip": { replacement: "Chip", epic: "F4" },
+  // ByMark draws who made a change of a contract: the owner in the app or in the conversation, or the Director for him.
+  // Round 6 says who accepted a contract in its accepted line.
+  "by-mark": { replacement: "contract-accepted", epic: "F4" },
   // QuestionThread draws one design question with its own thread, its own answer box and Accept, in the conversation and in the
   // design. Round 6 draws the Ask alone, with no thread and no box of its own.
   "question-thread": { replacement: "Ask", epic: "F3" },
+  // WhoTag draws one of the three makers a design's record names, you, the Director or orreryd, as a tag of one shape (round 8,
+  // DECISIONS.md F4). Round 6 draws no maker's tag; its Chip stands nearest.
+  "who-tag": { replacement: "Chip", epic: "F4" },
+  // DesignEndedBar stands where an ended conversation's dock was while a design it worked is still open, and continues the
+  // design in a new conversation (round 8, design-convo-ended). Round 6 draws the Dock's ended state, which stands nearest.
+  "design-ended-bar": { replacement: "Dock", epic: "F3" },
+  // DelegatedBanner heads a design, or a contract decided under it, with the owner's delegation and what the Director did
+  // under it (round 8, delegated-told). Round 6 draws no delegation; its InlineNote stands nearest.
+  "delegated-banner": { replacement: "InlineNote", epic: "F4" },
+  // DecidedForYou lists every decision the Director made for the owner, one table per kind (round 8, delegated-read-after).
+  // Round 6 draws no such list; its RequirementTable stands nearest, for a table of rows.
+  "decided-for-you": { replacement: "RequirementTable", epic: "F4" },
   // DesignSteelman draws a design's steelman: its budget's two cells in words, each discovery and closure pass, and the ledger
   // of its findings with who decided each. Round 6 draws no design's steelman; its stage track stands nearest, for the budget.
   "design-steelman": { replacement: "Track", epic: "F4" },
@@ -103,6 +149,23 @@ export const unnamed: Readonly<Record<string, UnnamedEntry>> = {
   // ConvoRow draws a conversation that holds what it opened, its block the tab and its row and the open row necks: round 6
   // draws a conversation's row and what it steers, and no held thing.
   "convo-row/held": { replacement: "ConvoRow", epic: "F4" },
+  // ConvoRow draws round 8's design blocks (section 4): what a design asks with its running steps before its contracts, its
+  // epics after acceptance with what the start order holds them for, and a design that owns nothing. Round 6 has no design.
+  "convo-row/design-asks": { replacement: "ConvoRow", epic: "F4" },
+  "convo-row/design-epics": { replacement: "ConvoRow", epic: "F4" },
+  "convo-row/design-owns-nothing": { replacement: "ConvoRow", epic: "F4" },
+  // RunRow draws a thing running for a conversation or a design as a small row in the tree (round 8, D11, D13): round 6 drew
+  // running things as a rail's tiles and its list panel, which round 8 replaced.
+  "run-row/agent": { replacement: "ConvoRow", epic: "F4" },
+  "run-row/shell": { replacement: "ConvoRow", epic: "F4" },
+  "run-row/step": { replacement: "ConvoRow", epic: "F4" },
+  // RunningCard draws a running thing held open as a card, what it is for and what it is doing (round 8, D11). Round 6
+  // listed running things in ListPanel beside the conversation.
+  "running-card": { replacement: "ListPanel", epic: "F4" },
+  // DesignBlock draws a design's record in the transcript as one line, by its kind (round 8, section 4): an answer, a
+  // delegation, a steelman pass, a contract proposed or accepted, a refused write. Round 6 has no design, and its contract's
+  // block in the transcript stands nearest.
+  "design-block": { replacement: "ContractBlock", epic: "F3" },
   // HostLabel's heading state is its card-heading form, the host a card's rows are grouped under: round 6 names it CardHeading,
   // and this story bears the name heading.
   "host-label/heading": { replacement: "HostLabel", epic: "F2" },

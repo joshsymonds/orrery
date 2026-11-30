@@ -191,11 +191,16 @@ func TestTaskLadderFailTaskClimbsOneRung(t *testing.T) {
 		from := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 1, Step: "step-1", Held: "waiting"}
 		ladderFailTaskClimbs(t, from, ladderFailTaskReason, ladderFailTaskReason)
 	})
-	t.Run("a reason longer than TurnReasonMax is cut to it", func(t *testing.T) {
+	t.Run("a reason longer than TurnReasonMax keeps its first line and its end", func(t *testing.T) {
 		t.Parallel()
-		reason := strings.Repeat("r", TurnReasonMax+10)
+		reason := "the gate keeps failing\n" + strings.Repeat("r", TurnReasonMax) + "\nthe last line says why"
 		from := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 1, Step: "step-1"}
-		ladderFailTaskClimbs(t, from, reason, reason[:TurnReasonMax])
+		cause := ClimbCause(reason, false)
+		if !strings.HasPrefix(cause, "the gate keeps failing\n[") ||
+			!strings.HasSuffix(cause, "the last line says why") {
+			t.Fatalf("cause of the reason = %q, want its first line and its end", cause)
+		}
+		ladderFailTaskClimbs(t, from, reason, cause)
 	})
 	t.Run("from attempt 6 ends the task as a gap", func(t *testing.T) {
 		t.Parallel()
