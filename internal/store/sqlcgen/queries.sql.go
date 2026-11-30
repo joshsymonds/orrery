@@ -274,6 +274,15 @@ func (q *Queries) ClearEpicTaskBatch(ctx context.Context, arg ClearEpicTaskBatch
 	return err
 }
 
+const clearLLMAccountGroup = `-- name: ClearLLMAccountGroup :exec
+UPDATE llm_accounts SET group_id = '' WHERE group_id = ?
+`
+
+func (q *Queries) ClearLLMAccountGroup(ctx context.Context, groupID string) error {
+	_, err := q.db.ExecContext(ctx, clearLLMAccountGroup, groupID)
+	return err
+}
+
 const closeDueResume = `-- name: CloseDueResume :exec
 UPDATE due_resumes SET state = 'done' WHERE id = ?
 `
@@ -752,6 +761,15 @@ func (q *Queries) CountWorkingEvidenceNodeRuns(ctx context.Context, epic string)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const deleteAccountGroup = `-- name: DeleteAccountGroup :exec
+DELETE FROM account_groups WHERE id = ?
+`
+
+func (q *Queries) DeleteAccountGroup(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteAccountGroup, id)
+	return err
 }
 
 const deleteContractDraft = `-- name: DeleteContractDraft :exec
@@ -1456,6 +1474,23 @@ func (q *Queries) GetAccountDefault(ctx context.Context) (string, error) {
 	var account string
 	err := row.Scan(&account)
 	return account, err
+}
+
+const getAccountGroup = `-- name: GetAccountGroup :one
+SELECT id, name, colour FROM account_groups WHERE id = ?
+`
+
+type GetAccountGroupRow struct {
+	ID     string
+	Name   string
+	Colour string
+}
+
+func (q *Queries) GetAccountGroup(ctx context.Context, id string) (GetAccountGroupRow, error) {
+	row := q.db.QueryRowContext(ctx, getAccountGroup, id)
+	var i GetAccountGroupRow
+	err := row.Scan(&i.ID, &i.Name, &i.Colour)
+	return i, err
 }
 
 const getActionAmendment = `-- name: GetActionAmendment :one
@@ -2428,7 +2463,7 @@ func (q *Queries) GetHeadlineDueSession(ctx context.Context, id string) (GetHead
 }
 
 const getLLMAccount = `-- name: GetLLMAccount :one
-SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts WHERE id = ?
+SELECT id, name, provider, plan, fingerprint, created, group_id FROM llm_accounts WHERE id = ?
 `
 
 type GetLLMAccountRow struct {
@@ -2438,6 +2473,7 @@ type GetLLMAccountRow struct {
 	Plan        string
 	Fingerprint string
 	Created     int64
+	GroupID     string
 }
 
 func (q *Queries) GetLLMAccount(ctx context.Context, id string) (GetLLMAccountRow, error) {
@@ -2450,6 +2486,7 @@ func (q *Queries) GetLLMAccount(ctx context.Context, id string) (GetLLMAccountRo
 		&i.Plan,
 		&i.Fingerprint,
 		&i.Created,
+		&i.GroupID,
 	)
 	return i, err
 }
@@ -2971,6 +3008,27 @@ WHERE epic = ? AND kind = 'loop' AND state = 'parked'
 
 func (q *Queries) GrantEpicParkedLoops(ctx context.Context, epic string) error {
 	_, err := q.db.ExecContext(ctx, grantEpicParkedLoops, epic)
+	return err
+}
+
+const insertAccountGroup = `-- name: InsertAccountGroup :exec
+INSERT INTO account_groups (id, name, colour, position) VALUES (?, ?, ?, ?)
+`
+
+type InsertAccountGroupParams struct {
+	ID       string
+	Name     string
+	Colour   string
+	Position int64
+}
+
+func (q *Queries) InsertAccountGroup(ctx context.Context, arg InsertAccountGroupParams) error {
+	_, err := q.db.ExecContext(ctx, insertAccountGroup,
+		arg.ID,
+		arg.Name,
+		arg.Colour,
+		arg.Position,
+	)
 	return err
 }
 
@@ -5990,6 +6048,39 @@ func (q *Queries) LinkPlannerActionPark(ctx context.Context, arg LinkPlannerActi
 		arg.Position,
 	)
 	return err
+}
+
+const listAccountGroups = `-- name: ListAccountGroups :many
+SELECT id, name, colour FROM account_groups ORDER BY position, id
+`
+
+type ListAccountGroupsRow struct {
+	ID     string
+	Name   string
+	Colour string
+}
+
+func (q *Queries) ListAccountGroups(ctx context.Context) ([]ListAccountGroupsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountGroupsRow
+	for rows.Next() {
+		var i ListAccountGroupsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Colour); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAddressedEpicActions = `-- name: ListAddressedEpicActions :many
@@ -10962,7 +11053,7 @@ func (q *Queries) ListLLMAccountTokens(ctx context.Context) ([]ListLLMAccountTok
 }
 
 const listLLMAccounts = `-- name: ListLLMAccounts :many
-SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts ORDER BY created, id
+SELECT id, name, provider, plan, fingerprint, created, group_id FROM llm_accounts ORDER BY created, id
 `
 
 type ListLLMAccountsRow struct {
@@ -10972,6 +11063,7 @@ type ListLLMAccountsRow struct {
 	Plan        string
 	Fingerprint string
 	Created     int64
+	GroupID     string
 }
 
 func (q *Queries) ListLLMAccounts(ctx context.Context) ([]ListLLMAccountsRow, error) {
@@ -10990,6 +11082,7 @@ func (q *Queries) ListLLMAccounts(ctx context.Context) ([]ListLLMAccountsRow, er
 			&i.Plan,
 			&i.Fingerprint,
 			&i.Created,
+			&i.GroupID,
 		); err != nil {
 			return nil, err
 		}
@@ -14326,6 +14419,17 @@ func (q *Queries) NewestEventSeq(ctx context.Context) (int64, error) {
 	return seq, err
 }
 
+const nextAccountGroupPosition = `-- name: NextAccountGroupPosition :one
+SELECT CAST(COALESCE(MAX(position) + 1, 0) AS INTEGER) FROM account_groups
+`
+
+func (q *Queries) NextAccountGroupPosition(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextAccountGroupPosition)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const nextDesignDispositionSeq = `-- name: NextDesignDispositionSeq :one
 SELECT CAST(COALESCE(MAX(seq), 0) + 1 AS INTEGER) FROM design_dispositions WHERE design = ?
 `
@@ -14537,6 +14641,20 @@ func (q *Queries) RebuildEpicTaskRun(ctx context.Context, arg RebuildEpicTaskRun
 	return result.RowsAffected()
 }
 
+const recolourAccountGroup = `-- name: RecolourAccountGroup :exec
+UPDATE account_groups SET colour = ? WHERE id = ?
+`
+
+type RecolourAccountGroupParams struct {
+	Colour string
+	ID     string
+}
+
+func (q *Queries) RecolourAccountGroup(ctx context.Context, arg RecolourAccountGroupParams) error {
+	_, err := q.db.ExecContext(ctx, recolourAccountGroup, arg.Colour, arg.ID)
+	return err
+}
+
 const recordEpicNodeResult = `-- name: RecordEpicNodeResult :exec
 UPDATE epic_node_runs SET result = ?
 WHERE epic = ? AND path = ? AND attempt = ? AND state = 'running' AND result = ''
@@ -14711,6 +14829,20 @@ WHERE gatherer = ? AND state = 'gathering' AND NOT EXISTS (
 
 func (q *Queries) ReleaseUnansweredBriefs(ctx context.Context, gatherer string) error {
 	_, err := q.db.ExecContext(ctx, releaseUnansweredBriefs, gatherer)
+	return err
+}
+
+const renameAccountGroup = `-- name: RenameAccountGroup :exec
+UPDATE account_groups SET name = ? WHERE id = ?
+`
+
+type RenameAccountGroupParams struct {
+	Name string
+	ID   string
+}
+
+func (q *Queries) RenameAccountGroup(ctx context.Context, arg RenameAccountGroupParams) error {
+	_, err := q.db.ExecContext(ctx, renameAccountGroup, arg.Name, arg.ID)
 	return err
 }
 
@@ -15062,6 +15194,20 @@ func (q *Queries) SessionEventsBefore(ctx context.Context, arg SessionEventsBefo
 		return nil, err
 	}
 	return items, nil
+}
+
+const setAccountGroupPosition = `-- name: SetAccountGroupPosition :exec
+UPDATE account_groups SET position = ? WHERE id = ?
+`
+
+type SetAccountGroupPositionParams struct {
+	Position int64
+	ID       string
+}
+
+func (q *Queries) SetAccountGroupPosition(ctx context.Context, arg SetAccountGroupPositionParams) error {
+	_, err := q.db.ExecContext(ctx, setAccountGroupPosition, arg.Position, arg.ID)
+	return err
 }
 
 const setContractStateMaker = `-- name: SetContractStateMaker :exec
@@ -15792,6 +15938,23 @@ func (q *Queries) SetIntegrateRunWork(ctx context.Context, arg SetIntegrateRunWo
 		arg.Attempt,
 	)
 	return err
+}
+
+const setLLMAccountGroup = `-- name: SetLLMAccountGroup :execrows
+UPDATE llm_accounts SET group_id = ? WHERE id = ?
+`
+
+type SetLLMAccountGroupParams struct {
+	GroupID string
+	ID      string
+}
+
+func (q *Queries) SetLLMAccountGroup(ctx context.Context, arg SetLLMAccountGroupParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setLLMAccountGroup, arg.GroupID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setPlannerActionState = `-- name: SetPlannerActionState :execrows
