@@ -884,7 +884,12 @@ func (fx *pinsNoTokenFixture) removals() {
 	}))
 	pinsNoTokenAccepted(fx, "engine RemoveAccount", engineRemoved, err)
 	_, err = fx.engine.RemoveAccount(ctx, connect.NewRequest(&enginev1.RemoveAccountRequest{Id: fx.work}))
-	fx.refuse("engine RemoveAccount of the default account", err, connect.CodeFailedPrecondition, pinsNoTokenDefaultHeld)
+	fx.refuse(
+		"engine RemoveAccount of the default account",
+		err,
+		connect.CodeFailedPrecondition,
+		pinsNoTokenDefaultHeld,
+	)
 
 	pinRemoved, err := fx.serve.pins.Remove(ctx, connect.NewRequest(&orreryv1.PinsRemoveRequest{
 		Dir: pinsNoTokenScratchDir,
