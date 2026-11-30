@@ -79,6 +79,12 @@ type nodeSeams struct {
 	claude string
 	// clock times the host's heartbeats. Nil takes holder.SystemClock{}.
 	clock holder.Clock
+	// build is the full commit the agent reports as the build it runs. Empty takes nodeBuild.
+	build string
+	// runUnit runs an UpdateOrrery's install as a transient unit. Nil takes fleetagent.SystemdRunUnit at the holder scope.
+	runUnit func(ctx context.Context, unit string, argv []string) error
+	// unitState reads the state of a transient unit. Nil takes fleetagent.SystemdUnitState at the holder scope.
+	unitState func(ctx context.Context, unit string) (string, error)
 }
 
 // runNode runs `orrery node`, which serves node.v1 to the controller its flags name, until SIGINT or SIGTERM. The tmux
@@ -185,11 +191,12 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 }
 
 // nodeReports returns the Config that the host's reports and its Take run with. Its panes are the host's own panes, its
-// folders are those under cfg's roots, with the roots themselves, and its build is nodeBuild's. Its Fleet is fleet, the
-// controller's Fleet service through sessions.sock, so each report and each take reaches the relay. Its state directory
-// is stateDir, which keeps the work the host has done. Its host is the machine's host name, which panehost names each
-// pane it serves. Its clock is holder.SystemClock{}, unless a test sets one. It fails when the machine's host name cannot
-// be read.
+// folders are those under cfg's roots, with the roots themselves, and its build is nodeBuild's, unless a test sets one.
+// Its Fleet is fleet, the controller's Fleet service through sessions.sock, so each report and each take reaches the
+// relay. Its state directory is stateDir, which keeps the work the host has done. Its RunUnit and UnitState run and
+// read the transient units of its installs through the holder scope, unless a test sets them. Its host is the machine's
+// host name, which panehost names each pane it serves. Its clock is holder.SystemClock{}, unless a test sets one. It
+// fails when the machine's host name cannot be read.
 func nodeReports(
 	cfg nodeConfig, panes node.HostPanes, fleet fleetv1connect.FleetClient, stateDir string, logger *slog.Logger,
 ) (fleetagent.Config, error) {
@@ -201,6 +208,18 @@ func nodeReports(
 	if cfg.seams.clock != nil {
 		clock = cfg.seams.clock
 	}
+	build := cfg.seams.build
+	if build == "" {
+		build = nodeBuild(logger)
+	}
+	runUnit := fleetagent.SystemdRunUnit(cfg.holderScope)
+	if cfg.seams.runUnit != nil {
+		runUnit = cfg.seams.runUnit
+	}
+	unitState := fleetagent.SystemdUnitState(cfg.holderScope)
+	if cfg.seams.unitState != nil {
+		unitState = cfg.seams.unitState
+	}
 	return fleetagent.Config{
 		Host:  name,
 		Fleet: fleet,
@@ -208,10 +227,12 @@ func nodeReports(
 		Folders: func() ([]string, []string) {
 			return node.FoldersUnder(cfg.roots), cfg.roots
 		},
-		Build:    nodeBuild(logger),
-		StateDir: stateDir,
-		Clock:    clock,
-		Logger:   logger,
+		Build:     build,
+		StateDir:  stateDir,
+		RunUnit:   runUnit,
+		UnitState: unitState,
+		Clock:     clock,
+		Logger:    logger,
 	}, nil
 }
 

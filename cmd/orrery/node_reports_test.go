@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os/exec"
@@ -121,6 +122,12 @@ func startNodeReports(t *testing.T, relayAddr string, clock *nodeReportClock) {
 		},
 		stateDir: t.TempDir(),
 		clock:    clock,
+		// The node runs as the build that the take test queues its UpdateOrrery for, so an item for it is answered on the
+		// target build. runUnit fails any install, so no test starts a real unit.
+		build: nodeTakeBuild,
+		runUnit: func(context.Context, string, []string) error {
+			return errors.New("node reports test runs no install")
+		},
 	}
 	shell, err := exec.LookPath("sh")
 	if err != nil {
