@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/accountroute"
 	"github.com/joshsymonds/orrery/internal/llmroutes"
+	"github.com/joshsymonds/orrery/internal/store"
 )
 
 // requestLimitBytes caps the request body the gateway holds in memory: 64 MiB. The body is buffered whole so it can be
@@ -41,6 +43,7 @@ const (
 	msgBodyUnreadable    = "gateway: the request body could not be read"
 	msgContextUnknown    = "gateway: the request names a context the route registry does not define"
 	msgRegistryInvalid   = "gateway: the route registry names a seat it does not define"
+	msgAccountUnresolved = "gateway: the account the request runs on could not be resolved"
 	msgSeatNotForwarded  = "gateway: the seat the request resolved to is not served yet"
 	msgCallerKeyRefused  = "gateway: the request does not present the caller key the seat requires"
 	msgSeatUpstreamBad   = "gateway: the seat's upstream is not an absolute http or https URL"
@@ -103,16 +106,22 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	res, route, err := g.routeRequest(r, snap, body, res)
+	if err != nil {
+		g.abort(r.Context(), w, http.StatusServiceUnavailable, errorTypeAPI, msgAccountUnresolved, err)
+		return
+	}
+
 	// An account pin is judged before the seat is served, so that a pin no loopback peer makes, or one that names no
 	// stored account or a seat other than forward, is refused before anything is sent upstream. A refused pin is empty,
-	// so the request is recorded under the default account.
+	// so the request is recorded under the account its directory resolves to.
 	pin, pinRefused := pinnedToken(r, res.Seat, snap.AccountTokens)
 
 	// A request that resolved to its seat is recorded in the ledger, including one the gateway refuses below: its row is
 	// started before anything is sent upstream, and finished once the answer is served. The answer goes through capture,
 	// which keeps it so that its usage can be read.
 	ledgerCtx := context.WithoutCancel(r.Context())
-	rec := g.startRecord(ledgerCtx, r.Header, body, res, pin, snap.Default)
+	rec := g.startRecord(ledgerCtx, r.Header, body, res, pin, route.Account)
 	capture := &answerCapture{ResponseWriter: w}
 	defer g.finishRecord(ledgerCtx, rec, capture)
 
@@ -139,7 +148,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.abort(r.Context(), capture, failure.status, failure.errType, failure.message, failure.err)
 			return
 		}
-		g.forward(capture, r, res.Seat, snap.Default, snap.AccountTokens, pin, rewritten)
+		g.forward(capture, r, res.Seat, route.Account, snap.AccountTokens, pin, rewritten)
 	case llmroutes.AuthInject:
 		g.inject(capture, r, res.Seat, body)
 	case llmroutes.AuthSigV4:
@@ -150,9 +159,39 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// routeRequest returns the seat a request is served through and the account its directory resolves to. A forward seat
+// is served through the seat of its account when that account is billed, since a billed account holds no token to send.
+// A request that pins an account itself keeps its forward seat, since the pinned account is the one it runs on. Any
+// other request keeps the seat its context chose. A failed directory read or a billed seat the registry does not define
+// is an error.
+func (g *Gateway) routeRequest(
+	r *http.Request,
+	snap *store.RoutesSnapshot,
+	body []byte,
+	res Resolution,
+) (Resolution, accountroute.Resolution, error) {
+	route, err := g.requestAccount(r, snap, body)
+	if err != nil {
+		return res, route, err
+	}
+
+	acct := snap.Accounts[route.Account]
+	pinned := len(r.Header.Values(accountPinHeader)) > 0
+	if res.Seat.AuthMode != llmroutes.AuthForward || acct.Kind != store.KindBilled || pinned {
+		return res, route, nil
+	}
+
+	served, err := servedBy(snap.Routes, res, acct.Seat)
+	if err != nil {
+		return res, route, err
+	}
+
+	return served, route, nil
+}
+
 // forward sends the request to the upstream a forward seat reaches and relays the upstream's answer. The caller's own
 // credential passes through untouched unless an account is named, whose token replaces it: the account the request
-// pinned, when it pinned one, and otherwise the default account.
+// pinned, when it pinned one, and otherwise the account its directory resolves to.
 func (g *Gateway) forward(
 	w http.ResponseWriter,
 	r *http.Request,
