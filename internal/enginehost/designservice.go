@@ -99,6 +99,12 @@ func (s *designService) CreateDesign(
 	if err != nil {
 		return nil, epicStoreError(err)
 	}
+	if err = s.designs.Store.AppendDesignLog(ctx, store.DesignLogLine{
+		Design: id, At: at.Unix(), Maker: store.LogMakerConversation, Session: conversation,
+		What: "created", IDs: []string{id}, Words: idea,
+	}); err != nil {
+		return nil, epicStoreError(err)
+	}
 	stored, err := s.read(ctx, id)
 	if err != nil {
 		return nil, err
@@ -160,6 +166,19 @@ func (s *designService) OrderDesign(
 	for _, after := range afters {
 		if err := s.designs.Store.AddDesignEdge(ctx, design, contract, after, s.designs.Now()); err != nil {
 			return nil, orderRefusal(err)
+		}
+	}
+	// An order with no after stores no edge, so it logs nothing.
+	if len(afters) > 0 {
+		session, err := s.callerSession(ctx, req.Header())
+		if err != nil {
+			return nil, err
+		}
+		if err = s.designs.Store.AppendDesignLog(ctx, store.DesignLogLine{
+			Design: design, At: s.designs.Now().Unix(), Maker: store.LogMakerConversation, Session: session,
+			What: "ordered", IDs: append([]string{contract}, afters...),
+		}); err != nil {
+			return nil, epicStoreError(err)
 		}
 	}
 	stored, err := s.read(ctx, design)
@@ -252,6 +271,17 @@ func (s *designService) writerSession(ctx context.Context, header http.Header) (
 	}
 	if !ok {
 		return "", refuseEpic(connect.CodePermissionDenied, "caller: resolves to no session")
+	}
+	return session, nil
+}
+
+// callerSession returns the sessions row the caller resolves to, or "" when it resolves to none. Unlike writerSession
+// it refuses no caller.
+func (s *designService) callerSession(ctx context.Context, header http.Header) (string, error) {
+	caller, _ := epicCallerOf(header)
+	session, _, err := s.designs.Store.CallerSession(ctx, caller)
+	if err != nil {
+		return "", epicStoreError(err)
 	}
 	return session, nil
 }

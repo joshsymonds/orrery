@@ -1781,6 +1781,26 @@ func (q *Queries) GetDesignQuestion(ctx context.Context, arg GetDesignQuestionPa
 	return i, err
 }
 
+const getDesignStep = `-- name: GetDesignStep :one
+SELECT step, design, kind, subject, repository, revision, delta, created FROM design_steps WHERE step = ?
+`
+
+func (q *Queries) GetDesignStep(ctx context.Context, step string) (DesignStep, error) {
+	row := q.db.QueryRowContext(ctx, getDesignStep, step)
+	var i DesignStep
+	err := row.Scan(
+		&i.Step,
+		&i.Design,
+		&i.Kind,
+		&i.Subject,
+		&i.Repository,
+		&i.Revision,
+		&i.Delta,
+		&i.Created,
+	)
+	return i, err
+}
+
 const getDueResume = `-- name: GetDueResume :one
 SELECT id, kind, target, resets, state, probe, since, attempt, blind, stuck, told, account, chain FROM due_resumes WHERE id = ?
 `
