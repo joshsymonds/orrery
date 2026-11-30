@@ -7,7 +7,7 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * PinsResolveRequest names the directories to resolve.
+ * PinsResolveRequest names the directory to resolve, and whether to resolve the directories around it too.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.PinsResolveRequest}
@@ -20,14 +20,12 @@ public  final class PinsResolveRequest extends
     PinsResolveRequestOrBuilder {
   private PinsResolveRequest() {
     dir_ = "";
-    parents_ = emptyProtobufList();
-    known_ = emptyProtobufList();
   }
   public static final int DIR_FIELD_NUMBER = 1;
   private java.lang.String dir_;
   /**
    * <pre>
-   * The directory a conversation runs in, which is resolved first.
+   * The directory a conversation runs in, which is resolved first: an absolute, clean path.
    * </pre>
    *
    * <code>string dir = 1 [json_name = "dir"];</code>
@@ -39,7 +37,7 @@ public  final class PinsResolveRequest extends
   }
   /**
    * <pre>
-   * The directory a conversation runs in, which is resolved first.
+   * The directory a conversation runs in, which is resolved first: an absolute, clean path.
    * </pre>
    *
    * <code>string dir = 1 [json_name = "dir"];</code>
@@ -52,7 +50,7 @@ public  final class PinsResolveRequest extends
   }
   /**
    * <pre>
-   * The directory a conversation runs in, which is resolved first.
+   * The directory a conversation runs in, which is resolved first: an absolute, clean path.
    * </pre>
    *
    * <code>string dir = 1 [json_name = "dir"];</code>
@@ -66,7 +64,7 @@ public  final class PinsResolveRequest extends
   }
   /**
    * <pre>
-   * The directory a conversation runs in, which is resolved first.
+   * The directory a conversation runs in, which is resolved first: an absolute, clean path.
    * </pre>
    *
    * <code>string dir = 1 [json_name = "dir"];</code>
@@ -77,7 +75,7 @@ public  final class PinsResolveRequest extends
   }
   /**
    * <pre>
-   * The directory a conversation runs in, which is resolved first.
+   * The directory a conversation runs in, which is resolved first: an absolute, clean path.
    * </pre>
    *
    * <code>string dir = 1 [json_name = "dir"];</code>
@@ -91,261 +89,85 @@ public  final class PinsResolveRequest extends
   }
 
   public static final int PARENTS_FIELD_NUMBER = 2;
-  private com.google.protobuf.Internal.ProtobufList<java.lang.String> parents_;
+  private boolean parents_;
   /**
    * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
+   * Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+   * outside the home directory has no parents.
    * </pre>
    *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @return A list containing the parents.
+   * <code>bool parents = 2 [json_name = "parents"];</code>
+   * @return The parents.
    */
   @java.lang.Override
-  public java.util.List<java.lang.String> getParentsList() {
+  public boolean getParents() {
     return parents_;
   }
   /**
    * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
+   * Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+   * outside the home directory has no parents.
    * </pre>
    *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @return The count of parents.
-   */
-  @java.lang.Override
-  public int getParentsCount() {
-    return parents_.size();
-  }
-  /**
-   * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
-   * </pre>
-   *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @param index The index of the element to return.
-   * @return The parents at the given index.
-   */
-  @java.lang.Override
-  public java.lang.String getParents(int index) {
-    return parents_.get(index);
-  }
-  /**
-   * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
-   * </pre>
-   *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @param index The index of the value to return.
-   * @return The bytes of the parents at the given index.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getParentsBytes(int index) {
-    return com.google.protobuf.ByteString.copyFromUtf8(
-        parents_.get(index));
-  }
-  private void ensureParentsIsMutable() {
-    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
-        parents_;  if (!tmp.isModifiable()) {
-      parents_ =
-          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
-     }
-  }
-  /**
-   * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
-   * </pre>
-   *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @param index The index to set the value at.
+   * <code>bool parents = 2 [json_name = "parents"];</code>
    * @param value The parents to set.
    */
-  private void setParents(
-      int index, java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-    ensureParentsIsMutable();
-    parents_.set(index, value);
+  private void setParents(boolean value) {
+    
+    parents_ = value;
   }
   /**
    * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
+   * Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+   * outside the home directory has no parents.
    * </pre>
    *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @param value The parents to add.
-   */
-  private void addParents(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-    ensureParentsIsMutable();
-    parents_.add(value);
-  }
-  /**
-   * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
-   * </pre>
-   *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @param values The parents to add.
-   */
-  private void addAllParents(
-      java.lang.Iterable<java.lang.String> values) {
-    ensureParentsIsMutable();
-    com.google.protobuf.AbstractMessageLite.addAll(
-        values, parents_);
-  }
-  /**
-   * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
-   * </pre>
-   *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
+   * <code>bool parents = 2 [json_name = "parents"];</code>
    */
   private void clearParents() {
-    parents_ = emptyProtobufList();
-  }
-  /**
-   * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
-   * </pre>
-   *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @param value The bytes of the parents to add.
-   */
-  private void addParentsBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    ensureParentsIsMutable();
-    parents_.add(value.toStringUtf8());
+
+    parents_ = false;
   }
 
   public static final int KNOWN_FIELD_NUMBER = 3;
-  private com.google.protobuf.Internal.ProtobufList<java.lang.String> known_;
+  private boolean known_;
   /**
    * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
+   * Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+   * directories, and the directories of the pins.
    * </pre>
    *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @return A list containing the known.
+   * <code>bool known = 3 [json_name = "known"];</code>
+   * @return The known.
    */
   @java.lang.Override
-  public java.util.List<java.lang.String> getKnownList() {
+  public boolean getKnown() {
     return known_;
   }
   /**
    * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
+   * Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+   * directories, and the directories of the pins.
    * </pre>
    *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @return The count of known.
-   */
-  @java.lang.Override
-  public int getKnownCount() {
-    return known_.size();
-  }
-  /**
-   * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
-   * </pre>
-   *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @param index The index of the element to return.
-   * @return The known at the given index.
-   */
-  @java.lang.Override
-  public java.lang.String getKnown(int index) {
-    return known_.get(index);
-  }
-  /**
-   * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
-   * </pre>
-   *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @param index The index of the value to return.
-   * @return The bytes of the known at the given index.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getKnownBytes(int index) {
-    return com.google.protobuf.ByteString.copyFromUtf8(
-        known_.get(index));
-  }
-  private void ensureKnownIsMutable() {
-    com.google.protobuf.Internal.ProtobufList<java.lang.String> tmp =
-        known_;  if (!tmp.isModifiable()) {
-      known_ =
-          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
-     }
-  }
-  /**
-   * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
-   * </pre>
-   *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @param index The index to set the value at.
+   * <code>bool known = 3 [json_name = "known"];</code>
    * @param value The known to set.
    */
-  private void setKnown(
-      int index, java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-    ensureKnownIsMutable();
-    known_.set(index, value);
+  private void setKnown(boolean value) {
+    
+    known_ = value;
   }
   /**
    * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
+   * Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+   * directories, and the directories of the pins.
    * </pre>
    *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @param value The known to add.
-   */
-  private void addKnown(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-    ensureKnownIsMutable();
-    known_.add(value);
-  }
-  /**
-   * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
-   * </pre>
-   *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @param values The known to add.
-   */
-  private void addAllKnown(
-      java.lang.Iterable<java.lang.String> values) {
-    ensureKnownIsMutable();
-    com.google.protobuf.AbstractMessageLite.addAll(
-        values, known_);
-  }
-  /**
-   * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
-   * </pre>
-   *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
+   * <code>bool known = 3 [json_name = "known"];</code>
    */
   private void clearKnown() {
-    known_ = emptyProtobufList();
-  }
-  /**
-   * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
-   * </pre>
-   *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @param value The bytes of the known to add.
-   */
-  private void addKnownBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    ensureKnownIsMutable();
-    known_.add(value.toStringUtf8());
+
+    known_ = false;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.PinsResolveRequest parseFrom(
@@ -433,7 +255,7 @@ public  final class PinsResolveRequest extends
 
   /**
    * <pre>
-   * PinsResolveRequest names the directories to resolve.
+   * PinsResolveRequest names the directory to resolve, and whether to resolve the directories around it too.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.PinsResolveRequest}
@@ -451,7 +273,7 @@ public  final class PinsResolveRequest extends
 
     /**
      * <pre>
-     * The directory a conversation runs in, which is resolved first.
+     * The directory a conversation runs in, which is resolved first: an absolute, clean path.
      * </pre>
      *
      * <code>string dir = 1 [json_name = "dir"];</code>
@@ -463,7 +285,7 @@ public  final class PinsResolveRequest extends
     }
     /**
      * <pre>
-     * The directory a conversation runs in, which is resolved first.
+     * The directory a conversation runs in, which is resolved first: an absolute, clean path.
      * </pre>
      *
      * <code>string dir = 1 [json_name = "dir"];</code>
@@ -476,7 +298,7 @@ public  final class PinsResolveRequest extends
     }
     /**
      * <pre>
-     * The directory a conversation runs in, which is resolved first.
+     * The directory a conversation runs in, which is resolved first: an absolute, clean path.
      * </pre>
      *
      * <code>string dir = 1 [json_name = "dir"];</code>
@@ -491,7 +313,7 @@ public  final class PinsResolveRequest extends
     }
     /**
      * <pre>
-     * The directory a conversation runs in, which is resolved first.
+     * The directory a conversation runs in, which is resolved first: an absolute, clean path.
      * </pre>
      *
      * <code>string dir = 1 [json_name = "dir"];</code>
@@ -504,7 +326,7 @@ public  final class PinsResolveRequest extends
     }
     /**
      * <pre>
-     * The directory a conversation runs in, which is resolved first.
+     * The directory a conversation runs in, which is resolved first: an absolute, clean path.
      * </pre>
      *
      * <code>string dir = 1 [json_name = "dir"];</code>
@@ -520,109 +342,39 @@ public  final class PinsResolveRequest extends
 
     /**
      * <pre>
-     * The parent directories of dir, which are resolved after it, in the order given.
+     * Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+     * outside the home directory has no parents.
      * </pre>
      *
-     * <code>repeated string parents = 2 [json_name = "parents"];</code>
-     * @return A list containing the parents.
+     * <code>bool parents = 2 [json_name = "parents"];</code>
+     * @return The parents.
      */
     @java.lang.Override
-    public java.util.List<java.lang.String>
-        getParentsList() {
-      return java.util.Collections.unmodifiableList(
-          instance.getParentsList());
+    public boolean getParents() {
+      return instance.getParents();
     }
     /**
      * <pre>
-     * The parent directories of dir, which are resolved after it, in the order given.
+     * Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+     * outside the home directory has no parents.
      * </pre>
      *
-     * <code>repeated string parents = 2 [json_name = "parents"];</code>
-     * @return The count of parents.
-     */
-    @java.lang.Override
-    public int getParentsCount() {
-      return instance.getParentsCount();
-    }
-    /**
-     * <pre>
-     * The parent directories of dir, which are resolved after it, in the order given.
-     * </pre>
-     *
-     * <code>repeated string parents = 2 [json_name = "parents"];</code>
-     * @param index The index of the element to return.
-     * @return The parents at the given index.
-     */
-    @java.lang.Override
-    public java.lang.String getParents(int index) {
-      return instance.getParents(index);
-    }
-    /**
-     * <pre>
-     * The parent directories of dir, which are resolved after it, in the order given.
-     * </pre>
-     *
-     * <code>repeated string parents = 2 [json_name = "parents"];</code>
-     * @param index The index of the value to return.
-     * @return The bytes of the parents at the given index.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getParentsBytes(int index) {
-      return instance.getParentsBytes(index);
-    }
-    /**
-     * <pre>
-     * The parent directories of dir, which are resolved after it, in the order given.
-     * </pre>
-     *
-     * <code>repeated string parents = 2 [json_name = "parents"];</code>
-     * @param index The index to set the value at.
+     * <code>bool parents = 2 [json_name = "parents"];</code>
      * @param value The parents to set.
      * @return This builder for chaining.
      */
-    public Builder setParents(
-        int index, java.lang.String value) {
+    public Builder setParents(boolean value) {
       copyOnWrite();
-      instance.setParents(index, value);
+      instance.setParents(value);
       return this;
     }
     /**
      * <pre>
-     * The parent directories of dir, which are resolved after it, in the order given.
+     * Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+     * outside the home directory has no parents.
      * </pre>
      *
-     * <code>repeated string parents = 2 [json_name = "parents"];</code>
-     * @param value The parents to add.
-     * @return This builder for chaining.
-     */
-    public Builder addParents(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.addParents(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The parent directories of dir, which are resolved after it, in the order given.
-     * </pre>
-     *
-     * <code>repeated string parents = 2 [json_name = "parents"];</code>
-     * @param values The parents to add.
-     * @return This builder for chaining.
-     */
-    public Builder addAllParents(
-        java.lang.Iterable<java.lang.String> values) {
-      copyOnWrite();
-      instance.addAllParents(values);
-      return this;
-    }
-    /**
-     * <pre>
-     * The parent directories of dir, which are resolved after it, in the order given.
-     * </pre>
-     *
-     * <code>repeated string parents = 2 [json_name = "parents"];</code>
+     * <code>bool parents = 2 [json_name = "parents"];</code>
      * @return This builder for chaining.
      */
     public Builder clearParents() {
@@ -630,147 +382,47 @@ public  final class PinsResolveRequest extends
       instance.clearParents();
       return this;
     }
-    /**
-     * <pre>
-     * The parent directories of dir, which are resolved after it, in the order given.
-     * </pre>
-     *
-     * <code>repeated string parents = 2 [json_name = "parents"];</code>
-     * @param value The bytes of the parents to add.
-     * @return This builder for chaining.
-     */
-    public Builder addParentsBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.addParentsBytes(value);
-      return this;
-    }
 
     /**
      * <pre>
-     * The other directories orrery knows, which are resolved after the parents, in the order given.
+     * Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+     * directories, and the directories of the pins.
      * </pre>
      *
-     * <code>repeated string known = 3 [json_name = "known"];</code>
-     * @return A list containing the known.
+     * <code>bool known = 3 [json_name = "known"];</code>
+     * @return The known.
      */
     @java.lang.Override
-    public java.util.List<java.lang.String>
-        getKnownList() {
-      return java.util.Collections.unmodifiableList(
-          instance.getKnownList());
+    public boolean getKnown() {
+      return instance.getKnown();
     }
     /**
      * <pre>
-     * The other directories orrery knows, which are resolved after the parents, in the order given.
+     * Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+     * directories, and the directories of the pins.
      * </pre>
      *
-     * <code>repeated string known = 3 [json_name = "known"];</code>
-     * @return The count of known.
-     */
-    @java.lang.Override
-    public int getKnownCount() {
-      return instance.getKnownCount();
-    }
-    /**
-     * <pre>
-     * The other directories orrery knows, which are resolved after the parents, in the order given.
-     * </pre>
-     *
-     * <code>repeated string known = 3 [json_name = "known"];</code>
-     * @param index The index of the element to return.
-     * @return The known at the given index.
-     */
-    @java.lang.Override
-    public java.lang.String getKnown(int index) {
-      return instance.getKnown(index);
-    }
-    /**
-     * <pre>
-     * The other directories orrery knows, which are resolved after the parents, in the order given.
-     * </pre>
-     *
-     * <code>repeated string known = 3 [json_name = "known"];</code>
-     * @param index The index of the value to return.
-     * @return The bytes of the known at the given index.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getKnownBytes(int index) {
-      return instance.getKnownBytes(index);
-    }
-    /**
-     * <pre>
-     * The other directories orrery knows, which are resolved after the parents, in the order given.
-     * </pre>
-     *
-     * <code>repeated string known = 3 [json_name = "known"];</code>
-     * @param index The index to set the value at.
+     * <code>bool known = 3 [json_name = "known"];</code>
      * @param value The known to set.
      * @return This builder for chaining.
      */
-    public Builder setKnown(
-        int index, java.lang.String value) {
+    public Builder setKnown(boolean value) {
       copyOnWrite();
-      instance.setKnown(index, value);
+      instance.setKnown(value);
       return this;
     }
     /**
      * <pre>
-     * The other directories orrery knows, which are resolved after the parents, in the order given.
+     * Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+     * directories, and the directories of the pins.
      * </pre>
      *
-     * <code>repeated string known = 3 [json_name = "known"];</code>
-     * @param value The known to add.
-     * @return This builder for chaining.
-     */
-    public Builder addKnown(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.addKnown(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The other directories orrery knows, which are resolved after the parents, in the order given.
-     * </pre>
-     *
-     * <code>repeated string known = 3 [json_name = "known"];</code>
-     * @param values The known to add.
-     * @return This builder for chaining.
-     */
-    public Builder addAllKnown(
-        java.lang.Iterable<java.lang.String> values) {
-      copyOnWrite();
-      instance.addAllKnown(values);
-      return this;
-    }
-    /**
-     * <pre>
-     * The other directories orrery knows, which are resolved after the parents, in the order given.
-     * </pre>
-     *
-     * <code>repeated string known = 3 [json_name = "known"];</code>
+     * <code>bool known = 3 [json_name = "known"];</code>
      * @return This builder for chaining.
      */
     public Builder clearKnown() {
       copyOnWrite();
       instance.clearKnown();
-      return this;
-    }
-    /**
-     * <pre>
-     * The other directories orrery knows, which are resolved after the parents, in the order given.
-     * </pre>
-     *
-     * <code>repeated string known = 3 [json_name = "known"];</code>
-     * @param value The bytes of the known to add.
-     * @return This builder for chaining.
-     */
-    public Builder addKnownBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.addKnownBytes(value);
       return this;
     }
 
@@ -795,8 +447,8 @@ public  final class PinsResolveRequest extends
             "known_",
           };
           java.lang.String info =
-              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0002\u0000\u0001\u0208\u0002\u021a" +
-              "\u0003\u021a";
+              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u0208\u0002\u0007" +
+              "\u0003\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

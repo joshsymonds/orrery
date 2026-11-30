@@ -11183,6 +11183,33 @@ func (q *Queries) ListHostSessions(ctx context.Context, host string) ([]Session,
 	return items, nil
 }
 
+const listHostStepWorkspaces = `-- name: ListHostStepWorkspaces :many
+SELECT workspace FROM steps WHERE host = ? AND workspace <> '' ORDER BY id
+`
+
+func (q *Queries) ListHostStepWorkspaces(ctx context.Context, host string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listHostStepWorkspaces, host)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var workspace string
+		if err := rows.Scan(&workspace); err != nil {
+			return nil, err
+		}
+		items = append(items, workspace)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKnownDirs = `-- name: ListKnownDirs :many
 SELECT known.dir FROM (
     SELECT sessions.dir AS dir, CAST(sessions.changed AS INTEGER) AS at FROM sessions

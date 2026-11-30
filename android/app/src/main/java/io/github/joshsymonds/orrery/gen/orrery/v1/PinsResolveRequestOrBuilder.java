@@ -12,7 +12,7 @@ public interface PinsResolveRequestOrBuilder extends
 
   /**
    * <pre>
-   * The directory a conversation runs in, which is resolved first.
+   * The directory a conversation runs in, which is resolved first: an absolute, clean path.
    * </pre>
    *
    * <code>string dir = 1 [json_name = "dir"];</code>
@@ -21,7 +21,7 @@ public interface PinsResolveRequestOrBuilder extends
   java.lang.String getDir();
   /**
    * <pre>
-   * The directory a conversation runs in, which is resolved first.
+   * The directory a conversation runs in, which is resolved first: an absolute, clean path.
    * </pre>
    *
    * <code>string dir = 1 [json_name = "dir"];</code>
@@ -32,83 +32,23 @@ public interface PinsResolveRequestOrBuilder extends
 
   /**
    * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
+   * Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+   * outside the home directory has no parents.
    * </pre>
    *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @return A list containing the parents.
+   * <code>bool parents = 2 [json_name = "parents"];</code>
+   * @return The parents.
    */
-  java.util.List<java.lang.String>
-      getParentsList();
-  /**
-   * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
-   * </pre>
-   *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @return The count of parents.
-   */
-  int getParentsCount();
-  /**
-   * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
-   * </pre>
-   *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @param index The index of the element to return.
-   * @return The parents at the given index.
-   */
-  java.lang.String getParents(int index);
-  /**
-   * <pre>
-   * The parent directories of dir, which are resolved after it, in the order given.
-   * </pre>
-   *
-   * <code>repeated string parents = 2 [json_name = "parents"];</code>
-   * @param index The index of the element to return.
-   * @return The parents at the given index.
-   */
-  com.google.protobuf.ByteString
-      getParentsBytes(int index);
+  boolean getParents();
 
   /**
    * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
+   * Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+   * directories, and the directories of the pins.
    * </pre>
    *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @return A list containing the known.
+   * <code>bool known = 3 [json_name = "known"];</code>
+   * @return The known.
    */
-  java.util.List<java.lang.String>
-      getKnownList();
-  /**
-   * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
-   * </pre>
-   *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @return The count of known.
-   */
-  int getKnownCount();
-  /**
-   * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
-   * </pre>
-   *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @param index The index of the element to return.
-   * @return The known at the given index.
-   */
-  java.lang.String getKnown(int index);
-  /**
-   * <pre>
-   * The other directories orrery knows, which are resolved after the parents, in the order given.
-   * </pre>
-   *
-   * <code>repeated string known = 3 [json_name = "known"];</code>
-   * @param index The index of the element to return.
-   * @return The known at the given index.
-   */
-  com.google.protobuf.ByteString
-      getKnownBytes(int index);
+  boolean getKnown();
 }

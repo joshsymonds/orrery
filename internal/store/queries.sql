@@ -2513,6 +2513,9 @@ DELETE FROM account_pins WHERE dir = ?;
 -- name: ListConversationDirs :many
 SELECT dir FROM sessions WHERE host = ? AND kind IN ('', 'engine') AND dir <> '' ORDER BY id;
 
+-- name: ListHostStepWorkspaces :many
+SELECT workspace FROM steps WHERE host = ? AND workspace <> '' ORDER BY id;
+
 -- name: DeleteRouteBindings :exec
 DELETE FROM route_bindings;
 

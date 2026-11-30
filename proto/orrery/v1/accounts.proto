@@ -498,16 +498,18 @@ message PinsRemoveRequest {
 // PinsRemoveResponse acknowledges a removal. It has no fields.
 message PinsRemoveResponse {}
 
-// PinsResolveRequest names the directories to resolve.
+// PinsResolveRequest names the directory to resolve, and whether to resolve the directories around it too.
 message PinsResolveRequest {
-  // The directory a conversation runs in, which is resolved first.
+  // The directory a conversation runs in, which is resolved first: an absolute, clean path.
   string dir = 1;
 
-  // The parent directories of dir, which are resolved after it, in the order given.
-  repeated string parents = 2;
+  // Whether to resolve each parent of dir up to the serving user's home directory, after dir, nearest first. A dir
+  // outside the home directory has no parents.
+  bool parents = 2;
 
-  // The other directories orrery knows, which are resolved after the parents, in the order given.
-  repeated string known = 3;
+  // Whether to resolve every directory the serving host knows, after the parents: its pane, headless and step
+  // directories, and the directories of the pins.
+  bool known = 3;
 }
 
 // PinsResolveResponse carries one entry for each directory the request named.
@@ -531,8 +533,9 @@ message PinsResolveEntry {
   // Whether the directory has a pin of its own.
   bool pinned = 4;
 
-  // Whether removing the directory's own pin would send its requests to another account.
-  bool moves = 5;
+  // The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+  // them now; 0 when the directory has a pin of its own.
+  int64 moves = 5;
 
   // The failover account the directory's requests would take while its account is limited, empty when none has
   // headroom on the claim or when the account is not limited.

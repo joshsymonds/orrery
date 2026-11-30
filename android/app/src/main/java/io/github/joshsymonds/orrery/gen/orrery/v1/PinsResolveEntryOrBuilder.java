@@ -82,13 +82,14 @@ public interface PinsResolveEntryOrBuilder extends
 
   /**
    * <pre>
-   * Whether removing the directory's own pin would send its requests to another account.
+   * The number of the serving host's conversations a pin on the directory would take from the pin or default holding
+   * them now; 0 when the directory has a pin of its own.
    * </pre>
    *
-   * <code>bool moves = 5 [json_name = "moves"];</code>
+   * <code>int64 moves = 5 [json_name = "moves"];</code>
    * @return The moves.
    */
-  boolean getMoves();
+  long getMoves();
 
   /**
    * <pre>

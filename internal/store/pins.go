@@ -157,8 +157,8 @@ func (s *Store) SetDefault(ctx context.Context, account string) error {
 	})
 }
 
-// PinsSnapshot is what Pins.List reads: every pin in directory order, the default account, and the directory of each
-// conversation the serving host holds that has a directory stored.
+// PinsSnapshot is what Pins.List and Pins.Resolve read: every pin in directory order, the default account, the directory
+// of each conversation the serving host holds that has a directory stored, and the workspace of each step the host runs.
 type PinsSnapshot struct {
 	// Pins holds every pin, ordered by directory.
 	Pins []accountroute.Pin
@@ -169,11 +169,15 @@ type PinsSnapshot struct {
 	// ConversationDirs holds the stored directory of each conversation the host holds: each pane and headless session
 	// that names the host and has a directory, in id order.
 	ConversationDirs []string
+
+	// StepDirs holds the workspace of each step the host runs that has one, in id order. A step's worktree is not a
+	// directory a pin holds, so it is left out.
+	StepDirs []string
 }
 
-// PinsSnapshot reads the pins, the default account and the conversation directories of host in one read transaction.
-// It returns an error that matches ErrUnavailable when the file is missing or the database is busy. It never writes
-// the database.
+// PinsSnapshot reads the pins, the default account, the conversation directories and the step workspaces of host in one
+// read transaction. It returns an error that matches ErrUnavailable when the file is missing or the database is busy. It
+// never writes the database.
 func (r *Reader) PinsSnapshot(ctx context.Context, host string) (PinsSnapshot, error) {
 	var snap PinsSnapshot
 	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
@@ -184,7 +188,8 @@ func (r *Reader) PinsSnapshot(ctx context.Context, host string) (PinsSnapshot, e
 	return snap, err
 }
 
-// readPinsSnapshot returns the pins, the default account and the conversation directories of host, read with queries.
+// readPinsSnapshot returns the pins, the default account, the conversation directories and the step workspaces of host,
+// read with queries.
 func readPinsSnapshot(ctx context.Context, queries *sqlcgen.Queries, host string) (PinsSnapshot, error) {
 	rows, err := queries.ListAccountPins(ctx)
 	if err != nil {
@@ -202,5 +207,9 @@ func readPinsSnapshot(ctx context.Context, queries *sqlcgen.Queries, host string
 	if err != nil {
 		return PinsSnapshot{}, fmt.Errorf("list conversation dirs: %w", err)
 	}
-	return PinsSnapshot{Pins: pins, Default: defaultAccount, ConversationDirs: dirs}, nil
+	stepDirs, err := queries.ListHostStepWorkspaces(ctx, host)
+	if err != nil {
+		return PinsSnapshot{}, fmt.Errorf("list step workspaces: %w", err)
+	}
+	return PinsSnapshot{Pins: pins, Default: defaultAccount, ConversationDirs: dirs, StepDirs: stepDirs}, nil
 }
