@@ -1079,6 +1079,49 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "choices": {
+          "description": "the options the owner may choose between, each with its description; give either options or choices, not both",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "description": "what the option means for the design",
+                "type": "string"
+              },
+              "label": {
+                "description": "the option's label, as the owner picks it",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "concerns": {
+          "description": "the contract rows the question concerns, each by its contract and row id",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "contract": {
+                "description": "the id of the contract the row belongs to",
+                "type": "string"
+              },
+              "row": {
+                "description": "the row's id within the contract",
+                "type": "string"
+              }
+            },
+            "required": [
+              "contract",
+              "row"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "contract": {
           "description": "the contract the question concerns, or empty",
           "type": "string"
@@ -1088,11 +1131,15 @@
           "type": "string"
         },
         "options": {
-          "description": "the options the owner may choose between",
+          "description": "the options the owner may choose between, as bare labels; give either options or choices, not both",
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "reason": {
+          "description": "why the planner recommends the recommendation",
+          "type": "string"
         },
         "recommendation": {
           "description": "the option the planner recommends",
@@ -1106,7 +1153,6 @@
       "required": [
         "design",
         "text",
-        "options",
         "recommendation"
       ],
       "type": "object"
