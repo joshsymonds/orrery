@@ -7,10 +7,18 @@ import type { Row } from "./rows";
 import { lastPathElement } from "./titleparts";
 import type { EpicNode, Project } from "./tree";
 
-// noticeKey names a notice's key as one string over all five fields in order, so a key that sets a different field is a
-// different notice. It is the same string web/src/notices.tsx names a key by.
+// noticeKey names a notice's key as one string over all six fields in order, so a key that sets a different field is a
+// different notice, and two account questions under different accounts are two notices. It is the same string
+// web/src/notices.tsx names a key by.
 export function noticeKey(key: NoticeKey | undefined): string {
-  return JSON.stringify([key?.pane ?? "", key?.session ?? "", key?.epic ?? "", key?.limit ?? "", key?.alert ?? ""]);
+  return JSON.stringify([
+    key?.pane ?? "",
+    key?.session ?? "",
+    key?.epic ?? "",
+    key?.limit ?? "",
+    key?.alert ?? "",
+    key?.account ?? "",
+  ]);
 }
 
 // NoticeFields is what a notice says: what it is about, its state, its server title and the block of its epic it opens on.
@@ -66,10 +74,12 @@ const rowTones: Record<string, NoticeTone> = { [stateWaiting]: "attention", fail
 // ("tidepool · session 1a2b3c4d", "tidepool · rota:2"). A title without it is the notice's own words.
 const keySeparator = " · ";
 
-// The notice's subject: the epic it is about, a pane or session row, a usage limit, or otherwise an alert.
+// The notice's subject: the epic it is about, a pane or session row, a usage limit or an account's limit question, or
+// otherwise an alert.
 type NoticeSubject = "epic" | "row" | "limit" | "alert";
 
-// subjectOf is the subject a notice's key names. A key that names none of the others is an alert.
+// subjectOf is the subject a notice's key names. A limit question is keyed by its account, and draws as a limit. A key
+// that names none of the others is an alert.
 function subjectOf(key: NoticeKey | undefined): NoticeSubject {
   if (key?.epic) {
     return "epic";
@@ -77,7 +87,7 @@ function subjectOf(key: NoticeKey | undefined): NoticeSubject {
   if (key?.pane || key?.session) {
     return "row";
   }
-  return key?.limit ? "limit" : "alert";
+  return key?.limit || key?.account ? "limit" : "alert";
 }
 
 // epicNodeOf finds the listed epic whose id is id, among the conversations in the tree, with the ended epics folded under
@@ -121,8 +131,8 @@ function epicLead(node: EpicNode): NoticeLead {
 // (bad). A pane's or session's is led by its state glyph and its state's word, and names the directory its listed row runs
 // in, or the title before its separator when no listed row names one; a title the server sends with no separator is the
 // notice's own words, which it reads in place of the state's word. It waits on the owner while it reports waiting and its
-// listed row is not quiet, and a failure is bad. A limit is led by a clock and is live, and an alert by a bell and is bad,
-// and each reads its title. A session's id never appears.
+// listed row is not quiet, and a failure is bad. A limit, or an account's limit question, is led by a clock and is live,
+// and an alert by a bell and is bad, and each reads its title. A session's id never appears.
 export function noticeHead(notice: NoticeFields, projects: readonly Project[], rows: readonly Row[]): NoticeHead {
   const key = notice.key;
   switch (subjectOf(key)) {
@@ -168,8 +178,8 @@ export type NoticeAct = "Open the conversation" | "Answer" | "Read" | "Open" | n
 
 // noticeAct is the control a notice draws. A pane or session waiting on you opens its conversation, where it asks; one whose
 // listed row is waiting but does not wait on you (quietRow) is opened, as the inbox draws that row quiet. An epic whose block
-// is a question is answered on its page, and one whose block is a contract is read. A limit and an alert have none.
-// Anything else is opened.
+// is a question is answered on its page, and one whose block is a contract is read. A limit, an account's limit question
+// and an alert have none. Anything else is opened.
 export function noticeAct(notice: NoticeFields, rows: readonly Row[]): NoticeAct {
   switch (subjectOf(notice.key)) {
     case "epic":
