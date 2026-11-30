@@ -21,11 +21,14 @@ const (
 	dueKindEpic = "epic"
 )
 
-// DueStore reads the due rows and settles them. *store.Store satisfies it.
+// DueStore reads the due rows and settles them, and reads the standing waits and checks each one that is due. *store.Store
+// satisfies it.
 type DueStore interface {
 	DueResumes(ctx context.Context) ([]store.DueResume, error)
 	CloseDueResume(ctx context.Context, id string) error
 	ResumeDueEpic(ctx context.Context, id string) (bool, error)
+	StandingWaits(ctx context.Context) ([]store.Wait, error)
+	CheckWait(ctx context.Context, epic string, seq int64, at time.Time) (time.Time, bool, error)
 }
 
 // DueSteps resumes the limited step with id for the usage limit that resets at resets. *Steps satisfies it.
@@ -33,14 +36,16 @@ type DueSteps interface {
 	AutoResume(ctx context.Context, id string, resets time.Time) error
 }
 
-// DuePassConfig configures DuePass. Store reads and settles the due rows, Steps resumes the limited steps, Now is the
-// clock, NewTimer arms a timer that sends on its channel once, after a duration, and returns the timer's stop, and Logger
-// logs a failed resume or close. A nil NewTimer wraps time.NewTimer, and a nil Logger discards.
+// DuePassConfig configures DuePass. Store reads and settles the due rows and checks the standing waits, Steps resumes the
+// limited steps, Now is the clock, NewTimer arms a timer that sends on its channel once, after a duration, and returns the
+// timer's stop, Checked is called with the epics whose waits a pass checked, and Logger logs a failed resume, close or
+// check. A nil NewTimer wraps time.NewTimer, a nil Checked does nothing, and a nil Logger discards.
 type DuePassConfig struct {
 	Store    DueStore
 	Steps    DueSteps
 	Now      func() time.Time
 	NewTimer func(time.Duration) (<-chan time.Time, func() bool)
+	Checked  func(epics []string)
 	Logger   *slog.Logger
 }
 
@@ -61,6 +66,9 @@ func NewDuePass(cfg DuePassConfig) *DuePass {
 			timer := time.NewTimer(d)
 			return timer.C, timer.Stop
 		}
+	}
+	if cfg.Checked == nil {
+		cfg.Checked = func([]string) {}
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -133,8 +141,8 @@ func (d *DuePass) Pass(ctx context.Context) {
 }
 
 // pass is Pass. It also returns the earliest moment a pass is next needed, and whether there is one: the moment of each
-// row still before its time, and now plus dueRetry for each row it leaves due on a gate or a logged error, or when the
-// read fails.
+// row still before its time, the next check of each standing wait (see checkWaits), and now plus dueRetry for each row it
+// leaves due on a gate or a logged error, or when the read fails.
 func (d *DuePass) pass(ctx context.Context) (time.Time, bool) {
 	defer d.calls.enter()()
 	now := d.cfg.Now()
@@ -163,7 +171,40 @@ func (d *DuePass) pass(ctx context.Context) (time.Time, bool) {
 			next.add(now.Add(dueRetry))
 		}
 	}
+	d.checkWaits(ctx, now, &next)
 	return next.at, next.set
+}
+
+// checkWaits checks each standing wait whose next check is not after now, and adds to next the moment each wait is next
+// checked. A check that the store makes is reported to Checked with its epic, once for the pass. A wait that ended or was
+// replaced before its check is not standing, so no check is made and nothing is added for it. A failed read or check is
+// logged, and adds now plus dueRetry, so the wait is checked again on the next pass.
+func (d *DuePass) checkWaits(ctx context.Context, now time.Time, next *dueMoment) {
+	waits, readErr := d.cfg.Store.StandingWaits(ctx)
+	if readErr != nil {
+		d.cfg.Logger.ErrorContext(ctx, "read standing waits", "error", readErr)
+		next.add(now.Add(dueRetry))
+		return
+	}
+	var checked []string
+	for _, wait := range waits {
+		if now.Before(wait.NextCheck) {
+			next.add(wait.NextCheck)
+			continue
+		}
+		moment, fired, err := d.cfg.Store.CheckWait(ctx, wait.Epic, wait.Seq, now)
+		switch {
+		case err != nil:
+			d.cfg.Logger.ErrorContext(ctx, "check wait", "epic", wait.Epic, "seq", wait.Seq, "error", err)
+			next.add(now.Add(dueRetry))
+		case fired:
+			next.add(moment)
+			checked = append(checked, wait.Epic)
+		}
+	}
+	if len(checked) > 0 {
+		d.cfg.Checked(checked)
+	}
 }
 
 // dueMoment is the earliest moment a pass is next needed, once one is added.

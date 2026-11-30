@@ -545,3 +545,91 @@ func retryWaitingEpic(ctx context.Context, queries *sqlcgen.Queries, epic string
 	)
 	return insertTrigger(ctx, queries, epic, fmt.Sprintf("wait-retry:%d", wait.Seq), cause, at)
 }
+
+// waitCheckLabel starts the id of the trigger a wait check adds: wait-check:<seq>:<n>.
+const waitCheckLabel = "wait-check"
+
+// CheckWait runs the check of the standing wait seq of epic at at, in one write. A wait that is not standing, or that is
+// not seq, is not checked and writes nothing, so it returns false. A check counts one more check, and moves the next check
+// to the stored next check plus one interval, or to at plus one interval when that first would not be after at, so a check
+// due in the past fires once. It adds the pending trigger wait-check:<seq>:<n>, with n the checks the wait had plus one,
+// whose cause is waitCheckCause. It returns the next check it moved the wait to, and true when it checked.
+func (s *Store) CheckWait(ctx context.Context, epic string, seq int64, at time.Time) (time.Time, bool, error) {
+	var next time.Time
+	var checked bool
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var err error
+		next, checked, err = checkStandingWait(ctx, queries, epic, seq, at)
+		return err
+	})
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return next, checked, nil
+}
+
+// checkStandingWait runs CheckWait in the caller's write.
+func checkStandingWait(
+	ctx context.Context, queries *sqlcgen.Queries, epic string, seq int64, at time.Time,
+) (time.Time, bool, error) {
+	row, found, err := standingWaitRow(ctx, queries, epic)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if !found || row.Seq != seq {
+		return time.Time{}, false, nil
+	}
+	checks := row.Checks + 1
+	next := row.NextCheck + row.CheckEvery
+	if next <= at.Unix() {
+		next = at.Unix() + row.CheckEvery
+	}
+	if err = queries.CheckEpicWait(ctx, sqlcgen.CheckEpicWaitParams{
+		Checks: checks, NextCheck: next, Epic: epic, Seq: seq,
+	}); err != nil {
+		return time.Time{}, false, fmt.Errorf("check wait %d of epic %s: %w", seq, epic, err)
+	}
+	cause, err := waitCheckCause(row, checks, at)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	id := fmt.Sprintf("%s:%d:%d", waitCheckLabel, seq, checks)
+	err = insertTrigger(ctx, queries, epic, id, cause, at)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return time.Unix(next, 0), true, nil
+}
+
+// waitCheckCause is the cause of check number checks of the wait row holds, checked at at. It names what the wait is for,
+// each condition with the reading it last showed (seen, in the order of until) or that it is not read yet, what changed
+// since the last check, and the time left to the deadline, or that the deadline has passed.
+func waitCheckCause(row sqlcgen.EpicWait, checks int64, at time.Time) (string, error) {
+	wait, err := waitOf(row)
+	if err != nil {
+		return "", err
+	}
+	seen, err := decodeList[string](row.Seen)
+	if err != nil {
+		return "", fmt.Errorf("seen of wait %d of epic %s: %w", row.Seq, row.Epic, err)
+	}
+	text := fmt.Sprintf("Check %d of wait %d, for %q.", checks, row.Seq, wait.For)
+	if len(wait.Until) > 0 {
+		readings := make([]string, 0, len(wait.Until))
+		for i, condition := range wait.Until {
+			reading := "not read yet"
+			if i < len(seen) && seen[i] != "" {
+				reading = fmt.Sprintf("last read %q", seen[i])
+			}
+			readings = append(readings, conditionText(condition)+": "+reading)
+		}
+		text += " Conditions as last read: " + strings.Join(readings, "; ") + "."
+	}
+	text += " Changed since the last check: the conditions are read again when this check wakes the epic, and a reading" +
+		" that differs from the last read above is the change."
+	left := "the deadline has passed"
+	if remaining := row.Deadline - at.Unix(); remaining > 0 {
+		left = (time.Duration(remaining) * time.Second).String()
+	}
+	return text + " Time left to the deadline: " + left + ".", nil
+}

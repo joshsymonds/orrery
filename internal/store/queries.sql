@@ -2645,3 +2645,7 @@ WHERE epic = sqlc.arg(epic) AND state = 'standing';
 -- name: SetEpicWaitWake :exec
 UPDATE epic_waits SET seen = sqlc.arg(seen), wakes = sqlc.arg(wakes)
 WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
+
+-- name: CheckEpicWait :exec
+UPDATE epic_waits SET checks = sqlc.arg(checks), next_check = sqlc.arg(next_check)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';

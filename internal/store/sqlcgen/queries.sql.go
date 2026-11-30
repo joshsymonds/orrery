@@ -154,6 +154,28 @@ func (q *Queries) CheckEpicNodeRefs(ctx context.Context, arg CheckEpicNodeRefsPa
 	return result.RowsAffected()
 }
 
+const checkEpicWait = `-- name: CheckEpicWait :exec
+UPDATE epic_waits SET checks = ?1, next_check = ?2
+WHERE epic = ?3 AND seq = ?4 AND state = 'standing'
+`
+
+type CheckEpicWaitParams struct {
+	Checks    int64
+	NextCheck int64
+	Epic      string
+	Seq       int64
+}
+
+func (q *Queries) CheckEpicWait(ctx context.Context, arg CheckEpicWaitParams) error {
+	_, err := q.db.ExecContext(ctx, checkEpicWait,
+		arg.Checks,
+		arg.NextCheck,
+		arg.Epic,
+		arg.Seq,
+	)
+	return err
+}
+
 const claimEpicNodeRunWork = `-- name: ClaimEpicNodeRunWork :execrows
 UPDATE epic_node_runs SET revision = ?, refs = ?, result = ?
 WHERE epic = ? AND path = ? AND attempt = ? AND state = 'running' AND revision = ''
