@@ -261,6 +261,7 @@ class MainActivityProjectPageTest {
         composeRule.onNodeWithTag("card-open:epic:$EPIC_ID").performClick()
         awaitNone(hasTestTag("project-page"))
         awaitNode(hasTestTag("sheet-body:epic:$EPIC_ID"))
+        awaitNode(hasTestTag("head-back"))
 
         composeRule.onNodeWithTag("head-back").performClick()
 

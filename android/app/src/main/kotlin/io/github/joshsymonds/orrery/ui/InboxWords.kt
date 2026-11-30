@@ -135,8 +135,8 @@ internal fun contractLeftWords(contract: ContractRow, questions: Int, left: List
     return if (parts.isEmpty()) READY_TO_ACCEPT else parts.joinToString(" · ")
 }
 
-// An epic reads its line's count, its proven count, its state word with the time since its phase began, its blocker,
-// its newest sentence, and its mark.
+// An epic reads its count, its state word with the time since its phase began, its blocker, its newest sentence, and its
+// mark.
 internal fun epicWords(node: EpicNode, now: Long): EpicRowWords {
     val listed = node.epic
     val detail = node.detail
@@ -146,13 +146,23 @@ internal fun epicWords(node: EpicNode, now: Long): EpicRowWords {
     return EpicRowWords(
         name = listed.slug,
         version = "",
-        count = if (detail == null) "" else epicLineOf(detail, now).count,
+        count = detail?.let { rowCountOf(it, now) }.orEmpty(),
         words = if (state.isEmpty()) "" else listOf(state, timed).filter { it.isNotEmpty() }.joinToString(" · "),
         blocker = blocker,
         newest = detail?.newest.orEmpty(),
         mark = epicMarkOf(detail?.requirements.orEmpty(), detail?.centre.orEmpty()),
     )
 }
+
+// An epic row's count, as the web's epicLine counts it: the requirements the server states as proven, out of all of them,
+// as the epic's mark counts them, else its line's count of build tasks done.
+private fun rowCountOf(detail: EpicDetail, now: Long): String {
+    val requirements = detail.requirements
+    if (requirements.isEmpty()) return epicLineOf(detail, now).count
+    return "${requirements.count { it.state == PROVEN }} of ${requirements.size} proven"
+}
+
+private const val PROVEN = "proven"
 
 // The state word of an epic: ended with gaps once its outcome says so, live or not; shipped or ended short once it has
 // ended; paused by you or on a usage limit, then parked; then the part of its track its phase is in. An epic with no

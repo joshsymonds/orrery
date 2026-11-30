@@ -402,8 +402,8 @@ private fun EpicSteps(
 }
 
 // A step reads as the Now rows do, on one line a step further in: its glyph, its purpose, else its task, else its role,
-// then the pips of its task when it has one, then what it is doing. A step whose host does not answer draws unreachable
-// in place of what it is doing, and its host, under the line, carries the unreachable mark.
+// then the pips of its task when it has one, then what it is doing. A step whose host does not answer draws the
+// unreachable glyph, and its host, under the line, carries the unreachable mark.
 @Composable
 private fun StepLine(
     step: StepRow,
@@ -443,7 +443,7 @@ private fun StepLine(
                 Pips(cells = cells)
             }
             Text(
-                if (unreachable) STATE_UNREACHABLE else doingOf(step),
+                doingOf(step),
                 modifier = Modifier.weight(1f),
                 style = OrreryTokens.Type.small,
                 color = if (step.held) OrreryTokens.Role.attention else OrreryTokens.Ink.three,

@@ -130,56 +130,66 @@ class ContractAddressTreeTest {
         )
     }
 
-    /** Waits until the contract screen has read its record and drawn the record's title. */
-    private fun awaitContractScreen() {
-        awaitNode(hasTestTag("contract-record"))
+    /**
+     * Waits until the contract is open as the phone sheet over its conversation and its round 8 page has read its record
+     * and drawn the record's title.
+     */
+    private fun awaitContractSheet() {
+        awaitNode(hasTestTag("sheet-body:contract:$RECORD_ID"))
+        awaitNode(hasTestTag(CONTRACT_PAGE_TAG))
         awaitNode(hasText(CONTRACT_TITLE))
     }
 
+    // Re-specified for round 8 (F1): a contract its conversation wrote opens from the tree as the phone sheet over that
+    // conversation, not as the round 6 contract screen. Its rows take Talk controls while the conversation is live; back
+    // first folds the sheet back to the conversation and then returns to the list.
     @Test
-    fun theTreeRowOpensTheContractLiveAndBackReturnsToTheList() {
+    fun theTreeRowOpensTheContractAsTheSheetOverItsLiveConversationAndBackReturnsToTheList() {
         serveSession(state = "waiting")
         val controller = launch()
         awaitNode(hasTestTag(TREE_ROW_TAG))
 
         composeRule.onNodeWithTag(TREE_ROW_TAG).performClick()
 
-        awaitContractScreen()
+        awaitContractSheet()
         awaitNode(hasTestTag("contract-talk:R1"))
-        assertAbsent(hasTestTag("contract-no-live"))
 
         controller.get().onBackPressedDispatcher.onBackPressed()
+        awaitNone(hasTestTag("sheet-body:contract:$RECORD_ID"))
+        controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNode(hasTestTag(TREE_ROW_TAG))
-        awaitNone(hasTestTag("contract-record"))
     }
 
+    // Re-specified for round 8 (F1): a stopped conversation's contract opens as its sheet with no row controls. The round
+    // 6 screen's no-live line is not part of the round 8 page.
     @Test
-    fun aStoppedConversationsTreeRowOpensTheContractWithTheNoLiveLineAndNoRowControls() {
+    fun aStoppedConversationsTreeRowOpensTheContractSheetWithNoRowControls() {
         serveSession(state = "stopped")
         launch()
         awaitNode(hasTestTag(TREE_ROW_TAG))
 
         composeRule.onNodeWithTag(TREE_ROW_TAG).performClick()
 
-        awaitContractScreen()
-        awaitNode(hasTestTag("contract-no-live"))
+        awaitContractSheet()
         assertAbsent(hasTestTag("contract-talk:R1"))
     }
 
+    // Re-specified for round 8 (F1): a row's Talk control on the sheet sets the conversation's About and folds the sheet
+    // back to the conversation, whose dock carries it.
     @Test
-    fun aRowsTalkControlOpensItsConversationWithTheAboutSet() {
+    fun aRowsTalkControlFoldsTheSheetBackToItsConversationWithTheAboutSet() {
         serveSession(state = "waiting")
         val controller = launch()
         awaitNode(hasTestTag(TREE_ROW_TAG))
         composeRule.onNodeWithTag(TREE_ROW_TAG).performClick()
-        awaitContractScreen()
+        awaitContractSheet()
         awaitNode(hasTestTag("contract-talk:R1"))
 
         composeRule.onNodeWithTag("contract-talk:R1").performClick()
 
         awaitNode(hasTestTag("dock-about"))
         awaitNode(hasText("about R1", substring = true))
-        awaitNone(hasTestTag("contract-record"))
+        awaitNone(hasTestTag("sheet-body:contract:$RECORD_ID"))
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNode(hasTestTag(TREE_ROW_TAG))
     }

@@ -239,7 +239,9 @@ class InboxTreeDesignBlocksTest {
     fun theHeadHoldsTheSummaryAndTheWellEveryKidRowWithNoStateLine() {
         setCard(convo(listOf(designBlock())))
 
-        val summary = styleOf(DESIGN_TITLE, "design-summary:$DESIGN_ID")
+        val summary = layoutOf(
+            composeRule.onNode(hasText(DESIGN_TITLE) and hasTestTag("design-summary:$DESIGN_ID"), useUnmergedTree = true),
+        ).layoutInput
         assertEquals(2, summary.maxLines)
         assertEquals(OrreryTokens.Ink.two, summary.style.color)
         composeRule.onNode(
@@ -331,7 +333,7 @@ class InboxTreeDesignBlocksTest {
         setCard(convo(listOf(DesignBlock(designRow().copy(created = NOW - 300), kids = emptyList()))))
 
         composeRule.onNode(
-            hasText("started 5m ago") and hasAnyAncestor(hasTestTag("design-state:$DESIGN_ID")),
+            hasText("started 5m ago") and hasTestTag("design-state:$DESIGN_ID"),
             useUnmergedTree = true,
         ).assertExists()
     }
