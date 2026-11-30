@@ -298,6 +298,8 @@ func (a *Agent) answer(ctx context.Context, req Request) Response {
 		return a.folder(req)
 	case OpWakePane:
 		return a.wakePane(ctx, req)
+	case OpDeclinePane:
+		return a.declinePane(ctx, req)
 	default:
 		return a.answerHostOp(ctx, req)
 	}
@@ -395,6 +397,26 @@ func (a *Agent) wakePane(ctx context.Context, req Request) Response {
 		return Response{Code: CodeFailed, Message: err.Error()}
 	}
 	return Response{Woke: woke}
+}
+
+// declinePane declines the question req.QuestionHash names on pane req.Pane, through the agent's HostPanes. A refusal
+// because the question is not open answers CodeQuestionNotOpen, one because the pane is in a tmux mode CodePaneInMode,
+// and any other failure, or an agent with no HostPanes, CodeFailed.
+func (a *Agent) declinePane(ctx context.Context, req Request) Response {
+	if a.cfg.Panes == nil {
+		return noPanes()
+	}
+	err := a.cfg.Panes.DeclinePane(ctx, req.Pane, req.QuestionHash)
+	switch {
+	case err == nil:
+		return Response{}
+	case errors.Is(err, ErrQuestionNotOpen):
+		return Response{Code: CodeQuestionNotOpen, Message: err.Error()}
+	case errors.Is(err, ErrPaneInMode):
+		return Response{Code: CodePaneInMode, Message: err.Error()}
+	default:
+		return Response{Code: CodeFailed, Message: err.Error()}
+	}
 }
 
 // servePanes answers an OpPanes Request with no Code, then serves conn as HTTP/1.1 over the agent's Panes handler until

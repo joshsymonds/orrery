@@ -388,6 +388,9 @@ func TestStepsStartStartStepErrorEndsFailedAndRemovesWorktree(t *testing.T) {
 	if row.End != stepLoopEndFailed || !strings.Contains(row.Reason, spawnErr.Error()) {
 		t.Errorf("end = %q reason %q, want failed naming %q", row.End, row.Reason, spawnErr)
 	}
+	if row.Fault != store.StepFaultStart {
+		t.Errorf("fault = %q, want %q, since the step's session never started", row.Fault, store.StepFaultStart)
+	}
 	if wt := filepath.Join(f.worktrees, id); !stepStartGone(wt) {
 		t.Errorf("worktree %s still exists after the start failed", wt)
 	}

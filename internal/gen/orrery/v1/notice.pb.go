@@ -21,9 +21,9 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit and alert is set, or design with
-// exactly one design part. host is set with pane and only with pane. A design notice's key sets design and exactly one
-// design part, and none of pane, session, epic, limit, alert or host.
+// NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
+// design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
+// and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
 type NoticeKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The tmux pane id, % followed by digits.
@@ -32,15 +32,13 @@ type NoticeKey struct {
 	Session string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
 	// The epic's id.
 	Epic string `protobuf:"bytes,3,opt,name=epic,proto3" json:"epic,omitempty"`
-	// The usage limit, its kind and reset as kind@unix-seconds.
-	Limit string `protobuf:"bytes,4,opt,name=limit,proto3" json:"limit,omitempty"`
 	// The alert's name.
 	Alert string `protobuf:"bytes,5,opt,name=alert,proto3" json:"alert,omitempty"`
 	// The orrery name of the pane's host. It is set with pane and only with pane.
 	Host string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	// The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
-	// names the design part the notice is about. A design notice's key sets none of pane, session, epic, limit, alert
-	// and host.
+	// names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+	// host.
 	Design string `protobuf:"bytes,7,opt,name=design,proto3" json:"design,omitempty"`
 	// The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
 	DesignEpic string `protobuf:"bytes,8,opt,name=design_epic,json=designEpic,proto3" json:"design_epic,omitempty"`
@@ -102,13 +100,6 @@ func (x *NoticeKey) GetSession() string {
 func (x *NoticeKey) GetEpic() string {
 	if x != nil {
 		return x.Epic
-	}
-	return ""
-}
-
-func (x *NoticeKey) GetLimit() string {
-	if x != nil {
-		return x.Limit
 	}
 	return ""
 }
@@ -786,12 +777,11 @@ var File_orrery_v1_notice_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\n" +
-	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\xb9\x02\n" +
+	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\xb0\x02\n" +
 	"\tNoticeKey\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x12\n" +
 	"\x04epic\x18\x03 \x01(\tR\x04epic\x12\x14\n" +
-	"\x05limit\x18\x04 \x01(\tR\x05limit\x12\x14\n" +
 	"\x05alert\x18\x05 \x01(\tR\x05alert\x12\x12\n" +
 	"\x04host\x18\x06 \x01(\tR\x04host\x12\x16\n" +
 	"\x06design\x18\a \x01(\tR\x06design\x12\x1f\n" +
@@ -801,7 +791,7 @@ const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\x0fdesign_question\x18\n" +
 	" \x01(\tR\x0edesignQuestion\x12\x1f\n" +
 	"\vdesign_step\x18\v \x01(\tR\n" +
-	"designStep\"3\n" +
+	"designStepJ\x04\b\x04\x10\x05R\x05limit\"3\n" +
 	"\vNoticeBlock\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xbd\x01\n" +

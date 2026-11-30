@@ -9,22 +9,20 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// PushedRow is the last push of one pane, one session, one epic, one usage limit or one alert. Exactly one of Pane,
-// Session, Epic, Limit and Alert is set: a pane row has an empty Session, Epic, Limit and Alert, a session row an empty
-// Pane, Epic, Limit and Alert, an epic row an empty Pane, Session, Limit and Alert, a limit row an empty Pane, Session,
-// Epic and Alert, and an alert row an empty Pane, Session, Epic and Limit. Host is the orrery name of the pane's host,
+// PushedRow is the last push of one pane, one session, one epic or one alert. Exactly one of Pane, Session, Epic and
+// Alert is set: a pane row has an empty Session, Epic and Alert, a session row an empty Pane, Epic and Alert, an epic
+// row an empty Pane, Session and Alert, and an alert row an empty Pane, Session and Epic. Host is the orrery name of the pane's host,
 // set with Pane and only with Pane. Time is the unix second of the push.
 type PushedRow struct {
 	Host    string
 	Pane    string
 	Session string
 	Epic    string
-	Limit   string
 	Alert   string
 	Time    int64
 }
 
-// PutPushed inserts the row for row's pane, session, epic, limit or alert, or replaces the time of the row already
+// PutPushed inserts the row for row's pane, session, epic or alert, or replaces the time of the row already
 // stored under that key. A pane's key includes its host.
 func (s *Store) PutPushed(ctx context.Context, row PushedRow) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -33,14 +31,6 @@ func (s *Store) PutPushed(ctx context.Context, row PushedRow) error {
 				Epic: row.Epic, Time: row.Time,
 			}); err != nil {
 				return fmt.Errorf("put pushed epic notice %q: %w", row.Epic, err)
-			}
-			return nil
-		}
-		if row.Limit != "" {
-			if err := queries.UpsertPushedLimitNotice(ctx, sqlcgen.UpsertPushedLimitNoticeParams{
-				LimitKey: row.Limit, Time: row.Time,
-			}); err != nil {
-				return fmt.Errorf("put pushed limit notice %q: %w", row.Limit, err)
 			}
 			return nil
 		}
@@ -83,16 +73,6 @@ func (s *Store) DeletePushedEpic(ctx context.Context, epic string) error {
 	})
 }
 
-// DeletePushedLimit removes the row for limit. A limit that is not stored is not an error.
-func (s *Store) DeletePushedLimit(ctx context.Context, limit string) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		if err := queries.DeletePushedLimitNotice(ctx, limit); err != nil {
-			return fmt.Errorf("delete pushed limit notice %q: %w", limit, err)
-		}
-		return nil
-	})
-}
-
 // DeletePushedAlert removes the row for alert. An alert that is not stored is not an error.
 func (s *Store) DeletePushedAlert(ctx context.Context, alert string) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -104,8 +84,7 @@ func (s *Store) DeletePushedAlert(ctx context.Context, alert string) error {
 }
 
 // Pushed returns every stored push: the pane and session rows ordered by host, then pane, then session, then the
-// epic rows ordered by epic, then the limit rows ordered by limit, then the alert rows ordered by alert. The four
-// tables are read in one read transaction, so they come from one snapshot.
+// epic rows ordered by epic, then the alert rows ordered by alert. The three tables are read in one read transaction, so they come from one snapshot.
 func (s *Store) Pushed(ctx context.Context) ([]PushedRow, error) {
 	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -120,10 +99,6 @@ func (s *Store) Pushed(ctx context.Context) ([]PushedRow, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("list pushed epic notices: %w", err), tx.Rollback())
 	}
-	limits, err := queries.ListPushedLimitNotices(ctx)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("list pushed limit notices: %w", err), tx.Rollback())
-	}
 	alerts, err := queries.ListPushedAlertNotices(ctx)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("list pushed alert notices: %w", err), tx.Rollback())
@@ -131,15 +106,12 @@ func (s *Store) Pushed(ctx context.Context) ([]PushedRow, error) {
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("end pushed read: %w", err)
 	}
-	out := make([]PushedRow, 0, len(rows)+len(epics)+len(limits)+len(alerts))
+	out := make([]PushedRow, 0, len(rows)+len(epics)+len(alerts))
 	for _, row := range rows {
 		out = append(out, PushedRow{Host: row.Host, Pane: row.Pane, Session: row.Session, Time: row.Time})
 	}
 	for _, row := range epics {
 		out = append(out, PushedRow{Epic: row.Epic, Time: row.Time})
-	}
-	for _, row := range limits {
-		out = append(out, PushedRow{Limit: row.LimitKey, Time: row.Time})
 	}
 	for _, row := range alerts {
 		out = append(out, PushedRow{Alert: row.Alert, Time: row.Time})

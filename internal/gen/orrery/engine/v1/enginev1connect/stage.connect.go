@@ -43,6 +43,12 @@ const (
 	StageAskProcedure = "/orrery.engine.v1.Stage/Ask"
 	// StageAnswerProcedure is the fully-qualified name of the Stage's Answer RPC.
 	StageAnswerProcedure = "/orrery.engine.v1.Stage/Answer"
+	// StageSayProcedure is the fully-qualified name of the Stage's Say RPC.
+	StageSayProcedure = "/orrery.engine.v1.Stage/Say"
+	// StageReplyProcedure is the fully-qualified name of the Stage's Reply RPC.
+	StageReplyProcedure = "/orrery.engine.v1.Stage/Reply"
+	// StageAnswerDecisionProcedure is the fully-qualified name of the Stage's AnswerDecision RPC.
+	StageAnswerDecisionProcedure = "/orrery.engine.v1.Stage/AnswerDecision"
 	// StageDisposeProcedure is the fully-qualified name of the Stage's Dispose RPC.
 	StageDisposeProcedure = "/orrery.engine.v1.Stage/Dispose"
 	// StageGetStageProcedure is the fully-qualified name of the Stage's GetStage RPC.
@@ -77,6 +83,14 @@ type StageClient interface {
 	Ask(context.Context, *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error)
 	// Answer stores an answer to a question of a design, with the maker it came from, and returns the question.
 	Answer(context.Context, *connect.Request[v1.StageAnswerRequest]) (*connect.Response[v1.StageAnswerResponse], error)
+	// Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+	// and reaches the working conversation, and returns the thread line it logged.
+	Say(context.Context, *connect.Request[v1.StageSayRequest]) (*connect.Response[v1.StageSayResponse], error)
+	// Reply stores the working conversation's reply in an open question's thread, and returns the thread line it logged.
+	Reply(context.Context, *connect.Request[v1.StageReplyRequest]) (*connect.Response[v1.StageReplyResponse], error)
+	// AnswerDecision stores the owner's answer to a decision of a contract, with the maker it came from, and returns the
+	// version it was stored on and the answer as stored.
+	AnswerDecision(context.Context, *connect.Request[v1.AnswerDecisionRequest]) (*connect.Response[v1.AnswerDecisionResponse], error)
 	// Dispose stores a disposition of a ledger item of a design, with the maker it came from, and returns the item.
 	Dispose(context.Context, *connect.Request[v1.DisposeRequest]) (*connect.Response[v1.DisposeResponse], error)
 	// GetStage returns the stage of one design: its steps, questions, ledger and counts.
@@ -138,6 +152,24 @@ func NewStageClient(httpClient connect.HTTPClient, baseURL string, opts ...conne
 			httpClient,
 			baseURL+StageAnswerProcedure,
 			connect.WithSchema(stageMethods.ByName("Answer")),
+			connect.WithClientOptions(opts...),
+		),
+		say: connect.NewClient[v1.StageSayRequest, v1.StageSayResponse](
+			httpClient,
+			baseURL+StageSayProcedure,
+			connect.WithSchema(stageMethods.ByName("Say")),
+			connect.WithClientOptions(opts...),
+		),
+		reply: connect.NewClient[v1.StageReplyRequest, v1.StageReplyResponse](
+			httpClient,
+			baseURL+StageReplyProcedure,
+			connect.WithSchema(stageMethods.ByName("Reply")),
+			connect.WithClientOptions(opts...),
+		),
+		answerDecision: connect.NewClient[v1.AnswerDecisionRequest, v1.AnswerDecisionResponse](
+			httpClient,
+			baseURL+StageAnswerDecisionProcedure,
+			connect.WithSchema(stageMethods.ByName("AnswerDecision")),
 			connect.WithClientOptions(opts...),
 		),
 		dispose: connect.NewClient[v1.DisposeRequest, v1.DisposeResponse](
@@ -210,6 +242,9 @@ type stageClient struct {
 	steelman       *connect.Client[v1.SteelmanRequest, v1.SteelmanResponse]
 	ask            *connect.Client[v1.AskRequest, v1.AskResponse]
 	answer         *connect.Client[v1.StageAnswerRequest, v1.StageAnswerResponse]
+	say            *connect.Client[v1.StageSayRequest, v1.StageSayResponse]
+	reply          *connect.Client[v1.StageReplyRequest, v1.StageReplyResponse]
+	answerDecision *connect.Client[v1.AnswerDecisionRequest, v1.AnswerDecisionResponse]
 	dispose        *connect.Client[v1.DisposeRequest, v1.DisposeResponse]
 	getStage       *connect.Client[v1.GetStageRequest, v1.GetStageResponse]
 	approach       *connect.Client[v1.ApproachRequest, v1.ApproachResponse]
@@ -245,6 +280,21 @@ func (c *stageClient) Ask(ctx context.Context, req *connect.Request[v1.AskReques
 // Answer calls orrery.engine.v1.Stage.Answer.
 func (c *stageClient) Answer(ctx context.Context, req *connect.Request[v1.StageAnswerRequest]) (*connect.Response[v1.StageAnswerResponse], error) {
 	return c.answer.CallUnary(ctx, req)
+}
+
+// Say calls orrery.engine.v1.Stage.Say.
+func (c *stageClient) Say(ctx context.Context, req *connect.Request[v1.StageSayRequest]) (*connect.Response[v1.StageSayResponse], error) {
+	return c.say.CallUnary(ctx, req)
+}
+
+// Reply calls orrery.engine.v1.Stage.Reply.
+func (c *stageClient) Reply(ctx context.Context, req *connect.Request[v1.StageReplyRequest]) (*connect.Response[v1.StageReplyResponse], error) {
+	return c.reply.CallUnary(ctx, req)
+}
+
+// AnswerDecision calls orrery.engine.v1.Stage.AnswerDecision.
+func (c *stageClient) AnswerDecision(ctx context.Context, req *connect.Request[v1.AnswerDecisionRequest]) (*connect.Response[v1.AnswerDecisionResponse], error) {
+	return c.answerDecision.CallUnary(ctx, req)
 }
 
 // Dispose calls orrery.engine.v1.Stage.Dispose.
@@ -309,6 +359,14 @@ type StageHandler interface {
 	Ask(context.Context, *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error)
 	// Answer stores an answer to a question of a design, with the maker it came from, and returns the question.
 	Answer(context.Context, *connect.Request[v1.StageAnswerRequest]) (*connect.Response[v1.StageAnswerResponse], error)
+	// Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+	// and reaches the working conversation, and returns the thread line it logged.
+	Say(context.Context, *connect.Request[v1.StageSayRequest]) (*connect.Response[v1.StageSayResponse], error)
+	// Reply stores the working conversation's reply in an open question's thread, and returns the thread line it logged.
+	Reply(context.Context, *connect.Request[v1.StageReplyRequest]) (*connect.Response[v1.StageReplyResponse], error)
+	// AnswerDecision stores the owner's answer to a decision of a contract, with the maker it came from, and returns the
+	// version it was stored on and the answer as stored.
+	AnswerDecision(context.Context, *connect.Request[v1.AnswerDecisionRequest]) (*connect.Response[v1.AnswerDecisionResponse], error)
 	// Dispose stores a disposition of a ledger item of a design, with the maker it came from, and returns the item.
 	Dispose(context.Context, *connect.Request[v1.DisposeRequest]) (*connect.Response[v1.DisposeResponse], error)
 	// GetStage returns the stage of one design: its steps, questions, ledger and counts.
@@ -366,6 +424,24 @@ func NewStageHandler(svc StageHandler, opts ...connect.HandlerOption) (string, h
 		StageAnswerProcedure,
 		svc.Answer,
 		connect.WithSchema(stageMethods.ByName("Answer")),
+		connect.WithHandlerOptions(opts...),
+	)
+	stageSayHandler := connect.NewUnaryHandler(
+		StageSayProcedure,
+		svc.Say,
+		connect.WithSchema(stageMethods.ByName("Say")),
+		connect.WithHandlerOptions(opts...),
+	)
+	stageReplyHandler := connect.NewUnaryHandler(
+		StageReplyProcedure,
+		svc.Reply,
+		connect.WithSchema(stageMethods.ByName("Reply")),
+		connect.WithHandlerOptions(opts...),
+	)
+	stageAnswerDecisionHandler := connect.NewUnaryHandler(
+		StageAnswerDecisionProcedure,
+		svc.AnswerDecision,
+		connect.WithSchema(stageMethods.ByName("AnswerDecision")),
 		connect.WithHandlerOptions(opts...),
 	)
 	stageDisposeHandler := connect.NewUnaryHandler(
@@ -440,6 +516,12 @@ func NewStageHandler(svc StageHandler, opts ...connect.HandlerOption) (string, h
 			stageAskHandler.ServeHTTP(w, r)
 		case StageAnswerProcedure:
 			stageAnswerHandler.ServeHTTP(w, r)
+		case StageSayProcedure:
+			stageSayHandler.ServeHTTP(w, r)
+		case StageReplyProcedure:
+			stageReplyHandler.ServeHTTP(w, r)
+		case StageAnswerDecisionProcedure:
+			stageAnswerDecisionHandler.ServeHTTP(w, r)
 		case StageDisposeProcedure:
 			stageDisposeHandler.ServeHTTP(w, r)
 		case StageGetStageProcedure:
@@ -487,6 +569,18 @@ func (UnimplementedStageHandler) Ask(context.Context, *connect.Request[v1.AskReq
 
 func (UnimplementedStageHandler) Answer(context.Context, *connect.Request[v1.StageAnswerRequest]) (*connect.Response[v1.StageAnswerResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Stage.Answer is not implemented"))
+}
+
+func (UnimplementedStageHandler) Say(context.Context, *connect.Request[v1.StageSayRequest]) (*connect.Response[v1.StageSayResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Stage.Say is not implemented"))
+}
+
+func (UnimplementedStageHandler) Reply(context.Context, *connect.Request[v1.StageReplyRequest]) (*connect.Response[v1.StageReplyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Stage.Reply is not implemented"))
+}
+
+func (UnimplementedStageHandler) AnswerDecision(context.Context, *connect.Request[v1.AnswerDecisionRequest]) (*connect.Response[v1.AnswerDecisionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Stage.AnswerDecision is not implemented"))
 }
 
 func (UnimplementedStageHandler) Dispose(context.Context, *connect.Request[v1.DisposeRequest]) (*connect.Response[v1.DisposeResponse], error) {

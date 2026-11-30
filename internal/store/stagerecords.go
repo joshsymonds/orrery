@@ -61,7 +61,8 @@ type DesignConversation struct {
 }
 
 // DesignLogLine is one line of a design's log, numbered by Seq within Design. Maker is one of the LogMaker constants,
-// What says what the line records, and IDs are the records it concerns. At is unix seconds.
+// What says what the line records, and IDs are the records it concerns. Place is the place the owner gave Words in, one
+// of the Place constants, or "" when none was given. At is unix seconds.
 type DesignLogLine struct {
 	Design  string
 	Seq     int64
@@ -71,6 +72,7 @@ type DesignLogLine struct {
 	What    string
 	IDs     []string
 	Words   string
+	Place   string
 }
 
 // ContractWorking is the working copy of a contract the stage is writing, over Version. Body is the EpicContract in

@@ -187,10 +187,18 @@ func TestRecordsDelegationListsEveryKindOfDecisionMadeUnderIt(t *testing.T) {
 		},
 		{Kind: DecisionClosureSkip, Text: "Nothing left to check.", Reason: "Skip it.", At: delegationsStart + 30},
 		{Kind: DecisionChoice, Ref: "1", Text: "Keep it.", Reason: "Choose it.", At: delegationsStart + 40},
-		{Kind: RowActionKeep, Ref: "R1", Text: "Keep R1", Reason: "Keep the row.", At: delegationsStart + 50},
-		{Kind: RowActionStrike, Ref: "R2", Text: "Strike R2", Reason: "Strike the row.", At: delegationsStart + 60},
-		{Kind: DecisionAccept, Ref: delegationsContract, Text: "Accept the contract", Reason: "Accept it.",
-			At: delegationsStart + 70},
+		{
+			Kind: RowActionKeep, Ref: "R1", Text: "Keep R1", Reason: "Keep the row.", Contract: delegationsContract,
+			At: delegationsStart + 50,
+		},
+		{
+			Kind: RowActionStrike, Ref: "R2", Text: "Strike R2", Reason: "Strike the row.",
+			Contract: delegationsContract, At: delegationsStart + 60,
+		},
+		{
+			Kind: DecisionAccept, Ref: delegationsContract, Text: "Accept the contract", Reason: "Accept it.",
+			Contract: delegationsContract, At: delegationsStart + 70,
+		},
 	}
 	wantSecond := []DelegatedDecision{
 		{Kind: DecisionAnswer, Ref: "Q2", Text: "Drop", Reason: "Drop it.", At: delegationsStart + 100},

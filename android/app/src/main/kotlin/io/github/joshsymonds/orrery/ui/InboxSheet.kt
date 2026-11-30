@@ -209,7 +209,7 @@ private fun sendOf(client: OrreryClient, row: SheetRow, item: SheetItem): String
         SheetItem.MARK_SEEN -> {
             // A tmux pane is marked seen through the time of its newest change; a headless session by Control.Seen.
             val pane = (row as SheetRow.Conversation).pane
-            if (pane.headless) client.sessionSeen(pane.id) else client.markSeen(pane.id, pane.changed)
+            if (pane.headless) client.sessionSeen(pane.id) else client.markSeen(pane.id, pane.host, pane.changed)
             null
         }
         SheetItem.ARCHIVE, SheetItem.UNARCHIVE -> {

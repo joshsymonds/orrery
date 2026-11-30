@@ -36,9 +36,11 @@ func designHostService(st *store.Store, placement HostPlacer) *designService {
 }
 
 // createDesignOn returns the CreateDesign request for the design id titled "Hosted design" on the host named named,
-// from the headless session.
+// with designTestIdea, from the headless session.
 func createDesignOn(id, named string) *connect.Request[v1.CreateDesignRequest] {
-	req := connect.NewRequest(&v1.CreateDesignRequest{Id: id, Title: "Hosted design", Host: named})
+	req := connect.NewRequest(&v1.CreateDesignRequest{
+		Id: id, Title: "Hosted design", Host: named, Idea: designTestIdea,
+	})
 	headlessCaller(req.Header())
 	return req
 }

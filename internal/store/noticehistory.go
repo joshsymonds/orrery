@@ -7,15 +7,13 @@ import (
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
-// NoticeHistoryKey names what a notice in the history is about. Exactly one of Pane, Session, Epic, Limit and Alert is
-// set, as the notice's key is. Host is the orrery name of the pane's host, set with Pane and only with Pane. A design
-// notice's key sets Design and exactly one of DesignEpic, DesignContract, DesignQuestion and DesignStep, as its notice's
-// key does.
+// NoticeHistoryKey names what a notice in the history is about. Exactly one of Pane, Session, Epic and Alert is set, as
+// the notice's key is. Host is the orrery name of the pane's host, set with Pane and only with Pane. A design notice's
+// key sets Design and exactly one of DesignEpic, DesignContract, DesignQuestion and DesignStep, as its notice's key does.
 type NoticeHistoryKey struct {
 	Pane           string
 	Session        string
 	Epic           string
-	Limit          string
 	Alert          string
 	Host           string
 	Design         string
@@ -50,7 +48,7 @@ func (s *Store) RecordNoticeHistory(ctx context.Context, row NoticeHistoryRow) e
 		updated, err := queries.UpdateUnreadNoticeHistory(ctx, sqlcgen.UpdateUnreadNoticeHistoryParams{
 			State: row.State, Title: row.Title, Body: row.Body, Block: row.Block, BlockRef: row.BlockRef,
 			Time: row.Time, Message: row.Message, Host: key.Host, Pane: key.Pane, Session: key.Session,
-			Epic: key.Epic, LimitKey: key.Limit, Alert: key.Alert, Design: key.Design, DesignEpic: key.DesignEpic,
+			Epic: key.Epic, Alert: key.Alert, Design: key.Design, DesignEpic: key.DesignEpic,
 			DesignContract: key.DesignContract, DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
 		})
 		if err != nil {
@@ -64,7 +62,6 @@ func (s *Store) RecordNoticeHistory(ctx context.Context, row NoticeHistoryRow) e
 			Pane:           key.Pane,
 			Session:        key.Session,
 			Epic:           key.Epic,
-			LimitKey:       key.Limit,
 			Alert:          key.Alert,
 			Design:         key.Design,
 			DesignEpic:     key.DesignEpic,
@@ -92,14 +89,14 @@ func (s *Store) MarkNoticeHistoryRead(ctx context.Context, key NoticeHistoryKey,
 	var unread bool
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := queries.MarkNoticeHistoryRead(ctx, sqlcgen.MarkNoticeHistoryReadParams{
-			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, LimitKey: key.Limit, Alert: key.Alert,
+			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
 			Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
 			DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep, Time: at,
 		}); err != nil {
 			return fmt.Errorf("mark notice history of %+v read: %w", key, err)
 		}
 		count, err := queries.CountUnreadNoticeHistory(ctx, sqlcgen.CountUnreadNoticeHistoryParams{
-			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, LimitKey: key.Limit, Alert: key.Alert,
+			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
 			Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
 			DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
 		})
@@ -141,7 +138,6 @@ func (s *Store) NoticeHistory(ctx context.Context, since int64) ([]NoticeHistory
 				Pane:           row.Pane,
 				Session:        row.Session,
 				Epic:           row.Epic,
-				Limit:          row.LimitKey,
 				Alert:          row.Alert,
 				Design:         row.Design,
 				DesignEpic:     row.DesignEpic,
@@ -166,7 +162,7 @@ func (s *Store) UnreadNoticeHistoryKeys(ctx context.Context) ([]NoticeHistoryKey
 	out := make([]NoticeHistoryKey, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, NoticeHistoryKey{
-			Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Limit: row.LimitKey, Alert: row.Alert,
+			Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Alert: row.Alert,
 			Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
 			DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
 		})

@@ -215,13 +215,6 @@ class MainActivityNoticesTest {
         NoticeBlock.newBuilder().setKind(block).setRef("Q1").build(),
     )
 
-    private fun limitNotice(): ListedNotice = notice(
-        NoticeKey.newBuilder().setLimit("five_hour@1700000000"),
-        "limited",
-        "Limit reached",
-        NOW - 100,
-    )
-
     private fun alertNotice(): ListedNotice = notice(
         NoticeKey.newBuilder().setAlert("DiskFilling"),
         "firing",
@@ -297,7 +290,7 @@ class MainActivityNoticesTest {
 
     @Test
     fun theBellOpensNoticesAndTheTitleBackReturnsHome() {
-        serveNotices(limitNotice())
+        serveNotices(alertNotice())
         launch()
         awaitNode(hasTestTag(BELL))
 
@@ -311,7 +304,7 @@ class MainActivityNoticesTest {
 
     @Test
     fun theSystemBackOnNoticesReturnsHome() {
-        serveNotices(limitNotice())
+        serveNotices(alertNotice())
         val controller = openNoticesFromHome()
 
         controller.get().onBackPressedDispatcher.onBackPressed()
@@ -418,21 +411,6 @@ class MainActivityNoticesTest {
 
         awaitNode(hasTestTag(NOTICES_BACK))
         awaitNone(hasTestTag("epic-park-stop"))
-    }
-
-    @Test
-    fun aLimitRowOpensNothing() {
-        serveNotices(limitNotice())
-        openNoticesFromHome()
-        awaitNode(hasText("Limit reached"))
-
-        composeRule.onNodeWithText("Limit reached").performClick()
-        composeRule.awaitUntil("the row is marked seen") { server.requests.count { it.rawPath == NOTICES_SEEN_PATH } == 1 }
-        settle()
-
-        assertTrue(isShown(NOTICES_BACK))
-        assertFalse(isShown("head-back"))
-        assertFalse(isShown("title-back"))
     }
 
     @Test

@@ -9,6 +9,15 @@ import (
 )
 
 // moveTellsOf returns the texts of the epic_tells rows of claimEpic in seq order.
+// moveTells returns each of texts as the tell of a ref move, for no one.
+func moveTells(texts ...string) []Tell {
+	tells := make([]Tell, 0, len(texts))
+	for _, text := range texts {
+		tells = append(tells, Tell{Text: text, Audience: TellNone})
+	}
+	return tells
+}
+
 func moveTellsOf(ctx context.Context, t *testing.T, s *Store) []string {
 	t.Helper()
 	rows, err := s.db.QueryContext(ctx, `SELECT text FROM epic_tells WHERE epic = ? ORDER BY seq`, claimEpic)
@@ -59,10 +68,11 @@ func TestSetTaskBuildTellingStoresTheMoveAndEveryTellInOneWrite(t *testing.T) {
 	ctx := context.Background()
 	s := openPlannedClaimStore(t)
 	to := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 1, Step: "step-1"}
-	tells := []string{
+	texts := []string{
 		"T1 implementer moved refs/heads/feature (a to b)",
 		"T1 implementer moved refs/heads/topic (c to d)",
 	}
+	tells := moveTells(texts...)
 	at := time.Unix(1700000900, 0)
 
 	if err := s.SetTaskBuildTelling(ctx, claimEpic, 1, TaskBuild{}, to, tells, at); err != nil {
@@ -76,8 +86,8 @@ func TestSetTaskBuildTellingStoresTheMoveAndEveryTellInOneWrite(t *testing.T) {
 	if got := row.Tasks[0].Build; got != to {
 		t.Errorf("task build = %+v, want %+v", got, to)
 	}
-	if got := moveTellsOf(ctx, t, s); !reflect.DeepEqual(got, tells) {
-		t.Errorf("tells = %q, want %q", got, tells)
+	if got := moveTellsOf(ctx, t, s); !reflect.DeepEqual(got, texts) {
+		t.Errorf("tells = %q, want %q", got, texts)
 	}
 }
 
@@ -90,7 +100,7 @@ func TestSetTaskBuildTellingOnAStaleBuildStoresNeitherAndIsErrTaskMoved(t *testi
 	// The stored build is zero, so an open build names a different one.
 	stale := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 1, Step: "step-1"}
 	to := TaskBuild{Stage: "green", Base: "base-rev"}
-	tells := []string{"T1 implementer moved refs/heads/feature (a to b)"}
+	tells := moveTells("T1 implementer moved refs/heads/feature (a to b)")
 	err := s.SetTaskBuildTelling(ctx, claimEpic, 1, stale, to, tells, time.Unix(1700000900, 0))
 	if !errors.Is(err, ErrTaskMoved) {
 		t.Fatalf("SetTaskBuildTelling with a stale build err = %v, want ErrTaskMoved", err)
@@ -142,7 +152,7 @@ func TestParkTaskWithTellsStoresTheParkAndEveryTellInOneWrite(t *testing.T) {
 	s := openPlannedClaimStore(t)
 	to := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 1, Step: "step-1", Held: "parked"}
 	const reason = "T1 implementer moved refs/heads/main (a to b)"
-	tells := []string{"T1 implementer moved refs/heads/feature (c to d)"}
+	tells := moveTells("T1 implementer moved refs/heads/feature (c to d)")
 	at := time.Unix(1700000900, 0)
 
 	if err := s.ParkTask(ctx, claimEpic, 1, TaskBuild{}, to, ParkClassRefMove, reason, at, tells...); err != nil {
@@ -159,7 +169,7 @@ func TestParkTaskWithTellsStoresTheParkAndEveryTellInOneWrite(t *testing.T) {
 	if got := row.Tasks[0].Build; got != to {
 		t.Errorf("task build = %+v, want %+v", got, to)
 	}
-	want := append([]string{reason}, tells...)
+	want := []string{reason, tells[0].Text}
 	if got := moveTellsOf(ctx, t, s); !reflect.DeepEqual(got, want) {
 		t.Errorf("tells = %q, want %q", got, want)
 	}
@@ -174,7 +184,7 @@ func TestParkTaskWithTellsOnAStaleBuildStoresNeitherAndIsErrTaskMoved(t *testing
 	// The stored build is zero, so an open build names a different one.
 	stale := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 1, Step: "step-1"}
 	to := TaskBuild{Stage: "implement", Base: "base-rev", Attempt: 1, Step: "step-1", Held: "parked"}
-	tells := []string{"T1 implementer moved refs/heads/feature (c to d)"}
+	tells := moveTells("T1 implementer moved refs/heads/feature (c to d)")
 	err := s.ParkTask(
 		ctx,
 		claimEpic,

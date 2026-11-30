@@ -210,6 +210,28 @@ func stepTools(steps enginev1connect.StepsClient, clock rpcretry.Clock) ([]Tool,
 	}, nil
 }
 
+// CallStepTool runs the step tool named name with args, as the MCP server runs it, calling steps and timing its retries
+// on clock, and returns its result. A name that is not a step tool is an error. `orrery step check` runs step_check
+// through it, so a step session, which has no MCP tools, reads a check as a director does.
+func CallStepTool(
+	ctx context.Context, steps enginev1connect.StepsClient, clock rpcretry.Clock, name string, args json.RawMessage,
+) (ToolResult, error) {
+	tools, err := stepTools(steps, clock)
+	if err != nil {
+		return ToolResult{}, err
+	}
+	for _, tool := range tools {
+		if tool.Name == name {
+			result, callErr := tool.Handler(ctx, Call{Arguments: args})
+			if callErr != nil {
+				return ToolResult{}, fmt.Errorf("run %s: %w", name, callErr)
+			}
+			return result, nil
+		}
+	}
+	return ToolResult{}, fmt.Errorf("unknown step tool %q", name)
+}
+
 // startedNext is the next of step_start's result: what the caller does with the started step. Its end arrives as an
 // event, so the caller does not poll.
 const startedNext = "The step runs in the background. Its end arrives in this conversation as an orrery-event of " +

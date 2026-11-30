@@ -296,8 +296,8 @@ func TestDesignNoticePassRaisesHeldEpicThatCannotStart(t *testing.T) {
 			EpicPhase: "held"},
 	)
 	f.store.held = []store.HeldEpic{
-		{ID: "epic-two", Question: 5},
-		{ID: "epic-three", Question: 0},
+		{ID: "epic-two", Question: store.HeldQuestion{Seq: 5, State: store.QuestionOpen}},
+		{ID: "epic-three"},
 	}
 
 	f.pass.Once(t.Context())
@@ -321,7 +321,7 @@ func TestDesignNoticePassReleaseAfterHeldNoticeIsRaised(t *testing.T) {
 		ID: "contract-two", Title: "Contract two", State: "accepted", Epic: "epic-two", EpicPhase: "held",
 	}
 	f.setDesign(held)
-	f.store.held = []store.HeldEpic{{ID: "epic-two", Question: 5}}
+	f.store.held = []store.HeldEpic{{ID: "epic-two", Question: store.HeldQuestion{Seq: 5, State: store.QuestionOpen}}}
 	f.pass.Once(t.Context())
 
 	started := held
@@ -503,7 +503,7 @@ func designRow(id int64, ref, data string) store.NoticeRow {
 // keyOfRow returns the notice key a stored row routes under.
 func keyOfRow(row store.NoticeRow) notice.Key {
 	return notice.Key{
-		Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Limit: row.Limit,
+		Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic,
 		Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
 		DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
 	}

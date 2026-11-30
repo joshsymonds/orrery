@@ -233,7 +233,7 @@ func (r *Router) dueLocked(ent *entry, run func()) {
 // keyOf is the key of the notice row describes.
 func keyOf(row store.NoticeRow) notice.Key {
 	return notice.Key{
-		Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Limit: row.Limit,
+		Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic,
 		Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
 		DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
 	}
@@ -365,7 +365,6 @@ func rowOf(ent *entry) store.NoticeRow {
 		Pane:           ent.n.Key.Pane,
 		Session:        ent.n.Key.Session,
 		Epic:           ent.n.Key.Epic,
-		Limit:          ent.n.Key.Limit,
 		Design:         ent.n.Key.Design,
 		DesignEpic:     ent.n.Key.DesignEpic,
 		DesignContract: ent.n.Key.DesignContract,

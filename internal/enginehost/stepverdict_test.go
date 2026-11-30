@@ -97,7 +97,7 @@ func newVerdictFixture(t *testing.T, haiku haikuCaller) *stepLoopFixture {
 	})
 }
 
-func TestVerdictReturnThatMisreadsAssertionsIsSentBack(t *testing.T) {
+func TestVerdictReturnWithWrongCountIsSentBack(t *testing.T) {
 	t.Parallel()
 	mustHolds := verdictTestResult(verdictTestMust, gates.KindMust, "holds")
 	mustNotHolds := verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds")
@@ -115,25 +115,6 @@ func TestVerdictReturnThatMisreadsAssertionsIsSentBack(t *testing.T) {
 			name:    "extra result",
 			results: []verdictTestEntry{mustHolds, mustNotHolds, mustHolds},
 			want:    "results has 3 entries for 2 assertions",
-		},
-		{
-			name:    "reordered results",
-			results: []verdictTestEntry{mustNotHolds, mustHolds},
-			want:    `result 1 is for assertion "the change adds a dependency", want "the change keeps the API"`,
-		},
-		{
-			name: "reworded assertion",
-			results: []verdictTestEntry{
-				verdictTestResult("the change keeps the public API", gates.KindMust, "holds"), mustNotHolds,
-			},
-			want: `result 1 is for assertion "the change keeps the public API", want "the change keeps the API"`,
-		},
-		{
-			name: "wrong kind",
-			results: []verdictTestEntry{
-				verdictTestResult(verdictTestMust, gates.KindMustNot, "holds"), mustNotHolds,
-			},
-			want: `result 1 of assertion "the change keeps the API" has kind "must not", want "must"`,
 		},
 	}
 	for _, tc := range cases {
@@ -163,6 +144,105 @@ func TestVerdictReturnThatMisreadsAssertionsIsSentBack(t *testing.T) {
 			}
 			if passed := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 2), stepLoopAssertionsName); !passed.OK {
 				t.Errorf("round 2 assertions check = %+v, want passing", passed)
+			}
+		})
+	}
+}
+
+// TestVerdictReturnWithUnknownResultIsSentBack: a result outside holds, fails and undetermined is sent back, so the
+// verdict never reads a result it does not know.
+func TestVerdictReturnWithUnknownResultIsSentBack(t *testing.T) {
+	t.Parallel()
+	f := newVerdictFixture(t, nil)
+	_, done := f.start(t)
+	unknown := []verdictTestEntry{
+		verdictTestResult(verdictTestMust, gates.KindMust, "maybe"),
+		verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
+	}
+
+	f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", unknown, nil)})
+	f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", verdictTestHolds(), nil)})
+	waitRunEnd(t, done)
+
+	if got := len(f.sessions.continuedTexts()); got != 1 {
+		t.Fatalf("Continue called %d times, want 1 for the unknown result", got)
+	}
+	row := f.row(t)
+	if row.End != stepLoopEndDone {
+		t.Fatalf("end = %q, want done once the corrected return holds", row.End)
+	}
+	if failed := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 1), stepLoopSchemaName); failed.OK {
+		t.Errorf("round 1 schema check = %+v, want failing on the unknown result", failed)
+	}
+}
+
+func TestAssertionsMismatchNamesAnUnknownResult(t *testing.T) {
+	t.Parallel()
+	gate := stepAgentGate("reviewer")
+	ret := verdictReturn{Results: []verdictResult{
+		{Result: "holds"}, {Result: "maybe"},
+	}}
+	want := `result 2 of assertion "the change adds a dependency" is "maybe", want holds, fails or undetermined`
+	if got := assertionsMismatch(gate.Assertions, ret); got != want {
+		t.Errorf("assertionsMismatch = %q, want %q", got, want)
+	}
+}
+
+// TestVerdictResultsAreReadByPosition: each result is the assertion at its position, whatever text and kind the agent
+// wrote there or whether it wrote any, as long as no result names another position's assertion. The return is
+// accepted, the kept return carries the gate's own text and kind, and the verdict's reasons name the gate's text.
+func TestVerdictResultsAreReadByPosition(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		results []verdictTestEntry
+	}{
+		{
+			name: "reworded assertion and wrong kind",
+			results: []verdictTestEntry{
+				verdictTestResult("keeps the public API", gates.KindMustNot, "holds"),
+				verdictTestResult(verdictTestMustNot, gates.KindMustNot, "fails"),
+			},
+		},
+		{
+			name: "no text or kind",
+			results: []verdictTestEntry{
+				verdictTestResult("", "", "holds"),
+				verdictTestResult("", "", "fails"),
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newVerdictFixture(t, nil)
+			_, done := f.start(t)
+
+			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", tc.results,
+				[]verdictTestFinding{verdictTestCiting("2")})})
+			waitRunEnd(t, done)
+
+			if got := len(f.sessions.continuedTexts()); got != 0 {
+				t.Fatalf("Continue called %d times, want 0: the results are read by position", got)
+			}
+			row := f.row(t)
+			if row.End != stepLoopEndGateFailed || row.Reason != "fails: "+verdictTestMustNot {
+				t.Fatalf("end = %q reason %q, want gate_failed with reason %q", row.End, row.Reason,
+					"fails: "+verdictTestMustNot)
+			}
+			if passed := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 1), stepLoopAssertionsName); !passed.OK {
+				t.Errorf("round 1 assertions check = %+v, want passing", passed)
+			}
+			var kept verdictTestReturn
+			if err := json.Unmarshal([]byte(row.Result), &kept); err != nil {
+				t.Fatalf("kept return %s does not read: %v", row.Result, err)
+			}
+			want := []verdictTestEntry{
+				{Assertion: verdictTestMust, Kind: gates.KindMust, Result: "holds", Evidence: "checked"},
+				{Assertion: verdictTestMustNot, Kind: gates.KindMustNot, Result: "fails", Evidence: "checked"},
+			}
+			if !reflect.DeepEqual(kept.Results, want) {
+				t.Errorf("kept results = %+v, want the gate's text and kind filled in: %+v", kept.Results, want)
 			}
 		})
 	}
@@ -267,29 +347,22 @@ func TestVerdictNotAllHeldEndsGateFailed(t *testing.T) {
 	}
 }
 
-func TestVerdictEarlierFailsLastReturnStands(t *testing.T) {
+// TestVerdictFailsWithoutCitingFindingIsSentBack: a fails result needs a finding that cites it, so a return that
+// raises none, or whose findings cite something else, is sent back with what to add, and the corrected return ends by
+// its verdict.
+func TestVerdictFailsWithoutCitingFindingIsSentBack(t *testing.T) {
 	t.Parallel()
-	mustNotHolds := verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds")
+	failsMust := []verdictTestEntry{
+		verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
+		verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
+	}
 	cases := []struct {
-		name string
-		// first is the earlier return, sent back with the assertions mismatch want.
-		first []verdictTestEntry
-		want  string
+		name     string
+		findings []verdictTestFinding
 	}{
-		{
-			name: "fails without its finding",
-			first: []verdictTestEntry{
-				verdictTestResult(verdictTestMust, gates.KindMust, "fails"), mustNotHolds,
-			},
-			want: `result 1 fails assertion "the change keeps the API" and no finding cites it`,
-		},
-		{
-			name: "fails with a blank assertion",
-			first: []verdictTestEntry{
-				verdictTestResult("", gates.KindMust, "fails"), mustNotHolds,
-			},
-			want: `result 1 is for assertion "", want "the change keeps the API"`,
-		},
+		{name: "no finding"},
+		{name: "finding cites the other assertion", findings: []verdictTestFinding{verdictTestCiting("2")}},
+		{name: "finding cites other words", findings: []verdictTestFinding{verdictTestCiting("the API")}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -297,29 +370,74 @@ func TestVerdictEarlierFailsLastReturnStands(t *testing.T) {
 			f := newVerdictFixture(t, nil)
 			_, done := f.start(t)
 
-			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", tc.first, nil)})
-			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", verdictTestHolds(), nil)})
+			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", failsMust, tc.findings)})
+			f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", failsMust,
+				[]verdictTestFinding{verdictTestCiting(verdictTestMust)})})
 			waitRunEnd(t, done)
 
-			continued := f.sessions.continuedTexts()
-			if len(continued) != 1 {
-				t.Fatalf("Continue called %d times, want 1 for the earlier return", len(continued))
-			}
-			if !strings.Contains(continued[0], stepLoopAssertionsName+": "+tc.want) {
-				t.Errorf("Continue text %q does not name the assertions mismatch %q", continued[0], tc.want)
+			texts := f.sessions.continuedTexts()
+			if len(texts) != 1 || !strings.Contains(texts[0], "no finding cites it") {
+				t.Fatalf("Continue texts = %q, want one sending back the uncited failure", texts)
 			}
 			row := f.row(t)
-			if row.End != stepLoopEndDone || row.Reason != "" {
-				t.Fatalf("end = %q reason %q, want done with no reason once the last return holds", row.End, row.Reason)
-			}
-			failed := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 1), stepLoopAssertionsName)
-			if failed.OK || failed.Detail != tc.want {
-				t.Errorf("round 1 assertions check = %+v, want failing with detail %q", failed, tc.want)
-			}
-			if passed := stepDoneCheck(t, stepDoneRoundChecks(row.Checks, 2), stepLoopAssertionsName); !passed.OK {
-				t.Errorf("round 2 assertions check = %+v, want passing", passed)
+			if row.End != stepLoopEndGateFailed || row.Reason != "fails: "+verdictTestMust {
+				t.Fatalf("end = %q reason %q, want gate_failed with reason %q", row.End, row.Reason,
+					"fails: "+verdictTestMust)
 			}
 		})
+	}
+}
+
+// TestCitesResult: a finding cites a result by its assertion's text, by the text the result itself carries, or by
+// its number, and by nothing else.
+func TestCitesResult(t *testing.T) {
+	t.Parallel()
+	cites := []string{
+		verdictTestMust,
+		" " + verdictTestMust + " ",
+		"1",
+		"#1",
+		"assertion 1",
+		"result 1",
+		"keeps the API",
+	}
+	for _, citation := range cites {
+		if !citesResult([]verdictFinding{{Citation: citation}}, 0, verdictTestMust, "keeps the API") {
+			t.Errorf("citesResult(%q) = false, want true", citation)
+		}
+	}
+	for _, citation := range []string{"", "2", "assertion 2", verdictTestMustNot, "the API"} {
+		if citesResult([]verdictFinding{{Citation: citation}}, 0, verdictTestMust, "keeps the API") {
+			t.Errorf("citesResult(%q) = true, want false", citation)
+		}
+	}
+	if citesResult([]verdictFinding{{Citation: ""}}, 0, verdictTestMust, "") {
+		t.Errorf("citesResult of an empty citation for a result with no text = true, want false")
+	}
+}
+
+// TestVerdictReorderedResultsAreSentBack: a result that names the assertion of another position was moved, so a
+// return whose results are out of order is sent back rather than read by position against the wrong assertions.
+func TestVerdictReorderedResultsAreSentBack(t *testing.T) {
+	t.Parallel()
+	f := newVerdictFixture(t, nil)
+	_, done := f.start(t)
+	swapped := []verdictTestEntry{
+		verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
+		verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
+	}
+
+	f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", swapped,
+		[]verdictTestFinding{verdictTestCiting(verdictTestMust)})})
+	f.run.Return(session.TurnEnded{StructuredOutput: verdictTestJSON(t, "done", verdictTestHolds(), nil)})
+	waitRunEnd(t, done)
+
+	texts := f.sessions.continuedTexts()
+	if len(texts) != 1 || !strings.Contains(texts[0], "result 1 names assertion 2") {
+		t.Fatalf("Continue texts = %q, want one sending back the reordered results", texts)
+	}
+	if row := f.row(t); row.End != stepLoopEndDone {
+		t.Fatalf("end = %q, want done once the results come in order", row.End)
 	}
 }
 
@@ -327,9 +445,9 @@ func TestVerdictLastReturnStandsWhenItFails(t *testing.T) {
 	t.Parallel()
 	f := newVerdictFixture(t, nil)
 	_, done := f.start(t)
+	// The first return fails the assertion but gives one result for two assertions, so it is sent back.
 	first := []verdictTestEntry{
 		verdictTestResult(verdictTestMust, gates.KindMust, "fails"),
-		verdictTestResult(verdictTestMustNot, gates.KindMustNot, "holds"),
 	}
 	last := []verdictTestEntry{
 		verdictTestResult(verdictTestMust, gates.KindMust, "fails"),

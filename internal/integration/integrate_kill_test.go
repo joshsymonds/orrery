@@ -35,13 +35,13 @@ const (
 	integrateKillKind = "integrate"
 )
 
-// integrateKillFile is the file the accepted task changes, and integrateKillDonePart and integrateKillRerunPart are the
-// parts the Done gate's check and its rerun are stored under.
+// integrateKillFile is the file the accepted task changes, and integrateKillDonePart, integrateKillRerunPart and
+// integrateKillThirdPart are the parts the Done gate's check, its rerun and the rerun after that are stored under.
 const (
-	integrateKillFile       = "feature.txt"
-	integrateKillDonePart   = "done 1"
-	integrateKillRerunPart  = "done 1 rerun"
-	integrateKillLostReason = "Done gate " + integrateKillGate + " lost at a restart twice"
+	integrateKillFile      = "feature.txt"
+	integrateKillDonePart  = "done 1"
+	integrateKillRerunPart = "done 1 rerun"
+	integrateKillThirdPart = "done 1 rerun rerun"
 )
 
 // integrateKillPin returns the integrate test workflow as the epic pins it: the canonical text Load gives, its sha256 and
@@ -184,6 +184,10 @@ func integrateKillRerunID(run sqlcgen.EpicNodeRun) string {
 	return store.NodeWorkID(run.ID, run.Attempt, integrateKillRerunPart)
 }
 
+func integrateKillThirdID(run sqlcgen.EpicNodeRun) string {
+	return store.NodeWorkID(run.ID, run.Attempt, integrateKillThirdPart)
+}
+
 // checkRows returns the node checks the store holds for the rig's epic.
 func (r *buildRig) checkRows(t *testing.T) []sqlcgen.EpicNodeCheck {
 	t.Helper()
@@ -206,20 +210,6 @@ func (r *buildRig) storedEpic(t *testing.T) sqlcgen.Epic {
 		return err
 	})
 	return epic
-}
-
-// tells returns the texts of the tells the rig's epic holds.
-func (r *buildRig) tells(t *testing.T) []string {
-	t.Helper()
-	var texts []string
-	r.readStore(t, func(q *sqlcgen.Queries) error {
-		tells, err := q.ListEpicTells(t.Context(), buildRigEpic)
-		for _, tell := range tells {
-			texts = append(texts, tell.Text)
-		}
-		return err
-	})
-	return texts
 }
 
 // triggerCauses returns the causes of the triggers the rig's epic holds, in any state.
@@ -321,11 +311,12 @@ func TestIntegrateKillDoneGateReadoptedOnce(t *testing.T) {
 	wantExit(t, restarted.stop(t), 0)
 }
 
-// TestIntegrateKillLostDoneGateRerunsOnceThenParks proves that a Done gate whose holder is cleared while orreryd is down
-// ends lost at the restart and runs once more as its rerun. When the rerun is lost too, the integrate node parks, and the
-// epic parks for the planner: a trigger names the gate, and no tell does. The gate runs twice in all: once for the check
-// and once for the rerun.
-func TestIntegrateKillLostDoneGateRerunsOnceThenParks(t *testing.T) {
+// TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner proves that a Done gate whose holder is cleared while
+// orreryd is down ends lost at the restart and runs again as its rerun, since a loss at a restart is never the change's
+// doing, and that a rerun lost at a second restart in a row, at the same commit with no run between them getting
+// further, is not run again: the gate may be what takes orreryd down, so the batch fails with that fact, which the
+// planner reads, and no third run of the gate starts.
+func TestIntegrateKillLostDoneGateRerunsThenHandsToThePlanner(t *testing.T) {
 	t.Parallel()
 	r := newNodesRig(t)
 	lines := filepath.Join(r.f.root, "gate.lines")
@@ -336,7 +327,7 @@ func TestIntegrateKillLostDoneGateRerunsOnceThenParks(t *testing.T) {
 	t.Cleanup(func() { stepReadoptTouch(t, release) })
 	waitUntil(t, func() bool { return gateRunCount(t, lines) == 1 })
 	run := r.integrateRun(t)
-	doneID, rerunID := integrateKillCheckID(run), integrateKillRerunID(run)
+	doneID, rerunID, thirdID := integrateKillCheckID(run), integrateKillRerunID(run), integrateKillThirdID(run)
 
 	killOrreryd(t, daemon)
 	clearHolders(t, r.stateDir)
@@ -350,9 +341,6 @@ func TestIntegrateKillLostDoneGateRerunsOnceThenParks(t *testing.T) {
 		t.Fatalf("no Done gate rerun stored by the pass after the check was lost")
 	}
 	waitUntil(t, func() bool { return gateRunCount(t, lines) == 2 })
-	if run := r.integrateRun(t); run.State != store.NodeRunning {
-		t.Fatalf("integrate run after the rerun starts is %q, want running", run.State)
-	}
 
 	killOrreryd(t, restarted)
 	clearHolders(t, r.stateDir)
@@ -362,20 +350,17 @@ func TestIntegrateKillLostDoneGateRerunsOnceThenParks(t *testing.T) {
 		t.Fatalf("Done gate rerun not run = %q after the second restart, want %q", lost, store.LostAtRestart)
 	}
 	signalPass(t, again, againAck)
-	if run := r.integrateRun(t); run.State != store.NodeParked || run.Outcome != "failed" {
-		t.Fatalf("integrate run %q with outcome %q, want parked failed; output %q", run.State, run.Outcome, run.Output)
+	if slices.ContainsFunc(r.checkRows(t), func(check sqlcgen.EpicNodeCheck) bool { return check.ID == thirdID }) {
+		t.Fatalf("a third Done gate run was stored after two losses in a row, want none")
 	}
-	if causes := r.triggerCauses(t); !slices.ContainsFunc(causes, func(cause string) bool {
-		return strings.Contains(cause, integrateKillLostReason)
-	}) {
-		t.Fatalf("triggers %q do not name %q", causes, integrateKillLostReason)
-	}
-	tells := r.tells(t)
-	if slices.ContainsFunc(tells, func(text string) bool { return strings.Contains(text, integrateKillLostReason) }) {
-		t.Fatalf("tells %q name %q, want none: the planner answers this park", tells, integrateKillLostReason)
+	ended := r.integrateRun(t)
+	if ended.State != store.NodeEnded || ended.Outcome != "failed" ||
+		!strings.Contains(ended.Output, "it may be what takes orreryd down") {
+		t.Fatalf("integrate run %q with outcome %q and output %q, want ended failed saying the gate may take orreryd "+
+			"down", ended.State, ended.Outcome, ended.Output)
 	}
 	if n := gateRunCount(t, lines); n != 2 {
-		t.Fatalf("gate lines after the rerun was lost = %d, want 2", n)
+		t.Fatalf("gate lines after the second loss = %d, want 2", n)
 	}
 	wantExit(t, again.stop(t), 0)
 }

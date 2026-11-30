@@ -94,12 +94,13 @@ func openBuildStore(ctx context.Context, t *testing.T) (*store.Store, *sql.DB) {
 	return s, raw
 }
 
-// tellBuildEpic adds text to buildEpic as a tell written at at, through the write the ref check tells through: task 1 is
-// stored with the build it already has, so only the tell is new.
+// tellBuildEpic adds text to buildEpic as a tell for the owner written at at, through the write the ref check tells
+// through: task 1 is stored with the build it already has, so only the tell is new.
 func tellBuildEpic(ctx context.Context, t *testing.T, s *store.Store, text string, at time.Time) {
 	t.Helper()
 	build := store.TaskBuild{}
-	if err := s.SetTaskBuildTelling(ctx, buildEpic, 1, build, build, []string{text}, at); err != nil {
+	tell := []store.Tell{{Text: text, Audience: store.TellOwner}}
+	if err := s.SetTaskBuildTelling(ctx, buildEpic, 1, build, build, tell, at); err != nil {
 		t.Fatalf("SetTaskBuildTelling of %q: %v", text, err)
 	}
 }
@@ -295,7 +296,13 @@ func TestSetTaskBuildTellingNumbersTellsFromOneAndUnknownEpicIsErrTaskMoved(t *t
 
 	unknown := store.TaskBuild{}
 	err := s.SetTaskBuildTelling(
-		ctx, "orrery-1a2b3c4/epic-missing", 1, unknown, unknown, []string{"no such epic"}, writtenAt(),
+		ctx,
+		"orrery-1a2b3c4/epic-missing",
+		1,
+		unknown,
+		unknown,
+		[]store.Tell{{Text: "no such epic", Audience: store.TellOwner}},
+		writtenAt(),
 	)
 	if !errors.Is(err, store.ErrTaskMoved) {
 		t.Errorf("SetTaskBuildTelling of unknown epic err = %v, want ErrTaskMoved", err)

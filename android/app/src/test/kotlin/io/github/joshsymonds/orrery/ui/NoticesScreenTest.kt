@@ -51,7 +51,7 @@ class NoticesScreenTest {
         const val PANE_ID = "%7"
         const val EPIC_ID = "example-repo/example-epic"
         const val SESSION_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-        const val LIMIT_KEY = "five_hour@1700000000"
+        const val ALERT_KEY = "disk-full"
         const val NOTICES_LIST = "/orrery.v1.Notices/List"
         const val NOTICES_SEEN = "/orrery.v1.Notices/Seen"
         const val NOTICES_READ_ALL = "/orrery.v1.Notices/ReadAll"
@@ -91,12 +91,12 @@ class NoticesScreenTest {
             .build()
     }
 
-    /** The history: a waiting pane and a limit today, an epic yesterday, a session on Monday 16 November. */
+    /** The history: a waiting pane and an alert today, an epic yesterday, a session on Monday 16 November. */
     private fun noticesBody(allRead: Boolean = false): NoticesListResponse = NoticesListResponse.newBuilder()
         .addNotices(
             notice({ it.setPane(PANE_ID) }, "waiting", "$ALPHA · $PANE_ID", NOW - 600, allRead, blockKind = "question"),
         )
-        .addNotices(notice({ it.setLimit(LIMIT_KEY) }, "limited", "Limit reached", NOW - 1200, read = true))
+        .addNotices(notice({ it.setAlert(ALERT_KEY) }, "firing", "Disk nearly full", NOW - 1200, read = true))
         .addNotices(
             notice({ it.setEpic(EPIC_ID) }, "waiting", "example-repo · example-epic", NOW - 86_400 - 60, allRead, "question"),
         )
@@ -197,8 +197,8 @@ class NoticesScreenTest {
             awaitText("Monday 16 November")
 
             assertTrue(topOf("Today") < topOf("alpha"))
-            assertTrue(topOf("alpha") < topOf("Limit reached"))
-            assertTrue(topOf("Limit reached") < topOf("Yesterday"))
+            assertTrue(topOf("alpha") < topOf("Disk nearly full"))
+            assertTrue(topOf("Disk nearly full") < topOf("Yesterday"))
             assertTrue(topOf("Yesterday") < topOf("example-epic"))
             assertTrue(topOf("example-epic") < topOf("Monday 16 November"))
             assertTrue(topOf("Monday 16 November") < topOf("beta"))
@@ -260,7 +260,7 @@ class NoticesScreenTest {
             setScreen(server)
             awaitText("Monday 16 November")
 
-            // The pane and the epic are unread; the limit and the session are read.
+            // The pane and the epic are unread; the alert and the session are read.
             assertEquals(2, countNodes(hasContentDescription(UNREAD_WORDS)))
         }
     }
@@ -282,17 +282,17 @@ class NoticesScreenTest {
     }
 
     @Test
-    fun aTapOnALimitRowSendsSeenAndOpensNothing() {
+    fun aTapOnAnAlertRowSendsSeenAndOpensNothing() {
         FakeOrreryServer().use { server ->
             serve(server)
             setScreen(server)
-            awaitText("Limit reached")
+            awaitText("Disk nearly full")
 
-            composeRule.onNodeWithText("Limit reached").performClick()
-            composeRule.awaitUntil("the limit is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
+            composeRule.onNodeWithText("Disk nearly full").performClick()
+            composeRule.awaitUntil("the alert is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
             settle()
 
-            assertEquals(LIMIT_KEY, NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key.limit)
+            assertEquals(ALERT_KEY, NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key.alert)
             assertEquals(0, opened.size)
         }
     }

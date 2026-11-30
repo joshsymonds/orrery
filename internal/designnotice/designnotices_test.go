@@ -298,11 +298,12 @@ func (f *notesFixture) releasedContract(id string) {
 func (f *notesFixture) heldEpic(id string) {
 	f.t.Helper()
 	f.proposeAccepted(id)
-	if err := f.store.AddDesignEdge(f.t.Context(), notesDesign, id, notesPredecessor, f.now); err != nil {
+	if err := f.store.AddDesignEdge(f.t.Context(), notesDesign, id, notesPredecessor, "", f.now); err != nil {
 		f.t.Fatalf("AddDesignEdge %s: %v", id, err)
 	}
 	f.epic(id, "accepted")
-	if err := f.store.AskHeldEpic(f.t.Context(), id, "Start the epic, or close it?", f.now); err != nil {
+	question := "Start the epic, or close it?"
+	if err := f.store.AskHeldEpic(f.t.Context(), id, store.HeldQuestion{}, question, f.now); err != nil {
 		f.t.Fatalf("AskHeldEpic %s: %v", id, err)
 	}
 }
@@ -310,7 +311,7 @@ func (f *notesFixture) heldEpic(id string) {
 // startEpic starts held epic id.
 func (f *notesFixture) startEpic(id string) {
 	f.t.Helper()
-	if err := f.store.StartHeldEpic(f.t.Context(), id, notesBase, f.now); err != nil {
+	if err := f.store.StartHeldEpic(f.t.Context(), id, notesBase, "its predecessor shipped", f.now); err != nil {
 		f.t.Fatalf("StartHeldEpic %s: %v", id, err)
 	}
 }
@@ -662,7 +663,7 @@ func TestDesignNoticesListServesDesignPartAndAskingMessage(t *testing.T) {
 }
 
 // TestDesignNoticesKeysSetNoEngineFieldAndPhoneHearsNone checks that a design notice's key sets only its design and one
-// design part, so no pane, session, epic, limit or alert field, that no line the Router writes names one of those
+// design part, so no pane, session, epic or alert field, that no line the Router writes names one of those
 // fields, and that the phone is sent neither a push nor a clear for any of the five.
 func TestDesignNoticesKeysSetNoEngineFieldAndPhoneHearsNone(t *testing.T) {
 	t.Parallel()
@@ -677,7 +678,7 @@ func TestDesignNoticesKeysSetNoEngineFieldAndPhoneHearsNone(t *testing.T) {
 	for _, row := range rows {
 		key := notice.Key(row.Key)
 		engine := notice.Key{
-			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Limit: key.Limit, Alert: key.Alert,
+			Host: key.Host, Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert,
 		}
 		if engine != (notice.Key{}) {
 			t.Fatalf("listed key %+v sets an engine field, want only its design and one design part", key)

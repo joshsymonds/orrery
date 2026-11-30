@@ -13,7 +13,7 @@ import {
 } from "./gen/orrery/v1/orrery_pb";
 import { ProjectPage } from "./projectpage";
 import { rowsFrom } from "./rows";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { buildTree, type Project } from "./tree";
 
 // Each test's name carries the words RowContextWeb: a conversation line draws its row's context as a percent of the row's
@@ -101,7 +101,7 @@ test("RowContextWeb: a conversation line with no figure, or whose figure has no 
     ]);
     const lines = container.querySelectorAll(".pc-row");
     assert.equal(lines.length, 2, "both conversations are drawn");
-    assert.equal(container.querySelector(".pc-row .t-label"), null, "neither draws a context");
+    assertNone(container.querySelector(".pc-row .t-label"), "neither draws a context");
   });
 });
 

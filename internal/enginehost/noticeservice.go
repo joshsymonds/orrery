@@ -220,13 +220,13 @@ func historyError(action string, err error) error {
 
 // noticeKeyOf returns the notice key that key names. A key that sets any design field is a design key, and must set
 // design and exactly one design part, and no other field. Any other key must set exactly one of its pane, session,
-// epic, limit and alert fields. It is an error otherwise.
+// epic and alert fields. It is an error otherwise.
 func noticeKeyOf(key *v1.NoticeKey) (notice.Key, error) {
 	if isDesignKey(key) {
 		return designKeyOf(key)
 	}
 	set := 0
-	for _, field := range []string{key.GetPane(), key.GetSession(), key.GetEpic(), key.GetLimit(), key.GetAlert()} {
+	for _, field := range []string{key.GetPane(), key.GetSession(), key.GetEpic(), key.GetAlert()} {
 		if field != "" {
 			set++
 		}
@@ -238,7 +238,6 @@ func noticeKeyOf(key *v1.NoticeKey) (notice.Key, error) {
 		Pane:    key.GetPane(),
 		Session: key.GetSession(),
 		Epic:    key.GetEpic(),
-		Limit:   key.GetLimit(),
 		Alert:   key.GetAlert(),
 		Host:    key.GetHost(),
 	}, nil
@@ -251,12 +250,12 @@ func isDesignKey(key *v1.NoticeKey) bool {
 }
 
 // designKeyOf returns the design notice key that key names. It is an error unless key sets design and exactly one of
-// design epic, contract, question and step, and none of pane, session, epic, limit, alert and host.
+// design epic, contract, question and step, and none of pane, session, epic, alert and host.
 func designKeyOf(key *v1.NoticeKey) (notice.Key, error) {
 	if key.GetDesign() == "" {
 		return notice.Key{}, errors.New("notice key sets a design part without a design")
 	}
-	others := []string{key.GetPane(), key.GetSession(), key.GetEpic(), key.GetLimit(), key.GetAlert(), key.GetHost()}
+	others := []string{key.GetPane(), key.GetSession(), key.GetEpic(), key.GetAlert(), key.GetHost()}
 	for _, field := range others {
 		if field != "" {
 			return notice.Key{}, errors.New("design notice key sets a field other than design and one design part")
@@ -312,7 +311,7 @@ func changeResponse(c inapp.Change) *v1.NoticesWatchResponse {
 // keyMessage returns the message for key.
 func keyMessage(key notice.Key) *v1.NoticeKey {
 	return &v1.NoticeKey{
-		Pane: key.Pane, Session: key.Session, Epic: key.Epic, Limit: key.Limit, Alert: key.Alert, Host: key.Host,
+		Pane: key.Pane, Session: key.Session, Epic: key.Epic, Alert: key.Alert, Host: key.Host,
 		Design: key.Design, DesignEpic: key.DesignEpic, DesignContract: key.DesignContract,
 		DesignQuestion: key.DesignQuestion, DesignStep: key.DesignStep,
 	}

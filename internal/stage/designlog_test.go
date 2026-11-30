@@ -156,7 +156,11 @@ func TestDesignLogRecordsLogStageSteelmanStartAndClosureSkip(t *testing.T) {
 			IDs: []string{discovery},
 		},
 		{
-			Design: stageDesign, Seq: 2, At: at, Maker: store.LogMakerOwner, Session: "", What: "closure skipped",
+			Design: stageDesign, Seq: 2, At: at, Maker: store.LogMakerOrreryd, Session: "", What: "discovery returned",
+			IDs: []string{discovery}, Words: "REVISE",
+		},
+		{
+			Design: stageDesign, Seq: 3, At: at, Maker: store.LogMakerOwner, Session: "", What: "closure skipped",
 			Words: "a rename",
 		},
 	}

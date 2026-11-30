@@ -550,15 +550,17 @@ export function standOf(
   return { key, words, tone: look.tone, node: look.node, blocker };
 }
 
-// AfterChip is one contract a contract starts after: its name, and whether that line is met (it released) or broken (it
-// will not release).
+// AfterChip is one contract a contract starts after: its name, the reason it starts after it ("" when none is given), and
+// whether that line is met (it released) or broken (it will not release).
 export interface AfterChip {
   id: string;
   name: string;
+  reason: string;
   met: boolean;
   broken: boolean;
 }
 
+// afterChipsOf is what a contract starts after, as chips in its after's order, each with the reason its startsAfter gives.
 export function afterChipsOf(
   contract: DesignContract,
   contracts: readonly DesignContract[],
@@ -567,7 +569,8 @@ export function afterChipsOf(
   return contract.after.map((id) => {
     const predecessor = contracts.find((candidate) => candidate.id === id);
     const key = predecessor === undefined ? "proposed" : standKeyOf(predecessor, gets.get(predecessor.id));
-    return { id, name: contractSlug(id), met: key === "released", broken: brokenStands.includes(key) };
+    const reason = contract.startsAfter.find((starts) => starts.after === id)?.reason ?? "";
+    return { id, name: contractSlug(id), reason, met: key === "released", broken: brokenStands.includes(key) };
   });
 }
 

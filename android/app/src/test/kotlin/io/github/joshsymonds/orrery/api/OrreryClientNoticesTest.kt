@@ -52,15 +52,6 @@ class OrreryClientNoticesTest {
                     )
                     .addNotices(
                         ListedNotice.newBuilder()
-                            .setKey(NoticeKey.newBuilder().setLimit("five_hour@1700000000"))
-                            .setState("limited")
-                            .setTitle("Limit reached")
-                            .setBody("Resets soon")
-                            .setTime(100L)
-                            .setRead(true),
-                    )
-                    .addNotices(
-                        ListedNotice.newBuilder()
                             .setKey(NoticeKey.newBuilder().setAlert("disk"))
                             .setState("alerted")
                             .setTitle("Disk alert")
@@ -79,7 +70,6 @@ class OrreryClientNoticesTest {
                         pane = "%7",
                         session = "",
                         epic = "",
-                        limit = "",
                         alert = "",
                         state = "waiting",
                         title = "Pane waiting",
@@ -93,7 +83,6 @@ class OrreryClientNoticesTest {
                         pane = "",
                         session = "example-session-1",
                         epic = "",
-                        limit = "",
                         alert = "",
                         state = "done",
                         title = "Session done",
@@ -107,7 +96,6 @@ class OrreryClientNoticesTest {
                         pane = "",
                         session = "",
                         epic = "example-epic",
-                        limit = "",
                         alert = "",
                         state = "waiting",
                         title = "Release step",
@@ -121,21 +109,6 @@ class OrreryClientNoticesTest {
                         pane = "",
                         session = "",
                         epic = "",
-                        limit = "five_hour@1700000000",
-                        alert = "",
-                        state = "limited",
-                        title = "Limit reached",
-                        body = "Resets soon",
-                        blockKind = "",
-                        blockRef = "",
-                        time = 100L,
-                        read = true,
-                    ),
-                    NoticeRow(
-                        pane = "",
-                        session = "",
-                        epic = "",
-                        limit = "",
                         alert = "disk",
                         state = "alerted",
                         title = "Disk alert",
@@ -162,7 +135,6 @@ class OrreryClientNoticesTest {
                 pane = "",
                 session = "",
                 epic = "example-epic",
-                limit = "",
                 alert = "",
                 state = "waiting",
                 title = "Release step",

@@ -250,14 +250,3 @@ func inGitDir(file string) bool {
 	}
 	return false
 }
-
-// TestFile reports whether file names a test file: a Go _test.go, a web .test.ts or .test.tsx, or a Kotlin .kt file
-// under android/app/src/test/.
-func TestFile(file string) bool {
-	for _, suffix := range []string{"_test.go", ".test.ts", ".test.tsx"} {
-		if strings.HasSuffix(file, suffix) {
-			return true
-		}
-	}
-	return strings.HasPrefix(file, "android/app/src/test/") && strings.HasSuffix(file, ".kt")
-}

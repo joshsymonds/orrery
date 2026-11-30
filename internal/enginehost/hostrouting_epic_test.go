@@ -11,14 +11,10 @@ import (
 )
 
 // hostRoutingEpicCreate proposes and accepts the contract of repo in st, then creates its epic through an epic service
-// on hosts whose controller is the host named controller. The contract's capture runs a go test, so its checks read the
-// base's test functions. It fails the test on error.
+// on hosts whose controller is the host named controller. It fails the test on error.
 func hostRoutingEpicCreate(t *testing.T, st *store.Store, repo string, hosts hostexec.Hosts, controller string) {
 	t.Helper()
 	c := fullEpicRequest(repo, epicServiceID)
-	c.Contract.Requirements[0].Item.Capture = []string{
-		"scripts/in-devenv", "-c", "go test -run TestSynthetic ./pkg/",
-	}
 	acceptEpicContract(t, st, c.Contract)
 	svc := &epicService{epics: st, steering: fixedSteering{}, hosts: hosts, host: controller}
 	if _, err := svc.CreateEpic(t.Context(), connect.NewRequest(c.request())); err != nil {
@@ -50,7 +46,7 @@ func hostRoutingEpicMove(t *testing.T, st *store.Store, hosts hostexec.Hosts, co
 }
 
 // TestEpicHostRoutingEpicServices covers the routing of the epic and contract services to their hosts. Creating an epic
-// from a contract runs its checks, its workflow read and its lint's git on the controller's host, and moving an epic
+// from a contract runs its checks and its workflow read on the controller's host, and moving an epic
 // reads the epic's repository on the host the epic is stored on, while the session's directory is read on the
 // controller's host. Host a, which is never the host of an epic or the controller that makes one, records no call.
 func TestEpicHostRoutingEpicServices(t *testing.T) {
@@ -67,9 +63,6 @@ func TestEpicHostRoutingEpicServices(t *testing.T) {
 		}
 		if !hostRoutingGitCall(calls, repo, "ls-tree") {
 			t.Errorf("host b recorded no workflow read of %s: %v", repo, calls)
-		}
-		if !hostRoutingGitCall(calls, repo, "grep") {
-			t.Errorf("host b recorded no lint read of the test functions of %s: %v", repo, calls)
 		}
 		if calls := a.Calls(); len(calls) != 0 {
 			t.Errorf("host a recorded %d calls, want none: %v", len(calls), calls)

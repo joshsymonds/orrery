@@ -6,7 +6,7 @@ import { render } from "preact";
 
 import { Icon, type IconName } from "./glyphs";
 import { type MenuEntry, Menu } from "./menu";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // withMenu draws element into a fresh DOM and hands check the container it draws into.
 async function withMenu(element: JSX.Element, check: (container: HTMLElement) => void): Promise<void> {
@@ -47,7 +47,7 @@ test("InboxTree Menu: items draw in order, each with its label and key cap, and 
       ["Open in a new window", "Mark seen", "Archive"],
       "an item does not draw its label",
     );
-    assert.equal(buttons[0].querySelector("kbd"), null, "an item with no key cap draws one");
+    assertNone(buttons[0].querySelector("kbd"), "an item with no key cap draws one");
     assert.equal(buttons[1].querySelector("kbd")?.textContent, "x", "Mark seen does not draw its key cap x");
     assert.equal(buttons[2].querySelector("kbd")?.textContent, "A", "Archive does not draw its key cap A");
     assert.equal(menu.querySelectorAll(".menu-sep").length, 1, "the separator does not draw as exactly one");
@@ -95,6 +95,6 @@ test("InboxTree Menu: a danger item draws its danger class and its sub-text, and
       assert.equal(danger.className, "menu-item danger", "a danger item does not draw the danger class");
       assert.equal(danger.querySelector(".sub")?.textContent, "denies the request", "a sub item does not draw its sub-text");
       assert.equal(plain.className, "menu-item", "a plain item draws a class other than menu-item");
-      assert.equal(plain.querySelector(".sub"), null, "a plain item draws sub-text");
+      assertNone(plain.querySelector(".sub"), "a plain item draws sub-text");
     },
   ));

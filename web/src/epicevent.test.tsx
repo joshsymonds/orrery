@@ -251,7 +251,7 @@ test("Shapes: a paused epic's Created mark draws its centre in ink, and a runnin
 test("Shapes: an open question's Ask draws inside its EpicEventBlock with no number keys or key caps, and a settled question draws its Settled line inside it", async (t) => {
   await withRing(eventOf(eventBlock("question", "Q1", `${title} asks a question.`)), callsReading(epicReading([openQuestion]), []), async (container) => {
     await settle(t, () => container.querySelector(".block.epicevent .ask") !== null, "the open question's Ask is drawn");
-    assert.equal(container.querySelector(".block.epicevent kbd"), null, "the Ask draws a key cap in the block");
+    assertNone(container.querySelector(".block.epicevent kbd"), "the Ask draws a key cap in the block");
     assertNone(container.querySelector(".block.epicevent .ask .opts .key"), "the Ask draws a number key in the block");
   });
   await withRing(
@@ -259,7 +259,7 @@ test("Shapes: an open question's Ask draws inside its EpicEventBlock with no num
     callsReading(epicReading([]), []),
     async (container) => {
       await settle(t, () => container.querySelector(".block.epicevent .ask.folded.settled") !== null, "the Settled line is drawn");
-      assert.equal(container.querySelector(".block.epicevent .ask:not(.folded)"), null, "a settled question draws no open Ask");
+      assertNone(container.querySelector(".block.epicevent .ask:not(.folded)"), "a settled question draws no open Ask");
     },
   );
 });

@@ -27,6 +27,7 @@ const (
 	epicReasonLevel      = "not limited, serious or severe"
 	epicReasonBesideItem = "set beside an item"
 	epicReasonNotCommand = "not a command gate"
+	epicReasonVerb       = "not prevent, reduce, recover or accept"
 )
 
 // The forms of the ids a contract names: its own id, and the F, R and P rows of its sections.
@@ -108,19 +109,26 @@ func checkEpicGateDefs(
 	return checkEpicGateRefs(ctx, host, contract, defined, getenv)
 }
 
-// checkEpicBase refuses a base that is blank or names no commit of the contract's repository on host. git exits
-// non-zero for a name it cannot resolve, so any failure of the check means the base is not a commit there.
+// checkEpicBase refuses a base that is blank or names no commit of the contract's repository on host. A base the
+// repository does not hold is first fetched from origin, since a commit pushed after the checkout last fetched is still
+// a commit of the repository; one the repository does not hold whose fetch fails is not a commit there. git exits
+// non-zero for a name it cannot resolve, so any failure of the check after the fetch means the base is not a commit
+// there.
 func checkEpicBase(ctx context.Context, host hostexec.Host, contract *v1.EpicContract) error {
 	base := contract.GetBase()
 	if isBlank(base) {
 		return &epicFieldError{field: "base", reason: epicReasonEmpty}
+	}
+	notCommit := &epicFieldError{field: "base", reason: "not a commit in the repository"}
+	if err := fetchMissingRevision(ctx, host, contract.GetRepository(), base); err != nil {
+		return notCommit
 	}
 	_, err := stepGit(
 		ctx, host, contract.GetRepository(),
 		"rev-parse", "--verify", "--quiet", "--end-of-options", base+"^{commit}",
 	)
 	if err != nil {
-		return &epicFieldError{field: "base", reason: "not a commit in the repository"}
+		return notCommit
 	}
 	return nil
 }
@@ -241,7 +249,8 @@ func checkEpicSections(contract *v1.EpicContract) error {
 	return checkEpicReleaseSteps(contract.GetReleaseSteps())
 }
 
-// checkEpicFailures refuses a failure whose id is not F<n> or repeats one, and whose rating is not a level.
+// checkEpicFailures refuses a failure whose id is not F<n> or repeats one, whose rating is not a level, and whose verb
+// is neither empty nor one of the four verbs.
 func checkEpicFailures(failures []*v1.EpicFailure) error {
 	seen := make(map[string]bool, len(failures))
 	for i, failure := range failures {
@@ -251,6 +260,9 @@ func checkEpicFailures(failures []*v1.EpicFailure) error {
 		}
 		if !isEpicLevel(failure.GetRating()) {
 			return &epicFieldError{field: epicRowField("failures", i, "rating"), reason: epicReasonLevel}
+		}
+		if verb := failure.GetVerb(); verb != "" && !isEpicVerb(verb) {
+			return &epicFieldError{field: epicRowField("failures", i, "verb"), reason: epicReasonVerb}
 		}
 	}
 	return nil
@@ -410,4 +422,9 @@ func isBlank(s string) bool {
 // isEpicLevel reports whether level is one of the levels a care or a rating may name.
 func isEpicLevel(level string) bool {
 	return level == "limited" || level == "serious" || level == "severe"
+}
+
+// isEpicVerb reports whether verb is one of the four verbs a failure answers with: prevent, reduce, recover or accept.
+func isEpicVerb(verb string) bool {
+	return verb == "prevent" || verb == "reduce" || verb == "recover" || verb == "accept"
 }

@@ -67,6 +67,7 @@ func poolsStatus() *v1.PoolsStatusResponse {
 	return &v1.PoolsStatusResponse{
 		Pools: []*v1.PoolStatus{{
 			Name: "gpu",
+			Host: "box",
 			Cap:  2,
 			Members: []*v1.PoolMemberStatus{
 				{Name: "gpu-1", State: "admitted", Holder: &v1.PoolHolder{
@@ -88,8 +89,8 @@ func poolsStatus() *v1.PoolsStatusResponse {
 			},
 		}},
 		Holds: []*v1.PoolHold{
-			{Member: "box-9", Since: testNowUnix - 300},
-			{Member: "gpu-2", Since: testNowUnix - 180},
+			{Member: "box-9", Host: "box", Since: testNowUnix - 300},
+			{Member: "gpu-2", Host: "box", Since: testNowUnix - 180},
 		},
 	}
 }

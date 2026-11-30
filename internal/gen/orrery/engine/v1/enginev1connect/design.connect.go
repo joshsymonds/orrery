@@ -41,6 +41,8 @@ const (
 	DesignsListDesignsProcedure = "/orrery.engine.v1.Designs/ListDesigns"
 	// DesignsOrderDesignProcedure is the fully-qualified name of the Designs's OrderDesign RPC.
 	DesignsOrderDesignProcedure = "/orrery.engine.v1.Designs/OrderDesign"
+	// DesignsSetDesignIdeaProcedure is the fully-qualified name of the Designs's SetDesignIdea RPC.
+	DesignsSetDesignIdeaProcedure = "/orrery.engine.v1.Designs/SetDesignIdea"
 )
 
 // DesignsClient is a client for the orrery.engine.v1.Designs service.
@@ -53,6 +55,8 @@ type DesignsClient interface {
 	ListDesigns(context.Context, *connect.Request[v1.ListDesignsRequest]) (*connect.Response[v1.ListDesignsResponse], error)
 	// OrderDesign sets the contracts one contract of a design starts after, and returns the stored design.
 	OrderDesign(context.Context, *connect.Request[v1.OrderDesignRequest]) (*connect.Response[v1.OrderDesignResponse], error)
+	// SetDesignIdea stores the idea of a design, what was asked, and returns the stored design.
+	SetDesignIdea(context.Context, *connect.Request[v1.SetDesignIdeaRequest]) (*connect.Response[v1.SetDesignIdeaResponse], error)
 }
 
 // NewDesignsClient constructs a client for the orrery.engine.v1.Designs service. By default, it
@@ -90,15 +94,22 @@ func NewDesignsClient(httpClient connect.HTTPClient, baseURL string, opts ...con
 			connect.WithSchema(designsMethods.ByName("OrderDesign")),
 			connect.WithClientOptions(opts...),
 		),
+		setDesignIdea: connect.NewClient[v1.SetDesignIdeaRequest, v1.SetDesignIdeaResponse](
+			httpClient,
+			baseURL+DesignsSetDesignIdeaProcedure,
+			connect.WithSchema(designsMethods.ByName("SetDesignIdea")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // designsClient implements DesignsClient.
 type designsClient struct {
-	createDesign *connect.Client[v1.CreateDesignRequest, v1.CreateDesignResponse]
-	getDesign    *connect.Client[v1.GetDesignRequest, v1.GetDesignResponse]
-	listDesigns  *connect.Client[v1.ListDesignsRequest, v1.ListDesignsResponse]
-	orderDesign  *connect.Client[v1.OrderDesignRequest, v1.OrderDesignResponse]
+	createDesign  *connect.Client[v1.CreateDesignRequest, v1.CreateDesignResponse]
+	getDesign     *connect.Client[v1.GetDesignRequest, v1.GetDesignResponse]
+	listDesigns   *connect.Client[v1.ListDesignsRequest, v1.ListDesignsResponse]
+	orderDesign   *connect.Client[v1.OrderDesignRequest, v1.OrderDesignResponse]
+	setDesignIdea *connect.Client[v1.SetDesignIdeaRequest, v1.SetDesignIdeaResponse]
 }
 
 // CreateDesign calls orrery.engine.v1.Designs.CreateDesign.
@@ -121,6 +132,11 @@ func (c *designsClient) OrderDesign(ctx context.Context, req *connect.Request[v1
 	return c.orderDesign.CallUnary(ctx, req)
 }
 
+// SetDesignIdea calls orrery.engine.v1.Designs.SetDesignIdea.
+func (c *designsClient) SetDesignIdea(ctx context.Context, req *connect.Request[v1.SetDesignIdeaRequest]) (*connect.Response[v1.SetDesignIdeaResponse], error) {
+	return c.setDesignIdea.CallUnary(ctx, req)
+}
+
 // DesignsHandler is an implementation of the orrery.engine.v1.Designs service.
 type DesignsHandler interface {
 	// CreateDesign stores a new design with no contracts and returns it.
@@ -131,6 +147,8 @@ type DesignsHandler interface {
 	ListDesigns(context.Context, *connect.Request[v1.ListDesignsRequest]) (*connect.Response[v1.ListDesignsResponse], error)
 	// OrderDesign sets the contracts one contract of a design starts after, and returns the stored design.
 	OrderDesign(context.Context, *connect.Request[v1.OrderDesignRequest]) (*connect.Response[v1.OrderDesignResponse], error)
+	// SetDesignIdea stores the idea of a design, what was asked, and returns the stored design.
+	SetDesignIdea(context.Context, *connect.Request[v1.SetDesignIdeaRequest]) (*connect.Response[v1.SetDesignIdeaResponse], error)
 }
 
 // NewDesignsHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -164,6 +182,12 @@ func NewDesignsHandler(svc DesignsHandler, opts ...connect.HandlerOption) (strin
 		connect.WithSchema(designsMethods.ByName("OrderDesign")),
 		connect.WithHandlerOptions(opts...),
 	)
+	designsSetDesignIdeaHandler := connect.NewUnaryHandler(
+		DesignsSetDesignIdeaProcedure,
+		svc.SetDesignIdea,
+		connect.WithSchema(designsMethods.ByName("SetDesignIdea")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.engine.v1.Designs/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DesignsCreateDesignProcedure:
@@ -174,6 +198,8 @@ func NewDesignsHandler(svc DesignsHandler, opts ...connect.HandlerOption) (strin
 			designsListDesignsHandler.ServeHTTP(w, r)
 		case DesignsOrderDesignProcedure:
 			designsOrderDesignHandler.ServeHTTP(w, r)
+		case DesignsSetDesignIdeaProcedure:
+			designsSetDesignIdeaHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -197,4 +223,8 @@ func (UnimplementedDesignsHandler) ListDesigns(context.Context, *connect.Request
 
 func (UnimplementedDesignsHandler) OrderDesign(context.Context, *connect.Request[v1.OrderDesignRequest]) (*connect.Response[v1.OrderDesignResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Designs.OrderDesign is not implemented"))
+}
+
+func (UnimplementedDesignsHandler) SetDesignIdea(context.Context, *connect.Request[v1.SetDesignIdeaRequest]) (*connect.Response[v1.SetDesignIdeaResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Designs.SetDesignIdea is not implemented"))
 }

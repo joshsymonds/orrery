@@ -36,7 +36,7 @@ type DesignNoticeKey struct {
 // ShippedEpicPhase reports whether an epic in phase has shipped: released, done or closed_shipped, the phases of an
 // epic a held epic's predecessor ships in.
 func ShippedEpicPhase(phase string) bool {
-	return shippedPhase(phase)
+	return ShippedPhase(phase)
 }
 
 // DesignNoticesTold returns the design notice keys already told, in key order.

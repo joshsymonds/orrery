@@ -114,7 +114,7 @@ func hostRoutingGatesStep(t *testing.T, hosts hostexec.Hosts) *stepLoopFixture {
 	cfg.newTimer = timers.newTimer
 	f.run = newStepRun(cfg)
 	_, done := f.start(t)
-	for range stepLoopMaxContinues + 1 {
+	for range stepLoopRepeatRounds {
 		f.run.Return(stepDoneReturn(commit))
 	}
 	waitRunEnd(t, done)
@@ -162,7 +162,7 @@ func TestEpicHostRoutingGates(t *testing.T) {
 		if err != nil {
 			t.Fatalf("gate state dir: %v", err)
 		}
-		holder := filepath.Join(stateDir, gateHoldersName, stepGateSession(stepLoopID, 0))
+		holder := filepath.Join(stateDir, gateHoldersName, stepGateSession(stepLoopID))
 		gateCheck := stepDoneCheck(t, stepDoneRoundChecks(f.row(t).Checks, 1), stepLoopGateName)
 		if gateCheck.Log == "" {
 			t.Fatalf("gate check = %+v, want a kept log", gateCheck)

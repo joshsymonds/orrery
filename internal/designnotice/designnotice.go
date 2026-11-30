@@ -255,7 +255,7 @@ func questionCandidates(record store.DesignRecord, questions []store.DesignQuest
 // heldCandidate returns the design notice of epic, held in own's design, which cannot start while its held question is
 // open. Its told mark names that question, so a notice of the epic's release, which shares its key, is still raised.
 func heldCandidate(own owner, epic store.HeldEpic) candidate {
-	ref := fmt.Sprintf("Q%d", epic.Question)
+	ref := fmt.Sprintf("Q%d", epic.Question.Seq)
 	return candidate{
 		key:  store.DesignNoticeKey{Design: own.design, DesignEpic: epic.ID},
 		told: store.DesignNoticeKey{Design: own.design, DesignEpic: epic.ID, DesignQuestion: ref},
@@ -267,7 +267,7 @@ func heldCandidate(own owner, epic store.HeldEpic) candidate {
 
 // heldOpen reports whether epic has a held question that is still open.
 func heldOpen(epic store.HeldEpic) bool {
-	return epic.Question != 0 && epic.Answer == ""
+	return epic.Question.Seq != 0 && epic.Question.State == store.QuestionOpen
 }
 
 // pendingOf returns the identities of the design notices stored in rows, in row order. A row whose data does not decode

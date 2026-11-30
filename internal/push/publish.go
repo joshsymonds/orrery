@@ -23,7 +23,6 @@ type Notification struct {
 	Pane, Host, Project      string
 	Session                  string
 	Epic                     string
-	Limit                    string
 	Alert                    string
 	Block                    string
 	BlockRef                 string
@@ -35,12 +34,12 @@ type Notification struct {
 	Silent                   bool
 }
 
-// Clear tells the app that a pane, session, epic, limit or alert was seen at Seen (unix seconds), so notices at or
-// before it can be removed. Pane is set for a pane clear, Session for a session clear, Epic for an epic clear, Limit
-// for a limit clear and Alert for an alert clear.
+// Clear tells the app that a pane, session, epic or alert was seen at Seen (unix seconds), so notices at or before it
+// can be removed. Pane is set for a pane clear, Session for a session clear, Epic for an epic clear and Alert for an
+// alert clear.
 type Clear struct {
-	Host, Pane, Session, Epic, Limit, Alert string
-	Seen                                    int64
+	Host, Pane, Session, Epic, Alert string
+	Seen                             int64
 }
 
 // Payload keys the app reads.
@@ -50,7 +49,6 @@ const (
 	keyProject      = "project"
 	keySession      = "session"
 	keyEpic         = "epic"
-	keyLimit        = "limit"
 	keyAlert        = "alert"
 	keyBlock        = "block"
 	keyBlockRef     = "block_ref"
@@ -140,8 +138,8 @@ func (p *Publisher) publishPayload(ctx context.Context, build func() ([]byte, er
 }
 
 // clearPayload returns the JSON payload for cleared. The pane key is present only when cleared.Pane is set, the
-// session key only when cleared.Session is set, the epic key only when cleared.Epic is set, the limit key only
-// when cleared.Limit is set, and the alert key only when cleared.Alert is set. A clear carries no notice keys.
+// session key only when cleared.Session is set, the epic key only when cleared.Epic is set, and the alert key only
+// when cleared.Alert is set. A clear carries no notice keys.
 func clearPayload(cleared Clear) ([]byte, error) {
 	fields := map[string]string{
 		keyKind: kindClear,
@@ -156,9 +154,6 @@ func clearPayload(cleared Clear) ([]byte, error) {
 	}
 	if cleared.Epic != "" {
 		fields[keyEpic] = cleared.Epic
-	}
-	if cleared.Limit != "" {
-		fields[keyLimit] = cleared.Limit
 	}
 	if cleared.Alert != "" {
 		fields[keyAlert] = cleared.Alert
@@ -181,7 +176,7 @@ var errPayloadTooLarge = fmt.Errorf(
 // is then cut first and the summary second, from their full text. The question_hash always covers the full
 // question. The request key is present only when note.Request is set, and it is kept in every cut. The time key
 // is always present. The session key is present only when note.Session is set, the epic key only when note.Epic
-// is set, the limit key only when note.Limit is set, the alert key only when note.Alert is set, the block key only
+// is set, the alert key only when note.Alert is set, the block key only
 // when note.Block is set, the block_ref key only when note.BlockRef is set, and the silent key only when
 // note.Silent is set. A payload that does not fit even with no options, an empty question and an empty summary is
 // an error.
@@ -232,9 +227,6 @@ func cutPayload(note Notification) ([]byte, error) {
 		}
 		if note.Epic != "" {
 			fields[keyEpic] = note.Epic
-		}
-		if note.Limit != "" {
-			fields[keyLimit] = note.Limit
 		}
 		if note.Alert != "" {
 			fields[keyAlert] = note.Alert

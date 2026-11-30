@@ -10,14 +10,14 @@ import (
 // epicsNoticesMigrateEpic is the id of the epic epicsNoticesMigrateFixture stores.
 const epicsNoticesMigrateEpic = "orrery-0123456/epic-release"
 
-// epicsNoticesMigrateFixture writes the store file at path at version 127, 00127_conversation_rows.sql, the schema before
-// 00128_epics_notices_activity.sql. It stores one invented epic, one pending notice and one notice history row, checks
+// epicsNoticesMigrateFixture writes the store file at path at version 160, 00160_design_idea.sql, the schema before
+// 00161_epics_notices_activity.sql. It stores one invented epic, one pending notice and one notice history row, checks
 // the file has neither the release tag nor the design columns, and returns the rows of each table as they were stored.
 // The file is closed before it returns, so Open may migrate it.
 func epicsNoticesMigrateFixture(t *testing.T, path string) map[string][][]any {
 	t.Helper()
 	ctx := context.Background()
-	fixture := openStoreAtVersion(t, path, 127)
+	fixture := openStoreAtVersion(t, path, 160)
 	defer func() {
 		if err := fixture.Close(); err != nil {
 			t.Errorf("close fixture: %v", err)
@@ -29,8 +29,8 @@ func epicsNoticesMigrateFixture(t *testing.T, path string) map[string][][]any {
 		`SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version WHERE is_applied = 1`).Scan(&version); err != nil {
 		t.Fatalf("read fixture version: %v", err)
 	}
-	if version != 127 {
-		t.Fatalf("fixture version = %d, want 127", version)
+	if version != 160 {
+		t.Fatalf("fixture version = %d, want 160", version)
 	}
 	for _, probe := range []struct{ table, column string }{
 		{"epics", "release_tag"},
@@ -81,7 +81,7 @@ func epicsNoticesMigrateFixture(t *testing.T, path string) map[string][][]any {
 	return before
 }
 
-// TestEpicsNoticesMigrateServesEpicsAndNotices opens a store stored at version 127 with Open, which migrates it, and
+// TestEpicsNoticesMigrateServesEpicsAndNotices opens a store stored at version 160 with Open, which migrates it, and
 // checks the store serves its epic and notices with the new fields empty: the epic reads with an empty ReleaseTag
 // through EpicListings, the read the Epics service's ListEpics uses; the notice history and the pending notices read
 // with every design field empty, and the history row with message 0; and the rows stored before the migration keep
@@ -94,7 +94,7 @@ func TestEpicsNoticesMigrateServesEpicsAndNotices(t *testing.T) {
 
 	s, err := Open(ctx, path, noSync())
 	if err != nil {
-		t.Fatalf("Open at version 127: %v", err)
+		t.Fatalf("Open at version 160: %v", err)
 	}
 	defer func() {
 		if err := s.Close(); err != nil {

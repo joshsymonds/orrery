@@ -2,6 +2,14 @@
 
 The contract stage runs through Orrery's own tools, records and rules, so any conversation can run it with no plugin. Call design_guide before the stage and follow these rules. A refusal names the rule it enforces.
 
+## The idea
+
+A design records what the owner asked for, its idea. design_create takes it as idea, with the RFC 3339 times of the owner's messages it came from as messages.
+
+- Write the idea in your own judgement, in your own words, as you judge what the owner asked for. Never copy it from the first prompt by rule.
+- When the owner's ask changes, revise the idea with design_idea. It replaces the idea, its messages and its time, and the design's log records the write.
+- A blank idea is refused.
+
 ## Research
 
 - design_research asks one question about a repository at a revision, for a design. A read-only scout answers it. Use it for questions about code.
@@ -10,18 +18,47 @@ The contract stage runs through Orrery's own tools, records and rules, so any co
 
 ## Questions
 
-- design_ask stores a question on a design, about a contract or about none. Give its text, its options, and a recommendation that is one of the options. At least one option is required. The question stays unanswered until design_answer answers it.
+- design_ask stores a question on a design, about a contract or about none. Give its text, its options, and a recommendation that is one of the options. Give each option a description, as choices with a label and a description, and give the recommendation's reason. Name the contract rows the question concerns, each by its contract and row. At least one option is required. The question stays unanswered until design_answer answers it.
 - design_answer answers a question. Its maker says where the answer came from, and the maker carries the evidence its kind needs:
   - owner_serve: the owner answered through serve. The caller resolves to no session, and the answer is all it needs.
   - owner_conversation: the owner answered in the conversation. The caller resolves to a session, and the maker quotes the owner's words.
   - conversation: the conversation decides for the owner. The caller resolves to a session, and the maker gives its reason and the delegation it rests on.
 - accept: true answers with the question's recommendation and takes no answer text. Otherwise the answer's words are required. A question already answered is refused.
+- The owner may say something in an open question's thread that is not an answer. The thread line reaches the conversation, and the question stays open.
+- design_reply replies in that thread, with words, as the conversation. The reply does not settle the question, and a settled question is refused.
+- To settle a question from a thread line, call design_answer as owner_conversation: quote the owner's words, give the answer or accept, and give line as the seq of the owner's said line. The line must be a said line of that question; any other line is refused.
 
 ## Drafts and contracts
 
 - contract_draft stores a draft of a contract under an id, in the design named by design when one is given. A draft has no versions and is not a contract until contract_propose proposes it under the same id. A draft gets no length warning.
 - contract_propose stores the contract in the file at path as version 1, in state proposed. contract_revise stores the file at path as a new version of a stored contract, by id. Both read the file in the shape contract_propose reads: one JSON object in protobuf JSON field names, with an optional decisions array.
-- contract_propose and contract_revise refuse a checks text whose Quality Bar line is not verbatim. Each returns length warnings: lines above the checks at or past the warning threshold give one warning, and lines at or past the strong threshold give one stronger warning that asks for a cut or a split instead. Length never refuses a contract.
+- contract_propose and contract_revise each return length warnings: lines above the checks at or past the warning threshold give one warning, and lines at or past the strong threshold give one stronger warning that asks for a cut or a split instead. Length never refuses a contract.
+- contract_revise revises a proposed contract only. A set aside contract is proposed again by contract_reopen first. An accepted contract that no epic holds is set aside with contract_set_aside and then reopened. Once an epic holds a contract's id, the contract is that epic's record: it is not set aside, and epic_close closes the epic to stop its work.
+
+## Approaches and choices
+
+- design_approach stores an approach the design weighs: its name, its shape, its cost, what it wins and what it loses, what would make you reconsider it, the research steps it rests on, and whether you recommend it, with your reason. It returns the approach with its seq.
+- design_choose stores the approach the owner chose, by that seq, with the owner's words and a maker, as design_answer's makers are.
+- design_delegate stores the owner's delegation of kinds of decision on the design to the conversation, with the owner's message whole. A later decision with maker conversation gives the delegation it rests on.
+
+## Rows
+
+A contract can be written one row at a time instead of as a whole file.
+
+- contract_row writes one row of a contract: a numbered row such as F1, R2, P1, A1 or D1, or a section by its field name, such as title or intent. value is the row's new value in protobuf JSON, as contract_propose's file holds it: an F, R or P row is the element with that id, an A, N, L or S row is the element at that position, counted from 1, and a D row is the decision with that id. remove removes the row instead, and removing a positional row moves the rows after it down one place. depends names a row the written row depends on. Each write carries the owner's words and a maker.
+  - A contract no one holds yet is a draft, and the row is written into the draft, in the design named by design.
+  - A proposed contract's rows go into its working copy, beside its newest version. The proposed version does not change until the working copy is proposed.
+- contract_keep keeps an addition, an A row, that the contract's newest version or its working copy holds.
+- contract_strike strikes an addition from the working copy, with each row whose newest write depends on it. It returns the rows it removed.
+- contract_propose_working proposes what the rows built: a draft becomes version 1 of a new contract in the draft's design, and a proposed contract's working copy becomes its next version, after which the working copy is gone. Both run the checks of contract_propose and contract_revise, and return the length warnings.
+
+Rows write a proposed contract or a draft only, and keeps and strikes a proposed contract only: a draft is proposed first, with contract_propose_working. A refusal names the state it found and the call that makes the contract proposed. After the owner's Continue, a proposal or draft into the design by the session Continue replaced is refused too.
+
+## The working conversation and Continue
+
+A design has one working conversation at a time: the conversation that created it, or, for a contract in no design, the conversation that proposed it. Only the working conversation writes the design and its contracts: approaches, choices, delegations, rows, keeps, strikes, revisions and proposals of a working copy.
+
+The owner can continue a design's stage in a new session, from serve. Continue starts that session in the working conversation's directory, with a prompt that names the design, its title, the conversation it continues and the design's log so far, and makes the new session the working conversation. From then on the new session writes the design and its contracts, and the session it replaced is refused, with a refusal that names the new working conversation. A conversation that Continue replaced has handed the design on: tell the owner, and leave the writing to the new session.
 
 ## The steelman
 
@@ -33,7 +70,9 @@ design_steelman runs one steelman pass on a design. Its budget is one counted di
 
 A pass counts when its step ends with a return whose verdict is not BLOCKED. A BLOCKED return, or a step that ends with no return, does not count, so it does not spend the budget. Run the pass again. A skip is refused once a closure step exists.
 
-No pass starts while a discovery or closure step is still running. Once the budget is spent, by a counted closure or a skipped closure, the design is refused.
+No pass starts while a discovery or closure step is still running. Once the budget is spent, by a counted closure or a skipped closure, the design is refused another pass. The work goes on without one: design_stage shows the ledger, design_dispose settles each open item as revised_after_closure or accepted_as_risk, and the contracts are revised and accepted.
+
+The packet names every repository the design's contracts and drafts are based in, with the checkout of it the pass reads, so a design that spans repositories is steelmanned with the code of each.
 
 ## Dispositions
 
@@ -60,7 +99,12 @@ contract_accept accepts a stored contract by id, with the owner's words, which a
 - no contract holds the id;
 - the contract is not proposed;
 - a decision has no answer, and the refusal names the open decision ids;
-- origin's main cannot be fetched, so the base cannot be stored.
+- the design has no counted discovery: its steelman discovery has not returned, or returned BLOCKED. design_steelman runs the discovery pass;
+- a ledger item that names the contract, or names no contract, is open. design_dispose stores its disposition;
+- a question that names the contract, or names no contract, is unanswered. design_answer answers it;
+- origin's default branch cannot be fetched, so the base cannot be stored.
+
+Items and questions that name another contract of the design do not refuse this one. A contract that the contract stage did not propose is checked by none of the steelman, ledger and question rules.
 
 ## The contract's sections
 
@@ -80,6 +124,8 @@ A contract renders its sections in this order, its checks last:
 
 ## The Quality Bar
 
-The checks carry the Quality Bar as a line of their own, verbatim, beginning "Quality Bar: ". Propose and revise refuse checks without it.
+The checks carry the Quality Bar, which is fixed for every epic. You do not write it: the engine writes its line into every contract's checks, verbatim, as the bar itself asks. A checks text without the line gets it as its last line, and a copy that is not verbatim is replaced. Never elicit the bar, strengthen it, or make it a per-project preference.
+
+### The line the engine writes into every contract's checks
 
 Quality Bar: Failing, low-quality, or bad code is unacceptable, but failure to meet a mythic platonic ideal of code or cover literally every imaginable edge case is NOT itself a defect. This bar is FIXED for every epic; write it verbatim — never elicit it, strengthen it, or make it a per-project preference. A defect is exactly one of: a Requirement's named evidence not met; a Must Not Ship entry present; a change outside the task's owned files; a change the contract did not ask for; a violation of the implementer contract's mechanical floor (a suppressed check, a weakened or tautological test, dead code, an unhandled error); an assertion its declared gate finds does not hold; or a security or data-loss failure with a reachable precondition that the change itself introduces. Everything else the orchestrator or a reviewer notices is an observation — it may be recorded in the Decision Log and the report; it never becomes work during the run. The craftsmanship asked of the implementer is one line: simple, foundational, secure; match the surrounding code.

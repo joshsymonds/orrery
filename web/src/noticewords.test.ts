@@ -308,14 +308,7 @@ test("NoticeStack: a pane's or session's failure is bad, and a done notice takes
   }
 });
 
-test("NoticeStack: a limit leads with a clock and reads its title, and an alert leads with a bell and reads its title", () => {
-  const limit = noticeHead(
-    notice({ key: noticeKeyOf({ limit: "weekly@1794855660" }), state: "limited", title: "weekly limit reached" }),
-    [],
-    [],
-  );
-  assert.deepEqual(limit, { lead: { kind: "icon", icon: "clock" }, dir: "", what: "weekly limit reached", tone: "live" });
-
+test("NoticeStack: an alert leads with a bell and reads its title", () => {
   const alert = noticeHead(
     notice({ key: noticeKeyOf({ alert: "disk-full" }), state: "failed", title: "disk nearly full" }),
     [],
@@ -333,7 +326,6 @@ test("NoticeStack: an epic's question is answered and its contract read, a waiti
   assert.equal(noticeAct(notice({ key: noticeKeyOf({ session: "sess-9c" }), state: "waiting" }), []), "Open the conversation");
   assert.equal(noticeAct(notice({ key: noticeKeyOf({ pane: "%3" }), state: "working" }), []), "Open");
   assert.equal(noticeAct(notice({ key: noticeKeyOf({ session: "sess-9c" }), state: "done" }), []), "Open");
-  assert.equal(noticeAct(notice({ key: noticeKeyOf({ limit: "weekly@1794855660" }) }), []), null);
   assert.equal(noticeAct(notice({ key: noticeKeyOf({ alert: "disk-full" }) }), []), null);
 });
 
@@ -441,10 +433,10 @@ test("NoticeStack: a notice's age is now under a minute, then whole minutes, hou
   }
 });
 
-test("NoticeStack: a notice key names all five fields, so a key that sets another field is another notice", () => {
+test("NoticeStack: a notice key names all four fields, so a key that sets another field is another notice", () => {
   assert.equal(noticeKey(noticeKeyOf({ pane: "%3" })), noticeKey(noticeKeyOf({ pane: "%3" })));
   assert.notEqual(noticeKey(noticeKeyOf({ pane: "%3" })), noticeKey(noticeKeyOf({ session: "%3" })));
-  assert.notEqual(noticeKey(noticeKeyOf({ epic: "orrery/a" })), noticeKey(noticeKeyOf({ limit: "orrery/a" })));
+  assert.notEqual(noticeKey(noticeKeyOf({ epic: "orrery/a" })), noticeKey(noticeKeyOf({ alert: "orrery/a" })));
 });
 
 test("NoticeCentre: the clock is 24-hour with two digits, read in the zone given", () => {

@@ -108,34 +108,31 @@ func TestReleaseIntegratorDecisions(t *testing.T) {
 }
 
 // TestReleaseIntegratorRoundOfEachGeneration checks that the round of a candidate prepared again runs under an id that
-// carries its generation and is read at the position the stride gives it, generation*3+1, where a store that ran up to
-// three rounds a generation recorded its first. A round recorded for the candidate it replaces, at an earlier position,
-// decides nothing, and neither does a later round an earlier orreryd recorded for that candidate.
+// carries its generation and is read at the position generation + 1. A round recorded for the candidate it replaces, at
+// an earlier position, decides nothing.
 func TestReleaseIntegratorRoundOfEachGeneration(t *testing.T) {
 	t.Parallel()
 	replaced := []store.ReleaseRun{
 		integratorRound(1, "merge-1", ""), candidateRun(1, "merge-1"), staleRun(1, "merge-1"),
 	}
+	withRound := []store.ReleaseRun{
+		integratorRound(1, "merge-1", ""), candidateRun(1, "merge-1"), staleRun(1, "merge-1"),
+		integratorRound(2, "merge-2", ""),
+	}
 	id := store.NodeWorkID(store.ReleaseGatedID(testRunID, 1), 1, integratorWork)
 	node := releaseNode(1, "", cleanResult)
 	cases := []decideCase{
 		{
-			"the round of a candidate prepared again starts under its generation at position 4",
+			"the round of a candidate prepared again starts under its generation at position 2",
 			node,
 			integratorRows(replaced, nil),
-			Action{Kind: ActIntegrator, IDs: []string{id}, Items: []string{"4"}},
-		},
-		{
-			"a later round of the replaced generation is not the new candidate's round",
-			node,
-			integratorRows(append(replaced, integratorRound(2, "merge-2", "")), nil),
-			Action{Kind: ActIntegrator, IDs: []string{id}, Items: []string{"4"}},
+			Action{Kind: ActIntegrator, IDs: []string{id}, Items: []string{"2"}},
 		},
 		{
 			"the passed round of the new generation records its commit as the candidate",
 			node,
-			integratorRows(append(replaced, integratorRound(4, "merge-4", "")), nil),
-			Action{Kind: ActRecord, Items: []string{store.ReleasePartCandidate, "merge-4"}, Revision: "merge-4"},
+			integratorRows(withRound, nil),
+			Action{Kind: ActRecord, Items: []string{store.ReleasePartCandidate, "merge-2"}, Revision: "merge-2"},
 		},
 	}
 	checkDecisions(t, Release{}, cases)

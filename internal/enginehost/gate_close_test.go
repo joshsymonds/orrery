@@ -39,12 +39,12 @@ func (*queuedClosePools) Status() grants.Status {
 }
 
 // Hold implements PoolCommands for the fake. The close tests do not place holds.
-func (*queuedClosePools) Hold(context.Context, string) error {
+func (*queuedClosePools) Hold(context.Context, string, string) error {
 	return nil
 }
 
 // Free implements PoolCommands for the fake. The close tests do not free holds.
-func (*queuedClosePools) Free(context.Context, string) error {
+func (*queuedClosePools) Free(context.Context, string, string) error {
 	return nil
 }
 

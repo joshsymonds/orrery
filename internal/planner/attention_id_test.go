@@ -113,6 +113,7 @@ func TestAttentionRoutesALimitOnceAcrossARestartThatFollowsTheRoute(t *testing.T
 	}, claimedAt()); err != nil {
 		t.Fatalf("FreeTurn: %v", err)
 	}
+	closeRunnerDueRows(ctx, t, s)
 	desk := &postedDesk{}
 	refusedPass(ctx, storedRouter(t, s, desk), &refusingMarkStore{Store: s, refuseTurn: true})
 	if len(desk.posted) != 1 {

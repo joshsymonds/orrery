@@ -58,9 +58,13 @@ func startDesignServer(t *testing.T, st *store.Store) designTestServer {
 	}
 }
 
-// designCreate returns a CreateDesign request for the design id titled title, from the headless session.
+// designTestIdea is the idea the Designs tests create their designs with.
+const designTestIdea = "Synthetic idea."
+
+// designCreate returns a CreateDesign request for the design id titled title, with designTestIdea, from the headless
+// session.
 func designCreate(id, title string) *connect.Request[v1.CreateDesignRequest] {
-	req := connect.NewRequest(&v1.CreateDesignRequest{Id: id, Title: title})
+	req := connect.NewRequest(&v1.CreateDesignRequest{Id: id, Title: title, Idea: designTestIdea})
 	headlessCaller(req.Header())
 	return req
 }

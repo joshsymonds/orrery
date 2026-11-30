@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"slices"
 	"time"
 
@@ -20,16 +21,33 @@ import (
 type PoolCommands interface {
 	Acquire(ctx context.Context, req grants.Request, send func(grants.Event) error) error
 	Status() grants.Status
-	Hold(ctx context.Context, member string) error
-	Free(ctx context.Context, member string) error
+	// Hold and Free place and end an owner hold on member of host. An empty host is the pools' own host.
+	Hold(ctx context.Context, host, member string) error
+	Free(ctx context.Context, host, member string) error
 }
 
 // maxLimitSeconds is the largest limit, in seconds, whose duration fits in a time.Duration.
 const maxLimitSeconds = math.MaxInt64 / int64(time.Second)
 
-// poolService implements the Pools RPCs over pools. A nil pools refuses every RPC as unavailable.
+// poolService implements the Pools RPCs over pools. A nil pools refuses every RPC as unavailable. callerHost is the
+// orrery name the listener stamps on its own machine's calls (ServeConfig.CallerHost), so a hold from that machine that
+// names no host holds a member of the pools' own host.
 type poolService struct {
-	pools PoolCommands
+	pools      PoolCommands
+	callerHost string
+}
+
+// holdHost returns the host whose member a Hold or Free names: the host the request names, or else the host the call
+// comes from. A call from this machine, which names its own orrery name or none, names the pools' own host, empty.
+func (s *poolService) holdHost(named string, header http.Header) string {
+	if named != "" {
+		return named
+	}
+	caller := header.Get(protocol.HeaderHost)
+	if caller == s.callerHost {
+		return ""
+	}
+	return caller
 }
 
 // Acquire sends the request's place in line, then its grant, and holds the grant until the client closes the stream.
@@ -84,7 +102,8 @@ func (s *poolService) Status(
 	return connect.NewResponse(resp), nil
 }
 
-// Hold holds the member the request names, so no grant takes it until it is freed.
+// Hold holds the member of the host the request names, so no grant takes it until it is freed. A request that names no
+// host holds the member of the host the call comes from (see holdHost).
 func (s *poolService) Hold(
 	ctx context.Context,
 	req *connect.Request[v1.PoolsHoldRequest],
@@ -92,13 +111,14 @@ func (s *poolService) Hold(
 	if s.pools == nil {
 		return nil, poolsUnavailable()
 	}
-	if err := s.pools.Hold(ctx, req.Msg.GetMember()); err != nil {
+	if err := s.pools.Hold(ctx, s.holdHost(req.Msg.GetHost(), req.Header()), req.Msg.GetMember()); err != nil {
 		return nil, poolError(err)
 	}
 	return connect.NewResponse(&v1.PoolsHoldResponse{}), nil
 }
 
-// Free frees the member the request names, which must be held.
+// Free frees the member of the host the request names, which must be held there. A request that names no host frees
+// the member of the host the call comes from, as Hold does.
 func (s *poolService) Free(
 	ctx context.Context,
 	req *connect.Request[v1.PoolsFreeRequest],
@@ -106,7 +126,7 @@ func (s *poolService) Free(
 	if s.pools == nil {
 		return nil, poolsUnavailable()
 	}
-	if err := s.pools.Free(ctx, req.Msg.GetMember()); err != nil {
+	if err := s.pools.Free(ctx, s.holdHost(req.Msg.GetHost(), req.Header()), req.Msg.GetMember()); err != nil {
 		return nil, poolError(err)
 	}
 	return connect.NewResponse(&v1.PoolsFreeResponse{}), nil
@@ -230,18 +250,20 @@ func statusResponse(st grants.Status) (*v1.PoolsStatusResponse, error) {
 		resp.Pools = append(resp.Pools, ps)
 	}
 	for _, hold := range st.Holds {
-		resp.Holds = append(resp.Holds, &v1.PoolHold{Member: hold.Member, Since: unixSeconds(hold.Since)})
+		resp.Holds = append(resp.Holds, &v1.PoolHold{
+			Member: hold.Member, Since: unixSeconds(hold.Since), Host: hold.Host,
+		})
 	}
 	return resp, nil
 }
 
-// poolStatusOf returns the status of a pool in use: its cap, its members in declared order, and its waiters.
+// poolStatusOf returns the status of a pool in use: its host, its cap, its members in declared order, and its waiters.
 func poolStatusOf(pool grants.PoolStatus) (*v1.PoolStatus, error) {
 	capacity, err := int32Of("cap", pool.Cap)
 	if err != nil {
 		return nil, err
 	}
-	ps := &v1.PoolStatus{Name: pool.Name, Cap: capacity}
+	ps := &v1.PoolStatus{Name: pool.Name, Host: pool.Host, Cap: capacity}
 	for _, member := range pool.Members {
 		ms, memberErr := memberStatusOf(member)
 		if memberErr != nil {
@@ -334,7 +356,7 @@ func poolError(err error) error {
 	switch {
 	case errors.Is(err, grants.ErrRefused):
 		code = connect.CodeFailedPrecondition
-	case errors.Is(err, grants.ErrBadNeed), errors.Is(err, grants.ErrBadMember):
+	case errors.Is(err, grants.ErrBadNeed), errors.Is(err, grants.ErrBadMember), errors.Is(err, grants.ErrBadHost):
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, grants.ErrNoGrant), errors.Is(err, grants.ErrNotHeld):
 		code = connect.CodeNotFound

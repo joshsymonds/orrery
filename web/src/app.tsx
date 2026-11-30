@@ -463,6 +463,9 @@ export function App({
   // visited rows do, so a draft or a failed send survives the pin's close and its reopening on that row.
   const [pinned, setPinned] = useState<Row | null>(null);
   const [pinStream, setPinStream] = useState<Stream | null>(null);
+  // The reason serve gave for refusing a followed row's stream, by reader key. A refused stream is not asked for again
+  // until its row is followed afresh, so its reader says why in place of loading.
+  const [refusals, setRefusals] = useState<Map<string, string>>(() => new Map());
   const [pinnedRows, setPinnedRows] = useState<Row[]>([]);
   const pinnedInputs = useRef(new Map<string, HTMLTextAreaElement>());
   // The find bars of the cursor's and the pinned column, each open on the row it was opened on. null is a shut bar.
@@ -923,17 +926,23 @@ export function App({
   useEffect(() => {
     let target: Followed | null = null;
     if (middleRow !== null) {
-      target = { kind: middleRow.kind, id: middleRow.id };
+      target = { kind: middleRow.kind, id: middleRow.id, host: middleRow.host };
     } else if (cursorStep !== null) {
-      target = { kind: "session", id: cursorStep.id };
+      target = { kind: "session", id: cursorStep.id, host: "" };
     }
     if (target === null) {
       return undefined;
     }
-    const followed = follow(clients, target, (conversation) => {
-      setStream({ key: readerKey, conversation });
-      setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
-    });
+    setRefusals((previous) => withoutKey(previous, readerKey));
+    const followed = follow(
+      clients,
+      target,
+      (conversation) => {
+        setStream({ key: readerKey, conversation });
+        setInterrupts((previous) => withoutTakenOver(previous, readerKey, conversation));
+      },
+      { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(readerKey, reason)) },
+    );
     cursorOlder.current = followed.older;
     return followed.stop;
   }, [readerKey, clients]);
@@ -944,7 +953,7 @@ export function App({
     if (shownSession === "") {
       return undefined;
     }
-    const followed = follow(clients, { kind: "session", id: shownSession }, (conversation) =>
+    const followed = follow(clients, { kind: "session", id: shownSession, host: "" }, (conversation) =>
       setSessionStream({ key: shownSession, conversation }),
     );
     sessionOlder.current = followed.older;
@@ -996,10 +1005,16 @@ export function App({
     if (pinned === null) {
       return undefined;
     }
-    const followed = follow(clients, { kind: pinned.kind, id: pinned.id }, (conversation) => {
-      setPinStream({ key: pinned.key, conversation });
-      setInterrupts((previous) => withoutTakenOver(previous, pinned.key, conversation));
-    });
+    setRefusals((previous) => withoutKey(previous, pinned.key));
+    const followed = follow(
+      clients,
+      { kind: pinned.kind, id: pinned.id, host: pinned.host },
+      (conversation) => {
+        setPinStream({ key: pinned.key, conversation });
+        setInterrupts((previous) => withoutTakenOver(previous, pinned.key, conversation));
+      },
+      { onRefused: (reason) => setRefusals((previous) => new Map(previous).set(pinned.key, reason)) },
+    );
     pinnedOlder.current = followed.older;
     return followed.stop;
   }, [pinnedKey, clients]);
@@ -2949,16 +2964,18 @@ export function App({
       readDesignAt(heldDesignId, heldDesignKey);
     }
   }, [heldDesignId, heldDesignKey, refetchDesign]);
-  // answerDesign sends the owner's answer to a question of a design, from the design's page or from a conversation's thread:
-  // Accept sends accept, and the question's box its words. A refused answer rejects, so the question's thread shows the
-  // refusal. An answer that lands reads the design again.
+  // answerDesign sends the owner's words to a question of a design, or his accept, from the design's page, the contract's
+  // page or a conversation's thread. The box's words are said in the question's thread and leave it open (Designs.Say);
+  // Accept answers it with the recommendation (Designs.Answer). place is where the owner gave them: "design", "contract",
+  // or "" when none is said. A refused call rejects, so the question's thread shows the refusal. A call that lands reads
+  // the design again.
   const answerDesign = useCallback(
-    async (designId: string, question: bigint, answer: QuestionAnswer): Promise<void> => {
-      await clients.designs.answer(
-        "words" in answer
-          ? { design: designId, question, answer: answer.words }
-          : { design: designId, question, accept: true },
-      );
+    async (designId: string, question: bigint, answer: QuestionAnswer, place = ""): Promise<void> => {
+      if ("words" in answer) {
+        await clients.designs.say({ design: designId, question, words: answer.words, place });
+      } else {
+        await clients.designs.answer({ design: designId, question, accept: true, place });
+      }
       await refetchDesign(designId);
     },
     [clients, refetchDesign],
@@ -3035,7 +3052,7 @@ export function App({
       log: record?.log ?? [],
       steps: record?.stage?.steps ?? [],
       delegations: record?.delegations ?? [],
-      onAnswer: (question, answer) => answerDesign(holder.id, question, answer),
+      onAnswer: (question, answer) => answerDesign(holder.id, question, answer, "contract"),
     };
   };
   // contractEpicOf is the epic made from a contract, as the inbox's tree holds it: its row's words and its detail. It is
@@ -3110,7 +3127,7 @@ export function App({
             navigated(openContractPanel)(id);
           }
         }}
-        onAnswer={(question, answer) => answerDesign(design.id, question, answer)}
+        onAnswer={(question, answer) => answerDesign(design.id, question, answer, "design")}
         now={now}
         onRetry={() => void refetchDesign(design.id)}
         contractGets={designContractGets}
@@ -3824,6 +3841,7 @@ export function App({
       now={now}
       row={readerRow}
       conversation={cursorConversation}
+      refused={refusals.get(readerKey) ?? ""}
       rows={visited}
       interrupts={interrupts}
       pageStrip={stepPageStrip}
@@ -3958,6 +3976,7 @@ export function App({
               actions.bringBack(clients, {
                 kind: "pane",
                 id: row.id,
+                host: row.host,
                 questionHash: row.questionHash,
                 changed: row.changed,
               })
@@ -4066,6 +4085,7 @@ export function App({
             now={now}
             row={pinned}
             conversation={pinnedConversation}
+            refused={pinned === null ? "" : (refusals.get(pinned.key) ?? "")}
             rows={pinnedRows}
             interrupts={interrupts}
             pageStrip={pageStrip}
@@ -4517,8 +4537,12 @@ function failureReason(error: unknown): string {
   return noAnswerCodes.has(failure.code) ? noAnswerText : failure.rawMessage;
 }
 
-// withoutKey is a copy of marks without key.
-function withoutKey(marks: Map<string, number>, key: string): Map<string, number> {
+// withoutKey is a copy of marks without key, or marks itself when it holds no key, so a state set with it changes only
+// when the key was there.
+function withoutKey<Value>(marks: Map<string, Value>, key: string): Map<string, Value> {
+  if (!marks.has(key)) {
+    return marks;
+  }
   const next = new Map(marks);
   next.delete(key);
   return next;

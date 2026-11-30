@@ -99,7 +99,7 @@ func TestVerifierSchemaParsesWithStatusResultsAndThreeResults(t *testing.T) {
 
 func TestVerifierPromptCarriesRoleTaskRequirementsRangeAndFinding(t *testing.T) {
 	t.Parallel()
-	got := VerifierPrompt(verifierEpic(), verifierTask(), "base111", "rev222", verifierFinding())
+	got := VerifierPrompt(verifierEpic(), verifierTask(), "base111", "rev222", verifierFinding(), nil)
 	want := strings.Join([]string{
 		VerifierRole(),
 		"Task T4 of epic repo/epic-x (Build the task): Render brief",
@@ -162,7 +162,7 @@ func TestVerifierStartEpicSubjectNamesEpicAndEveryRequirement(t *testing.T) {
 	epic.Tasks = []store.EpicTask{failed, verifierTask(), {Seq: 5, Status: "done"}}
 	start := VerifierStart(
 		Subject{Epic: epic, Base: "base111", Revision: "rev222"},
-		verifierFinding(), verifyStepID, verifyAgent,
+		verifierFinding(), nil, verifyStepID, verifyAgent,
 	)
 	checkVerifierStartFields(t, start, "/srv/orrery", "rev222")
 	if start.Epic != "repo/epic-x" || start.Task != "" {
@@ -233,13 +233,25 @@ func TestVerifierCheckNamesAValueThatDoesNotParse(t *testing.T) {
 	}
 }
 
-// TestVerifierRoleForbidsTheRecipesThatRewriteTrackedFiles asserts that the verifier's role names the generators and
-// check recipes that rewrite tracked files, which end a read-only verifier with no verdict when its checkout changes.
-func TestVerifierRoleForbidsTheRecipesThatRewriteTrackedFiles(t *testing.T) {
+// TestReadOnlyRolesForbidTheRecipesThatRewriteTrackedFiles asserts that the verifier's and the design judge's roles
+// forbid the generators, formatters and checks that rewrite tracked files, which end a read-only step with no verdict
+// when its checkout changes, and point at the repository's own instructions to name them rather than naming any one
+// repository's recipes.
+func TestReadOnlyRolesForbidTheRecipesThatRewriteTrackedFiles(t *testing.T) {
 	t.Parallel()
-	for _, want := range []string{"`just gen-diff`", "`just check`", "do not run them", "`git diff`"} {
-		if !strings.Contains(VerifierRole(), want) {
-			t.Errorf("verifier role lacks %q", want)
+	for name, role := range map[string]string{"verifier": VerifierRole(), "design judge": designJudgeRole} {
+		for _, want := range []string{
+			"Code generators, formatters and the recipes or scripts that run them rewrite tracked files, and so does a " +
+				"check that runs one of them, such as a gate that regenerates code to compare it with what is committed",
+			"the repository's own instructions, its CLAUDE.md, AGENTS.md or CONTRIBUTING.md, name them.",
+			"Do not run them; to judge generated code, read it and compare it with `git diff` and `git show` instead.",
+		} {
+			if !strings.Contains(role, want) {
+				t.Errorf("%s role lacks %q", name, want)
+			}
+		}
+		if strings.Contains(role, "`just ") {
+			t.Errorf("%s role names a just recipe of one repository", name)
 		}
 	}
 }

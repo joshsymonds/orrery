@@ -108,7 +108,7 @@ func countedPasses(steps []*v1.StageStep) (bool, bool) {
 }
 
 // readStageStep returns the StageStep of row, the design step row, read with its step row from the store. A steelman
-// step's verdict and whether it counts come from its kept return.
+// step's verdict and whether it counts come from its kept return. An ended step also carries the records it read.
 func (s *Service) readStageStep(ctx context.Context, row store.DesignStep) (*v1.StageStep, error) {
 	step, err := s.cfg.Store.Step(ctx, row.Step)
 	if err != nil {
@@ -123,17 +123,21 @@ func (s *Service) readStageStep(ctx context.Context, row store.DesignStep) (*v1.
 		}
 		message.Verdict, message.Counted = verdict, counted
 	}
+	if step.End != "" {
+		reads, readsErr := s.cfg.Store.StepReadsOf(ctx, row.Step)
+		if readsErr != nil {
+			return nil, fmt.Errorf("read reads of step %s of design %s: %w", row.Step, row.Design, readsErr)
+		}
+		message.Reads = stageStepReadsOf(reads)
+	}
 	return message, nil
 }
 
 // stageStepOf returns the StageStep of the design step row and its step row. The step is running while it has not
-// ended, and its status is then its own status. Its report is empty until it returns.
+// ended, and its status is then its own status. Its report is empty until it returns. An ended step carries when it
+// ended and why, and a running step carries neither.
 func stageStepOf(row store.DesignStep, step store.StepRow) *v1.StageStep {
-	status := runningStatus
-	if step.End != "" {
-		status = step.Status
-	}
-	return &v1.StageStep{
+	message := &v1.StageStep{
 		Step:       row.Step,
 		Kind:       row.Kind,
 		Subject:    row.Subject,
@@ -141,9 +145,34 @@ func stageStepOf(row store.DesignStep, step store.StepRow) *v1.StageStep {
 		Revision:   row.Revision,
 		Delta:      row.Delta,
 		Created:    row.Created.Unix(),
-		Status:     status,
+		Status:     runningStatus,
 		Report:     reportOf(row.Kind, step.Result),
 	}
+	if step.End != "" {
+		message.Status = step.Status
+		message.Ended = step.Ended.Unix()
+		message.Reason = endReasonOf(step)
+	}
+	return message
+}
+
+// endReasonOf returns why the ended step step failed or ended without a return: its stored reason, or, when it has none
+// and kept no return, its end value, so a step that ended without a return always says why. A step that kept its return
+// serves its stored reason, which is empty for a step that returned.
+func endReasonOf(step store.StepRow) string {
+	if step.Reason != "" || step.Result != "" {
+		return step.Reason
+	}
+	return step.End
+}
+
+// stageStepReadsOf returns the records a step read as StageStepRead messages, in the order given.
+func stageStepReadsOf(reads []store.StepRead) []*v1.StageStepRead {
+	messages := make([]*v1.StageStepRead, 0, len(reads))
+	for _, read := range reads {
+		messages = append(messages, &v1.StageStepRead{Contract: read.Contract, Version: read.Version})
+	}
+	return messages
 }
 
 // reportOf returns the report of a step of kind whose kept return is result: the return verbatim for research, and the

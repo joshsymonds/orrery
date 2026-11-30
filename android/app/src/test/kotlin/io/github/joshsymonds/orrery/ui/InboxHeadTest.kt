@@ -69,9 +69,9 @@ class InboxHeadTest {
         repeat(count) { index ->
             response.addNotices(
                 ListedNotice.newBuilder()
-                    .setKey(NoticeKey.newBuilder().setLimit("five_hour@${NOW + index}"))
-                    .setState("limited")
-                    .setTitle("Limit reached")
+                    .setKey(NoticeKey.newBuilder().setAlert("disk-full-$index"))
+                    .setState("firing")
+                    .setTitle("Disk nearly full")
                     .setBody("")
                     .setBlock(NoticeBlock.getDefaultInstance())
                     .setTime(NOW - index)
@@ -93,7 +93,6 @@ class InboxHeadTest {
             PaneListScreen(
                 client = client,
                 onOpenPane = {},
-                onOpenPaneId = {},
                 onStartedSession = {},
                 onOpenSettings = { settingsOpened++ },
                 now = { NOW },

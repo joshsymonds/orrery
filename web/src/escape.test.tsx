@@ -327,7 +327,7 @@ test("EscapeInterrupt: Escape on a working pane pulls its queued input into the 
     const [pull] = fake.callsTo(pullPath);
     const [sendKeys] = fake.callsTo(sendKeysPath);
     assert.ok(fake.calls.indexOf(pull) < fake.calls.indexOf(sendKeys), "the pull came before the key");
-    assert.deepEqual(sendKeys.body, { pane: "a", keys: ["Escape"] });
+    assert.deepEqual(sendKeys.body, { pane: "a", host: "box", keys: ["Escape"] });
     assert.equal(composer(container).value, queuedText);
   }));
 

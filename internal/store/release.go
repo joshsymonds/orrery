@@ -366,18 +366,11 @@ func ReplacedCandidate(runs []ReleaseRun, attempt, generation int64) (string, bo
 	return "", false
 }
 
-// releaseIntegratorStride is how many positions each generation of a release run's candidate holds among the release
-// runs of its release integrator. The integrator once ran up to three rounds of a generation, recorded at
-// generation*3+1 to generation*3+3, and a live store holds rows at those positions. It now runs one round of a
-// generation, recorded at generation*3+1, the position the first round always had, so a round a store already holds is
-// read where it was recorded.
-const releaseIntegratorStride = 3
-
 // ReleaseIntegratorPosition returns the position of the release run that records the round of the release integrator of
-// the candidate at generation (releaseIntegratorStride). Each generation's round has a position after the one before
-// it, so every round of an attempt has a position of its own.
+// the candidate at generation: generation + 1. Each generation's round has a position after the one before it, so every
+// round of an attempt has a position of its own.
 func ReleaseIntegratorPosition(generation int64) int64 {
-	return generation*releaseIntegratorStride + 1
+	return generation + 1
 }
 
 // ReleaseReviewPosition returns the position of the review run of the release reviewer at index, counted from 1 among

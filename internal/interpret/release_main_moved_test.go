@@ -80,7 +80,7 @@ func TestReleaseMainMoved(t *testing.T) {
 		if merge := decodeMerge(t, runAt(t, w.s, releaseNodePath).Result); merge.Origin != moved {
 			t.Fatalf("Result origin = %s, want origin's main %s merged again", merge.Origin, moved)
 		}
-		round := w.generationID("integrator 1")
+		round := w.generationID("integrator")
 		if starts := w.integratorStarts(); len(starts) != 2 || starts[1].ID != round {
 			t.Fatalf("integrator starts = %+v, want the round of generation 1 under %s", starts, round)
 		}

@@ -91,14 +91,15 @@ private class Snapshot(val pane: Pane?, val conversation: Conversation?)
 internal class HostRead(val host: String, val hosts: List<HostEntry> = emptyList())
 
 /**
- * One tick's pane reads: the pane list, then the conversation when the pane's state is non-empty.
- * Null when a call fails, so the tick keeps what was shown.
+ * One tick's pane reads: the pane list, then the conversation when the pane's state is non-empty. The pane is the
+ * listed one with [paneId] on [host], or the first with [paneId] when [host] is empty, and its conversation is read
+ * from the host the list names for it. Null when a call fails, so the tick keeps what was shown.
  */
-private suspend fun fetchSnapshot(client: OrreryClient, paneId: String): Snapshot? =
+private suspend fun fetchSnapshot(client: OrreryClient, paneId: String, host: String): Snapshot? =
     withContext(Dispatchers.IO) {
         try {
-            val pane = client.panes().firstOrNull { it.id == paneId }
-            val conversation = if (pane == null || pane.state.isEmpty()) null else client.conversation(paneId)
+            val pane = client.panes().firstOrNull { it.id == paneId && (host.isEmpty() || it.host == host) }
+            val conversation = if (pane == null || pane.state.isEmpty()) null else client.conversation(paneId, pane.host)
             Snapshot(pane, conversation)
         } catch (e: IOException) {
             null
@@ -169,10 +170,15 @@ internal fun lastPathElement(path: String): String = path.trimEnd('/').substring
  * and the quick keys while it is open; "+N" opens every design's block with the loose epics it steers. The sheet's epic
  * and contract bodies open a step, a task's phase or a contract through [onOpenStep], [onOpenPhase] and [onOpenContract],
  * steer through [onSteered], and set the conversation's About through [onAbout].
+ *
+ * [host] is the host the pane runs on, which every pane call names: pane ids repeat across hosts. An empty [host], as a
+ * notice of the controller's own pane gives, takes the pane listed first with [paneId], and its calls name the host the
+ * list gives it, or the serving host until the list is read.
  */
 @Composable
 fun PaneScreen(
     paneId: String,
+    host: String,
     client: OrreryClient,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
@@ -187,29 +193,29 @@ fun PaneScreen(
     listedSteerer: (steering: String) -> Pane? = { _ -> null },
     onSteered: (String) -> Unit = {},
 ) {
-    var pane by remember(paneId) { mutableStateOf<Pane?>(null) }
-    var conversation by remember(paneId) { mutableStateOf<Conversation?>(null) }
-    var servingHost by remember(paneId) { mutableStateOf("") }
+    var pane by remember(paneId, host) { mutableStateOf<Pane?>(null) }
+    var conversation by remember(paneId, host) { mutableStateOf<Conversation?>(null) }
+    var servingHost by remember(paneId, host) { mutableStateOf("") }
     // The hosts the status lists with their reach, as the last Host.Status read gave them.
-    var hosts by remember(paneId) { mutableStateOf<List<HostEntry>>(emptyList()) }
-    var headEpics by remember(paneId) { mutableStateOf(HeadEpics(emptyList(), emptyMap())) }
-    var contracts by remember(paneId) { mutableStateOf<List<ContractRow>>(emptyList()) }
+    var hosts by remember(paneId, host) { mutableStateOf<List<HostEntry>>(emptyList()) }
+    var headEpics by remember(paneId, host) { mutableStateOf(HeadEpics(emptyList(), emptyMap())) }
+    var contracts by remember(paneId, host) { mutableStateOf<List<ContractRow>>(emptyList()) }
     // The designs the pane's conversation works, as Designs.List serves them while the screen is started.
-    var designs by remember(paneId) { mutableStateOf<List<DesignRow>>(emptyList()) }
+    var designs by remember(paneId, host) { mutableStateOf<List<DesignRow>>(emptyList()) }
     // The phone sheet a work link opened: the thing it is open on, or All for the list "+N" opens. Null while it is closed.
-    var sheet by remember(paneId) { mutableStateOf<SheetSubject?>(null) }
-    var nowSeconds by remember(paneId) { mutableLongStateOf(0L) }
-    var refreshFailed by remember(paneId) { mutableStateOf(false) }
-    var seenAtOpen by remember(paneId) { mutableStateOf<Long?>(null) }
+    var sheet by remember(paneId, host) { mutableStateOf<SheetSubject?>(null) }
+    var nowSeconds by remember(paneId, host) { mutableLongStateOf(0L) }
+    var refreshFailed by remember(paneId, host) { mutableStateOf(false) }
+    var seenAtOpen by remember(paneId, host) { mutableStateOf<Long?>(null) }
     // The messages the screen sent, until the conversation holds each one.
-    var sentTexts by remember(paneId) { mutableStateOf<List<SentText>>(emptyList()) }
+    var sentTexts by remember(paneId, host) { mutableStateOf<List<SentText>>(emptyList()) }
     // What the stream holds, kept across starts so the next start resumes from its transcript and seq.
-    var held by remember(paneId) { mutableStateOf<StreamedConversation?>(null) }
-    val refreshRequests = remember(paneId) { Channel<Unit>(Channel.CONFLATED) }
+    var held by remember(paneId, host) { mutableStateOf<StreamedConversation?>(null) }
+    val refreshRequests = remember(paneId, host) { Channel<Unit>(Channel.CONFLATED) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
 
-    DisposableEffect(paneId, lifecycle) {
+    DisposableEffect(paneId, host, lifecycle) {
         var poller: Job? = null
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -225,7 +231,15 @@ fun PaneScreen(
                                     // theirs, so this coroutine resumes from the IO hop the same way they do.
                                     val ended: IOException? = withContext(Dispatchers.IO) {
                                         try {
-                                            client.watchConversation(paneId, held?.transcript.orEmpty(), held?.seq ?: 0L) { delta ->
+                                            // The host is read for each stream, so a reconnect names the host the
+                                            // pane's last read gave it.
+                                            val streamHost = pane?.host.orEmpty().ifEmpty { host }.ifEmpty { servingHost }
+                                            client.watchConversation(
+                                                paneId,
+                                                streamHost,
+                                                held?.transcript.orEmpty(),
+                                                held?.seq ?: 0L,
+                                            ) { delta ->
                                                 withContext(Dispatchers.Main) {
                                                     failures = 0
                                                     refreshFailed = false
@@ -245,7 +259,10 @@ fun PaneScreen(
                                             e
                                         }
                                     }
-                                    val gaveUp = ended is OrreryCallException && ended.code == Code.NOT_FOUND
+                                    // A pane that is gone, or a stream the server refuses, is not asked for again:
+                                    // the poll shows the pane, or that it cannot be read.
+                                    val gaveUp = ended is OrreryCallException &&
+                                        (ended.code == Code.NOT_FOUND || ended.code == Code.INVALID_ARGUMENT)
                                     // An UNAVAILABLE end is the server restarting, so the reconnect does not count.
                                     val restarting = ended is OrreryCallException && ended.code == Code.UNAVAILABLE
                                     if (!gaveUp && !restarting) failures++
@@ -265,7 +282,7 @@ fun PaneScreen(
                                     // a refresh. Left queued, a wake would start a second read the moment this one ends.
                                     refreshRequests.tryReceive()
                                     val polled = polling
-                                    val snapshot = if (polled) fetchSnapshot(client, paneId) else null
+                                    val snapshot = if (polled) fetchSnapshot(client, paneId, host) else null
                                     // Read before the snapshot's conversation is shown, so its time rows
                                     // never see the zero clock the state starts with.
                                     nowSeconds = clock()
@@ -273,7 +290,7 @@ fun PaneScreen(
                                     val epics = fetchHeadEpics(client, pane?.orreryId.orEmpty())
                                     val designList = fetchHeadDesigns(client)
                                     val listed = fetchHeadContracts(client)
-                                    val host = fetchHost(client)
+                                    val status = fetchHost(client)
                                     if (polled) {
                                         if (snapshot == null) {
                                             refreshFailed = true
@@ -290,7 +307,7 @@ fun PaneScreen(
                                     epics?.let { headEpics = it }
                                     designList?.let { designs = it }
                                     listed?.let { contracts = it }
-                                    host?.let {
+                                    status?.let {
                                         servingHost = it.host
                                         hosts = it.hosts
                                     }
@@ -325,7 +342,7 @@ fun PaneScreen(
     }
     val epicDetails = questionEpicDetails(entries, headEpics.details, client)
     // The find bar while it is open: its query, and the current match of the matches the transcript holds.
-    var finding by remember(paneId) { mutableStateOf<FindSession?>(null) }
+    var finding by remember(paneId, host) { mutableStateOf<FindSession?>(null) }
     val searchCache = remember { MarkdownCache() }
     val found = remember(entries, finding?.query) { transcriptMatches(entries, finding?.query.orEmpty(), searchCache) }
     val foundCurrent = finding?.let { if (found.isEmpty()) -1 else it.current.coerceIn(0, found.lastIndex) } ?: -1
@@ -333,22 +350,22 @@ fun PaneScreen(
     val density = LocalDensity.current
     val showingConversation = conversation != null
     // Keyed by pane, so a pane switch starts at the newest line instead of where another pane was left.
-    val listState = remember(paneId) { LazyListState() }
+    val listState = remember(paneId, host) { LazyListState() }
     // The Ask's answer lives per pane, outside the footer item that draws the Ask, so scrolling that item away keeps it.
     val askLife = rememberAskLife(paneId)
     // The archive toast a stale Ask's Archive this session shows; it leaves with this page's composition.
-    val toast = remember(paneId) { ArchiveToastState() }
+    val toast = remember(paneId, host) { ArchiveToastState() }
     val onArchived: (kind: String, id: String) -> Unit = { kind, id ->
         current?.let { toast.show(it.label.ifEmpty { it.command }, kind, id) }
     }
-    var endRequests by remember(paneId) { mutableIntStateOf(0) }
+    var endRequests by remember(paneId, host) { mutableIntStateOf(0) }
     var headHeightPx by remember { mutableIntStateOf(0) }
     var headMeasured by remember { mutableStateOf(false) }
     val bodyTop = with(density) { headHeightPx.toDp() } + BODY_GAP_BELOW_HEADER
     val ime = WindowInsets.ime
     val keyboardUp by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     var screenHeightPx by remember { mutableIntStateOf(0) }
-    var draftPresent by remember(paneId) { mutableStateOf(false) }
+    var draftPresent by remember(paneId, host) { mutableStateOf(false) }
     val composeCap = if (screenHeightPx > 0) {
         maxOf(with(density) { screenHeightPx.toDp() } * COMPOSE_MAX_SHARE, COMPOSE_MIN_CAP)
     } else {
@@ -357,9 +374,9 @@ fun PaneScreen(
     val bodyReady = current == null || headMeasured
 
     val headHidden = rememberHeadHidden()
-    var tapped by remember(paneId) { mutableStateOf(false) }
+    var tapped by remember(paneId, host) { mutableStateOf(false) }
     // Whether the reader is at the newest line, as the conversation view follows it.
-    var atNewest by remember(paneId) { mutableStateOf(true) }
+    var atNewest by remember(paneId, host) { mutableStateOf(true) }
     // A tap on the folded line holds only until the reader next moves between the newest line and the rest.
     LaunchedEffect(atNewest) { tapped = false }
     val fold = headFold(hidden = headHidden.value, atNewest = atNewest, tapped = tapped)
@@ -400,7 +417,7 @@ fun PaneScreen(
     val animated = animationsOn()
     // Whether the pane draws unreachable, by the inbox's rule, and the host its title row and dock name.
     val unreachable = current?.let { paneUnreachable(it, servingHost, hosts) } == true
-    val paneHost = current?.host.orEmpty().ifEmpty { servingHost }
+    val paneHost = current?.host.orEmpty().ifEmpty { host }.ifEmpty { servingHost }
 
     Column(modifier = modifier.fillMaxSize().onSizeChanged { screenHeightPx = it.height }) {
         if (refreshFailed && current == null) {
@@ -442,7 +459,7 @@ fun PaneScreen(
                     onRead = { readUpTo ->
                         scope.launch(Dispatchers.IO) {
                             try {
-                                client.markSeen(paneId, readUpTo)
+                                client.markSeen(paneId, paneHost, readUpTo)
                             } catch (e: IOException) {
                                 Log.w(TAG, "could not mark $paneId seen", e)
                             }
@@ -543,8 +560,8 @@ fun PaneScreen(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-        val draft = rememberDockDraft(paneId)
-        JoinKeptReplies(draft = draft, host = current?.host.orEmpty().ifEmpty { servingHost }, kind = "pane", id = paneId)
+        val draft = rememberDockDraft(paneId to host)
+        JoinKeptReplies(draft = draft, host = paneHost, kind = "pane", id = paneId)
         if (view == null) {
             finding?.let { session ->
                 FindBar(
@@ -571,11 +588,12 @@ fun PaneScreen(
                 send = { text ->
                     val sent = about?.let { aboutMessage(it.id, it.text, text) } ?: text
                     val after = conversation?.items?.lastOrNull()
-                    client.sendComposed(paneId, sent)
+                    client.sendComposed(paneId, paneHost, sent)
                     scope.launch { sentTexts = sentTexts + SentText(sent, after) }
                     if (about != null) onClearAbout()
                 },
                 paneId = paneId,
+                paneHost = paneHost,
                 about = about?.let { "${it.id} ${it.text}" },
                 onClearAbout = onClearAbout,
                 waiting = conversation?.waiting.orEmpty(),
@@ -588,6 +606,7 @@ fun PaneScreen(
             if (!unreachable) {
                 QuickKeys(
                     paneId,
+                    paneHost,
                     client,
                     state = current?.state.orEmpty(),
                     changed = current?.changed ?: 0L,

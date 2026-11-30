@@ -135,7 +135,8 @@ func (e *EpicCallerEvents) sendDesign(ctx context.Context, event store.DesignEve
 }
 
 // designBody returns the body of a design event. Its first line names the design, what the owner did, and the ids the
-// line touched when it touched any. Its words follow, cut to decisionTextRunes, when the line gave any.
+// line touched when it touched any. Its words follow, cut to decisionTextRunes, when the line gave any. A line the owner
+// said in a question's thread adds the lines that tell the conversation how to answer it (see saidLines).
 func designBody(line store.DesignLogLine) string {
 	first := fmt.Sprintf("Design %s: the owner %s", line.Design, line.What)
 	if len(line.IDs) > 0 {
@@ -145,7 +146,26 @@ func designBody(line store.DesignLogLine) string {
 	if line.Words != "" {
 		lines = append(lines, "words: "+cutRunes(line.Words, decisionTextRunes))
 	}
+	if line.What == "said" && len(line.IDs) == 1 {
+		lines = append(lines, saidLines(line)...)
+	}
 	return strings.Join(lines, "\n")
+}
+
+// saidLines returns the lines that tell the working conversation of a line the owner said in an open question's thread:
+// that the question is still open and the words are the owner's in its thread, that design_reply replies without
+// settling it, and that design_answer settles it as owner_conversation, quoting the words, when they answer it, from
+// the line's seq.
+func saidLines(line store.DesignLogLine) []string {
+	question := line.IDs[0]
+	number := strings.TrimPrefix(question, "Q")
+	return []string{
+		fmt.Sprintf("%s is still open, and these are the owner's words in its thread.", question),
+		fmt.Sprintf("Reply with design_reply, design %s and question %s, and your words; that does not settle it.",
+			line.Design, number),
+		fmt.Sprintf("Or, when the words answer %s, settle it with design_answer as owner_conversation, quoting them, "+
+			"with answer or accept, and with line %d.", question, line.Seq),
+	}
 }
 
 // contractBody returns the body of a contract event. Its first line names the contract, its title, who made the change
@@ -336,13 +356,14 @@ func (e *EpicCallerEvents) sendTells(ctx context.Context, epic string, tells []s
 }
 
 // deliverTell delivers tell of epic to steerer, and reports whether the tell is delivered. A tell with a question, and
-// a silent move tell, is marked delivered and not sent: its question or park reaches the steerer as its own event. A
+// a tell for no one (store.TellNone), is marked delivered and not sent: its question or park reaches the steerer as its
+// own event, and a tell for no one routes to no surface. A
 // tell whose event the steerer's mark already holds is marked without a send, which covers a crash between a send and
 // its mark. Any other tell is sent, and is marked once the send finishes. It reports false when the send is held.
 func (e *EpicCallerEvents) deliverTell(
 	ctx context.Context, epic string, steerer store.CallerSession, tell store.SteererTell,
 ) (bool, error) {
-	if tell.Question != 0 || store.SilentMoveTell(tell.Text, false) {
+	if tell.Question != 0 || tell.Audience == store.TellNone {
 		return true, e.markTell(ctx, epic, tell.Seq)
 	}
 	event := store.EpicTellEvent(epic, tell.Seq)

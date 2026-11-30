@@ -12,13 +12,14 @@ import com.connectrpc.StreamType
 
 /**
  *  Pools shows the pools orreryd runs, holds a member so no grant takes it, and frees a held member. serve forwards each
- *  call of the service to orreryd.
+ *  call of the service to orreryd. Pools are kept per host: the pools of two hosts are two pools, each with its own
+ *  members, even when they share a name and member names.
  */
 public class PoolsClient(
   private val client: ProtocolClientInterface,
 ) : PoolsClientInterface {
   /**
-   *  Status returns the pools in use, each with its members and waiting requests, and every owner hold.
+   *  Status returns the pools in use, each with its host, its members and waiting requests, and every owner hold.
    */
   override suspend fun status(request: PoolsStatusRequest, headers: Headers): ResponseMessage<PoolsStatusResponse> = client.unary(
     request,
@@ -33,10 +34,10 @@ public class PoolsClient(
 
 
   /**
-   *  Hold holds a member by name. A held member is never granted. A hold on a granted member stops its grant, and a
-   *  hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's since. A
-   *  member name outside &#91;A-Za-z0-9&#93;&#91;A-Za-z0-9._-&#93;* is invalid_argument. With no store to keep holds in, Hold is
-   *  unavailable.
+   *  Hold holds a member of a host by name. A held member is never granted. A hold on a granted member stops its grant,
+   *  and a hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's
+   *  since. A member name outside &#91;A-Za-z0-9&#93;&#91;A-Za-z0-9._-&#93;*, or a host that is neither orreryd's own nor one it serves,
+   *  is invalid_argument. With no store to keep holds in, Hold is unavailable.
    */
   override suspend fun hold(request: PoolsHoldRequest, headers: Headers): ResponseMessage<PoolsHoldResponse> = client.unary(
     request,
@@ -51,7 +52,7 @@ public class PoolsClient(
 
 
   /**
-   *  Free releases a held member. Free of a member not held is not_found. A member name outside
+   *  Free releases a held member of a host. Free of a member not held on that host is not_found. A member name outside
    *  &#91;A-Za-z0-9&#93;&#91;A-Za-z0-9._-&#93;* is invalid_argument. With no store to keep holds in, Free is unavailable.
    */
   override suspend fun free(request: PoolsFreeRequest, headers: Headers): ResponseMessage<PoolsFreeResponse> = client.unary(

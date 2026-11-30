@@ -39,6 +39,8 @@ const (
 	DesignsGetProcedure = "/orrery.v1.Designs/Get"
 	// DesignsAnswerProcedure is the fully-qualified name of the Designs's Answer RPC.
 	DesignsAnswerProcedure = "/orrery.v1.Designs/Answer"
+	// DesignsSayProcedure is the fully-qualified name of the Designs's Say RPC.
+	DesignsSayProcedure = "/orrery.v1.Designs/Say"
 	// DesignsContinueProcedure is the fully-qualified name of the Designs's Continue RPC.
 	DesignsContinueProcedure = "/orrery.v1.Designs/Continue"
 )
@@ -51,6 +53,9 @@ type DesignsClient interface {
 	Get(context.Context, *connect.Request[v1.DesignsGetRequest]) (*connect.Response[v1.DesignsGetResponse], error)
 	// Answer gives the owner's answer to a question of a design's stage. serve forwards each call to orreryd.
 	Answer(context.Context, *connect.Request[v1.DesignsAnswerRequest]) (*connect.Response[v1.DesignsAnswerResponse], error)
+	// Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+	// and reaches the working conversation. serve forwards each call to orreryd.
+	Say(context.Context, *connect.Request[v1.DesignsSayRequest]) (*connect.Response[v1.DesignsSayResponse], error)
 	// Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
 	Continue(context.Context, *connect.Request[v1.DesignsContinueRequest]) (*connect.Response[v1.DesignsContinueResponse], error)
 }
@@ -84,6 +89,12 @@ func NewDesignsClient(httpClient connect.HTTPClient, baseURL string, opts ...con
 			connect.WithSchema(designsMethods.ByName("Answer")),
 			connect.WithClientOptions(opts...),
 		),
+		say: connect.NewClient[v1.DesignsSayRequest, v1.DesignsSayResponse](
+			httpClient,
+			baseURL+DesignsSayProcedure,
+			connect.WithSchema(designsMethods.ByName("Say")),
+			connect.WithClientOptions(opts...),
+		),
 		_continue: connect.NewClient[v1.DesignsContinueRequest, v1.DesignsContinueResponse](
 			httpClient,
 			baseURL+DesignsContinueProcedure,
@@ -98,6 +109,7 @@ type designsClient struct {
 	list      *connect.Client[v1.DesignsListRequest, v1.DesignsListResponse]
 	get       *connect.Client[v1.DesignsGetRequest, v1.DesignsGetResponse]
 	answer    *connect.Client[v1.DesignsAnswerRequest, v1.DesignsAnswerResponse]
+	say       *connect.Client[v1.DesignsSayRequest, v1.DesignsSayResponse]
 	_continue *connect.Client[v1.DesignsContinueRequest, v1.DesignsContinueResponse]
 }
 
@@ -116,6 +128,11 @@ func (c *designsClient) Answer(ctx context.Context, req *connect.Request[v1.Desi
 	return c.answer.CallUnary(ctx, req)
 }
 
+// Say calls orrery.v1.Designs.Say.
+func (c *designsClient) Say(ctx context.Context, req *connect.Request[v1.DesignsSayRequest]) (*connect.Response[v1.DesignsSayResponse], error) {
+	return c.say.CallUnary(ctx, req)
+}
+
 // Continue calls orrery.v1.Designs.Continue.
 func (c *designsClient) Continue(ctx context.Context, req *connect.Request[v1.DesignsContinueRequest]) (*connect.Response[v1.DesignsContinueResponse], error) {
 	return c._continue.CallUnary(ctx, req)
@@ -129,6 +146,9 @@ type DesignsHandler interface {
 	Get(context.Context, *connect.Request[v1.DesignsGetRequest]) (*connect.Response[v1.DesignsGetResponse], error)
 	// Answer gives the owner's answer to a question of a design's stage. serve forwards each call to orreryd.
 	Answer(context.Context, *connect.Request[v1.DesignsAnswerRequest]) (*connect.Response[v1.DesignsAnswerResponse], error)
+	// Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+	// and reaches the working conversation. serve forwards each call to orreryd.
+	Say(context.Context, *connect.Request[v1.DesignsSayRequest]) (*connect.Response[v1.DesignsSayResponse], error)
 	// Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
 	Continue(context.Context, *connect.Request[v1.DesignsContinueRequest]) (*connect.Response[v1.DesignsContinueResponse], error)
 }
@@ -158,6 +178,12 @@ func NewDesignsHandler(svc DesignsHandler, opts ...connect.HandlerOption) (strin
 		connect.WithSchema(designsMethods.ByName("Answer")),
 		connect.WithHandlerOptions(opts...),
 	)
+	designsSayHandler := connect.NewUnaryHandler(
+		DesignsSayProcedure,
+		svc.Say,
+		connect.WithSchema(designsMethods.ByName("Say")),
+		connect.WithHandlerOptions(opts...),
+	)
 	designsContinueHandler := connect.NewUnaryHandler(
 		DesignsContinueProcedure,
 		svc.Continue,
@@ -172,6 +198,8 @@ func NewDesignsHandler(svc DesignsHandler, opts ...connect.HandlerOption) (strin
 			designsGetHandler.ServeHTTP(w, r)
 		case DesignsAnswerProcedure:
 			designsAnswerHandler.ServeHTTP(w, r)
+		case DesignsSayProcedure:
+			designsSayHandler.ServeHTTP(w, r)
 		case DesignsContinueProcedure:
 			designsContinueHandler.ServeHTTP(w, r)
 		default:
@@ -193,6 +221,10 @@ func (UnimplementedDesignsHandler) Get(context.Context, *connect.Request[v1.Desi
 
 func (UnimplementedDesignsHandler) Answer(context.Context, *connect.Request[v1.DesignsAnswerRequest]) (*connect.Response[v1.DesignsAnswerResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Designs.Answer is not implemented"))
+}
+
+func (UnimplementedDesignsHandler) Say(context.Context, *connect.Request[v1.DesignsSayRequest]) (*connect.Response[v1.DesignsSayResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.v1.Designs.Say is not implemented"))
 }
 
 func (UnimplementedDesignsHandler) Continue(context.Context, *connect.Request[v1.DesignsContinueRequest]) (*connect.Response[v1.DesignsContinueResponse], error) {

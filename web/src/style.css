@@ -83,13 +83,12 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
   margin: 0; padding: var(--o-space-12); border: 0; border-left: var(--o-size-rail) solid var(--rail); border-radius: 0; background: none; box-shadow: none;
   color: var(--o-ink-2); font: var(--o-type-small); text-align: left; cursor: pointer;
 }
-/* A notice's rail and its lead take its tone (round 8): attention while it waits on the owner, ok, bad, or live, and the firm
-   line with none. An epic's mark keeps its own tones. */
+/* A notice's rail and its lead take its tone (round 8): attention while it waits on the owner, ok or bad, and the firm line
+   with none. An epic's mark keeps its own tones. */
 .notice { --rail: var(--o-line-firm); }
 .notice[data-tone="attention"] { --rail: var(--o-role-attention); }
 .notice[data-tone="ok"] { --rail: var(--o-role-ok); }
 .notice[data-tone="bad"] { --rail: var(--o-role-bad); }
-.notice[data-tone="live"] { --rail: var(--o-role-live); }
 .notice[data-tone] > .icon, .notice[data-tone] > .glyph { color: var(--rail); }
 .notice > .icon, .notice > .epicmark, .notice > .glyph { margin-top: var(--o-space-4); }
 .notice .t { min-width: 0; overflow-wrap: anywhere; color: var(--o-ink-1); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }
@@ -933,9 +932,10 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .ask .field.area textarea { width: 100%; min-height: calc(var(--o-type-body-line) * 3 + var(--o-space-16)); padding: 0; border: 0; border-radius: 0; background: none; color: var(--o-ink-1); font: var(--o-type-body); outline: 0; resize: vertical; }
 /* A design question's thread (round 8, DECISIONS.md F2): round 6's Ask grown a small conversation of its own, the same block
    in the design and in the conversation. Its head wraps in a narrow column rather than push out; the asker and its time
-   cut. Each option leads with its key cap in the attention colour. Its messages hang on a hairline: a WhoTag, the time and
-   where, then what was said at body size, his on his rail. Its foot is a one-line box on the page's ground, the icon-only
-   Send and Accept, which take a line of their own each on the phone. */
+   cut, and a chip for each row it concerns. Each option leads with its key cap in the attention colour, its name, and its
+   description under it; the recommended one's "Why:" comes under that. Its messages hang on a hairline: a WhoTag, the time
+   and where, then what was said at body size, his on his rail. Its foot is a one-line box on the page's ground, the
+   icon-only Send and Accept, which take a line of their own each on the phone. */
 .ask.qthread > .head { flex-wrap: wrap; }
 .ask.qthread > .head .cut { flex: 0 1 auto; }
 .ask.qthread > .head .end { flex: 0 1 auto; flex-wrap: wrap; gap: var(--o-space-8); min-width: 0; }
@@ -944,6 +944,8 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
 .ask .qopts .opt { padding: var(--o-space-4) var(--o-space-12); }
 .ask .opt kbd.attn { background: var(--o-role-attention); color: var(--o-ink-on-accent); }
 .ask .opt > .chip { justify-self: end; }
+.ask .opt .opt-head { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--o-space-12); align-items: baseline; min-width: 0; }
+.ask .opt .opt-head > .chip { justify-self: end; }
 .ask .qt-thread { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--o-space-8); min-width: 0; padding-left: var(--o-space-12); border-left: var(--o-size-hairline) solid var(--o-line-firm); }
 .ask .qt-msg { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--o-space-2) var(--o-space-8); min-width: 0; }
 .ask .qt-msg .at { color: var(--o-ink-3); font: var(--o-type-small); }

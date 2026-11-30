@@ -29,8 +29,8 @@ func newMovedBaseFixture(t *testing.T) (*passFixture, string) {
 	buildRun(t, clone, "clone", "-q", origin, ".")
 	ahead := buildCommit(t, clone)
 	buildRun(t, clone, "push", "-q", "origin", "HEAD:refs/heads/main")
-	if got, err := enginehost.FetchOriginMain(ctx, repo); err != nil || got != ahead {
-		t.Fatalf("FetchOriginMain = %s, %v, want %s", got, err, ahead)
+	if got, err := enginehost.FetchOriginHead(ctx, repo); err != nil || got != ahead {
+		t.Fatalf("FetchOriginHead = %s, %v, want %s", got, err, ahead)
 	}
 
 	path := filepath.Join(t.TempDir(), "orrery.db")

@@ -16,8 +16,8 @@ const reproExitZero = "exited 0 on the base with the commit's test files"
 
 // reproJudgeID returns the derived id of judge number judge, from 0, of the reproduction of task seq's green unit under
 // the build's attempt and rerun, in scope, as StepID's scope describes. The judge number takes the finding position,
-// which the unit has no other use for, so a second judge after a first that gave no verdict has its own id under the
-// same rerun, and the reproduction does not run again.
+// which the unit has no other use for, so each judge after one that gave no verdict has its own id under the same
+// rerun, and the reproduction does not run again.
 func reproJudgeID(scope string, seq int64, build store.TaskBuild, judge int64) string {
 	return StepID(scope, seq, unitReproJudge, build.Attempt, build.Rerun, 0, judge)
 }
@@ -25,38 +25,62 @@ func reproJudgeID(scope string, seq int64, build store.TaskBuild, judge int64) s
 // decideReproJudge returns the action for the judge of a test item's reproduction that ran and exited 0 without timing
 // out. Whether that contradicts red is the judge's ruling, never the exit's: a refactor, rename or removal task's tests
 // are meant to pass on base code. With no judge started, the first starts under its derived id (reproJudgeID). A judge
-// still running waits, a stopped one holds the build, and one the engine ended at a restart reruns the unit. A judge
-// that ruled, holds for a reproduction that does not contradict red and fails for one that does, is a note with its
-// ruling and reason (reproNoted), so the ruling gates nothing. A first judge that gave no verdict starts the second,
-// and a second that gave none is a note with its reason. It reports false once the note is kept, so the green run
-// starts.
+// still running waits, a stopped one holds the build, one the engine ended at a restart reruns the unit, and one the
+// engine ended failed for a fault it names reruns the unit free (stepFault). A judge that answered is a note with its
+// ruling and reason (reproNoted), so the ruling gates nothing: holds for a reproduction that does not contradict red,
+// fails for one that does, and undetermined for one it could not tell. A judge that gave no verdict is no count: every
+// judge of the unit's rerun judged the same reproduction, so it is compared with the judges before it by how it ended.
+// One that ended otherwise than each of them starts the next judge, and one that ended as one of them did is no
+// progress, so it is a note that says so, with its reason (reproJudgeRepeat). It reports false once the note is kept,
+// so the green run starts.
 func decideReproJudge(view View) (Action, bool) {
 	build := view.Task.Build
 	judges := view.ReproJudges
 	if n := len(judges); n > 0 {
 		step := judges[n-1]
+		if step.Fault != "" {
+			return stepFault(view, &step), true
+		}
 		switch step.End {
 		case "":
 			return Action{Kind: ActNone}, true
 		case endStopped:
 			return holdStopped(build), true
 		case endEngineRestarted:
-			return restartUnit(build), true
+			return restartUnit(view), true
 		}
 		verdict, reason := enginehost.ReproJudgeVerdict(step)
-		switch {
-		case verdict == evidence.VerdictHolds:
+		switch verdict {
+		case evidence.VerdictHolds:
 			return reproNoted(view, reproRuling("the judge ruled that it does not contradict red", reason))
-		case verdict == evidence.VerdictFails:
+		case evidence.VerdictFails:
 			return reproNoted(view, reproRuling("the judge ruled that it contradicts red", reason))
-		case n >= noVerdictLimit:
-			return reproNoted(view, reproRuling("the judge gave no verdict twice", reason))
+		case evidence.VerdictUndetermined:
+			return reproNoted(view, reproRuling("the judge could not tell whether it contradicts red", reason))
+		}
+		if earlier, repeated := reproJudgeRepeat(judges); repeated {
+			return reproNoted(view, reproRuling(fmt.Sprintf(
+				"the judge gave no verdict, ending %s as judge %s did on the same reproduction", step.End, earlier,
+			), reason))
 		}
 	}
 	return Action{
 		Kind: ActStartStep, Unit: unitReproJudge,
 		ID: reproJudgeID(unitScope(view.Epic, view.Task), view.Task.Seq, build, int64(len(judges))),
 	}, true
+}
+
+// reproJudgeRepeat returns the id of the judge among judges, a reproduction's judges in judge order, before the last
+// that ended as the last did, and whether one did. Every judge before the last gave no verdict, or the next would not
+// have started.
+func reproJudgeRepeat(judges []store.StepRow) (string, bool) {
+	last := judges[len(judges)-1]
+	for _, judge := range judges[:len(judges)-1] {
+		if judge.End == last.End {
+			return judge.ID, true
+		}
+	}
+	return "", false
 }
 
 // reproRuling returns the outcome a reproduction note records for a reproduction that exited 0 without timing out: the
@@ -135,8 +159,8 @@ func (r *Runner) readRepro(ctx context.Context, epic store.EpicRow, task store.E
 }
 
 // reproJudgesOf returns the judge steps of repro, the reproduction of task's green unit, in judge order: each started
-// under its derived id at the build's attempt and rerun, up to the first not started. A reproduction that did not exit
-// 0 without timing out has no judge, so none are read for it.
+// under its derived id at the build's attempt and rerun, up to the first not started, however many started before it.
+// A reproduction that did not exit 0 without timing out has no judge, so none are read for it.
 func (r *Runner) reproJudgesOf(
 	ctx context.Context, epic store.EpicRow, task store.EpicTask, repro store.NodeCheck,
 ) ([]store.StepRow, error) {
@@ -144,15 +168,14 @@ func (r *Runner) reproJudgesOf(
 		return nil, nil
 	}
 	var judges []store.StepRow
-	for judge := range int64(noVerdictLimit) {
+	for judge := int64(0); ; judge++ {
 		row, started, err := r.stepRow(ctx, reproJudgeID(unitScope(epic.ID, task), task.Seq, task.Build, judge))
 		if err != nil {
 			return nil, err
 		}
 		if !started {
-			break
+			return judges, nil
 		}
 		judges = append(judges, row)
 	}
-	return judges, nil
 }

@@ -179,7 +179,7 @@ func TestDesignListsEpicsCarriesDesigns(t *testing.T) {
 			t.Fatalf("ProposeContractInDesign %s: %v", id, err)
 		}
 	}
-	if err := st.AddDesignEdge(ctx, designID, second, first, at); err != nil {
+	if err := st.AddDesignEdge(ctx, designID, second, first, "", at); err != nil {
 		t.Fatalf("AddDesignEdge: %v", err)
 	}
 	for _, id := range []string{first, second} {
@@ -216,6 +216,7 @@ func TestDesignListsEpicsCarriesDesigns(t *testing.T) {
 				{
 					Id: second, Title: secondTitle, Repository: "/synthetic/repo", State: "accepted",
 					Position: 2, After: []string{first},
+					StartsAfter: []*orreryv1.DesignStartAfter{{After: first}},
 				},
 			},
 		},

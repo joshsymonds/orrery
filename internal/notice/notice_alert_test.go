@@ -15,7 +15,19 @@ import (
 // testAlert names the alert the alert tests' notices are about.
 const testAlert = "synthetic-alert"
 
-// DeletePushedAlert records the alert it deletes, in call order, as DeletePushedLimit does for a limit.
+// deleteRecorder is a store that records the key each delete names, in call order.
+type deleteRecorder struct {
+	*store.Store
+	deleted []string
+}
+
+// DeletePushed records the pane and session it deletes, in call order.
+func (r *deleteRecorder) DeletePushed(ctx context.Context, host, pane, session string) error {
+	r.deleted = append(r.deleted, "pane "+pane+" session "+session)
+	return r.Store.DeletePushed(ctx, host, pane, session)
+}
+
+// DeletePushedAlert records the alert it deletes, in call order.
 func (r *deleteRecorder) DeletePushedAlert(ctx context.Context, alert string) error {
 	r.deleted = append(r.deleted, "alert "+alert)
 	return r.Store.DeletePushedAlert(ctx, alert)

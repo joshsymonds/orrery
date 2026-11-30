@@ -194,7 +194,8 @@ func roundOf(act Action) (int64, error) {
 
 // startTaskRound starts the step of the round act names: the task integrator, under the role file's integrator agent, in
 // a worktree that holds the merge of the task's revision into the candidate with its conflicts in place. A round whose
-// step cannot start is recorded ended with why, which leaves its task out, and so is a start refused for good.
+// step cannot start is recorded ended with why, and so is a start refused for good: the round gave no verdict, and the
+// next round starts with why (kinds.walkRounds).
 func (r *Runner) startTaskRound(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	if r.steps == nil {
 		return missingService("steps")
@@ -229,7 +230,7 @@ func (r *Runner) taskRoundDir(id string) string {
 // taskRoundStart returns the start of the step of the round act names. It merges the task's revision into the candidate
 // in a worktree under dir, leaving the conflicts in place, and its prompt carries the task, the merge, the conflicted
 // paths, the migration collisions of the task's new migrations against the origin commit its batch checked, with the
-// renumber that settles them (taskCollisions), and the failure of the round before (Output). Its return check is
+// renumber that settles them (taskCollisions), and what the round before met (Output). Its return check is
 // taskIntegratorCheck's, which checks the commit's migrations too. It fails when dir is "", since the runner has no
 // state directory to make the worktree under.
 func (r *Runner) taskRoundStart(
@@ -305,13 +306,15 @@ func (r *Runner) recordTaskRound(ctx context.Context, epic store.EpicRow, act Ac
 	}
 	record := roundRecordOf(act, round)
 	record.Verdict, record.Head, record.Explanation = verdict.verdict, verdict.head, verdict.explanation
+	record.Signature = verdict.signature
 	return r.storeRound(ctx, epic, record, dir, at)
 }
 
-// roundVerdict is the verdict a round is recorded with: its verdict, the commit a merged round left the candidate on and
-// the explanation its step gave.
+// roundVerdict is the verdict a round is recorded with: its verdict, the commit a merged round left the candidate on,
+// the explanation its step gave, and its signature, what the round was with no free text, as later rounds compare it
+// (kinds.walkRounds): the verdict for a merged round or a clash, and why it gave no verdict for an ended one.
 type roundVerdict struct {
-	verdict, head, explanation string
+	verdict, head, explanation, signature string
 }
 
 // decodeTaskReturn returns the return a step stored as raw, with "" as its reason, or the reason raw is not one.
@@ -331,11 +334,14 @@ func (r *Runner) judgeTaskRound(
 	ctx context.Context, epic store.EpicRow, row store.StepRow, seq int64, check migrationCheck,
 ) (roundVerdict, error) {
 	if row.End != releaseDone {
-		return roundVerdict{verdict: kinds.RoundEnded, explanation: releaseEndReason("task integrator", row)}, nil
+		return roundVerdict{
+			verdict: kinds.RoundEnded, explanation: releaseEndReason("task integrator", row),
+			signature: "end " + kinds.StepSignature(row),
+		}, nil
 	}
 	ret, reason := decodeTaskReturn(row.Result)
 	if reason != "" {
-		return roundVerdict{verdict: kinds.RoundEnded, explanation: reason}, nil
+		return roundVerdict{verdict: kinds.RoundEnded, explanation: reason, signature: kinds.RoundUndecodable}, nil
 	}
 	task, found := taskBySeq(epic.Tasks, seq)
 	if !found {
@@ -362,13 +368,15 @@ func (r *Runner) judgeTaskRound(
 			return roundVerdict{
 				verdict:     kinds.RoundEnded,
 				explanation: "the task integrator's clash was refused: " + strings.Join(failures, "; "),
+				signature:   kinds.RoundClashRefused,
 			}, nil
 		}
-		return roundVerdict{verdict: kinds.RoundClash, explanation: ret.Explanation}, nil
+		return roundVerdict{verdict: kinds.RoundClash, explanation: ret.Explanation, signature: kinds.RoundClash}, nil
 	default:
 		return roundVerdict{
 			verdict:     kinds.RoundEnded,
 			explanation: fmt.Sprintf("verdict: %q is neither %s nor %s", ret.Verdict, verdictMerged, verdictClash),
+			signature:   kinds.RoundBadVerdict,
 		}, nil
 	}
 }
@@ -386,9 +394,25 @@ func judgeMerged(
 		return roundVerdict{
 			verdict:     kinds.RoundEnded,
 			explanation: "the task integrator's commit was refused: " + strings.Join(failures, "; "),
+			signature:   refusedSignature(failures),
 		}, nil
 	}
 	return roundVerdict{verdict: kinds.RoundMerged, head: head, explanation: ret.Explanation}, nil
+}
+
+// refusedSignature returns the signature of a round whose commit the engine refused with failures: kinds.RoundCommitRefused
+// and the names of the refused checks, each failure's text before its first `: `, sorted and each once, so the commit
+// ids and paths in the failures are no part of it.
+func refusedSignature(failures []string) string {
+	var names []string
+	for _, failure := range failures {
+		name, _, _ := strings.Cut(failure, ": ")
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return kinds.RoundCommitRefused + " " + strings.Join(names, ", ")
 }
 
 // composeTaskRound composes the task of the round act names into the candidate: the run's revision becomes the round's
@@ -410,25 +434,29 @@ func (r *Runner) composeTaskRound(ctx context.Context, epic store.EpicRow, act A
 	return nil
 }
 
-// failTaskRound fails the round act names with its Output, the failure the next round reads.
+// failTaskRound fails the round act names with its Output, the failure the next round reads, and its third item, the
+// failure's signature.
 func (r *Runner) failTaskRound(ctx context.Context, epic store.EpicRow, act Action, at time.Time) error {
 	round, err := roundOf(act)
 	if err != nil {
 		return err
 	}
-	err = r.store.FailIntegrateRound(ctx, epic.ID, act.Path, act.Run.Attempt, act.Tasks[0], round, act.Output, at)
+	err = r.store.FailIntegrateRound(
+		ctx, epic.ID, act.Path, act.Run.Attempt, act.Tasks[0], round, act.Output, act.Items[2], at,
+	)
 	if err != nil {
 		return fmt.Errorf("fail task %d of node %s: %w", act.Tasks[0], act.Path, err)
 	}
 	return nil
 }
 
-// endTaskRound records the round act names as ended with explanation, and removes the worktree its step ran in under dir.
+// endTaskRound records the round act names as ended with explanation, a round whose step did not start, and removes the
+// worktree its step ran in under dir.
 func (r *Runner) endTaskRound(
 	ctx context.Context, epic store.EpicRow, act Action, round int64, dir, explanation string, at time.Time,
 ) error {
 	record := roundRecordOf(act, round)
-	record.Verdict, record.Explanation = kinds.RoundEnded, explanation
+	record.Verdict, record.Explanation, record.Signature = kinds.RoundEnded, explanation, kinds.RoundNotStarted
 	return r.storeRound(ctx, epic, record, dir, at)
 }
 

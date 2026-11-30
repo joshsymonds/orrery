@@ -400,7 +400,7 @@ func TestEvidenceSettleAttachesACaptureWhoseGathererEnded(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AddCapture: %v", err)
 	}
-	released, err := st.EndEvidenceGatherer(t.Context(), captureTestEpic, captureTestGatherer, "returned",
+	released, err := st.EndEvidenceGatherer(t.Context(), captureTestEpic, captureTestGatherer, store.GathererLeft{},
 		time.Unix(1700000001, 0))
 	if err != nil || len(released) != 0 {
 		t.Fatalf(

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	enginev1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	enginev1connect "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
@@ -27,8 +28,9 @@ const designStageUnavailable = "design stage service unavailable"
 
 // designsServer answers orrery.v1.Designs. List and Get read the store reader. A nil reader answers them unavailable.
 // Answer forwards to stage with no caller headers, so orreryd records the owner as the maker, and answers the answer
-// orreryd stored. Continue forwards to stage with no caller headers, and answers the design read from the reader with
-// the session orreryd names. A nil stage answers Answer and Continue unavailable. Each forwarded call runs under
+// orreryd stored. Say forwards to stage with no caller headers, and answers the thread line orreryd stored. Continue
+// forwards to stage with no caller headers, and answers the design read from the reader with the session orreryd
+// names. A nil stage answers Answer, Say and Continue unavailable. Each forwarded call runs under
 // timeout and is retried only while rpcretry.NeverConnected accepts its error, as the contract commands are.
 type designsServer struct {
 	orreryv1connect.UnimplementedDesignsHandler
@@ -38,8 +40,8 @@ type designsServer struct {
 	clock   rpcretry.Clock
 }
 
-// Answer forwards the owner's answer to a question of a design to orreryd, as the owner through serve, and answers the
-// answer orreryd stored.
+// Answer forwards the owner's answer to a question of a design to orreryd, as the owner through serve, with the place
+// the answer was given at, and answers the answer orreryd stored.
 func (d designsServer) Answer(
 	ctx context.Context,
 	req *connect.Request[orreryv1.DesignsAnswerRequest],
@@ -50,7 +52,7 @@ func (d designsServer) Answer(
 	err := d.forwardStage(ctx, func(ctx context.Context, stage enginev1connect.StageClient) error {
 		var err error
 		reply, err = stage.Answer(ctx, connect.NewRequest(&enginev1.StageAnswerRequest{
-			Design: design, Question: question, Answer: answer, Accept: accept,
+			Design: design, Question: question, Answer: answer, Accept: accept, Place: req.Msg.GetPlace(),
 			Maker: &enginev1.StageMaker{Kind: store.StageMakerOwnerServe},
 		}))
 		return wrapEngine("answer", err)
@@ -61,6 +63,44 @@ func (d designsServer) Answer(
 	return connect.NewResponse(&orreryv1.DesignsAnswerResponse{
 		Answer: reply.Msg.GetQuestion().GetAnswer(),
 	}), nil
+}
+
+// Say forwards the owner's words in an open question's thread to orreryd, as the owner through serve, and answers the
+// thread line orreryd stored. The question stays open.
+func (d designsServer) Say(
+	ctx context.Context,
+	req *connect.Request[orreryv1.DesignsSayRequest],
+) (*connect.Response[orreryv1.DesignsSayResponse], error) {
+	var reply *connect.Response[enginev1.StageSayResponse]
+	err := d.forwardStage(ctx, func(ctx context.Context, stage enginev1connect.StageClient) error {
+		var err error
+		reply, err = stage.Say(ctx, connect.NewRequest(&enginev1.StageSayRequest{
+			Design: req.Msg.GetDesign(), Question: req.Msg.GetQuestion(), Words: req.Msg.GetWords(),
+			Place: req.Msg.GetPlace(),
+		}))
+		return wrapEngine("say", err)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.DesignsSayResponse{
+		Line: designThreadLineMessage(reply.Msg.GetLine()),
+	}), nil
+}
+
+// designThreadLineMessage converts a line of a question's thread that orreryd logged to its DesignLogLine, with its
+// maker, session, words and place.
+func designThreadLineMessage(line *enginev1.StageLogLine) *orreryv1.DesignLogLine {
+	return &orreryv1.DesignLogLine{
+		Seq:     line.GetSeq(),
+		Time:    line.GetAt(),
+		Maker:   designRecordMaker(line.GetMaker()),
+		Session: line.GetSession(),
+		What:    line.GetWhat(),
+		Ids:     line.GetIds(),
+		Words:   line.GetWords(),
+		Place:   line.GetPlace(),
+	}
 }
 
 // Continue forwards the continuation of a design's stage to orreryd, and answers the design read from the reader with
@@ -216,7 +256,8 @@ func designStageMessage(stage *enginev1.DesignStage) *orreryv1.DesignStage {
 	}
 }
 
-// designStepMessages converts each step of a design's stage to its DesignStep, in the order given.
+// designStepMessages converts each step of a design's stage to its DesignStep, in the order given, with when it ended,
+// why, and the records it read.
 func designStepMessages(steps []*enginev1.StageStep) []*orreryv1.DesignStep {
 	messages := make([]*orreryv1.DesignStep, 0, len(steps))
 	for _, step := range steps {
@@ -229,6 +270,21 @@ func designStepMessages(steps []*enginev1.StageStep) []*orreryv1.DesignStep {
 			Verdict: step.GetVerdict(),
 			Counted: step.GetCounted(),
 			Created: step.GetCreated(),
+			Ended:   step.GetEnded(),
+			Reason:  step.GetReason(),
+			Reads:   designStepReadMessages(step.GetReads()),
+		})
+	}
+	return messages
+}
+
+// designStepReadMessages converts each record a design step read to its DesignStepRead, in the order given.
+func designStepReadMessages(reads []*enginev1.StageStepRead) []*orreryv1.DesignStepRead {
+	messages := make([]*orreryv1.DesignStepRead, 0, len(reads))
+	for _, read := range reads {
+		messages = append(messages, &orreryv1.DesignStepRead{
+			Contract: read.GetContract(),
+			Version:  read.GetVersion(),
 		})
 	}
 	return messages
@@ -243,12 +299,40 @@ func designQuestionMessages(questions []*enginev1.StageQuestion) []*orreryv1.Des
 			Contract:       question.GetContract(),
 			Text:           question.GetText(),
 			Options:        question.GetOptions(),
+			Choices:        designOptionMessages(question.GetChoices()),
+			Reason:         question.GetReason(),
+			Concerns:       designRowRefMessages(question.GetConcerns()),
 			Recommendation: question.GetRecommendation(),
 			Asked:          question.GetAsked(),
 			Answer:         question.GetAnswer(),
 			Accepted:       question.GetAccepted(),
 			Maker:          designRecordMaker(question.GetMaker()),
+			Place:          question.GetPlace(),
 			Answered:       question.GetAnswered(),
+		})
+	}
+	return messages
+}
+
+// designOptionMessages converts each choice of a question to its DesignOption, in the order given.
+func designOptionMessages(choices []*enginev1.StageOption) []*orreryv1.DesignOption {
+	messages := make([]*orreryv1.DesignOption, 0, len(choices))
+	for _, choice := range choices {
+		messages = append(messages, &orreryv1.DesignOption{
+			Label:       choice.GetLabel(),
+			Description: choice.GetDescription(),
+		})
+	}
+	return messages
+}
+
+// designRowRefMessages converts each contract row a question concerns to its DesignRowRef, in the order given.
+func designRowRefMessages(refs []*enginev1.StageRowRef) []*orreryv1.DesignRowRef {
+	messages := make([]*orreryv1.DesignRowRef, 0, len(refs))
+	for _, ref := range refs {
+		messages = append(messages, &orreryv1.DesignRowRef{
+			Contract: ref.GetContract(),
+			Row:      ref.GetRow(),
 		})
 	}
 	return messages
@@ -340,6 +424,7 @@ func designLogMessages(lines []store.DesignLogLine) []*orreryv1.DesignLogLine {
 			What:    line.What,
 			Ids:     line.IDs,
 			Words:   line.Words,
+			Place:   line.Place,
 		})
 	}
 	return messages
@@ -353,11 +438,12 @@ func designDelegationMessages(delegations []store.DelegationWithDecisions) []*or
 		decisions := make([]*orreryv1.DesignDecision, 0, len(delegation.Decisions))
 		for _, decision := range delegation.Decisions {
 			decisions = append(decisions, &orreryv1.DesignDecision{
-				Kind:   decision.Kind,
-				Ref:    decision.Ref,
-				Text:   decision.Text,
-				Reason: decision.Reason,
-				Time:   decision.At,
+				Kind:     decision.Kind,
+				Ref:      decision.Ref,
+				Text:     decision.Text,
+				Reason:   decision.Reason,
+				Time:     decision.At,
+				Contract: decision.Contract,
 			})
 		}
 		messages = append(messages, &orreryv1.DesignDelegation{
@@ -381,7 +467,9 @@ func designReadError(err error, message string) error {
 	return listError(connect.CodeInternal, message)
 }
 
-// designMessage converts a design record to its Design, copying every field, with its contracts in position order.
+// designMessage converts a design record to its Design, copying every field, with its contracts in position order and
+// its drafts in the order given, apart from the contracts, and its idea, the messages' unix seconds and the time as unix
+// seconds, 0 for a design with no idea.
 func designMessage(record store.DesignRecord) *orreryv1.Design {
 	contracts := make([]*orreryv1.DesignContract, 0, len(record.Contracts))
 	for _, contract := range record.Contracts {
@@ -395,7 +483,61 @@ func designMessage(record store.DesignRecord) *orreryv1.Design {
 		OfOne:        record.OfOne,
 		State:        record.State,
 		Contracts:    contracts,
+		Idea:         record.Idea.Text,
+		IdeaMessages: ideaMessageSeconds(record.Idea.Messages),
+		IdeaWriter:   record.Idea.Writer,
+		IdeaTime:     ideaTimeSeconds(record.Idea.At),
+		Drafts:       designDraftMessages(record.Drafts),
 	}
+}
+
+// ideaMessageSeconds returns the unix seconds of the times an idea's messages were sent at, in order, or none for no
+// messages.
+func ideaMessageSeconds(messages []time.Time) []int64 {
+	seconds := make([]int64, 0, len(messages))
+	for _, message := range messages {
+		seconds = append(seconds, message.Unix())
+	}
+	return seconds
+}
+
+// ideaTimeSeconds returns at in unix seconds, or 0 when at is the zero time, which a design with no idea holds.
+func ideaTimeSeconds(at time.Time) int64 {
+	if at.IsZero() {
+		return 0
+	}
+	return at.Unix()
+}
+
+// designDraftMessages converts each draft of a design to its DesignDraft, in the order given. Its care is the care of
+// its body, which is decoded as the EpicContract it holds; a body that does not decode serves care "" and its body as
+// stored.
+func designDraftMessages(drafts []store.ContractDraft) []*orreryv1.DesignDraft {
+	messages := make([]*orreryv1.DesignDraft, 0, len(drafts))
+	for _, draft := range drafts {
+		messages = append(messages, &orreryv1.DesignDraft{
+			Id:         draft.ID,
+			Title:      draft.Title,
+			Repository: draft.Repository,
+			Care:       draftCare(draft.Body),
+			Body:       draft.Body,
+			Words:      draft.Words,
+			Writer:     draft.Writer,
+			Created:    draft.Created.Unix(),
+			Updated:    draft.Updated.Unix(),
+		})
+	}
+	return messages
+}
+
+// draftCare returns the level of care of body, a draft's EpicContract in protobuf JSON, or "" when body does not
+// decode.
+func draftCare(body string) string {
+	var contract enginev1.EpicContract
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(body), &contract); err != nil {
+		return ""
+	}
+	return contract.GetCare()
 }
 
 // readListDesigns returns every design the store reader gives, in the order it gives them, for a list to carry. A nil
@@ -438,15 +580,25 @@ func conversationDesigns(designs []*orreryv1.Design, conversation string) []*orr
 // designContractMessage converts a contract of a design to its DesignContract, copying every field.
 func designContractMessage(contract store.DesignContract) *orreryv1.DesignContract {
 	return &orreryv1.DesignContract{
-		Id:         contract.ID,
-		Title:      contract.Title,
-		Repository: contract.Repository,
-		State:      contract.State,
-		Position:   contract.Position,
-		After:      contract.After,
-		Epic:       contract.Epic,
-		EpicPhase:  contract.EpicPhase,
+		Id:          contract.ID,
+		Title:       contract.Title,
+		Repository:  contract.Repository,
+		State:       contract.State,
+		Position:    contract.Position,
+		After:       contract.After,
+		Epic:        contract.Epic,
+		EpicPhase:   contract.EpicPhase,
+		StartsAfter: designStartsAfterMessages(contract.StartsAfter),
 	}
+}
+
+// designStartsAfterMessages converts each edge a contract starts after to its DesignStartAfter, in the order given.
+func designStartsAfterMessages(edges []store.DesignEdgeReason) []*orreryv1.DesignStartAfter {
+	messages := make([]*orreryv1.DesignStartAfter, 0, len(edges))
+	for _, edge := range edges {
+		messages = append(messages, &orreryv1.DesignStartAfter{After: edge.After, Reason: edge.Reason})
+	}
+	return messages
 }
 
 // newDesignsHandler returns the path and handler of the Designs service, reading designs from reader and forwarding

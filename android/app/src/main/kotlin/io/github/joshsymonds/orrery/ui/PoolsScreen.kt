@@ -42,9 +42,10 @@ private sealed interface PoolsLoad {
 private val POOL_LIVE_STATES = setOf("awake", "waking", "admitting", "admitted")
 
 /**
- * The pools in use, each member with its state, its holder and its hold, the requests waiting for each pool, and the
- * holds on members of no pool in use. Each member row has a Hold action, or a Free action when the member is held.
- * An action reloads the view; a failed action shows a message and keeps the screen.
+ * The pools in use, each with its host, each member with its state, its holder and its hold, the requests waiting for
+ * each pool, and the holds on members of no pool in use. The pools of two hosts are two pools, even when they share a
+ * name and member names. Each member row has a Hold action, or a Free action when the member is held, which names the
+ * member's host. An action reloads the view; a failed action shows a message and keeps the screen.
  */
 @Composable
 fun PoolsScreen(
@@ -67,15 +68,19 @@ fun PoolsScreen(
         }
     }
 
-    fun act(member: String, freeing: Boolean) {
+    fun act(target: HoldTarget, freeing: Boolean) {
         scope.launch {
             notice = try {
                 withContext(Dispatchers.IO) {
-                    if (freeing) client.freeMember(member) else client.holdMember(member)
+                    if (freeing) {
+                        client.freeMember(target.host, target.member)
+                    } else {
+                        client.holdMember(target.host, target.member)
+                    }
                 }
                 null
             } catch (error: IOException) {
-                "Could not ${if (freeing) "free" else "hold"} $member."
+                "Could not ${if (freeing) "free" else "hold"} ${target.member} on ${target.host}."
             }
             generation++
         }
@@ -106,10 +111,13 @@ fun PoolsScreen(
     }
 }
 
+/** The member a Hold or Free names: its [member] name and the [host] whose pool it belongs to. */
+private data class HoldTarget(val host: String, val member: String)
+
 @Composable
-private fun PoolsContent(view: PoolsView, now: Long, onAct: (String, Boolean) -> Unit) {
-    val pooled = view.pools.flatMap { pool -> pool.members.map { it.name } }.toSet()
-    val outside = view.holds.filter { it.member !in pooled }
+private fun PoolsContent(view: PoolsView, now: Long, onAct: (HoldTarget, Boolean) -> Unit) {
+    val pooled = view.pools.flatMap { pool -> pool.members.map { HoldTarget(pool.host, it.name) } }.toSet()
+    val outside = view.holds.filter { HoldTarget(it.host, it.member) !in pooled }
     if (view.pools.isEmpty() && outside.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
             Text("No pools are in use.", style = OrreryTokens.Type.body)
@@ -127,35 +135,39 @@ private fun PoolsContent(view: PoolsView, now: Long, onAct: (String, Boolean) ->
 }
 
 @Composable
-private fun PoolCard(pool: Pool, now: Long, onAct: (String, Boolean) -> Unit) {
+private fun PoolCard(pool: Pool, now: Long, onAct: (HoldTarget, Boolean) -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().testTag("pool:${pool.name}"),
+        modifier = Modifier.fillMaxWidth().testTag("pool:${pool.host}:${pool.name}"),
         verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
     ) {
         SectionHead(pool.name, count = poolCount(pool))
-        pool.members.forEach { member -> MemberRow(member, now, onAct) }
-        pool.waiters.forEach { waiter -> WaiterRow(pool.name, waiter, now) }
+        pool.members.forEach { member -> MemberRow(pool.host, member, now, onAct) }
+        pool.waiters.forEach { waiter -> WaiterRow(pool, waiter, now) }
     }
 }
 
-/** A pool's member count, then its waiting count when anything waits: "2 members · 1 waiting", "1 member". */
+/**
+ * A pool's host, its member count, then its waiting count when anything waits: "on box · 2 members · 1 waiting",
+ * "on box · 1 member".
+ */
 private fun poolCount(pool: Pool): String {
     val members = if (pool.members.size == 1) "1 member" else "${pool.members.size} members"
-    return if (pool.waiters.isEmpty()) members else "$members · ${pool.waiters.size} waiting"
+    val waiting = if (pool.waiters.isEmpty()) "" else "${pool.waiters.size} waiting"
+    return joinDot("on ${pool.host}", members, waiting)
 }
 
 @Composable
-private fun MemberRow(member: PoolMember, now: Long, onAct: (String, Boolean) -> Unit) {
+private fun MemberRow(host: String, member: PoolMember, now: Long, onAct: (HoldTarget, Boolean) -> Unit) {
     val held = member.heldSince != 0L
     ListItem(
         title = member.name,
-        modifier = Modifier.testTag("member:${member.name}"),
+        modifier = Modifier.testTag("member:$host:${member.name}"),
         supporting = memberLine(member, now),
         titleExtra = { Chip(member.state, memberTone(member)) },
         end = {
             TextButton(
-                onClick = { onAct(member.name, held) },
-                modifier = Modifier.testTag("member-action:${member.name}"),
+                onClick = { onAct(HoldTarget(host, member.name), held) },
+                modifier = Modifier.testTag("member-action:$host:${member.name}"),
             ) {
                 Text(if (held) "Free" else "Hold")
             }
@@ -188,28 +200,28 @@ private fun memberTone(member: PoolMember): ChipTone = when {
 }
 
 @Composable
-private fun WaiterRow(poolName: String, waiter: Waiter, now: Long) {
+private fun WaiterRow(pool: Pool, waiter: Waiter, now: Long) {
     ListItem(
         title = "#${waiter.position} ${dirOf(waiter.project)}",
-        modifier = Modifier.testTag("waiter:$poolName:${waiter.position}"),
+        modifier = Modifier.testTag("waiter:${pool.host}:${pool.name}:${waiter.position}"),
         supporting = joinDot(waiter.command.joinToString(" "), "needs ${waiter.count}"),
         end = { Text("waiting ${ageOf(now - waiter.since)}", style = OrreryTokens.Type.small) },
     )
 }
 
 @Composable
-private fun OutsideHolds(holds: List<Hold>, now: Long, onAct: (String, Boolean) -> Unit) {
+private fun OutsideHolds(holds: List<Hold>, now: Long, onAct: (HoldTarget, Boolean) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
         SectionHead("Holds outside any pool")
         holds.forEach { hold ->
             ListItem(
                 title = hold.member,
-                modifier = Modifier.testTag("outside-hold:${hold.member}"),
-                supporting = "held by you · ${ageOf(now - hold.since)}",
+                modifier = Modifier.testTag("outside-hold:${hold.host}:${hold.member}"),
+                supporting = "on ${hold.host} · held by you · ${ageOf(now - hold.since)}",
                 end = {
                     TextButton(
-                        onClick = { onAct(hold.member, true) },
-                        modifier = Modifier.testTag("outside-hold-action:${hold.member}"),
+                        onClick = { onAct(HoldTarget(hold.host, hold.member), true) },
+                        modifier = Modifier.testTag("outside-hold-action:${hold.host}:${hold.member}"),
                     ) {
                         Text("Free")
                     }

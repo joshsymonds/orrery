@@ -72,26 +72,6 @@ public interface NoticeKeyOrBuilder extends
 
   /**
    * <pre>
-   * The usage limit, its kind and reset as kind&#64;unix-seconds.
-   * </pre>
-   *
-   * <code>string limit = 4 [json_name = "limit"];</code>
-   * @return The limit.
-   */
-  java.lang.String getLimit();
-  /**
-   * <pre>
-   * The usage limit, its kind and reset as kind&#64;unix-seconds.
-   * </pre>
-   *
-   * <code>string limit = 4 [json_name = "limit"];</code>
-   * @return The bytes for limit.
-   */
-  com.google.protobuf.ByteString
-      getLimitBytes();
-
-  /**
-   * <pre>
    * The alert's name.
    * </pre>
    *
@@ -133,8 +113,8 @@ public interface NoticeKeyOrBuilder extends
   /**
    * <pre>
    * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
-   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, limit, alert
-   * and host.
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
    * </pre>
    *
    * <code>string design = 7 [json_name = "design"];</code>
@@ -144,8 +124,8 @@ public interface NoticeKeyOrBuilder extends
   /**
    * <pre>
    * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
-   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, limit, alert
-   * and host.
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
    * </pre>
    *
    * <code>string design = 7 [json_name = "design"];</code>

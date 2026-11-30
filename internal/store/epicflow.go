@@ -16,6 +16,9 @@ const agentKind = "agent"
 // releaseKind is the kind of a release node, whose node runs record the step of each release step and of the judge.
 const releaseKind = "release"
 
+// loopKind is the kind of a loop node, whose parked run takes one more round from a retry of its epic with no node.
+const loopKind = "loop"
+
 // judgePart is the part of a release node run's work the judge ran under.
 const judgePart = "judge"
 

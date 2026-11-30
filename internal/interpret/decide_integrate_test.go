@@ -157,19 +157,6 @@ func TestDecideBatchActions(t *testing.T) {
 			}},
 		},
 		{
-			name: "park of the integrate run parks its node with the park's text as output and reason",
-			flow: planWithChecks(batch),
-			rows: rowsOf(oneTurn, tasks, runningPlan(0), batchRun("c1")),
-			reg: integrateKinds(scripted{0: {
-				Kind: kinds.ActPark, Output: "integrate plan/S2/integrate: Done gate lint lost at a restart twice",
-			}}),
-			want: []Action{plan, {
-				Kind: ActParkNode, Path: batchPath, Attempt: 1, Outcome: "failed",
-				Output: "integrate plan/S2/integrate: Done gate lint lost at a restart twice",
-				Reason: "integrate plan/S2/integrate: Done gate lint lost at a restart twice",
-			}},
-		},
-		{
 			name: "passed batch that leaves its tasks unclaimed ends with its output and no trigger",
 			flow: planWithChecks(batch),
 			rows: rowsOf(oneTurn, tasks, runningPlan(0), batchRun("c1")),

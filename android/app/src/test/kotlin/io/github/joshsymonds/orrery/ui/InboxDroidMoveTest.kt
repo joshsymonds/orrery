@@ -137,7 +137,6 @@ class InboxDroidMoveTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = { opened.add(it.id) },
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     now = { NOW },

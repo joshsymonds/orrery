@@ -12,7 +12,7 @@ import { tideAccepted, tideProposed, tideReady } from "./fixtures/contractrecord
 import type { ContractVersion, ContractsGetResponse } from "./gen/orrery/v1/contracts_pb";
 import { type EpicContract, EpicContractSchema, type EpicRequirement, EpicRequirementSchema } from "./gen/orrery/v1/epics_pb";
 import { clock } from "./reader";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 type Props = Parameters<typeof ContractBody>[0];
 
@@ -343,7 +343,7 @@ test("ContractDoc: a requirement's evidence is code with its conclusion under it
     assert.equal(one(r1, "code").textContent, "go test ./alerts -run AlertWithinMinute");
     assert.equal(one(r1, ".proves").textContent, "The send follows the change record, not a timer.");
     const r2 = one(container, '.tr[data-row="R2"]');
-    assert.equal(r2.querySelector("code"), null);
+    assertNone(r2.querySelector("code"));
     assert.ok(r2.textContent?.includes("a reviewer reads it"));
     assert.equal(one(container, '.tr[data-row="R3"] .is-bad').textContent, "no evidence named");
   });

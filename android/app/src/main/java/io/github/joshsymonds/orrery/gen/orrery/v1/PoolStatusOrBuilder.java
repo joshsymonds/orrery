@@ -91,4 +91,26 @@ public interface PoolStatusOrBuilder extends
    * <code>repeated .orrery.v1.PoolWaiter waiters = 4 [json_name = "waiters"];</code>
    */
   int getWaitersCount();
+
+  /**
+   * <pre>
+   * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+   * a name.
+   * </pre>
+   *
+   * <code>string host = 5 [json_name = "host"];</code>
+   * @return The host.
+   */
+  java.lang.String getHost();
+  /**
+   * <pre>
+   * The host that owns the pool, as its definition names it. The pools of two hosts are two pools, even when they share
+   * a name.
+   * </pre>
+   *
+   * <code>string host = 5 [json_name = "host"];</code>
+   * @return The bytes for host.
+   */
+  com.google.protobuf.ByteString
+      getHostBytes();
 }

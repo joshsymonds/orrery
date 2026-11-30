@@ -175,10 +175,6 @@ func noticeKeyPairs() []noticeKeyPair {
 		{&enginev1.NoticeKey{Pane: "%7"}, &orreryv1.NoticeKey{Pane: "%7"}},
 		{&enginev1.NoticeKey{Session: "synthetic-session"}, &orreryv1.NoticeKey{Session: "synthetic-session"}},
 		{&enginev1.NoticeKey{Epic: "synthetic-epic"}, &orreryv1.NoticeKey{Epic: "synthetic-epic"}},
-		{
-			&enginev1.NoticeKey{Limit: "synthetic-limit@1700000000"},
-			&orreryv1.NoticeKey{Limit: "synthetic-limit@1700000000"},
-		},
 		{&enginev1.NoticeKey{Alert: "synthetic-alert"}, &orreryv1.NoticeKey{Alert: "synthetic-alert"}},
 	}
 }

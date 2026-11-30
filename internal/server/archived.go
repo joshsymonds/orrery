@@ -83,14 +83,14 @@ const (
 )
 
 // epicFinal reports whether an epic from source with outcome has a final outcome. An orreryd epic is final in released,
-// done, closed_superseded, closed_shipped, closed_abandoned or met_at_base.
+// done, closed_superseded, closed_shipped or closed_abandoned.
 func epicFinal(source, outcome string) bool {
 	if source != epicSourceOrreryd {
 		return false
 	}
 	switch outcome {
 	case epicPhaseReleased, epicPhaseDone, store.PhaseClosedSuperseded, store.PhaseClosedShipped,
-		store.PhaseClosedAbandoned, "met_at_base":
+		store.PhaseClosedAbandoned:
 		return true
 	}
 	return false

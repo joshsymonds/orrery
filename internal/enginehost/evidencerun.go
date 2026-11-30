@@ -9,11 +9,13 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/evidence"
+	"github.com/joshsymonds/orrery/internal/failtext"
 	"github.com/joshsymonds/orrery/internal/hostexec"
 	"github.com/joshsymonds/orrery/internal/redact"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -29,16 +31,20 @@ var ErrNoEvidenceArtifact = errors.New("no evidence artifact")
 // errEvidenceClosed is what Run returns once Close has been called.
 var errEvidenceClosed = errors.New("evidence runner is closed")
 
-// evidenceJudgeTries is how many judge attempts a run makes before it records no verdict. An attempt whose judge does not start
-// counts too. A judge that ends with no verdict
-// is followed by another on the same kept output.
-const evidenceJudgeTries = 3
-
 // evidenceSubscribeRetry is how long a judge's wait waits after a Subscribe that failed before it subscribes to the judge again.
 const evidenceSubscribeRetry = 5 * time.Second
 
 // evidencePauseRecheck is how long a judge waits before it reads its epic again while the epic is paused.
 const evidencePauseRecheck = 5 * time.Second
+
+// suppliedReadRetry is how long a supplied read that could not start or keep a file waits before it reads again, and
+// suppliedReadRetryMax the longest wait. Each failure that differs from every one before it multiplies the wait by
+// suppliedReadRetryGrowth, up to the longest.
+const (
+	suppliedReadRetry       = 5 * time.Second
+	suppliedReadRetryMax    = 5 * time.Minute
+	suppliedReadRetryGrowth = 2
+)
 
 // EvidenceStore is the store an evidence runner reads epics and records runs in. *store.Store satisfies it.
 type EvidenceStore interface {
@@ -423,10 +429,11 @@ func (e *Evidence) finish(id string) {
 	}
 }
 
-// drive runs the supplied run to its verdict. Its reading of its files is recorded (see recordCapture), even when ctx has
-// ended, and a run whose reading captured nothing ends there. A drive whose ctx has ended then stops before judging, and a
-// Resume gives the judge. Otherwise its judge gives the verdict. A read cut short records nothing, so the next restart reads
-// the files again, and so does one whose epic's host cannot be read.
+// drive runs the supplied run to its verdict. Its reading of its files, read again while the machinery fails it (see
+// capture), is recorded (see recordCapture), even when ctx has ended, and a run whose reading captured nothing ends
+// there. A drive whose ctx has ended then stops before judging, and a Resume gives the judge. Otherwise its judge gives
+// the verdict. A read cut short records nothing, so the next restart reads the files again, and so does one whose
+// epic's host cannot be read.
 func (e *Evidence) drive(ctx context.Context, repo string, run store.EvidenceRun) {
 	host, err := hostOfEpic(ctx, e.store, e.hosts, run.Epic)
 	if err != nil {
@@ -473,14 +480,41 @@ func (e *Evidence) recordJudge(ctx context.Context, id, step string) error {
 
 // capture reads the supplied files of run at repo's revision on host. A read that ctx cut short has not ended, so it returns
 // an error and a restart reads the files again rather than recording the cut.
+//
+// A read that could not start or could not keep a file failed in orrery's machinery, not in what the run shows, so it
+// is read again for free after a wait on after, which starts at suppliedReadRetry and doubles up to
+// suppliedReadRetryMax. A read that fails with the same reason as an earlier read, the one just before it or any before
+// that, once each is read with its numbers, ids and scratch paths taken out (failtext.Normalize), made no progress: it
+// is returned not captured, with that reason and the fact that a read again failed the same way, so the run ends and
+// whoever reads it decides what follows.
 func (e *Evidence) capture(
 	ctx context.Context, host hostexec.Host, repo string, run store.EvidenceRun,
 ) (store.EvidenceCapture, error) {
-	capture := readSupplied(ctx, host, repo, run.Revision, run.Spec.Supplied, e.blobs)
-	if capture.NotCaptured != "" && ctx.Err() != nil {
-		return store.EvidenceCapture{}, fmt.Errorf("read evidence run %s: %w", run.ID, ctx.Err())
+	var seen []string
+	wait := suppliedReadRetry
+	for {
+		capture := readSupplied(ctx, host, repo, run.Revision, run.Spec.Supplied, e.blobs)
+		if capture.NotCaptured != "" && ctx.Err() != nil {
+			return store.EvidenceCapture{}, fmt.Errorf("read evidence run %s: %w", run.ID, ctx.Err())
+		}
+		if capture.NotCaptured == "" {
+			return capture, nil
+		}
+		failure := failtext.Normalize(capture.NotCaptured)
+		if slices.Contains(seen, failure) {
+			capture.NotCaptured += "; read again after a wait, it failed as an earlier read did, so orrery reads it " +
+				"no more"
+			return capture, nil
+		}
+		e.logger.WarnContext(ctx, "supplied evidence read failed; read again after a wait",
+			"run", run.ID, "reason", capture.NotCaptured, "wait", wait)
+		select {
+		case <-ctx.Done():
+			return store.EvidenceCapture{}, fmt.Errorf("read evidence run %s: %w", run.ID, ctx.Err())
+		case <-e.after(wait):
+		}
+		seen, wait = append(seen, failure), min(suppliedReadRetryGrowth*wait, suppliedReadRetryMax)
 	}
-	return capture, nil
 }
 
 // evidenceRunCaptured returns run with the exit, timeout, logs and artifacts its capture left, which the judge reads.
@@ -496,41 +530,79 @@ func evidenceRunCaptured(run store.EvidenceRun, capture store.EvidenceCapture) s
 }
 
 // judgeRun gives run its verdict. A run that has a verdict without a judge (see unjudgedVerdict) is recorded with it, and no
-// judge starts. Otherwise a judge that ends with no verdict is followed by another, up to evidenceJudgeTries attempts in all,
-// and the last attempt's end then stands as the reason. An attempt whose judge does not start is one too. A judge that ends
-// with no verdict while its epic is paused spends no attempt, and the next judge starts once the epic is resumed (see
-// judgeOnce). The verdict is recorded once.
+// judge starts. Otherwise its judges run from the first, as judgeOn runs them.
 func (e *Evidence) judgeRun(ctx context.Context, repo string, run store.EvidenceRun) {
 	if verdict, reason, ok := e.unjudgedVerdict(ctx, repo, run); ok {
 		e.recordVerdict(ctx, run, verdict, reason)
 		return
 	}
-	judges, tries := run.Judges, 1
+	e.judgeOn(ctx, repo, run, run.Judges, nil)
+}
+
+// judgeOn starts run's judges after the judges it has had, one at a time, until it has a verdict to record, and records
+// it once. A judge that answers gives the verdict, and one that gives no answer is followed by another on the same kept
+// output unless judgeNext finds it made no progress. seen holds the ends of the judges before the first one judgeOn
+// starts, as judgeNext compares them, and none for a first judge. A judge that does not start gives no verdict, with
+// the reason it did not start, and none follows it: its start would be refused the same way, so the run's reader
+// decides what follows.
+func (e *Evidence) judgeOn(ctx context.Context, repo string, run store.EvidenceRun, judges int, seen []string) {
 	for {
-		started, verdict, reason, err := e.judgeOnce(ctx, repo, run, judges+1)
+		started, row, refusal, err := e.judgeOnce(ctx, repo, run, judges+1)
 		if err != nil {
 			e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", err)
 			return
 		}
-		if started {
-			judges++
-		}
-		if verdict == "" && started {
-			paused, pauseErr := e.epicPaused(ctx, run.Epic)
-			if pauseErr != nil {
-				e.logger.WarnContext(ctx, "evidence judge stopped", "run", run.ID, "err", pauseErr)
-				return
-			}
-			if paused {
-				continue
-			}
-		}
-		if verdict != "" || tries == evidenceJudgeTries {
-			e.recordVerdict(ctx, run, verdict, reason)
+		if !started {
+			e.recordVerdict(ctx, run, "", "the judge did not start: "+refusal)
 			return
 		}
-		tries++
+		judges++
+		next := judgeNext(row, seen)
+		if !next.again {
+			e.recordVerdict(ctx, run, next.verdict, next.reason)
+			return
+		}
+		seen = next.seen
 	}
+}
+
+// judgeStep is what follows a judge of a run that ended: the verdict to record and its reason, or again, with seen the
+// ends the next judge's own is compared with.
+type judgeStep struct {
+	verdict, reason string
+	again           bool
+	seen            []string
+}
+
+// judgeNext decides what follows row, the end of a judge of run, given seen, the ends of the judges before it as the
+// comparison keeps them. A judge that answers, holds, fails or undetermined (see judgeVerdict), gives the verdict. A
+// judge with no answer, which crashed, ran out its limit or was stopped, is followed by another on the same kept
+// output: one that was stopped, by its owner or by a pause of its epic, and one that a restart ended, without comparing
+// its end or keeping it, since neither was the judge's doing (judgeEndCompared). Any other is compared by its end with
+// every end in seen: an end an earlier judge ended with too, the one just before it or any before that, made no
+// progress on the same input, so no judge follows and the run records no verdict, with the reason that says so. The
+// rule reads only the stored end, so a judge read again after a restart is decided as it was while it ran.
+func judgeNext(row store.StepRow, seen []string) judgeStep {
+	verdict, reason := judgeVerdict(row)
+	if verdict != "" {
+		return judgeStep{verdict: verdict, reason: reason}
+	}
+	if !judgeEndCompared(row.End) {
+		return judgeStep{again: true, seen: seen}
+	}
+	if slices.Contains(seen, row.End) {
+		return judgeStep{reason: fmt.Sprintf(
+			"%s; an earlier judge ended %s too, on the same kept output, so orrery judged it no further",
+			reason, row.End,
+		)}
+	}
+	return judgeStep{again: true, seen: append(slices.Clone(seen), row.End)}
+}
+
+// judgeEndCompared reports whether a judge that ended with end is compared with the judges before it: every end but a
+// stop, which its owner or a pause of its epic made, and a restart's, neither of which was the judge's doing.
+func judgeEndCompared(end string) bool {
+	return end != stepStoppedEnd && end != stepRestartedEnd
 }
 
 // epicPaused reports whether epic is paused in the store.
@@ -558,35 +630,34 @@ func (e *Evidence) awaitResume(ctx context.Context, epic string) error {
 	}
 }
 
-// judgeOnce starts judge number judge on run's kept output and waits for it to end. A judge does not start while run's epic is
-// paused, so it waits for the epic to be resumed first (see awaitResume). It returns whether the judge started and was recorded
-// as run's judge, and the verdict its end gives, or the reason it gives none. A judge that does not start gives no verdict, and
-// the reason is why. An error is returned only when the step cannot be recorded or waited for.
+// judgeOnce starts judge number judge on run's kept output and waits for it to end. A judge does not start while run's
+// epic is paused, so it waits for the epic to be resumed first (see awaitResume). It returns whether the judge started
+// and was recorded as run's judge, and the row it ended with, or the reason it did not start. An error is returned only
+// when the step cannot be recorded or waited for.
 func (e *Evidence) judgeOnce(
 	ctx context.Context, repo string, run store.EvidenceRun, judge int,
-) (bool, string, string, error) {
+) (bool, store.StepRow, string, error) {
 	if err := ctx.Err(); err != nil {
-		return false, "", "", fmt.Errorf("judge evidence run %s: %w", run.ID, err)
+		return false, store.StepRow{}, "", fmt.Errorf("judge evidence run %s: %w", run.ID, err)
 	}
 	if err := e.awaitResume(ctx, run.Epic); err != nil {
-		return false, "", "", fmt.Errorf("judge evidence run %s: %w", run.ID, err)
+		return false, store.StepRow{}, "", fmt.Errorf("judge evidence run %s: %w", run.ID, err)
 	}
 	step, refusal := e.startJudge(ctx, repo, run, judge)
 	if refusal != "" {
-		return false, "", refusal, nil
+		return false, store.StepRow{}, refusal, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return false, "", "", fmt.Errorf("judge evidence run %s: %w", run.ID, err)
+		return false, store.StepRow{}, "", fmt.Errorf("judge evidence run %s: %w", run.ID, err)
 	}
 	if err := e.recordJudge(ctx, run.ID, step); err != nil {
-		return false, "", "", err
+		return false, store.StepRow{}, "", err
 	}
 	row, err := e.awaitJudge(ctx, step)
 	if err != nil {
-		return true, "", "", err
+		return true, store.StepRow{}, "", err
 	}
-	verdict, reason := judgeVerdict(row)
-	return true, verdict, reason, nil
+	return true, row, "", nil
 }
 
 // startJudge starts judge number judge of run at repo under the id evidenceJudgeID derives for it. It returns the step's id,

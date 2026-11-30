@@ -223,7 +223,6 @@ class UsageDroidBandTest {
             PaneListScreen(
                 client = client,
                 onOpenPane = {},
-                onOpenPaneId = {},
                 onStartedSession = {},
                 onOpenSettings = {},
                 onOpenAccounts = {},

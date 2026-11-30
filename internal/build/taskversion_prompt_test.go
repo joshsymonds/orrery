@@ -79,6 +79,6 @@ func TestTaskVersionReviewPromptRendersTheCurrentVersion(t *testing.T) {
 func TestTaskVersionVerifierPromptRendersTheCurrentVersion(t *testing.T) {
 	t.Parallel()
 	task := versionedTask()
-	prompt := VerifierPrompt(briefEpic(), task, "b3se", "r3ev", verifierFinding())
+	prompt := VerifierPrompt(briefEpic(), task, "b3se", "r3ev", verifierFinding(), nil)
 	assertVersionLinesBeforeDeliverable(t, prompt, task)
 }

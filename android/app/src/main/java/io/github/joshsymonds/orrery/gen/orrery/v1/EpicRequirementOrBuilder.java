@@ -155,4 +155,86 @@ public interface EpicRequirementOrBuilder extends
    */
   com.google.protobuf.ByteString
       getStateBytes();
+
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @return A list containing the capture.
+   */
+  java.util.List<java.lang.String>
+      getCaptureList();
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @return The count of capture.
+   */
+  int getCaptureCount();
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @param index The index of the element to return.
+   * @return The capture at the given index.
+   */
+  java.lang.String getCapture(int index);
+  /**
+   * <pre>
+   * The command the requirement's evidence item runs, its program first; empty when the item runs none.
+   * </pre>
+   *
+   * <code>repeated string capture = 8 [json_name = "capture"];</code>
+   * @param index The index of the element to return.
+   * @return The capture at the given index.
+   */
+  com.google.protobuf.ByteString
+      getCaptureBytes(int index);
+
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @return A list containing the tests.
+   */
+  java.util.List<java.lang.String>
+      getTestsList();
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @return The count of tests.
+   */
+  int getTestsCount();
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @param index The index of the element to return.
+   * @return The tests at the given index.
+   */
+  java.lang.String getTests(int index);
+  /**
+   * <pre>
+   * The test files the requirement's evidence item names.
+   * </pre>
+   *
+   * <code>repeated string tests = 9 [json_name = "tests"];</code>
+   * @param index The index of the element to return.
+   * @return The tests at the given index.
+   */
+  com.google.protobuf.ByteString
+      getTestsBytes(int index);
 }

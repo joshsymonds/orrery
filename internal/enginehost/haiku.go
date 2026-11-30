@@ -31,7 +31,9 @@ const haikuMaxTurns = "3"
 // haikuKillGrace bounds how long a killed claude may hold its output pipes open before the run returns.
 const haikuKillGrace = 2 * time.Second
 
-// haikuBaseURLPrefix names the environment entry the call drops so claude reaches the API directly.
+// haikuBaseURLPrefix names the environment entry haikuEnv replaces: the call drops the inherited ANTHROPIC_BASE_URL
+// and sets the caller's base URL in its place when one is given. claude applies the user's settings env over its
+// process environment, so where the user's settings name a base URL, as a gateway's, the call goes there either way.
 const haikuBaseURLPrefix = "ANTHROPIC_BASE_URL="
 
 // HaikuConfig configures a Haiku caller. Timeout 0 means 60 seconds.
