@@ -505,11 +505,20 @@ data class PoolMember(val name: String, val state: String, val holder: Holder?, 
 /** One request waiting for a pool, at [position] in line. */
 data class Waiter(val position: Int, val project: String, val command: List<String>, val count: Int, val since: Long)
 
-/** A pool in use: its [cap], its [members], and the requests [waiters] for it in queue order. */
-data class Pool(val name: String, val cap: Int, val members: List<PoolMember>, val waiters: List<Waiter>)
+/**
+ * A pool in use on [host]: its [cap], its [members], and the requests [waiters] for it in queue order. The pools of two
+ * hosts are two pools, each with its own members, even when they share a name and member names.
+ */
+data class Pool(
+    val name: String,
+    val host: String,
+    val cap: Int,
+    val members: List<PoolMember>,
+    val waiters: List<Waiter>,
+)
 
-/** An owner hold on [member], placed at [since]. */
-data class Hold(val member: String, val since: Long)
+/** An owner hold on [member] of [host]'s pools, placed at [since]. */
+data class Hold(val member: String, val host: String, val since: Long)
 
 /** The pools in use, and every owner hold, including holds on members of no pool in use. */
 data class PoolsView(val pools: List<Pool>, val holds: List<Hold>)
@@ -1608,15 +1617,15 @@ class OrreryClient(
         )
     }
 
-    /** Holds [member] so no grant takes it. A write, so it is never retried. */
-    fun holdMember(member: String) {
-        val request = PoolsHoldRequest.newBuilder().setMember(member).build()
+    /** Holds [member] of [host]'s pools so no grant takes it. A write, so it is never retried. */
+    fun holdMember(host: String, member: String) {
+        val request = PoolsHoldRequest.newBuilder().setMember(member).setHost(host).build()
         call(write = true) { standard.pools.hold(request, CLIENT_HEADERS) }
     }
 
-    /** Frees the held [member]. A write, so it is never retried. */
-    fun freeMember(member: String) {
-        val request = PoolsFreeRequest.newBuilder().setMember(member).build()
+    /** Frees the held [member] of [host]'s pools. A write, so it is never retried. */
+    fun freeMember(host: String, member: String) {
+        val request = PoolsFreeRequest.newBuilder().setMember(member).setHost(host).build()
         call(write = true) { standard.pools.free(request, CLIENT_HEADERS) }
     }
 
@@ -2574,6 +2583,7 @@ class OrreryClient(
     private fun PoolStatusProto.toPool(): Pool =
         Pool(
             name = name,
+            host = host,
             cap = cap,
             members = membersList.map { it.toPoolMember() },
             waiters = waitersList.map { it.toWaiter() },
@@ -2593,7 +2603,7 @@ class OrreryClient(
     private fun PoolWaiterProto.toWaiter(): Waiter =
         Waiter(position = position, project = project, command = commandList.toList(), count = count, since = since)
 
-    private fun PoolHoldProto.toHold(): Hold = Hold(member = member, since = since)
+    private fun PoolHoldProto.toHold(): Hold = Hold(member = member, host = host, since = since)
 
     private fun AccountProto.toLlmAccount(): LlmAccount =
         LlmAccount(id = id, name = name, provider = provider, plan = plan, fingerprint = fingerprint, created = created)

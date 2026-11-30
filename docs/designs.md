@@ -44,7 +44,7 @@ A design has four parts:
 
 The edge "contract C starts after contract A" is stored as the pair (C, A). A is a predecessor of C. An edge joins two contracts of one design. Both contracts may sit in different repositories.
 
-`design_order` takes `design`, `contract` (C) and `after` (A). It refuses the edge in this order, and stores nothing when one holds:
+`design_order` takes `design`, `contract` (C), `after` (A) and an optional `reason`, why C starts after A. It refuses the edge in this order, and stores nothing when one holds:
 
 | Code | When | Message |
 |---|---|---|
@@ -53,7 +53,9 @@ The edge "contract C starts after contract A" is stored as the pair (C, A). A is
 | `invalid_argument` | `contract` and `after` are the same contract, a self edge | `contract: self edge` |
 | `failed_precondition` | `after` already starts after `contract`, directly or through a chain of edges, so the new edge would close a cycle | `order: <after> already starts after <contract>` |
 
-- Adding an edge that is already stored changes nothing. The call succeeds and writes nothing.
+- Adding an edge that is already stored with no reason changes nothing. The call succeeds and writes nothing.
+- Adding an edge that is already stored with a reason replaces the edge's reason with it. The call succeeds and changes nothing else.
+- Each edge is served with its reason by `design_get` and `design_list`, and the reason is "" for an edge ordered with none.
 - No call removes an edge.
 - An edge takes effect at epic creation only (section 4). It changes nothing about an epic already created.
 - `design_order` answers the design read back (section 6), with the edge in its contracts' `predecessors`.
@@ -156,7 +158,7 @@ Every call that answers a design answers this shape: `id`, `title`, `conversatio
 | `design_create` | `id`, `title` | the design read back | `Designs.CreateDesign` |
 | `design_get` | `id` | the design read back. The id of a contract answers that contract's design of one. An unknown id is `not_found`: `design: no design <id>`. | `Designs.GetDesign` |
 | `design_list` | none | every design, explicit and of one, ordered by `id` | `Designs.ListDesigns` |
-| `design_order` | `design`, `contract`, `after` | the design read back, after the edge is stored (section 3) | `Designs.OrderDesign` |
+| `design_order` | `design`, `contract`, `after`, `reason` (optional) | the design read back, after the edge and its reason are stored (section 3) | `Designs.OrderDesign` |
 | `contract_propose` | its arguments, with `design` | as `ProposeContract` answers (section 2) | `Contracts.ProposeContract` |
 
 ### 6.3 Engine Designs service

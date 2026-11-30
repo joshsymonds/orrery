@@ -20,33 +20,41 @@ import (
 // appendDesignEvent). A line the owner made through serve is owed to that conversation, so its insert marks the write
 // for the caller events (see withEpicEvent).
 func (s *Store) AppendDesignLog(ctx context.Context, line DesignLogLine) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return appendDesignLogLine(ctx, queries, line)
+	})
+}
+
+// appendDesignLogLine appends line to its design's log with queries, as AppendDesignLog does, so a caller can append it
+// within a write it already runs. It numbers the line, stores it and appends its engine_design event to the working
+// conversation (see appendDesignEvent). A line the owner made through serve is owed to that conversation, so its insert
+// marks the write for the caller events (see withEpicEvent).
+func appendDesignLogLine(ctx context.Context, queries *sqlcgen.Queries, line DesignLogLine) error {
 	ids, encodeErr := encodeList(line.IDs)
 	if encodeErr != nil {
 		return fmt.Errorf("encode ids of a log line of design %s: %w", line.Design, encodeErr)
 	}
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		rows, err := queries.ListDesignLog(ctx, line.Design)
-		if err != nil {
-			return fmt.Errorf("number a log line of design %s: %w", line.Design, err)
+	rows, err := queries.ListDesignLog(ctx, line.Design)
+	if err != nil {
+		return fmt.Errorf("number a log line of design %s: %w", line.Design, err)
+	}
+	next := int64(1)
+	for _, row := range rows {
+		if row.Seq >= next {
+			next = row.Seq + 1
 		}
-		next := int64(1)
-		for _, row := range rows {
-			if row.Seq >= next {
-				next = row.Seq + 1
-			}
-		}
-		insertCtx := ctx
-		if designLineOwed(line) {
-			insertCtx = withEpicEvent(ctx)
-		}
-		if err = queries.InsertDesignLogLine(insertCtx, sqlcgen.InsertDesignLogLineParams{
-			Design: line.Design, Seq: next, At: line.At, Maker: line.Maker, Session: line.Session, What: line.What,
-			Ids: ids, Words: line.Words,
-		}); err != nil {
-			return fmt.Errorf("insert log line %d of design %s: %w", next, line.Design, err)
-		}
-		return appendDesignEvent(ctx, queries, line)
-	})
+	}
+	insertCtx := ctx
+	if designLineOwed(line) {
+		insertCtx = withEpicEvent(ctx)
+	}
+	if err = queries.InsertDesignLogLine(insertCtx, sqlcgen.InsertDesignLogLineParams{
+		Design: line.Design, Seq: next, At: line.At, Maker: line.Maker, Session: line.Session, What: line.What,
+		Ids: ids, Words: line.Words, Place: line.Place,
+	}); err != nil {
+		return fmt.Errorf("insert log line %d of design %s: %w", next, line.Design, err)
+	}
+	return appendDesignEvent(ctx, queries, line)
 }
 
 // appendDesignEvent appends the engine_design event of line to the working conversation of its design, stamped with the
@@ -113,7 +121,7 @@ func readDesignLog(ctx context.Context, queries *sqlcgen.Queries, design string)
 		}
 		lines = append(lines, DesignLogLine{
 			Design: row.Design, Seq: row.Seq, At: row.At, Maker: row.Maker, Session: row.Session, What: row.What,
-			IDs: ids, Words: row.Words,
+			IDs: ids, Words: row.Words, Place: row.Place,
 		})
 	}
 	return lines, nil

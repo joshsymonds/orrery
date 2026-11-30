@@ -12,7 +12,7 @@ func TestHoldSurvivesReopeningTheStore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	row := HoldRow{Member: "m1", Since: engineNowAt()}
+	row := HoldRow{Host: "box", Member: "m1", Since: engineNowAt()}
 
 	seedMigrated(t, path)
 	s, err := Open(ctx, path, noSync())
@@ -49,10 +49,10 @@ func TestAddHoldOfHeldMemberKeepsFirstSince(t *testing.T) {
 	ctx := context.Background()
 	s := openSyncStore(t)
 	t0 := engineNowAt()
-	if err := s.AddHold(ctx, HoldRow{Member: "m1", Since: t0}); err != nil {
+	if err := s.AddHold(ctx, HoldRow{Host: "box", Member: "m1", Since: t0}); err != nil {
 		t.Fatalf("AddHold first: %v", err)
 	}
-	if err := s.AddHold(ctx, HoldRow{Member: "m1", Since: t0.Add(time.Minute)}); err != nil {
+	if err := s.AddHold(ctx, HoldRow{Host: "box", Member: "m1", Since: t0.Add(time.Minute)}); err != nil {
 		t.Fatalf("AddHold of held member: got %v, want nil", err)
 	}
 
@@ -60,7 +60,7 @@ func TestAddHoldOfHeldMemberKeepsFirstSince(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Holds: %v", err)
 	}
-	if want := []HoldRow{{Member: "m1", Since: t0}}; !reflect.DeepEqual(got, want) {
+	if want := []HoldRow{{Host: "box", Member: "m1", Since: t0}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Holds after second AddHold: got %+v, want the first since %+v", got, want)
 	}
 }
@@ -69,14 +69,14 @@ func TestEndHoldFreesMemberAndUnknownMemberIsNoError(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openSyncStore(t)
-	row := HoldRow{Member: "m1", Since: engineNowAt()}
+	row := HoldRow{Host: "box", Member: "m1", Since: engineNowAt()}
 	if err := s.AddHold(ctx, row); err != nil {
 		t.Fatalf("AddHold: %v", err)
 	}
 	if held, err := s.Holds(ctx); err != nil || !reflect.DeepEqual(held, []HoldRow{row}) {
 		t.Fatalf("Holds before EndHold: got %+v, %v, want %+v", held, err, []HoldRow{row})
 	}
-	if err := s.EndHold(ctx, "m1"); err != nil {
+	if err := s.EndHold(ctx, "box", "m1"); err != nil {
 		t.Fatalf("EndHold: %v", err)
 	}
 	got, err := s.Holds(ctx)
@@ -86,13 +86,13 @@ func TestEndHoldFreesMemberAndUnknownMemberIsNoError(t *testing.T) {
 	if len(got) != 0 {
 		t.Fatalf("Holds after EndHold: got %+v, want none", got)
 	}
-	if err := s.EndHold(ctx, "m1"); err != nil {
+	if err := s.EndHold(ctx, "box", "m1"); err != nil {
 		t.Fatalf("EndHold of a member not held: got %v, want nil", err)
 	}
-	if err := s.EndHold(ctx, "missing"); err != nil {
+	if err := s.EndHold(ctx, "box", "missing"); err != nil {
 		t.Fatalf("EndHold of an unknown member: got %v, want nil", err)
 	}
-	if err := s.AddHold(ctx, HoldRow{Member: "m1", Since: engineNowAt()}); err != nil {
+	if err := s.AddHold(ctx, HoldRow{Host: "box", Member: "m1", Since: engineNowAt()}); err != nil {
 		t.Fatalf("AddHold after EndHold: %v", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestHoldsOrderedByMember(t *testing.T) {
 	s := openSyncStore(t)
 	t0 := engineNowAt()
 	for _, member := range []string{"m3", "m1", "m2"} {
-		if err := s.AddHold(ctx, HoldRow{Member: member, Since: t0}); err != nil {
+		if err := s.AddHold(ctx, HoldRow{Host: "box", Member: member, Since: t0}); err != nil {
 			t.Fatalf("AddHold %s: %v", member, err)
 		}
 	}
@@ -113,9 +113,9 @@ func TestHoldsOrderedByMember(t *testing.T) {
 		t.Fatalf("Holds: %v", err)
 	}
 	want := []HoldRow{
-		{Member: "m1", Since: t0},
-		{Member: "m2", Since: t0},
-		{Member: "m3", Since: t0},
+		{Host: "box", Member: "m1", Since: t0},
+		{Host: "box", Member: "m2", Since: t0},
+		{Host: "box", Member: "m3", Since: t0},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Holds order: got %+v, want %+v", got, want)

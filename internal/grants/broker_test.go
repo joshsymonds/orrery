@@ -248,7 +248,7 @@ func memberOf(t *testing.T, b *Broker, pool, member string) (MemberState, string
 	t.Helper()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	use, ok := b.pools[pool]
+	use, ok := b.pools[poolKey{host: testHost, name: pool}]
 	if !ok {
 		t.Fatalf("pool %s is not in use", pool)
 	}
@@ -263,7 +263,7 @@ func memberOf(t *testing.T, b *Broker, pool, member string) (MemberState, string
 func runningCommands(b *Broker, pool string) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	use, ok := b.pools[pool]
+	use, ok := b.pools[poolKey{host: testHost, name: pool}]
 	if !ok {
 		return 0
 	}
@@ -395,7 +395,7 @@ func TestAcquireSendsPositionThenGrantOnceStored(t *testing.T) {
 	if held == nil {
 		t.Fatal("second event carries no grant")
 	}
-	if !slices.Equal(held.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if !slices.Equal(held.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("grant members = %+v, want p/m1", held.Members)
 	}
 	rows := storedGrants(t, s)

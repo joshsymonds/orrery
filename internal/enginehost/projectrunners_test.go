@@ -62,6 +62,27 @@ func TestProjectRunner_ParsesValidFile(t *testing.T) {
 	}
 }
 
+func TestProjectRunner_ParsesStateArgv(t *testing.T) {
+	t.Parallel()
+	const argv = `argv = ["scripts/gate-remote.sh"]`
+	const note = `note = "Use box for heavy tests."`
+	text := runnerTable(`name = "box"`, argv, note, `state = ["scripts/gate-remote.sh", "state"]`) +
+		runnerTable(`name = "mirror_two"`, `argv = ["/opt/tools/run"]`, `note = "Use mirror_two."`)
+	runners, err := ParseProjectRunners([]byte(text))
+	if err != nil {
+		t.Fatalf("ParseProjectRunners error = %v, want nil", err)
+	}
+	if len(runners) != 2 {
+		t.Fatalf("ParseProjectRunners = %+v, want two runners", runners)
+	}
+	if want := []string{"scripts/gate-remote.sh", "state"}; !slices.Equal(runners[0].State, want) {
+		t.Errorf("box state = %q, want %q", runners[0].State, want)
+	}
+	if runners[1].State != nil {
+		t.Errorf("mirror_two state = %q, want none", runners[1].State)
+	}
+}
+
 func TestProjectRunner_NoRunnersNamesNone(t *testing.T) {
 	t.Parallel()
 	for _, text := range []string{

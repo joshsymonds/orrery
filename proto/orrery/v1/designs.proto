@@ -13,6 +13,10 @@ service Designs {
   // Answer gives the owner's answer to a question of a design's stage. serve forwards each call to orreryd.
   rpc Answer(DesignsAnswerRequest) returns (DesignsAnswerResponse);
 
+  // Say stores something the owner says in an open question's thread that is not an answer. It leaves the question open
+  // and reaches the working conversation. serve forwards each call to orreryd.
+  rpc Say(DesignsSayRequest) returns (DesignsSayResponse);
+
   // Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
   rpc Continue(DesignsContinueRequest) returns (DesignsContinueResponse);
 }
@@ -145,6 +149,10 @@ message DesignLogLine {
 
   // The words the line was logged with.
   string words = 7;
+
+  // Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+  // were given, or when they were given before places were recorded.
+  string place = 8;
 }
 
 // DesignDelegation is the owner's delegation of a design's decisions to the conversation, with the decisions the
@@ -185,6 +193,9 @@ message DesignDecision {
 
   // When the decision was made, in unix seconds.
   int64 time = 5;
+
+  // The contract a keep, strike or accept was made on. Empty for other kinds.
+  string contract = 6;
 }
 
 // DesignStep is a research, reproduction or steelman step a design's stage started, with its report once it returns.
@@ -212,6 +223,43 @@ message DesignStep {
 
   // When the step was started, in unix seconds.
   int64 created = 8;
+
+  // When the step ended, in unix seconds; zero while it runs.
+  int64 ended = 9;
+
+  // Why the step failed or ended without a return; empty while it runs, and when it returned.
+  string reason = 10;
+
+  // The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+  // step runs.
+  repeated DesignStepRead reads = 11;
+}
+
+// DesignStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
+message DesignStepRead {
+  // The contract the step was read over.
+  string contract = 1;
+
+  // The contract's version the step was read over; 0 for a draft.
+  int64 version = 2;
+}
+
+// DesignOption is one option of a question, with what the option means for the design.
+message DesignOption {
+  // The option's label, as the owner picks it.
+  string label = 1;
+
+  // What the option means, in the planner's words; empty when the question gave the option no description.
+  string description = 2;
+}
+
+// DesignRowRef names one row of a contract's body, as a question concerns it.
+message DesignRowRef {
+  // The id of the contract the row belongs to.
+  string contract = 1;
+
+  // The row's id within the contract.
+  string row = 2;
 }
 
 // DesignQuestion is a question a design's stage asks, about one of its contracts, with its answer once one is given.
@@ -225,7 +273,8 @@ message DesignQuestion {
   // The question's text.
   string text = 3;
 
-  // The options the owner may choose between.
+  // The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+  // and not choices; choices carries the same options with their descriptions.
   repeated string options = 4;
 
   // The option the planner recommends.
@@ -245,6 +294,20 @@ message DesignQuestion {
 
   // When the question was answered, in unix seconds; zero while the question is open.
   int64 answered = 10;
+
+  // The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+  // and for a question stored before choices were recorded.
+  repeated DesignOption choices = 11;
+
+  // Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+  string reason = 12;
+
+  // The contract rows the question concerns; empty when it concerns none.
+  repeated DesignRowRef concerns = 13;
+
+  // Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+  // before places were recorded.
+  string place = 14;
 }
 
 // DesignLedgerItem is a finding a design's stage raised, with its disposition once one is given.
@@ -333,6 +396,63 @@ message Design {
 
   // The design's contracts, in position order.
   repeated DesignContract contracts = 7;
+
+  // The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+  // recorded, and for a design of one.
+  string idea = 8;
+
+  // The unix seconds of the owner's messages the idea came from.
+  repeated int64 idea_messages = 9;
+
+  // The sessions row id of the session that wrote the idea.
+  string idea_writer = 10;
+
+  // The unix seconds the idea was written.
+  int64 idea_time = 11;
+
+  // The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+  // are apart from contracts.
+  repeated DesignDraft drafts = 12;
+}
+
+// DesignDraft is a contract the design's stage is writing and has not yet proposed.
+message DesignDraft {
+  // The draft's id.
+  string id = 1;
+
+  // The draft's title.
+  string title = 2;
+
+  // The repository the draft changes.
+  string repository = 3;
+
+  // The draft's level of care: limited, serious or severe.
+  string care = 4;
+
+  // The EpicContract the draft holds, in protobuf JSON. It is a string because this file cannot import epics.proto,
+  // which imports this one.
+  string body = 5;
+
+  // The owner's words the draft was written with.
+  string words = 6;
+
+  // The sessions row id of the session that wrote the draft.
+  string writer = 7;
+
+  // The unix seconds the draft was first written.
+  int64 created = 8;
+
+  // The unix seconds the draft was last written.
+  int64 updated = 9;
+}
+
+// DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+message DesignStartAfter {
+  // The id of the contract the design's contract starts after.
+  string after = 1;
+
+  // Why the contract starts after it. Empty when none is given.
+  string reason = 2;
 }
 
 // DesignContract is a contract as its design holds it: its place in the start order and the contracts it starts after.
@@ -360,6 +480,10 @@ message DesignContract {
 
   // The phase of that epic, or empty when none has been made.
   string epic_phase = 8;
+
+  // The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+  // none.
+  repeated DesignStartAfter starts_after = 9;
 }
 
 // DesignsAnswerRequest asks for the owner's answer to a question of a design's stage to be stored.
@@ -375,12 +499,36 @@ message DesignsAnswerRequest {
 
   // True when the owner accepts the question's recommendation as the answer.
   bool accept = 4;
+
+  // Where the owner gave the answer: design, contract or phone. Empty when the place is not said.
+  string place = 5;
 }
 
 // DesignsAnswerResponse carries the answer orreryd stored.
 message DesignsAnswerResponse {
   // The answer's words, as orreryd stored them.
   string answer = 1;
+}
+
+// DesignsSayRequest carries something the owner says in an open question's thread that is not an answer.
+message DesignsSayRequest {
+  // The design the question belongs to.
+  string design = 1;
+
+  // The id of the question, as the stage gave it.
+  int64 question = 2;
+
+  // The owner's words.
+  string words = 3;
+
+  // Where the owner said the words: design, contract or phone.
+  string place = 4;
+}
+
+// DesignsSayResponse carries the line of the question's thread orreryd stored.
+message DesignsSayResponse {
+  // The line orreryd stored.
+  DesignLogLine line = 1;
 }
 
 // DesignsContinueRequest names the design whose stage continues.

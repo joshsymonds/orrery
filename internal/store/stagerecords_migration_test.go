@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -223,9 +224,45 @@ func roundTripDesign(t *testing.T, s *Store) {
 		What: "closed", Ids: `["design-one"]`, Words: "Logged",
 	}
 	checkRoundTrip(t, "design_log",
-		func() error { return q.InsertDesignLogLine(ctx, sqlcgen.InsertDesignLogLineParams(line)) },
-		func() ([]sqlcgen.DesignLog, error) { return q.ListDesignLog(ctx, "design-one") },
+		func() error {
+			_, err := s.fixtureExec(ctx, insertLogLine107SQL, line.Design, line.Seq, line.At, line.Maker,
+				line.Session, line.What, line.Ids, line.Words)
+			return err
+		},
+		func() ([]sqlcgen.DesignLog, error) { return listDesignLog107(ctx, s, "design-one") },
 		line)
+}
+
+// insertLogLine107SQL writes a design_log line with the columns 00107 gave design_log. Today's InsertDesignLogLine names
+// the place column 00159 adds, which a store at version 107 does not have.
+const insertLogLine107SQL = `INSERT INTO design_log (design, seq, at, maker, session, what, ids, words)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+
+// selectLogLine107SQL reads the lines of a design's log with the columns 00107 gave design_log.
+const selectLogLine107SQL = `SELECT design, seq, at, maker, session, what, ids, words FROM design_log WHERE design = ?
+	ORDER BY seq`
+
+// listDesignLog107 reads the design's log with the columns 00107 gave design_log, oldest first. A store at version 107
+// has no place column, so each line reads with the zero place.
+func listDesignLog107(ctx context.Context, s *Store, design string) ([]sqlcgen.DesignLog, error) {
+	rows, err := s.db.QueryContext(ctx, selectLogLine107SQL, design)
+	if err != nil {
+		return nil, fmt.Errorf("query design_log: %w", err)
+	}
+	defer rows.Close()
+	var lines []sqlcgen.DesignLog
+	for rows.Next() {
+		var line sqlcgen.DesignLog
+		if err := rows.Scan(&line.Design, &line.Seq, &line.At, &line.Maker, &line.Session, &line.What, &line.Ids,
+			&line.Words); err != nil {
+			return nil, fmt.Errorf("scan design_log: %w", err)
+		}
+		lines = append(lines, line)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read design_log: %w", err)
+	}
+	return lines, nil
 }
 
 // roundTripContract checks design_step_reads and contract_working. A second write of contract_working over version 2

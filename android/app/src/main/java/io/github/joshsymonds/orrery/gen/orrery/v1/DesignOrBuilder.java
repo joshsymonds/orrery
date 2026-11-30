@@ -135,4 +135,114 @@ public interface DesignOrBuilder extends
    * <code>repeated .orrery.v1.DesignContract contracts = 7 [json_name = "contracts"];</code>
    */
   int getContractsCount();
+
+  /**
+   * <pre>
+   * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+   * recorded, and for a design of one.
+   * </pre>
+   *
+   * <code>string idea = 8 [json_name = "idea"];</code>
+   * @return The idea.
+   */
+  java.lang.String getIdea();
+  /**
+   * <pre>
+   * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+   * recorded, and for a design of one.
+   * </pre>
+   *
+   * <code>string idea = 8 [json_name = "idea"];</code>
+   * @return The bytes for idea.
+   */
+  com.google.protobuf.ByteString
+      getIdeaBytes();
+
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   * @return A list containing the ideaMessages.
+   */
+  java.util.List<java.lang.Long> getIdeaMessagesList();
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   * @return The count of ideaMessages.
+   */
+  int getIdeaMessagesCount();
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   * @param index The index of the element to return.
+   * @return The ideaMessages at the given index.
+   */
+  long getIdeaMessages(int index);
+
+  /**
+   * <pre>
+   * The sessions row id of the session that wrote the idea.
+   * </pre>
+   *
+   * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+   * @return The ideaWriter.
+   */
+  java.lang.String getIdeaWriter();
+  /**
+   * <pre>
+   * The sessions row id of the session that wrote the idea.
+   * </pre>
+   *
+   * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+   * @return The bytes for ideaWriter.
+   */
+  com.google.protobuf.ByteString
+      getIdeaWriterBytes();
+
+  /**
+   * <pre>
+   * The unix seconds the idea was written.
+   * </pre>
+   *
+   * <code>int64 idea_time = 11 [json_name = "ideaTime"];</code>
+   * @return The ideaTime.
+   */
+  long getIdeaTime();
+
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft> 
+      getDraftsList();
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft getDrafts(int index);
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  int getDraftsCount();
 }

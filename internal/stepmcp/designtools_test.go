@@ -3,6 +3,7 @@ package stepmcp
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -21,6 +22,7 @@ type fakeDesigns struct {
 	gets    []*v1.GetDesignRequest
 	lists   []*v1.ListDesignsRequest
 	orders  []*v1.OrderDesignRequest
+	ideas   []*v1.SetDesignIdeaRequest
 }
 
 func (f *fakeDesigns) CreateDesign(
@@ -63,12 +65,23 @@ func (f *fakeDesigns) OrderDesign(
 	return connect.NewResponse(&v1.OrderDesignResponse{Design: &v1.StoredDesign{Id: req.Msg.GetDesign()}}), nil
 }
 
+func (f *fakeDesigns) SetDesignIdea(
+	_ context.Context,
+	req *connect.Request[v1.SetDesignIdeaRequest],
+) (*connect.Response[v1.SetDesignIdeaResponse], error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ideas = append(f.ideas, req.Msg)
+	return connect.NewResponse(&v1.SetDesignIdeaResponse{Design: &v1.StoredDesign{Id: req.Msg.GetDesign()}}), nil
+}
+
 // fakeDesignCalls is a copy of what the fake recorded.
 type fakeDesignCalls struct {
 	creates []*v1.CreateDesignRequest
 	gets    []*v1.GetDesignRequest
 	lists   []*v1.ListDesignsRequest
 	orders  []*v1.OrderDesignRequest
+	ideas   []*v1.SetDesignIdeaRequest
 }
 
 func (f *fakeDesigns) calls() fakeDesignCalls {
@@ -79,6 +92,7 @@ func (f *fakeDesigns) calls() fakeDesignCalls {
 		gets:    slices.Clone(f.gets),
 		lists:   slices.Clone(f.lists),
 		orders:  slices.Clone(f.orders),
+		ideas:   slices.Clone(f.ideas),
 	}
 }
 
@@ -114,7 +128,7 @@ func TestDesignToolsArguments(t *testing.T) {
 		second = "synthetic-repo-2c3d4e5/epic-second"
 	)
 
-	created := p.tool("design_create", `{"id":"design-one","title":"Design one"}`)
+	created := p.tool("design_create", `{"id":"design-one","title":"Design one","idea":"Synthetic idea."}`)
 	got := p.tool("design_get", `{"id":"design-one"}`)
 	listed := p.tool("design_list", `{}`)
 	ordered := p.tool("design_order", `{"design":"design-one","contract":"`+second+`","after":"`+first+`"}`)
@@ -149,8 +163,8 @@ func TestDesignToolsArguments(t *testing.T) {
 
 	calls := fake.calls()
 	if len(calls.creates) != 1 || calls.creates[0].GetId() != "design-one" ||
-		calls.creates[0].GetTitle() != "Design one" {
-		t.Errorf("create requests = %v, want one for design-one titled Design one", calls.creates)
+		calls.creates[0].GetTitle() != "Design one" || calls.creates[0].GetIdea() != "Synthetic idea." {
+		t.Errorf("create requests = %v, want one for design-one titled Design one with its idea", calls.creates)
 	}
 	if len(calls.gets) != 1 || calls.gets[0].GetId() != "design-one" {
 		t.Errorf("get requests = %v, want one for design-one", calls.gets)
@@ -173,7 +187,8 @@ func TestDesignToolsWithoutClientAnswerUnavailable(t *testing.T) {
 		name      string
 		arguments string
 	}{
-		{name: "design_create", arguments: `{"id":"design-one","title":"Design one"}`},
+		{name: "design_create", arguments: `{"id":"design-one","title":"Design one","idea":"Synthetic idea."}`},
+		{name: "design_idea", arguments: `{"design":"design-one","idea":"Synthetic idea."}`},
 		{name: "design_get", arguments: `{"id":"design-one"}`},
 		{name: "design_list", arguments: `{}`},
 		{name: "design_order", arguments: `{"design":"design-one","contract":"c2","after":"c1"}`},
@@ -190,7 +205,7 @@ func TestDesignToolsWithoutClientAnswerUnavailable(t *testing.T) {
 // their daemon call, and that the reads are not.
 func TestDesignToolsWriteToolsAreMutating(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"design_create", "design_order"} {
+	for _, name := range []string{"design_create", "design_idea", "design_order"} {
 		if !mutatingTool(name) {
 			t.Errorf("%s is not a mutating tool", name)
 		}
@@ -199,5 +214,51 @@ func TestDesignToolsWriteToolsAreMutating(t *testing.T) {
 		if mutatingTool(name) {
 			t.Errorf("%s is a mutating tool", name)
 		}
+	}
+}
+
+// TestDesignIdeaStoredToolsSendIdeaAndMessages checks that design_create and design_idea send their idea and the unix
+// seconds of their RFC 3339 messages to the Designs client, that a message time that does not parse is a tool error
+// that sends nothing, and that design_idea's reply is the client's answer, as protobuf JSON.
+func TestDesignIdeaStoredToolsSendIdeaAndMessages(t *testing.T) {
+	t.Parallel()
+	fake := &fakeDesigns{}
+	p := designPeer(t, fake)
+
+	created := p.tool("design_create",
+		`{"id":"design-one","title":"Design one","idea":"Synthetic idea.",`+
+			`"messages":["2023-11-14T22:13:20Z","2023-11-14T22:15:00+00:00"]}`)
+	revised := p.tool("design_idea",
+		`{"design":"design-one","idea":"Synthetic revised idea.","messages":["2023-11-14T22:20:00Z"]}`)
+	createRefused := p.tool("design_create",
+		`{"id":"design-two","title":"Design two","idea":"Synthetic idea.","messages":["yesterday"]}`)
+	ideaRefused := p.tool("design_idea", `{"design":"design-one","idea":"Synthetic idea.","messages":["yesterday"]}`)
+	for name, outcome := range map[string]toolOutcome{"design_create": created, "design_idea": revised} {
+		if outcome.isError {
+			t.Fatalf("%s refused: %s", name, outcome.text)
+		}
+	}
+	for name, outcome := range map[string]toolOutcome{"design_create": createRefused, "design_idea": ideaRefused} {
+		if !outcome.isError || !strings.Contains(outcome.text, "messages[0]") {
+			t.Errorf("%s with a message time that does not parse = %q (error %t), want a tool error naming messages[0]",
+				name, outcome.text, outcome.isError)
+		}
+	}
+
+	var revisedReply v1.SetDesignIdeaResponse
+	decodeDesignReply(t, revised.text, &revisedReply)
+	if revisedReply.GetDesign().GetId() != "design-one" {
+		t.Errorf("design_idea reply = %v, want the client's design-one", &revisedReply)
+	}
+
+	calls := fake.calls()
+	if len(calls.creates) != 1 || calls.creates[0].GetIdea() != "Synthetic idea." ||
+		!slices.Equal(calls.creates[0].GetMessages(), []int64{1700000000, 1700000100}) {
+		t.Errorf("create requests = %v, want one with the idea and the messages' unix seconds", calls.creates)
+	}
+	if len(calls.ideas) != 1 || calls.ideas[0].GetDesign() != "design-one" ||
+		calls.ideas[0].GetIdea() != "Synthetic revised idea." ||
+		!slices.Equal(calls.ideas[0].GetMessages(), []int64{1700000400}) {
+		t.Errorf("idea requests = %v, want one revising design-one's idea with the message's unix seconds", calls.ideas)
 	}
 }

@@ -116,9 +116,9 @@ func TestUnjudgedJudgesARevisionWithAnotherTree(t *testing.T) {
 	}
 }
 
-// TestUnjudgedReadoptRecordsAGreenNonZeroExitWithoutAJudge resumes a judging green run whose capture exited 2 and which
-// holds no judge step. It is recorded fails without a judge, with the reason greenExitReason gives.
-func TestUnjudgedReadoptRecordsAGreenNonZeroExitWithoutAJudge(t *testing.T) {
+// TestUnjudgedReadoptJudgesAGreenNonZeroExit resumes a judging green run whose capture exited 2 and which holds no judge step.
+// The exit is no verdict, so a judge starts, holds, and is the verdict recorded, which passes.
+func TestUnjudgedReadoptJudgesAGreenNonZeroExit(t *testing.T) {
 	t.Parallel()
 	repo, head := evidenceRunRepo(t, "exit 2\n")
 	st := epicTestStore(t)
@@ -129,19 +129,19 @@ func TestUnjudgedReadoptRecordsAGreenNonZeroExitWithoutAJudge(t *testing.T) {
 	); err != nil {
 		t.Fatalf("RecordEvidenceCapture: %v", err)
 	}
-	steps := &evidenceRunSteps{}
+	steps := &evidenceRunSteps{judges: []evidenceRunJudge{evidenceRunHolds()}}
 	ev := evidenceRunNew(t, st, steps)
 
 	if err := ev.Resume(t.Context()); err != nil {
 		t.Fatalf("Resume: %v", err)
 	}
 	got := evidenceRunSettled(t, engineOf(ev), st, "exited")
-	if got.Verdict != evidence.VerdictFails || got.Passed || got.Judges != 0 || got.JudgeReason != greenExitReason(2) {
-		t.Fatalf("run = verdict %q passed %t judges %d reason %q, want fails, not passed, no judge, the exit reason",
-			got.Verdict, got.Passed, got.Judges, got.JudgeReason)
+	if got.Exit != 2 || got.Verdict != evidence.VerdictHolds || !got.Passed || got.Judges != 1 {
+		t.Fatalf("run = exit %d verdict %q passed %t judges %d, want exit 2, holds, passed, one judge",
+			got.Exit, got.Verdict, got.Passed, got.Judges)
 	}
-	if n := steps.startCount(); n != 0 {
-		t.Fatalf("%d judge steps started, want none", n)
+	if n := steps.startCount(); n != 1 {
+		t.Fatalf("%d judge steps started, want one", n)
 	}
 }
 

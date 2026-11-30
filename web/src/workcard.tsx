@@ -7,6 +7,7 @@ import {
   designAsks,
   designNowSentence,
   designStateWords,
+  isReleasedWords,
   orderWaitOf,
   runningStepsOf,
   startWords,
@@ -216,7 +217,7 @@ export function designWorkCardOf(node: DesignNode, now: number): DesignWorkCardM
     });
     const epic = hung?.kind === "epic" && hung.contract?.state !== "proposed" ? hung : null;
     const held = epic !== null && orderWaitOf(design, contract.id) !== "";
-    const state = childState(design, contract);
+    const state = childState(design, contract, epic?.listed.releaseTag ?? "");
     return {
       key: hung?.key ?? node.key,
       name: contract.id.slice(contract.id.lastIndexOf("/") + 1),
@@ -229,7 +230,7 @@ export function designWorkCardOf(node: DesignNode, now: number): DesignWorkCardM
   const asks = designAsks(design, node.record);
   const open = contracts.filter((contract) => contract.state !== "set_aside");
   const live = lines.some((line) => line.tone === "live") || runningStepsOf(design.id, node.record).length > 0;
-  const released = open.length > 0 && lines.every((line) => line.words === "released" || line.words === "set aside");
+  const released = open.length > 0 && lines.every((line) => isReleasedWords(line.words) || line.words === "set aside");
   const accepted = open.length > 0 && open.every((contract) => contract.state === "accepted");
   const count = contracts.length === 1 ? "1 contract" : `${contracts.length} contracts`;
   return {

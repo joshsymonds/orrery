@@ -20,8 +20,16 @@ import (
 	"github.com/joshsymonds/orrery/internal/rpcretry"
 )
 
-// holdPools is an in-process Pools service for the hold tests. It records each Hold and Free as "Hold MEMBER" or
-// "Free MEMBER", and refuses every call with refuse when that is set.
+// holdCall is how holdPools records a call: "Hold MEMBER" or "Free MEMBER", then " on HOST" when the call names a host.
+func holdCall(call, member, host string) string {
+	if host == "" {
+		return call + " " + member
+	}
+	return call + " " + member + " on " + host
+}
+
+// holdPools is an in-process Pools service for the hold tests. It records each Hold and Free as holdCall writes them,
+// and refuses every call with refuse when that is set.
 type holdPools struct {
 	enginev1connect.UnimplementedPoolsHandler
 
@@ -54,7 +62,7 @@ func (f *holdPools) Hold(
 	_ context.Context,
 	req *connect.Request[v1.PoolsHoldRequest],
 ) (*connect.Response[v1.PoolsHoldResponse], error) {
-	if err := f.record("Hold " + req.Msg.GetMember()); err != nil {
+	if err := f.record(holdCall("Hold", req.Msg.GetMember(), req.Msg.GetHost())); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&v1.PoolsHoldResponse{}), nil
@@ -65,7 +73,7 @@ func (f *holdPools) Free(
 	_ context.Context,
 	req *connect.Request[v1.PoolsFreeRequest],
 ) (*connect.Response[v1.PoolsFreeResponse], error) {
-	if err := f.record("Free " + req.Msg.GetMember()); err != nil {
+	if err := f.record(holdCall("Free", req.Msg.GetMember(), req.Msg.GetHost())); err != nil {
 		return nil, err
 	}
 	return connect.NewResponse(&v1.PoolsFreeResponse{}), nil
@@ -108,6 +116,28 @@ func TestHoldSendsHold(t *testing.T) {
 	}
 	if stdout.Len() != 0 || res.stderr != "" {
 		t.Errorf("hold wrote stdout %q and stderr %q, want neither", stdout.String(), res.stderr)
+	}
+}
+
+// TestHoldNamesTheHostWithHost sends Hold and Free naming the host --host gives, so the member held is of that host's
+// pools. Without --host the call names none, and orreryd takes the host the call comes from.
+func TestHoldNamesTheHostWithHost(t *testing.T) {
+	setupProject(t, buildsPoolFile, "")
+	fake := &holdPools{}
+	daemon := serveHoldPools(t, fake)
+	for _, args := range [][]string{{"hold", "--host", "desk", "builds-1"}, {"hold", "--off", "--host", "desk", "builds-1"}} {
+		var stdout bytes.Buffer
+		res := awaitOrrery(t, startOrrery(t, &stdout, append([]string{"--socket", daemon}, args...)...))
+		if res.code != exitOK {
+			t.Fatalf("%v: exit status %d, want %d; stderr %q", args, res.code, exitOK, res.stderr)
+		}
+		if stdout.Len() != 0 || res.stderr != "" {
+			t.Errorf("%v wrote stdout %q and stderr %q, want neither", args, stdout.String(), res.stderr)
+		}
+	}
+	want := []string{"Hold builds-1 on desk", "Free builds-1 on desk"}
+	if got := fake.received(); !slices.Equal(got, want) {
+		t.Errorf("orreryd received %q, want %q", got, want)
 	}
 }
 
@@ -253,6 +283,8 @@ func TestHoldUsageErrorsExitTwo(t *testing.T) {
 		{"no member after --off", []string{"hold", "--off"}},
 		{"two members", []string{"hold", "builds-1", "builds-2"}},
 		{"unknown flag", []string{"hold", "--on", "builds-1"}},
+		{"host with no member", []string{"hold", "--host", "desk"}},
+		{"host with no value", []string{"hold", "--host"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -279,7 +311,7 @@ func TestHoldUsageErrorsExitTwo(t *testing.T) {
 
 // TestUsageTextListsHold lists the hold subcommand and its arguments in the usage text.
 func TestUsageTextListsHold(t *testing.T) {
-	if !strings.Contains(usageText, "\n  hold [--off] MEMBER") {
+	if !strings.Contains(usageText, "\n  hold [--off] [--host HOST] MEMBER") {
 		t.Errorf("usage text does not list hold:\n%s", usageText)
 	}
 }

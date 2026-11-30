@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -56,13 +57,14 @@ type CaptureArgs struct {
 // CaptureStore is the store a capture records captures in and reads its briefs with. *store.Store satisfies it.
 type CaptureStore interface {
 	AddCapture(ctx context.Context, capture store.Capture) error
-	SetCaptureGrant(ctx context.Context, id, grant, holder string) error
+	SetCaptureGrant(ctx context.Context, id, grant, holder string, at time.Time) error
 	RecordCaptureEnd(ctx context.Context, id string, end store.EvidenceCapture) error
 	MarkCaptureDelivered(ctx context.Context, id string) error
 	Capture(ctx context.Context, id string) (store.Capture, error)
 	RunningCaptures(ctx context.Context) ([]store.Capture, error)
 	UndeliveredCaptures(ctx context.Context) ([]store.Capture, error)
 	CapturesAt(ctx context.Context, repository, commit string) ([]store.Capture, error)
+	CountOpenBriefsAt(ctx context.Context, repository, commit string) (int, error)
 	AttachCapture(ctx context.Context, capture string, runs []string, at time.Time) ([]store.EvidenceRun, error)
 	Epic(ctx context.Context, id string) (store.EpicRow, error)
 	EvidenceRun(ctx context.Context, id string) (store.EvidenceRun, error)
@@ -111,6 +113,7 @@ type Captures struct {
 	briefs   CaptureBriefs
 	deliver  func(context.Context, DeliverRequest) error
 	captures evidenceCapture
+	turns    *captureTurns
 	hosts    hostexec.Hosts
 	newTimer func(time.Duration) (<-chan time.Time, func() bool)
 	now      func() time.Time
@@ -144,6 +147,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 	if hosts == nil {
 		hosts = hostexec.LocalHosts()
 	}
+	turns := newCaptureTurns()
 	return &Captures{
 		store:   cfg.Store,
 		steps:   cfg.Steps,
@@ -156,8 +160,10 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			gateStateDir: cfg.GateStateDir,
 			gateScope:    cfg.GateScope,
 			blobs:        evidenceBlobs{dir: filepath.Join(cfg.StateDir, "evidence", "blobs")},
+			turns:        turns,
 			logger:       logger,
 		},
+		turns:    turns,
 		hosts:    hosts,
 		newTimer: newTimer,
 		now:      now,
@@ -222,7 +228,7 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 		return store.Capture{}, fmt.Errorf("read capture %s: %w", id, err)
 	}
 	item := captureItem(stored, prefix)
-	if err = c.begin(ctx, id, func(driveCtx context.Context) {
+	if _, err = c.begin(ctx, id, func(driveCtx context.Context) {
 		c.runFresh(driveCtx, host, row.Repository, stored, item)
 	}); err != nil {
 		return store.Capture{}, fmt.Errorf("capture %s: %w", id, err)
@@ -230,14 +236,18 @@ func (c *Captures) Capture(ctx context.Context, caller string, args CaptureArgs)
 	return stored, nil
 }
 
-// Resume takes up the captures the store holds as running after a restart, and the ended ones not yet delivered. A running
-// capture with a stored grant readopts its gate, and one with no grant runs from the start. Each is driven in the background
-// under a context that Close cancels and waits for. It returns the errors of the captures it could not take up, joined.
+// Resume takes up the captures the store holds as running after a restart, and the ended ones not yet delivered. Each running
+// capture queues for the turn in its commit's worktree, and is driven in the background under a context that Close cancels and
+// waits for (see resumeRunning). A running capture with a stored grant readopts its gate once it holds the turn, and one with no
+// grant runs from the start once it holds it. It returns the errors of the captures it could not take up, joined.
 func (c *Captures) Resume(ctx context.Context) error {
 	running, err := c.store.RunningCaptures(ctx)
 	if err != nil {
 		return fmt.Errorf("resume captures: %w", err)
 	}
+	// Each capture queues before the next is taken up, so the queues hold them in this order: the captures with a grant
+	// first, then by stored order. A readopted gate that queued after an ungranted capture at its commit would wait behind it.
+	slices.SortStableFunc(running, resumeOrder)
 	var errs []error
 	for _, capture := range running {
 		if err = c.resumeRunning(ctx, capture); err != nil {
@@ -249,7 +259,7 @@ func (c *Captures) Resume(ctx context.Context) error {
 		return errors.Join(append(errs, fmt.Errorf("resume captures: %w", err))...)
 	}
 	for _, capture := range ended {
-		if err = c.begin(
+		if _, err = c.begin(
 			ctx,
 			capture.ID,
 			func(driveCtx context.Context) { c.deliverEnd(driveCtx, capture) },
@@ -258,6 +268,21 @@ func (c *Captures) Resume(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// resumeOrder orders the running captures Resume takes up: one with a grant before one without, then by creation, then by id,
+// which is the order the turns of a worktree queue them in.
+func resumeOrder(left, right store.Capture) int {
+	if (left.Grant != "") != (right.Grant != "") {
+		if left.Grant != "" {
+			return -1
+		}
+		return 1
+	}
+	if order := left.Created.Compare(right.Created); order != 0 {
+		return order
+	}
+	return strings.Compare(left.ID, right.ID)
 }
 
 // Close cancels every drive and waits for each to return. Under a gate scope each drive is canceled with errGateDetach, which
@@ -378,8 +403,9 @@ func captureItem(capture store.Capture, prefix []string) evidence.Item {
 	return evidence.Item{Capture: slices.Concat(prefix, capture.Argv), Limit: capture.Limit, Artifacts: capture.Files}
 }
 
-// resumeRunning takes up a running capture on the host its epic lives on. One with a grant readopts its gate, and one with
-// none clears its worktree and runs from the start. Either is driven in the background, as Capture's run is.
+// resumeRunning takes up a running capture on the host its epic lives on. It queues the capture for the turn in its commit's
+// worktree now, so the queues hold the captures Resume takes up in the order it calls this, and then drives it in the background
+// (see resumeTurn). A capture is queued ahead of the captures with no grant when it has one.
 func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) error {
 	row, host, err := c.epicOn(ctx, capture.Epic)
 	if err != nil {
@@ -392,44 +418,83 @@ func (c *Captures) resumeRunning(ctx context.Context, capture store.Capture) err
 	if !found {
 		return fmt.Errorf("runner %s is no longer named by the project at %s", capture.Runner, row.Base)
 	}
+	key := captureTurnKey{host: row.Host, repository: row.Repository, commit: capture.Commit}
 	item := captureItem(capture, prefix)
-	return c.begin(ctx, capture.ID, func(driveCtx context.Context) {
-		if capture.Grant != "" {
-			end, readoptErr := c.captures.onHost(row.Host, host).readopt(
-				driveCtx,
-				row.Repository,
-				capture.Commit,
-				capture.ID,
-				item,
-				capture.Grant,
-			)
-			c.settle(driveCtx, capture, end, readoptErr, true)
-			return
-		}
-		worktree := filepath.Join(c.captures.worktrees, capture.ID)
-		if clearErr := clearUnlaunchedWorktree(
-			context.WithoutCancel(driveCtx),
-			host,
-			row.Repository,
-			worktree,
-		); clearErr != nil {
-			c.logger.WarnContext(
-				driveCtx,
-				"clear worktree of unlaunched capture",
-				"capture",
-				capture.ID,
-				"err",
-				clearErr,
-			)
-			return
-		}
-		c.runFresh(driveCtx, host, row.Repository, capture, item)
+	entry := c.turns.queue(key, capture.ID, capture.Created, capture.Grant != "")
+	started, err := c.begin(ctx, capture.ID, func(driveCtx context.Context) {
+		c.resumeTurn(driveCtx, host, key, entry, capture, item)
 	})
+	if err != nil || !started {
+		c.turns.leave(key, entry)
+	}
+	return err
 }
 
-// runFresh runs capture at its commit in repo on host under a grant of the gate pool. The grant is recorded once it holds,
-// and the capture is then settled (see settle). The grant names the name its epic is stored with as its host, which is read
-// here, and a capture whose epic's host cannot be read is left for a restart.
+// resumeTurn is the drive of a running capture that resumeRunning queued as entry. A capture with no grant clears the worktree
+// of its own that an earlier build left under its id, then waits for its turn and runs from the start. A capture with a grant
+// waits for its turn and readopts its gate (see readoptGranted). Either holds the turn until its run ends, as runTurn does.
+func (c *Captures) resumeTurn(
+	ctx context.Context,
+	host hostexec.Host,
+	key captureTurnKey,
+	entry *captureTurnEntry,
+	capture store.Capture,
+	item evidence.Item,
+) {
+	own := filepath.Join(c.captures.worktrees, capture.ID)
+	if capture.Grant == "" {
+		if clearErr := clearUnlaunchedWorktree(
+			context.WithoutCancel(ctx),
+			host,
+			key.repository,
+			own,
+		); clearErr != nil {
+			c.turns.leave(key, entry)
+			c.logger.WarnContext(ctx, "clear worktree of unlaunched capture", "capture", capture.ID, "err", clearErr)
+			return
+		}
+	}
+	release, err := c.turns.wait(ctx, key, entry)
+	if err != nil {
+		c.settle(ctx, capture, store.EvidenceCapture{}, err, false)
+		return
+	}
+	if capture.Grant == "" {
+		c.runTurn(ctx, host, key, capture, item, release)
+		return
+	}
+	end, readoptErr := c.readoptGranted(ctx, host, key, capture, item, own)
+	if !errors.Is(readoptErr, errGateDetach) {
+		release()
+	}
+	c.settle(ctx, capture, end, readoptErr, true)
+}
+
+// readoptGranted readopts the gate of a capture with a grant, which holds its commit's turn. A capture that an earlier build left
+// in the worktree of its own, own, is readopted there, and that worktree is removed at its end. Any other is readopted in its
+// commit's worktree, which the captures at that commit share, so the worktree is kept.
+func (c *Captures) readoptGranted(
+	ctx context.Context,
+	host hostexec.Host,
+	key captureTurnKey,
+	capture store.Capture,
+	item evidence.Item,
+	own string,
+) (store.EvidenceCapture, error) {
+	captures := c.captures.onHost(key.host, host)
+	_, err := host.Lstat(ctx, own)
+	switch {
+	case err == nil:
+		return captures.readopt(ctx, key.repository, capture.Commit, capture.ID, item, capture.Grant)
+	case errors.Is(err, fs.ErrNotExist):
+		return captures.readoptShared(ctx, key.repository, capture.Commit, capture.ID, item, capture.Grant)
+	}
+	return store.EvidenceCapture{}, fmt.Errorf("stat worktree %s: %w", own, err)
+}
+
+// runFresh runs capture at its commit in repo on host under a grant of the gate pool. It first takes the turn in the commit's
+// worktree, which it holds until its run ends, so a queued capture holds no gate pool member. The grant names the name its epic
+// is stored with as its host, which is read here, and a capture whose epic's host cannot be read is left for a restart.
 func (c *Captures) runFresh(
 	ctx context.Context, host hostexec.Host, repo string, capture store.Capture, item evidence.Item,
 ) {
@@ -438,17 +503,40 @@ func (c *Captures) runFresh(
 		c.settle(ctx, capture, store.EvidenceCapture{}, fmt.Errorf("host of epic %s: %w", capture.Epic, hostErr), false)
 		return
 	}
+	key := captureTurnKey{host: hostName, repository: repo, commit: capture.Commit}
+	release, takeErr := c.turns.take(ctx, key, capture.ID, capture.Created)
+	if takeErr != nil {
+		c.settle(ctx, capture, store.EvidenceCapture{}, takeErr, false)
+		return
+	}
+	c.runTurn(ctx, host, key, capture, item, release)
+}
+
+// runTurn runs capture at its commit under the turn that release gives up. The grant is recorded once it holds, and the capture is
+// then settled (see settle). The turn is given up once the run ends. A gate that detached keeps running in the worktree, so its
+// turn is not given up, and a restart takes the capture up.
+func (c *Captures) runTurn(
+	ctx context.Context,
+	host hostexec.Host,
+	key captureTurnKey,
+	capture store.Capture,
+	item evidence.Item,
+	release func(),
+) {
 	launched := false
 	started := func(startCtx context.Context, grant, holder string) error {
 		if err := c.retry(startCtx, "capture grant", capture.ID, func(storeCtx context.Context) error {
-			return c.store.SetCaptureGrant(storeCtx, capture.ID, grant, holder)
+			return c.store.SetCaptureGrant(storeCtx, capture.ID, grant, holder, c.now())
 		}); err != nil {
 			return fmt.Errorf("record grant of capture %s: %w", capture.ID, err)
 		}
 		launched = true
 		return nil
 	}
-	end, err := c.captures.onHost(hostName, host).run(ctx, repo, capture.Commit, capture.ID, item, started)
+	end, err := c.captures.onHost(key.host, host).run(ctx, key.repository, capture.Commit, capture.ID, item, started)
+	if !errors.Is(err, errGateDetach) {
+		release()
+	}
 	c.settle(ctx, capture, end, err, launched)
 }
 
@@ -503,10 +591,11 @@ func endedCapture(capture store.Capture, end store.EvidenceCapture) store.Captur
 	return capture
 }
 
-// deliverEnd settles the briefs of capture, then tells the step that asked for it that it ended, in one block, and marks the
-// capture delivered once the block is delivered or the step has ended. Briefs that cannot be settled leave the capture
-// undelivered, for a restart's Resume to settle and deliver. A step that is busy or running its gate is tried again every captureDeliverRetry, until ctx
-// ends. Any other failure is logged, and the capture is left undelivered for a restart's Resume to deliver.
+// deliverEnd settles the briefs of capture, retires the worktree it ran in (see retireWorktree), then tells the step that
+// asked for it that it ended, in one block, and marks the capture delivered once the block is delivered or the step has
+// ended. Briefs that cannot be settled leave the capture undelivered, for a restart's Resume to settle and deliver. A step
+// that is busy or running its gate is tried again every captureDeliverRetry, until ctx ends. Any other failure is logged, and
+// the capture is left undelivered for a restart's Resume to deliver.
 func (c *Captures) deliverEnd(ctx context.Context, capture store.Capture) {
 	if c.briefs != nil {
 		if err := c.briefs.Settle(ctx, capture); err != nil {
@@ -521,6 +610,7 @@ func (c *Captures) deliverEnd(ctx context.Context, capture store.Capture) {
 			return
 		}
 	}
+	c.retireWorktree(ctx, capture)
 	text, err := c.block(capture)
 	if err != nil {
 		c.logger.ErrorContext(ctx, "capture end unread, left for a restart", "capture", capture.ID, "err", err)
@@ -647,15 +737,16 @@ func (c *Captures) after(d time.Duration) <-chan time.Time {
 }
 
 // begin drives the capture id in the background with drive, under a context that Close cancels and that ctx's values carry
-// without its cancel. It returns an error when the runner is closed, and does nothing when id is already under way.
-func (c *Captures) begin(ctx context.Context, id string, drive func(context.Context)) error {
+// without its cancel. It returns an error when the runner is closed. It reports false and starts nothing when id is already
+// under way.
+func (c *Captures) begin(ctx context.Context, id string, drive func(context.Context)) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return errCapturesClosed
+		return false, errCapturesClosed
 	}
 	if _, driven := c.cancels[id]; driven {
-		return nil
+		return false, nil
 	}
 	driveCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	c.cancels[id] = cancel
@@ -663,7 +754,7 @@ func (c *Captures) begin(ctx context.Context, id string, drive func(context.Cont
 		drive(driveCtx)
 		c.finish(id)
 	})
-	return nil
+	return true, nil
 }
 
 // finish cancels the drive of capture id with nil and forgets it, once the drive has returned.

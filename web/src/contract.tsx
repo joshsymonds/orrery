@@ -1,4 +1,5 @@
 import { Fragment, type ComponentChildren, type JSX, type Ref } from "preact";
+import { useState } from "preact/hooks";
 
 import { ByMark } from "./bymark";
 import { type ByMark as Mark, type RowAbout, rowName } from "./contracts";
@@ -50,6 +51,15 @@ export interface AdditionKeeping {
   onStrike: (index: number) => void;
 }
 
+// DecisionAnswering is how the page answers the contract's open decisions: whether a call is sending, the refusal the last
+// call drew and the decision it concerns, and the call that answers a decision with the owner's words, or with accept,
+// which takes the recommendation. Absent, an open decision draws its question and options to read only.
+export interface DecisionAnswering {
+  sending: boolean;
+  refusal?: { decision: string; text: string };
+  onAnswer: (decision: string, answer: QuestionAnswer) => void;
+}
+
 interface ContractBodyProps {
   // contractId names the contract's rows across its design, as the dock's About does. Absent, no row offers Talk.
   contractId?: string;
@@ -65,6 +75,9 @@ interface ContractBodyProps {
   asked?: readonly string[];
   // keeping, when given, offers Keep and Strike on each addition that is not decided.
   keeping?: AdditionKeeping;
+  // answering, when given, answers each open decision on the page: its options, its recommendation's accept and a words
+  // box. Absent, an open decision draws its question and options to read only.
+  answering?: DecisionAnswering;
   // design is the design the contract belongs to, whose questions about the contract are drawn as threads with its
   // decisions. Absent, the contract carries no question.
   design?: ContractDesign;
@@ -173,6 +186,7 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
     additionDecisions = [],
     asked = [],
     keeping,
+    answering,
     onAbout,
     aboutId,
     irreversibleRef,
@@ -276,6 +290,11 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
                   <RatingChip rating={failure.rating} />
                 </span>
                 <span class="wide">
+                  {failure.verb !== "" && (
+                    <>
+                      <b>{`${failure.verb}:`}</b>{" "}
+                    </>
+                  )}
                   {failure.response}{talk(failure.id, failure.text)}
                 </span>
               </Row>
@@ -437,7 +456,15 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
                   {premise.text}{flags(premise.id)}
                 </span>
                 <span class="wide">
-                  {premise.ifWrong}{talk(premise.id, premise.text)}
+                  {premise.ifWrong}
+                  {premise.survives === true && <span class="chip ok">what you asked for survives</span>}
+                  {premise.survives === false && (
+                    <span class="chip bad">
+                      <Icon name="warn" />
+                      cannot survive
+                    </span>
+                  )}
+                  {talk(premise.id, premise.text)}
                 </span>
               </Row>
               {refusal(premise.id)}
@@ -530,7 +557,9 @@ export function ContractBody(props: ContractBodyProps): JSX.Element {
         unwritten={drafting && decisions.length === 0 && carried.length === 0}
       >
         {attending &&
-          pending.map((decision) => <DecisionThread key={decision.id} decision={decision} attention />)}
+          pending.map((decision) => (
+            <DecisionThread key={decision.id} decision={decision} attention answering={answering} />
+          ))}
         {attending &&
           design !== undefined &&
           openCarried.map((question) => (
@@ -592,15 +621,22 @@ function count(rows: number): string | undefined {
   return rows > 0 ? String(rows) : undefined;
 }
 
-// Evidence draws how a requirement will be known: a check's evidence in code, or a review's in words, then the
-// conclusion it is judged against under it. A requirement that names no evidence says so in the bad role.
+// Evidence draws how a requirement will be known: a check's evidence in code, or a review's in words, the test files its
+// evidence item names and the command it runs, each in code, then the conclusion it is judged against under it. A
+// requirement that names neither an item nor evidence says so in the bad role.
 function Evidence({ requirement }: { requirement: EpicRequirement }): JSX.Element {
-  if (requirement.evidence === "") {
+  const item = requirement.tests.length > 0 || requirement.capture.length > 0;
+  if (requirement.evidence === "" && !item) {
     return <span class="is-bad">no evidence named</span>;
   }
   return (
     <>
-      {requirement.kind === "review" ? <span>{requirement.evidence}</span> : <code>{requirement.evidence}</code>}
+      {requirement.evidence !== "" &&
+        (requirement.kind === "review" ? <span>{requirement.evidence}</span> : <code>{requirement.evidence}</code>)}
+      {requirement.tests.map((test, index) => (
+        <code key={index}>{test}</code>
+      ))}
+      {requirement.capture.length > 0 && <code>{requirement.capture.join(" ")}</code>}
       {requirement.conclusion !== "" && <span class="proves">{requirement.conclusion}</span>}
     </>
   );
@@ -627,10 +663,20 @@ function Refused({ why }: { why: string }): JSX.Element {
 }
 
 // DecisionThread draws one of the contract's own decisions as a question's block, as its design's questions are drawn.
-// Open, it is the question with its options, the recommended one marked, and the way to answer it, which is the
-// conversation: the page has no call that answers a contract's decision. Settled, it is one line: its id, the question
-// and the answer.
-function DecisionThread({ decision, attention }: { decision: ContractDecision; attention: boolean }): JSX.Element {
+// Open, it is the question with its options, the recommended one marked. Answering is on the page when answering is
+// given: each option is a press that answers with it, Accept: ‹recommendation› takes the recommendation, and a words box
+// with a send gives an answer of the owner's own. A refused answer is drawn in the thread. Settled, it is one line: its
+// id, the question and the answer.
+function DecisionThread({
+  decision,
+  attention,
+  answering,
+}: {
+  decision: ContractDecision;
+  attention: boolean;
+  answering?: DecisionAnswering;
+}): JSX.Element {
+  const [words, setWords] = useState("");
   if (decision.answer !== "") {
     return (
       <section class="ask folded settled" aria-label={`decision ${decision.id}`}>
@@ -641,6 +687,11 @@ function DecisionThread({ decision, attention }: { decision: ContractDecision; a
       </section>
     );
   }
+  const sending = answering?.sending ?? false;
+  const draft = words.trim();
+  const recommended = decision.recommendation;
+  const refusal = answering?.refusal?.decision === decision.id ? answering.refusal.text : "";
+  const answer = (call: QuestionAnswer): void => answering?.onAnswer(decision.id, call);
   return (
     <section class={attention ? "ask qthread" : "ask qthread quiet"} aria-label={`decision ${decision.id}`}>
       <div class="head">
@@ -659,12 +710,30 @@ function DecisionThread({ decision, attention }: { decision: ContractDecision; a
       )}
       {decision.options.length > 0 && (
         <div class="opts">
-          {decision.options.map((option, index) => (
-            <div key={index} class="opt">
-              <span class="nm">{option}</span>
-              {option === decision.recommendation && <span class="chip">recommended</span>}
-            </div>
-          ))}
+          {decision.options.map((option, index) => {
+            const body = (
+              <>
+                <span class="nm">{option}</span>
+                {option === recommended && <span class="chip">recommended</span>}
+              </>
+            );
+            return answering === undefined ? (
+              <div key={index} class="opt">
+                {body}
+              </div>
+            ) : (
+              <button
+                key={index}
+                type="button"
+                class="opt"
+                disabled={sending}
+                title={`Answers ${decision.id} with this`}
+                onClick={() => answer({ words: option })}
+              >
+                {body}
+              </button>
+            );
+          })}
         </div>
       )}
       {decision.recommendation !== "" && !decision.options.includes(decision.recommendation) && (
@@ -672,9 +741,53 @@ function DecisionThread({ decision, attention }: { decision: ContractDecision; a
           <span>{`Recommended: ${decision.recommendation}`}</span>
         </p>
       )}
-      <p class="inote">
-        <span>{`Say your answer to ${decision.id} in the conversation.`}</span>
-      </p>
+      {answering !== undefined && (
+        <div class="qt-foot">
+          <div class="field qt-box">
+            <input
+              aria-label={`answer ${decision.id}`}
+              placeholder={`Answer ${decision.id}`}
+              value={words}
+              onInput={(event) => setWords(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && draft !== "" && !sending) {
+                  event.preventDefault();
+                  answer({ words: draft });
+                }
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            class={draft === "" ? "btn icon-only send" : "btn icon-only send primary"}
+            aria-label="Send"
+            title={`Send as your answer to ${decision.id}`}
+            disabled={sending || draft === ""}
+            onClick={() => answer({ words: draft })}
+          >
+            <Icon name="send" />
+          </button>
+          {recommended !== "" && (
+            <button
+              type="button"
+              class={draft === "" ? "btn primary accept" : "btn accept"}
+              disabled={sending}
+              title="Takes the recommendation as your answer."
+              onClick={() => answer({ accept: true })}
+            >
+              <Icon name="check" />
+              <span>{`Accept: ${recommended}`}</span>
+            </button>
+          )}
+          {sending && <span class="inote">sending…</span>}
+        </div>
+      )}
+      {refusal !== "" && (
+        <p class="inote error" role="alert">
+          <Icon name="warn" />
+          <span>{refusal}</span>
+        </p>
+      )}
     </section>
   );
 }

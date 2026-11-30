@@ -214,6 +214,10 @@ type Design struct {
 	Conversation string
 	Created      int64
 	Host         string
+	Idea         string
+	IdeaMessages string
+	IdeaWriter   string
+	IdeaAt       int64
 }
 
 type DesignApproach struct {
@@ -300,6 +304,7 @@ type DesignEdge struct {
 	Contract string
 	After    string
 	Created  int64
+	Reason   string
 }
 
 type DesignLog struct {
@@ -311,6 +316,16 @@ type DesignLog struct {
 	What    string
 	Ids     string
 	Words   string
+	Place   string
+}
+
+type DesignNoticesTold struct {
+	Design   string
+	Epic     string
+	Contract string
+	Question string
+	Step     string
+	Told     int64
 }
 
 type DesignQuestion struct {
@@ -330,6 +345,10 @@ type DesignQuestion struct {
 	Delegation     string
 	Answerer       string
 	Answered       int64
+	Choices        string
+	Reason         string
+	Concerns       string
+	Place          string
 }
 
 type DesignStep struct {
@@ -423,6 +442,7 @@ type Epic struct {
 	ParkClass        string
 	Steerer          string
 	Host             string
+	ReleaseTag       string
 }
 
 type EpicAction struct {
@@ -511,6 +531,7 @@ type EpicFailure struct {
 	Text     string
 	Rating   string
 	Response string
+	Verb     string
 }
 
 type EpicGapTurn struct {
@@ -631,6 +652,7 @@ type EpicPremise struct {
 	ID       string
 	Text     string
 	IfWrong  string
+	Survives sql.NullInt64
 }
 
 type EpicQuestion struct {
@@ -1006,9 +1028,8 @@ type EvidenceArtifact struct {
 }
 
 type EvidenceBriefGatherer struct {
-	Run      string
-	Step     string
-	CrashEnd string
+	Run  string
+	Step string
 }
 
 type EvidenceCapture struct {
@@ -1035,6 +1056,7 @@ type EvidenceCapture struct {
 	Delivered    int64
 	Created      int64
 	Ended        int64
+	Started      int64
 }
 
 type EvidenceCaptureBrief struct {
@@ -1053,11 +1075,13 @@ type EvidenceCaptureFile struct {
 }
 
 type EvidenceGatherer struct {
-	Epic    string
-	Seq     int64
-	Step    string
-	Started int64
-	Ended   int64
+	Epic      string
+	Seq       int64
+	Step      string
+	Started   int64
+	Ended     int64
+	Progress  int64
+	EndReason string
 }
 
 type EvidenceRun struct {
@@ -1115,6 +1139,7 @@ type Grant struct {
 }
 
 type GrantMember struct {
+	Host     string
 	Member   string
 	GrantID  string
 	Pool     string
@@ -1122,6 +1147,7 @@ type GrantMember struct {
 }
 
 type Hold struct {
+	Host   string
 	Member string
 	Since  int64
 }
@@ -1153,19 +1179,25 @@ type LlmAccount struct {
 }
 
 type NoticeHistory struct {
-	ID       int64
-	Pane     string
-	Session  string
-	Epic     string
-	Alert    string
-	State    string
-	Title    string
-	Body     string
-	Block    string
-	BlockRef string
-	Time     int64
-	Read     bool
-	Host     string
+	ID             int64
+	Pane           string
+	Session        string
+	Epic           string
+	Alert          string
+	State          string
+	Title          string
+	Body           string
+	Block          string
+	BlockRef       string
+	Time           int64
+	Read           bool
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Message        int64
 }
 
 type PaneSend struct {
@@ -1177,20 +1209,25 @@ type PaneSend struct {
 }
 
 type PendingNotice struct {
-	ID          int64
-	Pane        string
-	Session     string
-	State       string
-	Time        int64
-	Phase       string
-	Due         int64
-	DelayServed bool
-	WatchLogged bool
-	SourceKind  string
-	Source      []byte
-	Silent      bool
-	Epic        string
-	Host        string
+	ID             int64
+	Pane           string
+	Session        string
+	State          string
+	Time           int64
+	Phase          string
+	Due            int64
+	DelayServed    bool
+	WatchLogged    bool
+	SourceKind     string
+	Source         []byte
+	Silent         bool
+	Epic           string
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
 }
 
 type PendingNoticeID struct {

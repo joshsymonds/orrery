@@ -8,13 +8,14 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/charmbracelet/x/ansi"
 
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 )
 
-// holdingPools is a Pools client that records each Hold and Free call and applies it to the status it reports, so a
-// reload shows the change. holdErr and freeErr fail their calls when set.
+// holdingPools is a Pools client that records each Hold and Free call, as "MEMBER on HOST", and applies it to the status
+// it reports, so a reload shows the change. holdErr and freeErr fail their calls when set.
 type holdingPools struct {
 	*fakePools
 	holds   []string
@@ -29,12 +30,11 @@ func (h *holdingPools) Hold(
 	_ context.Context,
 	req *connect.Request[v1.PoolsHoldRequest],
 ) (*connect.Response[v1.PoolsHoldResponse], error) {
-	member := req.Msg.GetMember()
-	h.holds = append(h.holds, member)
+	h.holds = append(h.holds, req.Msg.GetMember()+" on "+req.Msg.GetHost())
 	if h.holdErr != nil {
 		return nil, h.holdErr
 	}
-	setMemberHeld(h.status, member, testNowUnix)
+	setMemberHeld(h.status, req.Msg.GetHost(), req.Msg.GetMember(), testNowUnix)
 	return connect.NewResponse(&v1.PoolsHoldResponse{}), nil
 }
 
@@ -42,18 +42,21 @@ func (h *holdingPools) Free(
 	_ context.Context,
 	req *connect.Request[v1.PoolsFreeRequest],
 ) (*connect.Response[v1.PoolsFreeResponse], error) {
-	member := req.Msg.GetMember()
-	h.frees = append(h.frees, member)
+	h.frees = append(h.frees, req.Msg.GetMember()+" on "+req.Msg.GetHost())
 	if h.freeErr != nil {
 		return nil, h.freeErr
 	}
-	setMemberHeld(h.status, member, 0)
+	setMemberHeld(h.status, req.Msg.GetHost(), req.Msg.GetMember(), 0)
 	return connect.NewResponse(&v1.PoolsFreeResponse{}), nil
 }
 
-// setMemberHeld sets the held-since of the pool member named member in status: since when it is held, 0 when it is not.
-func setMemberHeld(status *v1.PoolsStatusResponse, member string, since int64) {
+// setMemberHeld sets the held-since of the member named member of host's pools in status: since when it is held, 0 when
+// it is not.
+func setMemberHeld(status *v1.PoolsStatusResponse, host, member string, since int64) {
 	for _, pool := range status.GetPools() {
+		if pool.GetHost() != host {
+			continue
+		}
 		for _, m := range pool.GetMembers() {
 			if m.GetName() == member {
 				m.HeldSince = since
@@ -82,8 +85,8 @@ func TestHKeyHoldsFreeMemberAndReloadsView(t *testing.T) {
 	reads := fake.calls
 
 	m = press(t, m, "h")
-	if !slices.Equal(fake.holds, []string{"gpu-4"}) || len(fake.frees) != 0 {
-		t.Fatalf("h on free gpu-4: holds %v, frees %v; want holds [gpu-4] and no frees", fake.holds, fake.frees)
+	if !slices.Equal(fake.holds, []string{"gpu-4 on box"}) || len(fake.frees) != 0 {
+		t.Fatalf("h on free gpu-4: holds %v, frees %v; want holds [gpu-4 on box] and no frees", fake.holds, fake.frees)
 	}
 	if fake.calls != reads+1 {
 		t.Fatalf("h read Status %d times after the hold, want 1", fake.calls-reads)
@@ -101,8 +104,8 @@ func TestHKeyFreesHeldMemberAndReloadsView(t *testing.T) {
 	reads := fake.calls
 
 	m = press(t, m, "h")
-	if len(fake.holds) != 0 || !slices.Equal(fake.frees, []string{"gpu-2"}) {
-		t.Fatalf("h on held gpu-2: holds %v, frees %v; want no holds and frees [gpu-2]", fake.holds, fake.frees)
+	if len(fake.holds) != 0 || !slices.Equal(fake.frees, []string{"gpu-2 on box"}) {
+		t.Fatalf("h on held gpu-2: holds %v, frees %v; want no holds and frees [gpu-2 on box]", fake.holds, fake.frees)
 	}
 	if fake.calls != reads+1 {
 		t.Fatalf("h read Status %d times after the free, want 1", fake.calls-reads)
@@ -119,8 +122,8 @@ func TestHKeyFreesHoldOnMemberOfNoPool(t *testing.T) {
 	assertPoolsCursor(t, m, "box-9")
 
 	press(t, m, "h")
-	if len(fake.holds) != 0 || !slices.Equal(fake.frees, []string{"box-9"}) {
-		t.Fatalf("h on held box-9: holds %v, frees %v; want no holds and frees [box-9]", fake.holds, fake.frees)
+	if len(fake.holds) != 0 || !slices.Equal(fake.frees, []string{"box-9 on box"}) {
+		t.Fatalf("h on held box-9: holds %v, frees %v; want no holds and frees [box-9 on box]", fake.holds, fake.frees)
 	}
 }
 
@@ -128,8 +131,8 @@ func TestHKeyHoldErrorShowsOnStatusLine(t *testing.T) {
 	m, fake := holdPoolsModel(t)
 	fake.holdErr = errors.New("orreryd gone")
 	m = pressAll(t, m, "p", "j", "j", "j", "h")
-	if !slices.Equal(fake.holds, []string{"gpu-4"}) {
-		t.Fatalf("h on free gpu-4: holds %v, want [gpu-4]", fake.holds)
+	if !slices.Equal(fake.holds, []string{"gpu-4 on box"}) {
+		t.Fatalf("h on free gpu-4: holds %v, want [gpu-4 on box]", fake.holds)
 	}
 	if got := lastLine(m.View().Content); got != "error: pools hold: orreryd gone" {
 		t.Fatalf("last line = %q, want the hold error", got)
@@ -144,8 +147,8 @@ func TestHKeyFreeErrorShowsOnStatusLine(t *testing.T) {
 	m, fake := holdPoolsModel(t)
 	fake.freeErr = errors.New("orreryd gone")
 	m = pressAll(t, m, "p", "j", "h")
-	if !slices.Equal(fake.frees, []string{"gpu-2"}) {
-		t.Fatalf("h on held gpu-2: frees %v, want [gpu-2]", fake.frees)
+	if !slices.Equal(fake.frees, []string{"gpu-2 on box"}) {
+		t.Fatalf("h on held gpu-2: frees %v, want [gpu-2 on box]", fake.frees)
 	}
 	if got := lastLine(m.View().Content); got != "error: pools free: orreryd gone" {
 		t.Fatalf("last line = %q, want the free error", got)
@@ -190,5 +193,47 @@ func TestHKeyInPaneTreeCallsNothing(t *testing.T) {
 	}
 	if got := modelOf(t, next).View().Content; got != before {
 		t.Fatalf("frame changed after h in the pane tree:\n%s\nwant:\n%s", got, before)
+	}
+}
+
+// twoHostsStatus is two pools named gate, one on box and one on desk, over the same member name gate-1, with desk's
+// gate-1 held and a hold on gate-9 of desk, which is in no pool in use.
+func twoHostsStatus() *v1.PoolsStatusResponse {
+	return &v1.PoolsStatusResponse{
+		Pools: []*v1.PoolStatus{
+			{Name: "gate", Host: "box", Cap: 1, Members: []*v1.PoolMemberStatus{{Name: "gate-1", State: "awake"}}},
+			{Name: "gate", Host: "desk", Cap: 1, Members: []*v1.PoolMemberStatus{
+				{Name: "gate-1", State: "awake", HeldSince: testNowUnix - 60},
+			}},
+		},
+		Holds: []*v1.PoolHold{
+			{Member: "gate-1", Host: "desk", Since: testNowUnix - 60},
+			{Member: "gate-9", Host: "desk", Since: testNowUnix - 120},
+		},
+	}
+}
+
+// TestHKeyNamesTheHostOfTheRowsPool shows the pools of two hosts that share a pool name and a member name as two pools,
+// each headed by its host, and moves the cursor over each host's gate-1 as its own row. h holds or frees the member of
+// the row's host alone, and a hold on a member of no pool in use is listed under its host.
+func TestHKeyNamesTheHostOfTheRowsPool(t *testing.T) {
+	fake := &holdingPools{fakePools: &fakePools{status: twoHostsStatus()}}
+	m := press(t, poolsModel(t, fake), "p")
+	content := ansi.Strip(m.View().Content)
+	for _, header := range []string{"gate  on box  cap 1", "gate  on desk  cap 1", "holds  on desk"} {
+		if !strings.Contains(content, header) {
+			t.Fatalf("pools view does not show %q:\n%s", header, content)
+		}
+	}
+	if n := strings.Count(content, "gate-9"); n != 1 {
+		t.Fatalf("gate-9 appears %d times, want once, as desk's hold outside every pool:\n%s", n, content)
+	}
+
+	m = press(t, m, "h")
+	m = press(t, m, "j")
+	press(t, m, "h")
+	if !slices.Equal(fake.holds, []string{"gate-1 on box"}) || !slices.Equal(fake.frees, []string{"gate-1 on desk"}) {
+		t.Fatalf("h on box's then desk's gate-1: holds %v, frees %v; want holds [gate-1 on box] and frees "+
+			"[gate-1 on desk]", fake.holds, fake.frees)
 	}
 }

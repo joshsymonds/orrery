@@ -28,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -484,13 +483,10 @@ private fun DesignContracts(
     }
 }
 
-// The fourth ink's share of a set-aside contract's row: it is drawn quieter than the rest.
-private const val ASIDE_ALPHA = 0.6f
-
 // DesignContractRowBlock is one contract's row (O.contractRows on touch): its mark, its short name and version in bold,
 // its title, what blocks it in attention; its level of care, with the bare length meter when it is long; what it starts
 // after; then its state as a toned pill on a line of its own, with a chevron. The row opens its contract. A set-aside
-// contract's row is quieter. An accepted contract's row heads its epic, whose row hangs under it in a well.
+// contract's name and title are in the third ink (design.css .tr.asided). An accepted contract's row heads its epic, whose row hangs under it in a well.
 @Composable
 private fun DesignContractRowBlock(
     contract: DesignContractRow,
@@ -503,13 +499,13 @@ private fun DesignContractRowBlock(
     val listed = card.listed.firstOrNull { it.id == contract.id } ?: card.gets[contract.id]?.contract
     val epic = if (contract.epic.isEmpty()) null else card.epicOf(contract.epic)
     val length = card.gets[contract.id]?.stage?.length?.let(::lengthStatOf)
+    val aside = stand.key == StandKey.ASIDE
     Column {
         RailRow(
             rail = Rail.NONE,
             modifier = Modifier
                 .testTag(DESIGN_CONTRACT_TAG_PREFIX + contract.id)
-                .semantics(mergeDescendants = true) { set(StandKeyKey, stand.key) }
-                .then(if (stand.key == StandKey.ASIDE) Modifier.alpha(ASIDE_ALPHA) else Modifier),
+                .semantics(mergeDescendants = true) { set(StandKeyKey, stand.key) },
             onClick = { onOpenContract(contract.id) },
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight), verticalAlignment = Alignment.Top) {
@@ -520,10 +516,12 @@ private fun DesignContractRowBlock(
                             withStyle(BOLD_SPAN_STYLE) { append(slugOf(contract.id)) }
                             if (listed != null) append(" v${listed.version}")
                         },
-                        color = OrreryTokens.Ink.one,
+                        color = if (aside) OrreryTokens.Ink.three else OrreryTokens.Ink.one,
                         style = OrreryTokens.Type.body,
                     )
-                    if (contract.title.isNotEmpty()) Text(contract.title, color = OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                    if (contract.title.isNotEmpty()) {
+                        Text(contract.title, color = if (aside) OrreryTokens.Ink.three else OrreryTokens.Ink.two, style = OrreryTokens.Type.small)
+                    }
                     if (stand.blocker.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
                             GlyphIcon(Glyph.QUESTION, OrreryTokens.Role.attention)

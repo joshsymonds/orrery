@@ -7,8 +7,9 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set. host is set with pane
- * and only with pane. Field 4 named a usage limit, a notice no orreryd sends any more.
+ * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
+ * design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
+ * and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.NoticeKey}
@@ -25,6 +26,11 @@ public  final class NoticeKey extends
     epic_ = "";
     alert_ = "";
     host_ = "";
+    design_ = "";
+    designEpic_ = "";
+    designContract_ = "";
+    designQuestion_ = "";
+    designStep_ = "";
   }
   public static final int PANE_FIELD_NUMBER = 1;
   private java.lang.String pane_;
@@ -361,6 +367,356 @@ public  final class NoticeKey extends
 
   }
 
+  public static final int DESIGN_FIELD_NUMBER = 7;
+  private java.lang.String design_;
+  /**
+   * <pre>
+   * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
+   * </pre>
+   *
+   * <code>string design = 7 [json_name = "design"];</code>
+   * @return The design.
+   */
+  @java.lang.Override
+  public java.lang.String getDesign() {
+    return design_;
+  }
+  /**
+   * <pre>
+   * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
+   * </pre>
+   *
+   * <code>string design = 7 [json_name = "design"];</code>
+   * @return The bytes for design.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDesignBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(design_);
+  }
+  /**
+   * <pre>
+   * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
+   * </pre>
+   *
+   * <code>string design = 7 [json_name = "design"];</code>
+   * @param value The design to set.
+   */
+  private void setDesign(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    design_ = value;
+  }
+  /**
+   * <pre>
+   * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
+   * </pre>
+   *
+   * <code>string design = 7 [json_name = "design"];</code>
+   */
+  private void clearDesign() {
+
+    design_ = getDefaultInstance().getDesign();
+  }
+  /**
+   * <pre>
+   * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
+   * </pre>
+   *
+   * <code>string design = 7 [json_name = "design"];</code>
+   * @param value The bytes for design to set.
+   */
+  private void setDesignBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    design_ = value.toStringUtf8();
+
+  }
+
+  public static final int DESIGN_EPIC_FIELD_NUMBER = 8;
+  private java.lang.String designEpic_;
+  /**
+   * <pre>
+   * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+   * @return The designEpic.
+   */
+  @java.lang.Override
+  public java.lang.String getDesignEpic() {
+    return designEpic_;
+  }
+  /**
+   * <pre>
+   * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+   * @return The bytes for designEpic.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDesignEpicBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(designEpic_);
+  }
+  /**
+   * <pre>
+   * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+   * @param value The designEpic to set.
+   */
+  private void setDesignEpic(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    designEpic_ = value;
+  }
+  /**
+   * <pre>
+   * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+   */
+  private void clearDesignEpic() {
+
+    designEpic_ = getDefaultInstance().getDesignEpic();
+  }
+  /**
+   * <pre>
+   * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+   * @param value The bytes for designEpic to set.
+   */
+  private void setDesignEpicBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    designEpic_ = value.toStringUtf8();
+
+  }
+
+  public static final int DESIGN_CONTRACT_FIELD_NUMBER = 9;
+  private java.lang.String designContract_;
+  /**
+   * <pre>
+   * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+   * part.
+   * </pre>
+   *
+   * <code>string design_contract = 9 [json_name = "designContract"];</code>
+   * @return The designContract.
+   */
+  @java.lang.Override
+  public java.lang.String getDesignContract() {
+    return designContract_;
+  }
+  /**
+   * <pre>
+   * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+   * part.
+   * </pre>
+   *
+   * <code>string design_contract = 9 [json_name = "designContract"];</code>
+   * @return The bytes for designContract.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDesignContractBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(designContract_);
+  }
+  /**
+   * <pre>
+   * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+   * part.
+   * </pre>
+   *
+   * <code>string design_contract = 9 [json_name = "designContract"];</code>
+   * @param value The designContract to set.
+   */
+  private void setDesignContract(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    designContract_ = value;
+  }
+  /**
+   * <pre>
+   * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+   * part.
+   * </pre>
+   *
+   * <code>string design_contract = 9 [json_name = "designContract"];</code>
+   */
+  private void clearDesignContract() {
+
+    designContract_ = getDefaultInstance().getDesignContract();
+  }
+  /**
+   * <pre>
+   * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+   * part.
+   * </pre>
+   *
+   * <code>string design_contract = 9 [json_name = "designContract"];</code>
+   * @param value The bytes for designContract to set.
+   */
+  private void setDesignContractBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    designContract_ = value.toStringUtf8();
+
+  }
+
+  public static final int DESIGN_QUESTION_FIELD_NUMBER = 10;
+  private java.lang.String designQuestion_;
+  /**
+   * <pre>
+   * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+   * @return The designQuestion.
+   */
+  @java.lang.Override
+  public java.lang.String getDesignQuestion() {
+    return designQuestion_;
+  }
+  /**
+   * <pre>
+   * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+   * @return The bytes for designQuestion.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDesignQuestionBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(designQuestion_);
+  }
+  /**
+   * <pre>
+   * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+   * @param value The designQuestion to set.
+   */
+  private void setDesignQuestion(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    designQuestion_ = value;
+  }
+  /**
+   * <pre>
+   * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+   */
+  private void clearDesignQuestion() {
+
+    designQuestion_ = getDefaultInstance().getDesignQuestion();
+  }
+  /**
+   * <pre>
+   * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+   * @param value The bytes for designQuestion to set.
+   */
+  private void setDesignQuestionBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    designQuestion_ = value.toStringUtf8();
+
+  }
+
+  public static final int DESIGN_STEP_FIELD_NUMBER = 11;
+  private java.lang.String designStep_;
+  /**
+   * <pre>
+   * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_step = 11 [json_name = "designStep"];</code>
+   * @return The designStep.
+   */
+  @java.lang.Override
+  public java.lang.String getDesignStep() {
+    return designStep_;
+  }
+  /**
+   * <pre>
+   * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_step = 11 [json_name = "designStep"];</code>
+   * @return The bytes for designStep.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getDesignStepBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(designStep_);
+  }
+  /**
+   * <pre>
+   * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_step = 11 [json_name = "designStep"];</code>
+   * @param value The designStep to set.
+   */
+  private void setDesignStep(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    designStep_ = value;
+  }
+  /**
+   * <pre>
+   * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_step = 11 [json_name = "designStep"];</code>
+   */
+  private void clearDesignStep() {
+
+    designStep_ = getDefaultInstance().getDesignStep();
+  }
+  /**
+   * <pre>
+   * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_step = 11 [json_name = "designStep"];</code>
+   * @param value The bytes for designStep to set.
+   */
+  private void setDesignStepBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    designStep_ = value.toStringUtf8();
+
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.NoticeKey parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -446,8 +802,9 @@ public  final class NoticeKey extends
 
   /**
    * <pre>
-   * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set. host is set with pane
-   * and only with pane. Field 4 named a usage limit, a notice no orreryd sends any more.
+   * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set, or design with exactly one
+   * design part. host is set with pane and only with pane. A design notice's key sets design and exactly one design part,
+   * and none of pane, session, epic, alert or host. Field 4 named a usage limit, a notice no orreryd sends any more.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.NoticeKey}
@@ -808,6 +1165,366 @@ public  final class NoticeKey extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+     * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+     * host.
+     * </pre>
+     *
+     * <code>string design = 7 [json_name = "design"];</code>
+     * @return The design.
+     */
+    @java.lang.Override
+    public java.lang.String getDesign() {
+      return instance.getDesign();
+    }
+    /**
+     * <pre>
+     * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+     * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+     * host.
+     * </pre>
+     *
+     * <code>string design = 7 [json_name = "design"];</code>
+     * @return The bytes for design.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDesignBytes() {
+      return instance.getDesignBytes();
+    }
+    /**
+     * <pre>
+     * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+     * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+     * host.
+     * </pre>
+     *
+     * <code>string design = 7 [json_name = "design"];</code>
+     * @param value The design to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesign(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDesign(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+     * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+     * host.
+     * </pre>
+     *
+     * <code>string design = 7 [json_name = "design"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDesign() {
+      copyOnWrite();
+      instance.clearDesign();
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+     * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+     * host.
+     * </pre>
+     *
+     * <code>string design = 7 [json_name = "design"];</code>
+     * @param value The bytes for design to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesignBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDesignBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+     * @return The designEpic.
+     */
+    @java.lang.Override
+    public java.lang.String getDesignEpic() {
+      return instance.getDesignEpic();
+    }
+    /**
+     * <pre>
+     * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+     * @return The bytes for designEpic.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDesignEpicBytes() {
+      return instance.getDesignEpicBytes();
+    }
+    /**
+     * <pre>
+     * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+     * @param value The designEpic to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesignEpic(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDesignEpic(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDesignEpic() {
+      copyOnWrite();
+      instance.clearDesignEpic();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+     * @param value The bytes for designEpic to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesignEpicBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDesignEpicBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+     * part.
+     * </pre>
+     *
+     * <code>string design_contract = 9 [json_name = "designContract"];</code>
+     * @return The designContract.
+     */
+    @java.lang.Override
+    public java.lang.String getDesignContract() {
+      return instance.getDesignContract();
+    }
+    /**
+     * <pre>
+     * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+     * part.
+     * </pre>
+     *
+     * <code>string design_contract = 9 [json_name = "designContract"];</code>
+     * @return The bytes for designContract.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDesignContractBytes() {
+      return instance.getDesignContractBytes();
+    }
+    /**
+     * <pre>
+     * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+     * part.
+     * </pre>
+     *
+     * <code>string design_contract = 9 [json_name = "designContract"];</code>
+     * @param value The designContract to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesignContract(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDesignContract(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+     * part.
+     * </pre>
+     *
+     * <code>string design_contract = 9 [json_name = "designContract"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDesignContract() {
+      copyOnWrite();
+      instance.clearDesignContract();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+     * part.
+     * </pre>
+     *
+     * <code>string design_contract = 9 [json_name = "designContract"];</code>
+     * @param value The bytes for designContract to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesignContractBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDesignContractBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+     * @return The designQuestion.
+     */
+    @java.lang.Override
+    public java.lang.String getDesignQuestion() {
+      return instance.getDesignQuestion();
+    }
+    /**
+     * <pre>
+     * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+     * @return The bytes for designQuestion.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDesignQuestionBytes() {
+      return instance.getDesignQuestionBytes();
+    }
+    /**
+     * <pre>
+     * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+     * @param value The designQuestion to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesignQuestion(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDesignQuestion(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDesignQuestion() {
+      copyOnWrite();
+      instance.clearDesignQuestion();
+      return this;
+    }
+    /**
+     * <pre>
+     * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+     * @param value The bytes for designQuestion to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesignQuestionBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDesignQuestionBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_step = 11 [json_name = "designStep"];</code>
+     * @return The designStep.
+     */
+    @java.lang.Override
+    public java.lang.String getDesignStep() {
+      return instance.getDesignStep();
+    }
+    /**
+     * <pre>
+     * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_step = 11 [json_name = "designStep"];</code>
+     * @return The bytes for designStep.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getDesignStepBytes() {
+      return instance.getDesignStepBytes();
+    }
+    /**
+     * <pre>
+     * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_step = 11 [json_name = "designStep"];</code>
+     * @param value The designStep to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesignStep(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setDesignStep(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_step = 11 [json_name = "designStep"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDesignStep() {
+      copyOnWrite();
+      instance.clearDesignStep();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+     * </pre>
+     *
+     * <code>string design_step = 11 [json_name = "designStep"];</code>
+     * @param value The bytes for designStep to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDesignStepBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setDesignStepBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.NoticeKey)
   }
   @java.lang.Override
@@ -829,10 +1546,15 @@ public  final class NoticeKey extends
             "epic_",
             "alert_",
             "host_",
+            "design_",
+            "designEpic_",
+            "designContract_",
+            "designQuestion_",
+            "designStep_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0000\u0001\u0006\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0005\u0208\u0006\u0208";
+              "\u0000\n\u0000\u0000\u0001\u000b\n\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003" +
+              "\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u0208\u000b\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

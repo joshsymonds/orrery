@@ -50,8 +50,45 @@ type Host interface {
 	// it, untrimmed, on success and on failure. When git ran and exited non-zero or was killed, Git returns a *GitError.
 	// A git that could not start returns a wrapped error that is not a *GitError.
 	Git(ctx context.Context, call GitCall) ([]byte, error)
+	// Command runs call.Argv in call.Dir, with no shell. It returns the program's stdout exactly as it wrote it, untrimmed,
+	// on success and on failure. When the program ran and exited non-zero or was killed, Command returns a *CommandError.
+	// A program that could not start returns a wrapped error that is not a *CommandError.
+	Command(ctx context.Context, call CommandCall) ([]byte, error)
 	Files
 	Processes
+}
+
+// CommandCall describes one command run on a Host: the argv a program runs with, and the directory it runs in.
+type CommandCall struct {
+	// Dir is the directory the program runs in.
+	Dir string
+	// Argv is the program and its arguments. The program runs with no shell, and a relative program is taken from Dir.
+	Argv []string
+}
+
+// CommandError is the error Command returns when the program ran and exited non-zero or was killed. Command returns it as
+// a *CommandError.
+type CommandError struct {
+	// Argv is the argv the program ran with.
+	Argv []string
+	// ExitCode is the program's exit status, or -1 when a signal ended it.
+	ExitCode int
+	// Stdout is what the program wrote to stdout, untrimmed.
+	Stdout []byte
+	// Stderr is what the program wrote to stderr, untrimmed.
+	Stderr []byte
+	// Err is the cause the run reported, such as an *exec.ExitError.
+	Err error
+}
+
+// Error reports the failed run as "command <Argv joined by spaces>: <Err>: <Stderr with surrounding space trimmed>".
+func (e *CommandError) Error() string {
+	return fmt.Sprintf("command %s: %v: %s", strings.Join(e.Argv, " "), e.Err, strings.TrimSpace(string(e.Stderr)))
+}
+
+// Unwrap returns Err, so errors.Is and errors.As reach the cause.
+func (e *CommandError) Unwrap() error {
+	return e.Err
 }
 
 // GitCall describes one git run on a Host.

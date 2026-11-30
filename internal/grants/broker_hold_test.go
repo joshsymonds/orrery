@@ -44,7 +44,7 @@ func awaitState(t *testing.T, b *Broker, pool, member string, want MemberState) 
 func TestHeldMemberIsNotGrantedUntilFreed(t *testing.T) {
 	b, _ := newBroker(t)
 	p := firstAwake(t, 2, "m1", "m2")
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
 	first := start(t.Context(), b, request("a", p, 1))
@@ -52,7 +52,7 @@ func TestHeldMemberIsNotGrantedUntilFreed(t *testing.T) {
 		t.Fatalf("first event = %+v, want position 1", e)
 	}
 	granted := first.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m2"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m2"}}) {
 		t.Fatalf("first request got %+v, want the free member m2", granted)
 	}
 
@@ -67,11 +67,11 @@ func TestHeldMemberIsNotGrantedUntilFreed(t *testing.T) {
 		t.Fatalf("held member m1 is held by grant %q, want it free", grant)
 	}
 
-	if err := b.Free(t.Context(), "m1"); err != nil {
+	if err := b.Free(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Free: %v", err)
 	}
 	granted = second.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("second request got %+v, want m1 once it is freed", granted)
 	}
 }
@@ -82,7 +82,7 @@ func TestHoldSurvivesRestartAndFreeFreesIt(t *testing.T) {
 	s := openStore(t)
 	p := firstAwake(t, 1, "m1")
 	before := brokerOn(t, s, nil)
-	if err := before.Hold(t.Context(), "m1"); err != nil {
+	if err := before.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
 	before.Close()
@@ -103,11 +103,11 @@ func TestHoldSurvivesRestartAndFreeFreesIt(t *testing.T) {
 		t.Fatalf("queued = %v once m1 is awake, want the request still waiting on the held member", got)
 	}
 
-	if err := after.Free(t.Context(), "m1"); err != nil {
+	if err := after.Free(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Free: %v", err)
 	}
 	granted := waiter.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m1"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m1"}}) {
 		t.Fatalf("waiter got %+v, want m1 once it is freed", granted)
 	}
 }
@@ -122,11 +122,11 @@ func TestHoldOfAHeldMemberKeepsItsFirstSince(t *testing.T) {
 		Host: testHost, Store: s, Now: func() time.Time { return now }, Logger: slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(b.Close)
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
 	now = now.Add(time.Hour)
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("second Hold of a held member: %v", err)
 	}
 	rows := storedHolds(t, s)
@@ -139,16 +139,16 @@ func TestHoldOfAHeldMemberKeepsItsFirstSince(t *testing.T) {
 // after the hold is freed.
 func TestFreeOfAMemberNotHeldIsErrNotHeld(t *testing.T) {
 	b, _ := newBroker(t)
-	if err := b.Free(t.Context(), "m1"); !errors.Is(err, ErrNotHeld) {
+	if err := b.Free(t.Context(), "", "m1"); !errors.Is(err, ErrNotHeld) {
 		t.Fatalf("Free of a member never held = %v, want ErrNotHeld", err)
 	}
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	if err := b.Free(t.Context(), "m1"); err != nil {
+	if err := b.Free(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Free: %v", err)
 	}
-	if err := b.Free(t.Context(), "m1"); !errors.Is(err, ErrNotHeld) {
+	if err := b.Free(t.Context(), "", "m1"); !errors.Is(err, ErrNotHeld) {
 		t.Fatalf("Free of a member already freed = %v, want ErrNotHeld", err)
 	}
 }
@@ -158,10 +158,10 @@ func TestFreeOfAMemberNotHeldIsErrNotHeld(t *testing.T) {
 func TestBadMemberNameIsErrBadMember(t *testing.T) {
 	b, s := newBroker(t)
 	for _, name := range []string{"", "-m1", ".m1", "m 1", "m/1", "m:1", "m\n1"} {
-		if err := b.Hold(t.Context(), name); !errors.Is(err, ErrBadMember) {
+		if err := b.Hold(t.Context(), "", name); !errors.Is(err, ErrBadMember) {
 			t.Fatalf("Hold(%q) = %v, want ErrBadMember", name, err)
 		}
-		if err := b.Free(t.Context(), name); !errors.Is(err, ErrBadMember) {
+		if err := b.Free(t.Context(), "", name); !errors.Is(err, ErrBadMember) {
 			t.Fatalf("Free(%q) = %v, want ErrBadMember", name, err)
 		}
 	}
@@ -170,7 +170,7 @@ func TestBadMemberNameIsErrBadMember(t *testing.T) {
 	}
 	valid := []string{"m1", "A.b_c-9", "9x"}
 	for _, name := range valid {
-		if err := b.Hold(t.Context(), name); err != nil {
+		if err := b.Hold(t.Context(), "", name); err != nil {
 			t.Fatalf("Hold(%q) = %v, want it held", name, err)
 		}
 	}
@@ -183,14 +183,14 @@ func TestBadMemberNameIsErrBadMember(t *testing.T) {
 // a held member whose Free would otherwise succeed.
 func TestHoldAndFreeReturnErrClosedAfterClose(t *testing.T) {
 	b, _ := newBroker(t)
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
 	b.Close()
-	if err := b.Hold(t.Context(), "m2"); !errors.Is(err, ErrClosed) {
+	if err := b.Hold(t.Context(), "", "m2"); !errors.Is(err, ErrClosed) {
 		t.Fatalf("Hold after Close = %v, want ErrClosed", err)
 	}
-	if err := b.Free(t.Context(), "m1"); !errors.Is(err, ErrClosed) {
+	if err := b.Free(t.Context(), "", "m1"); !errors.Is(err, ErrClosed) {
 		t.Fatalf("Free after Close = %v, want ErrClosed", err)
 	}
 }
@@ -200,7 +200,7 @@ func TestHoldAndFreeReturnErrClosedAfterClose(t *testing.T) {
 func TestHoldOfAMemberOfNoPoolInUseAppliesWhenItsPoolComesIntoUse(t *testing.T) {
 	b, _ := newBroker(t)
 	p := firstAwake(t, 2, "m1", "m2")
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold of a member of no pool in use: %v", err)
 	}
 	c := start(t.Context(), b, request("a", p, 1))
@@ -208,7 +208,7 @@ func TestHoldOfAMemberOfNoPoolInUseAppliesWhenItsPoolComesIntoUse(t *testing.T) 
 		t.Fatalf("event = %+v, want position 1", e)
 	}
 	granted := c.next(t).Grant
-	if granted == nil || !slices.Equal(granted.Members, []Member{{Pool: "p", Name: "m2"}}) {
+	if granted == nil || !slices.Equal(granted.Members, []Member{{Host: testHost, Pool: "p", Name: "m2"}}) {
 		t.Fatalf("request got %+v, want the free member m2 while m1 is held", granted)
 	}
 }
@@ -219,7 +219,7 @@ func TestHoldOfAGrantedMemberLeavesItsGrantAlone(t *testing.T) {
 	b, s := newBroker(t)
 	p := firstAwake(t, 1, "m1")
 	grant, _ := grantTo(t, b, p, "a", os.Getpid())
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold of a granted member: %v", err)
 	}
 	if _, holder := memberOf(t, b, "p", "m1"); holder != grant.ID {

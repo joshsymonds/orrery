@@ -48,7 +48,7 @@ func judge(t *testing.T, s *store.Store, id string, exit int, verdict string) {
 		t.Fatalf("RecordEvidenceCapture %s: %v", id, err)
 	}
 	if err = s.RecordEvidenceVerdict(ctx, id, store.EvidenceVerdict{
-		Verdict: verdict, Passed: evidence.Passed(run.Phase, "", exit, verdict), At: runClock(),
+		Verdict: verdict, Passed: evidence.Passed(run.Phase, "", verdict), At: runClock(),
 	}); err != nil {
 		t.Fatalf("RecordEvidenceVerdict %s: %v", id, err)
 	}

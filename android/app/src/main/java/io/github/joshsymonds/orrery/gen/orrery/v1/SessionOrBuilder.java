@@ -334,4 +334,23 @@ public interface SessionOrBuilder extends
    */
   com.google.protobuf.ByteString
       getConversationSummaryBytes();
+
+  /**
+   * <pre>
+   * The row's context figure, read from its transcript; unset when none was read.
+   * </pre>
+   *
+   * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+   * @return Whether the contextFigure field is set.
+   */
+  boolean hasContextFigure();
+  /**
+   * <pre>
+   * The row's context figure, read from its transcript; unset when none was read.
+   * </pre>
+   *
+   * <code>.orrery.v1.ConversationContext context_figure = 19 [json_name = "contextFigure"];</code>
+   * @return The contextFigure.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.ConversationContext getContextFigure();
 }

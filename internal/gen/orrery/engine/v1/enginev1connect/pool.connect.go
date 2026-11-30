@@ -47,18 +47,21 @@ const (
 type PoolsClient interface {
 	// Acquire asks for every need at once and streams the request's place in line until it is granted. The grant lives
 	// while the response stream is open and ends when it closes. A member is in at most one grant at a time. A hold on a
-	// member a grant holds sends that grant a stop event, see AcquireStop. A request refuses with failed_precondition
-	// for a pool another host owns, or for a pool or member defined two ways, with invalid_argument for a bad need, with
-	// not_found for a grant_id that names no stored grant, and with unavailable when orreryd has no store to keep grants
-	// in.
+	// member a grant holds sends that grant a stop event, see AcquireStop. Pools are kept per host: the pools of two hosts
+	// are two pools, each with its own members, even when they share a name and member names. A request refuses with
+	// failed_precondition for a pool on a host it may not use, for a pool defined two ways on one host, or for a member in
+	// two pools of one host, with invalid_argument for a bad need, with not_found for a grant_id that names no stored
+	// grant, and with unavailable when orreryd has no store to keep grants in.
 	Acquire(context.Context, *connect.Request[v1.AcquireRequest]) (*connect.ServerStreamForClient[v1.AcquireResponse], error)
-	// Status reports the pools in use, each with its members and the requests waiting for it, and every owner hold.
+	// Status reports the pools in use, each with its host, its members and the requests waiting for it, and every owner
+	// hold.
 	Status(context.Context, *connect.Request[v1.PoolsStatusRequest]) (*connect.Response[v1.PoolsStatusResponse], error)
-	// Hold holds a member by name. A held member is never granted. A hold on a granted member stops its grant, and a hold
-	// on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's since. A member
-	// name outside [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Hold is unavailable.
+	// Hold holds a member of a host by name. A held member is never granted. A hold on a granted member stops its grant,
+	// and a hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's
+	// since. A member name outside [A-Za-z0-9][A-Za-z0-9._-]*, or a host that is neither orreryd's own nor one it serves,
+	// is invalid_argument. With no store to keep holds in, Hold is unavailable.
 	Hold(context.Context, *connect.Request[v1.PoolsHoldRequest]) (*connect.Response[v1.PoolsHoldResponse], error)
-	// Free releases a held member. Free of a member not held is not_found. A member name outside
+	// Free releases a held member of a host. Free of a member not held on that host is not_found. A member name outside
 	// [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Free is unavailable.
 	Free(context.Context, *connect.Request[v1.PoolsFreeRequest]) (*connect.Response[v1.PoolsFreeResponse], error)
 }
@@ -133,18 +136,21 @@ func (c *poolsClient) Free(ctx context.Context, req *connect.Request[v1.PoolsFre
 type PoolsHandler interface {
 	// Acquire asks for every need at once and streams the request's place in line until it is granted. The grant lives
 	// while the response stream is open and ends when it closes. A member is in at most one grant at a time. A hold on a
-	// member a grant holds sends that grant a stop event, see AcquireStop. A request refuses with failed_precondition
-	// for a pool another host owns, or for a pool or member defined two ways, with invalid_argument for a bad need, with
-	// not_found for a grant_id that names no stored grant, and with unavailable when orreryd has no store to keep grants
-	// in.
+	// member a grant holds sends that grant a stop event, see AcquireStop. Pools are kept per host: the pools of two hosts
+	// are two pools, each with its own members, even when they share a name and member names. A request refuses with
+	// failed_precondition for a pool on a host it may not use, for a pool defined two ways on one host, or for a member in
+	// two pools of one host, with invalid_argument for a bad need, with not_found for a grant_id that names no stored
+	// grant, and with unavailable when orreryd has no store to keep grants in.
 	Acquire(context.Context, *connect.Request[v1.AcquireRequest], *connect.ServerStream[v1.AcquireResponse]) error
-	// Status reports the pools in use, each with its members and the requests waiting for it, and every owner hold.
+	// Status reports the pools in use, each with its host, its members and the requests waiting for it, and every owner
+	// hold.
 	Status(context.Context, *connect.Request[v1.PoolsStatusRequest]) (*connect.Response[v1.PoolsStatusResponse], error)
-	// Hold holds a member by name. A held member is never granted. A hold on a granted member stops its grant, and a hold
-	// on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's since. A member
-	// name outside [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Hold is unavailable.
+	// Hold holds a member of a host by name. A held member is never granted. A hold on a granted member stops its grant,
+	// and a hold on a member of no pool in use is accepted. Hold of a held member succeeds and keeps the first hold's
+	// since. A member name outside [A-Za-z0-9][A-Za-z0-9._-]*, or a host that is neither orreryd's own nor one it serves,
+	// is invalid_argument. With no store to keep holds in, Hold is unavailable.
 	Hold(context.Context, *connect.Request[v1.PoolsHoldRequest]) (*connect.Response[v1.PoolsHoldResponse], error)
-	// Free releases a held member. Free of a member not held is not_found. A member name outside
+	// Free releases a held member of a host. Free of a member not held on that host is not_found. A member name outside
 	// [A-Za-z0-9][A-Za-z0-9._-]* is invalid_argument. With no store to keep holds in, Free is unavailable.
 	Free(context.Context, *connect.Request[v1.PoolsFreeRequest]) (*connect.Response[v1.PoolsFreeResponse], error)
 }

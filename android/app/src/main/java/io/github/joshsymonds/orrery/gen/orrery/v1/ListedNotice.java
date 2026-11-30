@@ -436,6 +436,47 @@ public  final class ListedNotice extends
     read_ = false;
   }
 
+  public static final int MESSAGE_FIELD_NUMBER = 8;
+  private long message_;
+  /**
+   * <pre>
+   * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+   * contract's contract_propose call. It is 0 when none.
+   * </pre>
+   *
+   * <code>int64 message = 8 [json_name = "message"];</code>
+   * @return The message.
+   */
+  @java.lang.Override
+  public long getMessage() {
+    return message_;
+  }
+  /**
+   * <pre>
+   * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+   * contract's contract_propose call. It is 0 when none.
+   * </pre>
+   *
+   * <code>int64 message = 8 [json_name = "message"];</code>
+   * @param value The message to set.
+   */
+  private void setMessage(long value) {
+    
+    message_ = value;
+  }
+  /**
+   * <pre>
+   * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+   * contract's contract_propose call. It is 0 when none.
+   * </pre>
+   *
+   * <code>int64 message = 8 [json_name = "message"];</code>
+   */
+  private void clearMessage() {
+
+    message_ = 0L;
+  }
+
   public static io.github.joshsymonds.orrery.gen.orrery.v1.ListedNotice parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -967,6 +1008,49 @@ public  final class ListedNotice extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+     * contract's contract_propose call. It is 0 when none.
+     * </pre>
+     *
+     * <code>int64 message = 8 [json_name = "message"];</code>
+     * @return The message.
+     */
+    @java.lang.Override
+    public long getMessage() {
+      return instance.getMessage();
+    }
+    /**
+     * <pre>
+     * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+     * contract's contract_propose call. It is 0 when none.
+     * </pre>
+     *
+     * <code>int64 message = 8 [json_name = "message"];</code>
+     * @param value The message to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMessage(long value) {
+      copyOnWrite();
+      instance.setMessage(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The seq of the event in the design's working conversation that asks: a question's asked design record or a proposed
+     * contract's contract_propose call. It is 0 when none.
+     * </pre>
+     *
+     * <code>int64 message = 8 [json_name = "message"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMessage() {
+      copyOnWrite();
+      instance.clearMessage();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.ListedNotice)
   }
   @java.lang.Override
@@ -991,10 +1075,11 @@ public  final class ListedNotice extends
             "block_",
             "time_",
             "read_",
+            "message_",
           };
           java.lang.String info =
-              "\u0000\u0007\u0000\u0001\u0001\u0007\u0007\u0000\u0000\u0000\u0001\u1009\u0000\u0002" +
-              "\u0208\u0003\u0208\u0004\u0208\u0005\u1009\u0001\u0006\u0002\u0007\u0007";
+              "\u0000\b\u0000\u0001\u0001\b\b\u0000\u0000\u0000\u0001\u1009\u0000\u0002\u0208\u0003" +
+              "\u0208\u0004\u0208\u0005\u1009\u0001\u0006\u0002\u0007\u0007\b\u0002";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
