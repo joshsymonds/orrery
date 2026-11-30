@@ -134,8 +134,8 @@ func requireCostLedgerEntry(t *testing.T, runs []store.GateCostRun, want store.G
 }
 
 // costLedgerEndedHolder writes the holder directory of a gate named name under stateDir as a holder that ended with
-// exit leaves it, and returns the directory.
-func costLedgerEndedHolder(t *testing.T, stateDir, name string, exit holder.Exit) string {
+// exit leaves it.
+func costLedgerEndedHolder(t *testing.T, stateDir, name string, exit holder.Exit) {
 	t.Helper()
 	dir := filepath.Join(stateDir, "holders", name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -150,7 +150,6 @@ func costLedgerEndedHolder(t *testing.T, stateDir, name string, exit holder.Exit
 	if _, err := holder.OpenGone(dir, 0); err != nil {
 		t.Fatalf("the fixture is not a holder's end: %v", err)
 	}
-	return dir
 }
 
 // TestCostLedgerRecordedRequestCarriesItsKind checks that the grant request of each kind of gate names that kind: a

@@ -144,13 +144,13 @@ func (l gateLedger) record(ctx context.Context, req grants.Request, result gateR
 // readoptStarted returns when the grant grantID was granted, which is where a re-adopted gate's run time starts. It
 // returns zero when the start cannot be read, which reads as unmeasured run time: the failed read is logged and changes
 // nothing about the gate's outcome. It reads nothing when the ledger enters nothing.
-func readoptStarted(ctx context.Context, l gateLedger, grantID string) time.Time {
-	if l.ledger == nil {
+func readoptStarted(ctx context.Context, ledger gateLedger, grantID string) time.Time {
+	if ledger.ledger == nil {
 		return time.Time{}
 	}
-	granted, err := l.ledger.GrantGranted(ctx, grantID)
+	granted, err := ledger.ledger.GrantGranted(ctx, grantID)
 	if err != nil {
-		l.log().WarnContext(ctx, "gate grant start not read", "grant", grantID, "err", err)
+		ledger.log().WarnContext(ctx, "gate grant start not read", "grant", grantID, "err", err)
 		return time.Time{}
 	}
 	return granted

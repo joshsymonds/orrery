@@ -8,7 +8,14 @@ import (
 // recordRunTime stores one run of argv in project, of kind, that measured cost and ran for runUsec microseconds of
 // wall-clock time, was killed or not, and ended at offset seconds after the base.
 func recordRunTime(
-	t *testing.T, s *Store, project, kind string, argv []string, cost GateCost, runUsec int64, killed bool, offset int64,
+	t *testing.T,
+	s *Store,
+	project, kind string,
+	argv []string,
+	cost GateCost,
+	runUsec int64,
+	killed bool,
+	offset int64,
 ) {
 	t.Helper()
 	run := GateCostRun{
@@ -64,11 +71,49 @@ func TestGateCostRunTime(t *testing.T) {
 		t.Parallel()
 		s := openSyncStore(t)
 		argv := []string{"go", "test", "./..."}
-		recordRunTime(t, s, "orrery", "capture", argv, GateCost{CPUUsec: 2_000_000, PeakBytes: 20}, 9_000_000, false, 100)
+		recordRunTime(
+			t,
+			s,
+			"orrery",
+			"capture",
+			argv,
+			GateCost{CPUUsec: 2_000_000, PeakBytes: 20},
+			9_000_000,
+			false,
+			100,
+		)
 		// The latest run is killed, so it is left out with its run time.
-		recordRunTime(t, s, "orrery", "capture", argv, GateCost{CPUUsec: 5_000_000, PeakBytes: 500}, 30_000_000, true, 200)
-		recordRunTime(t, s, "orrery", "capture", argv, GateCost{CPUUsec: 3_000_000, PeakBytes: 300}, 12_000_000, false, 150)
-		requireExpectedRunTime(t, s, "orrery", "capture", argv, GateCost{CPUUsec: 3_000_000, PeakBytes: 300}, 12_000_000)
+		recordRunTime(
+			t,
+			s,
+			"orrery",
+			"capture",
+			argv,
+			GateCost{CPUUsec: 5_000_000, PeakBytes: 500},
+			30_000_000,
+			true,
+			200,
+		)
+		recordRunTime(
+			t,
+			s,
+			"orrery",
+			"capture",
+			argv,
+			GateCost{CPUUsec: 3_000_000, PeakBytes: 300},
+			12_000_000,
+			false,
+			150,
+		)
+		requireExpectedRunTime(
+			t,
+			s,
+			"orrery",
+			"capture",
+			argv,
+			GateCost{CPUUsec: 3_000_000, PeakBytes: 300},
+			12_000_000,
+		)
 
 		// A command never run is expected at the latest run of its kind, with that run's run time.
 		requireExpectedRunTime(t, s, "orrery", "capture", []string{"go", "vet"},
