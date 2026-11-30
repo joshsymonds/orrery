@@ -48,6 +48,7 @@ class OrreryPushService : PushService() {
                 epic = clear.epic,
                 limit = clear.limit,
                 alert = clear.alert,
+                account = clear.account,
             )
             return
         }
@@ -81,6 +82,7 @@ class OrreryPushService : PushService() {
                 epic = json.optString("epic"),
                 limit = json.optString("limit"),
                 alert = json.optString("alert"),
+                account = json.optString("account"),
                 block = json.optString("block"),
                 blockRef = json.optString("block_ref"),
                 time = optDecimal(json.optString("time")),
@@ -91,9 +93,9 @@ class OrreryPushService : PushService() {
             return null
         }
         if (event.pane.isEmpty() && event.session.isEmpty() && event.epic.isEmpty() && event.limit.isEmpty() &&
-            event.alert.isEmpty()
+            event.alert.isEmpty() && event.account.isEmpty()
         ) {
-            Log.w(TAG, "dropped push naming no pane, session, epic, limit or alert")
+            Log.w(TAG, "dropped push naming no pane, session, epic, limit, alert or account")
             return null
         }
         return event
@@ -108,6 +110,7 @@ class OrreryPushService : PushService() {
                 epic = json.optString("epic"),
                 limit = json.optString("limit"),
                 alert = json.optString("alert"),
+                account = json.optString("account"),
                 seen = decimal(json.getString("seen")),
             )
         } catch (e: JSONException) {
@@ -115,9 +118,9 @@ class OrreryPushService : PushService() {
             return null
         }
         if (clear.pane.isEmpty() && clear.session.isEmpty() && clear.epic.isEmpty() && clear.limit.isEmpty() &&
-            clear.alert.isEmpty()
+            clear.alert.isEmpty() && clear.account.isEmpty()
         ) {
-            Log.w(TAG, "dropped clear naming no pane, session, epic, limit or alert")
+            Log.w(TAG, "dropped clear naming no pane, session, epic, limit, alert or account")
             return null
         }
         return clear
@@ -135,5 +138,6 @@ private data class ClearEvent(
     val epic: String,
     val limit: String,
     val alert: String,
+    val account: String,
     val seen: Long,
 )

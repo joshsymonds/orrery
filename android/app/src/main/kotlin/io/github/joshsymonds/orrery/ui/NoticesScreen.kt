@@ -112,8 +112,8 @@ internal fun rememberNoticeRows(client: OrreryClient): NoticeRowsState {
 /**
  * The notice history by day: the head with Back, the title and Mark all read while any row is unread; then each day's
  * head and its rows, newest first, each led and worded as its notice says. A tap sends Seen for the row and hands it to
- * [onOpen], except a limit or an alert, which opens nothing. A read follows each Seen and ReadAll. [now] is in unix
- * seconds.
+ * [onOpen], except a limit, an account's limit question or an alert, which opens nothing. A read follows each Seen and
+ * ReadAll. [now] is in unix seconds.
  */
 @Composable
 fun NoticesScreen(
@@ -201,7 +201,7 @@ fun NoticesScreen(
                                 onTap = {
                                     scope.launch {
                                         answered { client.noticeRowSeen(row) }
-                                        if (row.limit.isEmpty() && row.alert.isEmpty()) onOpen(row)
+                                        if (row.limit.isEmpty() && row.alert.isEmpty() && row.account.isEmpty()) onOpen(row)
                                         notices.relist()
                                     }
                                 },
@@ -338,14 +338,15 @@ private fun ClockMark() {
 private fun DrawScope.iconPx(view: Float): Float = view * size.width / ICON_VIEW
 
 /**
- * One list key per notice row, in order: what the notice is about, its host and its time. The history keeps several rows
- * for one key, and two can land in the same second, so a key that repeats gets an occurrence suffix; the list would
- * otherwise throw on the repeated key and close the app.
+ * One list key per notice row, in order: what the notice is about, its host, its account and its time. The history keeps
+ * several rows for one key, and two can land in the same second, so a key that repeats gets an occurrence suffix; the list
+ * would otherwise throw on the repeated key and close the app.
  */
 internal fun noticeKeys(rows: List<NoticeRow>): List<String> {
     val seen = HashMap<String, Int>()
     return rows.map { row ->
-        val base = listOf(row.host, row.pane, row.session, row.epic, row.limit, row.alert).joinToString("|") + "@${row.time}"
+        val fields = listOf(row.host, row.pane, row.session, row.epic, row.limit, row.alert, row.account)
+        val base = fields.joinToString("|") + "@${row.time}"
         val occurrence = seen.getOrDefault(base, 0)
         seen[base] = occurrence + 1
         if (occurrence == 0) base else "$base#$occurrence"
