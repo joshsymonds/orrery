@@ -219,6 +219,8 @@ class QuestionThreadPlacesTest {
             awaitTag(THREAD_TAG)
 
             assertOpenThreadHasBoxAndAccept(CONVERSATION_TAG)
+            // The link is drawn once Designs.List gives the conversation its design's work link, which the sheet opens.
+            awaitTag(QUESTION_OTHER_TAG)
             composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).assert(hasText(TO_DESIGN))
         }
     }
@@ -301,7 +303,8 @@ class QuestionThreadPlacesTest {
         FakeOrreryServer().use { server ->
             serveSessionAndDesign(server)
             setSession(server)
-            awaitTag(THREAD_TAG)
+            // The link is drawn once Designs.List gives the conversation its design's work link, which the sheet opens.
+            awaitTag(QUESTION_OTHER_TAG)
 
             composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).performScrollTo().performClick()
 

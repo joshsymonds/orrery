@@ -660,13 +660,15 @@ private fun DesignBody(link: WorkLink, record: SheetRecord, actions: SheetAction
     when (val load = stages.loadOf(link.id)) {
         is DesignLoad.Loaded -> {
             val design = load.record.design
-            val endedAt = if (actions.live) null else record.pane?.endedAt?.coerceAtLeast(0L) ?: 0L
+            // When the conversation ended, 0 when the time is not known; null while it runs, or while the list does not
+            // hold its pane yet, which says nothing of whether it ended.
+            val endedAt = record.pane?.takeIf { it.ended || !conversationLive(it) }?.endedAt?.coerceAtLeast(0L)
             val reveal = stages.revealed?.takeIf { it.design == link.id }
             DesignPage(
                 record = load.record,
                 now = record.now,
                 thread = { question -> DesignQuestionThread(stages, load.record, question, actions) },
-                onOpenContract = { id -> actions.show(SheetSubject.Thing(contractLinkOf(id))) },
+                onOpenContract = { id -> actions.show(SheetSubject.Thing(contractLinkById(id))) },
                 modifier = padded,
                 card = DesignCardFacts(
                     listed = record.contracts,
@@ -720,7 +722,7 @@ private const val CONVERSATION_WORDS = "this conversation"
 
 // The link of a contract a design page opens: the contract itself, named as the inbox names a contract, by its id past the
 // slash. An accepted contract opens on its work.
-private fun contractLinkOf(id: String): WorkLink = WorkLink("contract:$id", WorkKind.CONTRACT, id, id.substringAfter('/'))
+private fun contractLinkById(id: String): WorkLink = WorkLink("contract:$id", WorkKind.CONTRACT, id, id.substringAfter('/'))
 
 /** A contract's read on the sheet: nothing yet, the record with the epic it became once accepted, no contract, or a failure. */
 private sealed interface ContractRead {

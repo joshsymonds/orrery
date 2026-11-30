@@ -228,7 +228,7 @@ class DesignSteelmanTest {
         composeRule.onAllNodesWithTag(DESIGN_FINDING_TALK_TAG_PREFIX + "D1").assertCountEquals(0)
         composeRule.onNodeWithTag(DESIGN_PASS_TAG_PREFIX + "closure").performScrollTo()
             .assertTextEquals("Closure", "is reading the drafts as revised, and the ledger · 3:12")
-        composeRule.onNodeWithText("D1 is fixed in R4").assertExists()
+        composeRule.onNodeWithText("WHAT IT WAS TOLD CHANGED").assertTextEquals("WHAT IT WAS TOLD CHANGED", "D1 is fixed in R4")
     }
 
     @Test
