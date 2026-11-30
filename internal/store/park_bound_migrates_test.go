@@ -118,13 +118,14 @@ func parkBoundTriggers(t *testing.T, db *sql.DB, epic string) []string {
 // 00169_planner_action_waits.sql left it, whose epic_parks has no state column.
 const parkStateVersion = 169
 
-// seedParkRow stores park seq of epic in chain, in class with reason, at parkStateVersion, which has no state column.
-func seedParkRow(t *testing.T, db *sql.DB, epic string, seq, chain int64, class, reason string) {
+// seedParkRow stores park seq of epic in class with reason, in the one chain 1, at parkStateVersion, which has no state
+// column.
+func seedParkRow(t *testing.T, db *sql.DB, epic string, seq int64, class, reason string) {
 	t.Helper()
 	if _, err := db.ExecContext(context.Background(), `INSERT INTO epic_parks
 		(epic, seq, class, subject, chain, reason, created, stored_base, candidate)
-		VALUES (?, ?, ?, '', ?, ?, 1700000100, 'base-'||?, 'cand-'||?)`,
-		epic, seq, class, chain, reason, epic, epic); err != nil {
+		VALUES (?, ?, ?, '', 1, ?, 1700000100, 'base-'||?, 'cand-'||?)`,
+		epic, seq, class, reason, epic, epic); err != nil {
 		t.Fatalf("insert park %d of epic %s: %v", seq, epic, err)
 	}
 }
@@ -308,13 +309,13 @@ func TestParkBoundMigrates(t *testing.T) {
 		db := s.db.DB
 		// planned holds a planner park, a node run that failed again, with its pending park trigger.
 		seedParkBoundEpic(t, db, "planned", phaseAccepted, "the node failed again", "node")
-		seedParkRow(t, db, "planned", 1, 1, "node", "the node failed")
-		seedParkRow(t, db, "planned", 2, 1, "node", "the node failed again")
+		seedParkRow(t, db, "planned", 1, "node", "the node failed")
+		seedParkRow(t, db, "planned", 2, "node", "the node failed again")
 		seedParkBoundTrigger(t, db, "planned", "park:1", "the node failed again", "pending")
 		// asked holds a question park, a branch that is gone, with its open park question, after an earlier park.
 		seedParkBoundEpic(t, db, "asked", phaseAccepted, "the branch is gone", "branch")
-		seedParkRow(t, db, "asked", 1, 1, "node", "the node failed")
-		seedParkRow(t, db, "asked", 2, 1, "branch", "the branch is gone")
+		seedParkRow(t, db, "asked", 1, "node", "the node failed")
+		seedParkRow(t, db, "asked", 2, "branch", "the branch is gone")
 		seedParkBoundQuestion(t, db, "asked", "the branch is gone")
 		before := parkStateCounts(t, db)
 		parkStateMigrateUp(t, provider)
@@ -337,7 +338,8 @@ func TestParkBoundMigrates(t *testing.T) {
 		if err := checkClaimable(ctx, sqlcgen.New(s.read), "planned"); err != nil {
 			t.Errorf("planned after Up is not claimable: %v", err)
 		}
-		if state := textOf(t, db, `SELECT state FROM epic_questions WHERE epic = ? AND seq = 1`, "asked"); state != "open" {
+		state := textOf(t, db, `SELECT state FROM epic_questions WHERE epic = ? AND seq = 1`, "asked")
+		if state != "open" {
 			t.Errorf("park question of asked after Up = %q, want open", state)
 		}
 		if _, err := s.AnswerQuestion(ctx, "asked", "D-retry", "", 1, ChoiceRetry, Maker{}, closeAt()); err != nil {
@@ -352,12 +354,12 @@ func TestParkBoundMigrates(t *testing.T) {
 		db := s.db.DB
 		// handed holds a planner park, the second of its chain, with its pending park trigger.
 		seedParkBoundEpic(t, db, "handed", phaseAccepted, "the node failed again", "node")
-		seedParkRow(t, db, "handed", 1, 1, "node", "the node failed")
-		seedParkRow(t, db, "handed", 2, 1, "node", "the node failed again")
+		seedParkRow(t, db, "handed", 1, "node", "the node failed")
+		seedParkRow(t, db, "handed", 2, "node", "the node failed again")
 		seedParkBoundTrigger(t, db, "handed", "park:1", "the node failed again", "pending")
 		// other holds a planner park of its own, which the hand over of handed leaves as it is.
 		seedParkBoundEpic(t, db, "other", phaseAccepted, "the step failed", "release_step")
-		seedParkRow(t, db, "other", 1, 1, "release_step", "the step failed")
+		seedParkRow(t, db, "other", 1, "release_step", "the step failed")
 		seedParkBoundTrigger(t, db, "other", "park:1", "the step failed", "pending")
 		parkStateMigrateUp(t, provider)
 
@@ -398,9 +400,9 @@ func TestParkBoundMigrates(t *testing.T) {
 		s, provider := storeAtVersion(t, parkStateVersion)
 		db := s.db.DB
 		seedParkBoundEpic(t, db, "kept", phaseAccepted, "the node failed", "node")
-		seedParkRow(t, db, "kept", 1, 1, "node", "the node failed")
+		seedParkRow(t, db, "kept", 1, "node", "the node failed")
 		seedParkBoundEpic(t, db, "asked", phaseAccepted, "the branch is gone", "branch")
-		seedParkRow(t, db, "asked", 1, 1, "branch", "the branch is gone")
+		seedParkRow(t, db, "asked", 1, "branch", "the branch is gone")
 		seedParkBoundQuestion(t, db, "asked", "the branch is gone")
 		const parkRows = `SELECT epic, seq, class, subject, chain, reason, created, stored_base, candidate
 			FROM epic_parks ORDER BY epic, seq`
