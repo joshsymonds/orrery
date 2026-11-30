@@ -21,6 +21,9 @@ func TestPushedHostRows(t *testing.T) {
 	if _, err := provider.UpByOne(ctx); err != nil {
 		t.Fatalf("Up of 00108: %v", err)
 	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("Up after 00108: %v", err)
+	}
 	wantRows := func(stage string, want ...PushedRow) {
 		t.Helper()
 		got, err := s.Pushed(ctx)

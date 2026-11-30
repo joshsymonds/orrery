@@ -1108,6 +1108,30 @@ func (q *Queries) DeletePushedAlertNotice(ctx context.Context, alert string) err
 	return err
 }
 
+const deletePushedDesignNotice = `-- name: DeletePushedDesignNotice :exec
+DELETE FROM pushed_design_notices WHERE design = ? AND design_epic = ? AND design_contract = ?
+    AND design_question = ? AND design_step = ?
+`
+
+type DeletePushedDesignNoticeParams struct {
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+}
+
+func (q *Queries) DeletePushedDesignNotice(ctx context.Context, arg DeletePushedDesignNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, deletePushedDesignNotice,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
+	)
+	return err
+}
+
 const deletePushedEpicNotice = `-- name: DeletePushedEpicNotice :exec
 DELETE FROM pushed_epic_notices WHERE epic = ?
 `
@@ -13175,6 +13199,41 @@ func (q *Queries) ListPushedAlertNotices(ctx context.Context) ([]PushedAlertNoti
 	return items, nil
 }
 
+const listPushedDesignNotices = `-- name: ListPushedDesignNotices :many
+SELECT design, design_epic, design_contract, design_question, design_step, time FROM pushed_design_notices
+ORDER BY design, design_epic, design_contract, design_question, design_step
+`
+
+func (q *Queries) ListPushedDesignNotices(ctx context.Context) ([]PushedDesignNotice, error) {
+	rows, err := q.db.QueryContext(ctx, listPushedDesignNotices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PushedDesignNotice
+	for rows.Next() {
+		var i PushedDesignNotice
+		if err := rows.Scan(
+			&i.Design,
+			&i.DesignEpic,
+			&i.DesignContract,
+			&i.DesignQuestion,
+			&i.DesignStep,
+			&i.Time,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPushedEpicNotices = `-- name: ListPushedEpicNotices :many
 SELECT epic, time FROM pushed_epic_notices ORDER BY epic
 `
@@ -17978,6 +18037,33 @@ type UpsertPushedAlertNoticeParams struct {
 
 func (q *Queries) UpsertPushedAlertNotice(ctx context.Context, arg UpsertPushedAlertNoticeParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPushedAlertNotice, arg.Alert, arg.Time)
+	return err
+}
+
+const upsertPushedDesignNotice = `-- name: UpsertPushedDesignNotice :exec
+INSERT INTO pushed_design_notices (design, design_epic, design_contract, design_question, design_step, time)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, design_epic, design_contract, design_question, design_step) DO UPDATE SET time = excluded.time
+`
+
+type UpsertPushedDesignNoticeParams struct {
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Time           int64
+}
+
+func (q *Queries) UpsertPushedDesignNotice(ctx context.Context, arg UpsertPushedDesignNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, upsertPushedDesignNotice,
+		arg.Design,
+		arg.DesignEpic,
+		arg.DesignContract,
+		arg.DesignQuestion,
+		arg.DesignStep,
+		arg.Time,
+	)
 	return err
 }
 

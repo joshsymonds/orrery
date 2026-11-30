@@ -1334,6 +1334,15 @@ type PushedAlertNotice struct {
 	Time  int64
 }
 
+type PushedDesignNotice struct {
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Time           int64
+}
+
 type PushedEpicNotice struct {
 	Epic string
 	Time int64

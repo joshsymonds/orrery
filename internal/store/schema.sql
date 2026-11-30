@@ -1343,6 +1343,15 @@ CREATE TABLE planner_action_waits (
     max_wait INTEGER NOT NULL,
     PRIMARY KEY (epic, turn, position)
 );
+CREATE TABLE pushed_design_notices (
+    design TEXT NOT NULL,
+    design_epic TEXT NOT NULL,
+    design_contract TEXT NOT NULL,
+    design_question TEXT NOT NULL,
+    design_step TEXT NOT NULL,
+    time INTEGER NOT NULL,
+    PRIMARY KEY (design, design_epic, design_contract, design_question, design_step)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1411,6 +1420,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (157,16
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (158,170,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (159,173,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (160,174,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (19,18,1);
