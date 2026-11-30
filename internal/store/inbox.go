@@ -2,12 +2,15 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"time"
-)
 
-// errInboxNotYet is what the inbox methods return until their bodies are written.
-var errInboxNotYet = errors.New("host inbox: not implemented yet")
+	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
+)
 
 // InboxItem is one item of a host's inbox. ID is the item's id, which the host names in its Result. Host is the host
 // whose inbox holds it, Kind the kind of work and Work the marshaled orrery.fleet.v1.Work. Queued is when the item was
@@ -33,30 +36,207 @@ type InboxStat struct {
 
 // QueueWork adds work of kind to the inbox of host, queued at now, and returns the id the new item takes. The item
 // starts untaken and unsettled.
-func (s *Store) QueueWork(_ context.Context, _, _ string, _ []byte, _ time.Time) (int64, error) {
-	return 0, errInboxNotYet
+func (s *Store) QueueWork(ctx context.Context, host, kind string, work []byte, now time.Time) (int64, error) {
+	var id int64
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var insertErr error
+		id, insertErr = queries.InsertInboxItem(ctx, sqlcgen.InsertInboxItemParams{
+			Host: host, Kind: kind, Work: work, Queued: now.Unix(),
+		})
+		if insertErr != nil {
+			return fmt.Errorf("insert inbox item: %w", insertErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("queue work for %s: %w", host, err)
+	}
+	return id, nil
 }
 
 // UnsettledWork returns the items of host's inbox that no Result has settled, in id order, taken or not.
-func (s *Store) UnsettledWork(_ context.Context, _ string) ([]InboxItem, error) {
-	return nil, errInboxNotYet
+func (s *Store) UnsettledWork(ctx context.Context, host string) ([]InboxItem, error) {
+	rows, err := sqlcgen.New(s.read).ListUnsettledInbox(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("list unsettled work of %s: %w", host, err)
+	}
+	items := make([]InboxItem, 0, len(rows))
+	for _, row := range rows {
+		item, convErr := inboxItemOf(row)
+		if convErr != nil {
+			return nil, fmt.Errorf("read unsettled work of %s: %w", host, convErr)
+		}
+		items = append(items, item)
+	}
+	return items, nil
 }
 
 // MarkTaken records that the host took item id from its inbox at now. It takes no action on an item that host does
 // not hold.
-func (s *Store) MarkTaken(_ context.Context, _ string, _ int64, _ time.Time) error {
-	return errInboxNotYet
+func (s *Store) MarkTaken(ctx context.Context, host string, id int64, now time.Time) error {
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		return queries.MarkInboxTaken(ctx, sqlcgen.MarkInboxTakenParams{Taken: now.Unix(), Host: host, ID: id})
+	})
+	if err != nil {
+		return fmt.Errorf("mark work %d of %s taken: %w", id, host, err)
+	}
+	return nil
 }
 
 // SettleWork records result as the Result of item id in host's inbox, settled at now. The bool reports whether this
 // call settled the item: it is false when the item was already settled or host does not hold it.
-func (s *Store) SettleWork(_ context.Context, _ string, _ int64, _ []byte, _ time.Time) (bool, error) {
-	return false, errInboxNotYet
+func (s *Store) SettleWork(ctx context.Context, host string, id int64, result []byte, now time.Time) (bool, error) {
+	var rows int64
+	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
+		var settleErr error
+		rows, settleErr = queries.SettleInboxItem(ctx, sqlcgen.SettleInboxItemParams{
+			Settled: now.Unix(), Result: result, Host: host, ID: id,
+		})
+		if settleErr != nil {
+			return fmt.Errorf("settle inbox item: %w", settleErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("settle work %d of %s: %w", id, host, err)
+	}
+	return rows > 0, nil
 }
 
 // InboxStats returns, for each host with untaken inbox items, how many there are and when the oldest was queued. A
 // host with none is absent from the map. It reads on the store's read connection and returns an error that matches
 // ErrUnavailable when the store file is missing or the database is busy.
-func (r *Reader) InboxStats(_ context.Context) (map[string]InboxStat, error) {
-	return nil, errInboxNotYet
+func (r *Reader) InboxStats(ctx context.Context) (map[string]InboxStat, error) {
+	db, closeDB, err := r.database()
+	if err != nil {
+		return nil, err
+	}
+	stats, err := readInboxStats(ctx, db)
+	if closeErr := closeDB(); closeErr != nil {
+		err = errors.Join(err, fmt.Errorf("close store reader: %w", closeErr))
+	}
+	if err != nil {
+		if unavailable(err) {
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		return nil, err
+	}
+	return stats, nil
+}
+
+// readInboxStats runs the untaken-items summary in one read transaction.
+func readInboxStats(ctx context.Context, db *sql.DB) (map[string]InboxStat, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("begin store read: %w", err)
+	}
+	rows, err := sqlcgen.New(tx).InboxStats(ctx)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("read inbox stats: %w", err), tx.Rollback())
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("end store read: %w", err)
+	}
+	stats := make(map[string]InboxStat, len(rows))
+	for _, row := range rows {
+		stats[row.Host] = InboxStat{Untaken: int(row.Untaken), OldestUntaken: time.Unix(row.Oldest, 0)}
+	}
+	return stats, nil
+}
+
+// HostState is what the store holds of one host: its last stored report, which is nil when the host has never reported,
+// and its unsettled inbox items, in id order.
+type HostState struct {
+	Host      string
+	Report    *HostReport
+	Unsettled []InboxItem
+}
+
+// HostStates returns each host with a stored report or an unsettled inbox item, in host order. It reads the reports and
+// the items in one read transaction, so both are from the same moment.
+func (s *Store) HostStates(ctx context.Context) ([]HostState, error) {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("begin host read: %w", err)
+	}
+	queries := sqlcgen.New(tx)
+	reports, err := queries.ListHostReports(ctx)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("list host reports: %w", err), tx.Rollback())
+	}
+	rows, err := queries.ListUnsettledInboxAll(ctx)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("list unsettled work: %w", err), tx.Rollback())
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("end host read: %w", err)
+	}
+
+	hosts := make(map[string]*HostState, len(reports))
+	for _, row := range reports {
+		report := HostReport{Host: row.Host, Heard: time.Unix(row.Heard, 0), Heartbeat: row.Heartbeat}
+		hosts[row.Host] = &HostState{Host: row.Host, Report: &report}
+	}
+	for _, row := range rows {
+		item, convErr := inboxItemOf(row)
+		if convErr != nil {
+			return nil, fmt.Errorf("read unsettled work: %w", convErr)
+		}
+		state := hosts[row.Host]
+		if state == nil {
+			state = &HostState{Host: row.Host}
+			hosts[row.Host] = state
+		}
+		state.Unsettled = append(state.Unsettled, item)
+	}
+	states := make([]HostState, 0, len(hosts))
+	for _, state := range hosts {
+		states = append(states, *state)
+	}
+	slices.SortFunc(states, func(a, b HostState) int { return strings.Compare(a.Host, b.Host) })
+	return states, nil
+}
+
+// inboxItemOf converts a host_inbox row to an InboxItem.
+func inboxItemOf(row sqlcgen.HostInbox) (InboxItem, error) {
+	taken, err := nullableUnix(row.Taken)
+	if err != nil {
+		return InboxItem{}, fmt.Errorf("item %d taken: %w", row.ID, err)
+	}
+	settled, err := nullableUnix(row.Settled)
+	if err != nil {
+		return InboxItem{}, fmt.Errorf("item %d settled: %w", row.ID, err)
+	}
+	result, err := nullableBytes(row.Result)
+	if err != nil {
+		return InboxItem{}, fmt.Errorf("item %d result: %w", row.ID, err)
+	}
+	return InboxItem{
+		ID: row.ID, Host: row.Host, Kind: row.Kind, Work: row.Work, Queued: time.Unix(row.Queued, 0),
+		Taken: taken, Settled: settled, Result: result,
+	}, nil
+}
+
+// nullableUnix converts a nullable unix-seconds column to a time, and a NULL to the zero time.
+func nullableUnix(value any) (time.Time, error) {
+	if value == nil {
+		return time.Time{}, nil
+	}
+	seconds, ok := value.(int64)
+	if !ok {
+		return time.Time{}, fmt.Errorf("column holds %T, want int64", value)
+	}
+	return time.Unix(seconds, 0), nil
+}
+
+// nullableBytes converts a nullable blob column to its bytes, and a NULL to nil.
+func nullableBytes(value any) ([]byte, error) {
+	if value == nil {
+		return nil, nil
+	}
+	blob, ok := value.([]byte)
+	if !ok {
+		return nil, fmt.Errorf("column holds %T, want []byte", value)
+	}
+	return blob, nil
 }

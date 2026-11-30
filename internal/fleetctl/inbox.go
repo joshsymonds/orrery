@@ -1,0 +1,235 @@
+package fleetctl
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+
+	"google.golang.org/protobuf/proto"
+
+	fleetv1 "github.com/joshsymonds/orrery/internal/gen/orrery/fleet/v1"
+	"github.com/joshsymonds/orrery/internal/store"
+)
+
+// kindUpdateOrrery is the kind of the inbox item that asks a host to install a build of orrery.
+const kindUpdateOrrery = "update_orrery"
+
+// unknownResultMessage is what the Keeper logs for a Result that settles no unsettled item of its host.
+const unknownResultMessage = "result for unknown or settled work"
+
+// take is one open Take of a host. wake is signaled, without blocking, when work is queued for the host, and replaced is
+// closed when a later Take of the host replaces this one.
+type take struct {
+	wake     chan struct{}
+	replaced chan struct{}
+}
+
+// ended reports whether the Take has ended: its ctx is done, or a later Take of its host has replaced it.
+func (t *take) ended(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return true
+	case <-t.replaced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Take streams the work queued for host to send, one Work to each message, until ctx ends, a later Take of host replaces
+// it, or send fails. It first sends every unsettled item of the host, taken or not, in id order, marking each untaken one
+// taken as it is sent. Then it sends each item queued for the host while it is open, as it is queued: QueueUpdate wakes
+// it. Items the stream does not settle stay unsettled, so the next Take of the host sends them again.
+func (k *Keeper) Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error {
+	open := k.openTake(host)
+	defer k.closeTake(host, open)
+	var last int64
+	for {
+		if err := k.sendQueued(ctx, host, open, &last, send); err != nil {
+			if ctx.Err() != nil {
+				// The stream went with ctx, so its reads and sends fail for that reason and not for a fault.
+				return nil
+			}
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-open.replaced:
+			return nil
+		case <-open.wake:
+		}
+	}
+}
+
+// openTake makes the open Take of host, and ends the one it replaces. The new Take is registered before it reads the
+// inbox, so an item queued after that read wakes it.
+func (k *Keeper) openTake(host string) *take {
+	open := &take{wake: make(chan struct{}, 1), replaced: make(chan struct{})}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if prev := k.takes[host]; prev != nil {
+		close(prev.replaced)
+	}
+	k.takes[host] = open
+	return open
+}
+
+// closeTake removes open as the open Take of host, unless a later Take has replaced it.
+func (k *Keeper) closeTake(host string, open *take) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.takes[host] == open {
+		delete(k.takes, host)
+	}
+}
+
+// wakeHost signals the open Take of host that work was queued for it. A signal already pending covers this one, since
+// the Take reads the whole inbox each time it wakes.
+func (k *Keeper) wakeHost(host string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if open := k.takes[host]; open != nil {
+		select {
+		case open.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// sendQueued sends each unsettled item of host's inbox with an id above last, in id order, marking each untaken one
+// taken as it is sent. last is the id of the last item the Take sent, and it advances as items go. It sends nothing once
+// open has ended.
+func (k *Keeper) sendQueued(
+	ctx context.Context,
+	host string,
+	open *take,
+	last *int64,
+	send func(*fleetv1.TakeResponse) error,
+) error {
+	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+	if err != nil {
+		return fmt.Errorf("list work of %s: %w", host, err)
+	}
+	for _, item := range items {
+		if item.ID <= *last {
+			continue
+		}
+		if open.ended(ctx) {
+			return nil
+		}
+		work, workErr := workOf(item)
+		if workErr != nil {
+			return workErr
+		}
+		if item.Taken.IsZero() {
+			if markErr := k.cfg.Store.MarkTaken(ctx, host, item.ID, k.cfg.Now()); markErr != nil {
+				return fmt.Errorf("mark work %d of %s taken: %w", item.ID, host, markErr)
+			}
+		}
+		if sendErr := send(&fleetv1.TakeResponse{Work: work}); sendErr != nil {
+			return fmt.Errorf("send work %d to %s: %w", item.ID, host, sendErr)
+		}
+		*last = item.ID
+	}
+	return nil
+}
+
+// settle records the Result of one Work of host, which settles the item it names. A Result that names no unsettled item
+// of host is logged and changes nothing.
+func (k *Keeper) settle(ctx context.Context, host string, result *fleetv1.Result) error {
+	id, ok := workID(result.GetId())
+	if !ok {
+		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", host, "id", result.GetId())
+		return nil
+	}
+	body, err := proto.Marshal(result)
+	if err != nil {
+		return fmt.Errorf("marshal result %d of %s: %w", id, host, err)
+	}
+	settled, err := k.cfg.Store.SettleWork(ctx, host, id, body, k.cfg.Now())
+	if err != nil {
+		return fmt.Errorf("settle work %d of %s: %w", id, host, err)
+	}
+	if !settled {
+		k.cfg.Logger.InfoContext(ctx, unknownResultMessage, "host", host, "id", id)
+	}
+	return nil
+}
+
+// QueueUpdate queues an UpdateOrrery that installs target on host, running argv on it, in host's inbox. It returns the
+// id of the queued item, and queued is false when the host already has an unsettled UpdateOrrery for target, in which
+// case it returns that item's id and queues nothing.
+func (k *Keeper) QueueUpdate(ctx context.Context, host, target string, argv []string) (string, bool, error) {
+	k.queueMu.Lock()
+	defer k.queueMu.Unlock()
+	items, err := k.cfg.Store.UnsettledWork(ctx, host)
+	if err != nil {
+		return "", false, fmt.Errorf("list work of %s: %w", host, err)
+	}
+	for _, item := range items {
+		work, workErr := workOf(item)
+		if workErr != nil {
+			return "", false, workErr
+		}
+		if update := work.GetUpdateOrrery(); update != nil && update.GetTargetBuild() == target {
+			return strconv.FormatInt(item.ID, 10), false, nil
+		}
+	}
+	body, err := proto.Marshal(&fleetv1.Work{Kind: &fleetv1.Work_UpdateOrrery{
+		UpdateOrrery: &fleetv1.UpdateOrrery{TargetBuild: target, Argv: argv},
+	}})
+	if err != nil {
+		return "", false, fmt.Errorf("marshal update of %s: %w", host, err)
+	}
+	id, err := k.cfg.Store.QueueWork(ctx, host, kindUpdateOrrery, body, k.cfg.Now())
+	if err != nil {
+		return "", false, fmt.Errorf("queue update on %s: %w", host, err)
+	}
+	k.wakeHost(host)
+	return strconv.FormatInt(id, 10), true, nil
+}
+
+// hostRecordOf returns the HostRecord of state: the heard time, build and protocol of the host's stored heartbeat, and
+// its unsettled UpdateOrrery items.
+func hostRecordOf(state store.HostState) (*fleetv1.HostRecord, error) {
+	record := &fleetv1.HostRecord{Name: state.Host}
+	if state.Report != nil {
+		heartbeat := &fleetv1.Heartbeat{}
+		if err := proto.Unmarshal(state.Report.Heartbeat, heartbeat); err != nil {
+			return nil, fmt.Errorf("decode heartbeat of %s: %w", state.Host, err)
+		}
+		record.Heard = state.Report.Heard.Unix()
+		record.Build = heartbeat.GetBuild()
+		record.Protocol = heartbeat.GetProtocol()
+	}
+	for _, item := range state.Unsettled {
+		work, err := workOf(item)
+		if err != nil {
+			return nil, err
+		}
+		if update := work.GetUpdateOrrery(); update != nil {
+			record.Updates = append(record.Updates, &fleetv1.QueuedUpdate{
+				Id:          work.GetId(),
+				TargetBuild: update.GetTargetBuild(),
+			})
+		}
+	}
+	return record, nil
+}
+
+// workOf decodes the Work that item stores, with the id item takes in its inbox.
+func workOf(item store.InboxItem) (*fleetv1.Work, error) {
+	work := &fleetv1.Work{}
+	if err := proto.Unmarshal(item.Work, work); err != nil {
+		return nil, fmt.Errorf("decode work %d: %w", item.ID, err)
+	}
+	work.Id = strconv.FormatInt(item.ID, 10)
+	return work, nil
+}
+
+// workID parses an id that a Work or a Result names its item by, in decimal. The bool is false when id is not one.
+func workID(id string) (int64, bool) {
+	n, err := strconv.ParseInt(id, 10, 64)
+	return n, err == nil
+}

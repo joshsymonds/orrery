@@ -14607,6 +14607,42 @@ func (q *Queries) ListUnsettledInbox(ctx context.Context, host string) ([]HostIn
 	return items, nil
 }
 
+const listUnsettledInboxAll = `-- name: ListUnsettledInboxAll :many
+SELECT id, host, kind, work, queued, taken, settled, result FROM host_inbox WHERE settled IS NULL ORDER BY host, id
+`
+
+func (q *Queries) ListUnsettledInboxAll(ctx context.Context) ([]HostInbox, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettledInboxAll)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []HostInbox
+	for rows.Next() {
+		var i HostInbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.Host,
+			&i.Kind,
+			&i.Work,
+			&i.Queued,
+			&i.Taken,
+			&i.Settled,
+			&i.Result,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnsummarizedEpics = `-- name: ListUnsummarizedEpics :many
 SELECT id, repository, title, approved, intent, care, approach, release_then, checks, phase, created, changed, paused, parked, retried, base, branch, workflow, workflow_text, workflow_sha256, pause_source, stored_base, candidate, summary, phase_at, report_phase, report_shipped, report_not_shipped, report_why, closed_by, superseded_by, park_class, steerer, host, release_tag FROM epics WHERE summary = '' ORDER BY id
 `

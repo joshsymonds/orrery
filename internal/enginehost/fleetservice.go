@@ -33,7 +33,8 @@ type Keeper interface {
 	Take(ctx context.Context, host string, send func(*fleetv1.TakeResponse) error) error
 	// QueueUpdate queues an UpdateOrrery that installs target on host by running argv, and returns the item's id.
 	QueueUpdate(ctx context.Context, host, target string, argv []string) (id string, queued bool, err error)
-	// Hosts returns the record of each hosts.toml host, with the state it last reported and its unsettled items.
+	// Hosts returns the record of each host with a stored report or an unsettled item, with the state it last reported
+	// and its unsettled items.
 	Hosts(ctx context.Context) ([]*fleetv1.HostRecord, error)
 }
 
@@ -152,8 +153,8 @@ func (s *fleetService) WatchDesk(
 	}
 }
 
-// List returns each hosts.toml host with the state it last reported and its unsettled UpdateOrrery items, as the keeper
-// holds them.
+// List returns each host with a stored report or an unsettled item, with the state it last reported and its unsettled
+// UpdateOrrery items, as the keeper holds them.
 func (s *hostsService) List(
 	ctx context.Context,
 	_ *connect.Request[fleetv1.HostsListRequest],
