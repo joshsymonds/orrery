@@ -2,11 +2,7 @@ package enginehost
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
-	"github.com/joshsymonds/orrery/internal/engine/session"
-	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/store"
 )
@@ -27,25 +23,6 @@ type lossClass struct {
 type lostExit struct {
 	row   store.EngineRow
 	class lossClass
-}
-
-// noExitRecord reports whether ev ended with no exit record (see holder.ErrNoExitRecord). Such an exit is a loss, not a
-// failure: the holder wrote no record of how its child ended.
-func noExitRecord(ev session.Exited) bool {
-	return errors.Is(ev.ExitErr, holder.ErrNoExitRecord)
-}
-
-// classifyLoss returns how the exit ev of a session whose row was row before the exit is recorded. The session is
-// interrupted when its host went away with the record, which the error reports as HostGone, or when the row's host
-// reads unreachable now. Otherwise the host answered and the holder left no record, so the session is lost.
-func (m *Manager) classifyLoss(row store.EngineRow, ev session.Exited) lossClass {
-	var noRecord holder.NoExitRecordError
-	hostGone := errors.As(ev.ExitErr, &noRecord) && noRecord.HostGone
-	if hostGone || !m.rowReachable(row) {
-		reason := fmt.Sprintf("the host %s went away during the turn", row.Host)
-		return lossClass{state: stateInterrupted, reason: reason}
-	}
-	return lossClass{state: stateLost, reason: fmt.Sprintf("its holder ended with no exit record on %s", row.Host)}
 }
 
 // rowReachable reports whether the host row names reads reachable now. A host that names no host this controller runs
