@@ -112,14 +112,40 @@ func TestSessionItem(t *testing.T) {
 			wantOK: false,
 		},
 		{
-			name: "sub-agent tool call makes no item",
+			name: "sub-agent tool call is a tool item with its parent",
 			event: store.EngineEvent{
 				Seq:     5,
 				Kind:    store.EventEngineBlock,
 				At:      104,
 				Payload: `{"kind":"tool_call","role":"assistant","parentToolUseId":"toolu_agent","toolUseId":"toolu_1","name":"Read","input":"{\"file_path\":\"/x\"}"}`,
 			},
-			wantOK: false,
+			want: &orreryv1.ConversationItem{
+				Kind:   "tool",
+				Time:   104,
+				Tool:   "Read",
+				Input:  "/x",
+				Id:     "toolu_1",
+				Parent: "toolu_agent",
+			},
+			wantOK: true,
+		},
+		{
+			name: "sub-agent tool result is a result item with its parent",
+			event: store.EngineEvent{
+				Seq:     14,
+				Kind:    store.EventEngineBlock,
+				At:      113,
+				Payload: `{"kind":"tool_result","role":"user","parentToolUseId":"toolu_agent","toolUseId":"toolu_1","content":"exit 1","isError":true}`,
+			},
+			want: &orreryv1.ConversationItem{
+				Kind:   "result",
+				Time:   113,
+				Id:     "toolu_1",
+				Text:   "exit 1",
+				Error:  true,
+				Parent: "toolu_agent",
+			},
+			wantOK: true,
 		},
 		{
 			name: "thinking makes no item",

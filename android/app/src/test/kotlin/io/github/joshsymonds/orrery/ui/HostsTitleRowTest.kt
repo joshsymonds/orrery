@@ -20,8 +20,10 @@ private const val EPIC = "example-epic"
 private const val TASK = "task-a"
 private const val NOW = 1_700_000_000L
 
-// Each title row names its host in its "host-label" node. The rows are drawn from invented values, so no server or
-// clock is read: a row on two hosts names its own host, and a row on one host names the serving host.
+// Each title row names its host: an epic's, a step's and a task band's in its "host-label" node, and a conversation's head
+// after its project, as "on" and the host, while no machine's band names it (round 8, D7, audit 1 H7). The rows are drawn
+// from invented values, so no server or clock is read: a row on two hosts names its own host, and a row on one host names
+// the serving host.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
 class HostsTitleRowTest {
@@ -32,28 +34,28 @@ class HostsTitleRowTest {
     fun aTerminalPanesTitleRowNamesItsHostOnTwoHosts() {
         setHead(host = OTHER)
 
-        composeRule.onNodeWithTag("host-label").assertTextEquals(OTHER)
+        composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool · on $OTHER")
     }
 
     @Test
     fun aTerminalPanesTitleRowNamesItsHostOnOneHost() {
         setHead(host = SERVING)
 
-        composeRule.onNodeWithTag("host-label").assertTextEquals(SERVING)
+        composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool · on $SERVING")
     }
 
     @Test
     fun aHeadlessSessionsTitleRowNamesItsHostOnTwoHosts() {
         setHead(host = OTHER)
 
-        composeRule.onNodeWithTag("host-label").assertTextEquals(OTHER)
+        composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool · on $OTHER")
     }
 
     @Test
     fun aHeadlessSessionsTitleRowNamesItsHostOnOneHost() {
         setHead(host = SERVING)
 
-        composeRule.onNodeWithTag("host-label").assertTextEquals(SERVING)
+        composeRule.onNodeWithTag("head-dir").assertTextEquals("tidepool · on $SERVING")
     }
 
     @Test
@@ -128,13 +130,8 @@ class HostsTitleRowTest {
                 title = "Tide table cache warm-up",
                 context = null,
                 note = "",
-                goal = "",
-                lines = emptyList(),
-                asking = "",
-                badges = emptyList(),
                 fold = HeadFold.OPEN,
                 onBack = {},
-                onOpenEpic = {},
                 onHide = {},
                 onShow = {},
             )

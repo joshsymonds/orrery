@@ -320,6 +320,15 @@ type DesignLog struct {
 	Place   string
 }
 
+type DesignNoticesTold struct {
+	Design   string
+	Epic     string
+	Contract string
+	Question string
+	Step     string
+	Told     int64
+}
+
 type DesignQuestion struct {
 	Design         string
 	Seq            int64
@@ -435,6 +444,7 @@ type Epic struct {
 	ParkClass        string
 	Steerer          string
 	Host             string
+	ReleaseTag       string
 }
 
 type EpicAction struct {
@@ -1020,9 +1030,8 @@ type EvidenceArtifact struct {
 }
 
 type EvidenceBriefGatherer struct {
-	Run      string
-	Step     string
-	CrashEnd string
+	Run  string
+	Step string
 }
 
 type EvidenceCapture struct {
@@ -1049,6 +1058,7 @@ type EvidenceCapture struct {
 	Delivered    int64
 	Created      int64
 	Ended        int64
+	Started      int64
 }
 
 type EvidenceCaptureBrief struct {
@@ -1067,11 +1077,13 @@ type EvidenceCaptureFile struct {
 }
 
 type EvidenceGatherer struct {
-	Epic    string
-	Seq     int64
-	Step    string
-	Started int64
-	Ended   int64
+	Epic      string
+	Seq       int64
+	Step      string
+	Started   int64
+	Ended     int64
+	Progress  int64
+	EndReason string
 }
 
 type EvidenceRun struct {
@@ -1169,19 +1181,25 @@ type LlmAccount struct {
 }
 
 type NoticeHistory struct {
-	ID       int64
-	Pane     string
-	Session  string
-	Epic     string
-	Alert    string
-	State    string
-	Title    string
-	Body     string
-	Block    string
-	BlockRef string
-	Time     int64
-	Read     bool
-	Host     string
+	ID             int64
+	Pane           string
+	Session        string
+	Epic           string
+	Alert          string
+	State          string
+	Title          string
+	Body           string
+	Block          string
+	BlockRef       string
+	Time           int64
+	Read           bool
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+	Message        int64
 }
 
 type PaneSend struct {
@@ -1193,20 +1211,25 @@ type PaneSend struct {
 }
 
 type PendingNotice struct {
-	ID          int64
-	Pane        string
-	Session     string
-	State       string
-	Time        int64
-	Phase       string
-	Due         int64
-	DelayServed bool
-	WatchLogged bool
-	SourceKind  string
-	Source      []byte
-	Silent      bool
-	Epic        string
-	Host        string
+	ID             int64
+	Pane           string
+	Session        string
+	State          string
+	Time           int64
+	Phase          string
+	Due            int64
+	DelayServed    bool
+	WatchLogged    bool
+	SourceKind     string
+	Source         []byte
+	Silent         bool
+	Epic           string
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
 }
 
 type PendingNoticeID struct {

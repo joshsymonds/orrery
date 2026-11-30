@@ -156,8 +156,10 @@ type Session struct {
 	// The conversation's stored summary of what it is about and where it stands, at most two lines. For a pane, its
 	// @orrery_conversation_summary option.
 	ConversationSummary string `protobuf:"bytes,18,opt,name=conversation_summary,json=conversationSummary,proto3" json:"conversation_summary,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The row's context figure, read from its transcript; unset when none was read.
+	ContextFigure *ConversationContext `protobuf:"bytes,19,opt,name=context_figure,json=contextFigure,proto3" json:"context_figure,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -316,6 +318,13 @@ func (x *Session) GetConversationSummary() string {
 	return ""
 }
 
+func (x *Session) GetContextFigure() *ConversationContext {
+	if x != nil {
+		return x.ContextFigure
+	}
+	return nil
+}
+
 // ListHeadlessRequest asks for the headless sessions of the last 14 days. It has no fields.
 type ListHeadlessRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -448,8 +457,10 @@ type HeadlessSession struct {
 	Started int64 `protobuf:"varint,17,opt,name=started,proto3" json:"started,omitempty"`
 	// The conversation's stored summary of what it is about and where it stands, at most two lines.
 	ConversationSummary string `protobuf:"bytes,18,opt,name=conversation_summary,json=conversationSummary,proto3" json:"conversation_summary,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The row's context figure, read from its transcript; unset when none was read.
+	ContextFigure *ConversationContext `protobuf:"bytes,19,opt,name=context_figure,json=contextFigure,proto3" json:"context_figure,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *HeadlessSession) Reset() {
@@ -606,6 +617,13 @@ func (x *HeadlessSession) GetConversationSummary() string {
 		return x.ConversationSummary
 	}
 	return ""
+}
+
+func (x *HeadlessSession) GetContextFigure() *ConversationContext {
+	if x != nil {
+		return x.ContextFigure
+	}
+	return nil
 }
 
 // SessionsWatchConversationRequest asks for the conversation of one headless session. limit follows
@@ -4542,7 +4560,9 @@ type ConversationItem struct {
 	// recorded.
 	Client string `protobuf:"bytes,19,opt,name=client,proto3" json:"client,omitempty"`
 	// The stage record of the item, unset when the item carries none.
-	Design        *EngineDesign `protobuf:"bytes,20,opt,name=design,proto3" json:"design,omitempty"`
+	Design *EngineDesign `protobuf:"bytes,20,opt,name=design,proto3" json:"design,omitempty"`
+	// The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+	Parent        string `protobuf:"bytes,21,opt,name=parent,proto3" json:"parent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4715,6 +4735,13 @@ func (x *ConversationItem) GetDesign() *EngineDesign {
 		return x.Design
 	}
 	return nil
+}
+
+func (x *ConversationItem) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
 }
 
 // ConversationContext is the context figure of a conversation: its tokens out of the window they are measured
@@ -5302,7 +5329,8 @@ type ConversationState struct {
 	Interrupting bool `protobuf:"varint,8,opt,name=interrupting,proto3" json:"interrupting,omitempty"`
 	// The caller events held for the headless session, oldest first. Pane streams never set it.
 	Pending []*PendingEvent `protobuf:"bytes,9,rep,name=pending,proto3" json:"pending,omitempty"`
-	// The background tasks the headless session reported. Pane streams never set it.
+	// The background tasks the conversation reported: a headless session's from its events, and a pane stream's read from
+	// the pane's transcript.
 	Background []*BackgroundTask `protobuf:"bytes,10,rep,name=background,proto3" json:"background,omitempty"`
 	// The unix seconds of the engine_interrupt that makes interrupting true, and 0 when interrupting is false. Pane
 	// streams never set it.
@@ -7896,7 +7924,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\vListRequest\"P\n" +
 	"\fListResponse\x12.\n" +
 	"\bsessions\x18\x01 \x03(\v2\x12.orrery.v1.SessionR\bsessions\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x03R\x03seq\"\xe4\x03\n" +
+	"\x03seq\x18\x02 \x01(\x03R\x03seq\"\xab\x04\n" +
 	"\aSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x12\n" +
@@ -7918,10 +7946,11 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x05ended\x18\x0f \x01(\bR\x05ended\x12\x19\n" +
 	"\bended_at\x18\x10 \x01(\x03R\aendedAt\x12\x18\n" +
 	"\astarted\x18\x11 \x01(\x03R\astarted\x121\n" +
-	"\x14conversation_summary\x18\x12 \x01(\tR\x13conversationSummary\"\x15\n" +
+	"\x14conversation_summary\x18\x12 \x01(\tR\x13conversationSummary\x12E\n" +
+	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\"\x15\n" +
 	"\x13ListHeadlessRequest\"N\n" +
 	"\x14ListHeadlessResponse\x126\n" +
-	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xf6\x03\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1a.orrery.v1.HeadlessSessionR\bsessions\"\xbd\x04\n" +
 	"\x0fHeadlessSession\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x14\n" +
@@ -7941,7 +7970,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x04host\x18\x0f \x01(\tR\x04host\x12+\n" +
 	"\adesigns\x18\x10 \x03(\v2\x11.orrery.v1.DesignR\adesigns\x12\x18\n" +
 	"\astarted\x18\x11 \x01(\x03R\astarted\x121\n" +
-	"\x14conversation_summary\x18\x12 \x01(\tR\x13conversationSummary\"^\n" +
+	"\x14conversation_summary\x18\x12 \x01(\tR\x13conversationSummary\x12E\n" +
+	"\x0econtext_figure\x18\x13 \x01(\v2\x1e.orrery.v1.ConversationContextR\rcontextFigure\"^\n" +
 	" SessionsWatchConversationRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x14\n" +
@@ -8238,7 +8268,7 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x05items\x18\x02 \x03(\v2\x1b.orrery.v1.ConversationItemR\x05items\x12\x12\n" +
 	"\x04goal\x18\x03 \x01(\tR\x04goal\x123\n" +
 	"\awaiting\x18\x04 \x03(\v2\x19.orrery.v1.WaitingMessageR\awaiting\x128\n" +
-	"\acontext\x18\x05 \x01(\v2\x1e.orrery.v1.ConversationContextR\acontext\"\x91\x04\n" +
+	"\acontext\x18\x05 \x01(\v2\x1e.orrery.v1.ConversationContextR\acontext\"\xa9\x04\n" +
 	"\x10ConversationItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\x03R\x04time\x12\x12\n" +
@@ -8261,7 +8291,8 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x05added\x18\x11 \x01(\x03R\x05added\x12\x18\n" +
 	"\aremoved\x18\x12 \x01(\x03R\aremoved\x12\x16\n" +
 	"\x06client\x18\x13 \x01(\tR\x06client\x12/\n" +
-	"\x06design\x18\x14 \x01(\v2\x17.orrery.v1.EngineDesignR\x06design\"E\n" +
+	"\x06design\x18\x14 \x01(\v2\x17.orrery.v1.EngineDesignR\x06design\x12\x16\n" +
+	"\x06parent\x18\x15 \x01(\tR\x06parent\"E\n" +
 	"\x13ConversationContext\x12\x16\n" +
 	"\x06tokens\x18\x01 \x01(\x03R\x06tokens\x12\x16\n" +
 	"\x06window\x18\x02 \x01(\x03R\x06window\"T\n" +
@@ -8662,135 +8693,137 @@ var file_orrery_v1_orrery_proto_goTypes = []any{
 }
 var file_orrery_v1_orrery_proto_depIdxs = []int32{
 	2,   // 0: orrery.v1.ListResponse.sessions:type_name -> orrery.v1.Session
-	5,   // 1: orrery.v1.ListHeadlessResponse.sessions:type_name -> orrery.v1.HeadlessSession
-	109, // 2: orrery.v1.HeadlessSession.designs:type_name -> orrery.v1.Design
-	59,  // 3: orrery.v1.SessionsWatchConversationResponse.items:type_name -> orrery.v1.ConversationItem
-	68,  // 4: orrery.v1.SessionsWatchConversationResponse.state:type_name -> orrery.v1.ConversationState
-	50,  // 5: orrery.v1.SessionsWatchConversationResponse.unfinished:type_name -> orrery.v1.EngineText
-	8,   // 6: orrery.v1.SessionsWatchConversationResponse.queued:type_name -> orrery.v1.QueuedMessage
-	59,  // 7: orrery.v1.SessionsOlderResponse.items:type_name -> orrery.v1.ConversationItem
-	14,  // 8: orrery.v1.WatchResponse.session_added:type_name -> orrery.v1.SessionAdded
-	15,  // 9: orrery.v1.WatchResponse.session_changed:type_name -> orrery.v1.SessionChanged
-	16,  // 10: orrery.v1.WatchResponse.session_removed:type_name -> orrery.v1.SessionRemoved
-	41,  // 11: orrery.v1.WatchResponse.engine_added:type_name -> orrery.v1.EngineAdded
-	42,  // 12: orrery.v1.WatchResponse.engine_changed:type_name -> orrery.v1.EngineChanged
-	43,  // 13: orrery.v1.WatchResponse.engine_prompt:type_name -> orrery.v1.EnginePrompt
-	44,  // 14: orrery.v1.WatchResponse.engine_block:type_name -> orrery.v1.EngineBlock
-	45,  // 15: orrery.v1.WatchResponse.engine_request:type_name -> orrery.v1.EngineRequest
-	46,  // 16: orrery.v1.WatchResponse.engine_request_canceled:type_name -> orrery.v1.EngineRequestCanceled
-	47,  // 17: orrery.v1.WatchResponse.engine_turn_ended:type_name -> orrery.v1.EngineTurnEnded
-	50,  // 18: orrery.v1.WatchResponse.engine_text:type_name -> orrery.v1.EngineText
-	48,  // 19: orrery.v1.WatchResponse.engine_interrupt:type_name -> orrery.v1.EngineInterrupt
-	49,  // 20: orrery.v1.WatchResponse.engine_task:type_name -> orrery.v1.EngineTask
-	110, // 21: orrery.v1.EngineDesign.maker:type_name -> orrery.v1.RecordMaker
-	54,  // 22: orrery.v1.PanesListResponse.panes:type_name -> orrery.v1.Pane
-	59,  // 23: orrery.v1.ConversationResponse.items:type_name -> orrery.v1.ConversationItem
-	61,  // 24: orrery.v1.ConversationResponse.waiting:type_name -> orrery.v1.WaitingMessage
-	60,  // 25: orrery.v1.ConversationResponse.context:type_name -> orrery.v1.ConversationContext
-	70,  // 26: orrery.v1.ConversationItem.step_facts:type_name -> orrery.v1.StepFacts
-	51,  // 27: orrery.v1.ConversationItem.design:type_name -> orrery.v1.EngineDesign
-	59,  // 28: orrery.v1.WatchConversationResponse.items:type_name -> orrery.v1.ConversationItem
-	68,  // 29: orrery.v1.WatchConversationResponse.state:type_name -> orrery.v1.ConversationState
-	50,  // 30: orrery.v1.WatchConversationResponse.unfinished:type_name -> orrery.v1.EngineText
-	59,  // 31: orrery.v1.OlderResponse.items:type_name -> orrery.v1.ConversationItem
-	61,  // 32: orrery.v1.ConversationState.waiting:type_name -> orrery.v1.WaitingMessage
-	60,  // 33: orrery.v1.ConversationState.context:type_name -> orrery.v1.ConversationContext
-	54,  // 34: orrery.v1.ConversationState.pane:type_name -> orrery.v1.Pane
-	5,   // 35: orrery.v1.ConversationState.session:type_name -> orrery.v1.HeadlessSession
-	11,  // 36: orrery.v1.ConversationState.request:type_name -> orrery.v1.OpenRequest
-	69,  // 37: orrery.v1.ConversationState.pending:type_name -> orrery.v1.PendingEvent
-	71,  // 38: orrery.v1.ConversationState.background:type_name -> orrery.v1.BackgroundTask
-	70,  // 39: orrery.v1.PendingEvent.step_facts:type_name -> orrery.v1.StepFacts
-	51,  // 40: orrery.v1.PendingEvent.design:type_name -> orrery.v1.EngineDesign
-	51,  // 41: orrery.v1.BackgroundTask.design:type_name -> orrery.v1.EngineDesign
-	82,  // 42: orrery.v1.HostStatusResponse.stats:type_name -> orrery.v1.HostStat
-	83,  // 43: orrery.v1.HostStatusResponse.hosts:type_name -> orrery.v1.HostEntry
-	90,  // 44: orrery.v1.AskResponse.rows:type_name -> orrery.v1.PickerRow
-	95,  // 45: orrery.v1.ProposeResponse.proposals:type_name -> orrery.v1.StartProposal
-	98,  // 46: orrery.v1.PoolsStatusResponse.pools:type_name -> orrery.v1.PoolStatus
-	102, // 47: orrery.v1.PoolsStatusResponse.holds:type_name -> orrery.v1.PoolHold
-	99,  // 48: orrery.v1.PoolStatus.members:type_name -> orrery.v1.PoolMemberStatus
-	101, // 49: orrery.v1.PoolStatus.waiters:type_name -> orrery.v1.PoolWaiter
-	100, // 50: orrery.v1.PoolMemberStatus.holder:type_name -> orrery.v1.PoolHolder
-	0,   // 51: orrery.v1.Sessions.List:input_type -> orrery.v1.ListRequest
-	3,   // 52: orrery.v1.Sessions.ListHeadless:input_type -> orrery.v1.ListHeadlessRequest
-	6,   // 53: orrery.v1.Sessions.WatchConversation:input_type -> orrery.v1.SessionsWatchConversationRequest
-	9,   // 54: orrery.v1.Sessions.Older:input_type -> orrery.v1.SessionsOlderRequest
-	12,  // 55: orrery.v1.Events.Watch:input_type -> orrery.v1.WatchRequest
-	17,  // 56: orrery.v1.Control.Start:input_type -> orrery.v1.StartRequest
-	19,  // 57: orrery.v1.Control.Say:input_type -> orrery.v1.SayRequest
-	21,  // 58: orrery.v1.Control.Answer:input_type -> orrery.v1.AnswerRequest
-	23,  // 59: orrery.v1.Control.Interrupt:input_type -> orrery.v1.InterruptRequest
-	25,  // 60: orrery.v1.Control.Decline:input_type -> orrery.v1.DeclineRequest
-	27,  // 61: orrery.v1.Control.Stop:input_type -> orrery.v1.StopRequest
-	29,  // 62: orrery.v1.Control.Seen:input_type -> orrery.v1.SeenRequest
-	31,  // 63: orrery.v1.Control.Resume:input_type -> orrery.v1.ResumeRequest
-	33,  // 64: orrery.v1.Control.Withdraw:input_type -> orrery.v1.WithdrawRequest
-	35,  // 65: orrery.v1.Control.NotNow:input_type -> orrery.v1.NotNowRequest
-	37,  // 66: orrery.v1.Control.BringBack:input_type -> orrery.v1.BringBackRequest
-	39,  // 67: orrery.v1.Control.Rename:input_type -> orrery.v1.RenameRequest
-	52,  // 68: orrery.v1.Panes.List:input_type -> orrery.v1.PanesListRequest
-	55,  // 69: orrery.v1.Panes.Screen:input_type -> orrery.v1.ScreenRequest
-	57,  // 70: orrery.v1.Panes.Conversation:input_type -> orrery.v1.ConversationRequest
-	72,  // 71: orrery.v1.Panes.SendText:input_type -> orrery.v1.SendTextRequest
-	74,  // 72: orrery.v1.Panes.SendKeys:input_type -> orrery.v1.SendKeysRequest
-	76,  // 73: orrery.v1.Panes.MarkSeen:input_type -> orrery.v1.MarkSeenRequest
-	78,  // 74: orrery.v1.Panes.PullQueued:input_type -> orrery.v1.PullQueuedRequest
-	62,  // 75: orrery.v1.Panes.WatchConversation:input_type -> orrery.v1.WatchConversationRequest
-	64,  // 76: orrery.v1.Panes.Older:input_type -> orrery.v1.OlderRequest
-	66,  // 77: orrery.v1.Panes.Rename:input_type -> orrery.v1.PanesRenameRequest
-	80,  // 78: orrery.v1.Host.Status:input_type -> orrery.v1.HostStatusRequest
-	107, // 79: orrery.v1.Presence.Report:input_type -> orrery.v1.PresenceReportRequest
-	84,  // 80: orrery.v1.Push.Register:input_type -> orrery.v1.RegisterRequest
-	86,  // 81: orrery.v1.Push.Unregister:input_type -> orrery.v1.UnregisterRequest
-	88,  // 82: orrery.v1.Picker.Ask:input_type -> orrery.v1.AskRequest
-	91,  // 83: orrery.v1.Picker.Run:input_type -> orrery.v1.RunRequest
-	93,  // 84: orrery.v1.Picker.Propose:input_type -> orrery.v1.ProposeRequest
-	96,  // 85: orrery.v1.Pools.Status:input_type -> orrery.v1.PoolsStatusRequest
-	103, // 86: orrery.v1.Pools.Hold:input_type -> orrery.v1.PoolsHoldRequest
-	105, // 87: orrery.v1.Pools.Free:input_type -> orrery.v1.PoolsFreeRequest
-	1,   // 88: orrery.v1.Sessions.List:output_type -> orrery.v1.ListResponse
-	4,   // 89: orrery.v1.Sessions.ListHeadless:output_type -> orrery.v1.ListHeadlessResponse
-	7,   // 90: orrery.v1.Sessions.WatchConversation:output_type -> orrery.v1.SessionsWatchConversationResponse
-	10,  // 91: orrery.v1.Sessions.Older:output_type -> orrery.v1.SessionsOlderResponse
-	13,  // 92: orrery.v1.Events.Watch:output_type -> orrery.v1.WatchResponse
-	18,  // 93: orrery.v1.Control.Start:output_type -> orrery.v1.StartResponse
-	20,  // 94: orrery.v1.Control.Say:output_type -> orrery.v1.SayResponse
-	22,  // 95: orrery.v1.Control.Answer:output_type -> orrery.v1.AnswerResponse
-	24,  // 96: orrery.v1.Control.Interrupt:output_type -> orrery.v1.InterruptResponse
-	26,  // 97: orrery.v1.Control.Decline:output_type -> orrery.v1.DeclineResponse
-	28,  // 98: orrery.v1.Control.Stop:output_type -> orrery.v1.StopResponse
-	30,  // 99: orrery.v1.Control.Seen:output_type -> orrery.v1.SeenResponse
-	32,  // 100: orrery.v1.Control.Resume:output_type -> orrery.v1.ResumeResponse
-	34,  // 101: orrery.v1.Control.Withdraw:output_type -> orrery.v1.WithdrawResponse
-	36,  // 102: orrery.v1.Control.NotNow:output_type -> orrery.v1.NotNowResponse
-	38,  // 103: orrery.v1.Control.BringBack:output_type -> orrery.v1.BringBackResponse
-	40,  // 104: orrery.v1.Control.Rename:output_type -> orrery.v1.RenameResponse
-	53,  // 105: orrery.v1.Panes.List:output_type -> orrery.v1.PanesListResponse
-	56,  // 106: orrery.v1.Panes.Screen:output_type -> orrery.v1.ScreenResponse
-	58,  // 107: orrery.v1.Panes.Conversation:output_type -> orrery.v1.ConversationResponse
-	73,  // 108: orrery.v1.Panes.SendText:output_type -> orrery.v1.SendTextResponse
-	75,  // 109: orrery.v1.Panes.SendKeys:output_type -> orrery.v1.SendKeysResponse
-	77,  // 110: orrery.v1.Panes.MarkSeen:output_type -> orrery.v1.MarkSeenResponse
-	79,  // 111: orrery.v1.Panes.PullQueued:output_type -> orrery.v1.PullQueuedResponse
-	63,  // 112: orrery.v1.Panes.WatchConversation:output_type -> orrery.v1.WatchConversationResponse
-	65,  // 113: orrery.v1.Panes.Older:output_type -> orrery.v1.OlderResponse
-	67,  // 114: orrery.v1.Panes.Rename:output_type -> orrery.v1.PanesRenameResponse
-	81,  // 115: orrery.v1.Host.Status:output_type -> orrery.v1.HostStatusResponse
-	108, // 116: orrery.v1.Presence.Report:output_type -> orrery.v1.PresenceReportResponse
-	85,  // 117: orrery.v1.Push.Register:output_type -> orrery.v1.RegisterResponse
-	87,  // 118: orrery.v1.Push.Unregister:output_type -> orrery.v1.UnregisterResponse
-	89,  // 119: orrery.v1.Picker.Ask:output_type -> orrery.v1.AskResponse
-	92,  // 120: orrery.v1.Picker.Run:output_type -> orrery.v1.RunResponse
-	94,  // 121: orrery.v1.Picker.Propose:output_type -> orrery.v1.ProposeResponse
-	97,  // 122: orrery.v1.Pools.Status:output_type -> orrery.v1.PoolsStatusResponse
-	104, // 123: orrery.v1.Pools.Hold:output_type -> orrery.v1.PoolsHoldResponse
-	106, // 124: orrery.v1.Pools.Free:output_type -> orrery.v1.PoolsFreeResponse
-	88,  // [88:125] is the sub-list for method output_type
-	51,  // [51:88] is the sub-list for method input_type
-	51,  // [51:51] is the sub-list for extension type_name
-	51,  // [51:51] is the sub-list for extension extendee
-	0,   // [0:51] is the sub-list for field type_name
+	60,  // 1: orrery.v1.Session.context_figure:type_name -> orrery.v1.ConversationContext
+	5,   // 2: orrery.v1.ListHeadlessResponse.sessions:type_name -> orrery.v1.HeadlessSession
+	109, // 3: orrery.v1.HeadlessSession.designs:type_name -> orrery.v1.Design
+	60,  // 4: orrery.v1.HeadlessSession.context_figure:type_name -> orrery.v1.ConversationContext
+	59,  // 5: orrery.v1.SessionsWatchConversationResponse.items:type_name -> orrery.v1.ConversationItem
+	68,  // 6: orrery.v1.SessionsWatchConversationResponse.state:type_name -> orrery.v1.ConversationState
+	50,  // 7: orrery.v1.SessionsWatchConversationResponse.unfinished:type_name -> orrery.v1.EngineText
+	8,   // 8: orrery.v1.SessionsWatchConversationResponse.queued:type_name -> orrery.v1.QueuedMessage
+	59,  // 9: orrery.v1.SessionsOlderResponse.items:type_name -> orrery.v1.ConversationItem
+	14,  // 10: orrery.v1.WatchResponse.session_added:type_name -> orrery.v1.SessionAdded
+	15,  // 11: orrery.v1.WatchResponse.session_changed:type_name -> orrery.v1.SessionChanged
+	16,  // 12: orrery.v1.WatchResponse.session_removed:type_name -> orrery.v1.SessionRemoved
+	41,  // 13: orrery.v1.WatchResponse.engine_added:type_name -> orrery.v1.EngineAdded
+	42,  // 14: orrery.v1.WatchResponse.engine_changed:type_name -> orrery.v1.EngineChanged
+	43,  // 15: orrery.v1.WatchResponse.engine_prompt:type_name -> orrery.v1.EnginePrompt
+	44,  // 16: orrery.v1.WatchResponse.engine_block:type_name -> orrery.v1.EngineBlock
+	45,  // 17: orrery.v1.WatchResponse.engine_request:type_name -> orrery.v1.EngineRequest
+	46,  // 18: orrery.v1.WatchResponse.engine_request_canceled:type_name -> orrery.v1.EngineRequestCanceled
+	47,  // 19: orrery.v1.WatchResponse.engine_turn_ended:type_name -> orrery.v1.EngineTurnEnded
+	50,  // 20: orrery.v1.WatchResponse.engine_text:type_name -> orrery.v1.EngineText
+	48,  // 21: orrery.v1.WatchResponse.engine_interrupt:type_name -> orrery.v1.EngineInterrupt
+	49,  // 22: orrery.v1.WatchResponse.engine_task:type_name -> orrery.v1.EngineTask
+	110, // 23: orrery.v1.EngineDesign.maker:type_name -> orrery.v1.RecordMaker
+	54,  // 24: orrery.v1.PanesListResponse.panes:type_name -> orrery.v1.Pane
+	59,  // 25: orrery.v1.ConversationResponse.items:type_name -> orrery.v1.ConversationItem
+	61,  // 26: orrery.v1.ConversationResponse.waiting:type_name -> orrery.v1.WaitingMessage
+	60,  // 27: orrery.v1.ConversationResponse.context:type_name -> orrery.v1.ConversationContext
+	70,  // 28: orrery.v1.ConversationItem.step_facts:type_name -> orrery.v1.StepFacts
+	51,  // 29: orrery.v1.ConversationItem.design:type_name -> orrery.v1.EngineDesign
+	59,  // 30: orrery.v1.WatchConversationResponse.items:type_name -> orrery.v1.ConversationItem
+	68,  // 31: orrery.v1.WatchConversationResponse.state:type_name -> orrery.v1.ConversationState
+	50,  // 32: orrery.v1.WatchConversationResponse.unfinished:type_name -> orrery.v1.EngineText
+	59,  // 33: orrery.v1.OlderResponse.items:type_name -> orrery.v1.ConversationItem
+	61,  // 34: orrery.v1.ConversationState.waiting:type_name -> orrery.v1.WaitingMessage
+	60,  // 35: orrery.v1.ConversationState.context:type_name -> orrery.v1.ConversationContext
+	54,  // 36: orrery.v1.ConversationState.pane:type_name -> orrery.v1.Pane
+	5,   // 37: orrery.v1.ConversationState.session:type_name -> orrery.v1.HeadlessSession
+	11,  // 38: orrery.v1.ConversationState.request:type_name -> orrery.v1.OpenRequest
+	69,  // 39: orrery.v1.ConversationState.pending:type_name -> orrery.v1.PendingEvent
+	71,  // 40: orrery.v1.ConversationState.background:type_name -> orrery.v1.BackgroundTask
+	70,  // 41: orrery.v1.PendingEvent.step_facts:type_name -> orrery.v1.StepFacts
+	51,  // 42: orrery.v1.PendingEvent.design:type_name -> orrery.v1.EngineDesign
+	51,  // 43: orrery.v1.BackgroundTask.design:type_name -> orrery.v1.EngineDesign
+	82,  // 44: orrery.v1.HostStatusResponse.stats:type_name -> orrery.v1.HostStat
+	83,  // 45: orrery.v1.HostStatusResponse.hosts:type_name -> orrery.v1.HostEntry
+	90,  // 46: orrery.v1.AskResponse.rows:type_name -> orrery.v1.PickerRow
+	95,  // 47: orrery.v1.ProposeResponse.proposals:type_name -> orrery.v1.StartProposal
+	98,  // 48: orrery.v1.PoolsStatusResponse.pools:type_name -> orrery.v1.PoolStatus
+	102, // 49: orrery.v1.PoolsStatusResponse.holds:type_name -> orrery.v1.PoolHold
+	99,  // 50: orrery.v1.PoolStatus.members:type_name -> orrery.v1.PoolMemberStatus
+	101, // 51: orrery.v1.PoolStatus.waiters:type_name -> orrery.v1.PoolWaiter
+	100, // 52: orrery.v1.PoolMemberStatus.holder:type_name -> orrery.v1.PoolHolder
+	0,   // 53: orrery.v1.Sessions.List:input_type -> orrery.v1.ListRequest
+	3,   // 54: orrery.v1.Sessions.ListHeadless:input_type -> orrery.v1.ListHeadlessRequest
+	6,   // 55: orrery.v1.Sessions.WatchConversation:input_type -> orrery.v1.SessionsWatchConversationRequest
+	9,   // 56: orrery.v1.Sessions.Older:input_type -> orrery.v1.SessionsOlderRequest
+	12,  // 57: orrery.v1.Events.Watch:input_type -> orrery.v1.WatchRequest
+	17,  // 58: orrery.v1.Control.Start:input_type -> orrery.v1.StartRequest
+	19,  // 59: orrery.v1.Control.Say:input_type -> orrery.v1.SayRequest
+	21,  // 60: orrery.v1.Control.Answer:input_type -> orrery.v1.AnswerRequest
+	23,  // 61: orrery.v1.Control.Interrupt:input_type -> orrery.v1.InterruptRequest
+	25,  // 62: orrery.v1.Control.Decline:input_type -> orrery.v1.DeclineRequest
+	27,  // 63: orrery.v1.Control.Stop:input_type -> orrery.v1.StopRequest
+	29,  // 64: orrery.v1.Control.Seen:input_type -> orrery.v1.SeenRequest
+	31,  // 65: orrery.v1.Control.Resume:input_type -> orrery.v1.ResumeRequest
+	33,  // 66: orrery.v1.Control.Withdraw:input_type -> orrery.v1.WithdrawRequest
+	35,  // 67: orrery.v1.Control.NotNow:input_type -> orrery.v1.NotNowRequest
+	37,  // 68: orrery.v1.Control.BringBack:input_type -> orrery.v1.BringBackRequest
+	39,  // 69: orrery.v1.Control.Rename:input_type -> orrery.v1.RenameRequest
+	52,  // 70: orrery.v1.Panes.List:input_type -> orrery.v1.PanesListRequest
+	55,  // 71: orrery.v1.Panes.Screen:input_type -> orrery.v1.ScreenRequest
+	57,  // 72: orrery.v1.Panes.Conversation:input_type -> orrery.v1.ConversationRequest
+	72,  // 73: orrery.v1.Panes.SendText:input_type -> orrery.v1.SendTextRequest
+	74,  // 74: orrery.v1.Panes.SendKeys:input_type -> orrery.v1.SendKeysRequest
+	76,  // 75: orrery.v1.Panes.MarkSeen:input_type -> orrery.v1.MarkSeenRequest
+	78,  // 76: orrery.v1.Panes.PullQueued:input_type -> orrery.v1.PullQueuedRequest
+	62,  // 77: orrery.v1.Panes.WatchConversation:input_type -> orrery.v1.WatchConversationRequest
+	64,  // 78: orrery.v1.Panes.Older:input_type -> orrery.v1.OlderRequest
+	66,  // 79: orrery.v1.Panes.Rename:input_type -> orrery.v1.PanesRenameRequest
+	80,  // 80: orrery.v1.Host.Status:input_type -> orrery.v1.HostStatusRequest
+	107, // 81: orrery.v1.Presence.Report:input_type -> orrery.v1.PresenceReportRequest
+	84,  // 82: orrery.v1.Push.Register:input_type -> orrery.v1.RegisterRequest
+	86,  // 83: orrery.v1.Push.Unregister:input_type -> orrery.v1.UnregisterRequest
+	88,  // 84: orrery.v1.Picker.Ask:input_type -> orrery.v1.AskRequest
+	91,  // 85: orrery.v1.Picker.Run:input_type -> orrery.v1.RunRequest
+	93,  // 86: orrery.v1.Picker.Propose:input_type -> orrery.v1.ProposeRequest
+	96,  // 87: orrery.v1.Pools.Status:input_type -> orrery.v1.PoolsStatusRequest
+	103, // 88: orrery.v1.Pools.Hold:input_type -> orrery.v1.PoolsHoldRequest
+	105, // 89: orrery.v1.Pools.Free:input_type -> orrery.v1.PoolsFreeRequest
+	1,   // 90: orrery.v1.Sessions.List:output_type -> orrery.v1.ListResponse
+	4,   // 91: orrery.v1.Sessions.ListHeadless:output_type -> orrery.v1.ListHeadlessResponse
+	7,   // 92: orrery.v1.Sessions.WatchConversation:output_type -> orrery.v1.SessionsWatchConversationResponse
+	10,  // 93: orrery.v1.Sessions.Older:output_type -> orrery.v1.SessionsOlderResponse
+	13,  // 94: orrery.v1.Events.Watch:output_type -> orrery.v1.WatchResponse
+	18,  // 95: orrery.v1.Control.Start:output_type -> orrery.v1.StartResponse
+	20,  // 96: orrery.v1.Control.Say:output_type -> orrery.v1.SayResponse
+	22,  // 97: orrery.v1.Control.Answer:output_type -> orrery.v1.AnswerResponse
+	24,  // 98: orrery.v1.Control.Interrupt:output_type -> orrery.v1.InterruptResponse
+	26,  // 99: orrery.v1.Control.Decline:output_type -> orrery.v1.DeclineResponse
+	28,  // 100: orrery.v1.Control.Stop:output_type -> orrery.v1.StopResponse
+	30,  // 101: orrery.v1.Control.Seen:output_type -> orrery.v1.SeenResponse
+	32,  // 102: orrery.v1.Control.Resume:output_type -> orrery.v1.ResumeResponse
+	34,  // 103: orrery.v1.Control.Withdraw:output_type -> orrery.v1.WithdrawResponse
+	36,  // 104: orrery.v1.Control.NotNow:output_type -> orrery.v1.NotNowResponse
+	38,  // 105: orrery.v1.Control.BringBack:output_type -> orrery.v1.BringBackResponse
+	40,  // 106: orrery.v1.Control.Rename:output_type -> orrery.v1.RenameResponse
+	53,  // 107: orrery.v1.Panes.List:output_type -> orrery.v1.PanesListResponse
+	56,  // 108: orrery.v1.Panes.Screen:output_type -> orrery.v1.ScreenResponse
+	58,  // 109: orrery.v1.Panes.Conversation:output_type -> orrery.v1.ConversationResponse
+	73,  // 110: orrery.v1.Panes.SendText:output_type -> orrery.v1.SendTextResponse
+	75,  // 111: orrery.v1.Panes.SendKeys:output_type -> orrery.v1.SendKeysResponse
+	77,  // 112: orrery.v1.Panes.MarkSeen:output_type -> orrery.v1.MarkSeenResponse
+	79,  // 113: orrery.v1.Panes.PullQueued:output_type -> orrery.v1.PullQueuedResponse
+	63,  // 114: orrery.v1.Panes.WatchConversation:output_type -> orrery.v1.WatchConversationResponse
+	65,  // 115: orrery.v1.Panes.Older:output_type -> orrery.v1.OlderResponse
+	67,  // 116: orrery.v1.Panes.Rename:output_type -> orrery.v1.PanesRenameResponse
+	81,  // 117: orrery.v1.Host.Status:output_type -> orrery.v1.HostStatusResponse
+	108, // 118: orrery.v1.Presence.Report:output_type -> orrery.v1.PresenceReportResponse
+	85,  // 119: orrery.v1.Push.Register:output_type -> orrery.v1.RegisterResponse
+	87,  // 120: orrery.v1.Push.Unregister:output_type -> orrery.v1.UnregisterResponse
+	89,  // 121: orrery.v1.Picker.Ask:output_type -> orrery.v1.AskResponse
+	92,  // 122: orrery.v1.Picker.Run:output_type -> orrery.v1.RunResponse
+	94,  // 123: orrery.v1.Picker.Propose:output_type -> orrery.v1.ProposeResponse
+	97,  // 124: orrery.v1.Pools.Status:output_type -> orrery.v1.PoolsStatusResponse
+	104, // 125: orrery.v1.Pools.Hold:output_type -> orrery.v1.PoolsHoldResponse
+	106, // 126: orrery.v1.Pools.Free:output_type -> orrery.v1.PoolsFreeResponse
+	90,  // [90:127] is the sub-list for method output_type
+	53,  // [53:90] is the sub-list for method input_type
+	53,  // [53:53] is the sub-list for extension type_name
+	53,  // [53:53] is the sub-list for extension extendee
+	0,   // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_orrery_proto_init() }

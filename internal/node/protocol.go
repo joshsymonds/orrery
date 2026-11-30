@@ -66,6 +66,10 @@ const (
 	// controller sends nothing after the request, so the run ends with the connection: the agent kills git once the
 	// controller's connection closes, as Local kills git when its ctx ends.
 	OpGit Op = "git"
+	// OpCommand runs the request's Command as one argv in its Dir, with no shell, and answers with the run's Command result.
+	// The controller sends nothing after the request, so the run ends with the connection: the agent kills the program once
+	// the controller's connection closes, as Local kills a command when its ctx ends.
+	OpCommand Op = "command"
 	// OpFile runs the one file-system method the request's File names, and answers with its File result.
 	OpFile Op = "file"
 	// OpGateLaunch starts the child that the request's Gate describes under a holder, as hostexec.Host.Launch does. Its
@@ -145,6 +149,8 @@ type Request struct {
 	Text string `json:"text,omitempty"`
 	// Git is the git run that a git op makes.
 	Git *GitSpec `json:"git,omitempty"`
+	// Command is the program run that a command op makes.
+	Command *CommandSpec `json:"command,omitempty"`
 	// File is the file-system method that a file op calls.
 	File *FileSpec `json:"file,omitempty"`
 	// Gate is the child that a gate-launch op starts.
@@ -173,6 +179,12 @@ type GitSpec struct {
 	Remote bool `json:"remote,omitempty"`
 	// WaitDelay is the bound on the run's wait after its ctx ends, as hostexec.GitCall.WaitDelay is. Zero is no bound.
 	WaitDelay time.Duration `json:"waitDelay,omitempty"`
+}
+
+// CommandSpec is the program run that a command op makes: the argv Argv in Dir, as hostexec.CommandCall describes it.
+type CommandSpec struct {
+	Dir  string   `json:"dir"`
+	Argv []string `json:"argv"`
 }
 
 // FileSpec is the file-system method that a file op calls. Op names the method, and the other fields are the arguments
@@ -233,6 +245,8 @@ type Response struct {
 	Woke bool `json:"woke,omitempty"`
 	// Git is the result of a git op.
 	Git *GitResult `json:"git,omitempty"`
+	// Command is the result of a command op.
+	Command *CommandResult `json:"command,omitempty"`
 	// File is the result of a file op.
 	File *FileResult `json:"file,omitempty"`
 	// Alive reports whether a process-alive or holder-alive op found its process or holder alive.
@@ -242,6 +256,15 @@ type Response struct {
 // GitResult is the result of a git op: what git wrote and how it ended. Started is false when git could not start, and
 // then ExitCode, Stdout and Stderr are empty.
 type GitResult struct {
+	Started  bool   `json:"started"`
+	ExitCode int    `json:"exitCode"`
+	Stdout   []byte `json:"stdout,omitempty"`
+	Stderr   []byte `json:"stderr,omitempty"`
+}
+
+// CommandResult is the result of a command op: what the program wrote and how it ended. Started is false when the program
+// could not start, and then ExitCode, Stdout and Stderr are empty.
+type CommandResult struct {
 	Started  bool   `json:"started"`
 	ExitCode int    `json:"exitCode"`
 	Stdout   []byte `json:"stdout,omitempty"`

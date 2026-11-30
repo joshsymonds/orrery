@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import io.github.joshsymonds.orrery.api.HostStat
 import io.github.joshsymonds.orrery.mainThreadAndroidComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -22,16 +23,19 @@ import org.robolectric.annotation.GraphicsMode
 
 private const val HEAD_TAG = "head"
 private const val TITLE_TAG = "head-title"
-private const val HOST_METERS_TAG = "host-meters"
-private const val BAND_TAG = "band"
-private const val BAND_GOAL_TAG = "band-goal"
-private const val BAND_HIDE_TAG = "band-hide"
-private const val COMPACT_TAG = "compact-head"
-private const val ASKING_TAG = "compact-asking"
+private const val MACHINE_TAG = "machine-band"
 private const val MORE_TAG = "head-more"
 private const val MENU_HIDE_TAG = "head-menu-hide"
-private const val RUN_LINE_TAG = "band-line:epic-one"
+private const val MENU_SHOW_TAG = "head-menu-show"
+private const val MENU_MACHINE_TAG = "head-menu-machine"
+private const val MENU_ARCHIVE_TAG = "head-menu-archive"
 
+/**
+ * The phone's head by its fold (round 8, D9; audit 1 H1, H2, H5, H13): open, the title row and the machine's band; folded,
+ * the title row alone, with no line of asks or badges under it and no control of its own to show it again. More holds
+ * Find, Hide or Show the machine, Archive when it is offered, and Hide the header while open or Show the header while
+ * folded.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -39,19 +43,23 @@ class PhoneHeadViewTest {
     @get:Rule
     val composeRule = mainThreadAndroidComposeRule<ComponentActivity>()
 
-    private val lines = listOf(
-        AskLine(epicId = "epic-one", slug = "rota-export", text = "asks: Bump the embedded tz database?", way = AskWay.ANSWER),
-    )
-    private val badges = listOf(
-        HeadBadge(key = "epic-one", label = "rota", count = 0, asks = true),
-        HeadBadge(key = "agents", label = "agents", count = 2, asks = false),
+    private val machine = MachineView(
+        host = "halyard",
+        stats = listOf(
+            HostStat("cpu", "12%", 12.0, "ok"),
+            HostStat("ram", "18G", 56.0, "ok"),
+            HostStat("disk", "49%", 49.0, "ok"),
+            HostStat("net", "↓1M ↑298K", null, "ok"),
+        ),
+        down = false,
     )
 
-    private var openedEpics = mutableListOf<String>()
     private var hides = 0
     private var shows = 0
+    private var machineToggles = 0
+    private var archives = 0
 
-    private fun setHead(fold: HeadFold, asking: String = "") {
+    private fun setHead(fold: HeadFold, machineShown: Boolean = true, archive: Boolean = false) {
         composeRule.setContent {
             MaterialTheme {
                 Head(
@@ -60,15 +68,16 @@ class PhoneHeadViewTest {
                     title = "Tide table cache warm-up",
                     context = null,
                     note = "",
-                    goal = "Every port’s tide table is cached through December 17.",
-                    lines = lines,
-                    asking = asking,
-                    badges = badges,
                     fold = fold,
                     onBack = {},
-                    onOpenEpic = { openedEpics += it },
                     onHide = { hides++ },
                     onShow = { shows++ },
+                    machine = machine,
+                    menu = HeadMenu(
+                        machineShown = machineShown,
+                        onToggleMachine = { machineToggles++ },
+                        onArchive = if (archive) ({ archives++ }) else null,
+                    ),
                 )
             }
         }
@@ -76,81 +85,111 @@ class PhoneHeadViewTest {
 
     private fun stateIs(state: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)
 
+    // What the head draws under its title row, by tag: the machine's band, and whatever else lies under the row.
+    private fun assertOnlyTheTitleRow() {
+        composeRule.onNodeWithTag(TITLE_TAG).assertIsDisplayed()
+        composeRule.onAllNodesWithTag(MACHINE_TAG).assertCountEquals(0)
+        listOf("band", "band-goal", "band-hide", "compact-head", "compact-asking").forEach { gone ->
+            composeRule.onAllNodesWithTag(gone, useUnmergedTree = true).assertCountEquals(0)
+        }
+    }
+
     @Test
-    fun openDrawsTheTitleAndBandAndNoHostMetersAndNoCompactLine() {
+    fun openDrawsTheTitleRowAndTheMachinesBandAndNothingElse() {
         setHead(HeadFold.OPEN)
 
         composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("open"))
         composeRule.onNodeWithTag(TITLE_TAG).assertIsDisplayed()
-        composeRule.onAllNodesWithTag(HOST_METERS_TAG, useUnmergedTree = true).assertCountEquals(0)
-        composeRule.onNodeWithTag(BAND_TAG).assertIsDisplayed()
-        composeRule.onAllNodesWithTag(COMPACT_TAG).assertCountEquals(0)
+        composeRule.onNodeWithTag(MACHINE_TAG).assertIsDisplayed()
+        listOf("band", "band-goal", "compact-head").forEach { gone ->
+            composeRule.onAllNodesWithTag(gone, useUnmergedTree = true).assertCountEquals(0)
+        }
     }
 
     @Test
-    fun readingDrawsTheTitleAndCompactLineAndNoBandOrMeters() {
+    fun readingIsTheTitleRowAlone() {
         setHead(HeadFold.READING)
 
         composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("reading"))
-        composeRule.onNodeWithTag(TITLE_TAG).assertIsDisplayed()
-        composeRule.onNodeWithTag(COMPACT_TAG).assertIsDisplayed()
-        composeRule.onAllNodesWithTag(BAND_TAG).assertCountEquals(0)
-        composeRule.onAllNodesWithTag(BAND_GOAL_TAG).assertCountEquals(0)
-        composeRule.onAllNodesWithTag(HOST_METERS_TAG, useUnmergedTree = true).assertCountEquals(0)
+        assertOnlyTheTitleRow()
     }
 
     @Test
-    fun hiddenDrawsTheTitleAndCompactLineAndNoBandOrMeters() {
+    fun hiddenIsTheTitleRowAlone() {
         setHead(HeadFold.HIDDEN)
 
         composeRule.onNodeWithTag(HEAD_TAG).assert(stateIs("hidden"))
-        composeRule.onNodeWithTag(TITLE_TAG).assertIsDisplayed()
-        composeRule.onNodeWithTag(COMPACT_TAG).assertIsDisplayed()
-        composeRule.onAllNodesWithTag(BAND_TAG).assertCountEquals(0)
-        composeRule.onAllNodesWithTag(HOST_METERS_TAG, useUnmergedTree = true).assertCountEquals(0)
+        assertOnlyTheTitleRow()
     }
 
     @Test
-    fun theFoldedLineNamesTheAskingWords() {
-        setHead(HeadFold.READING, asking = "rota-export asks")
+    fun openMoreHoldsFindTheMachineAndHideTheHeaderInThatOrder() {
+        setHead(HeadFold.OPEN)
 
-        composeRule.onNodeWithTag(ASKING_TAG, useUnmergedTree = true).assertTextEquals("rota-export asks")
+        composeRule.onNodeWithTag(MORE_TAG).performClick()
+
+        composeRule.onNodeWithTag("head-menu-find").assertTextEquals("Find")
+        composeRule.onNodeWithTag(MENU_MACHINE_TAG).assertTextEquals("Hide the machine")
+        composeRule.onNodeWithTag(MENU_HIDE_TAG).assertTextEquals("Hide the header")
+        composeRule.onAllNodesWithTag(MENU_SHOW_TAG).assertCountEquals(0)
+        composeRule.onAllNodesWithTag(MENU_ARCHIVE_TAG).assertCountEquals(0)
+        val tops = listOf("head-menu-find", MENU_MACHINE_TAG, MENU_HIDE_TAG)
+            .map { composeRule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
     }
 
     @Test
-    fun tappingTheCompactLineCallsOnShowOnce() {
-        setHead(HeadFold.HIDDEN)
+    fun foldedMoreHoldsShowTheHeaderInPlaceOfHide() {
+        setHead(HeadFold.READING)
 
-        composeRule.onNodeWithTag(COMPACT_TAG).performClick()
+        composeRule.onNodeWithTag(MORE_TAG).performClick()
 
-        assertEquals(1, shows)
+        composeRule.onNodeWithTag(MENU_SHOW_TAG).assertTextEquals("Show the header")
+        composeRule.onAllNodesWithTag(MENU_HIDE_TAG).assertCountEquals(0)
     }
 
     @Test
-    fun moreHideTheHeaderCallsOnHide() {
+    fun hideTheHeaderCallsOnHideOnce() {
         setHead(HeadFold.OPEN)
 
         composeRule.onNodeWithTag(MORE_TAG).performClick()
         composeRule.onNodeWithTag(MENU_HIDE_TAG).performClick()
 
         assertEquals(1, hides)
+        assertEquals(0, shows)
     }
 
     @Test
-    fun bandHideCallsOnHide() {
-        setHead(HeadFold.OPEN)
+    fun showTheHeaderCallsOnShowOnce() {
+        setHead(HeadFold.HIDDEN)
 
-        composeRule.onNodeWithTag(BAND_HIDE_TAG).performClick()
+        composeRule.onNodeWithTag(MORE_TAG).performClick()
+        composeRule.onNodeWithTag(MENU_SHOW_TAG).performClick()
 
-        assertEquals(1, hides)
+        assertEquals(1, shows)
+        assertEquals(0, hides)
     }
 
     @Test
-    fun aBandLineCallsOnOpenEpicWithItsId() {
-        setHead(HeadFold.OPEN)
+    fun aHiddenMachineIsOfferedBackAndTheItemTogglesIt() {
+        setHead(HeadFold.OPEN, machineShown = false)
 
-        composeRule.onNodeWithTag(RUN_LINE_TAG).performClick()
+        composeRule.onAllNodesWithTag(MACHINE_TAG).assertCountEquals(0)
+        composeRule.onNodeWithTag(MORE_TAG).performClick()
+        composeRule.onNodeWithTag(MENU_MACHINE_TAG).assertTextEquals("Show the machine")
+        composeRule.onNodeWithTag(MENU_MACHINE_TAG).performClick()
 
-        assertEquals(listOf("epic-one"), openedEpics)
+        assertEquals(1, machineToggles)
+    }
+
+    @Test
+    fun archiveIsOfferedWhenTheMenuHasOneAndCallsItOnce() {
+        setHead(HeadFold.OPEN, archive = true)
+
+        composeRule.onNodeWithTag(MORE_TAG).performClick()
+        composeRule.onNodeWithTag(MENU_ARCHIVE_TAG).assertTextEquals("Archive")
+        composeRule.onNodeWithTag(MENU_ARCHIVE_TAG).performClick()
+
+        assertEquals(1, archives)
     }
 }

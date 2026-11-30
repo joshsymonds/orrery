@@ -1,10 +1,13 @@
 package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -17,6 +20,7 @@ import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.Contract
 import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design
@@ -33,6 +37,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.Pane as PaneProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.PanesListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -54,10 +59,12 @@ class PhoneSheetTest {
         const val PANE_ID = "%7"
         const val ORRERY_ID = "synthetic-orrery-id"
         const val REPOSITORY = "/home/user/lighthouse"
-        const val DESIGN_ID = "synthetic-design"
+        const val DESIGN_ID = "synthetic-owner/synthetic-design"
         const val DESIGN_TITLE = "Synthetic design"
+        // Round 8 (D22, audit 1 H10 and S3): a design is named by its short name, its id past the last slash, in its link,
+        // on the sheet's head and in the up link, where it was named by its title.
+        const val DESIGN_NAME = "synthetic-design"
         const val DESIGN_STATE = "0 of 1 accepted"
-        const val LAMP_ID = "synthetic-lamp"
         const val CONTRACT_ID = "synthetic-owner/synthetic-contract"
         const val CONTRACT_NAME = "synthetic-contract"
         const val EPIC_ID = "synthetic-owner/synthetic-epic"
@@ -142,7 +149,12 @@ class PhoneSheetTest {
      * The designs, epics and contracts the conversation's head reads: [designs] and [epics] as the server lists them. Each
      * of [designs] is also what Designs.Get answers for its id, and an id none of them has is not found.
      */
-    private fun serveWork(server: FakeOrreryServer, designs: List<Design>, epics: List<Epic>) {
+    private fun serveWork(
+        server: FakeOrreryServer,
+        designs: List<Design>,
+        epics: List<Epic>,
+        contracts: List<Contract> = emptyList(),
+    ) {
         server.respond(DESIGNS_PATH, DesignsListResponse.newBuilder().addAllDesigns(designs).build())
         server.route(DESIGN_GET_PATH) { request ->
             val id = DesignsGetRequest.parseFrom(request.body).id
@@ -154,8 +166,19 @@ class PhoneSheetTest {
             }
         }
         server.respond(EPICS_LIST_PATH, EpicsListResponse.newBuilder().addAllEpics(epics).build())
-        server.respond(CONTRACTS_PATH, ContractsListResponse.getDefaultInstance())
+        server.respond(CONTRACTS_PATH, ContractsListResponse.newBuilder().addAllContracts(contracts).build())
     }
+
+    /** A contract [SESSION_ID] proposed, as Contracts.List lists it. */
+    private fun listedContract(id: String): Contract = Contract.newBuilder()
+        .setId(id)
+        .setRepository("synthetic-owner")
+        .setTitle("Synthetic contract")
+        .setState("proposed")
+        .setVersion(1L)
+        .setConversation(SESSION_ID)
+        .setChanged(NOW - 6 * 60)
+        .build()
 
     /** Serves [epic] as its detail reads it, with no history, so its screen draws the epic's summary. */
     private fun serveEpicDetail(server: FakeOrreryServer, epic: Epic) {
@@ -223,21 +246,31 @@ class PhoneSheetTest {
         composeRule.onNode(hasTestTag(body) and hasAnyDescendant(hasTestTag(tag)), useUnmergedTree = true).assertExists()
     }
 
+    // Round 8 (audit 1 S1, S2 and S4): the head is faced by the design's dots, its kind word is in the label face, and its
+    // second line is its pills, read from its contracts, where it was "design · " and the server's state in one string.
     private fun assertDesignSheetUnderHead() {
         awaitTag(PHONE_SHEET_TAG)
         assertSheetUnderHeadTitle()
-        composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_TITLE)
-        composeRule.onNodeWithTag(SHEET_KIND_TAG, useUnmergedTree = true).assertTextEquals("working on")
-        composeRule.onNodeWithTag(SHEET_STATE_TAG, useUnmergedTree = true).assertTextEquals("design · $DESIGN_STATE")
+        composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_NAME)
+        composeRule.onNodeWithTag(SHEET_KIND_TAG, useUnmergedTree = true).assertTextEquals("WORKING ON")
+        composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true).assertTextEquals("1 contract proposed")
+        composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(ChipToneKey, ChipTone.Attention))
+        val face = composeRule.onNode(hasTestTag("design-face") and hasAnyAncestor(hasTestTag(SHEET_HEAD_TAG)), useUnmergedTree = true)
+        assertEquals(listOf(DotTone.ATTENTION), face.fetchSemanticsNode().config[DesignDotsKey])
         awaitTag("design-page")
         assertBodyHolds("sheet-body:design:$DESIGN_ID", "design-page")
     }
+
+    // The design of the two open tests: one proposed contract, so its head's pill and its face's one dot are attention.
+    private fun proposedDesign(conversation: String): Design =
+        design(DESIGN_ID, DESIGN_TITLE, conversation, contracts = listOf(designContract(CONTRACT_ID)))
 
     @Test
     fun phoneSheetOpensADesignUnderTheHeadFromItsLinkInASession() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, SESSION_ID)), epics = emptyList())
+            serveWork(server, designs = listOf(proposedDesign(SESSION_ID)), epics = emptyList())
             setSession(server)
             awaitTag(DESIGN_LINK_TAG)
 
@@ -251,7 +284,7 @@ class PhoneSheetTest {
     fun phoneSheetOpensADesignUnderTheHeadFromItsLinkInAPane() {
         FakeOrreryServer().use { server ->
             servePane(server)
-            serveWork(server, designs = listOf(design(DESIGN_ID, DESIGN_TITLE, ORRERY_ID)), epics = emptyList())
+            serveWork(server, designs = listOf(proposedDesign(ORRERY_ID)), epics = emptyList())
             setPane(server)
             awaitTag(DESIGN_LINK_TAG)
 
@@ -282,12 +315,15 @@ class PhoneSheetTest {
         }
     }
 
+    // Round 8 (audit 1 H12, audit 3 G3): only the stand-in, the design the server makes for a contract proposed with no
+    // design, gives way to its contract, and the contract's link comes from Contracts.List as one the conversation wrote.
+    // The contract's head, with no design over it, is its doc in its stand's tone and its one pill (S1, S5).
     @Test
     fun phoneSheetOpensAContractFromItsLinkWithItsContractScreen() {
         FakeOrreryServer().use { server ->
             serveSession(server)
-            val lamp = design(LAMP_ID, "Synthetic lamp", SESSION_ID, ofOne = true, contracts = listOf(designContract(CONTRACT_ID)))
-            serveWork(server, designs = listOf(lamp), epics = emptyList())
+            val standIn = design(CONTRACT_ID, "Synthetic contract", SESSION_ID, ofOne = true, contracts = listOf(designContract(CONTRACT_ID)))
+            serveWork(server, designs = listOf(standIn), epics = emptyList(), contracts = listOf(listedContract(CONTRACT_ID)))
             setSession(server)
             awaitTag(CONTRACT_LINK_TAG)
 
@@ -298,6 +334,10 @@ class PhoneSheetTest {
             composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(CONTRACT_NAME)
             assertBodyHolds("sheet-body:contract:$CONTRACT_ID", "contract-screen")
             composeRule.onAllNodesWithTag("title-back", useUnmergedTree = true).assertCountEquals(0)
+            composeRule.onNode(hasTestTag("doc:contract:$CONTRACT_ID") and hasAnyAncestor(hasTestTag(SHEET_HEAD_TAG)), useUnmergedTree = true)
+                .assert(SemanticsMatcher.expectValue(ContractToneKey, ContractTone.ATTENTION))
+            composeRule.onNodeWithTag(SHEET_PILL_TAG_PREFIX + "0", useUnmergedTree = true).assertTextEquals("proposed · v1 · 6m")
+            composeRule.onAllNodesWithTag(CONTRACT_BAND_TAG, useUnmergedTree = true).assertCountEquals(0)
         }
     }
 
@@ -334,9 +374,10 @@ class PhoneSheetTest {
             awaitTag(PHONE_SHEET_TAG)
             composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals("2 things")
             composeRule.onNodeWithTag(ALL_LINK_TAG).assertIsSelected()
-            assertBodyHolds("sheet-body:all", "design-tab:$DESIGN_ID")
+            // Round 8 (audit 1 S9): the list draws its own rows (D18's list form), not the inbox's design blocks.
+            assertBodyHolds("sheet-body:all", "list-design-tab:$DESIGN_ID")
 
-            composeRule.onNodeWithTag("hung:epic:$LOOSE_ID", useUnmergedTree = true).performScrollTo().performClick()
+            composeRule.onNodeWithTag("list-thing:epic:$LOOSE_ID", useUnmergedTree = true).performScrollTo().performClick()
 
             awaitTag("sheet-body:epic:$LOOSE_ID")
             composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(LOOSE_SLUG)
@@ -367,14 +408,41 @@ class PhoneSheetTest {
 
             awaitTag("sheet-body:contract:$CONTRACT_ID")
             composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(CONTRACT_NAME)
-            composeRule.onNodeWithTag(SHEET_UP_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(SHEET_UP_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_NAME)
             composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertIsSelected()
+            // Round 8 (audit 1 S1, S7): a contract reached through its design is faced by the design's dots, and its design's
+            // contracts are the chips of its band under its head, the open one marked.
+            val face = composeRule.onNode(hasTestTag("design-face") and hasAnyAncestor(hasTestTag(SHEET_HEAD_TAG)), useUnmergedTree = true)
+            assertEquals(listOf(DotTone.ATTENTION), face.fetchSemanticsNode().config[DesignDotsKey])
+            awaitTag(CONTRACT_BAND_TAG)
+            composeRule.onNode(hasTestTag(CONTRACT_BAND_CHIP_TAG_PREFIX + CONTRACT_ID) and hasAnyAncestor(hasTestTag(CONTRACT_BAND_TAG)), useUnmergedTree = true)
+                .assertIsSelected()
 
             composeRule.onNodeWithTag(SHEET_UP_TAG, useUnmergedTree = true).performClick()
 
             awaitTag("sheet-body:design:$DESIGN_ID")
-            composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_NAME)
             composeRule.onAllNodesWithTag(SHEET_UP_TAG, useUnmergedTree = true).assertCountEquals(0)
+        }
+    }
+
+    // Round 8 (audit 1 S9, audit 3 H1): a press on a design's head in the list switches the sheet to that design.
+    @Test
+    fun phoneSheetListsADesignWhoseHeadSwitchesTheSheetToIt() {
+        FakeOrreryServer().use { server ->
+            serveSession(server)
+            val looseRow = epic(LOOSE_ID, LOOSE_SLUG, steering = SESSION_ID)
+            serveWork(server, designs = listOf(proposedDesign(SESSION_ID)), epics = listOf(looseRow))
+            setSession(server)
+            awaitTag(ALL_LINK_TAG)
+            composeRule.onNodeWithTag(ALL_LINK_TAG).performClick()
+            awaitTag("list-design-head:$DESIGN_ID")
+
+            composeRule.onNodeWithTag("list-design-head:$DESIGN_ID", useUnmergedTree = true).performClick()
+
+            awaitTag("sheet-body:design:$DESIGN_ID")
+            composeRule.onNodeWithTag(SHEET_NAME_TAG, useUnmergedTree = true).assertTextEquals(DESIGN_NAME)
+            composeRule.onAllNodesWithTag("sheet-body:all", useUnmergedTree = true).assertCountEquals(0)
         }
     }
 }

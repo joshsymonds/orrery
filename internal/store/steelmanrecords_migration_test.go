@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// This file checks migration 00162_steelman_records.sql, which adds finding to design_questions and revised to
+// This file checks migration 00163_steelman_records.sql, which adds finding to design_questions and revised to
 // design_dispositions. A store at version 160 holds an invented design with a discovery step and a closure step, each
 // ended with a steelman return that has only the fields the steelman return had before this migration, their design_steps
 // rows, two questions, and two dispositions of one item. Migrating it up, as Open does, leaves every step result, question
@@ -67,7 +67,7 @@ type steelmanExecer interface {
 }
 
 // seedSteelmanRecords writes the invented design, its two steps with their steps rows and kept returns, their design_steps
-// rows, two questions and two dispositions of one item, with the columns of the versions before 00162.
+// rows, two questions and two dispositions of one item, with the columns of the versions before 00163.
 func seedSteelmanRecords(t *testing.T, db steelmanExecer) {
 	t.Helper()
 	ctx := context.Background()
@@ -277,7 +277,7 @@ func assertSteelmanRecords(t *testing.T, s *Store, when string, extraQuestions [
 	}
 }
 
-// TestSteelmanRecordsMigrateKeepsRecords checks that a store from before 00162_steelman_records.sql opens, migrates and
+// TestSteelmanRecordsMigrateKeepsRecords checks that a store from before 00163_steelman_records.sql opens, migrates and
 // reads back its steps, their steps rows and results, its questions and its dispositions as they were, with Finding and
 // Revised empty.
 func TestSteelmanRecordsMigrateKeepsRecords(t *testing.T) {
@@ -337,7 +337,7 @@ func TestSteelmanRecordsMigrateStoresFindingAndRevision(t *testing.T) {
 		[]DesignDisposition{revised})
 }
 
-// TestSteelmanRecordsMigrateStepsDownAndUp checks that the Down and the second Up of 00162_steelman_records.sql leave the
+// TestSteelmanRecordsMigrateStepsDownAndUp checks that the Down and the second Up of 00163_steelman_records.sql leave the
 // rows a store holds as they were. After the Down, finding and revised are gone and every row of the two tables reads
 // with the columns of version 160, as it did before the Down. After the second Up, the records read back as they did
 // before the Down.
@@ -358,7 +358,7 @@ func TestSteelmanRecordsMigrateStepsDownAndUp(t *testing.T) {
 	}
 
 	if _, err := provider.DownTo(ctx, 160); err != nil {
-		t.Fatalf("Down of 00162: %v", err)
+		t.Fatalf("Down of 00163: %v", err)
 	}
 	if columns := columnsOf(t, s, "design_questions"); slices.Contains(columns, "finding") {
 		t.Fatalf("design_questions columns after Down = %v, want finding gone", columns)
@@ -374,7 +374,7 @@ func TestSteelmanRecordsMigrateStepsDownAndUp(t *testing.T) {
 	}
 
 	if _, err := provider.Up(ctx); err != nil {
-		t.Fatalf("Up of 00162 again: %v", err)
+		t.Fatalf("Up of 00163 again: %v", err)
 	}
 	assertSteelmanRecords(t, s, "after the second Up", nil, nil)
 }

@@ -74,7 +74,15 @@ import { type Move, moveNotice, movesBetween, type Placed, spotsOf } from "./mov
 import { NoticeCentre } from "./noticecentre";
 import { useNoticeLog } from "./noticelog";
 import { NoticeStack } from "./notices";
-import { bringBackRowOf, type NoticeFields, noticeAct, noticeAge, noticeHead, noticeKey } from "./noticewords";
+import {
+  bringBackRowOf,
+  designAnchorOf,
+  type NoticeFields,
+  noticeAct,
+  noticeAge,
+  noticeHead,
+  noticeKey,
+} from "./noticewords";
 import { sendOnce } from "./ownercall";
 import { briefOf, briefStepOf, PhaseOutputPage } from "./phaseoutput";
 import type { Phase } from "./phases";
@@ -2192,9 +2200,15 @@ export function App({
 
   // openNotice counts a notice seen, then lands on what it names. An epic moves the cursor to its entry, wherever the
   // list holds it, and lands its page on the block the notice names. A pane or a session moves the cursor to its row or
-  // step, when the list shows it. A failed report is dropped; the notice stays in the stack until it ends.
+  // step, when the list shows it. A design opens the design's page at the question, contract or step its key names, or
+  // at its top. A failed report is dropped; the notice stays in the stack until it ends.
   const openNotice = navigated((notice: NoticeFields) => {
     markNoticeSeen(notice);
+    const design = notice.key?.design ?? "";
+    if (design !== "") {
+      openRecordDesign(design, designAnchorOf(notice.key));
+      return;
+    }
     const epic = notice.key?.epic ?? "";
     if (epic !== "") {
       if (listsEpic(marked, epic)) {
@@ -2978,7 +2992,8 @@ export function App({
   );
   // A record's link in the transcript holds its design open (round 8, section 4), and one that names a question brings the
   // question's thread on the design's page into view: questionAnchor is that question's anchor and its design, until the
-  // design is held with its record read, when the anchor is scrolled to if the page draws it. recordOpen is the latest
+  // design is held with its record read, when the anchor is scrolled to if the page draws it. An anchor may also name a
+  // contract's row or a step's row, which a design notice's key names (designAnchorOf). recordOpen is the latest
   // opener, so openRecordDesign is one function across renders and the design calls stay made.
   const questionAnchor = useRef<{ design: string; anchor: string } | null>(null);
   const recordOpen = useRef<(design: string, anchor: string) => void>(() => {});
@@ -2993,7 +3008,7 @@ export function App({
       return;
     }
     questionAnchor.current = null;
-    document.getElementById(pending.anchor)?.scrollIntoView({ block: "start" });
+    anchorElement(pending.anchor)?.scrollIntoView({ block: "start" });
   });
   // The held design's contracts' Contracts.Get answers, read when the design is held and again when its listed entry or one
   // of its contracts changes: they say what each contract leaves the owner, and its length.
@@ -4673,6 +4688,21 @@ function resolveIndex(items: Item[], cursor: Cursor): number {
   }
   const found = items.findIndex((item) => item.key === cursor.key);
   return found >= 0 ? found : clamp(cursor.index, items.length);
+}
+
+// anchorElement is the element of a design's page an anchor names: the element with that id, such as a question's
+// thread, else the contract's row or the research step's row whose data names it. An anchor the page does not draw
+// finds nothing.
+function anchorElement(anchor: string): HTMLElement | null {
+  const byId = document.getElementById(anchor);
+  if (byId !== null) {
+    return byId;
+  }
+  return (
+    [...document.querySelectorAll<HTMLElement>("[data-contract], [data-step]")].find(
+      (element) => element.dataset.contract === anchor || element.dataset.step === anchor,
+    ) ?? null
+  );
 }
 
 // noticeEntry finds the row or step a notice's key names among the entries the list shows: a pane row by pane id, or a

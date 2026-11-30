@@ -109,4 +109,110 @@ public interface NoticeKeyOrBuilder extends
    */
   com.google.protobuf.ByteString
       getHostBytes();
+
+  /**
+   * <pre>
+   * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
+   * </pre>
+   *
+   * <code>string design = 7 [json_name = "design"];</code>
+   * @return The design.
+   */
+  java.lang.String getDesign();
+  /**
+   * <pre>
+   * The design's id, set with exactly one of design_epic, design_contract, design_question and design_step, which
+   * names the design part the notice is about. A design notice's key sets none of pane, session, epic, alert and
+   * host.
+   * </pre>
+   *
+   * <code>string design = 7 [json_name = "design"];</code>
+   * @return The bytes for design.
+   */
+  com.google.protobuf.ByteString
+      getDesignBytes();
+
+  /**
+   * <pre>
+   * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+   * @return The designEpic.
+   */
+  java.lang.String getDesignEpic();
+  /**
+   * <pre>
+   * The id of the design's epic, for a notice about an epic of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_epic = 8 [json_name = "designEpic"];</code>
+   * @return The bytes for designEpic.
+   */
+  com.google.protobuf.ByteString
+      getDesignEpicBytes();
+
+  /**
+   * <pre>
+   * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+   * part.
+   * </pre>
+   *
+   * <code>string design_contract = 9 [json_name = "designContract"];</code>
+   * @return The designContract.
+   */
+  java.lang.String getDesignContract();
+  /**
+   * <pre>
+   * The id of the design's contract, for a notice about a contract of the design. Set with design and no other design
+   * part.
+   * </pre>
+   *
+   * <code>string design_contract = 9 [json_name = "designContract"];</code>
+   * @return The bytes for designContract.
+   */
+  com.google.protobuf.ByteString
+      getDesignContractBytes();
+
+  /**
+   * <pre>
+   * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+   * @return The designQuestion.
+   */
+  java.lang.String getDesignQuestion();
+  /**
+   * <pre>
+   * The question's id, Q&lt;n&gt;, for a notice about a question of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_question = 10 [json_name = "designQuestion"];</code>
+   * @return The bytes for designQuestion.
+   */
+  com.google.protobuf.ByteString
+      getDesignQuestionBytes();
+
+  /**
+   * <pre>
+   * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_step = 11 [json_name = "designStep"];</code>
+   * @return The designStep.
+   */
+  java.lang.String getDesignStep();
+  /**
+   * <pre>
+   * The id of the design's step, for a notice about a step of the design. Set with design and no other design part.
+   * </pre>
+   *
+   * <code>string design_step = 11 [json_name = "designStep"];</code>
+   * @return The bytes for designStep.
+   */
+  com.google.protobuf.ByteString
+      getDesignStepBytes();
 }

@@ -20,6 +20,7 @@ import {
   skipLineOf,
   steelmanNoteOf,
   stepEndOf,
+  stepReadsWords,
   verdictWord,
   verdictWords,
 } from "./designwords";
@@ -137,7 +138,8 @@ function Budget(props: { stage: DesignStage; log: readonly DesignLogLine[]; now:
 // ---------- a pass ----------
 
 // PassLine says one pass's result: running, with what it reads and its clock, live; or returned with its verdict as a
-// chip.
+// chip, then, when the record holds what it read, when it ended and what it read, or was given when it came back
+// blocked, in the third ink.
 function PassLine({ pass, stand, now }: { pass: Pass; stand: PassStand; now: number }): JSX.Element | null {
   if (stand.kind === "running") {
     return (
@@ -148,10 +150,18 @@ function PassLine({ pass, stand, now }: { pass: Pass; stand: PassStand; now: num
     );
   }
   if (stand.kind === "used" || stand.kind === "blocked") {
-    const verdict = stand.kind === "used" ? stand.verdict : "BLOCKED";
+    const verdict = stand.kind === "used" ? stand.verdict : blockedVerdict;
+    const read = stepReadsWords(stand.step);
+    const ended = stand.step.ended > 0n ? noticeClock(stand.step.ended) : "";
     return (
       <p class="passline" data-pass={pass}>
         <b>{passNames[pass]}</b> returned <VerdictChip verdict={verdict} />
+        {read !== "" && (
+          <>
+            {" "}
+            <span class="ink-3">{[ended, `${verdict === blockedVerdict ? "was given" : "read"} ${read}`].filter((part) => part !== "").join(" · ")}</span>
+          </>
+        )}
       </p>
     );
   }

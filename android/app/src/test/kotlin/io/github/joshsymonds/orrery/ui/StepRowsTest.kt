@@ -147,6 +147,13 @@ class StepRowsTest {
         composeRule.onNode(hasText(text) and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true)
             .fetchSemanticsNode().positionInRoot.y
 
+    private fun leftOf(row: String, text: String): Float =
+        composeRule.onNode(hasText(text) and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true)
+            .fetchSemanticsNode().positionInRoot.x
+
+    // Re-specified for round 8 (D9): the inbox's step is one line, its purpose then what it is doing, as epicRow's step
+    // row draws it; the Now rows keep the purpose above the doing. The old reading put the doing under the purpose in
+    // the inbox too.
     @Test
     fun theStepRowsReadPurposeThenDoingInTheInboxAndOnNow() {
         setRows(listOf(step("s1", purpose = "Example purpose.", task = "example-task", doing = "Example doing.")))
@@ -155,11 +162,18 @@ class StepRowsTest {
             assertEquals("$row shows its purpose", 1, countIn(row, hasText("Example purpose.")))
             assertEquals("$row shows its doing", 1, countIn(row, hasText("Example doing.")))
             assertEquals("$row leads with the purpose, not the task", 0, countIn(row, hasText("example-task")))
-            assertTrue(
-                "$row reads its purpose above its doing",
-                topOf(row, "Example purpose.") < topOf(row, "Example doing."),
-            )
         }
+        assertEquals(
+            "the inbox's step reads its purpose and its doing on one line",
+            topOf("step:s1", "Example purpose."),
+            topOf("step:s1", "Example doing."),
+            0.5f,
+        )
+        assertTrue("the inbox's step leads with its purpose", leftOf("step:s1", "Example purpose.") < leftOf("step:s1", "Example doing."))
+        assertTrue(
+            "the Now row reads its purpose above its doing",
+            topOf("step-row:s1", "Example purpose.") < topOf("step-row:s1", "Example doing."),
+        )
     }
 
     @Test

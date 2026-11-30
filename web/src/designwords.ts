@@ -66,6 +66,20 @@ export function clockOf(step: DesignStep, now: number): string {
   return elapsed(now - Number(step.created));
 }
 
+// stepReadsWords is what a step read, as a steelman pass line says it once the pass returned (round 8's passline): the
+// drafts it read, "the two drafts: change-feed and office-alerts", or each contract with the version it read,
+// "change-feed v2 and office-alerts", a draft by its short name alone. Empty when the record holds no reads for it.
+export function stepReadsWords(step: DesignStep): string {
+  if (step.reads.length === 0) {
+    return "";
+  }
+  const names = step.reads.map((read) => (read.version === 0n ? contractSlug(read.contract) : `${contractSlug(read.contract)} v${read.version}`));
+  if (step.reads.some((read) => read.version !== 0n)) {
+    return listWords(names);
+  }
+  return names.length === 1 ? `the draft ${names[0]}` : `the ${countWord(names.length)} drafts: ${listWords(names)}`;
+}
+
 // ---------- the research steps ----------
 
 // StepEnd is how a research or steelman step stands: running, returned with its report, blocked (its return says a

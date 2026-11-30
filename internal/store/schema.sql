@@ -86,7 +86,7 @@ CREATE TABLE pending_notices (
     watch_logged BOOLEAN NOT NULL,
     source_kind TEXT NOT NULL,
     source BLOB
-, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
+, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', design TEXT NOT NULL DEFAULT '', design_epic TEXT NOT NULL DEFAULT '', design_contract TEXT NOT NULL DEFAULT '', design_question TEXT NOT NULL DEFAULT '', design_step TEXT NOT NULL DEFAULT '');
 CREATE TABLE pending_notice_ids (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     high INTEGER NOT NULL
@@ -104,7 +104,7 @@ CREATE TABLE epics (
     phase TEXT NOT NULL,
     created INTEGER NOT NULL,
     changed INTEGER NOT NULL
-, paused INTEGER NOT NULL DEFAULT 0, parked TEXT NOT NULL DEFAULT '', retried INTEGER NOT NULL DEFAULT 0, base TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '' CHECK (branch IN ('', 'creating', 'created')), workflow TEXT NOT NULL DEFAULT '', workflow_text TEXT NOT NULL DEFAULT '', workflow_sha256 TEXT NOT NULL DEFAULT '', pause_source TEXT NOT NULL DEFAULT '' CHECK (pause_source IN ('', 'owner', 'limit')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', phase_at INTEGER NOT NULL DEFAULT 0, report_phase TEXT NOT NULL DEFAULT '', report_shipped TEXT NOT NULL DEFAULT '[]', report_not_shipped TEXT NOT NULL DEFAULT '[]', report_why TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '', superseded_by TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', steerer TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
+, paused INTEGER NOT NULL DEFAULT 0, parked TEXT NOT NULL DEFAULT '', retried INTEGER NOT NULL DEFAULT 0, base TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '' CHECK (branch IN ('', 'creating', 'created')), workflow TEXT NOT NULL DEFAULT '', workflow_text TEXT NOT NULL DEFAULT '', workflow_sha256 TEXT NOT NULL DEFAULT '', pause_source TEXT NOT NULL DEFAULT '' CHECK (pause_source IN ('', 'owner', 'limit')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', phase_at INTEGER NOT NULL DEFAULT 0, report_phase TEXT NOT NULL DEFAULT '', report_shipped TEXT NOT NULL DEFAULT '[]', report_not_shipped TEXT NOT NULL DEFAULT '[]', report_why TEXT NOT NULL DEFAULT '', closed_by TEXT NOT NULL DEFAULT '', superseded_by TEXT NOT NULL DEFAULT '', park_class TEXT NOT NULL DEFAULT '', steerer TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '', release_tag TEXT NOT NULL DEFAULT '');
 CREATE TABLE epic_failures (
     epic TEXT NOT NULL,
     position INTEGER NOT NULL,
@@ -564,7 +564,7 @@ CREATE TABLE notice_history (
     block_ref TEXT NOT NULL DEFAULT '',
     time INTEGER NOT NULL,
     read BOOLEAN NOT NULL DEFAULT 0
-, host TEXT NOT NULL DEFAULT '');
+, host TEXT NOT NULL DEFAULT '', design TEXT NOT NULL DEFAULT '', design_epic TEXT NOT NULL DEFAULT '', design_contract TEXT NOT NULL DEFAULT '', design_question TEXT NOT NULL DEFAULT '', design_step TEXT NOT NULL DEFAULT '', message INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX notice_history_time ON notice_history (time);
 CREATE TABLE planner_unresolvable (
     epic TEXT NOT NULL,
@@ -1064,7 +1064,7 @@ CREATE TABLE evidence_captures (
     delivered INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-);
+, started INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX evidence_captures_repository_commit ON evidence_captures (repository, commit_sha);
 CREATE TABLE evidence_capture_files (
     capture TEXT NOT NULL,
@@ -1086,7 +1086,7 @@ CREATE TABLE evidence_gatherers (
     seq INTEGER NOT NULL,
     step TEXT NOT NULL,
     started INTEGER NOT NULL,
-    ended INTEGER NOT NULL DEFAULT 0,
+    ended INTEGER NOT NULL DEFAULT 0, progress INTEGER NOT NULL DEFAULT 0, end_reason TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE UNIQUE INDEX evidence_gatherers_step ON evidence_gatherers (step);
@@ -1164,7 +1164,6 @@ CREATE TABLE archived_notice_history_limits (
     host TEXT NOT NULL,
     archived INTEGER NOT NULL
 );
-CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, alert, id);
 CREATE TABLE archived_release_integrator_rounds (
     epic TEXT NOT NULL,
     part TEXT NOT NULL,
@@ -1185,7 +1184,6 @@ CREATE TABLE archived_release_integrator_rounds (
 CREATE TABLE evidence_brief_gatherers (
     run TEXT NOT NULL,
     step TEXT NOT NULL,
-    crash_end TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (run, step)
 );
 CREATE TABLE evidence_runs (
@@ -1291,6 +1289,17 @@ CREATE TABLE holds (
     since INTEGER NOT NULL,
     PRIMARY KEY (host, member)
 );
+CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, alert, design, design_epic,
+    design_contract, design_question, design_step, id);
+CREATE TABLE design_notices_told (
+    design TEXT NOT NULL DEFAULT '',
+    epic TEXT NOT NULL DEFAULT '',
+    contract TEXT NOT NULL DEFAULT '',
+    question TEXT NOT NULL DEFAULT '',
+    step TEXT NOT NULL DEFAULT '',
+    told INTEGER NOT NULL,
+    PRIMARY KEY (design, epic, contract, question, step)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1348,7 +1357,9 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (147,15
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (148,159,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (149,160,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (150,162,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (150,161,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (151,162,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (152,163,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (18,17,1);

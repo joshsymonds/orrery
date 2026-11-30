@@ -43,6 +43,29 @@ class ShapesItemTest {
         }
     }
 
+    // Round 8 (audit 1 S11): a sub-agent's own tool line carries the tool use of the call it belongs to; the
+    // conversation's own lines carry none.
+    @Test
+    fun shapesStreamedItemKeepsTheSubAgentCallItBelongsTo() {
+        val delta = SessionsWatchConversationResponse.newBuilder()
+            .setTranscript(SESSION_ID)
+            .setSeq(1L)
+            .setReset(true)
+            .addItems(ConversationItemProto.newBuilder().setKind("tool").setTool("Agent").setId("toolu_parent"))
+            .addItems(ConversationItemProto.newBuilder().setKind("tool").setTool("Grep").setId("toolu_child").setParent("toolu_parent"))
+            .build()
+        FakeOrreryServer().use { server ->
+            server.route(SESSION_WATCH_CONVERSATION) { Reply.Stream(listOf(delta), StreamEnd.Clean) }
+            val received = mutableListOf<ConversationItem>()
+
+            runBlocking {
+                OrreryClient(server.baseUrl).watchSession(SESSION_ID, 0L) { received.addAll(it.items) }
+            }
+
+            assertEquals(listOf("", "toolu_parent"), received.map { it.parent })
+        }
+    }
+
     @Test
     fun shapesFetchedItemKeepsItsSenderRoundPromptIdAndEpic() {
         val response = ConversationResponse.newBuilder()

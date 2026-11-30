@@ -174,14 +174,14 @@ class EndedBarTest {
     }
 
     /**
-     * Waits until the screen's head names the host it read, in its title row's label. The head reads its epics and then
-     * its host in one step, so once the host shows, the epics the bar decides on are read too.
+     * Waits until the screen's head draws the machine's band of the host it read. The head reads its epics and then its
+     * host in one step, so once the band shows, the epics the bar decides on are read too. (Round 8, audit 1 H6 and H7:
+     * the band names the machine, where the title row's host label once said the host was read.)
      */
     private fun awaitHeadRead() {
         composeRule.awaitUntil("the head reads its epics and host") {
-            composeRule.onAllNodes(
-                hasTestTag("host-label") and hasAnyAncestor(hasTestTag("head-title")) and hasText(HOST),
-            ).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag("machine-band") and hasAnyAncestor(hasTestTag("head")))
+                .fetchSemanticsNodes().isNotEmpty()
         }
     }
 

@@ -117,16 +117,21 @@ func TestEpicWithoutItemReadsZeroItemAndStoresEmptyColumn(t *testing.T) {
 // row when the Down drops both columns, and its Up adds them back at their defaults, so the gate reads back as not
 // always and with no note.
 func gateAlwaysNoteDownAndUp() migrationCheck {
-	const id = "orrery-1a2b3c4/epic-gate-always"
+	const id = seededEpic
 	return migrationCheck{
+		// The seed writes the epic and its gates with SQL: at version 121 the store has no release_tag column, which
+		// CreateEpic reads the epic back with.
 		seed: func(t *testing.T, s *Store) {
 			t.Helper()
-			// A store at version 121 has no verb or survives column, which the store's writes of failures and premises
-			// name, so the seeded epic has neither; the walk reads only its gates.
-			row := evidenceEpic(id)
-			row.Failures = nil
-			row.Premises = nil
-			createEpic(t, s, row)
+			seedEpic(t, s.db.DB)
+			if _, err := s.db.DB.Exec(`INSERT INTO epic_gates
+				(epic, position, name, argv, limit_seconds, needs, agent, must, must_not, always, note)
+				VALUES (?, 1, 'verify', '["just","check"]', 1800, '[]', '', '[]', '[]', 1, 'the full suite'),
+				(?, 2, 'review', '[]', 0, '[]', 'reviewer', '["Cite file and line"]', '["Edit files"]', 0,
+				'reads every finding')`, id, id,
+			); err != nil {
+				t.Fatalf("insert gates: %v", err)
+			}
 		},
 		down: func(t *testing.T, s *Store) {
 			t.Helper()

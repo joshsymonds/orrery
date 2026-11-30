@@ -155,6 +155,16 @@ func checkDisposition(item ledgerItem, frozen bool, disposition, reason, boundar
 	return nil
 }
 
+// LedgerStore is what a design's ledger is read through: the design's steps, its closure skip, its dispositions, its
+// questions and the kept returns of its steps. *store.Store satisfies it.
+type LedgerStore interface {
+	DesignSteps(ctx context.Context, design string) ([]store.DesignStep, error)
+	Step(ctx context.Context, id string) (store.StepRow, error)
+	ClosureSkip(ctx context.Context, design string) (store.ClosureSkip, error)
+	DesignDispositions(ctx context.Context, design string) ([]store.DesignDisposition, error)
+	DesignQuestions(ctx context.Context, design string) ([]store.DesignQuestion, error)
+}
+
 // ledgerOf returns the ledger of the design and whether it is frozen, read from the design's steps as readLedger reads
 // them.
 func (s *Service) ledgerOf(ctx context.Context, design string) ([]ledgerItem, bool, error) {
@@ -165,61 +175,79 @@ func (s *Service) ledgerOf(ctx context.Context, design string) ([]ledgerItem, bo
 	return s.readLedger(ctx, design, steps)
 }
 
-// readLedger returns the ledger of the design whose steps are steps, and whether the ledger is frozen. The items are
-// the findings of the counted discovery return, oldest first, then the concerns of the counted closure return, each
-// with origin closure. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, and the
+// readLedger returns the ledger of the design whose steps are steps, and whether the ledger is frozen, as readLedgerOf
+// reads it through the Service's store.
+func (s *Service) readLedger(
+	ctx context.Context, design string, steps []store.DesignStep,
+) ([]ledgerItem, bool, error) {
+	read, err := readLedgerOf(ctx, s.cfg.Store, design, steps)
+	if err != nil {
+		return nil, false, err
+	}
+	return read.items, read.frozen, nil
+}
+
+// ledgerRead is a design's ledger as readLedgerOf reads it: its items, whether it is frozen, and the counted discovery
+// and closure returns its items come from.
+type ledgerRead struct {
+	items              []ledgerItem
+	frozen             bool
+	discovery, closure countedReturn
+}
+
+// readLedgerOf reads the ledger of the design whose steps are steps through st, and whether the ledger is frozen. The
+// items are the findings of the counted discovery return, oldest first, then the concerns of the counted closure return,
+// each with origin closure. A pass counts when its step ended with a kept return whose verdict is not BLOCKED, and the
 // first such pass of each kind is the one counted, since the budget admits one. The ledger is frozen once a closure
 // step exists or a closure skip is recorded. Each item's dispositions are the stored dispositions of its id, oldest
 // first, and its disposition is the newest of them, open when none is stored. Each item's question is the newest
 // question raised for its id, 0 when none is, and closure's ledger entry with the item's id gives its closure word and
 // note.
-func (s *Service) readLedger(
-	ctx context.Context, design string, steps []store.DesignStep,
-) ([]ledgerItem, bool, error) {
+func readLedgerOf(ctx context.Context, st LedgerStore, design string, steps []store.DesignStep) (ledgerRead, error) {
 	frozen := false
 	for _, step := range steps {
 		if step.Kind == store.StepClosure {
 			frozen = true
 		}
 	}
-	_, err := s.cfg.Store.ClosureSkip(ctx, design)
+	_, err := st.ClosureSkip(ctx, design)
 	if err == nil {
 		frozen = true
 	} else if !errors.Is(err, store.ErrNoClosureSkip) {
-		return nil, false, fmt.Errorf("read closure skip of design %s: %w", design, err)
+		return ledgerRead{}, fmt.Errorf("read closure skip of design %s: %w", design, err)
 	}
-	discovery, err := s.countedSteelman(ctx, steps, store.StepDiscovery)
+	discovery, err := countedSteelman(ctx, st, steps, store.StepDiscovery)
 	if err != nil {
-		return nil, false, err
+		return ledgerRead{}, err
 	}
-	closure, err := s.countedSteelman(ctx, steps, store.StepClosure)
+	closure, err := countedSteelman(ctx, st, steps, store.StepClosure)
 	if err != nil {
-		return nil, false, err
+		return ledgerRead{}, err
 	}
-	items := make([]ledgerItem, 0, len(discovery.Findings)+len(closure.Concerns))
-	for _, finding := range discovery.Findings {
+	items := make([]ledgerItem, 0, len(discovery.ret.Findings)+len(closure.ret.Concerns))
+	for _, finding := range discovery.ret.Findings {
 		items = append(items, ledgerItem{
 			ID: finding.ID, Contract: finding.Contract, Origin: originDiscovery, Impact: finding.Impact,
 			Evidence: finding.Evidence, Change: finding.Change, Affects: finding.Affects,
 		})
 	}
-	for _, concern := range closure.Concerns {
+	for _, concern := range closure.ret.Concerns {
 		items = append(items, ledgerItem{
 			ID: concern.ID, Contract: concern.Contract, Origin: originClosure, Impact: concern.Text,
 			Evidence: concern.Evidence, Change: concern.Change, Affects: concern.Affects,
 		})
 	}
-	words := make(map[string]SteelmanLedgerItem, len(closure.Ledger))
-	for _, entry := range closure.Ledger {
+	words := make(map[string]SteelmanLedgerItem, len(closure.ret.Ledger))
+	for _, entry := range closure.ret.Ledger {
 		words[entry.ID] = entry
 	}
-	dispositions, err := s.cfg.Store.DesignDispositions(ctx, design)
+	dispositions, err := st.DesignDispositions(ctx, design)
 	if err != nil {
-		return nil, false, fmt.Errorf("list dispositions of design %s: %w", design, err)
+		return ledgerRead{}, fmt.Errorf("list dispositions of design %s: %w", design, err)
 	}
-	questions, err := s.cfg.Store.DesignQuestions(ctx, design)
+	questions, err := st.DesignQuestions(ctx, design)
 	if err != nil {
-		return nil, false, fmt.Errorf("list questions of design %s: %w", design, err)
+		return ledgerRead{}, fmt.Errorf("list questions of design %s: %w", design, err)
 	}
 	dispositionsOf, asked := dispositionsByItem(dispositions), newestQuestionsOf(questions)
 	for i := range items {
@@ -232,7 +260,7 @@ func (s *Service) readLedger(
 			items[i].takeDisposition(row)
 		}
 	}
-	return items, frozen, nil
+	return ledgerRead{items: items, frozen: frozen, discovery: discovery, closure: closure}, nil
 }
 
 // dispositionsByItem returns the dispositions of each item id, in the order given, which is oldest first.
@@ -256,31 +284,83 @@ func newestQuestionsOf(questions []store.DesignQuestion) map[string]int64 {
 	return newest
 }
 
-// countedSteelman returns the decoded return of the first step of kind among steps that counts: its step ended with a
-// kept return whose verdict is not BLOCKED. It returns the zero return, and no error, when no step counts. A kept return
-// that does not decode is an error.
-func (s *Service) countedSteelman(ctx context.Context, steps []store.DesignStep, kind string) (SteelmanReturn, error) {
+// countedReturn is the counted return of one kind on a design: the step that ran it and the return it kept. The zero
+// countedReturn is a design whose pass of that kind does not count.
+type countedReturn struct {
+	step string
+	ret  SteelmanReturn
+}
+
+// countedSteelman returns the counted return of kind among steps: the return of the first step of kind that counts,
+// whose step ended with a kept return whose verdict is not BLOCKED. It returns the zero countedReturn, and no error,
+// when no step counts. A kept return that does not decode is an error.
+func countedSteelman(
+	ctx context.Context, st LedgerStore, steps []store.DesignStep, kind string,
+) (countedReturn, error) {
 	for _, step := range steps {
 		if step.Kind != kind {
 			continue
 		}
-		row, err := s.cfg.Store.Step(ctx, step.Step)
+		row, err := st.Step(ctx, step.Step)
 		if err != nil {
-			return SteelmanReturn{}, fmt.Errorf("read step %s of design %s: %w", step.Step, step.Design, err)
+			return countedReturn{}, fmt.Errorf("read step %s of design %s: %w", step.Step, step.Design, err)
 		}
 		if row.End == "" || row.Result == "" {
 			continue
 		}
 		ret, err := DecodeSteelman(row.Result)
 		if err != nil {
-			return SteelmanReturn{}, fmt.Errorf("decode return of %s step %s: %w", kind, step.Step, err)
+			return countedReturn{}, fmt.Errorf("decode return of %s step %s: %w", kind, step.Step, err)
 		}
 		if ret.Verdict == blockedVerdict {
 			continue
 		}
-		return ret, nil
+		return countedReturn{step: step.Step, ret: ret}, nil
 	}
-	return SteelmanReturn{}, nil
+	return countedReturn{}, nil
+}
+
+// CountedReturn is a counted steelman return of a design as its ledger reads it: the step that ran it, its verdict, and
+// the id and disposition of each ledger item it holds.
+type CountedReturn struct {
+	Step, Verdict string
+	Items         []ReturnItem
+}
+
+// ReturnItem is a ledger item of a counted return and its disposition, which is open until one is stored.
+type ReturnItem struct {
+	ID, Disposition string
+}
+
+// CountedReturns returns the counted steelman returns of the design whose steps are steps, read through st as the
+// ledger reads them: the discovery return first, then the closure return, each present only when a pass of its kind
+// counts. Each holds the items of its origin.
+func CountedReturns(ctx context.Context, st LedgerStore, design string) ([]CountedReturn, error) {
+	steps, err := st.DesignSteps(ctx, design)
+	if err != nil {
+		return nil, fmt.Errorf("list steps of design %s: %w", design, err)
+	}
+	read, err := readLedgerOf(ctx, st, design, steps)
+	if err != nil {
+		return nil, err
+	}
+	var returns []CountedReturn
+	for _, pass := range []struct {
+		origin  string
+		counted countedReturn
+	}{{originDiscovery, read.discovery}, {originClosure, read.closure}} {
+		if pass.counted.step == "" {
+			continue
+		}
+		counted := CountedReturn{Step: pass.counted.step, Verdict: pass.counted.ret.Verdict}
+		for _, item := range read.items {
+			if item.Origin == pass.origin {
+				counted.Items = append(counted.Items, ReturnItem{ID: item.ID, Disposition: item.Disposition})
+			}
+		}
+		returns = append(returns, counted)
+	}
+	return returns, nil
 }
 
 // findLedgerItem returns the item of ledger with the id, and whether there is one.

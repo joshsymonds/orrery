@@ -173,6 +173,8 @@ subcommands:
                                                 as an epic's evidence gatherer, run ARGV at SHA as a capture of
                                                 the briefs; print its id, and attach it to them when it ends
   evidence attach CAPTURE RUN...                as an epic's evidence gatherer, attach a capture to its briefs
+  evidence captures --commit SHA                list the captures at a commit, one rendered line each
+  evidence leave RUN... --reason TEXT           leave evidence runs unattached for the reason; print each run left
   holder --session NAME [--state-dir DIR] -- PATH [ARGS...]
                                                 run PATH as one session's held child and serve its holder socket
                                                 until the child ends

@@ -68,6 +68,8 @@ type ServeConfig struct {
 	Evidence  EvidenceCommands
 	Captures  CaptureCommands
 	Attacher  AttachCommands
+	Lister    CaptureListCommands
+	Leaver    LeaveCommands
 	Notices   NoticeSource
 	Crons     CronCommands
 	Changes   *ChangeFeed
@@ -154,7 +156,10 @@ func NewHandler(cfg ServeConfig) http.Handler {
 	poolsPath, poolsHandler := enginev1connect.NewPoolsHandler(
 		&poolService{pools: cfg.Pools, callerHost: cfg.CallerHost}, opts...)
 	evidencePath, evidenceHandler := enginev1connect.NewEvidenceHandler(
-		&evidenceService{evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher}, opts...)
+		&evidenceService{
+			evidence: cfg.Evidence, captures: cfg.Captures, attacher: cfg.Attacher,
+			lister: cfg.Lister, leaver: cfg.Leaver,
+		}, opts...)
 	noticesPath, noticesHandler := enginev1connect.NewNoticesHandler(&noticesService{notices: cfg.Notices}, opts...)
 	cronsPath, cronsHandler := enginev1connect.NewCronsHandler(cronService{crons: cfg.Crons}, opts...)
 	changesPath, changesHandler := NewChangesHandler(cfg.Changes, opts...)
@@ -196,8 +201,9 @@ func NewHandler(cfg ServeConfig) http.Handler {
 // A nil cfg.PaneSends refuses every PaneSends RPC as unavailable, a nil cfg.Accounts refuses every Accounts RPC as
 // unavailable, a nil cfg.Designs refuses every Designs RPC as unavailable, and a nil cfg.Stage answers every Stage RPC
 // as unimplemented. A nil cfg.Fleet refuses every Fleet RPC as unavailable. A nil cfg.Captures refuses CaptureEvidence
-// as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. The other fields keep Serve's nil
-// rules, and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as cfg.CallerHost sets
+// as unavailable, and a nil cfg.Attacher refuses AttachEvidence as unavailable. A nil cfg.Lister refuses ListCaptures
+// as unavailable, and a nil cfg.Leaver refuses LeaveEvidence as unavailable. The other fields keep Serve's nil rules,
+// and cfg.Options apply to each handler. Each request is served with its Orrery-Host set as cfg.CallerHost sets
 // it, so no caller names another host.
 func ServeWith(ctx context.Context, ln net.Listener, cfg ServeConfig) error {
 	srv := &http.Server{

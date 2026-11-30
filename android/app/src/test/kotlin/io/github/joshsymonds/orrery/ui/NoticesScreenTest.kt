@@ -2,10 +2,14 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +21,8 @@ import io.github.joshsymonds.orrery.api.NoticeRow
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.awaitUntil
+import io.github.joshsymonds.orrery.gen.orrery.v1.Design
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
@@ -58,6 +64,8 @@ class NoticesScreenTest {
         const val PANES_LIST = "/orrery.v1.Panes/List"
         const val LIST_HEADLESS = "/orrery.v1.Sessions/ListHeadless"
         const val EPICS_LIST = "/orrery.v1.Epics/List"
+        const val DESIGNS_LIST = "/orrery.v1.Designs/List"
+        const val DESIGN_ID = "example-repo/tide-alerts"
         const val UNREAD_WORDS = "unread"
         const val SIXTY_SECONDS = 60_000L
         const val NO_NOTICES = "No notices."
@@ -69,6 +77,7 @@ class NoticesScreenTest {
     val composeRule = mainThreadComposeRule()
 
     private val opened = mutableListOf<NoticeRow>()
+    private val landed = mutableListOf<DesignLanding>()
     private var backed = 0
 
     private fun notice(
@@ -164,6 +173,7 @@ class NoticesScreenTest {
                     client = client,
                     onBack = { backed++ },
                     onOpen = { opened.add(it) },
+                    onOpenDesign = { landed.add(it) },
                     now = { NOW },
                     zone = ZoneOffset.UTC,
                 )
@@ -189,19 +199,21 @@ class NoticesScreenTest {
         }
     }
 
+    // Round 8 (audit 1 N4, components.css .ncentre .day): the day heads are in the label face, upper case, where they were
+    // small bold in sentence case; and each row's words are one line after its directory (N1).
     @Test
     fun theHistoryIsGroupedByDayNewestFirstWithItsDayHeads() {
         FakeOrreryServer().use { server ->
             serve(server)
             setScreen(server)
-            awaitText("Monday 16 November")
+            awaitText("MONDAY 16 NOVEMBER")
 
-            assertTrue(topOf("Today") < topOf("alpha"))
-            assertTrue(topOf("alpha") < topOf("Disk nearly full"))
-            assertTrue(topOf("Disk nearly full") < topOf("Yesterday"))
-            assertTrue(topOf("Yesterday") < topOf("example-epic"))
-            assertTrue(topOf("example-epic") < topOf("Monday 16 November"))
-            assertTrue(topOf("Monday 16 November") < topOf("beta"))
+            assertTrue(topOf("TODAY") < topOf("alpha waiting on you"))
+            assertTrue(topOf("alpha waiting on you") < topOf("Disk nearly full"))
+            assertTrue(topOf("Disk nearly full") < topOf("YESTERDAY"))
+            assertTrue(topOf("YESTERDAY") < topOf("example-epic asks you a question"))
+            assertTrue(topOf("example-epic asks you a question") < topOf("MONDAY 16 NOVEMBER"))
+            assertTrue(topOf("MONDAY 16 NOVEMBER") < topOf("beta done"))
         }
     }
 
@@ -215,10 +227,10 @@ class NoticesScreenTest {
         FakeOrreryServer().use { server ->
             serve(server, twice)
             setScreen(server)
-            awaitText("waiting on you")
+            awaitText("alpha waiting on you")
 
-            assertEquals(1, countNodes(hasText("waiting on you")))
-            assertEquals(1, countNodes(hasText("done")))
+            assertEquals(1, countNodes(hasText("alpha waiting on you")))
+            assertEquals(1, countNodes(hasText("alpha done")))
         }
     }
 
@@ -227,13 +239,14 @@ class NoticesScreenTest {
         FakeOrreryServer().use { server ->
             serve(server)
             setScreen(server)
-            awaitText("Monday 16 November")
+            awaitText("MONDAY 16 NOVEMBER")
 
-            // An epic leads with its mark, which its inbox card draws, then its slug and its block's words.
+            // Round 8 (audit 1 N1): what a row says is one bold line after its directory, so an epic leads with its mark, which
+            // its inbox card draws, then says its slug and its block's words on that line.
             composeRule.onNodeWithTag("epicmark:$EPIC_ID", useUnmergedTree = true).assertExists()
-            assertEquals(1, countNodes(hasText("asks you a question")))
-            // A pane leads with its state's glyph, then its directory's last element and its state's words.
-            assertEquals(1, countNodes(hasText("waiting on you")))
+            assertEquals(1, countNodes(hasText("example-epic asks you a question")))
+            // A pane leads with its state's glyph, then names its directory's last element and says its state's words.
+            assertEquals(1, countNodes(hasText("alpha waiting on you")))
             assertEquals(1, countNodes(hasText("13:50")))
             assertEquals(1, countNodes(hasText("13:40")))
             assertEquals(1, countNodes(hasText("13:59")))
@@ -246,9 +259,9 @@ class NoticesScreenTest {
         FakeOrreryServer().use { server ->
             serve(server)
             setScreen(server)
-            awaitText("Monday 16 November")
+            awaitText("MONDAY 16 NOVEMBER")
 
-            assertEquals(1, countNodes(hasText("beta")))
+            assertEquals(1, countNodes(hasText("beta done")))
             assertEquals(0, countNodes(hasText(SESSION_ID, substring = true)))
         }
     }
@@ -258,7 +271,7 @@ class NoticesScreenTest {
         FakeOrreryServer().use { server ->
             serve(server)
             setScreen(server)
-            awaitText("Monday 16 November")
+            awaitText("MONDAY 16 NOVEMBER")
 
             // The pane and the epic are unread; the alert and the session are read.
             assertEquals(2, countNodes(hasContentDescription(UNREAD_WORDS)))
@@ -270,14 +283,45 @@ class NoticesScreenTest {
         FakeOrreryServer().use { server ->
             serve(server)
             setScreen(server)
-            awaitText("alpha")
+            awaitText("alpha waiting on you")
 
-            composeRule.onNodeWithText("alpha").performClick()
+            composeRule.onNodeWithText("alpha waiting on you").performClick()
             composeRule.awaitUntil("the pane is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
             settle()
 
             assertEquals(PANE_ID, NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key.pane)
             assertEquals(listOf(PANE_ID), opened.map { it.pane })
+        }
+    }
+
+    // Round 8 (audit 1 N5): a design's notice is led and worded as the page's other notices, naming the directory of the
+    // conversation that works the design; a tap sends Seen under the design's key and lands where the notice is about,
+    // here the question in that conversation.
+    @Test
+    fun aDesignsQuestionReadsItsTitleAndATapSendsSeenUnderItsKeyAndLandsAtTheQuestion() {
+        FakeOrreryServer().use { server ->
+            val question = notice({ it.setDesign(DESIGN_ID).setDesignQuestion("Q1") }, "waiting", "tide-alerts · Q1", NOW - 60, read = false)
+            serve(server, NoticesListResponse.newBuilder().addNotices(question).build())
+            server.respond(
+                DESIGNS_LIST,
+                DesignsListResponse.newBuilder()
+                    .addDesigns(Design.newBuilder().setId(DESIGN_ID).setTitle("tide-alerts").setConversation(SESSION_ID))
+                    .build(),
+            )
+            setScreen(server)
+            awaitText("beta tide-alerts · Q1")
+
+            composeRule.onNodeWithText("beta tide-alerts · Q1").performClick()
+            composeRule.awaitUntil("the design's question is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
+            settle()
+
+            val key = NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key
+            assertEquals(DESIGN_ID to "Q1", key.design to key.designQuestion)
+            assertEquals(listOf("", "", "", ""), listOf(key.pane, key.session, key.epic, key.alert))
+            assertEquals(0, opened.size)
+            val landing = landed.single() as DesignLanding.Conversation
+            assertEquals(SESSION_ID, landing.pane.id)
+            assertEquals(AskedQuestion(DESIGN_ID, "Q1"), landing.asked)
         }
     }
 
@@ -302,7 +346,7 @@ class NoticesScreenTest {
         FakeOrreryServer().use { server ->
             serve(server)
             setScreen(server)
-            awaitText("Monday 16 November")
+            awaitText("MONDAY 16 NOVEMBER")
 
             composeRule.onNodeWithText("Mark all read").performClick()
             composeRule.awaitUntil("ReadAll is sent") { requestsTo(server, NOTICES_READ_ALL).isNotEmpty() }
@@ -317,7 +361,7 @@ class NoticesScreenTest {
         FakeOrreryServer().use { server ->
             serve(server, noticesBody(allRead = true))
             setScreen(server)
-            awaitText("Monday 16 November")
+            awaitText("MONDAY 16 NOVEMBER")
 
             assertEquals(0, countNodes(hasText("Mark all read")))
         }
@@ -356,10 +400,10 @@ class NoticesScreenTest {
         FakeOrreryServer().use { server ->
             serve(server)
             setScreen(server)
-            awaitText("alpha")
+            awaitText("alpha waiting on you")
             assertEquals(1, requestsTo(server, NOTICES_LIST).size)
 
-            composeRule.onNodeWithText("alpha").performClick()
+            composeRule.onNodeWithText("alpha waiting on you").performClick()
             composeRule.awaitUntil("the list is read after Seen") { requestsTo(server, NOTICES_LIST).size == 2 }
             settle()
 
@@ -396,11 +440,60 @@ class NoticesScreenTest {
         FakeOrreryServer().use { server ->
             serve(server)
             setScreen(server)
-            awaitText("Monday 16 November")
+            awaitText("MONDAY 16 NOVEMBER")
 
-            composeRule.onNodeWithText("Back").performClick()
+            composeRule.onNode(hasContentDescription("Back")).performClick()
 
             assertEquals(1, backed)
+        }
+    }
+
+    // Round 8 (audit 1 N4): Back is the raised icon button of the touch title row, named for the reader, not a text button.
+    @Test
+    fun backIsARaisedButtonNamedBack() {
+        FakeOrreryServer().use { server ->
+            serve(server)
+            setScreen(server)
+            awaitText("MONDAY 16 NOVEMBER")
+
+            assertEquals(0, countNodes(hasText("Back")))
+            val back = composeRule.onNodeWithTag("notices-back").fetchSemanticsNode().config
+            assertEquals(listOf("Back"), back[SemanticsProperties.ContentDescription])
+            assertEquals(Role.Button, back[SemanticsProperties.Role])
+        }
+    }
+
+    // Round 8 (audit 1 N1): each row's rail is in its notice's tone: a pane waiting on him and an epic's question are
+    // attention, an alert is bad, and a session that is done is untoned.
+    @Test
+    fun eachRowsRailIsInItsNoticesTone() {
+        FakeOrreryServer().use { server ->
+            serve(server)
+            setScreen(server)
+            awaitText("MONDAY 16 NOVEMBER")
+
+            val tones = composeRule.onAllNodesWithTag("notice-row").fetchSemanticsNodes().map { it.config[NoticeToneKey] }
+            assertEquals(listOf(NoticeTone.ATTENTION, NoticeTone.BAD, NoticeTone.ATTENTION, NoticeTone.NONE), tones)
+        }
+    }
+
+    // Round 8 (audit 1 N2): the line under a row's words is the first line of the notice's body.
+    @Test
+    fun aRowsSecondLineIsTheFirstLineOfItsBody() {
+        val withBody = NoticesListResponse.newBuilder()
+            .addNotices(
+                notice({ it.setPane(PANE_ID) }, "waiting", "$ALPHA · $PANE_ID", NOW - 600, read = false)
+                    .toBuilder()
+                    .setBody("Which fix should I make?\nThe rest of the question.")
+                    .build(),
+            )
+            .build()
+        FakeOrreryServer().use { server ->
+            serve(server, withBody)
+            setScreen(server)
+            awaitText("alpha waiting on you")
+
+            composeRule.onNodeWithTag("notice-body", useUnmergedTree = true).assertTextEquals("Which fix should I make?")
         }
     }
 }

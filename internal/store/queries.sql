@@ -185,6 +185,7 @@ ORDER BY MAX(known.at) DESC, known.dir;
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
     sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
+    sessions.claude_session,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
@@ -504,12 +505,14 @@ SELECT member, since FROM holds WHERE host = '' ORDER BY member;
 DELETE FROM holds WHERE host = '';
 
 -- name: UpsertPendingNotice :exec
-INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_notices (id, pane, session, state, time, phase, due, delay_served, watch_logged, source_kind, source, silent, epic, host, design, design_epic, design_contract, design_question, design_step)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET pane = excluded.pane, session = excluded.session, state = excluded.state,
     time = excluded.time, phase = excluded.phase, due = excluded.due, delay_served = excluded.delay_served,
     watch_logged = excluded.watch_logged, source_kind = excluded.source_kind, source = excluded.source,
-    silent = excluded.silent, epic = excluded.epic, host = excluded.host;
+    silent = excluded.silent, epic = excluded.epic, host = excluded.host,
+    design = excluded.design, design_epic = excluded.design_epic, design_contract = excluded.design_contract,
+    design_question = excluded.design_question, design_step = excluded.design_step;
 
 -- name: NameUnhostedPaneNotices :execrows
 UPDATE pending_notices SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -565,25 +568,30 @@ DELETE FROM pushed_alert_notices WHERE alert = ?;
 SELECT * FROM pushed_alert_notices ORDER BY alert;
 
 -- name: UpdateUnreadNoticeHistory :execrows
-UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?
+UPDATE notice_history SET state = ?, title = ?, body = ?, block = ?, block_ref = ?, time = ?, message = ?
 WHERE id = (
     SELECT newest.id FROM notice_history AS newest
     WHERE newest.host = ? AND newest.pane = ? AND newest.session = ? AND newest.epic = ?
-        AND newest.alert = ?
+        AND newest.alert = ? AND newest.design = ? AND newest.design_epic = ? AND newest.design_contract = ?
+        AND newest.design_question = ? AND newest.design_step = ?
     ORDER BY newest.id DESC LIMIT 1
 ) AND read = 0;
 
 -- name: InsertNoticeHistory :exec
-INSERT INTO notice_history (host, pane, session, epic, alert, state, title, body, block, block_ref, time)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO notice_history (host, pane, session, epic, alert, design, design_epic, design_contract, design_question, design_step, state, title, body, block, block_ref, time, message)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: MarkNoticeHistoryRead :exec
 UPDATE notice_history SET read = 1
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND time <= ?;
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
+    AND time <= ?;
 
 -- name: CountUnreadNoticeHistory :one
 SELECT COUNT(*) FROM notice_history
-WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ? AND read = 0;
+WHERE host = ? AND pane = ? AND session = ? AND epic = ? AND alert = ?
+    AND design = ? AND design_epic = ? AND design_contract = ? AND design_question = ? AND design_step = ?
+    AND read = 0;
 
 -- name: NameUnhostedPaneHistory :execrows
 UPDATE notice_history SET host = sqlc.arg(host) WHERE pane <> '' AND host = '';
@@ -595,8 +603,9 @@ UPDATE notice_history SET read = 1;
 SELECT * FROM notice_history WHERE time >= ? ORDER BY time DESC, id DESC;
 
 -- name: ListUnreadNoticeHistoryKeys :many
-SELECT DISTINCT host, pane, session, epic, alert FROM notice_history
-WHERE read = 0 ORDER BY host, pane, session, epic, alert;
+SELECT DISTINCT host, pane, session, epic, alert, design, design_epic, design_contract, design_question, design_step
+FROM notice_history
+WHERE read = 0 ORDER BY host, pane, session, epic, alert, design, design_epic, design_contract, design_question, design_step;
 
 -- name: InsertEpic :exec
 INSERT INTO epics (id, repository, base, stored_base, title, approved, intent, care, approach, release_then, checks,
@@ -625,7 +634,7 @@ ORDER BY epics.id;
 
 -- name: ListEpicListings :many
 SELECT epics.id, epics.repository, epics.host, epics.title, epics.phase, epics.phase_at, epics.created, epics.changed,
-    epics.steerer, epics.paused, epics.pause_source, epics.parked,
+    epics.steerer, epics.paused, epics.pause_source, epics.parked, epics.release_tag,
     CAST(COALESCE(epic_revisions.revision, 0) AS INTEGER) AS revision, epic_seen.at AS seen_at,
     CAST((SELECT COUNT(*) FROM epic_questions WHERE epic_questions.epic = epics.id AND epic_questions.state = 'open')
         AS INTEGER) AS open_questions,
@@ -961,6 +970,9 @@ ORDER BY epic_actions.at, epic_actions.epic, epic_actions.seq;
 
 -- name: SetEpicSteerer :exec
 UPDATE epics SET steerer = ? WHERE id = ?;
+
+-- name: SetEpicReleaseTag :exec
+UPDATE epics SET release_tag = ? WHERE id = ?;
 
 -- name: ListEpicPlanStates :many
 SELECT epics.id, epics.paused, epics.parked, epics.park_class,
@@ -1458,7 +1470,7 @@ SELECT * FROM evidence_captures WHERE id = ?;
 SELECT state FROM evidence_captures WHERE id = ?;
 
 -- name: SetEvidenceCaptureGrant :exec
-UPDATE evidence_captures SET grant_id = ?, holder = ? WHERE id = ?;
+UPDATE evidence_captures SET grant_id = ?, holder = ?, started = ? WHERE id = ?;
 
 -- name: RecordEvidenceCaptureEnd :exec
 UPDATE evidence_captures SET exit = ?, timed_out = ?, not_captured = ?, log_hash = ?, log_bytes = ?, stderr_hash = ?,
@@ -1516,20 +1528,6 @@ WHERE b.run = ? AND c.state = 'running';
 UPDATE evidence_runs SET gatherer = '', state = 'waiting'
 WHERE id = ? AND state = 'gathering';
 
--- name: ListEndedCapturesOfBrief :many
-SELECT c.* FROM evidence_captures c JOIN evidence_capture_briefs b ON b.capture = c.id
-WHERE b.run = ? AND c.state = 'ended'
-ORDER BY c.created, c.id;
-
--- name: InsertEvidenceBriefGatherer :exec
-INSERT OR IGNORE INTO evidence_brief_gatherers (run, step, crash_end) VALUES (?, ?, ?);
-
--- name: GetEarlierBriefCrash :one
-SELECT b.step FROM evidence_brief_gatherers b JOIN evidence_gatherers g ON g.step = b.step
-WHERE b.run = sqlc.arg(run) AND b.crash_end = sqlc.arg(crash_end) AND b.crash_end != '' AND b.step != sqlc.arg(step)
-ORDER BY g.seq
-LIMIT 1;
-
 -- name: StartEvidenceGatherer :one
 INSERT INTO evidence_gatherers (epic, seq, step, started)
 VALUES (sqlc.arg(epic),
@@ -1538,7 +1536,7 @@ VALUES (sqlc.arg(epic),
 RETURNING *;
 
 -- name: EndEvidenceGatherer :execrows
-UPDATE evidence_gatherers SET ended = sqlc.arg(ended)
+UPDATE evidence_gatherers SET ended = sqlc.arg(ended), end_reason = sqlc.arg(end_reason)
 WHERE epic = sqlc.arg(epic) AND step = sqlc.arg(step) AND ended = 0;
 
 -- name: GetRunningEvidenceGatherer :one
@@ -1549,6 +1547,31 @@ SELECT * FROM evidence_gatherers WHERE ended = 0 ORDER BY epic, seq;
 
 -- name: GetEvidenceGathererOf :one
 SELECT * FROM evidence_gatherers WHERE step = ?;
+
+-- name: InsertEvidenceBriefGatherer :exec
+INSERT INTO evidence_brief_gatherers (run, step) VALUES (?, ?) ON CONFLICT (run, step) DO NOTHING;
+
+-- name: ListEvidenceBriefGatherers :many
+SELECT * FROM evidence_gatherers
+WHERE step IN (SELECT b.step FROM evidence_brief_gatherers b WHERE b.run = ?)
+ORDER BY started, seq;
+
+-- name: MarkEvidenceGathererProgress :exec
+UPDATE evidence_gatherers SET progress = 1 WHERE step = ?;
+
+-- name: CountEvidenceCapturesOfStep :one
+SELECT COUNT(*) FROM evidence_captures WHERE step = ?;
+
+-- name: CountOpenEvidenceBriefsAt :one
+SELECT COUNT(*) FROM evidence_runs
+WHERE source = 'captured' AND state IN ('waiting', 'gathering')
+    AND epic IN (SELECT epics.id FROM epics WHERE epics.repository = sqlc.arg(repository))
+    AND revision = sqlc.arg(commit);
+
+-- name: ListEndedCapturesOfBrief :many
+SELECT * FROM evidence_captures
+WHERE state = 'ended' AND id IN (SELECT b.capture FROM evidence_capture_briefs b WHERE b.run = ?)
+ORDER BY ended, id;
 
 -- name: InsertDueResume :exec
 INSERT INTO due_resumes (id, kind, target, resets, state)
@@ -2656,3 +2679,16 @@ SELECT * FROM contract_shown WHERE contract = ? ORDER BY version, row;
 UPDATE contract_states SET maker = sqlc.arg(maker), quote = sqlc.arg(quote), maker_reason = sqlc.arg(maker_reason),
     delegation = sqlc.arg(delegation)
 WHERE contract = sqlc.arg(contract) AND seq = sqlc.arg(seq);
+
+-- name: SessionEventsOfKind :many
+SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
+WHERE session_id = sqlc.arg(session) AND kind = sqlc.arg(kind)
+ORDER BY seq DESC;
+
+-- name: ListDesignNoticesTold :many
+SELECT design, epic, contract, question, step FROM design_notices_told
+ORDER BY design, epic, contract, question, step;
+
+-- name: InsertDesignNoticeTold :exec
+INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, epic, contract, question, step) DO NOTHING;

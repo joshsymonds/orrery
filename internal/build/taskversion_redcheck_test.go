@@ -56,7 +56,7 @@ func addCheckingRun(f *passFixture, id, verdict string) {
 		f.t.Fatalf("RecordEvidenceCapture: %v", err)
 	}
 	if err := f.store.RecordEvidenceVerdict(f.ctx, id, store.EvidenceVerdict{
-		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(evidence.PhaseRed, "", 0, verdict),
+		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(evidence.PhaseRed, "", verdict),
 		At: at,
 	}); err != nil {
 		f.t.Fatalf("RecordEvidenceVerdict: %v", err)

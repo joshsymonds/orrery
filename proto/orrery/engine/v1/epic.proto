@@ -94,6 +94,12 @@ service Evidence {
 
   // AttachEvidence attaches a capture to the evidence runs it answers, and returns those runs as stored.
   rpc AttachEvidence(AttachEvidenceRequest) returns (AttachEvidenceResponse);
+
+  // ListCaptures returns the captures at a commit, one rendered line per capture.
+  rpc ListCaptures(ListCapturesRequest) returns (ListCapturesResponse);
+
+  // LeaveEvidence leaves the evidence runs unattached for the reason given, and returns those runs as stored.
+  rpc LeaveEvidence(LeaveEvidenceRequest) returns (LeaveEvidenceResponse);
 }
 
 // EpicContract is the ten sections of an accepted epic contract.
@@ -1194,6 +1200,10 @@ message StoredEpic {
 
   // The orrery name of the host the epic lives on.
   string host = 35;
+
+  // The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+  // a step passed.
+  string release_tag = 36;
 }
 
 // EpicAction is one action taken on an epic's steering or controls, such as a move.
@@ -1365,6 +1375,10 @@ message EpicSummary {
 
   // The orrery name of the host the epic lives on.
   string host = 16;
+
+  // The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+  // a step passed.
+  string release_tag = 17;
 }
 
 // CreateEpicRequest names the accepted contract an epic is made from, by its id, with the base the epic starts from, its
@@ -1829,5 +1843,28 @@ message AttachEvidenceRequest {
 
 message AttachEvidenceResponse {
   // The evidence runs the capture was attached to, as stored.
+  repeated EvidenceRun runs = 1;
+}
+
+message ListCapturesRequest {
+  // The commit whose captures are listed.
+  string commit = 1;
+}
+
+message ListCapturesResponse {
+  // One rendered line per capture at the commit.
+  repeated string captures = 1;
+}
+
+message LeaveEvidenceRequest {
+  // The evidence runs, by id, to leave unattached.
+  repeated string briefs = 1;
+
+  // The reason the runs are left unattached.
+  string reason = 2;
+}
+
+message LeaveEvidenceResponse {
+  // The evidence runs left unattached, as stored.
   repeated EvidenceRun runs = 1;
 }

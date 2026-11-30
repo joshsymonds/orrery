@@ -7,10 +7,21 @@ import type { Row } from "./rows";
 import { lastPathElement } from "./titleparts";
 import type { EpicNode, Project } from "./tree";
 
-// noticeKey names a notice's key as one string over all four fields in order, so a key that sets a different field is a
-// different notice. It is the same string web/src/notices.tsx names a key by.
+// noticeKey names a notice's key as one string over all nine fields in order, so a key that sets a different field is a
+// different notice. Two design notices about different parts of one design, or of two designs, are different notices. It
+// is the same string web/src/notices.tsx names a key by.
 export function noticeKey(key: NoticeKey | undefined): string {
-  return JSON.stringify([key?.pane ?? "", key?.session ?? "", key?.epic ?? "", key?.alert ?? ""]);
+  return JSON.stringify([
+    key?.pane ?? "",
+    key?.session ?? "",
+    key?.epic ?? "",
+    key?.alert ?? "",
+    key?.design ?? "",
+    key?.designEpic ?? "",
+    key?.designContract ?? "",
+    key?.designQuestion ?? "",
+    key?.designStep ?? "",
+  ]);
 }
 
 // NoticeFields is what a notice says: what it is about, its state, its server title and the block of its epic it opens on.
@@ -21,10 +32,10 @@ export interface NoticeFields {
   block?: NoticeBlock;
 }
 
-// NoticeIcon is an icon a notice can lead with, by its kind (round 8's notices): a bell for an alert, and for an epic the
-// page does not list, its block's: a doc for a contract, a check for a report, a question for a question, a warning for a
-// release step, and the bell for none.
-export type NoticeIcon = "bell" | "doc" | "check" | "question" | "warn";
+// NoticeIcon is an icon a notice can lead with, by its kind (round 8's notices): a bell for an alert, a design's mark for a
+// design notice, and for an epic the page does not list, its block's: a doc for a contract, a check for a report, a
+// question for a question, a warning for a release step, and the bell for none.
+export type NoticeIcon = "bell" | "design" | "doc" | "check" | "question" | "warn";
 
 // NoticeLead is what a notice's first line is led by: an epic's mark, a pane's or session's state glyph, or an icon.
 export type NoticeLead = { kind: "mark"; detail: MarkDetail } | { kind: "glyph"; state: string } | { kind: "icon"; icon: NoticeIcon };
@@ -62,12 +73,16 @@ const blockTones: Record<string, NoticeTone> = { report: "ok", release_step: "ba
 // failure bad, and any other state none.
 const rowTones: Record<string, NoticeTone> = { [stateWaiting]: "attention", failed: "bad" };
 
+// designTones are the tones a design's notice takes, by the state it reports: waiting on the owner is attention, and done
+// is ok. Any other state, released included, is none, so a released design's notice is drawn quiet.
+const designTones: Record<string, NoticeTone> = { [stateWaiting]: "attention", done: "ok" };
+
 // keySeparator is what a pane's or session's title the server builds by its key joins its project and its name with
 // ("tidepool · session 1a2b3c4d", "tidepool · rota:2"). A title without it is the notice's own words.
 const keySeparator = " · ";
 
-// The notice's subject: the epic it is about, a pane or session row, or otherwise an alert.
-type NoticeSubject = "epic" | "row" | "alert";
+// The notice's subject: the epic it is about, a pane or session row, a design, or otherwise an alert.
+type NoticeSubject = "epic" | "row" | "design" | "alert";
 
 // subjectOf is the subject a notice's key names. A key that names none of the others is an alert.
 function subjectOf(key: NoticeKey | undefined): NoticeSubject {
@@ -76,6 +91,9 @@ function subjectOf(key: NoticeKey | undefined): NoticeSubject {
   }
   if (key?.pane || key?.session) {
     return "row";
+  }
+  if (key?.design) {
+    return "design";
   }
   return "alert";
 }
@@ -121,8 +139,9 @@ function epicLead(node: EpicNode): NoticeLead {
 // (bad). A pane's or session's is led by its state glyph and its state's word, and names the directory its listed row runs
 // in, or the title before its separator when no listed row names one; a title the server sends with no separator is the
 // notice's own words, which it reads in place of the state's word. It waits on the owner while it reports waiting and its
-// listed row is not quiet, and a failure is bad. An alert is led by a bell, is bad and reads its title. A session's id
-// never appears.
+// listed row is not quiet, and a failure is bad. A design's is led by its design icon and reads its title, toned by its
+// state: attention while it waits, ok when done, and quiet otherwise. An alert is led by a bell, is bad and reads its
+// title. A session's id never appears.
 export function noticeHead(notice: NoticeFields, projects: readonly Project[], rows: readonly Row[]): NoticeHead {
   const key = notice.key;
   switch (subjectOf(key)) {
@@ -156,6 +175,13 @@ export function noticeHead(notice: NoticeFields, projects: readonly Project[], r
         tone: quiet !== undefined ? "" : (rowTones[notice.state] ?? ""),
       };
     }
+    case "design":
+      return {
+        lead: { kind: "icon", icon: "design" },
+        dir: "",
+        what: notice.title,
+        tone: designTones[notice.state] ?? "",
+      };
     case "alert":
       return { lead: { kind: "icon", icon: "bell" }, dir: "", what: notice.title, tone: "bad" };
   }
@@ -166,17 +192,32 @@ export type NoticeAct = "Open the conversation" | "Answer" | "Read" | "Open" | n
 
 // noticeAct is the control a notice draws. A pane or session waiting on you opens its conversation, where it asks; one whose
 // listed row is waiting but does not wait on you (quietRow) is opened, as the inbox draws that row quiet. An epic whose block
-// is a question is answered on its page, and one whose block is a contract is read. An alert has none.
-// Anything else is opened.
+// is a question is answered on its page, and one whose block is a contract is read. A design whose key names a question
+// is answered on its page, and one that names a contract is read. An alert has none. Anything else is opened.
 export function noticeAct(notice: NoticeFields, rows: readonly Row[]): NoticeAct {
   switch (subjectOf(notice.key)) {
     case "epic":
       return notice.block?.kind === "question" ? "Answer" : notice.block?.kind === "contract" ? "Read" : "Open";
     case "row":
       return notice.state === stateWaiting && quietRowOf(notice, rows) === undefined ? "Open the conversation" : "Open";
+    case "design":
+      return notice.key?.designQuestion ? "Answer" : notice.key?.designContract ? "Read" : "Open";
     case "alert":
       return null;
   }
+}
+
+// designAnchorOf is the part of a design's page a design notice's key opens the page at: its question's thread, its
+// contract's row or its step's row, as the page's own anchors name them. A key that names none of these (an epic of the
+// design, or none) gives "", and the page opens at its top.
+export function designAnchorOf(key: NoticeKey | undefined): string {
+  if (key?.designQuestion) {
+    return key.designQuestion;
+  }
+  if (key?.designContract) {
+    return key.designContract;
+  }
+  return key?.designStep ?? "";
 }
 
 // bringBackRowOf is the listed row a notice's Bring it back takes: a pane that is put off and waiting. A headless session

@@ -137,7 +137,7 @@ func (e taskSplitEvidence) RunTask(
 		return store.EvidenceRun{}, err
 	}
 	verdict := store.EvidenceVerdict{
-		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", 0, evidence.VerdictFails),
+		Verdict: evidence.VerdictFails, Passed: evidence.Passed(evidence.PhaseRed, "", evidence.VerdictFails),
 		At: runClock(),
 	}
 	if err := e.s.RecordEvidenceVerdict(ctx, id, verdict); err != nil {

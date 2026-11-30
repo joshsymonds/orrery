@@ -123,7 +123,8 @@ class ShapesTranscriptTest {
         )
 
         assertEquals(
-            listOf(ConvoEntry.StepEnd("s-1", "csv-writer", "done", "Wrote the CSV writer.", facts, T1, "p-2")),
+            // The end carries its step's id, s-1, which a design's record names its steps by (round 8, audit J5).
+            listOf(ConvoEntry.StepEnd("s-1", "csv-writer", "done", "Wrote the CSV writer.", facts, T1, "p-2", step = "s-1")),
             fold(item("prompt", text = text, sender = "event", promptId = "p-2", stepFacts = facts)),
         )
     }
@@ -138,7 +139,8 @@ class ShapesTranscriptTest {
         )
 
         assertEquals(
-            listOf(ConvoEntry.StepEnd("rota-export", "csv-writer", "done", "Wrote the CSV writer.", null, T1, "p-2")),
+            // Named by its task, the end still carries its step's id, s-1 (round 8, audit J5).
+            listOf(ConvoEntry.StepEnd("rota-export", "csv-writer", "done", "Wrote the CSV writer.", null, T1, "p-2", step = "s-1")),
             fold(item("prompt", text = text, sender = "event", promptId = "p-2")),
         )
     }

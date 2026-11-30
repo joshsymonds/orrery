@@ -31,6 +31,7 @@ public  final class ConversationItem extends
     epic_ = "";
     contract_ = "";
     client_ = "";
+    parent_ = "";
   }
   private int bitField0_;
   public static final int KIND_FIELD_NUMBER = 1;
@@ -1225,6 +1226,73 @@ public  final class ConversationItem extends
   private void clearDesign() {
     design_ = null;
     bitField0_ = (bitField0_ & ~0x00000002);
+  }
+
+  public static final int PARENT_FIELD_NUMBER = 21;
+  private java.lang.String parent_;
+  /**
+   * <pre>
+   * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+   * </pre>
+   *
+   * <code>string parent = 21 [json_name = "parent"];</code>
+   * @return The parent.
+   */
+  @java.lang.Override
+  public java.lang.String getParent() {
+    return parent_;
+  }
+  /**
+   * <pre>
+   * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+   * </pre>
+   *
+   * <code>string parent = 21 [json_name = "parent"];</code>
+   * @return The bytes for parent.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getParentBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(parent_);
+  }
+  /**
+   * <pre>
+   * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+   * </pre>
+   *
+   * <code>string parent = 21 [json_name = "parent"];</code>
+   * @param value The parent to set.
+   */
+  private void setParent(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    parent_ = value;
+  }
+  /**
+   * <pre>
+   * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+   * </pre>
+   *
+   * <code>string parent = 21 [json_name = "parent"];</code>
+   */
+  private void clearParent() {
+
+    parent_ = getDefaultInstance().getParent();
+  }
+  /**
+   * <pre>
+   * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+   * </pre>
+   *
+   * <code>string parent = 21 [json_name = "parent"];</code>
+   * @param value The bytes for parent to set.
+   */
+  private void setParentBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    parent_ = value.toStringUtf8();
+
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem parseFrom(
@@ -2567,6 +2635,75 @@ public  final class ConversationItem extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+     * </pre>
+     *
+     * <code>string parent = 21 [json_name = "parent"];</code>
+     * @return The parent.
+     */
+    @java.lang.Override
+    public java.lang.String getParent() {
+      return instance.getParent();
+    }
+    /**
+     * <pre>
+     * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+     * </pre>
+     *
+     * <code>string parent = 21 [json_name = "parent"];</code>
+     * @return The bytes for parent.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getParentBytes() {
+      return instance.getParentBytes();
+    }
+    /**
+     * <pre>
+     * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+     * </pre>
+     *
+     * <code>string parent = 21 [json_name = "parent"];</code>
+     * @param value The parent to set.
+     * @return This builder for chaining.
+     */
+    public Builder setParent(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setParent(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+     * </pre>
+     *
+     * <code>string parent = 21 [json_name = "parent"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearParent() {
+      copyOnWrite();
+      instance.clearParent();
+      return this;
+    }
+    /**
+     * <pre>
+     * The tool use id of the sub-agent call a tool or result item belongs to, empty for the conversation's own lines.
+     * </pre>
+     *
+     * <code>string parent = 21 [json_name = "parent"];</code>
+     * @param value The bytes for parent to set.
+     * @return This builder for chaining.
+     */
+    public Builder setParentBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setParentBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.ConversationItem)
   }
   @java.lang.Override
@@ -2604,12 +2741,13 @@ public  final class ConversationItem extends
             "removed_",
             "client_",
             "design_",
+            "parent_",
           };
           java.lang.String info =
-              "\u0000\u0014\u0000\u0001\u0001\u0014\u0014\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
+              "\u0000\u0015\u0000\u0001\u0001\u0015\u0015\u0000\u0000\u0000\u0001\u0208\u0002\u0002" +
               "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0208\t\u0208\n\u0002" +
               "\u000b\u0208\f\u000b\r\u0208\u000e\u0208\u000f\u1009\u0000\u0010\u0208\u0011\u0002" +
-              "\u0012\u0002\u0013\u0208\u0014\u1009\u0001";
+              "\u0012\u0002\u0013\u0208\u0014\u1009\u0001\u0015\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

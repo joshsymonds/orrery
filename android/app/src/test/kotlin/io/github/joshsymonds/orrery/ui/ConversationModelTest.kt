@@ -45,6 +45,25 @@ class ConversationModelTest {
     private fun fold(items: List<ConversationItem>, now: Long = EPOCH_DAY_NOW) =
         foldConversation(items, now = now, zone = UTC)
 
+    // Round 8 (audit 1 S11, web/src/conversation.ts shownItems): a sub-agent's own tool lines, which carry the tool use of
+    // the call they belong to, are the running sub-agent's and draw nothing in the conversation; its own lines are
+    // unchanged, so three of its calls between two of the conversation's do not make a run.
+    @Test
+    fun aSubAgentsOwnToolLinesDrawNothingInTheConversation() {
+        val entries = fold(
+            listOf(
+                call("agent-call", name = "Agent"),
+                call("child-1", name = "Grep").copy(parent = "agent-call"),
+                result("child-1").copy(parent = "agent-call"),
+                call("child-2", name = "Read").copy(parent = "agent-call"),
+                call("child-3", name = "Read").copy(parent = "agent-call"),
+                call("own-call"),
+            ),
+        )
+
+        assertEquals(listOf(toolEntry("agent-call", name = "Agent"), toolEntry("own-call")), entries)
+    }
+
     @Test
     fun resultAttachesToCallWithItsIdAfterADifferentCall() {
         val entries = fold(

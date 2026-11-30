@@ -46,6 +46,7 @@ func (r *Router) recordHistoryLocked(ctx context.Context, ent *entry, dn deskstr
 		Block:    dn.Block,
 		BlockRef: dn.BlockRef,
 		Time:     r.cfg.Now().Unix(),
+		Message:  dn.Message,
 	}
 	err := r.bounded(context.WithoutCancel(ctx), func(ctx context.Context) error {
 		return r.history.RecordNoticeHistory(ctx, row)

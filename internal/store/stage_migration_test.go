@@ -27,7 +27,7 @@ const insertQuestion106SQL = `INSERT INTO design_questions (design, seq, contrac
 	asked) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 
 // insertDisposition106SQL writes a disposition with the columns 00106 gave design_dispositions. Today's
-// InsertDesignDisposition names the column 00162 adds, which a store at version 106 does not have, so the disposition is
+// InsertDesignDisposition names the column 00163 adds, which a store at version 106 does not have, so the disposition is
 // written with this SQL.
 const insertDisposition106SQL = `INSERT INTO design_dispositions (design, seq, item, disposition, reason, boundary, maker,
 	quote, maker_reason, delegation, session, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`

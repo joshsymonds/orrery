@@ -4,7 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
@@ -23,12 +23,15 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.ContractsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationItem as ConversationItemProto
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
 import io.github.joshsymonds.orrery.gen.orrery.v1.Design
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignLogLine
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignQuestion
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignStage
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerRequest
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsAnswerResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayRequest
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsSayResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.EngineDesign
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
@@ -38,7 +41,6 @@ import io.github.joshsymonds.orrery.mainThreadComposeRule
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -48,7 +50,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 // A question the Director asked about a design is one thread, drawn in the conversation where it was asked and on the design
-// page, from the same record: an answer given in either place is sent once and shows settled in both. Read through the
+// page, from the same record: an answer given in either place is sent once, with the place it was given, and shows settled
+// in both; words said in either place's box are said once in the thread, which stays open in both. Read through the
 // semantics tree alone, with the session, its design and the answers invented here at a fixed clock.
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h800dp")
@@ -74,11 +77,14 @@ class QuestionThreadPlacesTest {
         const val DESIGNS_PATH = "/orrery.v1.Designs/List"
         const val DESIGN_GET_PATH = "/orrery.v1.Designs/Get"
         const val ANSWER_PATH = "/orrery.v1.Designs/Answer"
+        const val SAY_PATH = "/orrery.v1.Designs/Say"
         const val EPICS_PATH = "/orrery.v1.Epics/List"
         const val CONTRACTS_PATH = "/orrery.v1.Contracts/List"
-        const val ASKED_IN_CONVERSATION = "asked here"
-        const val ASKED_ON_DESIGN = "asked in the conversation"
-        const val ACCEPTED = "accepted the recommendation"
+        const val TO_DESIGN = "also in the design"
+        const val TO_CONVERSATION = "also in the conversation"
+
+        // A settled thread names its answer, and an accepted one's answer is the recommendation it took.
+        const val ACCEPTED = SPLIT
     }
 
     @get:Rule
@@ -86,6 +92,9 @@ class QuestionThreadPlacesTest {
 
     /** The question as Designs.Get serves it now: open until an answer lands, then settled by that answer. */
     private val stored = AtomicReference(openQuestion())
+
+    /** The design's log as Designs.Get serves it now: each line said in the question's thread, oldest first. */
+    private val log = AtomicReference<List<DesignLogLine>>(emptyList())
 
     private fun openQuestion(): DesignQuestion = DesignQuestion.newBuilder()
         .setId(QUESTION_NUMBER)
@@ -115,7 +124,7 @@ class QuestionThreadPlacesTest {
      * Streams the headless session [SESSION_ID], whose transcript holds the Director's asked record of question Q1 about the
      * design, and serves the design the conversation works with its question open. An answer that lands settles it.
      */
-    private fun serveSessionAndDesign(server: FakeOrreryServer) {
+    private fun serveSessionAndDesign(server: FakeOrreryServer, later: List<ConversationItemProto> = emptyList()) {
         val asked = ConversationItemProto.newBuilder()
             .setKind("design")
             .setTime(ASKED)
@@ -134,6 +143,7 @@ class QuestionThreadPlacesTest {
             .setSeq(1L)
             .setState(ConversationState.newBuilder().setOrigin("synthetic origin").setSession(session).build())
             .addItems(asked)
+            .addAllItems(later)
             .build()
         server.route(WATCH_PATH) { Reply.Stream(listOf(delta), StreamEnd.Open) }
 
@@ -151,6 +161,7 @@ class QuestionThreadPlacesTest {
                 DesignsGetResponse.newBuilder()
                     .setDesign(design)
                     .setStage(DesignStage.newBuilder().addQuestions(stored.get()))
+                    .addAllLog(log.get())
                     .build(),
                 0L,
             )
@@ -159,6 +170,20 @@ class QuestionThreadPlacesTest {
             val sent = DesignsAnswerRequest.parseFrom(request.body)
             stored.set(settledBy(sent.answer, sent.accept))
             Reply.Message(DesignsAnswerResponse.newBuilder().setAnswer(stored.get().answer).build(), 0L)
+        }
+        server.route(SAY_PATH) { request ->
+            val sent = DesignsSayRequest.parseFrom(request.body)
+            val line = DesignLogLine.newBuilder()
+                .setSeq(log.get().size + 2L)
+                .setTime(NOW - 30)
+                .setMaker(RecordMaker.newBuilder().setKind("owner"))
+                .setWhat("said")
+                .addIds(QUESTION_KEY)
+                .setWords(sent.words)
+                .setPlace(sent.place)
+                .build()
+            log.set(log.get() + line)
+            Reply.Message(DesignsSayResponse.newBuilder().setLine(line).build(), 0L)
         }
         server.respond(EPICS_PATH, EpicsListResponse.getDefaultInstance())
         server.respond(CONTRACTS_PATH, ContractsListResponse.getDefaultInstance())
@@ -188,6 +213,10 @@ class QuestionThreadPlacesTest {
         awaitTag(CONVERSATION_TAG)
     }
 
+    /** The words the screen has said through Designs.Say, in order. */
+    private fun saysSent(server: FakeOrreryServer): List<DesignsSayRequest> =
+        server.requests.filter { it.rawPath == SAY_PATH }.map { DesignsSayRequest.parseFrom(it.body) }
+
     /** The answers the screen has sent to Designs.Answer, in order. */
     private fun answersSent(server: FakeOrreryServer): List<DesignsAnswerRequest> =
         server.requests.filter { it.rawPath == ANSWER_PATH }.map { DesignsAnswerRequest.parseFrom(it.body) }
@@ -201,7 +230,7 @@ class QuestionThreadPlacesTest {
 
     /** The settled thread the place draws shows [answer] and its maker, with no box, Send or Accept. */
     private fun assertSettledThread(answer: String) {
-        composeRule.onNodeWithTag(QUESTION_ANSWER_TAG).assertTextEquals(answer)
+        composeRule.onNodeWithTag(QUESTION_ANSWER_TAG).assert(hasText(answer, substring = true))
         composeRule.onNodeWithTag(QUESTION_MAKER_TAG).assert(SemanticsMatcher.expectValue(MakerKey, "you"))
         composeRule.onAllNodesWithTag(QUESTION_BOX_TAG, useUnmergedTree = true).assertCountEquals(0)
         composeRule.onAllNodesWithTag(QUESTION_SEND_TAG, useUnmergedTree = true).assertCountEquals(0)
@@ -217,7 +246,9 @@ class QuestionThreadPlacesTest {
             awaitTag(THREAD_TAG)
 
             assertOpenThreadHasBoxAndAccept(CONVERSATION_TAG)
-            composeRule.onNodeWithTag(QUESTION_ASKED_TAG).assert(hasText(ASKED_IN_CONVERSATION))
+            // The link is drawn once Designs.List gives the conversation its design's work link, which the sheet opens.
+            awaitTag(QUESTION_OTHER_TAG)
+            composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).assert(hasText(TO_DESIGN))
         }
     }
 
@@ -230,7 +261,7 @@ class QuestionThreadPlacesTest {
             openDesignPage()
 
             assertOpenThreadHasBoxAndAccept(DESIGN_BODY_TAG)
-            composeRule.onNodeWithTag(QUESTION_ASKED_TAG).assert(hasText(ASKED_ON_DESIGN))
+            composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).assert(hasText(TO_CONVERSATION))
         }
     }
 
@@ -249,6 +280,7 @@ class QuestionThreadPlacesTest {
             assertEquals(DESIGN_ID, answers.single().design)
             assertEquals(QUESTION_NUMBER, answers.single().question)
             assertTrue(answers.single().accept)
+            assertEquals("phone", answers.single().place)
             assertSettledThread(ACCEPTED)
 
             openDesignPage()
@@ -256,7 +288,6 @@ class QuestionThreadPlacesTest {
             assertEquals(1, answersSent(server).size)
             awaitTag(QUESTION_ANSWER_TAG)
             assertSettledThread(ACCEPTED)
-            composeRule.onNodeWithTag(QUESTION_ASKED_TAG).assert(hasText(ASKED_ON_DESIGN))
 
             closeSheet()
 
@@ -266,7 +297,24 @@ class QuestionThreadPlacesTest {
     }
 
     @Test
-    fun wordsTypedOnTheDesignPageSendOneAnswerAndSettleBothPlaces() {
+    fun acceptOnTheDesignPageSendsTheDesignAsItsPlace() {
+        FakeOrreryServer().use { server ->
+            serveSessionAndDesign(server)
+            setSession(server)
+            openDesignPage()
+            awaitTag(QUESTION_ACCEPT_TAG)
+
+            composeRule.onNodeWithTag(QUESTION_ACCEPT_TAG).performScrollTo().performClick()
+            awaitTag(QUESTION_ANSWER_TAG)
+
+            assertEquals(listOf("design"), answersSent(server).map { it.place })
+        }
+    }
+
+    // Re-specified for round 8 Q9 (round8-question-threads R2): words typed in the box are said in the question's thread
+    // through Designs.Say and leave it open, where they were sent as its answer and settled it.
+    @Test
+    fun wordsTypedOnTheDesignPageAreSaidOnceInTheThreadWhichStaysOpenInBothPlaces() {
         FakeOrreryServer().use { server ->
             serveSessionAndDesign(server)
             setSession(server)
@@ -275,21 +323,86 @@ class QuestionThreadPlacesTest {
 
             composeRule.onNodeWithTag(QUESTION_BOX_TAG).performTextReplacement(TYPED)
             composeRule.onNodeWithTag(QUESTION_SEND_TAG).performScrollTo().performClick()
-            awaitTag(QUESTION_ANSWER_TAG)
+            awaitTag(QUESTION_MESSAGE_TAG_PREFIX + 2)
 
-            val answers = answersSent(server)
-            assertEquals(1, answers.size)
-            assertEquals(DESIGN_ID, answers.single().design)
-            assertEquals(QUESTION_NUMBER, answers.single().question)
-            assertEquals(TYPED, answers.single().answer)
-            assertFalse(answers.single().accept)
-            assertSettledThread(TYPED)
+            val says = saysSent(server)
+            assertEquals(listOf(Triple(DESIGN_ID, QUESTION_NUMBER, TYPED)), says.map { Triple(it.design, it.question, it.words) })
+            assertEquals("design", says.single().place)
+            assertEquals(0, answersSent(server).size)
+            assertOpenThreadHasBoxAndAccept(DESIGN_BODY_TAG)
+            composeRule.onNodeWithTag(QUESTION_STATE_TAG, useUnmergedTree = true).assert(hasText("the Director is reading your answer"))
 
             closeSheet()
 
-            assertEquals(1, answersSent(server).size)
-            awaitTag(QUESTION_ANSWER_TAG)
-            assertSettledThread(TYPED)
+            awaitTag(QUESTION_MESSAGE_TAG_PREFIX + 2)
+            assertOpenThreadHasBoxAndAccept(CONVERSATION_TAG)
+            assertEquals(1, saysSent(server).size)
+            assertEquals(0, answersSent(server).size)
+        }
+    }
+
+    @Test
+    fun wordsTypedInTheConversationAreSaidFromThePhone() {
+        FakeOrreryServer().use { server ->
+            serveSessionAndDesign(server)
+            setSession(server)
+            awaitTag(QUESTION_BOX_TAG)
+
+            composeRule.onNodeWithTag(QUESTION_BOX_TAG).performTextReplacement(TYPED)
+            composeRule.onNodeWithTag(QUESTION_SEND_TAG).performScrollTo().performClick()
+            awaitTag(QUESTION_MESSAGE_TAG_PREFIX + 2)
+
+            assertEquals(listOf(TYPED to "phone"), saysSent(server).map { it.words to it.place })
+        }
+    }
+
+    // Round 8 Q3: the thread in the conversation goes to the same thread on the design's page, and the design's thread back
+    // to where the conversation asked it.
+    @Test
+    fun alsoInTheDesignOpensTheDesignsPageOnTheSameThreadAndBack() {
+        FakeOrreryServer().use { server ->
+            serveSessionAndDesign(server)
+            setSession(server)
+            // The link is drawn once Designs.List gives the conversation its design's work link, which the sheet opens.
+            awaitTag(QUESTION_OTHER_TAG)
+
+            composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).performScrollTo().performClick()
+
+            awaitTag(DESIGN_BODY_TAG)
+            assertBodyHolds(DESIGN_BODY_TAG, THREAD_TAG)
+            composeRule.onNodeWithTag(THREAD_TAG).assertIsDisplayed()
+
+            composeRule.onNodeWithTag(QUESTION_OTHER_TAG, useUnmergedTree = true).performScrollTo().performClick()
+
+            awaitTag(CONVERSATION_TAG)
+            composeRule.onAllNodesWithTag(DESIGN_BODY_TAG, useUnmergedTree = true).assertCountEquals(0)
+            assertBodyHolds(CONVERSATION_TAG, THREAD_TAG)
+            composeRule.onNodeWithTag(THREAD_TAG).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun anAnswersRecordReadsHowItWasSettledFromTheDesignAndItsLinkOpensTheDesignAsTheSheet() {
+        stored.set(settledBy(SPLIT, accept = true))
+        val answered = ConversationItemProto.newBuilder()
+            .setKind("design")
+            .setTime(ASKED + 30)
+            .setText("answered\n$SPLIT")
+            .setDesign(EngineDesign.newBuilder().setDesign(DESIGN_ID).setWhat("answered").addIds(QUESTION_KEY))
+            .build()
+        FakeOrreryServer().use { server ->
+            serveSessionAndDesign(server, later = listOf(answered))
+            setSession(server)
+
+            composeRule.awaitUntil("the answer's record says how it was settled") {
+                composeRule.onAllNodes(
+                    hasText("$QUESTION_KEY settled: $SPLIT. · you accepted the recommendation"),
+                    useUnmergedTree = true,
+                ).fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithTag("design-ref").performClick()
+
+            awaitTag(DESIGN_BODY_TAG)
         }
     }
 
@@ -307,8 +420,10 @@ class QuestionThreadPlacesTest {
         designIds = ids,
     )
 
+    // Re-specified for round 8 (BUILD-GAPS 4, audit J1): a design's record that is not an asking was drawn as nothing; it
+    // is now its one-line record. An asking that names no question still draws nothing.
     @Test
-    fun anAskedDesignItemBecomesADesignQuestionEntryAndOtherDesignItemsDrawNothing() {
+    fun anAskedDesignItemBecomesADesignQuestionEntryAndOtherDesignItemsBecomeTheirRecords() {
         val entries = foldConversation(
             listOf(
                 designItem(what = "asked", ids = listOf(QUESTION_KEY)),
@@ -319,7 +434,16 @@ class QuestionThreadPlacesTest {
             zone = ZoneId.of("UTC"),
         )
 
-        assertEquals(listOf(ConvoEntry.DesignQuestion(DESIGN_ID, QUESTION_KEY, ASKED)), entries)
-        assertEquals(listOf("design-question:$DESIGN_ID:$QUESTION_KEY"), entryKeys(entries))
+        assertEquals(
+            listOf(
+                ConvoEntry.DesignQuestion(DESIGN_ID, QUESTION_KEY, ASKED),
+                ConvoEntry.DesignRecord(DESIGN_ID, "answered", listOf(QUESTION_KEY), "", ASKED),
+            ),
+            entries,
+        )
+        assertEquals(
+            listOf("design-question:$DESIGN_ID:$QUESTION_KEY", "design-record:$ASKED:$DESIGN_ID:answered:$QUESTION_KEY"),
+            entryKeys(entries),
+        )
     }
 }

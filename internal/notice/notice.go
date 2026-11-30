@@ -20,8 +20,20 @@ import (
 const storeDeadline = 200 * time.Millisecond
 
 // Key names the pane, session, epic or alert a notice belongs to. Exactly one of Pane, Session, Epic and Alert is set.
-// Host is the orrery name of the pane's host, set with Pane and only with Pane.
-type Key struct{ Pane, Session, Epic, Alert, Host string }
+// Host is the orrery name of the pane's host, set with Pane and only with Pane. A design notice's key sets Design and
+// exactly one of DesignEpic, DesignContract, DesignQuestion and DesignStep, and none of the others.
+type Key struct {
+	Pane           string
+	Session        string
+	Epic           string
+	Alert          string
+	Host           string
+	Design         string
+	DesignEpic     string
+	DesignContract string
+	DesignQuestion string
+	DesignStep     string
+}
 
 // Sender posts notices and clears. *push.Publisher satisfies it.
 type Sender interface {

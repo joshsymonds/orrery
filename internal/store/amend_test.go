@@ -122,7 +122,7 @@ func judgedSpecRun(t *testing.T, s *Store, spec evidence.Item, id, phase, revisi
 		t.Fatalf("SetEvidenceJudge %s: %v", id, err)
 	}
 	if err := s.RecordEvidenceVerdict(ctx, id, EvidenceVerdict{
-		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(phase, "", exit, verdict),
+		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(phase, "", verdict),
 		At: amendAt(),
 	}); err != nil {
 		t.Fatalf("RecordEvidenceVerdict %s: %v", id, err)
