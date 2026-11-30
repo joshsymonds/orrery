@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"time"
 
+	"github.com/joshsymonds/orrery/internal/grants"
 	"github.com/joshsymonds/orrery/internal/holder"
 )
 
@@ -50,6 +51,9 @@ const (
 	OpWatchPanes Op = "watch-panes"
 	// OpLoad answers with the host's Load, which the Response's Load carries.
 	OpLoad Op = "load"
+	// OpHostState answers with the host's state, which the Response's HostState carries. An agent with no HostState, and an
+	// older agent that does not know the op, answer with a Code.
+	OpHostState Op = "host-state"
 	// OpFolders answers with the agent's known folders, which the Response's Folders carries.
 	OpFolders Op = "folders"
 	// OpFolder checks that the request's Dir is an existing directory under the agent's Root, and answers its resolved
@@ -235,6 +239,8 @@ type Response struct {
 	Exit *holder.Exit `json:"exit,omitempty"`
 	// Load is the host's Load, which a load op answers with.
 	Load *Load `json:"load,omitempty"`
+	// HostState is the host's state, which a host-state op answers with.
+	HostState *grants.HostState `json:"hostState,omitempty"`
 	// Folders are the folders that a folders op found.
 	Folders []string `json:"folders,omitempty"`
 	// Folder is the resolved path that a folder op checked.
