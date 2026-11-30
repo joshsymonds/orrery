@@ -1761,13 +1761,22 @@ class OrreryClient(
 
     /**
      * Takes the open question named here off the owner's list until [bringBack]. [kind] is "pane" for a tmux pane, with
-     * [questionHash] its question hash and [changed] when it started waiting; "headless" for a headless session, with
-     * [requestId] its open request. A refused not-now answers [StepCallResult.Refused].
+     * [host] the host it runs on, [questionHash] its question hash and [changed] when it started waiting; "headless" for
+     * a headless session, with [requestId] its open request and an empty [host]. A refused not-now answers
+     * [StepCallResult.Refused].
      */
-    fun notNow(kind: String, id: String, requestId: String, questionHash: String, changed: Long): StepCallResult {
+    fun notNow(
+        kind: String,
+        id: String,
+        host: String,
+        requestId: String,
+        questionHash: String,
+        changed: Long,
+    ): StepCallResult {
         val request = NotNowRequest.newBuilder()
             .setKind(kind)
             .setId(id)
+            .setHost(host)
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .setChanged(changed)
@@ -1779,10 +1788,18 @@ class OrreryClient(
      * Puts back the question [notNow] took off the owner's list, named the same way. A refused bring-back answers
      * [StepCallResult.Refused].
      */
-    fun bringBack(kind: String, id: String, requestId: String, questionHash: String, changed: Long): StepCallResult {
+    fun bringBack(
+        kind: String,
+        id: String,
+        host: String,
+        requestId: String,
+        questionHash: String,
+        changed: Long,
+    ): StepCallResult {
         val request = BringBackRequest.newBuilder()
             .setKind(kind)
             .setId(id)
+            .setHost(host)
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .setChanged(changed)
@@ -1794,10 +1811,11 @@ class OrreryClient(
      * Denies the open question named here and ends its turn, named as [notNow] names it, but with no changed time. A
      * refused decline answers [StepCallResult.Refused].
      */
-    fun decline(kind: String, id: String, requestId: String, questionHash: String): StepCallResult {
+    fun decline(kind: String, id: String, host: String, requestId: String, questionHash: String): StepCallResult {
         val request = DeclineRequest.newBuilder()
             .setKind(kind)
             .setId(id)
+            .setHost(host)
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .build()

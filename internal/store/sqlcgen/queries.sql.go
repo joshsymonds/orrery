@@ -1057,17 +1057,23 @@ func (q *Queries) DeletePushedNotice(ctx context.Context, arg DeletePushedNotice
 }
 
 const deletePutOffQuestion = `-- name: DeletePutOffQuestion :exec
-DELETE FROM put_off_questions WHERE kind = ? AND session_id = ? AND question = ?
+DELETE FROM put_off_questions WHERE kind = ? AND host = ? AND session_id = ? AND question = ?
 `
 
 type DeletePutOffQuestionParams struct {
 	Kind      string
+	Host      string
 	SessionID string
 	Question  string
 }
 
 func (q *Queries) DeletePutOffQuestion(ctx context.Context, arg DeletePutOffQuestionParams) error {
-	_, err := q.db.ExecContext(ctx, deletePutOffQuestion, arg.Kind, arg.SessionID, arg.Question)
+	_, err := q.db.ExecContext(ctx, deletePutOffQuestion,
+		arg.Kind,
+		arg.Host,
+		arg.SessionID,
+		arg.Question,
+	)
 	return err
 }
 
@@ -1193,6 +1199,17 @@ DELETE FROM pushed_notices WHERE host = '' AND pane <> ''
 
 func (q *Queries) DeleteUnhostedPaneDuplicatePushes(ctx context.Context, host string) error {
 	_, err := q.db.ExecContext(ctx, deleteUnhostedPaneDuplicatePushes, host)
+	return err
+}
+
+const deleteUnhostedPaneDuplicatePutOffs = `-- name: DeleteUnhostedPaneDuplicatePutOffs :exec
+DELETE FROM put_off_questions WHERE kind = 'pane' AND host = ''
+    AND EXISTS (SELECT 1 FROM put_off_questions AS named WHERE named.kind = 'pane' AND named.host = ?1
+        AND named.session_id = put_off_questions.session_id AND named.question = put_off_questions.question)
+`
+
+func (q *Queries) DeleteUnhostedPaneDuplicatePutOffs(ctx context.Context, host string) error {
+	_, err := q.db.ExecContext(ctx, deleteUnhostedPaneDuplicatePutOffs, host)
 	return err
 }
 
@@ -12631,7 +12648,7 @@ func (q *Queries) ListPushedNotices(ctx context.Context) ([]PushedNotice, error)
 }
 
 const listPutOffQuestions = `-- name: ListPutOffQuestions :many
-SELECT kind, session_id, question, put_off_at FROM put_off_questions ORDER BY kind, session_id, question
+SELECT kind, session_id, question, put_off_at, host FROM put_off_questions ORDER BY kind, host, session_id, question
 `
 
 func (q *Queries) ListPutOffQuestions(ctx context.Context) ([]PutOffQuestion, error) {
@@ -12648,6 +12665,7 @@ func (q *Queries) ListPutOffQuestions(ctx context.Context) ([]PutOffQuestion, er
 			&i.SessionID,
 			&i.Question,
 			&i.PutOffAt,
+			&i.Host,
 		); err != nil {
 			return nil, err
 		}
@@ -14569,6 +14587,18 @@ UPDATE pushed_notices SET host = ?1 WHERE pane <> '' AND host = ''
 
 func (q *Queries) NameUnhostedPanePushes(ctx context.Context, host string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, nameUnhostedPanePushes, host)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const nameUnhostedPanePutOffs = `-- name: NameUnhostedPanePutOffs :execrows
+UPDATE put_off_questions SET host = ?1 WHERE kind = 'pane' AND host = ''
+`
+
+func (q *Queries) NameUnhostedPanePutOffs(ctx context.Context, host string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, nameUnhostedPanePutOffs, host)
 	if err != nil {
 		return 0, err
 	}
@@ -17018,12 +17048,13 @@ func (q *Queries) UpsertPushedNotice(ctx context.Context, arg UpsertPushedNotice
 }
 
 const upsertPutOffQuestion = `-- name: UpsertPutOffQuestion :exec
-INSERT INTO put_off_questions (kind, session_id, question, put_off_at) VALUES (?, ?, ?, ?)
-ON CONFLICT(kind, session_id, question) DO UPDATE SET put_off_at = excluded.put_off_at
+INSERT INTO put_off_questions (kind, host, session_id, question, put_off_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(kind, host, session_id, question) DO UPDATE SET put_off_at = excluded.put_off_at
 `
 
 type UpsertPutOffQuestionParams struct {
 	Kind      string
+	Host      string
 	SessionID string
 	Question  string
 	PutOffAt  int64
@@ -17032,6 +17063,7 @@ type UpsertPutOffQuestionParams struct {
 func (q *Queries) UpsertPutOffQuestion(ctx context.Context, arg UpsertPutOffQuestionParams) error {
 	_, err := q.db.ExecContext(ctx, upsertPutOffQuestion,
 		arg.Kind,
+		arg.Host,
 		arg.SessionID,
 		arg.Question,
 		arg.PutOffAt,

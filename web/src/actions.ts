@@ -72,12 +72,18 @@ async function reasonOf(call: () => Promise<unknown>): Promise<string> {
 }
 
 // notNow takes the target's open question off the owner's list through Control.NotNow. A pane names its question by its
-// id, question hash and changed time; a headless session by its id and request id.
+// id, host, question hash and changed time; a headless session by its id and request id.
 export function notNow(clients: Clients, target: AskTarget): Promise<string> {
   return reasonOf(() =>
     clients.control.notNow(
       target.kind === "pane"
-        ? { kind: "pane", id: target.id, questionHash: target.questionHash, changed: BigInt(target.changed) }
+        ? {
+            kind: "pane",
+            id: target.id,
+            host: target.host,
+            questionHash: target.questionHash,
+            changed: BigInt(target.changed),
+          }
         : { kind: "headless", id: target.id, requestId: target.requestId },
     ),
   );
@@ -88,7 +94,13 @@ export function bringBack(clients: Clients, target: AskTarget): Promise<string> 
   return reasonOf(() =>
     clients.control.bringBack(
       target.kind === "pane"
-        ? { kind: "pane", id: target.id, questionHash: target.questionHash, changed: BigInt(target.changed) }
+        ? {
+            kind: "pane",
+            id: target.id,
+            host: target.host,
+            questionHash: target.questionHash,
+            changed: BigInt(target.changed),
+          }
         : { kind: "headless", id: target.id, requestId: target.requestId },
     ),
   );
@@ -100,7 +112,7 @@ export function decline(clients: Clients, target: AskTarget): Promise<string> {
   return reasonOf(() =>
     clients.control.decline(
       target.kind === "pane"
-        ? { kind: "pane", id: target.id, questionHash: target.questionHash }
+        ? { kind: "pane", id: target.id, host: target.host, questionHash: target.questionHash }
         : { kind: "headless", id: target.id, requestId: target.requestId },
     ),
   );

@@ -3959,6 +3959,7 @@ export function App({
               actions.bringBack(clients, {
                 kind: "pane",
                 id: row.id,
+                host: row.host,
                 questionHash: row.questionHash,
                 changed: row.changed,
               })

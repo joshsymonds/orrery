@@ -676,6 +676,7 @@ test("NotNow: Not now on a pane's question calls Control.NotNow with its kind, i
     assert.deepEqual(fake.callsTo(notNowPath)[0].body, {
       kind: "pane",
       id: "a",
+      host: "box",
       questionHash: "qh-1",
       changed: String(now - 60),
     });

@@ -2084,7 +2084,10 @@ type DeclineRequest struct {
 	// The question's kind: "headless" or "pane". Empty means headless.
 	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
 	// The pane's Pane.question_hash. Empty for headless.
-	QuestionHash  string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
+	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
+	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// controller's own host.
+	Host          string `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2143,6 +2146,13 @@ func (x *DeclineRequest) GetKind() string {
 func (x *DeclineRequest) GetQuestionHash() string {
 	if x != nil {
 		return x.QuestionHash
+	}
+	return ""
+}
+
+func (x *DeclineRequest) GetHost() string {
+	if x != nil {
+		return x.Host
 	}
 	return ""
 }
@@ -2557,7 +2567,10 @@ type NotNowRequest struct {
 	// The pane's Pane.question_hash. Empty for headless.
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
 	// The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
-	Changed       int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
+	Changed int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
+	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// controller's own host.
+	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2627,6 +2640,13 @@ func (x *NotNowRequest) GetChanged() int64 {
 	return 0
 }
 
+func (x *NotNowRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
 // NotNowResponse acknowledges a not-now mark. It has no fields.
 type NotNowResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2676,7 +2696,10 @@ type BringBackRequest struct {
 	// The pane's Pane.question_hash. Empty for headless.
 	QuestionHash string `protobuf:"bytes,4,opt,name=question_hash,json=questionHash,proto3" json:"question_hash,omitempty"`
 	// The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
-	Changed       int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
+	Changed int64 `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`
+	// The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+	// controller's own host.
+	Host          string `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2744,6 +2767,13 @@ func (x *BringBackRequest) GetChanged() int64 {
 		return x.Changed
 	}
 	return 0
+}
+
+func (x *BringBackRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
 }
 
 // BringBackResponse acknowledges a bring-back. It has no fields.
@@ -7992,13 +8022,14 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x10InterruptRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\")\n" +
 	"\x11InterruptResponse\x12\x14\n" +
-	"\x05texts\x18\x01 \x03(\tR\x05texts\"x\n" +
+	"\x05texts\x18\x01 \x03(\tR\x05texts\"\x8c\x01\n" +
 	"\x0eDeclineRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12#\n" +
-	"\rquestion_hash\x18\x04 \x01(\tR\fquestionHash\"'\n" +
+	"\rquestion_hash\x18\x04 \x01(\tR\fquestionHash\x12\x12\n" +
+	"\x04host\x18\x05 \x01(\tR\x04host\"'\n" +
 	"\x0fDeclineResponse\x12\x14\n" +
 	"\x05texts\x18\x01 \x03(\tR\x05texts\"\x1d\n" +
 	"\vStopRequest\x12\x0e\n" +
@@ -8014,22 +8045,24 @@ const file_orrery_v1_orrery_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tprompt_id\x18\x02 \x01(\tR\bpromptId\"(\n" +
 	"\x10WithdrawResponse\x12\x14\n" +
-	"\x05texts\x18\x01 \x03(\tR\x05texts\"\x91\x01\n" +
+	"\x05texts\x18\x01 \x03(\tR\x05texts\"\xa5\x01\n" +
 	"\rNotNowRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x03 \x01(\tR\trequestId\x12#\n" +
 	"\rquestion_hash\x18\x04 \x01(\tR\fquestionHash\x12\x18\n" +
-	"\achanged\x18\x05 \x01(\x03R\achanged\"\x10\n" +
-	"\x0eNotNowResponse\"\x94\x01\n" +
+	"\achanged\x18\x05 \x01(\x03R\achanged\x12\x12\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\"\x10\n" +
+	"\x0eNotNowResponse\"\xa8\x01\n" +
 	"\x10BringBackRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x03 \x01(\tR\trequestId\x12#\n" +
 	"\rquestion_hash\x18\x04 \x01(\tR\fquestionHash\x12\x18\n" +
-	"\achanged\x18\x05 \x01(\x03R\achanged\"\x13\n" +
+	"\achanged\x18\x05 \x01(\x03R\achanged\x12\x12\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\"\x13\n" +
 	"\x11BringBackResponse\"5\n" +
 	"\rRenameRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +

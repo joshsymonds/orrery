@@ -125,6 +125,7 @@ class AskDeclineTest {
             val sent = DeclineRequest.parseFrom(server.requests.single().body)
             assertEquals("pane", sent.kind)
             assertEquals(PANE_ID, sent.id)
+            assertEquals("example-host", sent.host)
             assertEquals("", sent.requestId)
             assertEquals("abc123", sent.questionHash)
         }
