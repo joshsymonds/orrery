@@ -435,23 +435,47 @@ func designRowRefMessages(refs []*enginev1.StageRowRef) []*orreryv1.DesignRowRef
 	return messages
 }
 
-// designLedgerMessages converts each item of a design's ledger to its DesignLedgerItem, in the order given.
+// designLedgerMessages converts each item of a design's ledger to its DesignLedgerItem, in the order given, with the
+// contract rows it affects, the question raised for it, every disposition it was given with its maker and time, and the
+// newest disposition's revision note and time.
 func designLedgerMessages(items []*enginev1.StageLedgerItem) []*orreryv1.DesignLedgerItem {
 	messages := make([]*orreryv1.DesignLedgerItem, 0, len(items))
 	for _, item := range items {
 		messages = append(messages, &orreryv1.DesignLedgerItem{
-			Id:          item.GetId(),
-			Contract:    item.GetContract(),
-			Origin:      item.GetOrigin(),
-			Impact:      item.GetImpact(),
-			Evidence:    item.GetEvidence(),
-			Change:      item.GetChange(),
-			Disposition: item.GetDisposition(),
-			Reason:      item.GetReason(),
-			Boundary:    item.GetBoundary(),
-			Maker:       designRecordMaker(item.GetMaker()),
-			ClosureWord: item.GetClosureWord(),
-			ClosureNote: item.GetClosureNote(),
+			Id:           item.GetId(),
+			Contract:     item.GetContract(),
+			Origin:       item.GetOrigin(),
+			Impact:       item.GetImpact(),
+			Evidence:     item.GetEvidence(),
+			Change:       item.GetChange(),
+			Disposition:  item.GetDisposition(),
+			Reason:       item.GetReason(),
+			Boundary:     item.GetBoundary(),
+			Maker:        designRecordMaker(item.GetMaker()),
+			ClosureWord:  item.GetClosureWord(),
+			ClosureNote:  item.GetClosureNote(),
+			Affects:      designRowRefMessages(item.GetAffects()),
+			Question:     item.GetQuestion(),
+			Dispositions: designDispositionMessages(item.GetDispositions()),
+			Revised:      item.GetRevised(),
+			Disposed:     item.GetDisposed(),
+		})
+	}
+	return messages
+}
+
+// designDispositionMessages converts each disposition a ledger item was given to its DesignDisposition, in the order
+// given, with its maker as a RecordMaker and its time.
+func designDispositionMessages(dispositions []*enginev1.StageDisposition) []*orreryv1.DesignDisposition {
+	messages := make([]*orreryv1.DesignDisposition, 0, len(dispositions))
+	for _, disposition := range dispositions {
+		messages = append(messages, &orreryv1.DesignDisposition{
+			Disposition: disposition.GetDisposition(),
+			Reason:      disposition.GetReason(),
+			Boundary:    disposition.GetBoundary(),
+			Revised:     disposition.GetRevised(),
+			Maker:       designRecordMaker(disposition.GetMaker()),
+			Time:        disposition.GetAt(),
 		})
 	}
 	return messages

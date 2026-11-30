@@ -148,6 +148,11 @@ func TestDisposeFromPageStoresBeforeFreezeAsOwnerServe(t *testing.T) {
 		want := disposePageItem(dispose.item, dispose.contract)
 		want.Disposition, want.Reason, want.Boundary = dispose.disposition, dispose.reason, dispose.boundary
 		want.Maker = &orreryv1.RecordMaker{Kind: store.StageMakerOwnerServe}
+		want.Dispositions = []*orreryv1.DesignDisposition{{
+			Disposition: dispose.disposition, Reason: dispose.reason, Boundary: dispose.boundary,
+			Maker: &orreryv1.RecordMaker{Kind: store.StageMakerOwnerServe}, Time: designAnswerTime,
+		}}
+		want.Disposed = designAnswerTime
 		if !proto.Equal(reply.GetItem(), want) {
 			t.Fatalf("Dispose %s item = %v, want %v", dispose.item, reply.GetItem(), want)
 		}
@@ -261,6 +266,11 @@ func TestDisposeFromPageAfterFreezeTakesRevisedAndAcceptedAsRisk(t *testing.T) {
 		want := disposePageItem(dispose.item, dispose.contract)
 		want.Disposition, want.Reason = dispose.disposition, dispose.reason
 		want.Maker = &orreryv1.RecordMaker{Kind: store.StageMakerOwnerServe}
+		want.Dispositions = []*orreryv1.DesignDisposition{{
+			Disposition: dispose.disposition, Reason: dispose.reason,
+			Maker: &orreryv1.RecordMaker{Kind: store.StageMakerOwnerServe}, Time: designAnswerTime,
+		}}
+		want.Disposed = designAnswerTime
 		if !proto.Equal(reply.GetItem(), want) {
 			t.Fatalf("Dispose %s item = %v, want %v", dispose.item, reply.GetItem(), want)
 		}

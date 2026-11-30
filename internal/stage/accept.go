@@ -13,7 +13,8 @@ import (
 // AcceptCheck returns the refusal of accepting the contract, or nil when the accept may go on. A contract the contract
 // stage did not propose reads staged 0, as every contract the migration found does, and is checked by no rule here. Any
 // other contract's design must have a counted discovery, and nothing that names the contract may be open: no ledger
-// item whose contract is the contract or empty may have disposition open, and no question whose contract is the
+// item that names the contract may have disposition open, an item with typed affected rows naming the contracts of
+// those rows and any other item naming the contract its contract string gives, and no question whose contract is the
 // contract or empty may be unanswered. Findings and questions naming another contract of the design do not refuse it.
 // A refusal is a failed precondition that names its reason and the tool that settles it (design_steelman,
 // design_dispose or design_answer), a contract no one holds is not found, and a failed read is internal.
@@ -48,10 +49,10 @@ func (s *Service) AcceptCheck(ctx context.Context, contract string) error {
 		return internalError(err)
 	}
 	for _, item := range ledger {
-		if item.Disposition == store.DispositionOpen && namesContract(item.Contract, contract) {
+		if item.Disposition == store.DispositionOpen && itemNamesContract(item, contract) {
 			return refuse(connect.CodeFailedPrecondition, fmt.Sprintf(
 				"accept: item %s is open and names %s; design_dispose stores its disposition", item.ID,
-				contractNameOf(item.Contract)))
+				contractNameOf(namedContractOf(item, contract))))
 		}
 	}
 	questions, err := s.cfg.Store.DesignQuestions(ctx, design)
@@ -88,6 +89,30 @@ func (s *Service) designOf(ctx context.Context, contract string) (string, error)
 // is the contract or empty, since an empty contract names none, which every contract is checked against.
 func namesContract(named, contract string) bool {
 	return named == "" || named == contract
+}
+
+// itemNamesContract reports whether an item names the contract. An item with typed affected rows names exactly the
+// contracts of those rows, each judged as namesContract judges a contract; an item with none is judged by its contract
+// string, as before.
+func itemNamesContract(item ledgerItem, contract string) bool {
+	if len(item.Affects) == 0 {
+		return namesContract(item.Contract, contract)
+	}
+	for _, ref := range item.Affects {
+		if namesContract(ref.Contract, contract) {
+			return true
+		}
+	}
+	return false
+}
+
+// namedContractOf returns the contract a refusal of contract names for item. An item with affected rows names contract
+// through them, so the refusal names contract; any other item is named by its contract string.
+func namedContractOf(item ledgerItem, contract string) string {
+	if len(item.Affects) > 0 {
+		return contract
+	}
+	return item.Contract
 }
 
 // contractNameOf returns how a refusal names the contract an item or question names: the contract, or none when it
