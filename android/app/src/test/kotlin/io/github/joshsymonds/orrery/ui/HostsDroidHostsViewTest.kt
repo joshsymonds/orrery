@@ -134,7 +134,6 @@ class HostsDroidHostsViewTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = {},
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     onOpenHosts = { open = true },
@@ -184,7 +183,7 @@ class HostsDroidHostsViewTest {
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
             MaterialTheme {
-                PaneScreen(PANE_ID, client, clock = { NOW })
+                PaneScreen(PANE_ID, host = "", client = client, clock = { NOW })
             }
         }
     }

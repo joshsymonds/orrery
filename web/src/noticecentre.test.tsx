@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { create } from "@bufbuild/protobuf";
@@ -8,7 +10,7 @@ import { act } from "preact/test-utils";
 import { type ListedNotice, ListedNoticeSchema, type NoticeKey, NoticeKeySchema } from "./gen/orrery/v1/notice_pb";
 import { NoticeCentre, type NoticeCentreProps } from "./noticecentre";
 import type { NoticeHead } from "./noticewords";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { installResizeObserver, placeRect } from "./testlayout";
 import { styleDeclaration } from "./teststyle";
 
@@ -37,7 +39,7 @@ function row(session: string, time: string, body: string, read: boolean): Listed
 
 // head writes each row's first line the same way for every test: a glyph, a directory and the row's title.
 function head(listed: ListedNotice): NoticeHead {
-  return { lead: { kind: "glyph", state: listed.state }, dir: "tidepool", what: listed.title };
+  return { lead: { kind: "glyph", state: listed.state }, dir: "tidepool", what: listed.title, tone: "" };
 }
 
 // rows are newest first: two on Today, one on Yesterday, one on Monday 9 November. The first is unread.
@@ -154,13 +156,17 @@ test("NoticeCentre: a row draws its clock in place of its age, and holds no butt
     const [first] = rowButtons(container);
     assert.equal(first.querySelector(".when")?.textContent, "14:31");
     assert.equal(first.querySelectorAll("button").length, 0, "a row holds a button of its own");
-    assert.equal(first.querySelector(".acts"), null, "a row holds controls");
+    assertNone(first.querySelector(".acts"), "a row holds controls");
   });
 });
 
-test("NoticeCentre: an unread row has the new role's dot and a bold title, and a read row has neither", async () => {
-  assert.equal(styleDeclaration(".notice.flat .t", "font-weight"), "var(--o-font-weight-regular)");
-  assert.equal(styleDeclaration(".notice.flat.unread .t", "font-weight"), "var(--o-font-weight-bold)");
+test("NoticeCentre: every row's title is bold, as round 8 draws the centre, and an unread row has the new role's dot, which a read row has not", async () => {
+  assert.equal(styleDeclaration(".notice .t", "font-weight"), "var(--o-font-weight-bold)");
+  assert.equal(
+    readFileSync(join(process.cwd(), "web/src/style.css"), "utf8").includes(".notice.flat .t {"),
+    false,
+    "no rule makes a centre row's title lighter than a stack row's",
+  );
   assert.equal(styleDeclaration(".notice.flat.unread .t::after", "background"), "var(--o-role-new)");
   await withCentre({}, (container) => {
     const buttons = rowButtons(container);
@@ -208,7 +214,7 @@ test("NoticeCentre: with no rows it says what collects there", async () => {
       "No notices.",
       "Questions, endings and failures from sessions and epics you are not looking at collect here.",
     ]);
-    assert.equal(container.querySelector(".day"), null, "an empty centre draws a day head");
+    assertNone(container.querySelector(".day"), "an empty centre draws a day head");
   });
 });
 
@@ -227,7 +233,7 @@ test("NoticeCentre: wide it is an overlay dialog, and narrow it is a Notices pag
     assert.equal(dialog.querySelector("h2")?.textContent, "Notices");
   });
   await withCentre({ ...handlers, narrow: true }, (container) => {
-    assert.equal(container.querySelector("[role='dialog']"), null, "narrow, the centre is still a dialog");
+    assertNone(container.querySelector("[role='dialog']"), "narrow, the centre is still a dialog");
     assert.equal(container.querySelector(".crumb.here")?.textContent, "Notices");
     click(container.querySelector<HTMLElement>("button.back") as HTMLElement);
     assert.equal(calls.closed, 1, "Back did not call onClose");

@@ -45,6 +45,9 @@ service Engine {
 
   // BringBack has orreryd clear the not-now mark on an open question.
   rpc BringBack(BringBackRequest) returns (BringBackResponse);
+
+  // Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
+  rpc Rename(RenameRequest) returns (RenameResponse);
 }
 
 // PaneSends keeps the record of the texts serve sends to panes.
@@ -142,6 +145,10 @@ message DeclineRequest {
 
   // The pane's Pane.question_hash. Empty for headless.
   string question_hash = 4;
+
+  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // controller's own host.
+  string host = 5;
 }
 
 // DeclineResponse carries the texts of the owner's queued messages that Claude cancelled at the decline. A pane's
@@ -211,6 +218,10 @@ message NotNowRequest {
 
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
+
+  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // controller's own host.
+  string host = 6;
 }
 
 // NotNowResponse acknowledges a not-now mark. It has no fields.
@@ -232,10 +243,26 @@ message BringBackRequest {
 
   // The pane's Pane.changed, the unix seconds it started waiting. 0 for headless.
   int64 changed = 5;
+
+  // The orrery name of the host the pane runs on, as Panes.List gives it. Empty for headless, and for a pane of the
+  // controller's own host.
+  string host = 6;
 }
 
 // BringBackResponse acknowledges a bring-back. It has no fields.
 message BringBackResponse {}
+
+// RenameRequest names the headless session to rename and its new title.
+message RenameRequest {
+  // The headless session's id, 32 lowercase hex digits.
+  string id = 1;
+
+  // The title the owner gave the session, in the owner's words.
+  string title = 2;
+}
+
+// RenameResponse acknowledges a rename. It has no fields.
+message RenameResponse {}
 
 // PaneSendsRecordRequest names one text serve sent to a pane.
 message PaneSendsRecordRequest {

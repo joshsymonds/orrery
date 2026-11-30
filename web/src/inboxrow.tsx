@@ -131,8 +131,9 @@ export function glyphStateOf(row: Row): string {
 
 // SecondLine draws a row's second line. An unbound pane says it is not bound to a conversation and how to restart it. A
 // waiting row says what it asks, led by a question mark when it holds a question. A working pane's line is its tool, its
-// argument, and its clock from the tool's start. A session's line is its summary. Any other pane has no second line. A
-// tile's flyout draws it too.
+// argument, and its clock from the tool's start. A failed session's line is its summary, the reason it failed. Any other
+// row draws its conversation summary, clamped to two lines, and a row with an empty summary has no second line. A tile's
+// flyout draws it too.
 export function SecondLine({ row, now }: { row: Row; now: number }): JSX.Element | null {
   const line = row.unseen ? "l2" : "l2 one";
   if (row.unbound) {
@@ -160,14 +161,19 @@ export function SecondLine({ row, now }: { row: Row; now: number }): JSX.Element
       </div>
     );
   }
-  if (row.kind === "session" && row.summary !== "") {
-    return (
+  if (row.state === "failed") {
+    return row.kind === "session" && row.summary !== "" ? (
       <div class={line}>
         <ReplyText text={row.summary} />
       </div>
-    );
+    ) : null;
   }
-  return null;
+  const conversationSummary = row.conversationSummary ?? "";
+  return conversationSummary !== "" ? (
+    <div class="l2 two">
+      <ReplyText text={conversationSummary} />
+    </div>
+  ) : null;
 }
 
 // waitingText is what a waiting row asks: its question's title, else a session's last words, else that it waits on you.

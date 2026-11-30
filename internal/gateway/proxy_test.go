@@ -13,6 +13,11 @@ import (
 	"github.com/joshsymonds/orrery/internal/gateway"
 )
 
+// unreachableUpstream is an upstream URL no listener can hold: a dial of port 0 is refused at once. A port a test
+// frees and dials again is not down on a machine running other tests, since another process may bind it in between
+// and answer 200 where the test wants the gateway's 502.
+const unreachableUpstream = "http://127.0.0.1:0"
+
 // The caller's credentials and the account token are invented. accountGrant stands for the token the registry stores
 // for example-account.
 const (
@@ -23,8 +28,11 @@ const (
 	upstreamReply       = `{"id":"example-message"}`
 )
 
-// admissionBound is how many requests the gateway serves at once, which is requestAdmissionCapacity.
-const admissionBound = 34
+// defaultAdmissionBound is how many requests a gateway whose Config names no Capacity serves at once.
+const defaultAdmissionBound = 34
+
+// configuredAdmissionBound is the Capacity the admission test configures, below the default.
+const configuredAdmissionBound = 3
 
 // heldPath is the path the admission test's upstream holds open until the test releases it.
 const heldPath = "/v1/messages"
@@ -199,10 +207,34 @@ func TestGatewayRoutesForwardRefusesSeatWithoutForward(t *testing.T) {
 	}
 }
 
+// TestGatewayRoutesAdmissionRefusesWhenBoundIsFull: a gateway serves at most its capacity of requests at once and
+// refuses the next with 503 before it reaches the upstream. A Config with no Capacity takes DefaultCapacity, 34, and a
+// Config that names one takes it.
 func TestGatewayRoutesAdmissionRefusesWhenBoundIsFull(t *testing.T) {
 	t.Parallel()
+	if gateway.DefaultCapacity != defaultAdmissionBound {
+		t.Errorf("DefaultCapacity = %d; want %d", gateway.DefaultCapacity, defaultAdmissionBound)
+	}
+	for _, tc := range []struct {
+		name     string
+		capacity int
+		bound    int
+	}{
+		{name: "no capacity takes the default", capacity: 0, bound: defaultAdmissionBound},
+		{name: "a configured capacity", capacity: configuredAdmissionBound, bound: configuredAdmissionBound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			requireAdmissionBound(t, tc.capacity, tc.bound)
+		})
+	}
+}
 
-	arrivals := make(chan struct{}, admissionBound+1)
+// requireAdmissionBound fails the test unless a gateway built with capacity admits exactly bound requests held open at
+// once and refuses the next, as checkAdmissionRefusal checks.
+func requireAdmissionBound(t *testing.T, capacity, bound int) {
+	t.Helper()
+	arrivals := make(chan struct{}, bound+1)
 	release := make(chan struct{})
 	var holds sync.WaitGroup
 	fake := newFakeAnthropic(t, func(w http.ResponseWriter, r *http.Request) {
@@ -216,16 +248,25 @@ func TestGatewayRoutesAdmissionRefusesWhenBoundIsFull(t *testing.T) {
 		close(release)
 		holds.Wait()
 	})
-	gw := newGateway(t, routesWithTokens(nil), fake.url(), discardLogger())
+	gw, err := gateway.New(gateway.Config{
+		Routes: routesWithTokens(nil), Ledger: fakeRecorder{}, AnthropicUpstream: fake.url(), Logger: discardLogger(),
+		Capacity: capacity,
+	})
+	if err != nil {
+		t.Fatalf("New() = %v", err)
+	}
+	if err = gw.Load(t.Context()); err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
 
 	// Each round probes for room and, when there is room, holds one request open until the upstream has it. The probe
 	// that finds the bound full is the request the bound must refuse.
 	admitted := 0
-	for range admissionBound + 1 {
+	for range bound + 1 {
 		probe := httptest.NewRecorder()
 		gw.ServeHTTP(probe, newProxyRequest(t, http.MethodGet, probePath, ""))
 		if probe.Code == http.StatusServiceUnavailable {
-			checkAdmissionRefusal(t, probe, fake, admitted)
+			checkAdmissionRefusal(t, probe, fake, admitted, bound)
 			return
 		}
 		if probe.Code != http.StatusOK {
@@ -236,6 +277,15 @@ func TestGatewayRoutesAdmissionRefusesWhenBoundIsFull(t *testing.T) {
 	}
 
 	t.Fatalf("the bound admitted %d requests and refused none", admitted)
+}
+
+// TestGatewayRefusesNegativeCapacity: New refuses a Config whose Capacity is negative.
+func TestGatewayRefusesNegativeCapacity(t *testing.T) {
+	t.Parallel()
+	_, err := gateway.New(gateway.Config{Routes: routesWithTokens(nil), Ledger: fakeRecorder{}, Capacity: -1})
+	if err == nil || !strings.Contains(err.Error(), "Config.Capacity -1 is negative") {
+		t.Errorf("New with Capacity -1 = %v; want the negative capacity refused", err)
+	}
 }
 
 // holdOne sends a request the upstream holds open, and waits until the upstream has it, so the permit the request took
@@ -259,13 +309,13 @@ func holdOne(t *testing.T, gw *gateway.Gateway, holds *sync.WaitGroup, arrivals 
 	}
 }
 
-// checkAdmissionRefusal fails the test unless probe is the refusal of a request past the bound: an Anthropic-shaped
-// 503, after exactly the admitted probes reached the upstream, and not the refused one.
-func checkAdmissionRefusal(t *testing.T, probe *httptest.ResponseRecorder, fake *fakeAnthropic, admitted int) {
+// checkAdmissionRefusal fails the test unless probe is the refusal of a request past bound: an Anthropic-shaped 503,
+// after exactly the admitted probes reached the upstream, and not the refused one.
+func checkAdmissionRefusal(t *testing.T, probe *httptest.ResponseRecorder, fake *fakeAnthropic, admitted, bound int) {
 	t.Helper()
 
-	if admitted != admissionBound {
-		t.Fatalf("refused after %d admitted requests; want the bound of %d", admitted, admissionBound)
+	if admitted != bound {
+		t.Fatalf("refused after %d admitted requests; want the bound of %d", admitted, bound)
 	}
 	if ct := probe.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("refusal Content-Type = %q; want application/json", ct)
@@ -350,9 +400,7 @@ func TestGatewayAccountForwardMissingTokenRefused(t *testing.T) {
 func TestGatewayAccountForwardKeepsTokenOutOfErrorsAndLogs(t *testing.T) {
 	t.Parallel()
 
-	dead := httptest.NewServer(http.NotFoundHandler())
-	deadURL := dead.URL
-	dead.Close()
+	deadURL := unreachableUpstream
 
 	logs := &bytes.Buffer{}
 	routes := routesWithTokens(map[string]string{"example-account": accountGrant})

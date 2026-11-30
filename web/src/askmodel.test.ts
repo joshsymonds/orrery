@@ -36,12 +36,12 @@ function makeHeadless(init: MessageInitShape<typeof HeadlessSessionSchema>): Hea
 }
 
 function paneRow(init: MessageInitShape<typeof PaneSchema>): Row {
-  const rows = rowsFrom([makePane({ id: "%3", state: "waiting", summary: "Plan the import", changed: 1794700000n, ...init })], []);
+  const rows = rowsFrom([makePane({ id: "%3", state: "waiting", label: "Plan the import", changed: 1794700000n, ...init })], []);
   return rows[0];
 }
 
 function headlessRow(init: MessageInitShape<typeof HeadlessSessionSchema>): Row {
-  const rows = rowsFrom([], [], [makeHeadless({ id: "a1b2c3d4e5f60718293a4b5c6d7e8f90", dir: "/work/tidepool", headline: "Why the roster page is slow", state: "waiting", changed: 1794700100n, ...init })]);
+  const rows = rowsFrom([], [], [makeHeadless({ id: "a1b2c3d4e5f60718293a4b5c6d7e8f90", dir: "/work/tidepool", label: "Why the roster page is slow", state: "waiting", changed: 1794700100n, ...init })]);
   return rows[0];
 }
 
@@ -87,7 +87,7 @@ test("Ask: a pane AskUserQuestion draws its options with descriptions and questi
     ],
     putOff: false,
     archive: { kind: "session", id: "orr-1" },
-    target: { kind: "pane", id: "%3", questionHash: "h1", changed: 1794700000 },
+    target: { kind: "pane", id: "%3", host: "box", questionHash: "h1", changed: 1794700000 },
     epic: null,
   });
 });
@@ -106,7 +106,7 @@ test("Ask: a pane Bash permission reads its question and command with the three 
     options: permissionOptions,
     putOff: false,
     archive: { kind: "session", id: "orr-1" },
-    target: { kind: "pane", id: "%3", questionHash: "h2", changed: 1794700000 },
+    target: { kind: "pane", id: "%3", host: "box", questionHash: "h2", changed: 1794700000 },
     epic: null,
   });
 });
@@ -196,7 +196,7 @@ test("Ask: a pane AskUserQuestion option is drawn with its served label verbatim
     { n: 1, name: "SQLite (Recommended)", does: "Embedded, one file", recommended: false, why: "", answerable: true },
     { n: 2, name: "Postgres", does: "", recommended: false, why: "", answerable: true },
   ]);
-  assert.deepEqual(model?.target, { kind: "pane", id: "%3", questionHash: "h1", changed: 1794700000 });
+  assert.deepEqual(model?.target, { kind: "pane", id: "%3", host: "box", questionHash: "h1", changed: 1794700000 });
 });
 
 test("Ask: a session option is drawn with its served label verbatim, and no option is marked recommended from its label", () => {

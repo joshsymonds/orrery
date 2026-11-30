@@ -212,7 +212,9 @@ test("Shapes: each of an epic's question, park, release and end draws one EpicEv
   }
 });
 
-test("Shapes: an epic's Created draws one EpicEventBlock in the engine tone, its head led by the epic's mark before the plus icon, with the sentence and the slug link, and the link opens the epic", async (t) => {
+// Round 8's wireframe (section 4) leads an epic's event with the epic's rim in place of its kind's icon, as round 6's led
+// it with the gauge in the icon's place, so the Created block's head is led by the mark and draws no plus icon.
+test("Shapes: an epic's Created draws one EpicEventBlock in the engine tone, its head led by the epic's mark in the plus icon's place, with the sentence and the slug link, and the link opens the epic", async (t) => {
   const opened: string[] = [];
   await withCard(ringEpic, callsReading(epicReading([], [{ id: "t1", status: "" }]), opened), async (container) => {
     await settle(t, () => container.querySelector(".epicmark") !== null, "the card reads its epic's mark");
@@ -222,7 +224,8 @@ test("Shapes: an epic's Created draws one EpicEventBlock in the engine tone, its
     assert.equal(block?.querySelector(".head .label")?.textContent, "EPIC");
     const head = block?.querySelector(".head");
     assert.equal(head?.children[0]?.getAttribute("class"), "epicmark", "the head is led by the epic's mark");
-    assert.equal(head?.children[1]?.outerHTML, iconMarkup("plus"), "the mark comes before the plus icon");
+    assert.equal(head?.children[1]?.getAttribute("class"), "label", "the mark stands in the plus icon's place");
+    assertNone(head?.querySelector(":scope > svg.icon"), "the head draws no icon beside the mark");
     assert.equal(block?.querySelector(".ring-sentence")?.textContent, "Created the epic from the accepted contract.");
     const link = block?.querySelector<HTMLButtonElement>(".end button");
     assert.equal(link?.textContent, "planner-runner", "the Created block links the epic's slug");
@@ -248,7 +251,7 @@ test("Shapes: a paused epic's Created mark draws its centre in ink, and a runnin
 test("Shapes: an open question's Ask draws inside its EpicEventBlock with no number keys or key caps, and a settled question draws its Settled line inside it", async (t) => {
   await withRing(eventOf(eventBlock("question", "Q1", `${title} asks a question.`)), callsReading(epicReading([openQuestion]), []), async (container) => {
     await settle(t, () => container.querySelector(".block.epicevent .ask") !== null, "the open question's Ask is drawn");
-    assert.equal(container.querySelector(".block.epicevent kbd"), null, "the Ask draws a key cap in the block");
+    assertNone(container.querySelector(".block.epicevent kbd"), "the Ask draws a key cap in the block");
     assertNone(container.querySelector(".block.epicevent .ask .opts .key"), "the Ask draws a number key in the block");
   });
   await withRing(
@@ -256,7 +259,7 @@ test("Shapes: an open question's Ask draws inside its EpicEventBlock with no num
     callsReading(epicReading([]), []),
     async (container) => {
       await settle(t, () => container.querySelector(".block.epicevent .ask.folded.settled") !== null, "the Settled line is drawn");
-      assert.equal(container.querySelector(".block.epicevent .ask:not(.folded)"), null, "a settled question draws no open Ask");
+      assertNone(container.querySelector(".block.epicevent .ask:not(.folded)"), "a settled question draws no open Ask");
     },
   );
 });

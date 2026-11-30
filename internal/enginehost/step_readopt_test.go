@@ -257,8 +257,10 @@ func TestReadoptStepReattachedRunsLoopAndJudgesNextReturnOnce(t *testing.T) {
 	judgeLoopCheckVerdict(t, row.Verdicts[0], 1, "met", "the report is complete", "end")
 }
 
-// TestReadoptStepCheckoutMovedEndsChecksFailed re-adopts a read-only step, moves its checkout, and returns. The return is
-// compared with the before state the step stored at its start, so it ends checks_failed without a judge call.
+// TestReadoptStepCheckoutMovedEndsChecksFailed re-adopts a read-only step, moves its checkout, and returns twice. Each
+// return is compared with the before state the step stored at its start, so the first fails its checkout check and is
+// sent back, which the stalled session takes and leaves unanswered, and the second, which finds the checkout moved as
+// it was, ends the step checks_failed without a judge call.
 func TestReadoptStepCheckoutMovedEndsChecksFailed(t *testing.T) {
 	t.Parallel()
 	haiku := NewHaiku(HaikuConfig{
@@ -283,6 +285,7 @@ func TestReadoptStepCheckoutMovedEndsChecksFailed(t *testing.T) {
 
 	run := stepsRunOf(t, steps, id)
 	run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"done"}`)})
+	run.Return(session.TurnEnded{StructuredOutput: json.RawMessage(`{"status":"done"}`)})
 	stepStartAwait(t, engineOf(rig.manager, rig.steps, restarted, steps, run), "step "+id+" to end", func() bool {
 		row, err := steps.Status(t.Context(), id)
 		return err == nil && row.End != ""
@@ -292,15 +295,16 @@ func TestReadoptStepCheckoutMovedEndsChecksFailed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Status: %v", err)
 	}
-	if row.End != stepLoopEndChecksFailed {
-		t.Fatalf("end = %q, want %q", row.End, stepLoopEndChecksFailed)
+	if want := stepCheckoutRepeated(2, "changed paths: README"); row.End != stepLoopEndChecksFailed ||
+		row.Reason != want {
+		t.Fatalf("end = %q reason %q, want %q with %q", row.End, row.Reason, stepLoopEndChecksFailed, want)
 	}
 	if len(row.Verdicts) != 0 {
 		t.Errorf("stored %d verdicts, want no judge call", len(row.Verdicts))
 	}
-	check, ok := stepCheckoutCheckIn(row.Checks)
+	check, ok := stepCheckoutCheckIn(stepLoopRoundChecks(row.Checks, 1))
 	if !ok || check.OK || !strings.Contains(check.Detail, "changed paths: README") {
-		t.Errorf("checks = %+v, want a failed checkout check naming README", row.Checks)
+		t.Errorf("checks = %+v, want a failed round 1 checkout check naming README", row.Checks)
 	}
 }
 

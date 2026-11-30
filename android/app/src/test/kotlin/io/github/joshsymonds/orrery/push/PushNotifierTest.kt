@@ -15,6 +15,7 @@ import io.github.joshsymonds.orrery.push.PushNotifier.Companion.CHANNEL_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_ANSWER
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_DIR
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_EPIC
+import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_HOST
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_KEY
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_NOTIFICATION_ID
 import io.github.joshsymonds.orrery.push.PushNotifier.Companion.EXTRA_PANE
@@ -114,6 +115,7 @@ class PushNotifierTest {
         val intent = intentOf(pending)
         assertEquals(MainActivity::class.java.name, intent.component?.className)
         assertEquals(pane, intent.getStringExtra(EXTRA_PANE))
+        assertEquals(host, intent.getStringExtra(EXTRA_HOST))
         assertTrue(shadowOf(pending).flags and PendingIntent.FLAG_IMMUTABLE != 0)
     }
 
@@ -151,6 +153,7 @@ class PushNotifierTest {
             assertEquals(ACTION_KEY, intent.action)
             assertEquals(context.packageName, intent.`package`)
             assertEquals(pane, intent.getStringExtra(EXTRA_PANE))
+            assertEquals(host, intent.getStringExtra(EXTRA_HOST))
             assertEquals(key, intent.getStringExtra(EXTRA_KEY))
             assertEquals(questionEvent.questionHash, intent.getStringExtra(EXTRA_QUESTION_HASH))
             assertEquals(notificationId(host, pane), intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
@@ -257,11 +260,9 @@ class PushNotifierTest {
     }
 
     @Test
-    fun limitAndAlertNoticesOfferNoActions() {
-        notifier.show(idleEvent.copy(pane = "", project = "Weekly usage limit reached", limit = "weekly"))
+    fun alertNoticesOfferNoActions() {
         notifier.show(idleEvent.copy(pane = "", project = "tide-alerts", state = "done", alert = "severe"))
 
-        assertTrue(posted(notificationId(host, "weekly")).actions.isNullOrEmpty())
         assertTrue(posted(notificationId(host, "alert:severe")).actions.isNullOrEmpty())
     }
 
@@ -281,6 +282,7 @@ class PushNotifierTest {
             assertEquals(ACTION_KEY, intent.action)
             assertEquals(context.packageName, intent.`package`)
             assertEquals(pane, intent.getStringExtra(EXTRA_PANE))
+            assertEquals(host, intent.getStringExtra(EXTRA_HOST))
             assertEquals(key, intent.getStringExtra(EXTRA_KEY))
             assertEquals(questionEvent.questionHash, intent.getStringExtra(EXTRA_QUESTION_HASH))
             assertEquals(notificationId(host, pane), intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
@@ -575,16 +577,6 @@ class PushNotifierTest {
             assertEquals("Summary for ${case.slug}", textOf(notification))
             assertEquals(case.channelId, notification.channelId)
         }
-    }
-
-    @Test
-    fun limitNoticeIsTitledByProjectOnSilentChannel() {
-        notifier.show(idleEvent.copy(pane = "", project = "Weekly usage limit reached", summary = "Resets 15:10.", limit = "weekly"))
-
-        val notification = posted(notificationId(host, "weekly"))
-        assertEquals("Weekly usage limit reached", titleOf(notification))
-        assertEquals("Resets 15:10.", textOf(notification))
-        assertEquals(SILENT_CHANNEL_ID, notification.channelId)
     }
 
     @Test

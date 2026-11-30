@@ -51,7 +51,13 @@ func addTellSession(t *testing.T, s *store.Store, id, state string) {
 // tellEpic stores text as a tell of tellAlpha, at tellAt.
 func tellEpic(t *testing.T, s *store.Store, text string) {
 	t.Helper()
-	if err := s.TellEpic(t.Context(), tellAlpha, text, tellAt()); err != nil {
+	tellEpicTo(t, s, text, store.TellOwner)
+}
+
+// tellEpicTo adds text to tellAlpha as a tell for audience at tellAt.
+func tellEpicTo(t *testing.T, s *store.Store, text string, audience store.TellAudience) {
+	t.Helper()
+	if err := s.TellEpic(t.Context(), tellAlpha, store.Tell{Text: text, Audience: audience}, tellAt()); err != nil {
 		t.Fatalf("TellEpic %q: %v", text, err)
 	}
 }
@@ -172,14 +178,14 @@ func TestTellReachesSteererTellSentAsTellEvent(t *testing.T) {
 	}
 }
 
-// TestTellReachesSteererSilentMoveTellSentAsNone: a silent move tell is marked delivered, and no tell event is sent for
-// it.
+// TestTellReachesSteererSilentMoveTellSentAsNone: a tell for no one, a ref move's, is marked delivered, and no tell
+// event is sent for it.
 func TestTellReachesSteererSilentMoveTellSentAsNone(t *testing.T) {
 	t.Parallel()
 	s := openRunnerStore(t)
 	createTellEpic(t, s, "steerer")
 	addTellSession(t, s, "steerer", "done")
-	tellEpic(t, s, "T1 implementer moved to a fresh worktree")
+	tellEpicTo(t, s, "T1 implementer moved to a fresh worktree", store.TellNone)
 	deliver := &fakeCallerDeliver{}
 
 	passTells(t, s, deliver.deliver)

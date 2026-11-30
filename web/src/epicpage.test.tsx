@@ -744,6 +744,17 @@ test("EpicCommands: a running epic shows its state as building, with Pause and S
   });
 });
 
+test("EpicCommands: framed in a held card or the phone's sheet, the page draws no title row of its own, since the head carries its state, its blocker and its commands", async () => {
+  await withPage(
+    detail({ ...build }),
+    (container) => {
+      assert.equal(has(container, ".title-row"), false, "round 8's recordTitle: one head, and no second title row under it");
+      assert.equal(has(container, ".epic-page .track"), true, "the page's record is drawn as before");
+    },
+    { framed: true },
+  );
+});
+
 test("EpicCommands: the title row's state reads its time once the phase has begun, and the state alone at phase zero", async () => {
   await withPage(detail({ ...build, epic: { ...liveEpic, phaseAt: 7_060n } }), (container) => {
     assert.equal(textOf(container, ".title-row .state"), "building · 49 min");

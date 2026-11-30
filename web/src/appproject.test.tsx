@@ -219,7 +219,7 @@ async function archiveFromRow(container: HTMLElement, key: string): Promise<void
 
 // archiveFromHead opens the More menu of the reader's head and chooses its Archive, which archives the row the reader shows.
 async function archiveFromHead(container: HTMLElement): Promise<void> {
-  await press(one(container, 'section[aria-label="reader"] .icon.more'));
+  await press(one(container, 'section[aria-label="reader"] .btn.more'));
   await press(buttonIn(container, 'section[aria-label="reader"] .head-menu', "Archive"));
 }
 
@@ -259,7 +259,7 @@ test("ProjectPage: a click on its conversation opens that conversation and close
 test("ProjectPage: a conversation the waiting chip keeps out of the list opens itself, not a neighbour", (t) =>
   withApp(t.signal, undefined, async ({ container }) => {
     await press(one(container, ".inbox-attn .fchip.attention"));
-    assert.equal(container.querySelector('.row[data-key="b"]'), null, "the chip keeps the quiet conversation out");
+    assertNone(container.querySelector('.row[data-key="b"]'), "the chip keeps the quiet conversation out");
     await press(headOf(container, "api"));
     await press(one(container, '.pc-row[data-key="b"]'));
     assert.ok(projectPage(container) === null, "the page closes");
@@ -405,7 +405,7 @@ test("ProjectPage: Escape closes a flyout beside the page and sends nothing", (t
     assert.ok(container.querySelector(".pfly") !== null, "a flyout is open beside the page");
     const sentBefore = calls.length;
     await pressKey("Escape");
-    assert.equal(container.querySelector(".pfly"), null, "Escape closes the flyout");
+    assertNone(container.querySelector(".pfly"), "Escape closes the flyout");
     assert.equal(paneState(container), "collapsed", "and leaves the inbox collapsed");
     assert.ok(projectPage(container) !== null, "the page stays open");
     assert.deepEqual(writesOf(calls.slice(sentBefore)), [], "no interrupt or take-back is sent");

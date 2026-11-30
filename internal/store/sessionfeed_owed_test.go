@@ -72,11 +72,11 @@ func TestSessionFeedOwedStreamFeedNamesOwedSessions(t *testing.T) {
 	}
 	sessionFeedOwedWant(t, feed, "S")
 
-	if err := s.PutOffQuestion(ctx, "pane", "T", "question-1", engineNowAt()); err != nil {
+	if err := s.PutOffQuestion(ctx, "pane", "box", "T", "question-1", engineNowAt()); err != nil {
 		t.Fatalf("PutOffQuestion: %v", err)
 	}
 	sessionFeedOwedWant(t, feed, "T")
-	if err := s.BringBackQuestion(ctx, "pane", "T", "question-1"); err != nil {
+	if err := s.BringBackQuestion(ctx, "pane", "box", "T", "question-1"); err != nil {
 		t.Fatalf("BringBackQuestion: %v", err)
 	}
 	sessionFeedOwedWant(t, feed, "T")

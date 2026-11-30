@@ -23,6 +23,7 @@ public  final class EpicPremise extends
     text_ = "";
     ifWrong_ = "";
   }
+  private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
   /**
@@ -222,6 +223,60 @@ public  final class EpicPremise extends
     checkByteStringIsUtf8(value);
     ifWrong_ = value.toStringUtf8();
 
+  }
+
+  public static final int SURVIVES_FIELD_NUMBER = 4;
+  private boolean survives_;
+  /**
+   * <pre>
+   * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+   * Unset when the contract does not say.
+   * </pre>
+   *
+   * <code>optional bool survives = 4 [json_name = "survives"];</code>
+   * @return Whether the survives field is set.
+   */
+  @java.lang.Override
+  public boolean hasSurvives() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+   * Unset when the contract does not say.
+   * </pre>
+   *
+   * <code>optional bool survives = 4 [json_name = "survives"];</code>
+   * @return The survives.
+   */
+  @java.lang.Override
+  public boolean getSurvives() {
+    return survives_;
+  }
+  /**
+   * <pre>
+   * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+   * Unset when the contract does not say.
+   * </pre>
+   *
+   * <code>optional bool survives = 4 [json_name = "survives"];</code>
+   * @param value The survives to set.
+   */
+  private void setSurvives(boolean value) {
+    bitField0_ |= 0x00000001;
+    survives_ = value;
+  }
+  /**
+   * <pre>
+   * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+   * Unset when the contract does not say.
+   * </pre>
+   *
+   * <code>optional bool survives = 4 [json_name = "survives"];</code>
+   */
+  private void clearSurvives() {
+    bitField0_ = (bitField0_ & ~0x00000001);
+    survives_ = false;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.EpicPremise parseFrom(
@@ -532,6 +587,62 @@ public  final class EpicPremise extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+     * Unset when the contract does not say.
+     * </pre>
+     *
+     * <code>optional bool survives = 4 [json_name = "survives"];</code>
+     * @return Whether the survives field is set.
+     */
+    @java.lang.Override
+    public boolean hasSurvives() {
+      return instance.hasSurvives();
+    }
+    /**
+     * <pre>
+     * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+     * Unset when the contract does not say.
+     * </pre>
+     *
+     * <code>optional bool survives = 4 [json_name = "survives"];</code>
+     * @return The survives.
+     */
+    @java.lang.Override
+    public boolean getSurvives() {
+      return instance.getSurvives();
+    }
+    /**
+     * <pre>
+     * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+     * Unset when the contract does not say.
+     * </pre>
+     *
+     * <code>optional bool survives = 4 [json_name = "survives"];</code>
+     * @param value The survives to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSurvives(boolean value) {
+      copyOnWrite();
+      instance.setSurvives(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether what the owner asked for survives the assumption being wrong: true when it does, false when it cannot.
+     * Unset when the contract does not say.
+     * </pre>
+     *
+     * <code>optional bool survives = 4 [json_name = "survives"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSurvives() {
+      copyOnWrite();
+      instance.clearSurvives();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.EpicPremise)
   }
   @java.lang.Override
@@ -548,13 +659,15 @@ public  final class EpicPremise extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "id_",
             "text_",
             "ifWrong_",
+            "survives_",
           };
           java.lang.String info =
-              "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208";
+              "\u0000\u0004\u0000\u0001\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u1007\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

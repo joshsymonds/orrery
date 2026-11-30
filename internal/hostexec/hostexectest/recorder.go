@@ -3,6 +3,7 @@ package hostexectest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
@@ -148,6 +149,19 @@ func (r *Recorder) MkdirAll(ctx context.Context, path string, perm fs.FileMode) 
 func (r *Recorder) Remove(ctx context.Context, path string) error {
 	r.record(Call{Op: "Remove", Path: path})
 	return failure("Remove", r.base.Remove(ctx, path))
+}
+
+// Rename records the call, with the path renamed to, and delegates it to the base Host, which must have a Rename, as
+// hostexec.Local does.
+func (r *Recorder) Rename(ctx context.Context, from, to string) error {
+	r.record(Call{Op: "Rename", Path: to})
+	renamer, ok := r.base.(interface {
+		Rename(ctx context.Context, from, to string) error
+	})
+	if !ok {
+		return failure("Rename", errors.New("the base Host has no Rename"))
+	}
+	return failure("Rename", renamer.Rename(ctx, from, to))
 }
 
 // RemoveAll records the call and delegates it to the base Host.

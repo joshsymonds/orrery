@@ -59,8 +59,9 @@ func TestUsageTextListsHolderScope(t *testing.T) {
 		t.Errorf("usage text synopsis does not list --holder-scope:\n%s", usageText)
 	}
 	entry := "\n  --holder-scope PATH\n" +
-		"                    systemd-run binary that runs each session's holder in its own user scope\n" +
-		"                    (default: none, the holder starts plainly)\n"
+		"                    systemd-run binary that runs each session's holder in its own user scope, and each\n" +
+		"                    agent gate's test run in its sandbox (default: none, the holder starts plainly and\n" +
+		"                    no test run runs)\n"
 	if !strings.Contains(usageText, entry) {
 		t.Errorf("usage text does not describe --holder-scope:\n%s", usageText)
 	}

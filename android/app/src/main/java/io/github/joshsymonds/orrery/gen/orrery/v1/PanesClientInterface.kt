@@ -59,4 +59,9 @@ public interface PanesClientInterface {
    *  Older returns the items of one pane's Claude transcript older than a line start of it, the newest page first.
    */
   public suspend fun older(request: OlderRequest, headers: Headers = emptyMap()): ResponseMessage<OlderResponse>
+
+  /**
+   *  Rename sets a pane's title, its &#64;orrery_label option, to the owner's words.
+   */
+  public suspend fun rename(request: PanesRenameRequest, headers: Headers = emptyMap()): ResponseMessage<PanesRenameResponse>
 }

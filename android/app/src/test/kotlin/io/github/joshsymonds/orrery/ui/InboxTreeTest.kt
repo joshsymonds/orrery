@@ -24,6 +24,7 @@ class InboxTreeTest {
         session: String = "work",
         ended: Boolean = false,
         claudeSession: String = "synthetic-claude",
+        started: Long = 0L,
     ) = Pane(
         id = paneId,
         host = host,
@@ -43,6 +44,7 @@ class InboxTreeTest {
         orreryId = orreryId,
         ended = ended,
         claudeSession = claudeSession,
+        started = started,
     )
 
     private fun headless(
@@ -54,6 +56,7 @@ class InboxTreeTest {
         seen: Long = 0L,
         archived: Boolean = false,
         ended: Boolean = false,
+        endedAt: Long = 0L,
     ) = Pane(
         id = id,
         host = "",
@@ -73,6 +76,7 @@ class InboxTreeTest {
         headless = true,
         archived = archived,
         ended = ended,
+        endedAt = endedAt,
     )
 
     private fun epic(
@@ -348,12 +352,12 @@ class InboxTreeTest {
     }
 
     @Test
-    fun anOwnRowHoldingAProposedContractRanksFirstByItsNewestHungThing() {
+    fun anOwnRowHoldingAProposedContractFollowsTheConversationsOfItsProject() {
         val project = tree(
             panes = listOf(tmux("%1", "o1", "/home/user/repo", changed = 500L)),
             contracts = listOf(contract("c1", conversation = "gone", changed = 50L)),
         ).single()
-        assertEquals(listOf("contract:c1", "pane:laptop:%1"), project.convos.map { it.key })
+        assertEquals(listOf("pane:laptop:%1", "contract:c1"), project.convos.map { it.key })
     }
 
     @Test
@@ -462,41 +466,45 @@ class InboxTreeTest {
         )
     }
 
-    // R3: rank within a project, the ended line and its parents, and the archived view.
+    // R3: the order within a project, the ended line and its parents, and the archived view.
 
     @Test
-    fun conversationsRankWaitingUnseenWorkingThenTheRestNewestFirstWithinARank() {
+    fun conversationsKeepTheirStartedOrderWhateverTheirState() {
         val project = tree(
             panes = listOf(
-                tmux("%1", "o1", "/home/user/repo", state = "idle", changed = 400L),
-                tmux("%2", "o2", "/home/user/repo", state = "working", changed = 300L),
-                tmux("%3", "o3", "/home/user/repo", state = "working", changed = 200L, newestReply = 200L, seen = 100L),
-                tmux("%4", "o4", "/home/user/repo", state = "waiting", changed = 100L),
-                tmux("%5", "o5", "/home/user/repo", state = "working", changed = 500L),
+                tmux("%1", "o1", "/home/user/repo", state = "idle", started = 100L, changed = 400L),
+                tmux("%2", "o2", "/home/user/repo", state = "working", started = 200L, changed = 300L),
+                tmux(
+                    "%3", "o3", "/home/user/repo", state = "working", started = 300L, changed = 200L,
+                    newestReply = 200L, seen = 100L,
+                ),
+                tmux("%4", "o4", "/home/user/repo", state = "waiting", started = 400L, changed = 100L),
+                tmux("%5", "o5", "/home/user/repo", state = "working", started = 500L, changed = 500L),
             ),
         ).single()
         assertEquals(
-            listOf("pane:laptop:%4", "pane:laptop:%3", "pane:laptop:%5", "pane:laptop:%2", "pane:laptop:%1"),
+            listOf("pane:laptop:%5", "pane:laptop:%4", "pane:laptop:%3", "pane:laptop:%2", "pane:laptop:%1"),
             project.convos.map { it.key },
         )
     }
 
     @Test
-    fun conversationWaitsThroughAnEpicThatNeedsYouAndRanksWithWaiting() {
+    fun conversationWaitingThroughAnEpicThatNeedsYouKeepsItsStartedPlace() {
         val blocked = epic("e6", steering = "o6", changed = 50L)
         val project = tree(
             panes = listOf(
-                tmux("%2", "o2", "/home/user/repo", changed = 300L, newestReply = 200L, seen = 100L),
-                tmux("%6", "o6", "/home/user/repo", changed = 50L),
+                tmux("%2", "o2", "/home/user/repo", started = 300L, changed = 300L, newestReply = 200L, seen = 100L),
+                tmux("%6", "o6", "/home/user/repo", started = 100L, changed = 50L),
             ),
             epics = listOf(blocked),
             details = mapOf("e6" to parkedDetail(blocked)),
         ).single()
-        assertEquals("pane:laptop:%6", project.convos.first().key)
+        assertEquals(listOf("pane:laptop:%2", "pane:laptop:%6"), project.convos.map { it.key })
+        assertTrue(convoWaits(project.convo("pane:laptop:%6")))
     }
 
     @Test
-    fun projectsRankByTheirBestConversationThenNewestAndNoDirectoryLast() {
+    fun projectsSortByTheirNameAndNoDirectoryIsLast() {
         val projects = tree(
             panes = listOf(
                 tmux("%1", "o1", "/home/user/alpha", state = "idle", changed = 900L),
@@ -506,7 +514,7 @@ class InboxTreeTest {
             ),
         )
         assertEquals(
-            listOf("laptop|/home/user/beta", "laptop|/home/user/gamma", "laptop|/home/user/alpha", "laptop|nodir"),
+            listOf("laptop|/home/user/alpha", "laptop|/home/user/beta", "laptop|/home/user/gamma", "laptop|nodir"),
             projects.map { it.key },
         )
     }
@@ -524,8 +532,8 @@ class InboxTreeTest {
     fun endedHeadlessSessionsGoBehindTheEndedLineNewestFirst() {
         val project = tree(
             panes = listOf(
-                headless("h1", "/home/user/repo", state = "stopped", changed = 10L, ended = true),
-                headless("h4", "/home/user/repo", state = "stopped", changed = 20L, ended = true),
+                headless("h1", "/home/user/repo", state = "stopped", changed = 20L, ended = true, endedAt = 10L),
+                headless("h4", "/home/user/repo", state = "stopped", changed = 10L, ended = true, endedAt = 20L),
             ),
         ).single()
         assertTrue(project.convos.isEmpty())

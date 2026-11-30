@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import type { Phase } from "./phases";
 import { cellsOf, type RecordTask } from "./record";
 import { TaskTable } from "./tasktable";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // now is the clock the table reads its clocks against, in unix seconds.
 const now = 100000;
@@ -104,7 +104,7 @@ test("EpicOrrery: a planned task's row is not a button, and pressing it opens no
       onOpenPhase={(task, phase) => opened.push([task, phase])}
     />,
     (container) => {
-      assert.equal(container.querySelector("button.tr"), null);
+      assertNone(container.querySelector("button.tr"));
       const row = rowsOf(container)[0];
       assert.ok(row !== undefined, "the table draws no row for the planned task");
       act(() => (row as HTMLElement).click());

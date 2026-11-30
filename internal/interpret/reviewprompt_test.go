@@ -65,7 +65,7 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := epicVerifierStart(tt.epic, "base111", "frozen222", rpFinding(), "step-7", "verifier")
+			got := epicVerifierStart(tt.epic, "base111", "frozen222", rpFinding(), nil, "step-7", "verifier")
 			finding := store.TaskFinding{
 				Position: 2, ID: "correctness-2", Claim: "the brief drops a Requirement", Citation: "R2",
 				Location: "internal/build/brief.go:42", Evidence: "requirementLines skips R2",
@@ -73,7 +73,15 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 				Reason: "brief.go:42 drops R2",
 			}
 			want := build.VerifierStart(
-				build.Subject{Epic: tt.epic, Base: "base111", Revision: "frozen222"}, finding, "step-7", "verifier",
+				build.Subject{
+					Epic:     tt.epic,
+					Base:     "base111",
+					Revision: "frozen222",
+				},
+				finding,
+				nil,
+				"step-7",
+				"verifier",
 			)
 			want.Purpose = "Verify finding correctness-2 of epic-x's review."
 			if got.ReturnCheck == nil {
@@ -98,7 +106,7 @@ func TestEpicVerifierStartIsBuildsVerifierStartOfTheEpicAndTheConvertedFinding(t
 
 func TestEpicVerifierPromptNamesTheEpicRangeAndEveryFindingField(t *testing.T) {
 	t.Parallel()
-	got := epicVerifierStart(rpEpic(), "base111", "frozen222", rpFinding(), "step-7", "verifier").Prompt
+	got := epicVerifierStart(rpEpic(), "base111", "frozen222", rpFinding(), nil, "step-7", "verifier").Prompt
 	want := strings.Join([]string{
 		build.VerifierRole(),
 		"Epic repo/epic-x (Review the epic)",
@@ -164,6 +172,33 @@ func TestClosurePromptNamesTheFrozenRangeTheFindingAndItsVerification(t *testing
 	}, "\n")
 	if got != want {
 		t.Fatalf("closure prompt\n got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestClosurePromptNamesEachEarlierUndeterminedRoundAndItsReason(t *testing.T) {
+	t.Parallel()
+	finding := rpFinding()
+	finding.Closures = []store.Closure{
+		{
+			Finding: finding.ID,
+			Round:   1,
+			Step:    "close-1",
+			Result:  "undetermined",
+			Reason:  "the brief test did not build",
+		},
+		{Finding: finding.ID, Round: 2, Step: "close-2", Result: "open", Reason: "brief.go:42 still drops R2"},
+		{Finding: finding.ID, Round: 3, Result: "undetermined", Reason: "close correctness-2 ended the same way"},
+	}
+	got := closureStart(rpEpic(), "frozen111", "rev222", finding, "step-9", "verifier").Prompt
+	want := strings.Join([]string{
+		"Confirmation: brief.go:42 drops R2",
+		"Earlier closure rounds left this finding undetermined:",
+		"- round 1 (step close-1): the brief test did not build",
+		"- round 3: close correctness-2 ended the same way",
+		"Return exactly one result, for correctness-2.",
+	}, "\n")
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("closure prompt\n got:\n%s\nwant it to end with:\n%s", got, want)
 	}
 }
 
@@ -241,7 +276,7 @@ func TestVerifierPromptsTightened(t *testing.T) {
 		finding := store.TaskFinding{
 			ID: "F7", Claim: "c", Citation: "R1", Location: "brief.go:42", Evidence: "e", VerifyBy: "v",
 		}
-		verifierPrompt := build.VerifierPrompt(rpEpic(), task, "base111", "rev222", finding)
+		verifierPrompt := build.VerifierPrompt(rpEpic(), task, "base111", "rev222", finding, nil)
 		if !strings.Contains(verifierPrompt, build.VerifierCommon) {
 			t.Error("the finding verifier prompt lacks build.VerifierCommon")
 		}

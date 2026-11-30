@@ -186,7 +186,8 @@ func TestRecordsLeftShownRefusesAContractThatIsNotProposed(t *testing.T) {
 		t.Fatalf("AcceptContract: %v", err)
 	}
 	_, err := shownFrom(t, fx, "", &v1.ShownRequest{Contract: rowsContract, Version: 1, Rows: []string{"S1"}})
-	requireRefusal(t, "Shown of an accepted contract", err, connect.CodeFailedPrecondition, "state: not proposed")
+	requireRefusal(t, "Shown of an accepted contract", err, connect.CodeFailedPrecondition,
+		"state: accepted, not proposed", "contract_set_aside")
 
 	const draft = "contract-shown-draft"
 	if _, err = writeRowFrom(t, fx, rowsSession, &v1.WriteRowRequest{
@@ -196,7 +197,8 @@ func TestRecordsLeftShownRefusesAContractThatIsNotProposed(t *testing.T) {
 		t.Fatalf("WriteRow of the draft: %v", err)
 	}
 	_, err = shownFrom(t, fx, "", &v1.ShownRequest{Contract: draft, Version: 1, Rows: []string{"S1"}})
-	requireRefusal(t, "Shown of a draft", err, connect.CodeFailedPrecondition, "state: not proposed")
+	requireRefusal(t, "Shown of a draft", err, connect.CodeFailedPrecondition, "state: a draft",
+		"contract_propose_working")
 
 	_, err = shownFrom(t, fx, "", &v1.ShownRequest{
 		Contract: "contract-shown-missing", Version: 1, Rows: []string{"S1"},

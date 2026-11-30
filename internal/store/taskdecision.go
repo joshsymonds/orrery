@@ -5,14 +5,14 @@ import (
 	"fmt"
 	"slices"
 	"time"
-	"unicode/utf8"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 // TaskDecisionMax is the most bytes the failure of a task keeps when an orchestrator's decision failed it. It is larger
 // than TurnReasonMax, which an implementer's failure is cut to, because the orchestrator writes the failure as a digest
-// for the planner.
+// for the planner. A longer failure keeps its head, the lines before the stream it quotes, and its end, as
+// cutKeepingEnd cuts it.
 const TaskDecisionMax = 4096
 
 // TaskDecision is the record of an orchestrator's decision on a task: the id and the text of the decision of the epic
@@ -129,16 +129,4 @@ func (s *Store) AskTask(
 		_, err = appendDecision(ctx, queries, epic, decision.ID, decision.Text, 0, Maker{By: MakerOrreryd}, "", at)
 		return err
 	})
-}
-
-// capText cuts text to at most limit bytes at a UTF-8 rune start.
-func capText(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut]
 }

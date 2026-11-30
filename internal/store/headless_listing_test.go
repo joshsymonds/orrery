@@ -11,7 +11,8 @@ import (
 // headlessBaseListing is ListHeadlessSessions as it read the reply, newest reply time, first prompt and request id
 // from the events, before the sessions held those four columns (queries.sql:169-204 at the base commit). It is the
 // event-derived reference the listing must match on a store whose events are all kept. Its cutoff is bound as ? where
-// the base query wrote sqlc.arg(cutoff); nothing else differs.
+// the base query wrote sqlc.arg(cutoff). Its started time is the first event's time, which is the add's time for an
+// engine session, so the listing's stored started must match it.
 const headlessBaseListing = `SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
     sessions.title, sessions.headline,
@@ -42,7 +43,10 @@ const headlessBaseListing = `SELECT
         WHERE events.session_id = sessions.id AND events.kind = 'engine_request'
           AND json_extract(events.payload, '$.refused') IS NOT 1
         ORDER BY events.seq DESC LIMIT 1
-    ), '') AS TEXT) AS request_id
+    ), '') AS TEXT) AS request_id,
+    CAST(COALESCE((
+        SELECT MIN(events.at) FROM events WHERE events.session_id = sessions.id
+    ), 0) AS INTEGER) AS started
 FROM sessions
 WHERE sessions.kind = 'engine'
   AND EXISTS (SELECT 1 FROM events WHERE events.session_id = sessions.id AND events.at >= ?)
@@ -61,7 +65,7 @@ func referenceHeadless(t *testing.T, s *Store, cutoff int64) []HeadlessRow {
 		var row HeadlessRow
 		if err := rows.Scan(
 			&row.ID, &row.Dir, &row.State, &row.Changed, &row.Seen, &row.Question, &row.Reason,
-			&row.Title, &row.Headline, &row.Reply, &row.NewestReply, &row.FirstPrompt, &row.RequestID,
+			&row.Title, &row.Headline, &row.Reply, &row.NewestReply, &row.FirstPrompt, &row.RequestID, &row.Started,
 		); err != nil {
 			t.Fatalf("scan event-derived reference listing: %v", err)
 		}

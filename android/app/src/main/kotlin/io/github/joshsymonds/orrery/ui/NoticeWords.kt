@@ -8,15 +8,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** What leads a notice row: an epic's mark, a session's or pane's state glyph, or the bell or the clock. */
+/** What leads a notice row: an epic's mark, a session's or pane's state glyph, or the bell. */
 internal sealed interface NoticeLead {
     data class Mark(val mark: EpicMarkModel) : NoticeLead
 
     data class State(val state: String) : NoticeLead
 
     data object Bell : NoticeLead
-
-    data object Clock : NoticeLead
 }
 
 /** What a notice row says: its [lead], its [name] (a directory, an epic's slug or a title) and its [words]. */
@@ -34,7 +32,6 @@ private val DAY_HEAD: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MM
 
 /** What a notice row says at [now], in unix seconds, against the [tree] read, null when no tree was read. */
 internal fun noticeWordsOf(row: NoticeRow, tree: TreeData?, now: Long): NoticeWords = when {
-    row.limit.isNotEmpty() -> NoticeWords(NoticeLead.Clock, row.title, "")
     row.alert.isNotEmpty() -> NoticeWords(NoticeLead.Bell, row.title, "")
     row.epic.isNotEmpty() -> epicNoticeWords(row, tree, now)
     else -> conversationNoticeWords(row, tree)

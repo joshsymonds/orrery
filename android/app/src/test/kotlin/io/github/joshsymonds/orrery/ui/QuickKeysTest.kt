@@ -48,6 +48,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val PANE_ID = "%3"
+private const val PANE_HOST = "example-host"
 private const val KEYS_PATH = "/orrery.v1.Panes/SendKeys"
 private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val FLASH_MILLIS = 300L
@@ -135,6 +136,7 @@ class QuickKeysTest {
                 assertEquals(KEYS_PATH, request.rawPath)
                 val decoded = SendKeysRequest.parseFrom(request.body)
                 assertEquals("keys for $label", listOf(key), decoded.keysList)
+                assertEquals("host for $label", PANE_HOST, decoded.host)
                 assertFalse("expect_question for $label", decoded.hasExpectQuestion())
             }
         }
@@ -597,7 +599,7 @@ class QuickKeysTest {
         server.respond(
             PANES_PATH,
             PanesListResponse.newBuilder()
-                .addPanes(PaneProto.newBuilder().setId(PANE_ID).setState(state).setChanged(changed))
+                .addPanes(PaneProto.newBuilder().setId(PANE_ID).setHost(PANE_HOST).setState(state).setChanged(changed))
                 .build(),
         )
     }
@@ -648,6 +650,7 @@ class QuickKeysTest {
             CompositionLocalProvider(LocalHapticFeedback provides haptic) {
                 QuickKeys(
                     paneId = PANE_ID,
+                    paneHost = PANE_HOST,
                     client = client,
                     state = shown.state,
                     changed = shown.changed,

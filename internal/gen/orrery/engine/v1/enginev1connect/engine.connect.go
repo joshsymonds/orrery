@@ -57,6 +57,8 @@ const (
 	EngineNotNowProcedure = "/orrery.engine.v1.Engine/NotNow"
 	// EngineBringBackProcedure is the fully-qualified name of the Engine's BringBack RPC.
 	EngineBringBackProcedure = "/orrery.engine.v1.Engine/BringBack"
+	// EngineRenameProcedure is the fully-qualified name of the Engine's Rename RPC.
+	EngineRenameProcedure = "/orrery.engine.v1.Engine/Rename"
 	// PaneSendsRecordProcedure is the fully-qualified name of the PaneSends's Record RPC.
 	PaneSendsRecordProcedure = "/orrery.engine.v1.PaneSends/Record"
 )
@@ -93,6 +95,8 @@ type EngineClient interface {
 	NotNow(context.Context, *connect.Request[v1.NotNowRequest]) (*connect.Response[v1.NotNowResponse], error)
 	// BringBack has orreryd clear the not-now mark on an open question.
 	BringBack(context.Context, *connect.Request[v1.BringBackRequest]) (*connect.Response[v1.BringBackResponse], error)
+	// Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
+	Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error)
 }
 
 // NewEngineClient constructs a client for the orrery.engine.v1.Engine service. By default, it uses
@@ -172,6 +176,12 @@ func NewEngineClient(httpClient connect.HTTPClient, baseURL string, opts ...conn
 			connect.WithSchema(engineMethods.ByName("BringBack")),
 			connect.WithClientOptions(opts...),
 		),
+		rename: connect.NewClient[v1.RenameRequest, v1.RenameResponse](
+			httpClient,
+			baseURL+EngineRenameProcedure,
+			connect.WithSchema(engineMethods.ByName("Rename")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -188,6 +198,7 @@ type engineClient struct {
 	withdraw  *connect.Client[v1.WithdrawRequest, v1.WithdrawResponse]
 	notNow    *connect.Client[v1.NotNowRequest, v1.NotNowResponse]
 	bringBack *connect.Client[v1.BringBackRequest, v1.BringBackResponse]
+	rename    *connect.Client[v1.RenameRequest, v1.RenameResponse]
 }
 
 // Start calls orrery.engine.v1.Engine.Start.
@@ -245,6 +256,11 @@ func (c *engineClient) BringBack(ctx context.Context, req *connect.Request[v1.Br
 	return c.bringBack.CallUnary(ctx, req)
 }
 
+// Rename calls orrery.engine.v1.Engine.Rename.
+func (c *engineClient) Rename(ctx context.Context, req *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error) {
+	return c.rename.CallUnary(ctx, req)
+}
+
 // EngineHandler is an implementation of the orrery.engine.v1.Engine service.
 type EngineHandler interface {
 	// Start starts a headless session in an existing absolute directory with a first prompt and returns once its row
@@ -277,6 +293,8 @@ type EngineHandler interface {
 	NotNow(context.Context, *connect.Request[v1.NotNowRequest]) (*connect.Response[v1.NotNowResponse], error)
 	// BringBack has orreryd clear the not-now mark on an open question.
 	BringBack(context.Context, *connect.Request[v1.BringBackRequest]) (*connect.Response[v1.BringBackResponse], error)
+	// Rename has orreryd set a headless session's title to the owner's words, which no model write replaces.
+	Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error)
 }
 
 // NewEngineHandler builds an HTTP handler from the service implementation. It returns the path on
@@ -352,6 +370,12 @@ func NewEngineHandler(svc EngineHandler, opts ...connect.HandlerOption) (string,
 		connect.WithSchema(engineMethods.ByName("BringBack")),
 		connect.WithHandlerOptions(opts...),
 	)
+	engineRenameHandler := connect.NewUnaryHandler(
+		EngineRenameProcedure,
+		svc.Rename,
+		connect.WithSchema(engineMethods.ByName("Rename")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/orrery.engine.v1.Engine/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case EngineStartProcedure:
@@ -376,6 +400,8 @@ func NewEngineHandler(svc EngineHandler, opts ...connect.HandlerOption) (string,
 			engineNotNowHandler.ServeHTTP(w, r)
 		case EngineBringBackProcedure:
 			engineBringBackHandler.ServeHTTP(w, r)
+		case EngineRenameProcedure:
+			engineRenameHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -427,6 +453,10 @@ func (UnimplementedEngineHandler) NotNow(context.Context, *connect.Request[v1.No
 
 func (UnimplementedEngineHandler) BringBack(context.Context, *connect.Request[v1.BringBackRequest]) (*connect.Response[v1.BringBackResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Engine.BringBack is not implemented"))
+}
+
+func (UnimplementedEngineHandler) Rename(context.Context, *connect.Request[v1.RenameRequest]) (*connect.Response[v1.RenameResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("orrery.engine.v1.Engine.Rename is not implemented"))
 }
 
 // PaneSendsClient is a client for the orrery.engine.v1.PaneSends service.

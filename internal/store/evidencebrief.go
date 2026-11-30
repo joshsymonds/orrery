@@ -29,6 +29,17 @@ var ErrGathererRunning = errors.New("epic has a running gatherer")
 // ErrGathererNotRunning reports that the step asked to end is not the running gatherer of its epic.
 var ErrGathererNotRunning = errors.New("gatherer is not running")
 
+// GathererLeft is how a gatherer ended, as EndEvidenceGatherer settles the briefs it still holds with it. Given names the
+// briefs the gatherer was given, in its prompt or as an event. Restarted is whether its step ended engine_restarted, which
+// was not the gatherer's doing. Ending is how its step ended, as a reason names it: its end, then its reason after ": "
+// when it has one. Note is the note its return gave when it ended done with one, and "" otherwise.
+type GathererLeft struct {
+	Given     []string
+	Restarted bool
+	Ending    string
+	Note      string
+}
+
 // Capture is one command orreryd ran for evidence: the command, the repository files it keeps, the evidence runs it
 // answers, and what it left. Argv and Files keep their order. Briefs holds the ids of the runs, which the store returns
 // in id order. Limit is the
@@ -67,7 +78,8 @@ type Capture struct {
 
 // EvidenceGatherer is one gatherer step of an epic, numbered by Seq in the order the epic started them. Ended is zero
 // while the gatherer runs, and an epic has at most one running gatherer. Progress is set once the gatherer has reported
-// progress, and EndReason is the reason it gave for the briefs it left unattached when it ended.
+// progress, and EndReason is how it ended: the note its return gave when it ended done with one, and otherwise its end and
+// reason.
 type EvidenceGatherer struct {
 	Epic      string
 	Seq       int64
@@ -375,7 +387,7 @@ func attachEndedRuns(
 ) ([]EvidenceRun, error) {
 	attached := make([]EvidenceRun, 0, len(runs))
 	for _, id := range runs {
-		run, err := attachRun(ctx, queries, capture, id, at)
+		run, err := attachRun(ctx, queries, capture, id, attachNotCaptured(capture), at)
 		if err != nil {
 			return nil, err
 		}
@@ -406,9 +418,8 @@ func linkBrief(ctx context.Context, queries *sqlcgen.Queries, capture, id string
 // each of them, as AttachCapture attaches it, so its asker need not outlive it. One that captured nothing (see
 // attachNotCaptured) leaves a waiting brief to the next gatherer, and a gathering brief to the running gatherer that holds
 // it or to another running capture that answers it. Any other gathering brief, whose gatherer ended while the capture ran,
-// goes back to waiting and counts one more gatherer, as a gatherer's end counts one, however many gatherers held it before.
-// A capture that is not ended is ErrEvidenceState, and one that does not exist ErrNoCapture. A capture settled again moves
-// nothing.
+// goes back to waiting with no gatherer, however many gatherers held it before. A capture that is not ended is
+// ErrEvidenceState, and one that does not exist ErrNoCapture. A capture settled again moves nothing.
 func (s *Store) SettleCaptureBriefs(ctx context.Context, capture string, at time.Time) ([]EvidenceRun, error) {
 	var moved []EvidenceRun
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
@@ -449,7 +460,7 @@ func settleBrief(
 	at time.Time,
 ) (EvidenceRun, bool, error) {
 	if captured {
-		run, err := attachRun(ctx, queries, capture, brief.ID, at)
+		run, err := attachRun(ctx, queries, capture, brief.ID, attachNotCaptured(capture), at)
 		return run, err == nil, err
 	}
 	if brief.State != RunGathering {
@@ -516,11 +527,11 @@ func requireBriefOpen(ctx context.Context, queries *sqlcgen.Queries, id string) 
 	return nil
 }
 
-// attachRun attaches the ended capture to the run with id, as AttachCapture describes, links the capture to the run, and
-// returns the run as stored. A run that is not waiting or gathering is ErrEvidenceState, and an unknown run is
-// ErrNoEvidenceRun.
+// attachRun attaches the ended capture to the run with id, as AttachCapture describes, with notCaptured as the reason the run
+// captured nothing (empty when it captured), links the capture to the run, and returns the run as stored. A run that is
+// not waiting or gathering is ErrEvidenceState, and an unknown run is ErrNoEvidenceRun.
 func attachRun(
-	ctx context.Context, queries *sqlcgen.Queries, capture Capture, id string, at time.Time,
+	ctx context.Context, queries *sqlcgen.Queries, capture Capture, id, notCaptured string, at time.Time,
 ) (EvidenceRun, error) {
 	if err := requireBriefOpen(ctx, queries, id); err != nil {
 		return EvidenceRun{}, err
@@ -547,7 +558,6 @@ func attachRun(
 	if err != nil {
 		return EvidenceRun{}, err
 	}
-	notCaptured := attachNotCaptured(capture)
 	next, ended := runJudging, int64(0)
 	if notCaptured != "" {
 		next, ended = runEnded, at.Unix()
@@ -576,17 +586,20 @@ func attachRun(
 	return evidenceRunOf(ctx, queries, row)
 }
 
-// attachNotCaptured returns the reason a run attached to capture captured nothing, as evidenceCapture.end gives it: a capture
-// that timed out was killed at its limit, and one that exited EnvironmentExit failed in its environment. Any other capture
-// keeps the reason it has, which is empty when it captured.
+// attachNotCaptured returns the reason a run attached to capture captured nothing: the reason the capture's end gave it,
+// which for one that exited EnvironmentExit holds the newest lines of its stderr (EnvironmentNotCaptured). A capture that
+// stores no reason of its own was killed at its limit when it timed out, and failed in its environment when it exited
+// EnvironmentExit. Any other such capture captured, so the reason is empty.
 func attachNotCaptured(capture Capture) string {
 	switch {
+	case capture.NotCaptured != "":
+		return capture.NotCaptured
 	case capture.TimedOut:
 		return notCapturedKilled
 	case capture.Exit == EnvironmentExit:
 		return NotCapturedEnvironment
 	}
-	return capture.NotCaptured
+	return ""
 }
 
 // attachArtifacts returns the artifacts of a run whose item names paths, in the order given: the capture's file of each
@@ -708,20 +721,20 @@ func takeBrief(ctx context.Context, queries *sqlcgen.Queries, id, step string) e
 	return nil
 }
 
-// EndEvidenceGatherer ends the running gatherer step of epic, which is step, at at, in one write. A brief step holds that a
-// running capture was started for stays gathering, for SettleCaptureBriefs to settle once that capture ends. A gatherer that
-// made progress (see gathererProgressed) sends each other brief it holds back to waiting with no gatherer, and counts one
-// more gatherer that left it. One that made none ends each such brief as not captured, with the reason that it started,
-// attached, joined or left no brief, so the planner decides what comes of it. The briefs that went back to waiting are
-// returned as stored. A step that is not the running gatherer of epic is ErrGathererNotRunning and changes nothing.
-// leftReason is the reason the gatherer gives for the briefs it leaves unattached, and the gatherer keeps it as its end
-// reason.
+// EndEvidenceGatherer ends the running gatherer step of epic, which is step, at at, in one write, and settles the briefs it
+// still holds as left says. A brief step holds that a running capture was started for stays gathering, for
+// SettleCaptureBriefs to settle once that capture ends. Each other brief goes back to waiting with no gatherer when the
+// gatherer was not given it, when its step ended engine_restarted, or when the gatherer made progress (see
+// gathererProgressed). Any other ends not captured, with a reason that names the step and how it ended and the note its
+// return gave when it ended done with one, so no judge starts for it and the planner decides what follows. The gatherer's
+// end is recorded with that note, or with how it ended when it gave none. The briefs that went back to waiting are returned
+// as stored. A step that is not the running gatherer of epic is ErrGathererNotRunning and changes nothing.
 func (s *Store) EndEvidenceGatherer(
-	ctx context.Context, epic, step, leftReason string, at time.Time,
+	ctx context.Context, epic, step string, left GathererLeft, at time.Time,
 ) ([]EvidenceRun, error) {
 	var released []EvidenceRun
 	err := s.write(ctx, func(queries *sqlcgen.Queries) error {
-		waiting, err := endGathererBriefs(ctx, queries, epic, step, leftReason, at)
+		waiting, err := endGathererBriefs(ctx, queries, epic, step, left, at)
 		if err != nil {
 			return err
 		}
@@ -738,10 +751,14 @@ func (s *Store) EndEvidenceGatherer(
 // step held that went back to waiting. A brief a running capture answers stays gathering whatever the gatherer did, and
 // the rest are released or ended as EndEvidenceGatherer describes.
 func endGathererBriefs(
-	ctx context.Context, queries *sqlcgen.Queries, epic, step, leftReason string, at time.Time,
+	ctx context.Context, queries *sqlcgen.Queries, epic, step string, left GathererLeft, at time.Time,
 ) ([]string, error) {
+	endReason := left.Note
+	if endReason == "" {
+		endReason = left.Ending
+	}
 	ended, err := queries.EndEvidenceGatherer(ctx, sqlcgen.EndEvidenceGathererParams{
-		Ended: at.Unix(), EndReason: leftReason, Epic: epic, Step: step,
+		Ended: at.Unix(), EndReason: endReason, Epic: epic, Step: step,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("end gatherer %s of epic %s: %w", step, epic, err)
@@ -761,25 +778,26 @@ func endGathererBriefs(
 	if err != nil {
 		return nil, fmt.Errorf("list briefs of gatherer %s: %w", step, err)
 	}
-	if progressed {
-		if err = queries.ReleaseUnansweredBriefs(ctx, step); err != nil {
-			return nil, fmt.Errorf("release briefs of gatherer %s: %w", step, err)
-		}
-		waiting := make([]string, 0, len(held))
-		for _, run := range held {
-			waiting = append(waiting, run.ID)
-		}
-		return waiting, nil
-	}
 	reason := fmt.Sprintf(
-		"evidence gatherer %s ended (%s) having started, attached, joined or left no brief", step, stored.EndReason,
+		"evidence gatherer %s ended (%s) having started, attached, joined or left no brief", step, left.Ending,
 	)
+	if left.Note != "" {
+		reason += ", and its note says: " + left.Note
+	}
+	waiting := make([]string, 0, len(held))
 	for _, run := range held {
+		if !slices.Contains(left.Given, run.ID) || left.Restarted || progressed {
+			if releaseErr := releaseBrief(ctx, queries, run.ID); releaseErr != nil {
+				return nil, releaseErr
+			}
+			waiting = append(waiting, run.ID)
+			continue
+		}
 		if endErr := endBriefLeft(ctx, queries, run.ID, reason, at); endErr != nil {
 			return nil, endErr
 		}
 	}
-	return nil, nil
+	return waiting, nil
 }
 
 // gathererProgressed reports whether the gatherer stored as row made progress: it reported progress, or a capture was
@@ -795,9 +813,9 @@ func gathererProgressed(ctx context.Context, queries *sqlcgen.Queries, row sqlcg
 	return captures > 0, nil
 }
 
-// endBriefLeft ends the gathering brief id as not captured at at, with reason, for the gatherer that left it unattached. The
-// brief is released first, so it counts the gatherer that left it and no gatherer holds it once it has ended.
-func endBriefLeft(ctx context.Context, queries *sqlcgen.Queries, id, reason string, at time.Time) error {
+// releaseBrief moves the gathering brief id back to waiting with no gatherer. A brief that is not gathering is
+// ErrEvidenceState.
+func releaseBrief(ctx context.Context, queries *sqlcgen.Queries, id string) error {
 	released, err := queries.ReleaseEvidenceBrief(ctx, id)
 	if err != nil {
 		return fmt.Errorf("release brief %s: %w", id, err)
@@ -805,7 +823,16 @@ func endBriefLeft(ctx context.Context, queries *sqlcgen.Queries, id, reason stri
 	if released != 1 {
 		return fmt.Errorf("release brief %s: %w", id, ErrEvidenceState)
 	}
-	if err = queries.RecordEvidenceRunCapture(ctx, sqlcgen.RecordEvidenceRunCaptureParams{
+	return nil
+}
+
+// endBriefLeft ends the gathering brief id as not captured at at, with reason, for the gatherer that left it unattached. The
+// brief is released first, so no gatherer holds it once it has ended.
+func endBriefLeft(ctx context.Context, queries *sqlcgen.Queries, id, reason string, at time.Time) error {
+	if err := releaseBrief(ctx, queries, id); err != nil {
+		return err
+	}
+	if err := queries.RecordEvidenceRunCapture(ctx, sqlcgen.RecordEvidenceRunCaptureParams{
 		NotCaptured: reason, State: runEnded, Ended: at.Unix(), ID: id,
 	}); err != nil {
 		return fmt.Errorf("end brief %s not captured: %w", id, err)

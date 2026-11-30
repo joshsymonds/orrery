@@ -1009,8 +1009,8 @@ test("DockQueue: a pane whose rows are all canceled says the turn was cancelled"
 
 test("DockQueue: no tray is drawn when no message is queued", async () => {
   await withDock({ queued: [] }, async (_box, container) => {
-    assert.equal(container.querySelector(".tray"), null);
-    assert.equal(container.querySelector(".tray-row"), null);
+    assertNone(container.querySelector(".tray"));
+    assertNone(container.querySelector(".tray-row"));
   });
 });
 
@@ -1130,7 +1130,7 @@ test("DockQueue: put back puts a discarded message's text in the box and hides i
     await clickControl(trayButton(container, "Put back in the box"));
     await settle();
     assert.equal(box.value, "dropped words");
-    assert.equal(container.querySelector(".tray"), null, "the row is hidden once put back");
+    assertNone(container.querySelector(".tray"), "the row is hidden once put back");
   });
 });
 
@@ -1659,14 +1659,15 @@ test("DockSend: a shell's box says Type a command… and sends what is typed", a
   );
 });
 
-test("DockSend: the about line leads with the chat icon, and an about id draws as its chip before the words", async () => {
-  await withDock({ about: "The harbour office gets the same alert many times.", aboutId: "F2" }, async (_box, container) => {
+// Round 8 names the row the message is about with its contract, in bold, then its words (contract-talk: "about
+// office-alerts R4 · A failed send is retried three times."), where round 6 drew the bare id as a chip.
+test("DockSend: the about line leads with the chat icon, then names the row with its contract in bold before its words", async () => {
+  await withDock({ about: "The harbour office gets the same alert many times.", aboutId: "office-alerts F2" }, async (_box, container) => {
     const quote = container.querySelector(".quote");
     assert.equal(quote?.firstElementChild?.getAttribute("data-icon"), "chat", "the about line leads with the chat icon");
-    const chip = quote?.querySelector(".text .idc");
-    assert.equal(chip?.textContent, "F2", "the id draws as a chip");
-    assert.equal(chip?.getAttribute("data-k"), "F", "the chip is keyed by its id's first letter");
-    assert.equal(textOf(container, ".quote .text"), "about F2 The harbour office gets the same alert many times.");
+    assert.equal(quote?.querySelector(".text b")?.textContent, "office-alerts F2", "the row is named with its contract, in bold");
+    assertNone(quote?.querySelector(".text .idc"), "the row is not drawn as a bare id chip");
+    assert.equal(textOf(container, ".quote .text"), "about office-alerts F2 · The harbour office gets the same alert many times.");
   });
 });
 
@@ -1682,7 +1683,7 @@ test("DockSend: the about line says what the message is about, and Not about thi
     async (_box, container, rerender) => {
       assert.equal(textOf(container, ".quote .text"), "about the deploy check");
       await clickControl(container.querySelector<HTMLButtonElement>('.quote button[aria-label="Not about this"]'));
-      assert.equal(container.querySelector(".quote"), null, "the about line is cleared");
+      assertNone(container.querySelector(".quote"), "the about line is cleared");
       assert.equal(cleared, 1, "Not about this calls onClearAbout once");
       await rerender({ about: "the next check" });
       assert.equal(textOf(container, ".quote .text"), "about the next check", "a new about draws the line again");
@@ -1693,7 +1694,7 @@ test("DockSend: the about line says what the message is about, and Not about thi
 test("ContractMine: an about cleared and then given again with the same text draws its line again", async () => {
   await withRerenderableDock({ about: "the deploy check", onClearAbout: () => {} }, async (_box, container, rerender) => {
     await clickControl(container.querySelector<HTMLButtonElement>('.quote button[aria-label="Not about this"]'));
-    assert.equal(container.querySelector(".quote"), null, "the about line is cleared");
+    assertNone(container.querySelector(".quote"), "the about line is cleared");
     await rerender({ about: undefined });
     await rerender({ about: "the deploy check" });
     assert.equal(textOf(container, ".quote .text"), "about the deploy check", "the same about given again draws the line");
@@ -2410,6 +2411,6 @@ test("DockState: a step's Interrupt draws no Escape key hint", async () => {
   await withStep({}, async (_box, container) => {
     const interrupt = controlNamed(container, "Interrupt");
     assert.ok(interrupt, "the running step draws Interrupt");
-    assert.equal(interrupt.querySelector("kbd"), null, "the step's Interrupt draws no key hint");
+    assertNone(interrupt.querySelector("kbd"), "the step's Interrupt draws no key hint");
   });
 });

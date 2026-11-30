@@ -21,8 +21,8 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit and alert is set. host is set with
-// pane and only with pane.
+// NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set. host is set with pane
+// and only with pane. Field 4 named a usage limit, a notice no orreryd sends any more.
 type NoticeKey struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The tmux pane id, % followed by digits.
@@ -31,8 +31,6 @@ type NoticeKey struct {
 	Session string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
 	// The epic's id.
 	Epic string `protobuf:"bytes,3,opt,name=epic,proto3" json:"epic,omitempty"`
-	// The usage limit, its kind and reset as kind@unix-seconds.
-	Limit string `protobuf:"bytes,4,opt,name=limit,proto3" json:"limit,omitempty"`
 	// The alert's name.
 	Alert string `protobuf:"bytes,5,opt,name=alert,proto3" json:"alert,omitempty"`
 	// The orrery name of the pane's host. It is set with pane and only with pane.
@@ -88,13 +86,6 @@ func (x *NoticeKey) GetSession() string {
 func (x *NoticeKey) GetEpic() string {
 	if x != nil {
 		return x.Epic
-	}
-	return ""
-}
-
-func (x *NoticeKey) GetLimit() string {
-	if x != nil {
-		return x.Limit
 	}
 	return ""
 }
@@ -717,14 +708,13 @@ var File_orrery_v1_notice_proto protoreflect.FileDescriptor
 
 const file_orrery_v1_notice_proto_rawDesc = "" +
 	"\n" +
-	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\x8d\x01\n" +
+	"\x16orrery/v1/notice.proto\x12\torrery.v1\"\x84\x01\n" +
 	"\tNoticeKey\x12\x12\n" +
 	"\x04pane\x18\x01 \x01(\tR\x04pane\x12\x18\n" +
 	"\asession\x18\x02 \x01(\tR\asession\x12\x12\n" +
 	"\x04epic\x18\x03 \x01(\tR\x04epic\x12\x14\n" +
-	"\x05limit\x18\x04 \x01(\tR\x05limit\x12\x14\n" +
 	"\x05alert\x18\x05 \x01(\tR\x05alert\x12\x12\n" +
-	"\x04host\x18\x06 \x01(\tR\x04host\"3\n" +
+	"\x04host\x18\x06 \x01(\tR\x04hostJ\x04\b\x04\x10\x05R\x05limit\"3\n" +
 	"\vNoticeBlock\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xa3\x01\n" +

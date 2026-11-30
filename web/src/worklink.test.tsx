@@ -15,7 +15,9 @@ import { Head } from "./head";
 import type { Address } from "./router";
 import type { Row } from "./rows";
 import type { SeenClock, SeenWindow } from "./seen";
+import { iconPath } from "./glyphs";
 import { assertNone, assertSame, installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { styleDeclaration } from "./teststyle";
 import { turn, until } from "./testwait";
 import { type WorkLinkItem, workLinksOf } from "./work";
 import { WorkLink } from "./worklink";
@@ -147,24 +149,25 @@ function headWith(links: WorkLinkItem[] | undefined, narrow: boolean): JSX.Eleme
       showStrip={false}
       onBack={noop}
       note=""
-      lines={[]}
-      askingWords=""
-      badges={[]}
       fold="open"
       narrow={narrow}
-      onOpenEpic={noop}
       onFind={noop}
       onHide={noop}
       onShow={noop}
-      menu={{ stripsShown: false, toggleStrips: noop, markSeen: noop, archive: null, keys: noop }}
-      workLinks={links === undefined ? undefined : { items: links, onOpen: noop }}
+      menu={{ stripsShown: false, toggleStrips: noop, openWindow: noop, markSeen: noop, archive: null, keys: noop }}
+      workLinks={links === undefined ? undefined : { items: links, onOpen: noop, onAll: noop }}
     />
   );
 }
 
-// namesOf is the name each link of root draws, in order.
+// namesOf is the name each link of root draws, in order, leaving out "+n".
 function namesOf(root: ParentNode): string[] {
-  return all(root, ".wlink .nm").map((name) => name.textContent ?? "");
+  return all(root, ".wlink:not(.all) .nm").map((name) => name.textContent ?? "");
+}
+
+// links is every link of root but "+n", in order.
+function linksOf(root: ParentNode): HTMLElement[] {
+  return all(root, ".wlink:not(.all)");
 }
 
 test("WorkLink: the links follow the title inside the title row", async () => {
@@ -180,18 +183,100 @@ test("WorkLink: the links follow the title inside the title row", async () => {
   });
 });
 
-test("WorkLink: a design link names its title, and a designless epic's link its slug", async () => {
+test("WorkLink: under 760px the links stand on the crumbs' first line after the project's name, and the title keeps its own line", async () => {
+  await withDom((container) => {
+    const links = workLinksOf(session, [makeDesign("orrery-0668c87/round8-links", "Round 8 links")], noEpics, []);
+    draw(container, headWith(links, true));
+
+    const crumbs = one(container, ".title-row .crumbs");
+    assert.deepEqual(
+      Array.from(crumbs.children)
+        .filter((child) => !child.classList.contains("sep"))
+        .map((child) => child.className),
+      ["crumb place project-name", "crumb work", "crumb here"],
+      "the project, then the links, then the title",
+    );
+    assert.deepEqual(namesOf(one(crumbs, ".crumb.work")), ["round8-links"]);
+    assertNone(container.querySelector(".title-row .acts .wlinks"), "the commands hold no links on the phone");
+  });
+});
+
+test("WorkLink: a design link names its short name, and a designless epic's link its slug, round 8's D22", async () => {
   await withDom((container) => {
     // The rail epic is held by the design, so only the picker, which no design holds, is a link of its own.
-    const design = makeDesign("d1", "Round 8 links", [heldBy("rail")]);
+    const design = makeDesign("orrery-0668c87/round8-links", "Round 8 links", [heldBy("rail")]);
     const view = viewOf([makeEpic("rail"), makeEpic("picker")]);
-    draw(container, <WorkLink items={workLinksOf(session, [design], view, [])} narrow={false} onOpen={noop} />);
+    draw(container, <WorkLink items={workLinksOf(session, [design], view, [])} narrow={false} onOpen={noop} onAll={noop} />);
 
-    assert.deepEqual(namesOf(container), ["Round 8 links", "picker"]);
-    const [designLink, epicLink] = all(container, ".wlink");
-    assert.equal(designLink.getAttribute("title"), "Open Round 8 links");
+    assert.deepEqual(namesOf(container), ["round8-links", "picker"]);
+    const [designLink, epicLink] = linksOf(container);
+    assert.equal(designLink.getAttribute("title"), "Open round8-links");
     assert.equal(epicLink.getAttribute("title"), "Open picker");
   });
+});
+
+test("WorkLink: a design's face is one dot per contract in its tone, the design's mark while it has none, round 8's designFace", async () => {
+  await withDom((container) => {
+    const design = makeDesign("orrery-0668c87/tide-alerts", "Tide alerts", [
+      { ...heldBy("feed"), state: "accepted", epicPhase: "released", position: 1n },
+      { ...heldBy("office"), state: "accepted", epicPhase: "building", position: 2n },
+      { id: `${repository}/history`, state: "proposed", position: 3n },
+    ]);
+    const empty = makeDesign("orrery-0668c87/quiet-hours", "Quiet hours");
+    draw(container, <WorkLink items={workLinksOf(session, [design, empty], noEpics, [])} narrow={false} onOpen={noop} onAll={noop} />);
+    // The designs are linked by when they were made, then by id: quiet-hours, then tide-alerts.
+    const [withMark, withDots] = linksOf(container);
+    assert.deepEqual(
+      all(withDots, ".dotgrid > i").map((dot) => dot.dataset.tone),
+      ["ok", "live", "attention"],
+      "released, building and proposed, in position order",
+    );
+    assert.equal(withMark.querySelector("svg.design-mark path")?.getAttribute("d"), iconPath("design"), "a design with no contract is its mark");
+  });
+});
+
+test("WorkLink: an epic's face is its rim, and a contract's its doc in its state's tone", async () => {
+  await withDom((container) => {
+    const items = workLinksOf(session, [], viewOf([makeEpic("rail")]), [makeContract("picker-spec")]);
+    draw(container, <WorkLink items={items} narrow={false} onOpen={noop} onAll={noop} />);
+    const [epicLink, contractLink] = linksOf(container);
+    assert.ok(epicLink.querySelector("svg.epicmark") !== null, "the epic leads with its rim");
+    assert.equal(contractLink.querySelector<HTMLElement>(".wlink-doc")?.dataset.tone, "attention", "a proposed contract's doc is attention");
+  });
+});
+
+test("WorkLink: only the stand-in design of a contract proposed with no design is left out; a real design with one contract is linked", async () => {
+  await withDom((container) => {
+    const lone = makeContract("picker-spec");
+    const standIn = create(DesignSchema, {
+      id: lone.id,
+      title: "picker-spec",
+      conversation: session,
+      created: 5n,
+      ofOne: true,
+      contracts: [{ id: lone.id, state: "proposed", position: 1n }],
+    });
+    const realOfOne = create(DesignSchema, {
+      id: "orrery-0668c87/one-thing",
+      title: "One thing",
+      conversation: session,
+      created: 6n,
+      ofOne: true,
+      contracts: [{ id: `${repository}/only`, state: "proposed", position: 1n }],
+    });
+    const items = workLinksOf(session, [standIn, realOfOne], noEpics, [lone]);
+    assert.deepEqual(
+      items.map((item) => item.key),
+      ["design:orrery-0668c87/one-thing", `contract:${lone.id}`],
+      "the real design is linked, and the stand-in's contract is linked on its own",
+    );
+  });
+});
+
+test("WorkLink: a dot stands between the title and the links, and the links are on the body's ground in the body face, bold", () => {
+  assert.equal(styleDeclaration(".wlink", "font-weight"), "var(--o-font-weight-bold)");
+  assert.equal(styleDeclaration(".wlink", "color"), "var(--o-ink-1)");
+  assert.equal(styleDeclaration(".wlink.all", "font-weight"), "var(--o-font-weight-regular)");
 });
 
 test("WorkLink: three things give two links and +1 at the desk, and one link and +2 under 760px", async () => {
@@ -201,13 +286,13 @@ test("WorkLink: three things give two links and +1 at the desk, and one link and
     ]);
     assert.equal(items.length, 3);
 
-    draw(container, <WorkLink items={items} narrow={false} onOpen={noop} />);
-    assert.equal(all(container, ".wlink").length, 2, "two links at the desk");
-    assert.equal(one(container, ".wlink-more").textContent, "+1");
+    draw(container, <WorkLink items={items} narrow={false} onOpen={noop} onAll={noop} />);
+    assert.equal(linksOf(container).length, 2, "two links at the desk");
+    assert.equal(one(container, ".wlink.all").textContent, "+1");
 
-    draw(container, <WorkLink items={items} narrow={true} onOpen={noop} />);
-    assert.equal(all(container, ".wlink").length, 1, "one link under 760px");
-    assert.equal(one(container, ".wlink-more").textContent, "+2");
+    draw(container, <WorkLink items={items} narrow={true} onOpen={noop} onAll={noop} />);
+    assert.equal(linksOf(container).length, 1, "one link under 760px");
+    assert.equal(one(container, ".wlink.all").textContent, "+2");
   });
 });
 
@@ -220,20 +305,21 @@ test("WorkLink: no link holds a chevron, a state word or an ask", async () => {
       viewOf([makeEpic("rail")], ["rail"]),
       [makeContract("picker-spec", { openDecisions: 2n })],
     );
-    draw(container, <WorkLink items={items} narrow={false} onOpen={noop} />);
+    draw(container, <WorkLink items={items} narrow={false} onOpen={noop} onAll={noop} />);
 
-    const links = all(container, ".wlink");
+    const links = linksOf(container);
     assert.equal(links.length, 2);
     for (const [index, link] of links.entries()) {
-      assert.equal(link.textContent, items[index].name, "a link's text is its name, and nothing else");
-      assert.equal(link.querySelectorAll("svg").length, 1, "a link draws its mark alone, with no chevron beside it");
+      assert.equal(link.children.length, 2, "a link is its face and its name, and nothing else");
+      assert.equal(link.lastElementChild?.textContent, items[index].name, "its name is its words");
+      assertNone(link.querySelector(".chevron, .pill, .st, .sub"), "no chevron, pill, state or ask");
     }
   });
 });
 
 test("WorkLink: a conversation that works on nothing draws no links", async () => {
   await withDom((container) => {
-    draw(container, <WorkLink items={[]} narrow={false} onOpen={noop} />);
+    draw(container, <WorkLink items={[]} narrow={false} onOpen={noop} onAll={noop} />);
     assertNone(container.querySelector(".wlinks"), "no span for nothing");
 
     const items = workLinksOf("", [makeDesign("d1", "Round 8 links")], noEpics, [makeContract("picker-spec")]);
@@ -242,30 +328,35 @@ test("WorkLink: a conversation that works on nothing draws no links", async () =
   });
 });
 
-test("WorkLink: a press on the +n control's menu item opens that thing", async () => {
+test("WorkLink: +n is no dropdown: its press calls onAll, which holds the list of all of them, and no menu is drawn", async () => {
   await withDom((container) => {
-    const opened: WorkLinkItem[] = [];
+    let alls = 0;
     const items = workLinksOf(session, [makeDesign("d1", "Round 8 links")], viewOf([makeEpic("rail")]), [
       makeContract("picker-spec"),
     ]);
-    draw(container, <WorkLink items={items} narrow={false} onOpen={(item) => opened.push(item)} />);
+    draw(container, <WorkLink items={items} narrow={false} onOpen={noop} onAll={() => (alls += 1)} />);
+    const more = one(container, ".wlink.all");
+    assert.equal(more.getAttribute("title"), "All 3 things this conversation is working on");
+    act(() => {
+      more.click();
+    });
+    assert.equal(alls, 1);
+    assertNone(container.querySelector(".menu, [role='menu']"), "no menu opens");
+  });
+});
 
-    assertNone(container.querySelector(".menu"), "the menu is shut until the control is pressed");
-    act(() => {
-      one(container, ".wlink-more").click();
-    });
-    const entries = all(container, ".menu [role='menuitem']");
+test("WorkLink: the lit key lights the link of the thing the sheet holds, or the design that holds it, and +n while the sheet holds the list", async () => {
+  await withDom((container) => {
+    const design = makeDesign("orrery-0668c87/round8-links", "Round 8 links", [heldBy("rail")]);
+    const items = workLinksOf(session, [design], viewOf([makeEpic("rail"), makeEpic("picker"), makeEpic("tiles")]), []);
+    draw(container, <WorkLink items={items} narrow={false} lit={`epic:${repository}/rail`} onOpen={noop} onAll={noop} />);
     assert.deepEqual(
-      entries.map((entry) => entry.textContent),
-      items.map((item) => item.name),
-      "the menu lists every thing",
+      linksOf(container).map((link) => link.getAttribute("aria-current")),
+      ["true", null],
+      "the design is lit while its epic is held",
     );
-    act(() => {
-      entries[2].click();
-    });
-    assert.deepEqual(opened, [items[2]]);
-    assertNone(container.querySelector(".menu"), "choosing an item shuts the menu");
-    assertSame(container.querySelector(".wlink-more")?.getAttribute("aria-expanded"), "false");
+    draw(container, <WorkLink items={items} narrow={false} lit="designs:api" onOpen={noop} onAll={noop} />);
+    assert.equal(one(container, ".wlink.all").getAttribute("aria-current"), "true", "+n is lit while the list is held");
   });
 });
 
@@ -348,6 +439,57 @@ test("WorkLink: pressing an epic link opens its epic panel", (t) =>
     },
   ));
 
+test("WorkLink: +n holds the list of all the conversation works on as the card set into it, titled by how many things, and a row opens its thing in the list's place", (t) =>
+  withApp(
+    t.signal,
+    {
+      rows: [row()],
+      epics: viewOf([makeEpic("rail"), makeEpic("picker")]),
+      designs: [
+        makeDesign("orrery-0668c87/first", "First", [heldBy("rail")]),
+        makeDesign("orrery-0668c87/second", "Second"),
+        makeDesign("orrery-0668c87/third", "Third"),
+      ],
+    },
+    async (container) => {
+      assertSame(one(container, ".title-row .wlink.all").textContent, "+2");
+      await act(() => one(container, ".title-row .wlink.all").click());
+      const card = one(container, 'article.held-card[data-kind="designs"]');
+      assertSame(card.querySelector(".held-kind")?.textContent, "designs");
+      assertSame(card.querySelector(".held-title")?.textContent, "4 things", "three designs and the epic no design holds");
+      assert.deepEqual(
+        all(card, ".hrow.design .dtab .nm").map((name) => name.textContent),
+        ["first", "second", "third"],
+      );
+      assert.ok(container.querySelector('.inbox .convo-block[data-held="tab"]') !== null, "the conversation's block is the tab");
+      assert.ok(container.querySelector('.inbox .row[data-held="convo"]') !== null, "the conversation's row is the neck");
+      assertNone(container.querySelector('.inbox [data-held="open"]'), "no row is the open one: the list is the whole block");
+      await act(() => all(card, ".hrow.design")[1].click());
+      assertNone(container.querySelector('article.held-card[data-kind="designs"]'), "the list is let go");
+      assert.ok(
+        container.querySelector('article.held-card[data-kind="design"][aria-label="second"]') !== null,
+        "the row's design is held in its place",
+      );
+    },
+  ));
+
+test("WorkLink: the list's Fold back lets it go, and the conversation is alone again", (t) =>
+  withApp(
+    t.signal,
+    {
+      rows: [row()],
+      epics: viewOf([makeEpic("picker")]),
+      designs: [makeDesign("orrery-0668c87/first", "First"), makeDesign("orrery-0668c87/second", "Second")],
+    },
+    async (container) => {
+      await act(() => one(container, ".title-row .wlink.all").click());
+      assert.ok(container.querySelector('article.held-card[data-kind="designs"]') !== null, "the list is held");
+      await act(() => one(container, 'article.held-card[data-kind="designs"] .fold-back').click());
+      assertNone(container.querySelector("article.held-card"), "Fold back lets the list go");
+      assert.ok(container.querySelector(".title-row .wlink.all") !== null, "the title names its work again");
+    },
+  ));
+
 test("WorkLink: pressing a design link brings its tab into the inbox", (t) =>
   withApp(
     t.signal,
@@ -361,7 +503,7 @@ test("WorkLink: pressing a design link brings its tab into the inbox", (t) =>
       await press("b");
       assertSame(container.querySelector(".panes")?.getAttribute("data-inbox"), "collapsed", "the inbox is collapsed");
       act(() => {
-        one(container, '.wlink[title="Open Round 8 links"]').click();
+        one(container, '.wlink[title="Open d1"]').click();
       });
       assert.ok(container.querySelector('article.held-card[data-kind="design"]') !== null, "the press holds the design's card");
       const tab = one(container, '.design-tab[data-key="design:d1"]');

@@ -377,11 +377,12 @@ func TestStepWatchTurnRunningFollowsTurnEvents(t *testing.T) {
 }
 
 // TestStepRunHeldStepTripsNoBackstop holds a running turn, then hands the run a tick an hour past the one-hour model
-// limit. A checked step would trip overtime and end at that tick. The held step's run is still running after it, and an
-// unheld step ends overtime at the same tick.
+// limit. A checked step would trip overtime and ask the monitor at that tick. The held step's run makes no call and
+// stores no verdict, and an unheld step asks about overtime at the same tick.
 func TestStepRunHeldStepTripsNoBackstop(t *testing.T) {
 	t.Parallel()
-	held := newWatchLoopFixture(t, nil, &stepLoopSessions{}, time.Hour)
+	heldHaiku := &watchLoopHaiku{}
+	held := newWatchLoopFixture(t, heldHaiku, &stepLoopSessions{}, time.Hour)
 	held.event(0, session.Started{})
 	if err := held.run.do(t.Context(), held.run.hold); err != nil {
 		t.Fatalf("hold: %v", err)
@@ -390,11 +391,17 @@ func TestStepRunHeldStepTripsNoBackstop(t *testing.T) {
 	if err := held.run.do(t.Context(), func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("held run ended on a tick: %v", err)
 	}
+	if got := heldHaiku.recorded(); len(got) != 0 {
+		t.Fatalf("held step made %d monitor calls, want none", len(got))
+	}
+	if got := held.row(t).Verdicts; len(got) != 0 {
+		t.Fatalf("held step stored verdicts %+v, want none", got)
+	}
 
-	free := newWatchLoopFixture(t, nil, &stepLoopSessions{}, time.Hour)
+	freeHaiku := &watchLoopHaiku{replies: []watchLoopReply{watchLoopVerdict(watchVerdictProgressing, "working")}}
+	free := newWatchLoopFixture(t, freeHaiku, &stepLoopSessions{}, time.Hour)
 	free.event(0, session.Started{})
 	free.tick(t, 2*time.Hour)
-	if end := free.waitEnd(t).End; end != string(watchEndOvertime) {
-		t.Fatalf("unheld tick end = %q, want %q", end, watchEndOvertime)
-	}
+	verdicts := free.waitVerdicts(t, 1)
+	watchLoopWantVerdict(t, verdicts[0], watchTripOvertime, watchVerdictProgressing, "working", false, "none")
 }

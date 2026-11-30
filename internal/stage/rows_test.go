@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/joshsymonds/orrery/internal/enginehost"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -303,8 +304,10 @@ func TestRecordsRowsWorkingRefusesRowsOnAcceptedContract(t *testing.T) {
 	_, err := writeRowFrom(t, fx, rowsSession, &v1.WriteRowRequest{
 		Row: "title", Value: `"Changed"`, Maker: conversationMaker(),
 	})
-	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "state: not proposed") {
-		t.Fatalf("WriteRow on an accepted contract = %v, want failed precondition state: not proposed", err)
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition ||
+		!strings.Contains(err.Error(), enginehost.NotProposedRefusal(store.ContractAccepted)) {
+		t.Fatalf("WriteRow on an accepted contract = %v, want failed precondition %s", err,
+			enginehost.NotProposedRefusal(store.ContractAccepted))
 	}
 	writes, err := fx.store.ContractRowWrites(t.Context(), rowsContract)
 	if err != nil || len(writes) != 0 {

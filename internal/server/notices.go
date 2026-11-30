@@ -201,7 +201,6 @@ func noticeKeyMessage(key *enginev1.NoticeKey) *orreryv1.NoticeKey {
 		Pane:    key.GetPane(),
 		Session: key.GetSession(),
 		Epic:    key.GetEpic(),
-		Limit:   key.GetLimit(),
 		Alert:   key.GetAlert(),
 		Host:    key.GetHost(),
 	}
@@ -213,7 +212,6 @@ func engineNoticeKey(key *orreryv1.NoticeKey) *enginev1.NoticeKey {
 		Pane:    key.GetPane(),
 		Session: key.GetSession(),
 		Epic:    key.GetEpic(),
-		Limit:   key.GetLimit(),
 		Alert:   key.GetAlert(),
 		Host:    key.GetHost(),
 	}

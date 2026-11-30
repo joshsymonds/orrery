@@ -1,5 +1,5 @@
 // Package guard judges a task commit against the tests the epic's requirements and other tasks rely on. It refuses a
-// commit that changes a capture file or adds a DOM-node assert, and reports each other weakening of a test as a fact.
+// commit that changes a capture file, and reports each other weakening of a test as a fact.
 package guard
 
 import (
@@ -43,8 +43,7 @@ type Refusal struct {
 	Fact             bool
 }
 
-// Refusals returns the rules among judgments that refuse the commit, in order: a changed capture file and an added
-// DOM-node assert.
+// Refusals returns the rules among judgments that refuse the commit, in order: each changed capture file.
 func Refusals(judgments []Refusal) []Refusal {
 	var refusals []Refusal
 	for _, judgment := range judgments {
@@ -77,7 +76,8 @@ func (r Refusal) String() string {
 }
 
 const (
-	ruleCapture    = "capture file changed"
+	ruleCapture = "capture file changed: a Requirement's capture runs this file, so the task leaves it as it is; " +
+		"if the capture itself must change, the planner changes that Requirement's evidence with amend_evidence"
 	ruleDeleted    = "guarded file deleted"
 	ruleNoRules    = "guarded file changed, and no rules read its language"
 	ruleUnreadable = "guarded file changed, and its rules cannot read it: "
@@ -91,9 +91,8 @@ type judgment struct {
 }
 
 // Judge returns the rules the changes break under the set, in change order, or nil when
-// nothing is broken. Only a changed capture file and an added DOM-node assert refuse the commit; every other rule is a
-// fact (see Refusals and FactLines). Every node test file the changes hold is also judged by the DOM assert rule,
-// whatever set it is in (see domAssertsAdded).
+// nothing is broken. Only a changed capture file refuses the commit; every other rule is a fact (see Refusals and
+// FactLines).
 func Judge(set Set, changes []Change) []Refusal {
 	judged := judgment{
 		guarded:  members(set.Guarded),
@@ -104,7 +103,6 @@ func Judge(set Set, changes []Change) []Refusal {
 	judgments := make([]Refusal, 0, len(changes))
 	for _, change := range changes {
 		judgments = append(judgments, judged.change(change)...)
-		judgments = append(judgments, domAssertsAdded(change)...)
 	}
 	if len(judgments) == 0 {
 		return nil
@@ -208,7 +206,8 @@ func parserFor(path string) func(src []byte) ([]Test, error) {
 	if strings.HasSuffix(path, "_test.go") {
 		return goTests
 	}
-	if nodeTestPath(path) {
+	if strings.HasSuffix(path, ".test.ts") || strings.HasSuffix(path, ".test.tsx") ||
+		strings.HasSuffix(path, ".test.js") {
 		return nodeTests
 	}
 	if strings.HasSuffix(path, ".kt") {

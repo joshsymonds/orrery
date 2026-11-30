@@ -101,17 +101,19 @@ func headlessMessage(row store.HeadlessRow) (*orreryv1.HeadlessSession, error) {
 		return nil, err
 	}
 	return &orreryv1.HeadlessSession{
-		Id:          row.ID,
-		Dir:         row.Dir,
-		Label:       sessionLabel(row.Dir, row.Title, row.FirstPrompt),
-		Headline:    headlineOf(row),
-		State:       row.State,
-		Changed:     changed,
-		Seen:        seen,
-		Summary:     headlessSummary(row),
-		Question:    row.Question,
-		NewestReply: row.NewestReply,
-		Host:        row.Host,
+		Id:                  row.ID,
+		Dir:                 row.Dir,
+		Label:               sessionLabel(row.Dir, row.Title, row.FirstPrompt),
+		Headline:            headlineOf(row),
+		ConversationSummary: row.ConversationSummary,
+		State:               row.State,
+		Changed:             changed,
+		Seen:                seen,
+		Summary:             headlessSummary(row),
+		Question:            row.Question,
+		NewestReply:         row.NewestReply,
+		Host:                row.Host,
+		Started:             row.Started,
 	}, nil
 }
 

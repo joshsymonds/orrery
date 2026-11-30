@@ -9,12 +9,12 @@ import (
 	"github.com/joshsymonds/orrery/internal/store"
 )
 
-// startKeptRunner starts a runner over s and steps that reads origin's main through enginehost.FetchOriginMain, as
+// startKeptRunner starts a runner over s and steps that reads origin's main through enginehost.FetchOriginHead, as
 // orreryd does, and returns it once its first pass has claimed the epic's first turn.
 func startKeptRunner(t *testing.T, s *store.Store, steps *fakeSteps) *Runner {
 	t.Helper()
 	cfg := runnerConfig(s, steps, func() (string, error) { return runnerAgent, nil })
-	cfg.OriginMain = enginehost.FetchOriginMain
+	cfg.OriginHead = enginehost.FetchOriginHead
 	return runRunner(t, cfg)
 }
 
@@ -57,13 +57,13 @@ func requireOneTaskStatus(t *testing.T, s *store.Store, want string) {
 	}
 }
 
-// requireOriginMainAt asserts that fetching origin's main of repo's checkout names want, so the commit the planner's
+// requireOriginHeadAt asserts that fetching origin's main of repo's checkout names want, so the commit the planner's
 // own fetch reads is the one the test moved origin's main to.
-func requireOriginMainAt(t *testing.T, repo baseStartRepo, want string) {
+func requireOriginHeadAt(t *testing.T, repo baseStartRepo, want string) {
 	t.Helper()
-	got, err := enginehost.FetchOriginMain(t.Context(), repo.checkout)
+	got, err := enginehost.FetchOriginHead(t.Context(), repo.checkout)
 	if err != nil {
-		t.Fatalf("FetchOriginMain: %v", err)
+		t.Fatalf("FetchOriginHead: %v", err)
 	}
 	if got != want {
 		t.Fatalf("origin's main fetches as %s, want %s", got, want)
@@ -101,7 +101,7 @@ func TestEpicBaseKeptWithOpenThenDoneTask(t *testing.T) {
 	requireOneTaskStatus(t, s, "open")
 
 	openAhead := advanceOrigin(t, repo)
-	requireOriginMainAt(t, repo, openAhead)
+	requireOriginHeadAt(t, repo, openAhead)
 	kickBaseStartEpic(t, s, runner)
 
 	requireStartsAt(t, endKeptTurn(t, s, steps, 2, emptyPlan), repo.base)
@@ -115,7 +115,7 @@ func TestEpicBaseKeptWithOpenThenDoneTask(t *testing.T) {
 	requireOneTaskStatus(t, s, "done")
 
 	doneAhead := advanceOrigin(t, repo)
-	requireOriginMainAt(t, repo, doneAhead)
+	requireOriginHeadAt(t, repo, doneAhead)
 	kickBaseStartEpic(t, s, runner)
 
 	requireStartsAt(t, endKeptTurn(t, s, steps, 3, emptyPlan), repo.base)
@@ -144,7 +144,7 @@ func TestEpicBaseKeptWithBranch(t *testing.T) {
 	}
 
 	ahead := advanceOrigin(t, repo)
-	requireOriginMainAt(t, repo, ahead)
+	requireOriginHeadAt(t, repo, ahead)
 	kickBaseStartEpic(t, s, runner)
 
 	requireStartsAt(t, endKeptTurn(t, s, steps, 2, emptyPlan), repo.base)

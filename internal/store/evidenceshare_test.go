@@ -193,7 +193,7 @@ func TestJoinRunningCapture(t *testing.T) {
 			t.Fatalf("AttachCapture returned %v, want b-brief-1 and b-brief-2", ids)
 		}
 		for _, run := range joined {
-			stored := settleWant(t, s, run.ID, RunGathering, shareGathererB, 0, "")
+			stored := settleWant(t, s, run.ID, RunGathering, shareGathererB, "")
 			if !reflect.DeepEqual(run, stored) {
 				t.Fatalf("AttachCapture returned %+v for %s, want it as stored, %+v", run, run.ID, stored)
 			}
@@ -227,7 +227,7 @@ func TestJoinRunningCapture(t *testing.T) {
 		for _, brief := range []struct{ id, gatherer string }{
 			{"a-brief-1", shareGathererA}, {"b-brief-1", shareGathererB}, {"b-brief-2", shareGathererB},
 		} {
-			run := settleWant(t, s, brief.id, runJudging, brief.gatherer, 0, "cap-a")
+			run := settleWant(t, s, brief.id, runJudging, brief.gatherer, "cap-a")
 			want := shareJudgedArtifacts()
 			if run.Exit != 1 || run.LogHash != "sha256-share" || !reflect.DeepEqual(run.Artifacts, want) {
 				t.Fatalf("run %s = exit %d log %q artifacts %+v, want the capture's exit and log and %+v",
@@ -249,15 +249,17 @@ func TestJoinRunningCapture(t *testing.T) {
 			t.Fatalf("AttachCapture joins B's briefs: %v", err)
 		}
 
-		released, err := s.EndEvidenceGatherer(ctx, shareEpicB, shareGathererB, "returned", shareTime(65))
+		released, err := s.EndEvidenceGatherer(
+			ctx, shareEpicB, shareGathererB, GathererLeft{Ending: "returned"}, shareTime(65),
+		)
 		if err != nil {
 			t.Fatalf("EndEvidenceGatherer %s: %v", shareGathererB, err)
 		}
 		if ids := settleIDs(released); len(ids) != 0 {
 			t.Fatalf("EndEvidenceGatherer released %v, want nothing: the running capture answers B's briefs", ids)
 		}
-		settleWant(t, s, "b-brief-1", RunGathering, shareGathererB, 0, "")
-		settleWant(t, s, "b-brief-2", RunGathering, shareGathererB, 0, "")
+		settleWant(t, s, "b-brief-1", RunGathering, shareGathererB, "")
+		settleWant(t, s, "b-brief-2", RunGathering, shareGathererB, "")
 
 		if err = s.RecordCaptureEnd(ctx, "cap-a", EvidenceCapture{
 			NotCaptured: "the runner has no display", At: shareTime(70),
@@ -272,8 +274,8 @@ func TestJoinRunningCapture(t *testing.T) {
 			t.Fatalf("SettleCaptureBriefs moved %v, want B's two joined briefs", ids)
 		}
 		for _, id := range []string{"b-brief-1", "b-brief-2"} {
-			settleWant(t, s, id, RunWaiting, "", 1, "")
+			settleWant(t, s, id, RunWaiting, "", "")
 		}
-		settleWant(t, s, "a-brief-1", RunGathering, shareGathererA, 0, "")
+		settleWant(t, s, "a-brief-1", RunGathering, shareGathererA, "")
 	})
 }

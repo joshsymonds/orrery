@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"maps"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/v1/orreryv1connect"
+	"github.com/joshsymonds/orrery/internal/node"
 	"github.com/joshsymonds/orrery/internal/protocol"
 	"github.com/joshsymonds/orrery/internal/server"
 	"github.com/joshsymonds/orrery/internal/store"
@@ -30,6 +32,7 @@ const (
 func notNowHandler(t *testing.T, tmux *tmuxctl.Client, reader *store.Reader, s *store.Store) http.Handler {
 	t.Helper()
 	handler, err := server.New(server.Config{
+		HostName:              notNowHost,
 		Logins:                []string{allowedLogin},
 		Tmux:                  tmux,
 		Push:                  newPushStore(t),
@@ -65,18 +68,21 @@ func seedWaitingRequest(t *testing.T, s *store.Store) {
 	askRequest(t, s, "req-1")
 }
 
-// notNowPut marks the question of kind in session as put off at eventAt.
-func notNowPut(t *testing.T, s *store.Store, kind, session, question string) {
+// notNowHost is the controller's orrery name in the not-now tests, the host each of its own panes names.
+const notNowHost = "box"
+
+// notNowPut marks the question of kind in session on host as put off at eventAt.
+func notNowPut(t *testing.T, s *store.Store, kind, host, session, question string) {
 	t.Helper()
-	if err := s.PutOffQuestion(t.Context(), kind, session, question, time.Unix(eventAt, 0)); err != nil {
+	if err := s.PutOffQuestion(t.Context(), kind, host, session, question, time.Unix(eventAt, 0)); err != nil {
 		t.Fatalf("PutOffQuestion: %v", err)
 	}
 }
 
-// notNowBringBack clears the put-off mark on the question of kind in session.
-func notNowBringBack(t *testing.T, s *store.Store, kind, session, question string) {
+// notNowBringBack clears the put-off mark on the question of kind in session on host.
+func notNowBringBack(t *testing.T, s *store.Store, kind, host, session, question string) {
 	t.Helper()
-	if err := s.BringBackQuestion(t.Context(), kind, session, question); err != nil {
+	if err := s.BringBackQuestion(t.Context(), kind, host, session, question); err != nil {
 		t.Fatalf("BringBackQuestion: %v", err)
 	}
 }
@@ -153,13 +159,13 @@ func TestNotNowHeadlessRowReadsPutOffUntilBringBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	seedWaitingRequest(t, s)
-	notNowPut(t, s, store.PutOffHeadless, eventEngine, "req-1")
+	notNowPut(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
 	client := sessionsWatchClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil))
 
 	if !listedPutOff(t, client) {
 		t.Fatalf("ListHeadless: the marked request reads put_off false, want true")
 	}
-	notNowBringBack(t, s, store.PutOffHeadless, eventEngine, "req-1")
+	notNowBringBack(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
 	if listedPutOff(t, client) {
 		t.Fatalf("ListHeadless: the brought-back request reads put_off true, want false")
 	}
@@ -172,7 +178,7 @@ func TestNotNowNewHeadlessRequestIsNotPutOff(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	seedWaitingRequest(t, s)
-	notNowPut(t, s, store.PutOffHeadless, eventEngine, "req-1")
+	notNowPut(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
 	client := sessionsWatchClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), nil))
 	if !listedPutOff(t, client) {
 		t.Fatalf("ListHeadless: the marked request reads put_off false, want true before req-2 asks")
@@ -192,7 +198,7 @@ func TestNotNowConversationRequestReadsPutOff(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	seedWaitingRequest(t, s)
-	notNowPut(t, s, store.PutOffHeadless, eventEngine, "req-1")
+	notNowPut(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
 	client := sessionsWatchClient(t, notNowHandler(t, newTmuxClient(t), store.NewReader(path), s))
 
 	stream := openSessionStream(t, client, sessionReq(eventEngine, 0, 0))
@@ -203,7 +209,7 @@ func TestNotNowConversationRequestReadsPutOff(t *testing.T) {
 		State:      waitingRequestState(true),
 	})
 
-	notNowBringBack(t, s, store.PutOffHeadless, eventEngine, "req-1")
+	notNowBringBack(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
 	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
 		Seq:        3,
@@ -221,15 +227,33 @@ func TestNotNowPaneRowReadsPutOffUntilBringBack(t *testing.T) {
 	setPaneWaiting(t, tmux, pane, notNowChanged)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
-	notNowPut(t, s, store.PutOffPane, pane, paneNotNowKey())
+	notNowPut(t, s, store.PutOffPane, notNowHost, pane, paneNotNowKey())
 	client := panesClient(t, notNowHandler(t, tmux, store.NewReader(path), nil))
 
 	if !listedPanePutOff(t, client, pane) {
 		t.Fatalf("Panes.List: the marked question reads put_off false, want true")
 	}
-	notNowBringBack(t, s, store.PutOffPane, pane, paneNotNowKey())
+	notNowBringBack(t, s, store.PutOffPane, notNowHost, pane, paneNotNowKey())
 	if listedPanePutOff(t, client, pane) {
 		t.Fatalf("Panes.List: the brought-back question reads put_off true, want false")
+	}
+}
+
+// TestNotNowPaneMarkOnAnotherHostIsNotThisPanes marks the question of pane id %N on another host. This controller's own
+// pane with that id and question reads put_off false, since pane ids repeat across hosts.
+func TestNotNowPaneMarkOnAnotherHostIsNotThisPanes(t *testing.T) {
+	t.Parallel()
+	tmux := newTmuxServer(t)
+	startSession(t, tmux, "waiter", longCommand)
+	pane := paneID(t, tmux, "waiter")
+	setPaneWaiting(t, tmux, pane, notNowChanged)
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openEventStore(t, path)
+	notNowPut(t, s, store.PutOffPane, "elsewhere", pane, paneNotNowKey())
+	client := panesClient(t, notNowHandler(t, tmux, store.NewReader(path), nil))
+
+	if listedPanePutOff(t, client, pane) {
+		t.Fatalf("Panes.List: a mark on another host's %s reads put_off true here, want false", pane)
 	}
 }
 
@@ -243,7 +267,7 @@ func TestNotNowPaneAskingAgainIsNotPutOff(t *testing.T) {
 	setPaneWaiting(t, tmux, pane, notNowChanged)
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
-	notNowPut(t, s, store.PutOffPane, pane, paneNotNowKey())
+	notNowPut(t, s, store.PutOffPane, notNowHost, pane, paneNotNowKey())
 	client := panesClient(t, notNowHandler(t, tmux, store.NewReader(path), nil))
 	if !listedPanePutOff(t, client, pane) {
 		t.Fatalf("Panes.List: the marked question reads put_off false, want true before the pane asks again")
@@ -266,8 +290,8 @@ func TestNotNowMarkOnClosedQuestionIsInert(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "orrery.db")
 	s := openEventStore(t, path)
 	seedWaitingRequest(t, s)
-	notNowPut(t, s, store.PutOffHeadless, eventEngine, "req-1")
-	notNowPut(t, s, store.PutOffPane, pane, paneNotNowKey())
+	notNowPut(t, s, store.PutOffHeadless, "", eventEngine, "req-1")
+	notNowPut(t, s, store.PutOffPane, notNowHost, pane, paneNotNowKey())
 	handler := notNowHandler(t, tmux, store.NewReader(path), nil)
 	sessions := sessionsWatchClient(t, handler)
 	panes := panesClient(t, handler)
@@ -284,5 +308,68 @@ func TestNotNowMarkOnClosedQuestionIsInert(t *testing.T) {
 	}
 	if listedPanePutOff(t, panes, pane) {
 		t.Fatalf("Panes.List: the pane no longer waiting reads put_off true, want false")
+	}
+}
+
+// TestNotNowAgentPaneReadsPutOffFromTheControllersStore marks, in the controller's store, the question that a pane on
+// routingHost asks. The agent holds no store, so the pane reads put_off from the controller's: Panes.List lists it put
+// off under its host, and the first delta of its relayed conversation carries the pane with its host and put_off. A
+// pane with the same id on the controller reads put_off false, since the mark names the other host.
+func TestNotNowAgentPaneReadsPutOffFromTheControllersStore(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	a := newTmuxServer(t)
+	b := newTmuxServer(t)
+	startSession(t, a, "waiter", longCommand)
+	startSession(t, b, "waiter", longCommand)
+	ownPane := paneID(t, a, "waiter")
+	pane := paneID(t, b, "waiter")
+	if ownPane != pane {
+		t.Fatalf("the first panes of the two servers are %s and %s, want one id", ownPane, pane)
+	}
+	setRoutedOptions(t, b, pane, map[string]string{
+		protocol.OptionTranscript: writeNewestTranscript(t, routedPrompt("b asks")),
+	})
+	setPaneWaiting(t, a, ownPane, notNowChanged)
+	setPaneWaiting(t, b, pane, notNowChanged)
+	path := filepath.Join(t.TempDir(), "orrery.db")
+	s := openEventStore(t, path)
+	notNowPut(t, s, store.PutOffPane, routingHost, pane, paneNotNowKey())
+	client := routingClient(t, a, server.Config{
+		Hosts:    []*node.Client{startRoutingAgent(t, b)},
+		Sessions: store.NewReader(path),
+	})
+
+	listed, err := client.List(ctx, connect.NewRequest(&orreryv1.PanesListRequest{}))
+	if err != nil {
+		t.Fatalf("Panes.List: %v", err)
+	}
+	putOff := map[string]bool{}
+	for _, row := range listed.Msg.GetPanes() {
+		if row.GetId() == pane {
+			putOff[row.GetHost()] = row.GetPutOff()
+		}
+	}
+	if want := map[string]bool{routingController: false, routingHost: true}; !maps.Equal(putOff, want) {
+		t.Fatalf("Panes.List put_off of %s by host = %v, want %v", pane, putOff, want)
+	}
+
+	stream, err := client.WatchConversation(ctx, connect.NewRequest(&orreryv1.WatchConversationRequest{
+		Pane: pane, Host: routingHost,
+	}))
+	if err != nil {
+		t.Fatalf("WatchConversation of %s on %s: %v", pane, routingHost, err)
+	}
+	t.Cleanup(func() {
+		if closeErr := stream.Close(); closeErr != nil {
+			t.Errorf("close the stream: %v", closeErr)
+		}
+	})
+	if !stream.Receive() {
+		t.Fatalf("WatchConversation of %s on %s receives no delta: %v", pane, routingHost, stream.Err())
+	}
+	if got := stream.Msg().GetState().GetPane(); got.GetHost() != routingHost || !got.GetPutOff() {
+		t.Fatalf("pane of the first delta = host %q put_off %v, want host %q put off", got.GetHost(), got.GetPutOff(),
+			routingHost)
 	}
 }

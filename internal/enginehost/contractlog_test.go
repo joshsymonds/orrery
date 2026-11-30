@@ -15,7 +15,7 @@ import (
 // environment and the fake origin.
 func contractLogContracts(contractStore ContractStore, clock *contractClock) *Contracts {
 	return &Contracts{
-		Store: contractStore, Now: clock.now, Getenv: epicTestGetenv, OriginMain: contractTestOriginMain,
+		Store: contractStore, Now: clock.now, Getenv: epicTestGetenv, OriginHead: contractTestOriginHead,
 	}
 }
 

@@ -58,6 +58,47 @@ func TestFeatureBaseAcceptFetchesOriginAndStoresMainsCommit(t *testing.T) {
 	}
 }
 
+// TestFeatureBaseAcceptFetchesOriginsDefaultBranch checks that an accept stores the commit of the branch origin's HEAD
+// names, trunk here, and not origin's main, which is an older branch of the same origin, and that the checkout records
+// trunk as origin's default branch in refs/remotes/origin/HEAD, so the ref-move guard knows it.
+func TestFeatureBaseAcceptFetchesOriginsDefaultBranch(t *testing.T) {
+	t.Parallel()
+	st := epicTestStore(t)
+	origin := t.TempDir()
+	stepGitTestRun(t, origin, "init", "--bare", "-q", "-b", "trunk")
+	work := stepGitTestRepo(t)
+	stepGitTestRun(t, work, "remote", "add", "origin", origin)
+	stepGitTestRun(t, work, "push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/trunk")
+	checkout := filepath.Join(t.TempDir(), "checkout")
+	stepGitTestRun(t, work, "clone", "-q", origin, checkout)
+	stepGitTestRun(t, checkout, "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+	stepGitTestRun(t, work, "commit", "-q", "--allow-empty", "-m", "trunk moves on")
+	stepGitTestRun(t, work, "push", "-q", "origin", "HEAD:refs/heads/trunk")
+	trunk := stepGitTestRun(t, work, "rev-parse", "HEAD")
+	storeProposedContract(t, st, fullEpicRequest(checkout, epicServiceID).Contract)
+	server := startContractServer(t, st, &Contracts{Store: st, Now: contractTestAt, Getenv: epicTestGetenv})
+
+	if err := acceptContract(t.Context(), server.contracts, ownerCaller, epicServiceID); err != nil {
+		t.Fatalf("AcceptContract: %v", err)
+	}
+
+	record, err := st.Contract(t.Context(), epicServiceID)
+	if err != nil {
+		t.Fatalf("Contract: %v", err)
+	}
+	if accepted := record.States[len(record.States)-1]; accepted.Base != trunk {
+		t.Fatalf("accepted base = %s, want origin's default branch trunk at %s", accepted.Base, trunk)
+	}
+	if got := stepGitTestRun(
+		t,
+		checkout,
+		"symbolic-ref",
+		"refs/remotes/origin/HEAD",
+	); got != "refs/remotes/origin/trunk" {
+		t.Fatalf("refs/remotes/origin/HEAD = %s, want refs/remotes/origin/trunk", got)
+	}
+}
+
 // TestFeatureBaseCreateWithNoBaseStartsAtTheStoredBase checks that a create with no base starts the epic at the base its
 // contract stored, though the repository's HEAD has moved past it, and that it records no decision for the base.
 func TestFeatureBaseCreateWithNoBaseStartsAtTheStoredBase(t *testing.T) {
@@ -168,8 +209,8 @@ func TestFeatureBaseAcceptIsRefusedWhenOriginCannotBeFetched(t *testing.T) {
 	if !errors.As(err, &connectErr) {
 		t.Fatalf("error is %T, want *connect.Error", err)
 	}
-	if message := connectErr.Message(); !strings.HasPrefix(message, "base: fetch origin main: ") {
-		t.Fatalf("message = %q, want it to start with %q", message, "base: fetch origin main: ")
+	if message := connectErr.Message(); !strings.HasPrefix(message, "base: fetch origin's default branch: ") {
+		t.Fatalf("message = %q, want it to start with %q", message, "base: fetch origin's default branch: ")
 	}
 
 	record, err := st.Contract(t.Context(), epicServiceID)

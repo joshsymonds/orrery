@@ -24,6 +24,8 @@ func newHostsManager(t *testing.T, claude string) (m *Manager, path, stateA, sta
 		t.Fatalf("find sh: %v", err)
 	}
 	stateA, stateB = t.TempDir(), t.TempDir()
+	// The manager detaches b's sessions on Close, so their holders are stopped after it.
+	stopHolders(t, stateA, stateB)
 	other := holderhost.NewLocal(holderhost.LocalConfig{
 		Shell:    sh,
 		Claude:   claude,

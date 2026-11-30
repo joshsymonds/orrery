@@ -24,8 +24,8 @@ const cursorStrip = 'section[aria-label="reader"] .pane-strip';
 // cursorContext is the reader's context, which its head draws in the title row.
 const cursorContext = 'section[aria-label="reader"] .title-row .ctx';
 
-// The serving host's status: its name and three stats. The strip draws the name alone, so the stats are there to show it
-// draws none of them; the second is at warn and the third at crit, and each of the three has a percent.
+// The serving host's status: its name and three stats, which the head's machine band draws as its meters (round 8, D7); the
+// second is at warn and the third at crit, and each of the three has a percent.
 const denHost = create(HostStatusResponseSchema, {
   host: "den",
   stats: [
@@ -202,10 +202,22 @@ function contextOf(tokens: bigint, size: bigint): ConversationContext {
   return create(ConversationContextSchema, { tokens, window: size });
 }
 
-test("PaneStrip: a pane page's strip names the serving host and draws no meters, whatever stats the host reports", (t) =>
+test("PaneStrip: a pane's machine band is led by the word machine, names the serving host, and draws each stat it reports as a meter at its level, round 8's D7", (t) =>
   withStrip(t.signal, { host: denHost }, (container) => {
+    assert.equal(textOf(container, `${cursorStrip} .rowlabel`), "machine");
     assert.equal(textOf(container, `${cursorStrip} .pane-strip-host`), "den");
-    assert.equal(container.querySelectorAll(`${cursorStrip} .meter`).length, 0, "the strip draws no meters");
+    assert.deepEqual(
+      Array.from(container.querySelectorAll(`${cursorStrip} .meter`)).map((meter) => [
+        meter.querySelector(".name")?.textContent,
+        meter.classList.contains("level-ok") ? "ok" : meter.classList.contains("level-warn") ? "warn" : "crit",
+      ]),
+      [
+        ["cpu", "ok"],
+        ["disk", "warn"],
+        ["mem", "crit"],
+      ],
+      "the band draws the host's stats as meters, in order, each at its level",
+    );
     assert.equal(
       container.querySelector(cursorContext) === null,
       true,

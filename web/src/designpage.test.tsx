@@ -1,74 +1,45 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
 import { DesignPage, type DesignPageProps } from "./designpage";
 import { at } from "./fixtures/clock";
 import {
-  DesignApproachSchema,
-  DesignChoiceSchema,
-  DesignContractSchema,
-  DesignDecisionSchema,
-  DesignDelegationSchema,
-  DesignLogLineSchema,
-  DesignQuestionSchema,
-  DesignSchema,
-  DesignStepSchema,
-  DesignsGetResponseSchema,
-  RecordMakerSchema,
-  type Design,
-  type DesignsGetResponse,
-} from "./gen/orrery/v1/designs_pb";
+  acceptedAll,
+  approaches,
+  chosen,
+  delegation,
+  designOf,
+  directorOnly,
+  discoveryStep,
+  feed,
+  ledgerOf,
+  logLines,
+  office,
+  proposedAll,
+  proposedGets,
+  questionsOf,
+  recordOf,
+  researchSteps,
+} from "./fixtures/design";
+import { DesignChoiceSchema, DesignLogLineSchema, RecordMakerSchema } from "./gen/orrery/v1/designs_pb";
 import { noticeClock } from "./noticewords";
+import type { RowAbout } from "./contracts";
 import type { QuestionAnswer } from "./questionthread";
 import { assertNone, installTestDom, removeTestDom } from "./testdom";
 import { turn } from "./testwait";
 
-type ContractInit = MessageInitShape<typeof DesignContractSchema>;
-type StageInit = MessageInitShape<typeof DesignsGetResponseSchema>["stage"];
+// now is 14:41, the fixtures' instant.
+const now = Number(at("@14:41"));
 
 // noAnswer is the answer a press that is not under test sends: it resolves and records nothing.
 const noAnswer = async () => {};
 
-// design is the invented design, with the given contracts.
-function design(contracts: ContractInit[] = []): Design {
-  return create(DesignSchema, {
-    id: "invented-design",
-    title: "Invented design",
-    conversation: "invented-conversation",
-    created: at("@13:10"),
-    state: "Being researched",
-    contracts,
-  });
-}
-
-// contract is an invented contract of the design in the given state, at the given position in its start order.
-function contract(id: string, state: string, position: bigint): ContractInit {
-  return { id, title: id.split("/")[1] ?? id, repository: "invented", state, position };
-}
-
-// served is the response the server serves for a design: its record, and the parts given.
-function served(record: Design, init: MessageInitShape<typeof DesignsGetResponseSchema> = {}): DesignsGetResponse {
-  return create(DesignsGetResponseSchema, { ...init, design: record });
-}
-
-// research is a research step of the design, returned with the given subject and report.
-function research(step: string, subject: string, report: string) {
-  return create(DesignStepSchema, { step, kind: "research", subject, status: "returned", report, created: at("@13:20") });
-}
-
-// makerOf is who made a record, with the fields the kind uses.
-function makerOf(init: MessageInitShape<typeof RecordMakerSchema>) {
-  return create(RecordMakerSchema, init);
-}
-
-// logLine is a line of the design's log, at the given time, by the given maker kind, with what it did and its words.
-function logLine(seq: bigint, time: bigint, kind: string, what: string, ids: string[], words = "") {
-  return create(DesignLogLineSchema, { seq, time, maker: makerOf({ kind }), what, ids, words });
-}
+const asked = questionsOf({ Q1: {}, Q2: {}, Q3: {}, Q4: {} });
+const back = [researchSteps.hash, researchSteps.office, researchSteps.shift, researchSteps.stale];
 
 // withPage renders DesignPage with the props given into a fresh container, runs check on it, and removes it. The props not
 // given are a design with no contracts, no record, no error, and presses that do nothing.
@@ -79,14 +50,7 @@ async function withPage(props: Partial<DesignPageProps>, check: (container: HTML
   try {
     await act(() => {
       render(
-        <DesignPage
-          design={design()}
-          get={null}
-          error=""
-          onOpenContract={() => undefined}
-          onAnswer={noAnswer}
-          {...props}
-        />,
+        <DesignPage design={designOf()} get={null} error="" now={now} onOpenContract={() => undefined} onAnswer={noAnswer} {...props} />,
         container,
       );
     });
@@ -100,15 +64,9 @@ async function withPage(props: Partial<DesignPageProps>, check: (container: HTML
   }
 }
 
-// stageNodes returns the stages of the design's strip, in order.
-function stageNodes(root: ParentNode): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>('nav[aria-label="where this design is"] > [data-stage]')];
-}
-
-// currentStage returns the name of the stage the strip marks as the current step, or null when it marks none.
-function currentStage(root: ParentNode): string | null {
-  const marked = root.querySelector<HTMLElement>('nav[aria-label="where this design is"] [aria-current="step"]');
-  return marked?.getAttribute("data-stage") ?? null;
+// textOf is an element's text with its runs of space made one, or null for no element.
+function textOf(element: Element | null | undefined): string | null {
+  return element === null || element === undefined ? null : (element.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
 // sectionNamed returns the section labelled name, and fails when none is drawn for it.
@@ -118,315 +76,476 @@ function sectionNamed(root: ParentNode, name: string): HTMLElement {
   return found;
 }
 
-// fieldOf returns the description that follows the term label in root, or null when root has no such term.
-function fieldOf(root: ParentNode, label: string): string | null {
-  const term = [...root.querySelectorAll("dt")].find((candidate) => candidate.textContent === label);
-  return term?.nextElementSibling?.textContent ?? null;
+// stageNodes returns the stages of the design's strip, in order.
+function stageNodes(root: ParentNode): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>('nav[aria-label="where this design is"] > [data-stage]')];
 }
 
-// press clicks the button named name inside root, then lets the call it makes settle and its state render.
-async function press(root: ParentNode, name: string): Promise<void> {
-  const button = [...root.querySelectorAll<HTMLButtonElement>("button")].find(
-    (candidate) => (candidate.textContent ?? "").trim() === name,
-  );
-  assert.ok(button, `a button "${name}" is drawn`);
+// click presses an element, then lets the call it makes settle and its state render.
+async function click(element: Element | null | undefined): Promise<void> {
+  assert.ok(element instanceof HTMLElement, "the element to press is drawn");
   await act(async () => {
-    button.click();
+    element.click();
     await turn();
   });
 }
 
-test("DesignPage: the stage strip's current stage is the first of the rules that holds, for several records", async () => {
-  const question = create(DesignQuestionSchema, { id: 1n, text: "Which?" });
-  const approach = create(DesignApproachSchema, { seq: 1n, name: "Pin the database" });
-  const closure = create(DesignStepSchema, { step: "c1", kind: "closure" });
-  const cases: { words: string; contracts: ContractInit[]; stage: StageInit; approaches: boolean; current: string | null }[] = [
-    { words: "research alone", contracts: [], stage: { steps: [research("r1", "the drafts", "")] }, approaches: false, current: "Research" },
-    { words: "a question", contracts: [], stage: { questions: [question] }, approaches: false, current: "Questions" },
-    { words: "an approach, over a question", contracts: [], stage: { questions: [question] }, approaches: true, current: "Design" },
-    { words: "a contract being drafted", contracts: [contract("invented/drafting", "drafting", 1n)], stage: {}, approaches: false, current: "Design" },
-    { words: "a discovery step", contracts: [], stage: { steps: [create(DesignStepSchema, { step: "d1", kind: "discovery" })] }, approaches: false, current: "Steelman" },
-    { words: "a closure step", contracts: [], stage: { steps: [closure] }, approaches: false, current: "Closure" },
-    { words: "closure skipped", contracts: [], stage: { closureSkipped: true }, approaches: false, current: "Closure" },
-    { words: "a proposed contract, over a closure step", contracts: [contract("invented/proposed", "proposed", 1n)], stage: { steps: [closure] }, approaches: false, current: "Proposed" },
-    { words: "every contract accepted, so no stage is current", contracts: [contract("invented/accepted", "accepted", 1n)], stage: { closureSkipped: true }, approaches: false, current: null },
-  ];
-  for (const { words, contracts, stage, approaches, current } of cases) {
-    const record = design(contracts);
-    const get = served(record, { stage, approaches: approaches ? [approach] : [] });
-    await withPage({ design: record, get }, (container) => {
-      assert.equal(currentStage(container), current, `${words}: the current stage is not ${current}`);
-    });
-  }
-});
+// buttonNamed returns the button under root whose text is name.
+function buttonNamed(root: ParentNode, name: string): HTMLButtonElement {
+  const found = [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => textOf(button) === name);
+  assert.ok(found, `a button "${name}" is drawn`);
+  return found;
+}
 
-test("DesignPage: the stage strip is labelled where this design is, has the stages before the current one done, and says not reached after it", async () => {
-  const record = design();
-  const get = served(record, {
-    stage: { steps: [research("r1", "the drafts", "")] },
-    approaches: [create(DesignApproachSchema, { seq: 1n, name: "Pin the database" })],
-  });
-  await withPage({ design: record, get }, (container) => {
-    assert.ok(container.querySelector('nav[aria-label="where this design is"]'), "the strip is not a nav labelled where this design is");
-    const nodes = stageNodes(container);
-    assert.deepEqual(
-      nodes.map((node) => node.getAttribute("data-stage")),
-      ["Research", "Questions", "Design", "Steelman", "Closure", "Proposed"],
-      "the six stages are not drawn in order",
-    );
-    assert.deepEqual(
-      nodes.map((node) => (node.classList.contains("done") ? "done" : node.classList.contains("now") ? "now" : "ahead")),
-      ["done", "done", "now", "ahead", "ahead", "ahead"],
-      "the stages are not done before, current at, and ahead of the reached one",
-    );
-    assert.deepEqual(
-      nodes.map((node) => node.querySelector(".ds")?.textContent),
-      ["", "", "", "not reached", "not reached", "not reached"],
-      "a later stage does not say not reached",
-    );
-  });
-});
+test("DesignPage: while the record loads the card says Loading with the design's short name, alone", () =>
+  withPage({ design: designOf(proposedAll) }, (container) => {
+    assert.equal(textOf(container.querySelector(".design-page .blank .inote")), "Loading tide-alerts…");
+    assertNone(container.querySelector("section"), "a section is drawn while the record loads");
+    assertNone(container.querySelector("nav"), "the strip is drawn while the record loads");
+  }));
 
-test("DesignPage: each research step draws its subject, its status, and its scout report's answer, evidence and what was not inspected", async () => {
-  const report = JSON.stringify({
-    status: "done",
-    answer: "The export reads the database pinned in the vendored tree.",
-    evidence: ["export/tz.go:42 reads the pinned copy", "export/tz_test.go:17 pins the version"],
-    not_inspected: "the upstream release notes",
-  });
-  const record = design();
-  const get = served(record, {
-    stage: { steps: [research("step-1", "how the export reads the tz database", report)] },
-  });
-  await withPage({ design: record, get }, (container) => {
-    const step = container.querySelector<HTMLElement>('[data-step="step-1"]');
-    assert.ok(step, "the research step is not drawn");
-    assert.equal(step.querySelector(".design-research-subject")?.textContent, "how the export reads the tz database");
-    assert.equal(step.querySelector(".chip")?.textContent, "returned");
-    assert.equal(fieldOf(step, "Answer"), "The export reads the database pinned in the vendored tree.");
-    assert.deepEqual(
-      [...step.querySelectorAll("dd code")].map((line) => line.textContent),
-      ["export/tz.go:42 reads the pinned copy", "export/tz_test.go:17 pins the version"],
-      "each evidence line is not drawn in code",
-    );
-    assert.equal(fieldOf(step, "Not inspected"), "the upstream release notes");
-  });
-});
-
-test("DesignPage: a research report that is not the scout's return is drawn as its text in pre", async () => {
-  const text = "The backfill is idempotent on the key, as far as the first read shows.";
-  const record = design();
-  const get = served(record, { stage: { steps: [research("step-2", "whether the backfill can run twice", text)] } });
-  await withPage({ design: record, get }, (container) => {
-    const step = container.querySelector<HTMLElement>('[data-step="step-2"]');
-    assert.ok(step, "the research step is not drawn");
-    assert.equal(step.querySelector("pre")?.textContent, text, "the report's text is not drawn in pre");
-    assertNone(step.querySelector(".design-report"), "a report that is not the scout's return is drawn as the scout's parts");
-  });
-});
-
-test("DesignPage: each decision made for the owner is marked the Director under its delegation's message, with its kind, text and reason", async () => {
-  const record = design();
-  const get = served(record, {
-    delegations: [
-      create(DesignDelegationSchema, {
-        seq: 1n,
-        message: "Decide the small ones, and tell me the rest.",
-        time: at("@13:45"),
-        decisions: [
-          create(DesignDecisionSchema, {
-            kind: "finding",
-            text: "Adopted the header change.",
-            reason: "it only needs the text changed",
-          }),
-          create(DesignDecisionSchema, { kind: "question", text: "Kept the pin.", reason: "the recommendation" }),
-        ],
-      }),
-    ],
-  });
-  await withPage({ design: record, get }, (container) => {
-    const delegation = sectionNamed(container, "Decided for you").querySelector<HTMLElement>(".design-delegation");
-    assert.ok(delegation, "the delegation is not drawn");
+test("DesignPage: a record that could not be read says so, that nothing was lost, and Try again reads it again", async () => {
+  let retried = 0;
+  await withPage({ error: "The server could not read this design.", onRetry: () => (retried += 1) }, async (container) => {
     assert.equal(
-      delegation.querySelector(".design-delegation-message")?.textContent,
-      "“Decide the small ones, and tell me the rest.”",
-      "the delegation's message is not quoted",
+      textOf(container.querySelector('.blank .inote.error[role="alert"]')),
+      "The server could not read this design’s record. Nothing was lost; it is the reading that failed.",
     );
-    const decisions = [...delegation.querySelectorAll<HTMLElement>("li.design-decision")];
-    assert.equal(decisions.length, 2, "each decision is not drawn under its message");
-    for (const decision of decisions) {
-      assert.equal(decision.querySelector(".chip")?.textContent, "the Director", "a decision made for the owner is not marked the Director");
-    }
-    assert.equal(decisions[0]?.querySelector(".design-decision-kind")?.textContent, "finding");
-    assert.equal(decisions[0]?.querySelector(".design-decision-text")?.textContent, "Adopted the header change.");
-    assert.equal(decisions[0]?.querySelector(".design-decision-reason")?.textContent, "it only needs the text changed");
+    assertNone(container.querySelector("section"), "a section is drawn beside the failed read");
+    await click(buttonNamed(container, "Try again"));
+    assert.equal(retried, 1, "Try again does not read the record again");
+  });
+  await withPage({ error: "x" }, (container) => {
+    assert.equal(container.querySelectorAll("button").length, 0, "Try again is offered with nothing to try");
   });
 });
 
-test("DesignPage: each question draws as its own thread with the log lines that name it, and Accept answers it by its id", async () => {
-  const answers: { question: bigint; answer: QuestionAnswer }[] = [];
-  const record = design();
-  const get = served(record, {
-    stage: {
-      questions: [
-        create(DesignQuestionSchema, {
-          id: 1n,
-          text: "Bump the embedded tz database?",
-          options: ["Keep the pin", "Allow the bump"],
-          recommendation: "Keep the pin",
-          asked: at("@13:50"),
-        }),
-        create(DesignQuestionSchema, {
-          id: 2n,
-          text: "Keep the old column?",
-          options: ["Keep it"],
-          recommendation: "Keep it",
-          asked: at("@13:55"),
-          answer: "Keep it",
-          answered: at("@14:02"),
-          accepted: true,
-          maker: makerOf({ kind: "owner_serve" }),
-        }),
-      ],
-    },
-    log: [
-      logLine(1n, at("@13:50"), "conversation", "asked", ["Q1"]),
-      logLine(2n, at("@13:52"), "owner", "said", ["Q1"], "Which keeps the Lisbon case?"),
-      logLine(3n, at("@13:55"), "conversation", "asked", ["Q2"]),
-      logLine(4n, at("@13:56"), "orreryd", "recorded", []),
-    ],
-  });
-  const onAnswer = async (question: bigint, answer: QuestionAnswer) => {
-    answers.push({ question, answer });
-  };
-  await withPage({ design: record, get, onAnswer }, async (container) => {
-    assert.equal(sectionNamed(container, "Questions").querySelector(".n")?.textContent, "1 of 2 settled", "the heading does not count the settled questions");
-    const open = container.querySelector<HTMLElement>('[aria-label="question Q1"]');
-    assert.ok(open, "Q1 is not drawn as its thread");
-    assert.equal(open.querySelectorAll(".qt-msg").length, 2, "Q1's thread does not hold the two log lines that name it");
-    assert.ok(container.querySelector('[aria-label="question Q2"]')?.classList.contains("settled"), "Q2 is not drawn settled");
-    await press(open, "Accept");
-    assert.deepEqual(answers, [{ question: 1n, answer: { accept: true } }], "Accept does not answer Q1 by its id");
-  });
-});
-
-test("DesignPage: each log line draws its time in code, who did it in whoOfLog's words, what was done, and its words under it", async () => {
-  const record = design();
-  const get = served(record, {
-    log: [
-      logLine(1n, at("@13:50"), "conversation", "asked", ["Q1"]),
-      logLine(2n, at("@13:52"), "owner", "said", ["Q1"], "Which keeps the Lisbon case?"),
-      logLine(3n, at("@13:56"), "orreryd", "recorded", []),
-    ],
-  });
-  await withPage({ design: record, get }, (container) => {
-    const lines = [...sectionNamed(container, "Log").querySelectorAll<HTMLElement>("li.design-log-line")];
-    assert.equal(lines.length, 3, "a log line is not drawn");
-    assert.deepEqual(
-      lines.map((line) => line.querySelector("code")?.textContent),
-      [at("@13:50"), at("@13:52"), at("@13:56")].map((time) => noticeClock(time)),
-      "a log line's time is not drawn in code",
-    );
-    assert.deepEqual(
-      lines.map((line) => line.querySelector(".design-log-who")?.textContent),
-      ["the Director", "you", "orreryd"],
-      "a log line's maker is not named through whoOfLog",
-    );
-    assert.deepEqual(
-      lines.map((line) => line.querySelector(".design-log-what")?.textContent),
-      ["asked", "said", "recorded"],
-      "a log line's what is not drawn",
-    );
-    assert.equal(lines[1]?.querySelector(".design-log-words")?.textContent, "Which keeps the Lisbon case?", "a line's words are not drawn under it");
-    assertNone(lines[2]?.querySelector(".design-log-words"), "a line with no words draws a words line");
-  });
-});
-
-test("DesignPage: approaches mark the recommended one and the chosen one, and name the chooser through whoOfMaker", async () => {
-  const record = design();
-  const get = served(record, {
-    approaches: [
-      create(DesignApproachSchema, { seq: 1n, name: "Pin the database", recommended: true, shape: "Keep the vendored copy." }),
-      create(DesignApproachSchema, { seq: 2n, name: "Read the system database", shape: "Read the host's copy." }),
-    ],
-    choice: create(DesignChoiceSchema, {
-      approach: 2n,
-      words: "The second one.",
-      maker: makerOf({ kind: "owner_conversation", quote: "let's keep the second one" }),
-    }),
-  });
-  await withPage({ design: record, get }, (container) => {
-    const first = container.querySelector<HTMLElement>('[data-approach="1"]');
-    const second = container.querySelector<HTMLElement>('[data-approach="2"]');
-    assert.ok(first?.classList.contains("recommended") && !first.classList.contains("chosen"), "the recommended approach is not marked");
-    assert.ok(second?.classList.contains("chosen") && !second.classList.contains("recommended"), "the chosen approach is not marked");
-    assert.equal(
-      container.querySelector(".design-choice > span:nth-child(2)")?.textContent,
-      "you, in the conversation, quoting “let's keep the second one”",
-      "the choice's maker is not named through whoOfMaker",
-    );
-  });
-});
-
-test("DesignPage: the contracts draw through the design card, and a press on one opens its contract by its id", async () => {
-  const opened: string[] = [];
-  const record = design([contract("invented/first", "accepted", 1n), contract("invented/second", "proposed", 2n)]);
-  await withPage({ design: record, get: served(record), onOpenContract: (id) => opened.push(id) }, async (container) => {
-    assert.equal(
-      sectionNamed(container, "Contracts").querySelectorAll("ol[aria-label='contracts'] li").length,
-      2,
-      "the contracts are not drawn in the design card",
-    );
-    const first = [...container.querySelectorAll<HTMLButtonElement>("button.design-card-contract")].find(
-      (button) => button.querySelector(".design-card-title")?.textContent === "first",
-    );
-    assert.ok(first, "the first contract's row is not drawn");
-    await act(() => {
-      first.click();
-    });
-    assert.deepEqual(opened, ["invented/first"], "a press on a contract does not open it by its id");
-  });
-});
-
-test("DesignPage: a record with no stage draws the stage record is unavailable where the strip is, and no steelman, questions or research", async () => {
-  const record = design();
-  const get = served(record, { log: [logLine(1n, at("@13:50"), "owner", "said", [], "Hold the rest.")] });
-  await withPage({ design: record, get }, (container) => {
-    assert.equal(container.querySelector("p.inote")?.textContent, "the stage record is unavailable", "the unavailable line is not drawn");
+test("DesignPage: a record with no stage draws a line in the strip's place, and the log it holds", () => {
+  const design = designOf();
+  return withPage({ design, get: recordOf(design, { stage: undefined, log: [logLines.started] }) }, (container) => {
+    assert.ok([...container.querySelectorAll("p.inote")].some((line) => textOf(line) === "the stage record is unavailable"));
     assertNone(container.querySelector("nav"), "the strip is drawn without a stage");
-    assertNone(container.querySelector('section[aria-label="the steelman"]'), "the steelman is drawn without a stage");
-    assertNone(container.querySelector('section[aria-label="Questions"]'), "the questions are drawn without a stage");
-    assertNone(container.querySelector('section[aria-label="Research"]'), "the research is drawn without a stage");
+    assertNone(container.querySelector('section[aria-label="Now"]'), "Now is drawn without a stage");
     assert.ok(container.querySelector('section[aria-label="Log"]'), "the log is not drawn, though the record holds it");
   });
 });
 
-test("DesignPage: an error draws the error line where the stage sections are, and no stage section", async () => {
-  const record = design();
-  const get = served(record, { stage: { steps: [research("step-1", "the drafts", "")] } });
-  await withPage({ design: record, get, error: "the design did not load: orreryd is not running" }, (container) => {
-    assert.equal(
-      container.querySelector('p.inote.error[role="alert"]')?.textContent,
-      "the design did not load: orreryd is not running",
-      "the error line is not drawn",
+test("DesignPage: the parts are drawn newest first: lede, strip, Now, Decided for you, contracts, steelman, approach, questions, research, log", () => {
+  const design = designOf(proposedAll);
+  const get = recordOf(design, {
+    stage: { steps: [...back, discoveryStep("NEEDS_DECISION")], questions: asked, ledger: ledgerOf(directorOnly) },
+    approaches,
+    delegations: [delegation],
+    log: [logLines.started],
+  });
+  return withPage({ design, get, contractGets: proposedGets() }, (container) => {
+    const parts = [...(container.querySelector(".design-page")?.children ?? [])].map(
+      (part) => part.getAttribute("aria-label") ?? part.querySelector("[aria-label]")?.getAttribute("aria-label") ?? part.tagName,
     );
-    assertNone(container.querySelector("nav"), "the strip is drawn beside an error");
-    assertNone(container.querySelector('section[aria-label="Research"]'), "the research is drawn beside an error");
+    assert.deepEqual(parts, [
+      "what you asked for",
+      "where this design is",
+      "Now",
+      "Decided for you",
+      "Contracts",
+      "Steelman",
+      "Approach",
+      "Questions",
+      "Research",
+      "Log",
+    ]);
   });
 });
 
-test("DesignPage: a record still loading draws the loading line in the strip's place, and no stage section", async () => {
-  await withPage({ design: design(), get: null, error: "" }, (container) => {
-    assert.equal(container.querySelector("p.inote")?.textContent, "the design is loading", "the loading line is not drawn");
-    assertNone(container.querySelector("nav"), "the strip is drawn while the record loads");
-    assertNone(container.querySelector('section[aria-label="Questions"]'), "the questions are drawn while the record loads");
+test("DesignPage: each section head has its icon and hue, and counts in words", () => {
+  const design = designOf(proposedAll);
+  const get = recordOf(design, {
+    stage: { steps: [...back, researchSteps.push, discoveryStep("NEEDS_DECISION")], questions: asked, ledger: ledgerOf(directorOnly) },
+    approaches,
+    delegations: [delegation],
+    log: [logLines.started],
+  });
+  return withPage({ design, get, contractGets: proposedGets() }, (container) => {
+    const head = (name: string) => sectionNamed(container, name).querySelector(":scope > .sec");
+    const look = (name: string) => [head(name)?.getAttribute("data-hue"), textOf(head(name)?.querySelector(".n")), head(name)?.classList.contains("attention")];
+    assert.deepEqual(look("Now"), ["live", null, false]);
+    assert.deepEqual(look("Contracts"), ["4", "4 proposed · 0 accepted", false]);
+    assert.deepEqual(look("Approach"), ["5", "3 compared", false]);
+    assert.deepEqual(look("Questions"), ["3", "0 of 4 settled", true]);
+    assert.deepEqual(look("Research"), ["1", "3 returned · 1 running · 1 blocked", false]);
+    assert.deepEqual(look("Log"), ["1", null, false]);
+    assert.deepEqual(look("Decided for you"), ["engine", "4", false]);
+    for (const name of ["Now", "Contracts", "Approach", "Questions", "Research", "Log", "Decided for you"]) {
+      assert.ok(head(name)?.querySelector("svg.icon") !== null, `${name}'s head has no icon`);
+    }
   });
 });
 
-test("DesignPage: a design whose record holds only an empty stage draws its strip at Research and no section", async () => {
-  const record = design();
-  await withPage({ design: record, get: served(record, { stage: {} }) }, (container) => {
-    assert.equal(currentStage(container), "Research", "the strip does not mark Research for an empty stage");
-    assert.equal(container.querySelectorAll("section").length, 0, "a part the record does not hold is drawn as a section");
+test("DesignPage: the strip marks the stages done before the current one, words every reached stage, and tones the current one", async () => {
+  const design = designOf();
+  const get = recordOf(design, { stage: { steps: [...back, researchSteps.push], questions: asked } });
+  await withPage({ design, get }, (container) => {
+    const nodes = stageNodes(container);
+    assert.deepEqual(
+      nodes.map((node) => node.getAttribute("data-stage")),
+      ["Research", "Questions", "Design", "Steelman", "Closure", "Proposed"],
+    );
+    assert.deepEqual(nodes.map((node) => textOf(node.querySelector(".ds"))), [
+      "3 back · 1 running · 1 blocked",
+      "4 asked · 0 settled",
+      "not reached",
+      "not reached",
+      "not reached",
+      "not reached",
+    ]);
+    const current = container.querySelector('[aria-current="step"]');
+    assert.equal(current?.getAttribute("data-stage"), "Research", "Research is not current while a scout runs with questions out");
+    assert.ok(current?.classList.contains("attention"), "the current stage is not in attention while questions wait");
+    assert.equal(textOf(container.querySelector(".design-stage-line")), "Research · 3 back · 1 running · 1 blocked");
+  });
+  await withPage({ design, get: recordOf(design, { stage: { steps: [researchSteps.push] } }) }, (container) => {
+    assert.ok(container.querySelector('[aria-current="step"]')?.classList.contains("live"), "the current stage is not live");
+  });
+  const done = designOf(acceptedAll(["released", "built", "built", "held"]));
+  await withPage({ design: done, get: recordOf(done) }, (container) => {
+    assertNone(container.querySelector('[aria-current="step"]'), "a done design marks a current stage");
+    assert.ok(stageNodes(container).every((node) => node.classList.contains("done")), "a done design's stages are not all done");
+    assert.ok(stageNodes(container)[0]?.querySelector("svg.icon") !== null, "a done stage has no check");
+    assertNone(container.querySelector(".design-stage-line"), "a done design draws the phone's line");
+  });
+});
+
+test("DesignPage: Now has its sentence and what waits on you; a need goes to its row of the page, or opens its contract", async () => {
+  const design = designOf(proposedAll);
+  const opened: string[] = [];
+  const scrolled: string[] = [];
+  const get = recordOf(design, { stage: { questions: questionsOf({ Q1: { answer: "As guessed" }, Q3: {} }) } });
+  await withPage({ design, get, contractGets: proposedGets(), onOpenContract: (id) => opened.push(id) }, async (container) => {
+    const scrolls = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolled.push(this.id);
+    };
+    try {
+      const now = sectionNamed(container, "Now");
+      assert.equal(
+        textOf(now.querySelector(".now-sentence")),
+        "All four contracts are proposed. Each is accepted on its own: here, or by saying so in the conversation.",
+      );
+      const needs = [...now.querySelectorAll<HTMLButtonElement>(".needs > button.need")];
+      assert.deepEqual(needs.map((need) => textOf(need.querySelector(".end"))), ["Go to it", "Read", "Read and decide", "Read", "Decide"]);
+      assert.equal(textOf(needs[1]?.querySelector(".t b")), "change-feed", "a need does not name its contract in bold");
+      assert.deepEqual([...(needs[2]?.querySelectorAll(".t .idc") ?? [])].map(textOf), ["Q3"], "a need does not carry its ids");
+      await click(needs[0]);
+      assert.deepEqual(scrolled, ["Q3"], "the open question's need does not go to its thread");
+      await click(needs[1]);
+      assert.deepEqual(opened, [feed], "a contract's need does not open the contract");
+    } finally {
+      Element.prototype.scrollIntoView = scrolls;
+    }
+  });
+});
+
+test("DesignPage: the door names the conversation that works the design and opens it, and says when it ended", async () => {
+  let opened = 0;
+  const design = designOf();
+  const get = recordOf(design);
+  await withPage({ design, get, conversation: { label: "tidepool · Stale tables", endedAt: null, onOpen: () => (opened += 1) } }, async (container) => {
+    const door = container.querySelector<HTMLButtonElement>('section[aria-label="what you asked for"] button.door');
+    assert.equal(textOf(door?.querySelector("b")), "Worked in");
+    assert.equal(textOf(door?.querySelector("span")), "tidepool · Stale tables");
+    await click(door);
+    assert.equal(opened, 1, "the door does not open the conversation");
+  });
+  await withPage(
+    { design, get, conversation: { label: "tidepool · Stale tables", endedAt: Number(at("@-2d 14:41")), onOpen: () => undefined } },
+    (container) => {
+      assert.equal(textOf(container.querySelector("button.door span")), "tidepool · Stale tables · ended 2d ago");
+    },
+  );
+  await withPage({ design, get }, (container) => {
+    assertNone(container.querySelector("button.door"), "a door is drawn with no conversation to open");
+  });
+});
+
+test("DesignPage: with its conversation ended, Now says so, says what can still be done, and Continue continues it, here and in the foot bar", async () => {
+  const design = designOf(proposedAll);
+  const conversation = { label: "tidepool · Stale tables", endedAt: Number(at("@-2d 14:41")), onOpen: () => undefined };
+  let continued = 0;
+  await withPage({ design, get: recordOf(design), conversation, onContinue: async () => void (continued += 1) }, async (container) => {
+    const now = sectionNamed(container, "Now");
+    assert.ok(textOf(now.querySelector(".now-sentence"))?.endsWith("The conversation that worked this design ended two days ago."));
+    assert.equal(
+      textOf(now.querySelector(".hintrow .inote")),
+      "You can still accept a contract or set it aside. Nothing can be answered or revised until a conversation works the design again.",
+    );
+    const primary = now.querySelector<HTMLButtonElement>(".hintrow button.btn.primary");
+    assert.equal(textOf(primary), "Continue in a new conversation");
+    await click(primary);
+    assert.equal(continued, 1, "Continue does not continue the design");
+    await click(container.querySelector(".design-cmdbar button"));
+    assert.equal(continued, 2, "the foot bar's Continue does not continue the design");
+  });
+  await withPage(
+    { design, get: recordOf(design), conversation, onContinue: () => Promise.reject(new Error("the design is not open")) },
+    async (container) => {
+      await click(container.querySelector(".hintrow button"));
+      assert.equal(textOf(sectionNamed(container, "Now").querySelector('[role="alert"]')), "the design is not open");
+    },
+  );
+  await withPage({ design, get: recordOf(design), conversation: { ...conversation, endedAt: null }, onContinue: noAnswer }, (container) => {
+    assertNone(container.querySelector(".hintrow"), "a running conversation offers to continue the design");
+    assertNone(container.querySelector(".design-cmdbar"));
+  });
+});
+
+test("DesignPage: research is a row per step; one opens at a time, lit, to its report, and a press on the open row shuts it", () => {
+  const design = designOf();
+  const get = recordOf(design, { stage: { steps: [researchSteps.push, ...back, researchSteps.replay] } });
+  return withPage({ design, get }, async (container) => {
+    const research = sectionNamed(container, "Research");
+    const row = (step: string) => research.querySelector<HTMLButtonElement>(`button.tr[data-step="${step}"]`);
+    assert.equal(textOf(row("step-push")?.querySelector(".strong")), "How do pilots’ phones get pushes today?");
+    assert.equal(textOf(row("step-push")?.querySelector(".ans")), "reading");
+    // The scout started at 13:10; read at 14:41 its clock is an hour and a half.
+    assert.equal(textOf(row("step-push")?.querySelector(".end .id")), "1:31:00", "a running step does not draw its clock");
+    assert.equal(textOf(row("step-stale")?.querySelector(".ans")), "Blocked: the reproduction writes fixtures, so it was not run");
+    assert.ok(row("step-stale")?.querySelector(".ans .is-attention") !== null, "a blocked step's line is not in attention");
+    assert.equal(textOf(row("step-shift")?.querySelector(".ans")), "NOT FOUND. No rota is stored in this repository.");
+    assert.equal(textOf(row("step-shift")?.querySelector(".end .chip")), "not found");
+    assert.equal(textOf(row("step-office")?.querySelector(".end .chip")), "1 not found");
+    assert.equal(textOf(row("step-hash")?.querySelector(".end .id")), noticeClock(researchSteps.hash.created));
+    assert.equal(textOf(row("step-replay")?.querySelector(".strong code")), "go test ./tables -run StaleAfterPublish", "a reproduction's command is not code");
+    assert.equal(textOf(row("step-replay")?.querySelector(".ans")), "exit 1: FAIL TestStaleAfterPublish");
+    assertNone(research.querySelector(".tr-detail"), "a report is open before any row is pressed");
+    await click(row("step-hash"));
+    assert.ok(row("step-hash")?.classList.contains("cur"), "the open row is not lit");
+    assert.equal(research.querySelectorAll(".tr-detail").length, 1);
+    await click(row("step-shift"));
+    assert.ok(!row("step-hash")?.classList.contains("cur"), "two rows are open at once");
+    assert.equal(research.querySelectorAll(".tr-detail").length, 1, "two reports are open at once");
+    await click(row("step-shift"));
+    assertNone(research.querySelector(".tr-detail"), "a press on the open row does not shut it");
+  });
+});
+
+test("DesignPage: an opened report draws the answer, each evidence line as file and line or NOT FOUND with what was checked, and the rest", () => {
+  const design = designOf();
+  const get = recordOf(design, { stage: { steps: [...back, researchSteps.replay, researchSteps.failed] } });
+  return withPage({ design, get }, async (container) => {
+    const research = sectionNamed(container, "Research");
+    const open = async (step: string) => {
+      await click(research.querySelector(`button.tr[data-step="${step}"]`));
+      const report = research.querySelector<HTMLElement>(".tr-detail .report");
+      assert.ok(report, `${step}'s report is drawn`);
+      return report;
+    };
+    const field = (report: HTMLElement, label: string) => {
+      const key = [...report.querySelectorAll(".k")].find((candidate) => textOf(candidate) === label);
+      return key?.nextElementSibling ?? null;
+    };
+    const hash = await open("step-hash");
+    assert.equal(textOf(field(hash, "Answer")), "tables/publish.go writes the table, then one content hash per table.");
+    assert.ok(field(hash, "Answer")?.querySelector("code") !== null, "a path in the answer is not code");
+    assert.deepEqual([...hash.querySelectorAll(".ev code.at")].map(textOf), ["tables/publish.go:41", "tables/publish.go:58"]);
+    assert.equal(textOf(field(hash, "Not inspected")), "tools/legacy, the importer that predates publish.go.");
+    const office = await open("step-office");
+    const notFound = office.querySelectorAll(".ev")[1];
+    assert.equal(textOf(notFound?.querySelector(".chip.attention")), "NOT FOUND");
+    assert.equal(textOf(notFound?.querySelector(".ck")), "checked: rg -n 'office' ./internal ./cmd");
+    assert.ok(notFound?.querySelector(".ck code") !== null, "what was checked is not code");
+    const shift = await open("step-shift");
+    assert.ok(field(shift, "Answer")?.classList.contains("is-attention"), "a NOT FOUND answer is not in attention");
+    const stale = await open("step-stale");
+    assert.equal(textOf(field(stale, "Reproduction")), "go test ./tables -run StaleAfterPublish");
+    assert.equal(textOf(field(stale, "Blocked")), "A required action was not performed.");
+    const replay = await open("step-replay");
+    assert.equal(textOf(field(replay, "Reproduction")), "go test ./tables -run StaleAfterPublish exit 1: FAIL TestStaleAfterPublish");
+    assert.ok(field(replay, "Output")?.querySelector("pre") !== null, "a reproduction's output is not drawn");
+    const failed = await open("step-volume");
+    assert.equal(textOf(field(failed, "Failed")), "The step ended with no report.");
+    assert.ok(field(failed, "Failed")?.classList.contains("is-bad"));
+  });
+});
+
+test("DesignPage: a step run again after one that failed says started again", () => {
+  const design = designOf();
+  const again = { ...researchSteps.push, step: "step-again", subject: researchSteps.failed.subject };
+  const get = recordOf(design, { stage: { steps: [researchSteps.failed, again] } });
+  return withPage({ design, get }, (container) => {
+    const research = sectionNamed(container, "Research");
+    assert.equal(textOf(research.querySelector('button.tr[data-step="step-volume"] .ans')), "The step failed: no report");
+    assert.equal(textOf(research.querySelector('button.tr[data-step="step-again"] .chip.live')), "started again");
+  });
+});
+
+test("DesignPage: approaches are cards with their facts and research by subject; before a choice they were put to you, after it who chose", async () => {
+  const design = designOf();
+  const get = recordOf(design, { stage: { steps: back }, approaches });
+  await withPage({ design, get }, (container) => {
+    const section = sectionNamed(container, "Approach");
+    const cards = [...section.querySelectorAll<HTMLElement>(".appr-card")];
+    assert.deepEqual(cards.map((card) => [card.classList.contains("rec"), card.classList.contains("chosen"), card.classList.contains("lost")]), [
+      [true, false, false],
+      [false, false, false],
+      [false, false, false],
+    ]);
+    assert.deepEqual([...cards[0].querySelectorAll(".ak")].map(textOf), ["Shape", "Costs", "Why this one", "From research"]);
+    assert.deepEqual([...cards[0].querySelectorAll(".av .chip")].map(textOf), [researchSteps.hash.subject, researchSteps.office.subject]);
+    assert.equal(
+      textOf(section.querySelector(":scope > .inote")),
+      `Put to you in the conversation ${noticeClock(at("@13:28"))}. The Director goes on with the recommended one unless you say otherwise.`,
+    );
+  });
+  await withPage({ design, get: recordOf(design, { approaches, choice: chosen }) }, (container) => {
+    const section = sectionNamed(container, "Approach");
+    const cards = [...section.querySelectorAll<HTMLElement>(".appr-card")];
+    assert.deepEqual(cards.map((card) => card.classList.contains("chosen")), [true, false, false]);
+    assert.deepEqual(cards.map((card) => card.classList.contains("lost")), [false, true, true]);
+    assert.equal(textOf(section.querySelector(".design-choice .by")), `Chosen by you · ${noticeClock(chosen.time)}`);
+    assert.equal(textOf(section.querySelector(".design-choice .why")), "“Yes, the sender.”");
+    assertNone(section.querySelector(":scope > .sec .n"), "the head still counts the approaches after a choice");
+  });
+  const forYou = create(DesignChoiceSchema, {
+    approach: 2n,
+    words: "",
+    maker: create(RecordMakerSchema, { kind: "conversation", reason: "It needs no change record." }),
+    time: at("@13:31"),
+  });
+  await withPage({ design, get: recordOf(design, { approaches, choice: forYou }) }, (container) => {
+    const mark = sectionNamed(container, "Approach").querySelector(".design-choice");
+    assert.equal(textOf(mark?.querySelector(".by")), `Chosen by the Director · ${noticeClock(at("@13:31"))}`);
+    assert.equal(textOf(mark?.querySelector(".why")), "It needs no change record.");
+  });
+});
+
+test("DesignPage: questions are drawn open first and then settled, and a thread links to the conversation only where it asks it", () => {
+  const design = designOf();
+  const questions = questionsOf({ Q1: { answer: "As guessed" }, Q2: {}, Q3: {}, Q4: { answer: "Let the research decide" } });
+  const answers: { question: bigint; answer: QuestionAnswer }[] = [];
+  const shown: bigint[] = [];
+  return withPage(
+    {
+      design,
+      get: recordOf(design, { stage: { questions } }),
+      onAnswer: async (question, answer) => void answers.push({ question, answer }),
+      inConversation: (question) => (question === 2n ? () => shown.push(question) : undefined),
+    },
+    async (container) => {
+      const section = sectionNamed(container, "Questions");
+      assert.deepEqual(
+        [...section.querySelectorAll("section.ask")].map((thread) => thread.getAttribute("aria-label")),
+        ["question Q2", "question Q3", "question Q1", "question Q4"],
+      );
+      await click(section.querySelector('[aria-label="question Q2"] button.qt-other'));
+      assert.deepEqual(shown, [2n], "the link does not show Q2 in the conversation");
+      assertNone(section.querySelector('[aria-label="question Q3"] .qt-other'), "a question the conversation does not draw links there");
+      await click(buttonNamed(section.querySelector('[aria-label="question Q3"]') as HTMLElement, "Accept: The next two days only"));
+      assert.deepEqual(answers, [{ question: 3n, answer: { accept: true } }], "Accept does not answer Q3 by its id");
+    },
+  );
+});
+
+test("DesignPage: the log is newest first, each line its time, who, a sentence with bold ids and its reason on his rail", () => {
+  const design = designOf();
+  const get = recordOf(design, {
+    stage: { questions: questionsOf({ Q1: { answer: "As guessed" } }) },
+    log: [logLines.started, logLines.answered1, logLines.disposed],
+  });
+  return withPage({ design, get }, (container) => {
+    const lines = [...sectionNamed(container, "Log").querySelectorAll<HTMLElement>(".dlog > .lg")];
+    assert.deepEqual(lines.map((line) => textOf(line.querySelector(".at"))), [logLines.disposed, logLines.answered1, logLines.started].map((line) => noticeClock(line.time)));
+    assert.deepEqual(lines.map((line) => textOf(line.querySelector(".whotag"))), ["the Director", "you", "the Director"]);
+    assert.deepEqual(lines.map((line) => textOf(line.querySelector(".what"))), [
+      "Decided S1 for you.",
+      "Settled Q1: As guessed. You accepted the recommendation.",
+      "Sent a scout: How is a table published, and what identifies one?",
+    ]);
+    assert.deepEqual([...lines[1].querySelectorAll(".what b")].map(textOf), ["Q1"], "an id is not bold");
+    assert.equal(textOf(lines[0].querySelector(".lwhy")), "The evidence is a line of code and the change is one row.");
+    assert.ok(!lines[0].querySelector(".lwhy")?.classList.contains("said"), "the Director's reason is on his rail");
+  });
+});
+
+test("DesignPage: his words in the log are quoted on his rail", () => {
+  const design = designOf();
+  const said = create(DesignLogLineSchema, {
+    seq: 1n,
+    time: at("@13:58"),
+    maker: create(RecordMakerSchema, { kind: "owner" }),
+    what: "delegated",
+    ids: ["G1"],
+    words: "Decide the small ones.",
+  });
+  return withPage({ design, get: recordOf(design, { log: [said] }) }, (container) => {
+    const why = sectionNamed(container, "Log").querySelector(".lwhy");
+    assert.equal(textOf(why), "“Decide the small ones.”");
+    assert.ok(why?.classList.contains("said"), "his words are not on his rail");
+  });
+});
+
+test("DesignPage: once the design is done its log shows the newest five lines and folds the rest behind N earlier, which opens them", () => {
+  const design = designOf(acceptedAll(["released", "released", "released", "released"]));
+  const log = Array.from({ length: 8 }, (_, index) =>
+    create(DesignLogLineSchema, { seq: BigInt(index + 1), time: at("@15:00") + BigInt(index * 60), maker: create(RecordMakerSchema, { kind: "orreryd" }), what: "recorded" }),
+  );
+  return withPage({ design, get: recordOf(design, { log }) }, async (container) => {
+    const section = sectionNamed(container, "Log");
+    assert.equal(section.querySelectorAll(".lg").length, 5);
+    const fold = section.querySelector<HTMLButtonElement>(":scope > button.fold-line");
+    assert.equal(textOf(fold), "3 earlier");
+    await click(fold);
+    assert.equal(section.querySelectorAll(".lg").length, 8, "the fold does not open the earlier lines");
+    assertNone(section.querySelector(":scope > button.fold-line"), "the fold stays after it opened");
+  });
+});
+
+test("DesignPage: the contracts section is named for its epics once one has an epic, counts them, and notes who set the order", async () => {
+  const proposed = designOf(proposedAll);
+  await withPage({ design: proposed, get: recordOf(proposed) }, (container) => {
+    const section = sectionNamed(container, "Contracts");
+    assert.equal(textOf(section.querySelector(":scope > .sec .name")), "Contracts");
+    assert.equal(
+      textOf(section.querySelector(":scope > .inote")),
+      "The Director set this division and this order. To change either, say so in the conversation.",
+    );
+  });
+  const accepted = designOf(acceptedAll(["released", "built", "built", "held"]));
+  await withPage({ design: accepted, get: recordOf(accepted) }, (container) => {
+    assert.equal(textOf(sectionNamed(container, "Contracts").querySelector(":scope > .sec .name")), "Contracts and their epics");
+    assert.equal(textOf(sectionNamed(container, "Contracts").querySelector(":scope > .sec .n")), "4 accepted · 1 released · 2 building · 1 waits");
+  });
+});
+
+test("DesignPage: Talk about this finding names it with its design, as a contract's row is named with its contract, and that name lights it", async () => {
+  const design = designOf();
+  const get = recordOf(design, { stage: { steps: [discoveryStep("NEEDS_DECISION")], ledger: ledgerOf(directorOnly) } });
+  const abouts: RowAbout[] = [];
+  await withPage({ design, get, onAbout: (about) => abouts.push(about) }, async (container) => {
+    const finding = container.querySelector<HTMLElement>('.finding[data-item="S4"]');
+    await click([...(finding?.querySelectorAll("button") ?? [])].find((button) => textOf(button) === "Talk about this finding"));
+    assert.deepEqual(abouts.map((about) => about.id), ["tide-alerts S4"]);
+  });
+  await withPage({ design, get, onAbout: () => undefined, aboutId: "tide-alerts S4" }, (container) => {
+    assert.ok(container.querySelector('.finding[data-item="S4"] .say.on') !== null, "the finding the About names is not lit");
+    assertNone(container.querySelector('.finding[data-item="S5"] .say.on'), "a finding the About does not name is lit");
+  });
+});
+
+test("DesignPage: a delegated design's banner is the page's first thing, and its link goes to what was decided", () => {
+  const design = designOf({ ...proposedAll, [office]: { state: "accepted", phase: "built" } });
+  const scrolled: string[] = [];
+  return withPage({ design, get: recordOf(design, { delegations: [delegation] }) }, async (container) => {
+    const lede = sectionNamed(container, "what you asked for");
+    assert.ok(lede.firstElementChild?.classList.contains("delegated"), "the banner is not the lede's first thing");
+    const scrolls = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolled.push(this.id);
+    };
+    try {
+      await click(buttonNamed(lede, "What it decided, with its reasons ›"));
+    } finally {
+      Element.prototype.scrollIntoView = scrolls;
+    }
+    assert.deepEqual(scrolled, ["decided"], "the banner's link does not go to Decided for you");
   });
 });

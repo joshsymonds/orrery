@@ -86,6 +86,14 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
   // notFound is the error a read of an id the slices do not hold fails with.
   const notFound = (message: string) => new ConnectError(message, Code.NotFound);
 
+  // named refuses a pane call that names no host, as serve refuses one once hosts.toml lists a host besides the
+  // controller's: every pane call but List must name the host its pane runs on.
+  const named = (request: { host: string }): void => {
+    if (request.host === "") {
+      throw new ConnectError("pane call names no host", Code.InvalidArgument);
+    }
+  };
+
   // say answers Control.Say as the slices choose: absorbed when they set no say, and failed as a refusal or as a call
   // with no answer when they set one.
   const say = () => {
@@ -221,14 +229,30 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       list: () => panes,
       screen: refuse,
       conversation: refuse,
-      sendText: absorb,
-      sendKeys: (request) => sendKeys(request.pane),
-      markSeen: absorb,
-      pullQueued: absorb,
-      older: refuse,
+      sendText: (request) => {
+        named(request);
+        return {};
+      },
+      sendKeys: (request) => {
+        named(request);
+        return sendKeys(request.pane);
+      },
+      markSeen: (request) => {
+        named(request);
+        return {};
+      },
+      pullQueued: (request) => {
+        named(request);
+        return {};
+      },
+      older: (request, context) => {
+        named(request);
+        return refuse(request, context);
+      },
       // A reconnect, which names a transcript or a seq past 0, gets no frame. Each Panes.SendKeys of the pane sends its
       // keysThen frame, if the slices give one, and the stream stays open until its call aborts.
       watchConversation: async function* (request, context) {
+        named(request);
         const pane = slices.paneStreams.get(request.pane);
         const reconnect = request.transcript !== "" || request.after > 0n;
         if (pane !== undefined && !reconnect) {
@@ -270,6 +294,9 @@ export function createFixtureTransport(slices: Slices = shippedSlices): FixtureT
       accept: refuse,
       setAside: refuse,
       reopen: refuse,
+      // A contract's page marks its irreversible section shown by itself once the section is on screen, with no press, so
+      // the fixture absorbs the mark and a story that scrolls to it draws no failure.
+      shown: (request) => ({ rows: request.rows }),
     });
     router.service(Events, { watch: quiet });
     router.service(Control, {

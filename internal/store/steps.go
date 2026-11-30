@@ -36,6 +36,14 @@ type StepCheck struct {
 	Log string `json:"log,omitempty"`
 }
 
+// StepLoopFailure is one round a step's loop sent back for its failed checks: the round's number, its repeat key, which
+// each later failed round is compared with, and the lines the key was made of, which the step's monitor is shown.
+type StepLoopFailure struct {
+	Round int      `json:"round"`
+	Key   string   `json:"key"`
+	Lines []string `json:"lines,omitempty"`
+}
+
 // StepVerdict is one Haiku verdict on a step: a monitor call on a trip, or a judge call on a done return. Verdict is
 // empty when the call failed, and Error then says why. At is the unix second the verdict was recorded.
 type StepVerdict struct {
@@ -61,7 +69,7 @@ type StepNeed struct {
 // Agents is the JSON object of the inline agent definitions the step is started with, empty when it has none. Caller is
 // the session or pane that started the step. It resolves to its sessions row in the same write as the step's row, and
 // the row stores that row's id, or "" when no row resolves. Purpose is what the step is for, stored as given; empty
-// until SetStepPurpose stores one.
+// until SetStepPurpose stores one. Unjudged is whether the step's done return ends done with no judge call.
 type StepAdd struct {
 	ID           string
 	Agent        string
@@ -77,6 +85,7 @@ type StepAdd struct {
 	ReadOnly     bool
 	Owned        []string
 	Unowned      bool
+	Unjudged     bool
 	Gate         []string
 	GateName     string
 	GateSource   string
@@ -97,6 +106,10 @@ type StepWatch struct {
 	ID      string
 	Verdict StepVerdict
 	Doing   string
+	// WakeID and Wake, when Wake is set, add the trigger WakeID with the cause Wake to the step's epic in the same write,
+	// once: a repeat of the write under the same WakeID adds nothing. A step with no epic adds none.
+	WakeID string
+	Wake   string
 }
 
 // StepLines is a step's line counts: whether a done return of an owned writing step was counted, and that count's
@@ -118,18 +131,34 @@ type StepReturn struct {
 	Lines  *StepLines
 }
 
-// StepEnd sets a step's end, status and reason, and its ended time now.
+// StepEnd sets a step's end, status, reason and fault, and its ended time now. Fault is one of the StepFault values for
+// a failed end the engine knows the cause of, and "" for any other end.
 type StepEnd struct {
 	ID     string
 	End    string
 	Status string
 	Reason string
+	Fault  string
 }
 
-// StepLoop sets a step's loop state: its round, its continue count, the nudge texts the next turn end is continued
-// with, whether it has been nudged, whether it is held, whether its judge has sent it back, and its usage-limit hold:
+// The faults a step that ended failed names when the engine knows what kept it from its work, which is no failure of
+// the work: StepFaultStart for a step whose session did not start once its row was stored, StepFaultContinue for one
+// whose next prompt could not be sent, and StepFaultGrant for one whose gate's pool grant ended before or while the
+// gate ran. A failed end with any other cause names none.
+const (
+	StepFaultStart    = "start"
+	StepFaultContinue = "continue"
+	StepFaultGrant    = "grant"
+)
+
+// StepLoop sets a step's loop state: its round, the rounds its loop sent back for failed checks since the last round
+// that passed its checks or the owner's last words to the step, each with its repeat key (Failures, oldest first, none
+// when no such round stands), the nudge texts the next turn end is continued with, whether a watchdog nudge is open (it
+// landed, and no monitor verdict since has carried the step on), whether it is held, the trees of the done returns its
+// judge found unmet (Judged, oldest first), and its usage-limit hold:
 // whether it is limited, the kind of limit and the time it resets, zero when the reset is unknown, and the time an
-// agent gate step's limit counts from after a resume from a usage limit, zero when it counts from the step's start. It
+// agent gate step's limit counts from after a resume from a usage limit or its test runs, zero when it counts from the
+// step's start. It
 // also sets the stage the step's loop is in and the time that stage started, zero when the start is unknown. It sets
 // every loop column, so a field left at its zero value is stored as zero. A limit with a known reset also stores
 // the step's due row in the same write, unless the step has ended or already has a due row for that reset or a later
@@ -137,12 +166,12 @@ type StepEnd struct {
 type StepLoop struct {
 	ID          string
 	Round       int
-	Continues   int
+	Failures    []StepLoopFailure
 	Nudge       string
 	OwnerNudge  string
 	Nudged      bool
 	Held        bool
-	JudgeSent   bool
+	Judged      []string
 	Limited     bool
 	LimitKind   string
 	LimitResets time.Time
@@ -180,9 +209,10 @@ type StepBlock struct {
 }
 
 // StepRow is a step row. Ended is zero while End is empty, LoopLimitResets is zero when the limit's reset is unknown,
-// LoopGateFrom is zero unless an agent gate step was resumed from a usage limit, and LoopStageFrom is zero when the
-// stage was stored with no start. Caller is the id of the sessions row that started the step, "" when none resolved.
-// Lines is the step's line counts, zero when no count was taken.
+// LoopGateFrom is zero unless an agent gate step was resumed from a usage limit or ran test runs, and LoopStageFrom is
+// zero when the stage was stored with no start. Caller is the id of the sessions row that started the step, "" when
+// none resolved. Lines is the step's line counts, zero when no count was taken. Unjudged is whether the step was started
+// unjudged, and Fault the StepFault value its failed end names, "" for none.
 type StepRow struct {
 	ID              string
 	Agent           string
@@ -198,6 +228,7 @@ type StepRow struct {
 	ReadOnly        bool
 	Owned           []string
 	Unowned         bool
+	Unjudged        bool
 	Gate            []string
 	GateName        string
 	GateSource      string
@@ -212,17 +243,18 @@ type StepRow struct {
 	Status          string
 	End             string
 	Reason          string
+	Fault           string
 	Ended           time.Time
 	Epic            string
 	Task            string
 	Purpose         string
 	LoopRound       int
-	LoopContinues   int
+	LoopFailures    []StepLoopFailure
 	LoopNudge       string
 	LoopOwnerNudge  string
 	LoopNudged      bool
 	LoopHeld        bool
-	LoopJudgeSent   bool
+	LoopJudged      []string
 	LoopSeq         int64
 	GateGrant       string
 	GateHolder      string
@@ -275,7 +307,7 @@ func (op StepAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 		GateSource: op.GateSource, GateNeeds: string(gateNeeds), GateLimit: int64(op.GateLimit),
 		ModelLimit: int64(op.ModelLimit), Started: now.Unix(), Epic: op.Epic, Task: op.Task,
 		LoopStage: StepStageTurn, LoopStageFrom: now.Unix(), Agents: op.Agents, Caller: caller, Host: host,
-		Purpose: op.Purpose,
+		Purpose: op.Purpose, Unjudged: boolInt(op.Unjudged),
 	}); err != nil {
 		return fmt.Errorf("insert step %s: %w", op.ID, err)
 	}
@@ -317,7 +349,7 @@ func (op StepReturn) applyEngine(ctx context.Context, queries *sqlcgen.Queries, 
 	return nil
 }
 
-func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
+func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
 	row, err := requireStep(ctx, queries, op.ID)
 	if err != nil {
 		return err
@@ -332,19 +364,38 @@ func (op StepLoop) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ 
 	if !op.StageFrom.IsZero() {
 		stageFrom = op.StageFrom.Unix()
 	}
+	failures, err := encodeLoopFailures(op.Failures)
+	if err != nil {
+		return fmt.Errorf("encode loop failures of step %s: %w", op.ID, err)
+	}
+	judged, err := encodeJudged(op.Judged)
+	if err != nil {
+		return fmt.Errorf("encode judged trees of step %s: %w", op.ID, err)
+	}
 	if err = queries.UpdateStepLoop(ctx, sqlcgen.UpdateStepLoopParams{
-		LoopRound: int64(op.Round), LoopContinues: int64(op.Continues), LoopNudge: op.Nudge,
-		LoopOwnerNudge: op.OwnerNudge, LoopNudged: op.Nudged, LoopHeld: op.Held, LoopJudgeSent: op.JudgeSent,
+		LoopRound: int64(op.Round), LoopFailures: failures, LoopNudge: op.Nudge,
+		LoopOwnerNudge: op.OwnerNudge, LoopNudged: op.Nudged, LoopHeld: op.Held, LoopJudged: judged,
 		LoopLimited: op.Limited, LoopLimitKind: op.LimitKind, LoopLimitResets: resets, LoopGateFrom: gateFrom,
 		LoopStage: op.Stage, LoopStageFrom: stageFrom, ID: op.ID,
 	}); err != nil {
 		return fmt.Errorf("update loop of step %s: %w", op.ID, err)
 	}
-	// StepEnd closed the due rows of an ended step, so a limit that arrives after the end stores none.
-	if op.Limited && !op.LimitResets.IsZero() && row.EndValue == "" {
-		return insertDueResume(ctx, queries, dueKindStep, op.ID, op.LimitResets.Unix())
+	// A round past the stored one is a turn end the step made past its limit, so a blind resume of its probe rows made
+	// progress, and the next limit starts a chain of its own.
+	if op.Round > int(row.LoopRound) {
+		if clearErr := clearProbeBlind(ctx, queries, dueKindStep, op.ID); clearErr != nil {
+			return clearErr
+		}
 	}
-	return nil
+	// StepEnd closed the due rows of an ended step, so a limit that arrives after the end stores none. A limit with no
+	// known reset stores a probe row, which a limit reading or the backoff resumes.
+	switch {
+	case !op.Limited || row.EndValue != "":
+		return nil
+	case op.LimitResets.IsZero():
+		return insertProbeDueResume(ctx, queries, dueKindStep, op.ID, now)
+	}
+	return insertDueResume(ctx, queries, dueKindStep, op.ID, op.LimitResets.Unix())
 }
 
 func (op StepGate) applyEngine(ctx context.Context, queries *sqlcgen.Queries, _ time.Time) error {
@@ -388,7 +439,10 @@ func (op StepWatch) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 	}); err != nil {
 		return fmt.Errorf("update watch of step %s: %w", op.ID, err)
 	}
-	return nil
+	if op.Wake == "" || row.Epic == "" {
+		return nil
+	}
+	return insertTriggerOnce(ctx, queries, row.Epic, op.WakeID, op.Wake, now)
 }
 
 func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now time.Time) error {
@@ -396,7 +450,7 @@ func (op StepEnd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, now
 		return err
 	}
 	if err := queries.UpdateStepEnd(ctx, sqlcgen.UpdateStepEndParams{
-		EndValue: op.End, Status: op.Status, Reason: op.Reason, Ended: now.Unix(), ID: op.ID,
+		EndValue: op.End, Status: op.Status, Reason: op.Reason, Fault: op.Fault, Ended: now.Unix(), ID: op.ID,
 	}); err != nil {
 		return fmt.Errorf("update end of step %s: %w", op.ID, err)
 	}
@@ -565,6 +619,14 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 	if err != nil {
 		return StepRow{}, fmt.Errorf("decode verdicts of step %s: %w", row.ID, err)
 	}
+	failures, err := decodeLoopFailures(row.LoopFailures)
+	if err != nil {
+		return StepRow{}, fmt.Errorf("decode loop failures of step %s: %w", row.ID, err)
+	}
+	judged, err := decodeJudged(row.LoopJudged)
+	if err != nil {
+		return StepRow{}, fmt.Errorf("decode judged trees of step %s: %w", row.ID, err)
+	}
 	var ended time.Time
 	if row.EndValue != "" {
 		ended = time.Unix(row.Ended, 0)
@@ -594,6 +656,7 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		ReadOnly:        row.ReadOnly,
 		Owned:           owned,
 		Unowned:         row.Unowned != 0,
+		Unjudged:        row.Unjudged != 0,
 		Gate:            gate,
 		GateName:        row.GateName,
 		GateSource:      row.GateSource,
@@ -608,17 +671,18 @@ func toStepRow(row sqlcgen.Step) (StepRow, error) {
 		Status:          row.Status,
 		End:             row.EndValue,
 		Reason:          row.Reason,
+		Fault:           row.Fault,
 		Ended:           ended,
 		Epic:            row.Epic,
 		Task:            row.Task,
 		Purpose:         row.Purpose,
 		LoopRound:       int(row.LoopRound),
-		LoopContinues:   int(row.LoopContinues),
+		LoopFailures:    failures,
 		LoopNudge:       row.LoopNudge,
 		LoopOwnerNudge:  row.LoopOwnerNudge,
 		LoopNudged:      row.LoopNudged,
 		LoopHeld:        row.LoopHeld,
-		LoopJudgeSent:   row.LoopJudgeSent,
+		LoopJudged:      judged,
 		LoopSeq:         row.LoopSeq,
 		GateGrant:       row.GateGrant,
 		GateHolder:      row.GateHolder,
@@ -657,6 +721,54 @@ func decodeStepChecks(raw string) ([]StepCheck, error) {
 	var out []StepCheck
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return nil, fmt.Errorf("decode step checks: %w", err)
+	}
+	return out, nil
+}
+
+// encodeLoopFailures returns failures as steps.loop_failures holds them: a JSON list, [] for none.
+func encodeLoopFailures(failures []StepLoopFailure) (string, error) {
+	if len(failures) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal(failures)
+	if err != nil {
+		return "", fmt.Errorf("encode loop failures: %w", err)
+	}
+	return string(raw), nil
+}
+
+// encodeJudged returns trees as steps.loop_judged holds them: a JSON list, [] for none.
+func encodeJudged(trees []string) (string, error) {
+	if len(trees) == 0 {
+		return "[]", nil
+	}
+	raw, err := json.Marshal(trees)
+	if err != nil {
+		return "", fmt.Errorf("encode judged trees: %w", err)
+	}
+	return string(raw), nil
+}
+
+// decodeJudged returns the trees steps.loop_judged holds, nil for none.
+func decodeJudged(raw string) ([]string, error) {
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, fmt.Errorf("decode judged trees: %w", err)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// decodeLoopFailures returns the rounds steps.loop_failures holds, nil for none.
+func decodeLoopFailures(raw string) ([]StepLoopFailure, error) {
+	var out []StepLoopFailure
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, fmt.Errorf("decode loop failures: %w", err)
+	}
+	if len(out) == 0 {
+		return nil, nil
 	}
 	return out, nil
 }

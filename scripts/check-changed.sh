@@ -26,7 +26,7 @@
 #     sources of other packages, such as the host seam's scan, or the web and Android trees, the docs, the README, the
 #     project file or another package's fixtures, which the import graph does not lead to. The scans table below lists
 #     each with the changed paths that run it. Only the scan's own tests run, with -race.
-#   - doc-cites when docs/ changed.
+#   - doc-cites when docs/ changed, or when a Go file did, since a rename can leave a doc's cite behind.
 #   - sqlc-diff when internal/store SQL or sqlc.yaml changed.
 #   - proto-lint, proto-breaking and gen-diff when proto/ changed.
 #   - web-check and web-page when web/ changed (outside web/build).
@@ -180,7 +180,7 @@ else
     echo "check-changed: no Go package affected"
 fi
 
-if has '^docs/'; then just doc-cites; fi
+if has '^docs/' || has '\.go$'; then just doc-cites; fi
 if has '^internal/store/.*\.sql$' || has '^sqlc\.yaml$'; then just sqlc-diff; fi
 if has '^proto/'; then just proto-lint proto-breaking gen-diff; fi
 if printf '%s\n' "$changed" | grep -E '^(web/|android/app/src/main/kotlin/io/github/joshsymonds/orrery/ui/)' | grep -vqE '^web/build/'; then just web-check web-page; fi

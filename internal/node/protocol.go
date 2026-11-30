@@ -58,6 +58,10 @@ const (
 	// OpWakePane types the request's Text into pane Pane of the tmux server Server when the pane is idle, and answers in
 	// the Response's Woke whether it did.
 	OpWakePane Op = "wake-pane"
+	// OpDeclinePane declines the open question on pane Pane of the agent's own tmux by sending it a guarded Escape, as
+	// the agent's HostPanes.DeclinePane does, when the pane asks the question whose protocol.QuestionHash is
+	// QuestionHash. A refusal answers CodeQuestionNotOpen or CodePaneInMode.
+	OpDeclinePane Op = "decline-pane"
 	// OpGit runs the request's Git as git -C Dir with its argv, env and stdin, and answers with the run's Git result. The
 	// controller sends nothing after the request, so the run ends with the connection: the agent kills git once the
 	// controller's connection closes, as Local kills git when its ctx ends.
@@ -139,6 +143,8 @@ type Request struct {
 	// Server is the tmux server column, and Pane the pane id, that a wake-pane op types into.
 	Server string `json:"server,omitempty"`
 	Pane   string `json:"pane,omitempty"`
+	// QuestionHash is the protocol.QuestionHash of the question a decline-pane op declines on Pane.
+	QuestionHash string `json:"questionHash,omitempty"`
 	// Text is what a wake-pane op types into the pane.
 	Text string `json:"text,omitempty"`
 	// Git is the git run that a git op makes.
@@ -317,4 +323,8 @@ const (
 	CodeVersion Code = "version"
 	// CodeFailed is any other failure, which the Response's Message describes.
 	CodeFailed Code = "failed"
+	// CodeQuestionNotOpen is ErrQuestionNotOpen: a decline-pane op's pane does not ask the question it names.
+	CodeQuestionNotOpen Code = "question-not-open"
+	// CodePaneInMode is ErrPaneInMode: a decline-pane op's pane is in a tmux mode, which would take its Escape.
+	CodePaneInMode Code = "pane-in-mode"
 )

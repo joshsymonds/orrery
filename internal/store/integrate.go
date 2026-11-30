@@ -14,13 +14,11 @@ import (
 
 // The epic phases the integration writes set or reads. An epic is built once the integrate batches of its plan have
 // passed and every Requirement is green at its stored base. An evidence node at the epic's base that finds a
-// Requirement already met ends passed with a tell, and the epic goes on. A park an evidence node made before that is
-// still answered: the owner's end answer to it sets met_at_base. A plan that ends built sets built only on an accepted
-// epic.
+// Requirement already met ends passed with a tell, and the epic goes on. A plan that ends built sets built only on an
+// accepted epic.
 const (
-	phaseAccepted  = "accepted"
-	phaseBuilt     = "built"
-	phaseMetAtBase = "met_at_base"
+	phaseAccepted = "accepted"
+	phaseBuilt    = "built"
 )
 
 // ClaimBatch stores revision, refs and result as the revision, refs and result of the running run at path of epic at
@@ -61,8 +59,8 @@ func claimBatchTasks(ctx context.Context, queries *sqlcgen.Queries, epic, path s
 // Candidate is the epic's candidate once the batch has ended, which the caller worked out with git: a commit that holds
 // Over, the stored base the caller read, and builds on it. For a passed batch Over is the run's revision, the stored
 // base it moves to, and an empty Candidate leaves the epic with none. For a failed batch Over is the stored base the
-// epic held, and an empty Candidate leaves the epic's candidate as it is. SendBacks are the tasks the batch left out
-// for a merge conflict, each with the reason, which EndBatch reopens as a send_back does.
+// epic held, and an empty Candidate leaves the epic's candidate as it is. SendBacks are the tasks the batch left out,
+// each with the reason, which EndBatch reopens as a send_back does.
 type BatchEnd struct {
 	Path      string
 	Attempt   int64
@@ -73,10 +71,16 @@ type BatchEnd struct {
 	SendBacks []BatchSendBack
 }
 
-// BatchSendBack is a task a batch left out for a merge conflict: the task at Seq is sent back for Reason.
+// BatchSendBack is a task a batch left out: the task at Seq is sent back for Reason, the reason it was left out.
+// OnStoredBase is set for a task left out for its base rather than for a conflict when the next batch composes on the
+// stored base: it is rebuilt there, so that batch does not leave it out for its base again. Trigger, when not nil, is
+// added pending once the task is reopened, to wake the planner, as a task whose task integrator rounds ended on no
+// progress does.
 type BatchSendBack struct {
-	Seq    int64
-	Reason string
+	Seq          int64
+	Reason       string
+	OnStoredBase bool
+	Trigger      *NodeTrigger
 }
 
 // EndBatch ends the running run end names, and settles the epic's bases by the run's revision and end's candidate, in
@@ -164,8 +168,11 @@ func settleBatchBase(
 // sendLeftOut reopens, in the caller's write, each of end's SendBacks that is done and claimed by the run end ends, as
 // a send_back does (reopenTask), and returns the seqs it reopened. The base is the epic's candidate as it stands once
 // the run has settled, or the stored base when there is none, so the reopened task builds on what the next batch
-// composes on. The candidate is kept, since the batch left the task out, and no trigger is added. A task that does not
-// exist, is not done, or is claimed by another batch or by none is skipped and changes nothing.
+// composes on. A send back marked OnStoredBase builds on the stored base, which the next batch composes on: its task
+// was left out for its base, and a candidate that does not merge with the stored base would leave it out for that
+// again. The candidate is kept, since the batch left the task out. A send back's Trigger is added pending with its
+// task's reopen, and no other trigger is added. A task that does not exist, is not done, or is claimed by another
+// batch or by none is skipped and changes nothing.
 func sendLeftOut(
 	ctx context.Context, queries *sqlcgen.Queries, epic string, end BatchEnd, at time.Time,
 ) (map[int64]bool, error) {
@@ -192,8 +199,17 @@ func sendLeftOut(
 		if task.Status != taskDone || task.Batch != end.Path {
 			continue
 		}
-		if reopenErr := reopenTask(ctx, queries, epic, task, base, send.Reason, "", at); reopenErr != nil {
+		on := base
+		if send.OnStoredBase {
+			on = head.StoredBase
+		}
+		if reopenErr := reopenTask(ctx, queries, epic, task, on, send.Reason, "", at); reopenErr != nil {
 			return nil, reopenErr
+		}
+		if send.Trigger != nil {
+			if err := insertTriggerOnce(ctx, queries, epic, send.Trigger.ID, send.Trigger.Cause, at); err != nil {
+				return nil, err
+			}
 		}
 		reopened[send.Seq] = true
 	}
@@ -442,47 +458,6 @@ func endAndBuild(ctx context.Context, queries *sqlcgen.Queries, epic string, end
 	return setEpicPhase(ctx, queries, epic, phaseBuilt, at)
 }
 
-// ParkNodeMetAtBase parks the running run at path of epic at attempt with outcome and output, parks epic with reason,
-// adds reason as a tell and opens the park question for met, the Requirements that run judged holding at the epic's
-// base, in one write. The question offers retry, drop and end. The write also keeps the run's path and attempt and met,
-// which answering the question needs. A run at another attempt and a run that is not running change nothing, so a
-// repeat adds no tell. met is not empty.
-func (s *Store) ParkNodeMetAtBase(
-	ctx context.Context, epic, path string, attempt int64, outcome, output, reason string, met []string, at time.Time,
-) error {
-	return s.write(ctx, func(queries *sqlcgen.Queries) error {
-		parked, err := parkRunningRun(ctx, queries, epic, path, attempt, outcome, output)
-		if err != nil || !parked {
-			return err
-		}
-		return parkMetAtBase(ctx, queries, epic, path, attempt, reason, met, at)
-	})
-}
-
-// parkMetAtBase parks epic with reason and opens its park question for met, as metAtBaseQuestion gives it. It stores
-// the run at path of attempt and met under that question, and adds reason as a tell that carries the question's seq, in
-// the caller's write.
-func parkMetAtBase(
-	ctx context.Context, queries *sqlcgen.Queries, epic, path string, attempt int64, reason string, met []string,
-	at time.Time,
-) error {
-	park := CapTurnText(reason)
-	question, err := openPark(ctx, queries, epic, park, ParkClassMetAtBase, metAtBaseQuestion(park, met))
-	if err != nil {
-		return err
-	}
-	encoded, err := json.Marshal(met)
-	if err != nil {
-		return fmt.Errorf("requirements of the park of epic %s: %w", epic, err)
-	}
-	if err = queries.InsertEpicMetAtBase(ctx, sqlcgen.InsertEpicMetAtBaseParams{
-		Epic: epic, Question: question, Path: path, Attempt: attempt, Requirements: string(encoded),
-	}); err != nil {
-		return fmt.Errorf("record the park question %d of epic %s: %w", question, epic, err)
-	}
-	return insertQuestionTell(ctx, queries, epic, park, question, at)
-}
-
 // The phases ListUnreportedEpics reports that no other constant names.
 const (
 	phaseReleased = "released"
@@ -523,12 +498,6 @@ func setEpicPhase(ctx context.Context, queries *sqlcgen.Queries, epic, phase str
 		return fmt.Errorf("set phase of epic %s: %w", epic, err)
 	}
 	return nil
-}
-
-// metAtBaseRefusal is the refusal of a retry of an epic in phase met_at_base, which the owner's end answer set, with
-// the park reason it is parked with.
-func metAtBaseRefusal(epic, reason string) RefusalError {
-	return RefusalError(fmt.Sprintf("epic %s is parked for good: %s", epic, reason))
 }
 
 // batchComposition is the part of an integrate run's result the store reads: the tasks the batch composed into commits.

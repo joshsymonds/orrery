@@ -93,6 +93,11 @@ func TestCaptureGoneMigratesCapturingRunToWaitingBrief(t *testing.T) {
 		t.Errorf("ended run after Up = %v, want it unchanged, %v", got, ended)
 	}
 
+	// The store's reads name the newest schema's columns, so the brief is read once the later migrations have run too;
+	// none of them moves a run's state or source.
+	if _, err = provider.Up(ctx); err != nil {
+		t.Fatalf("Up to the newest migration: %v", err)
+	}
 	open, err := s.OpenBriefs(ctx, runEpic)
 	if err != nil {
 		t.Fatalf("OpenBriefs: %v", err)

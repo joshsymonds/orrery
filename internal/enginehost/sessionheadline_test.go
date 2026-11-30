@@ -55,18 +55,19 @@ func (h *headlineFakeHaiku) lastInput() string {
 	return h.inputs[len(h.inputs)-1]
 }
 
-// headlineFakeSession is a session the fake store holds: its first prompt, its turns oldest first, the unix seconds of
-// its newest turn end, and its headline with the unix seconds of the write.
+// headlineFakeSession is a session the fake store holds: its title, its first prompt, its turns oldest first, the unix
+// seconds of its newest turn end, its headline with the unix seconds of the write, and its conversation summary.
 type headlineFakeSession struct {
-	firstPrompt        string
+	title, firstPrompt string
 	turns              []store.RecentTurn
 	turnAt, headlineAt int64
-	headline           string
+	headline, summary  string
 }
 
 // headlineFakeStore is a SessionHeadlineStore over in-memory sessions. Like the store, it lists the sessions whose
 // newest turn end is later than their headline_at, reads a session's newest turns oldest first, and writes a headline
-// with its time. readErr and writeErr make its reads and writes fail.
+// with its time and a non-blank summary, which a blank summary leaves as it is. readErr and writeErr make its reads and
+// writes fail.
 type headlineFakeStore struct {
 	mu       sync.Mutex
 	sessions map[string]*headlineFakeSession
@@ -124,6 +125,21 @@ func (s *headlineFakeStore) headlineOf(id string) string {
 	return s.sessions[id].headline
 }
 
+// summaryOf returns the stored conversation summary of the session id, or "" when it has none.
+func (s *headlineFakeStore) summaryOf(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[id].summary
+}
+
+// setTitleAndSummary sets the title and conversation summary the session id holds, as a stored session has them.
+func (s *headlineFakeStore) setTitleAndSummary(id, title, summary string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.sessions[id]
+	sess.title, sess.summary = title, summary
+}
+
 // HeadlineDueSessions lists the sessions whose newest turn end is later than their headline_at.
 func (s *headlineFakeStore) HeadlineDueSessions(context.Context) ([]store.HeadlineDueSession, error) {
 	s.mu.Lock()
@@ -132,7 +148,8 @@ func (s *headlineFakeStore) HeadlineDueSessions(context.Context) ([]store.Headli
 	for id, sess := range s.sessions {
 		if sess.turnAt > sess.headlineAt {
 			due = append(due, store.HeadlineDueSession{
-				ID: id, FirstPrompt: sess.firstPrompt, TurnAt: sess.turnAt, HeadlineAt: sess.headlineAt,
+				ID: id, Title: sess.title, FirstPrompt: sess.firstPrompt, ConversationSummary: sess.summary,
+				TurnAt: sess.turnAt, HeadlineAt: sess.headlineAt,
 			})
 		}
 	}
@@ -148,7 +165,8 @@ func (s *headlineFakeStore) HeadlineDueSession(_ context.Context, id string) (st
 		return store.HeadlineDueSession{}, false, nil
 	}
 	return store.HeadlineDueSession{
-		ID: id, FirstPrompt: sess.firstPrompt, TurnAt: sess.turnAt, HeadlineAt: sess.headlineAt,
+		ID: id, Title: sess.title, FirstPrompt: sess.firstPrompt, ConversationSummary: sess.summary,
+		TurnAt: sess.turnAt, HeadlineAt: sess.headlineAt,
 	}, true, nil
 }
 
@@ -167,9 +185,9 @@ func (s *headlineFakeStore) RecentTurns(_ context.Context, id string, items int)
 	return slices.Clone(turns), nil
 }
 
-// SetSessionHeadline stores headline and at as the headline and its write time of the session id, or answers writeErr
-// when the fake fails writes.
-func (s *headlineFakeStore) SetSessionHeadline(_ context.Context, id, headline string, at time.Time) error {
+// SetSessionHeadline stores headline, at and a non-blank summary as the headline, write time and conversation summary of
+// the session id, or answers writeErr when the fake fails writes.
+func (s *headlineFakeStore) SetSessionHeadline(_ context.Context, id, headline, summary string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.writeErr != nil {
@@ -178,6 +196,9 @@ func (s *headlineFakeStore) SetSessionHeadline(_ context.Context, id, headline s
 	sess := s.sessions[id]
 	sess.headline = headline
 	sess.headlineAt = at.Unix()
+	if summary != "" {
+		sess.summary = summary
+	}
 	return nil
 }
 

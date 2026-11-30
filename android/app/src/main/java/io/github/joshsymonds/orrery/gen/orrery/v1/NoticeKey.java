@@ -7,8 +7,8 @@ package io.github.joshsymonds.orrery.gen.orrery.v1;
 
 /**
  * <pre>
- * NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit and alert is set. host is set with
- * pane and only with pane.
+ * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set. host is set with pane
+ * and only with pane. Field 4 named a usage limit, a notice no orreryd sends any more.
  * </pre>
  *
  * Protobuf type {@code orrery.v1.NoticeKey}
@@ -23,7 +23,6 @@ public  final class NoticeKey extends
     pane_ = "";
     session_ = "";
     epic_ = "";
-    limit_ = "";
     alert_ = "";
     host_ = "";
   }
@@ -225,73 +224,6 @@ public  final class NoticeKey extends
       com.google.protobuf.ByteString value) {
     checkByteStringIsUtf8(value);
     epic_ = value.toStringUtf8();
-
-  }
-
-  public static final int LIMIT_FIELD_NUMBER = 4;
-  private java.lang.String limit_;
-  /**
-   * <pre>
-   * The usage limit, its kind and reset as kind&#64;unix-seconds.
-   * </pre>
-   *
-   * <code>string limit = 4 [json_name = "limit"];</code>
-   * @return The limit.
-   */
-  @java.lang.Override
-  public java.lang.String getLimit() {
-    return limit_;
-  }
-  /**
-   * <pre>
-   * The usage limit, its kind and reset as kind&#64;unix-seconds.
-   * </pre>
-   *
-   * <code>string limit = 4 [json_name = "limit"];</code>
-   * @return The bytes for limit.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getLimitBytes() {
-    return com.google.protobuf.ByteString.copyFromUtf8(limit_);
-  }
-  /**
-   * <pre>
-   * The usage limit, its kind and reset as kind&#64;unix-seconds.
-   * </pre>
-   *
-   * <code>string limit = 4 [json_name = "limit"];</code>
-   * @param value The limit to set.
-   */
-  private void setLimit(
-      java.lang.String value) {
-    java.util.Objects.requireNonNull(value);
-
-    limit_ = value;
-  }
-  /**
-   * <pre>
-   * The usage limit, its kind and reset as kind&#64;unix-seconds.
-   * </pre>
-   *
-   * <code>string limit = 4 [json_name = "limit"];</code>
-   */
-  private void clearLimit() {
-
-    limit_ = getDefaultInstance().getLimit();
-  }
-  /**
-   * <pre>
-   * The usage limit, its kind and reset as kind&#64;unix-seconds.
-   * </pre>
-   *
-   * <code>string limit = 4 [json_name = "limit"];</code>
-   * @param value The bytes for limit to set.
-   */
-  private void setLimitBytes(
-      com.google.protobuf.ByteString value) {
-    checkByteStringIsUtf8(value);
-    limit_ = value.toStringUtf8();
 
   }
 
@@ -514,8 +446,8 @@ public  final class NoticeKey extends
 
   /**
    * <pre>
-   * NoticeKey names what a notice is about. Exactly one of pane, session, epic, limit and alert is set. host is set with
-   * pane and only with pane.
+   * NoticeKey names what a notice is about. Exactly one of pane, session, epic and alert is set. host is set with pane
+   * and only with pane. Field 4 named a usage limit, a notice no orreryd sends any more.
    * </pre>
    *
    * Protobuf type {@code orrery.v1.NoticeKey}
@@ -740,75 +672,6 @@ public  final class NoticeKey extends
 
     /**
      * <pre>
-     * The usage limit, its kind and reset as kind&#64;unix-seconds.
-     * </pre>
-     *
-     * <code>string limit = 4 [json_name = "limit"];</code>
-     * @return The limit.
-     */
-    @java.lang.Override
-    public java.lang.String getLimit() {
-      return instance.getLimit();
-    }
-    /**
-     * <pre>
-     * The usage limit, its kind and reset as kind&#64;unix-seconds.
-     * </pre>
-     *
-     * <code>string limit = 4 [json_name = "limit"];</code>
-     * @return The bytes for limit.
-     */
-    @java.lang.Override
-    public com.google.protobuf.ByteString
-        getLimitBytes() {
-      return instance.getLimitBytes();
-    }
-    /**
-     * <pre>
-     * The usage limit, its kind and reset as kind&#64;unix-seconds.
-     * </pre>
-     *
-     * <code>string limit = 4 [json_name = "limit"];</code>
-     * @param value The limit to set.
-     * @return This builder for chaining.
-     */
-    public Builder setLimit(
-        java.lang.String value) {
-      copyOnWrite();
-      instance.setLimit(value);
-      return this;
-    }
-    /**
-     * <pre>
-     * The usage limit, its kind and reset as kind&#64;unix-seconds.
-     * </pre>
-     *
-     * <code>string limit = 4 [json_name = "limit"];</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearLimit() {
-      copyOnWrite();
-      instance.clearLimit();
-      return this;
-    }
-    /**
-     * <pre>
-     * The usage limit, its kind and reset as kind&#64;unix-seconds.
-     * </pre>
-     *
-     * <code>string limit = 4 [json_name = "limit"];</code>
-     * @param value The bytes for limit to set.
-     * @return This builder for chaining.
-     */
-    public Builder setLimitBytes(
-        com.google.protobuf.ByteString value) {
-      copyOnWrite();
-      instance.setLimitBytes(value);
-      return this;
-    }
-
-    /**
-     * <pre>
      * The alert's name.
      * </pre>
      *
@@ -964,13 +827,12 @@ public  final class NoticeKey extends
             "pane_",
             "session_",
             "epic_",
-            "limit_",
             "alert_",
             "host_",
           };
           java.lang.String info =
-              "\u0000\u0006\u0000\u0000\u0001\u0006\u0006\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208";
+              "\u0000\u0005\u0000\u0000\u0001\u0006\u0005\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0005\u0208\u0006\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

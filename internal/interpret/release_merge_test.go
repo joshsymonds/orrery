@@ -236,7 +236,7 @@ func TestReleasePrepareResultSetPreparesRecordedCandidate(t *testing.T) {
 		t.Errorf("Result = %s with revision %q, want the merge of origin's main %s into the tip %s handed to the "+
 			"release integrator", got.Result, got.Revision, moved, tip)
 	}
-	if starts := w.integratorStarts(); len(starts) != 1 || starts[0].ID != w.generationID("integrator 1") {
+	if starts := w.integratorStarts(); len(starts) != 1 || starts[0].ID != w.generationID("integrator") {
 		t.Errorf("integrator starts = %+v, want the round of generation 1", starts)
 	}
 }

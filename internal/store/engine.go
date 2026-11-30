@@ -357,6 +357,7 @@ func (op EngineAdd) applyEngine(ctx context.Context, queries *sqlcgen.Queries, n
 	}
 	if err := queries.InsertEngineSession(ctx, sqlcgen.InsertEngineSessionParams{
 		ID: op.ID, Kind: kind, Dir: op.Dir, State: op.State, Changed: engineStamp(now), Host: op.Host,
+		Started: now.Unix(),
 	}); err != nil {
 		return fmt.Errorf("insert engine session %s: %w", op.ID, err)
 	}

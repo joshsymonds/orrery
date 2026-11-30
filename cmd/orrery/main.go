@@ -162,6 +162,9 @@ subcommands:
   hold [--off] MEMBER                           place an owner hold on MEMBER through orreryd, or free it with --off
   step resume ID                                resume a step a usage limit holds, through orreryd
   step status ID                                print a step as one line of JSON, through orreryd
+  step check ID CHECK [--round N] [--lines N] [--before N] [--match TEXT]
+                                                print one check of a step and a slice of its output, 40 lines
+                                                from its end by default, through orreryd
   evidence run EPIC ITEM REVISION PHASE         run an item's evidence at a revision for one phase, red or green
   evidence list EPIC                            list an epic's evidence runs and the artifacts each kept
   evidence get RUN [NAME]                       write an artifact's bytes to stdout, or the run's log without NAME
@@ -181,7 +184,8 @@ subcommands:
                                                 serve the HTTP API on a loopback address until SIGINT or SIGTERM
                                                 with --metrics-listen, also /metrics on a second loopback address
                                                 with --fleet-secret, the file holding the secret each hosts.toml agent takes
-  gateway [--listen ADDR]                       serve the Claude gateway on loopback ADDR until SIGINT or SIGTERM
+  gateway [--listen ADDR] [--capacity N]        serve the Claude gateway on loopback ADDR, N requests at once (default
+                                                34), until SIGINT or SIGTERM
   node --controller NAME --relay HOST:PORT --listen HOST:PORT --secret-file PATH [--root DIR]...
         [--holder-scope PATH]
                                                 serve node.v1 on the tailnet ADDR to the controller NAME, for the

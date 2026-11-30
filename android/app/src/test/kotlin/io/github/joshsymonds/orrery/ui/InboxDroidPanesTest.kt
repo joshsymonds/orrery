@@ -98,7 +98,6 @@ class InboxDroidPanesTest {
                     PaneListScreen(
                         client = client,
                         onOpenPane = {},
-                        onOpenPaneId = {},
                         onStartedSession = {},
                         onOpenSettings = {},
                         now = { NOW },

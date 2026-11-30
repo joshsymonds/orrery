@@ -10,9 +10,13 @@ import (
 )
 
 // unjudgedVerdict returns the verdict and reason run is recorded with without a judge, and whether it has one. A run an
-// earlier judged run of its item matches exactly has that run's verdict (see reusedVerdict). Any other run has none and goes
+// earlier judged run of its item matches exactly has that run's verdict (see reusedVerdict), unless a retry of its node
+// started it: the retry is there to have the run judged again, so its judge rules afresh. Any other run has none and goes
 // to its judge, whatever its capture exited, and so does a run whose match could not be read, which is logged.
 func (e *Evidence) unjudgedVerdict(ctx context.Context, repo string, run store.EvidenceRun) (string, string, bool) {
+	if run.Retried {
+		return "", "", false
+	}
 	verdict, reason, ok, err := e.reusedVerdict(ctx, repo, run)
 	if err != nil {
 		e.logger.WarnContext(ctx, "evidence verdict not reused, judged instead", "run", run.ID, "err", err)

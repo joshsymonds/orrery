@@ -110,7 +110,7 @@ private fun matches(words: List<String>, fields: List<String>): Boolean {
 
 private fun rowFields(project: Project, convo: Convo): List<String> {
     val pane = convo.pane ?: return projectFields(project)
-    return listOf(pane.label.ifEmpty { pane.summary }, pane.state, pane.host) + projectFields(project)
+    return listOf(pane.label, pane.state, pane.host) + projectFields(project)
 }
 
 private fun hungFields(project: Project, hung: Hung): List<String> = when (hung) {

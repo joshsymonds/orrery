@@ -359,8 +359,8 @@ func TestRunUsageErrorsExitTwo(t *testing.T) {
 	}
 }
 
-// TestRunRefusesBadPoolFiles exits ExitNoGrant, with the reason, when a pool file does not parse or a pool's cap does
-// not fit the request. The command does not run.
+// TestRunRefusesBadPoolFiles exits ExitConfig, 78, with the reason, when a pool file does not parse or a pool's cap
+// does not fit the request. The command does not run.
 func TestRunRefusesBadPoolFiles(t *testing.T) {
 	cases := []struct {
 		name string
@@ -375,8 +375,8 @@ func TestRunRefusesBadPoolFiles(t *testing.T) {
 			setupProject(t, tc.file, "")
 			var stdout bytes.Buffer
 			res := awaitOrrery(t, startOrrery(t, &stdout, runCommandArgs(t, "print", "builds=1")...))
-			if res.code != cli.ExitNoGrant {
-				t.Errorf("exit status %d, want %d; stderr %q", res.code, cli.ExitNoGrant, res.stderr)
+			if res.code != 78 {
+				t.Errorf("exit status %d, want 78; stderr %q", res.code, res.stderr)
 			}
 			if !strings.Contains(res.stderr, tc.want) {
 				t.Errorf("stderr %q does not say why the pool file was refused", res.stderr)
@@ -388,14 +388,14 @@ func TestRunRefusesBadPoolFiles(t *testing.T) {
 	}
 }
 
-// TestRunRefusesUndeclaredPool exits ExitNoGrant, naming the pool, when a need names a pool the files do not declare.
+// TestRunRefusesUndeclaredPool exits ExitConfig, naming the pool, when a need names a pool the files do not declare.
 // The command does not run.
 func TestRunRefusesUndeclaredPool(t *testing.T) {
 	setupProject(t, buildsPoolFile, "")
 	var stdout bytes.Buffer
 	res := awaitOrrery(t, startOrrery(t, &stdout, runCommandArgs(t, "print", "tests=1")...))
-	if res.code != cli.ExitNoGrant {
-		t.Errorf("exit status %d, want %d; stderr %q", res.code, cli.ExitNoGrant, res.stderr)
+	if res.code != cli.ExitConfig {
+		t.Errorf("exit status %d, want 78; stderr %q", res.code, res.stderr)
 	}
 	if !strings.Contains(res.stderr, `"tests"`) || !strings.Contains(res.stderr, "not declared") {
 		t.Errorf("stderr %q does not name the undeclared pool", res.stderr)

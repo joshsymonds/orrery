@@ -22,7 +22,7 @@ const roleCallersSentence = "A task's files also include every caller of a funct
 // roleRegeneratedSentence is the sentence role.md gives the planner about the files a changed proto, query or schema
 // regenerates among a task's files.
 const roleRegeneratedSentence = "A task's files also include every file that a proto, query or schema the task " +
-	"changes regenerates, such as the generated code `just gen` writes."
+	"changes regenerates, such as the code the repository's generator writes from it."
 
 // assertRoleHasSentence asserts that the embedded role text contains sentence.
 func assertRoleHasSentence(t *testing.T, sentence string) {

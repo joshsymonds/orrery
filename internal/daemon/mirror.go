@@ -30,10 +30,10 @@ const mirrorBusyWait = time.Second
 // single-line option value.
 const mirrorSeparator = "\x1f"
 
-// mirrorFieldCount is the number of fields mirrorFormat prints: @orrery_id and the ten mirrored options.
-const mirrorFieldCount = 11
+// mirrorFieldCount is the number of fields mirrorFormat prints: @orrery_id and the eleven mirrored options.
+const mirrorFieldCount = 12
 
-// mirrorFormat is the display-message format that prints @orrery_id, then the ten mirrored options in the
+// mirrorFormat is the display-message format that prints @orrery_id, then the eleven mirrored options in the
 // order of store.Fields, separated by mirrorSeparator.
 const mirrorFormat = "#{" + protocol.OptionID + "}" + mirrorSeparator +
 	"#{" + protocol.OptionState + "}" + mirrorSeparator +
@@ -45,7 +45,8 @@ const mirrorFormat = "#{" + protocol.OptionID + "}" + mirrorSeparator +
 	"#{" + protocol.OptionContext + "}" + mirrorSeparator +
 	"#{" + protocol.OptionTool + "}" + mirrorSeparator +
 	"#{" + protocol.OptionClaudeSession + "}" + mirrorSeparator +
-	"#{" + protocol.OptionTranscript + "}"
+	"#{" + protocol.OptionTranscript + "}" + mirrorSeparator +
+	"#{" + protocol.OptionConversationSummary + "}"
 
 // tidyFieldCount is the number of fields tidyFormat prints: the pane id, then mirrorFormat's fields.
 const tidyFieldCount = mirrorFieldCount + 1
@@ -468,19 +469,20 @@ func MintID() (string, error) {
 	return hex.EncodeToString(raw[:]), nil
 }
 
-// fieldsOf maps the ten mirrored option values, in mirrorFormat order after @orrery_id, to store.Fields.
+// fieldsOf maps the eleven mirrored option values, in mirrorFormat order after @orrery_id, to store.Fields.
 func fieldsOf(values []string) store.Fields {
 	return store.Fields{
-		State:         values[0],
-		Changed:       values[1],
-		Seen:          values[2],
-		Question:      values[3],
-		Summary:       values[4],
-		Label:         values[5],
-		Context:       values[6],
-		Tool:          values[7],
-		ClaudeSession: values[8],
-		Transcript:    values[9],
+		State:               values[0],
+		Changed:             values[1],
+		Seen:                values[2],
+		Question:            values[3],
+		Summary:             values[4],
+		Label:               values[5],
+		Context:             values[6],
+		Tool:                values[7],
+		ClaudeSession:       values[8],
+		Transcript:          values[9],
+		ConversationSummary: values[10],
 	}
 }
 

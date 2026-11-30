@@ -229,6 +229,14 @@ func (*Local) Remove(_ context.Context, path string) error {
 	return nil
 }
 
+// Rename renames the file at from to to, replacing a file at to in one step, as os.Rename does on the same file system.
+func (*Local) Rename(_ context.Context, from, to string) error {
+	if err := os.Rename(from, to); err != nil {
+		return fmt.Errorf("hostexec: rename: %w", err)
+	}
+	return nil
+}
+
 // RemoveAll removes path and everything under it. A path that does not exist is not an error.
 func (*Local) RemoveAll(_ context.Context, path string) error {
 	if err := os.RemoveAll(path); err != nil {

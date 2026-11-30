@@ -27,6 +27,8 @@ type Session struct {
 	Server string
 	Pane   string
 	Fields Fields
+	// Started is the unix seconds the conversation started, 0 when none is stored.
+	Started int64
 }
 
 // Snapshot is every session row, in id order, with the largest event seq read in the same transaction. Seq is 0
@@ -187,7 +189,9 @@ func readInTx(ctx context.Context, tx *sql.Tx, reach func(readPoint)) (Snapshot,
 	}
 	sessions := make([]Session, 0, len(rows))
 	for _, row := range rows {
-		sessions = append(sessions, Session{ID: row.ID, Server: row.Server, Pane: row.Pane, Fields: fieldsOf(row)})
+		sessions = append(sessions, Session{
+			ID: row.ID, Server: row.Server, Pane: row.Pane, Fields: fieldsOf(row), Started: row.Started,
+		})
 	}
 	return Snapshot{Sessions: sessions, Seq: seq}, nil
 }

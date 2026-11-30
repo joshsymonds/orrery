@@ -2,7 +2,6 @@ package enginehost
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"testing"
 
@@ -130,46 +129,8 @@ func TestContractLintArgvSplitsShellWords(t *testing.T) {
 	}
 }
 
-// epicWarningCase is one mutation of the valid contract and the warnings the lint gives it, in order.
-type epicWarningCase struct {
-	name   string
-	mutate func(req *epicCreate)
-	want   []string
-}
-
-// epicWarnings returns the warnings of req. checkEpic must accept req first, since the lint warns only a contract that
-// stores. It fails the test when checkEpic refuses req or the lint returns an error.
-func epicWarnings(t *testing.T, req *epicCreate) []string {
-	t.Helper()
-	if err := checkEpic(t.Context(), hostexec.NewLocal(), req.Contract, req.Decisions, epicTestGetenv); err != nil {
-		t.Fatalf("checkEpic refused the contract: %v", err)
-	}
-	warnings, err := contractLintWarnings(t.Context(), hostexec.NewLocal(), req.GetContract())
-	if err != nil {
-		t.Fatalf("contractLintWarnings: %v", err)
-	}
-	return warnings
-}
-
-// runEpicWarnings runs each case on a fresh valid contract for repo and asserts that its warnings are exactly the
-// case's.
-func runEpicWarnings(t *testing.T, repo string, cases []epicWarningCase) {
-	t.Helper()
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			req := epicTestRequest(repo)
-			tc.mutate(req)
-			if got := epicWarnings(t, req); !slices.Equal(got, tc.want) {
-				t.Fatalf("warnings = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-// contractLintRunRepo returns a synthetic repository whose base declares TestX in pkg, the test the go test captures
-// of the ContractLintRun tests name.
-func contractLintRunRepo(t *testing.T) string {
+// testXRepo returns a synthetic repository whose base declares TestX in pkg, the test a capture's go test -run X names.
+func testXRepo(t *testing.T) string {
 	t.Helper()
 	repo := stepGitTestRepo(t)
 	stepGitTestCommit(t, repo, map[string]string{
@@ -178,328 +139,30 @@ func contractLintRunRepo(t *testing.T) string {
 	return repo
 }
 
-// contractLintRunWarning is the warning of a capture's go test whose -run pattern matches TestX in ./pkg.
-func contractLintRunWarning(pattern string) string {
-	return fmt.Sprintf("requirements[0].item.capture: -run pattern %q matches TestX in ./pkg at the base: "+
-		"name a new top-level test", pattern)
-}
-
-// TestContractLintRunWarnsGoTestAtBase asserts that a go test whose -run pattern matches a Test function present at
-// the base in the packages it names gets a warning under the capture's field. It holds whether the go test is in the
-// argv or in a line after -c, and whether the packages are named or are ./....
-func TestContractLintRunWarnsGoTestAtBase(t *testing.T) {
-	t.Parallel()
-	repo := contractLintRunRepo(t)
-	runEpicWarnings(t, repo, []epicWarningCase{
-		{
-			name: "env runs go test in argv",
-			mutate: func(req *epicCreate) {
-				req.Contract.Requirements[0].Item.Capture = []string{
-					"/usr/bin/env", "go", "test", "-run", "X", "./pkg/",
-				}
-			},
-			want: []string{contractLintRunWarning("X")},
-		},
-		{
-			name: "shell line runs go test after -c",
-			mutate: func(req *epicCreate) {
-				req.Contract.Requirements[0].Item.Capture = []string{
-					"scripts/in-devenv", "-c", "go test -race -count=1 -v -run X ./pkg/",
-				}
-			},
-			want: []string{contractLintRunWarning("X")},
-		},
-		{
-			name: "-run=X joined to its value",
-			mutate: func(req *epicCreate) {
-				req.Contract.Requirements[0].Item.Capture = []string{"/usr/bin/env", "go", "test", "-run=X", "./pkg/"}
-			},
-			want: []string{contractLintRunWarning("X")},
-		},
-		{
-			name: "--run X with two dashes",
-			mutate: func(req *epicCreate) {
-				req.Contract.Requirements[0].Item.Capture = []string{
-					"/usr/bin/env", "go", "test", "--run", "X", "./pkg/",
-				}
-			},
-			want: []string{contractLintRunWarning("X")},
-		},
-		{
-			name: "./... names every package",
-			mutate: func(req *epicCreate) {
-				req.Contract.Requirements[0].Item.Capture = []string{"/usr/bin/env", "go", "test", "-run", "X", "./..."}
-			},
-			want: []string{contractLintRunWarning("X")},
-		},
-		{
-			name: "subtest of a matching top-level test",
-			mutate: func(req *epicCreate) {
-				req.Contract.Requirements[0].Item.Capture = []string{
-					"/usr/bin/env", "go", "test", "-run", "X/Sub", "./pkg/",
-				}
-			},
-			want: []string{contractLintRunWarning("X/Sub")},
-		},
-	})
-}
-
-// TestContractLintRunAcceptsCaptures asserts that a go test gets no warning when its -run pattern matches no test at
-// the base, or when the pattern is not literal or its top-level element does not compile.
-func TestContractLintRunAcceptsCaptures(t *testing.T) {
-	t.Parallel()
-	repo := contractLintRunRepo(t)
-	for _, tc := range []struct {
-		name    string
-		capture []string
-	}{
-		{name: "pattern matches no test", capture: []string{"/usr/bin/env", "go", "test", "-run", "Y", "./pkg/"}},
-		// Read as written, $PAT|X matches TestX through its X alternative, so only the shell-expansion check accepts it.
-		{
-			name:    "pattern holds a shell variable",
-			capture: []string{"scripts/in-devenv", "-c", `go test -run "$PAT|X" ./pkg/`},
-		},
-		{name: "pattern does not compile", capture: []string{"scripts/in-devenv", "-c", "go test -run '(' ./pkg/"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			req := epicTestRequest(repo)
-			req.Contract.Requirements[0].Item.Capture = tc.capture
-			if got := epicWarnings(t, req); len(got) != 0 {
-				t.Fatalf("warnings = %q, want none for capture %q", got, tc.capture)
-			}
-		})
-	}
-}
-
-// TestContractLintRunAcceptsNonLiteralPackages asserts that a go test gets no warning when a package word is not
-// literal: it holds a shell expansion, or it neither starts with ./ nor is a bare dot. The directories the words name
-// hold TestX at the base, so each capture would be warned if its word were read as written.
-func TestContractLintRunAcceptsNonLiteralPackages(t *testing.T) {
-	t.Parallel()
-	repo := contractLintRunRepo(t)
-	stepGitTestCommit(t, repo, map[string]string{
-		"pkg$V/x_test.go": "package pkg\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) {}\n",
-	})
-	for _, tc := range []struct {
-		name    string
-		capture []string
-	}{
-		{name: "package holds a shell variable", capture: []string{"scripts/in-devenv", "-c", "go test -run X ./pkg$V/"}},
-		{name: "package is not a ./ path", capture: []string{"/usr/bin/env", "go", "test", "-run", "X", "pkg"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			req := epicTestRequest(repo)
-			req.Contract.Requirements[0].Item.Capture = tc.capture
-			if got := epicWarnings(t, req); len(got) != 0 {
-				t.Fatalf("warnings = %q, want none for capture %q", got, tc.capture)
-			}
-		})
-	}
-}
-
-// TestContractLintRunReturnsGitFailure asserts that a go test whose package git grep cannot read is not passed over:
-// the failure is returned, and it is not a warning of the field.
-func TestContractLintRunReturnsGitFailure(t *testing.T) {
-	t.Parallel()
-	repo := contractLintRunRepo(t)
-	req := epicTestRequest(repo)
-	req.Contract.Requirements[0].Item.Capture = []string{"/usr/bin/env", "go", "test", "-run", "X", "./../outside/"}
-	_, err := contractLintWarnings(t.Context(), hostexec.NewLocal(), req.GetContract())
-	if err == nil {
-		t.Fatal("contractLintWarnings passed a go test whose package git grep cannot read")
-	}
-	var fieldErr *epicFieldError
-	if errors.As(err, &fieldErr) {
-		t.Fatalf("contractLintWarnings = %q, want git's failure, not a warning of the field", err)
-	}
-}
-
-// contractLintReleaseFast is the first release step of the contract that a release of this repository writes. It
-// passes the lint.
-const contractLintReleaseFast = "Fast-forward main to the epic's release candidate and push main to origin, so main " +
-	"holds the change; do not wait for CI."
-
-// contractLintReleaseTag is the second release step of that contract. It passes the lint.
-const contractLintReleaseTag = "Create a signed annotated tag at that main commit, named the next patch version above " +
-	"the newest v* tag on origin when this step runs, its message one sentence naming the change, and push it, so " +
-	"nix-config can pin it; do not wait for CI."
-
-// contractLintReleaseSteps returns the release steps a lint test gives its contract: the contract's first step, which
-// passes, then one step holding text. A warning of that second step names release_steps[1].step.
-func contractLintReleaseSteps(text string) []*v1.EpicReleaseStep {
-	return []*v1.EpicReleaseStep{
-		{Step: contractLintReleaseFast, Target: "origin", Undo: "Synthetic undo."},
-		{Step: text, Target: "origin", Undo: "Synthetic undo."},
-	}
-}
-
-// contractLintReleaseWarning is the warning of the second release step, whose reason is reason.
-func contractLintReleaseWarning(reason string) string {
-	return "release_steps[1].step: " + reason
-}
-
-// TestContractLintReleaseWarnsSteps asserts that a release step whose text names a fixed version gets a warning under
-// its field, with the reason that gives the accepted wording. Each warned step is the
-// second, so the field is release_steps[1].step. Where a step breaks two rules, the earlier rule gives the reason.
-func TestContractLintReleaseWarnsSteps(t *testing.T) {
-	t.Parallel()
-	repo := stepGitTestRepo(t)
-	runEpicWarnings(t, repo, []epicWarningCase{
-		{
-			name: "fixed version v0.86.3",
-			mutate: func(req *epicCreate) {
-				req.Contract.ReleaseSteps = contractLintReleaseSteps(
-					"Tag v0.86.3 at the release candidate, then push it.",
-				)
-			},
-			want: []string{contractLintReleaseWarning(
-				"names the fixed version v0.86.3: a release step's tag is chosen when the step runs; " +
-					"name the next version above the newest tag instead")},
-		},
-		{
-			name: "versioned path rel/v0.86.2",
-			mutate: func(req *epicCreate) {
-				req.Contract.ReleaseSteps = contractLintReleaseSteps("Push rel/v0.86.2 to origin.")
-			},
-			want: []string{contractLintReleaseWarning(
-				"names the fixed version v0.86.2: a release step's tag is chosen when the step runs; " +
-					"name the next version above the newest tag instead")},
-		},
-		{
-			name: "Merge, v0.86.3 and so CI runs",
-			mutate: func(req *epicCreate) {
-				req.Contract.ReleaseSteps = contractLintReleaseSteps("Merge v0.86.3 into main, so CI runs.")
-			},
-			want: []string{contractLintReleaseWarning(
-				"names the fixed version v0.86.3: a release step's tag is chosen when the step runs; " +
-					"name the next version above the newest tag instead")},
-		},
-		{
-			name: "tag v0.86.3 and so CI runs",
-			mutate: func(req *epicCreate) {
-				req.Contract.ReleaseSteps = contractLintReleaseSteps("Tag v0.86.3, so CI runs.")
-			},
-			want: []string{contractLintReleaseWarning(
-				"names the fixed version v0.86.3: a release step's tag is chosen when the step runs; " +
-					"name the next version above the newest tag instead")},
-		},
-		{
-			name: "two steps each warned",
-			mutate: func(req *epicCreate) {
-				req.Contract.ReleaseSteps = []*v1.EpicReleaseStep{
-					{Step: "Tag v0.86.3 at the release candidate.", Target: "origin", Undo: "Synthetic undo."},
-					{Step: "Push rel/v0.86.2 to origin.", Target: "origin", Undo: "Synthetic undo."},
-				}
-			},
-			want: []string{
-				"release_steps[0].step: names the fixed version v0.86.3: a release step's tag is chosen when the " +
-					"step runs; name the next version above the newest tag instead",
-				"release_steps[1].step: names the fixed version v0.86.2: a release step's tag is chosen when the " +
-					"step runs; name the next version above the newest tag instead",
-			},
-		},
-	})
-}
-
-// TestContractLintReleaseAcceptsSteps asserts that the contract's own two release steps, verbatim, get no warning. It
-// also asserts that the rules leave alone a step that merges or names CI, in any wording: a release step may merge or
-// wait on CI, since the release is the epic's steps and nothing more.
-func TestContractLintReleaseAcceptsSteps(t *testing.T) {
-	t.Parallel()
-	repo := stepGitTestRepo(t)
-	for _, tc := range []struct {
-		name string
-		step string
-	}{
-		{name: "contract's first step verbatim", step: contractLintReleaseFast},
-		{name: "contract's second step verbatim", step: contractLintReleaseTag},
-		{
-			name: "merged, merges and merging",
-			step: "Fast-forward main to the release candidate; the notes list what is merged, merges and merging.",
-		},
-		{name: "ci in a path and Do not wait for CI", step: "Push main to origin/ci-circle; Do not wait for CI."},
-		{name: "merge", step: "Merge a moved origin/main in, rerun check, fast-forward, push."},
-		{name: "capitalised Merge", step: "Merge the release candidate into main."},
-		{name: "negated merge", step: "Fast-forward main; do not merge."},
-		{name: "so CI runs", step: "Push main to origin, so CI runs."},
-		{name: "waits for CI", step: "Push main to origin, then wait for CI to go green."},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			req := epicTestRequest(repo)
-			req.Contract.ReleaseSteps = []*v1.EpicReleaseStep{
-				{Step: tc.step, Target: "origin", Undo: "Synthetic undo."},
-			}
-			if got := epicWarnings(t, req); len(got) != 0 {
-				t.Fatalf("warnings = %q, want none for release step %q", got, tc.step)
-			}
-		})
-	}
-}
-
-// TestEpicCreateReleaseContinueStoresRunPatternWarning asserts that CreateEpic stores a contract whose capture's go test
-// has a -run pattern that matches a test at the base, and returns the finding as a warning under the capture's field.
-func TestEpicCreateReleaseContinueStoresRunPatternWarning(t *testing.T) {
+// TestEpicCreateStoresCapturesAndReleaseStepsAsWritten asserts that CreateEpic stores, as written and with no lint, a
+// capture whose go test has a -run pattern that matches a test at the base and a release step that names a fixed
+// version. Whether either suits the epic is the contract's call, not a rule over its words.
+func TestEpicCreateStoresCapturesAndReleaseStepsAsWritten(t *testing.T) {
 	t.Parallel()
 	st := epicTestStore(t)
 	client := newEpicsClient(t, startEpicServer(t, st))
-	req := fullEpicRequest(contractLintRunRepo(t), epicServiceID)
+	req := fullEpicRequest(testXRepo(t), epicServiceID)
 	capture := []string{"/usr/bin/env", "go", "test", "-run", "X", "./pkg/"}
 	req.Contract.Requirements[0].Item.Capture = capture
+	const step = "Tag v0.86.3 at the release candidate, then push it."
+	req.Contract.ReleaseSteps = []*v1.EpicReleaseStep{{Step: step, Target: "origin", Undo: "Synthetic undo."}}
 
 	acceptEpicContract(t, st, req.Contract)
 
-	created, err := client.CreateEpic(t.Context(), connect.NewRequest(req.request()))
-	if err != nil {
+	if _, err := client.CreateEpic(t.Context(), connect.NewRequest(req.request())); err != nil {
 		t.Fatalf("CreateEpic: %v", err)
 	}
-	if got, want := created.Msg.GetWarnings(), []string{contractLintRunWarning("X")}; !slices.Equal(got, want) {
-		t.Fatalf("CreateEpic warnings = %q, want %q", got, want)
+	stored := getEpicOK(t, client).GetContract()
+	if got := stored.GetRequirements()[0].GetItem().GetCapture(); !slices.Equal(got, capture) {
+		t.Fatalf("stored capture = %q, want %q", got, capture)
 	}
-	stored := getEpicOK(t, client).GetContract().GetRequirements()[0].GetItem().GetCapture()
-	if !slices.Equal(stored, capture) {
-		t.Fatalf("stored capture = %q, want %q", stored, capture)
-	}
-}
-
-// TestEpicCreateReleaseContinueStoresReleaseStepWarning asserts that CreateEpic stores a contract whose release step
-// names a fixed version, and returns the finding as a warning under the step's field.
-func TestEpicCreateReleaseContinueStoresReleaseStepWarning(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, step, want string
-	}{
-		{
-			name: "names a fixed version",
-			step: "Tag v0.86.3 at the release candidate, then push it.",
-			want: "release_steps[0].step: names the fixed version v0.86.3: a release step's tag is chosen when the " +
-				"step runs; name the next version above the newest tag instead",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			st := epicTestStore(t)
-			client := newEpicsClient(t, startEpicServer(t, st))
-			req := fullEpicRequest(stepGitTestRepo(t), epicServiceID)
-			req.Contract.ReleaseSteps = []*v1.EpicReleaseStep{
-				{Step: tc.step, Target: "origin", Undo: "Synthetic undo."},
-			}
-
-			acceptEpicContract(t, st, req.Contract)
-
-			created, err := client.CreateEpic(t.Context(), connect.NewRequest(req.request()))
-			if err != nil {
-				t.Fatalf("CreateEpic: %v", err)
-			}
-			if got := created.Msg.GetWarnings(); !slices.Equal(got, []string{tc.want}) {
-				t.Fatalf("CreateEpic warnings = %q, want %q", got, tc.want)
-			}
-			if got := getEpicOK(t, client).GetContract().GetReleaseSteps()[0].GetStep(); got != tc.step {
-				t.Fatalf("stored release step = %q, want %q", got, tc.step)
-			}
-		})
+	if got := stored.GetReleaseSteps()[0].GetStep(); got != step {
+		t.Fatalf("stored release step = %q, want %q", got, step)
 	}
 }
 

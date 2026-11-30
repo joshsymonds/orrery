@@ -367,7 +367,7 @@ class InboxTreeFilterTest {
     }
 
     @Test
-    fun searchMatchesARowsStateAndReadsItsSummaryWhenItHasNoLabel() {
+    fun searchMatchesARowsStateAndNeverItsSummaryEvenWithNoLabel() {
         val projects = tree(
             panes = listOf(
                 pane("%1", "o1", state = "waiting", label = "notes"),
@@ -376,7 +376,7 @@ class InboxTreeFilterTest {
             ),
         )
         assertEquals(setOf("pane:laptop:%1"), keysOf(search(projects, "waiting").single().convos))
-        assertEquals(setOf("pane:laptop:%2"), keysOf(search(projects, "parser").single().convos))
+        assertEquals(emptyList<Project>(), search(projects, "parser"))
     }
 
     @Test

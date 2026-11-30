@@ -70,12 +70,17 @@ func nodeCheckOnControllerDownAndUp() migrationCheck {
 		},
 		up: func(t *testing.T, s *Store) {
 			t.Helper()
-			check, err := s.NodeCheck(t.Context(), "c1")
-			if err != nil {
+			// The row is read as the schema at this version holds it, not through the store's queries, which name the
+			// columns later migrations add.
+			var onController int64
+			var path string
+			row := s.db.DB.QueryRow(`SELECT on_controller, path FROM epic_node_checks WHERE id = 'c1'`)
+			if err := row.Scan(&onController, &path); err != nil {
 				t.Fatalf("read node check after Up: %v", err)
 			}
-			if check.OnController || check.Path != "release" {
-				t.Errorf("node check after Down and Up = %+v, want it kept, on its epic's host", check)
+			if onController != 0 || path != "release" {
+				t.Errorf("node check after Down and Up = on_controller %d, path %q; want it kept, on its epic's host",
+					onController, path)
 			}
 		},
 	}

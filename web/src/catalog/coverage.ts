@@ -28,7 +28,6 @@ export const storyExemptions: Readonly<Record<string, string>> = {
 // Page.
 export const storyRenames: Renames = {
   "ask.tsx": { AskLine: "Ask" },
-  "backgroundrow.tsx": { BackgroundRow: "TaskLine" },
   "blocks.tsx": { Block: "YouBlock" },
   "blocker.tsx": { AskFirst: "ConfirmButton" },
   "contract.tsx": { ContractBody: { module: "app.stories.tsx", story: "Page" } },
@@ -59,7 +58,7 @@ export const storyRenames: Renames = {
   "readercolumn.tsx": { ReaderColumn: { module: "app.stories.tsx", story: "Page" } },
   "report.tsx": { EpicReport: { module: "app.stories.tsx", story: "Page" } },
   "review.tsx": { EpicReview: { module: "app.stories.tsx", story: "Page" } },
-  "sidepanel.tsx": { SidePanel: "ListPanel" },
+  "sidepanel.tsx": { SidePanel: { module: "usagepanel.stories.tsx", story: "UsagePanel" } },
   "steermenu.tsx": { SteerMenu: { module: "app.stories.tsx", story: "Page" } },
   "strip.tsx": { PaneStrip: "MeterStrip" },
   "text.tsx": {

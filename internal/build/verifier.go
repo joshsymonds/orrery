@@ -21,10 +21,16 @@ type Subject struct {
 }
 
 // VerifierStart returns the start of the verifier step id that checks finding of subject, under agent: a read-only step
-// at the subject's revision in the epic's repository, with the verifier schema and its return check. The step carries
-// the epic's label, and its task's label when the subject is a task. Its purpose names the finding and the review it
-// belongs to: the task's review when the subject is a task, the epic's review otherwise.
-func VerifierStart(subject Subject, finding store.TaskFinding, id, agent string) enginehost.StepStart {
+// at the subject's revision in the epic's repository, with the verifier schema and its return check. runs are the test
+// runs the reviewer that raised the finding asked for, the node checks of its step, which the prompt carries. The step
+// carries the epic's label, and its task's label when the subject is a task. Its purpose names the finding and the
+// review it belongs to: the task's review when the subject is a task, the epic's review otherwise.
+func VerifierStart(
+	subject Subject,
+	finding store.TaskFinding,
+	runs []store.NodeCheck,
+	id, agent string,
+) enginehost.StepStart {
 	epic := subject.Epic
 	start := enginehost.StepStart{
 		ID:          id,
@@ -38,10 +44,10 @@ func VerifierStart(subject Subject, finding store.TaskFinding, id, agent string)
 		Epic:        epic.ID,
 	}
 	if subject.Task == nil {
-		start.Prompt = epicVerifierPrompt(epic, subject.Base, subject.Revision, finding)
+		start.Prompt = epicVerifierPrompt(epic, subject.Base, subject.Revision, finding, runs)
 		start.Purpose = fmt.Sprintf("Verify finding %s of epic %s's review.", finding.ID, epic.ID)
 	} else {
-		start.Prompt = VerifierPrompt(epic, *subject.Task, subject.Base, subject.Revision, finding)
+		start.Prompt = VerifierPrompt(epic, *subject.Task, subject.Base, subject.Revision, finding, runs)
 		start.Task = taskLabel(subject.Task.Seq)
 		start.Purpose = fmt.Sprintf("Verify finding %s of %s's review.", finding.ID, start.Task)
 	}
@@ -96,9 +102,10 @@ const VerifierSchema = `{
 // VerifierPrompt renders the prompt of a verifier step for one finding of task T<seq> of epic: the role, the task, the
 // lines naming its spec version when it is past version 1 (taskspec.Lines), its Deliverable, the gate-needed changes its
 // implementer declared under the heading that says when each is in scope, its Requirements, the range the change spans
-// from base to revision, and the finding with its citation, location, evidence and verify-by step.
+// from base to revision, the finding with its citation, location, evidence and verify-by step, and runs, the test runs
+// the reviewer asked for.
 func VerifierPrompt(
-	epic store.EpicRow, task store.EpicTask, base, revision string, finding store.TaskFinding,
+	epic store.EpicRow, task store.EpicTask, base, revision string, finding store.TaskFinding, runs []store.NodeCheck,
 ) string {
 	body := slices.Concat(
 		[]string{
@@ -112,15 +119,17 @@ func VerifierPrompt(
 		bullets(GateChangeItems(task.GateChanges)),
 		[]string{requirementsHeading},
 		requirementLines(epic.Requirements, task.Requirements),
-		findingLines(base, revision, finding),
+		findingLines(base, revision, finding, runs),
 	)
 	return VerifierRole() + "\n" + strings.Join(body, "\n")
 }
 
 // epicVerifierPrompt renders the prompt of a verifier step for one finding of epic: the role, the epic and every
 // Requirement it declares, the gate-needed changes its tasks declared under the heading that says when each is in
-// scope, the range the change spans from base to revision, and the finding.
-func epicVerifierPrompt(epic store.EpicRow, base, revision string, finding store.TaskFinding) string {
+// scope, the range the change spans from base to revision, the finding, and runs, the test runs the reviewer asked for.
+func epicVerifierPrompt(
+	epic store.EpicRow, base, revision string, finding store.TaskFinding, runs []store.NodeCheck,
+) string {
 	ids := make([]string, len(epic.Requirements))
 	for i, requirement := range epic.Requirements {
 		ids[i] = requirement.ID
@@ -133,17 +142,23 @@ func epicVerifierPrompt(epic store.EpicRow, base, revision string, finding store
 		requirementLines(epic.Requirements, ids),
 		[]string{EpicDeclaredHeading},
 		bullets(EpicGateChangeItems(epic.Tasks)),
-		findingLines(base, revision, finding),
+		findingLines(base, revision, finding, runs),
 	)
 	return VerifierRole() + "\n" + strings.Join(body, "\n")
 }
 
-// testRunsHeading opens the test runner output a finding's verifier prompt carries when test runs checked the finding.
-const testRunsHeading = "Test runner output:"
+// testRunsHeading opens the test runs a finding's verifier prompt carries when the reviewer that raised it asked for
+// any.
+const testRunsHeading = "Test runs the reviewer asked for, which it judged with:"
 
 // findingLines renders the range the change spans from base to revision, the finding with its citation, location,
-// evidence, verify-by step and test runner output, and the closing instruction to return one result for it.
-func findingLines(base, revision string, finding store.TaskFinding) []string {
+// evidence and verify-by step, the test runs the reviewer asked for under their heading when there are any
+// (enginehost.GateRunLines), and the closing instruction to return one result for it.
+func findingLines(base, revision string, finding store.TaskFinding, runs []store.NodeCheck) []string {
+	var testRuns []string
+	if len(runs) > 0 {
+		testRuns = append([]string{testRunsHeading}, enginehost.GateRunLines(runs)...)
+	}
 	return slices.Concat(
 		[]string{
 			fmt.Sprintf("The change is %s..%s; this worktree is checked out at %s.", base, revision, revision),
@@ -153,26 +168,9 @@ func findingLines(base, revision string, finding store.TaskFinding) []string {
 			"Evidence: " + finding.Evidence,
 			"Verify by: " + finding.VerifyBy,
 		},
-		testRunLines(finding.TestRuns),
+		testRuns,
 		[]string{"Return exactly one result, for " + finding.ID + "."},
 	)
-}
-
-// testRunLines renders the test runs that checked a finding, each with its command, its revision and its output, or
-// not run when it has no step. It is none when there are no runs.
-func testRunLines(runs []store.TaskTestRun) []string {
-	if len(runs) == 0 {
-		return nil
-	}
-	lines := []string{testRunsHeading}
-	for _, run := range runs {
-		output := run.Output
-		if run.Step == "" {
-			output = "not run"
-		}
-		lines = append(lines, "Command: "+run.Command, "Revision: "+run.Revision, "Output: "+output)
-	}
-	return lines
 }
 
 // VerifierCheck is the return check of a verifier step. It refuses a return that does not hold exactly one result,
