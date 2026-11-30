@@ -203,8 +203,15 @@ function reproductionOf(report: string): { exit: string; output: string } {
   return newline < 0 ? { exit: report, output: "" } : { exit: report.slice(0, newline), output: report.slice(newline + 1) };
 }
 
+// endClockOf is when a research or reproduce step ended, as the page draws a time; a step the record holds no end for
+// shows when it started.
+function endClockOf(step: DesignStep): string {
+  return noticeClock(step.ended > 0n ? step.ended : step.created);
+}
+
 // ResearchLine is a research step's second line: what it is doing while it runs, that it is blocked and why (attention),
-// that it failed (bad), NOT FOUND (attention) and what was not found, or its answer in a line.
+// that it failed or ended with no return and why (bad), NOT FOUND (attention) and what was not found, or its answer in a
+// line.
 function ResearchLine({ step, report }: { step: DesignStep; report: ScoutReport | null }): JSX.Element {
   const end = stepEndOf(step);
   if (end === "running") {
@@ -214,7 +221,7 @@ function ResearchLine({ step, report }: { step: DesignStep; report: ScoutReport 
     return <span class="is-attention">{`Blocked: ${report === null || report.answer === "" ? blockedWords : report.answer}`}</span>;
   }
   if (end === "failed") {
-    return <span class="is-bad">The step failed: no report</span>;
+    return <span class="is-bad">{`The step failed: ${step.reason === "" ? "no report" : step.reason}`}</span>;
   }
   if (step.kind === "reproduce") {
     return <span>{reproductionOf(step.report).exit}</span>;
@@ -366,7 +373,7 @@ function ResearchReport({ step, report }: { step: DesignStep; report: ScoutRepor
 
 // Research draws the design's research as a table (round 8, the research list): one row per research or reproduce step,
 // oldest first, each a button with its state glyph, the question in bold and its second line, its end chips (what it did
-// not find, that it started again), its running clock or the time it started, and a chevron. One row opens at a time,
+// not find, that it started again), its running clock or the time it ended, and a chevron. One row opens at a time,
 // lit, to its report under it; a press on the open row shuts it.
 function Research({ stage, now }: { stage: DesignStage; now: number }): JSX.Element | null {
   const steps = researchStepsOf(stage);
@@ -407,7 +414,7 @@ function Research({ stage, now }: { stage: DesignStage; now: number }): JSX.Elem
                   )}
                   {startedAgain(step, steps) && <span class="chip live">started again</span>}
                   <span class="id" title={end === "running" ? undefined : `started ${noticeClock(step.created)}`}>
-                    {end === "running" ? clockOf(step, now) : noticeClock(step.created)}
+                    {end === "running" ? clockOf(step, now) : endClockOf(step)}
                   </span>
                   <Icon name={lit ? "chevronDown" : "chevronRight"} />
                 </span>
