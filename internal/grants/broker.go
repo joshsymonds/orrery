@@ -121,10 +121,12 @@ type Request struct {
 	Kind      Kind
 }
 
-// Grant holds Members until the Acquire that granted it returns.
+// Grant holds Members until the Acquire that granted it returns. Expected is what the request's command was expected to
+// cost when the request queued, and it is unmeasured when there was no expectation.
 type Grant struct {
-	ID      string
-	Members []Member
+	ID       string
+	Members  []Member
+	Expected Expectation
 }
 
 // Event is one message of an Acquire. Position is the request's place in the queue, counted from 1, and it is sent
@@ -156,6 +158,8 @@ type Broker struct {
 	watchHolder func(dir string) (exited <-chan struct{}, stop func())
 	// afterFunc arms the retry of refused store writes and the status deadlines, and is never nil.
 	afterFunc func(d time.Duration, f func()) (stop func() bool)
+	// expect reads the expectation of a request as it queues, and nil means no request has one.
+	expect func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
 
 	// commands counts the member commands in flight, which Close waits for.
 	commands sync.WaitGroup
@@ -259,9 +263,11 @@ type waiter struct {
 	seq       uint64
 	req       Request
 	poolsJSON string
-	decided   chan struct{}
-	grant     *Grant
-	err       error
+	// expected is what the request's command was expected to cost when it queued, read once then (see expectLocked).
+	expected Expectation
+	decided  chan struct{}
+	grant    *Grant
+	err      error
 	// queuedAt is when the request queued, and grantedAt is when its grant was stored, which a restored grant keeps from
 	// the store. A requeued request keeps queuedAt, since it keeps its place.
 	queuedAt  time.Time
@@ -318,6 +324,7 @@ func NewBroker(cfg Config) *Broker {
 		host: cfg.Host, store: cfg.Store, environ: cfg.Environ, now: cfg.Now, logger: cfg.Logger, alive: cfg.Alive,
 		holderAlive: cfg.HolderAlive, watchClient: cfg.WatchClient, watchHolder: cfg.WatchHolder,
 		afterFunc: cfg.AfterFunc,
+		expect:    cfg.Expect,
 		hosts:     cfg.Hosts,
 		done:      make(chan struct{}),
 		pools:     make(map[poolKey]*poolUse),
@@ -1030,18 +1037,34 @@ func (b *Broker) enqueue(ctx context.Context, req Request) (*waiter, int, error)
 	if err != nil {
 		return nil, 0, err
 	}
+	expected := b.expectLocked(ctx, req)
 	for _, def := range needed {
 		b.useLocked(def)
 	}
 	b.seq++
 	queued := &waiter{
-		id: strconv.FormatUint(b.seq, 10), seq: b.seq, req: req, poolsJSON: poolsJSON, decided: make(chan struct{}),
-		queuedAt: b.now(),
+		id: strconv.FormatUint(b.seq, 10), seq: b.seq, req: req, poolsJSON: poolsJSON, expected: expected,
+		decided: make(chan struct{}), queuedAt: b.now(),
 	}
 	b.waiting = append(b.waiting, queued)
 	position := len(b.waiting)
 	b.settleLocked(ctx)
 	return queued, position, nil
+}
+
+// expectLocked returns what req's command is expected to cost, read once as req queues. A request with no Kind is
+// unmeasured, and so is one whose expectation cannot be read: its error is logged, and the request queues anyway.
+func (b *Broker) expectLocked(ctx context.Context, req Request) Expectation {
+	if b.expect == nil || req.Kind == "" {
+		return Expectation{}
+	}
+	expected, err := b.expect(ctx, req.Project, req.Kind, req.Command)
+	if err != nil {
+		b.logger.WarnContext(ctx, "expected cost unread; request queues unmeasured", "project", req.Project,
+			"kind", req.Kind, "err", err)
+		return Expectation{}
+	}
+	return expected
 }
 
 // encodePools returns the JSON that a grant row records for the pool definitions defs.
@@ -1302,7 +1325,9 @@ func (b *Broker) waitingViewsLocked() []Waiting {
 		if entry.unattached {
 			break
 		}
-		views = append(views, Waiting{ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs})
+		views = append(views, Waiting{
+			ID: entry.id, Project: entry.req.Project, Needs: entry.req.Needs, Expected: entry.expected,
+		})
 	}
 	return views
 }
@@ -1358,7 +1383,7 @@ func (b *Broker) grantLocked(ctx context.Context, assignment Assignment) {
 		member.grant = id
 		member.project = queued.req.Project
 	}
-	queued.grant = &Grant{ID: id, Members: assignment.Members}
+	queued.grant = &Grant{ID: id, Members: assignment.Members, Expected: queued.expected}
 	queued.grantedAt = granted
 	queued.clientStart = clientStart
 	queued.stop = make(chan struct{})
