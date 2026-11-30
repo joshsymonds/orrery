@@ -522,7 +522,7 @@ func readDesigns(ctx context.Context, queries *sqlcgen.Queries) ([]DesignRecord,
 }
 
 // readDesignRows returns the design row with its contracts in position order, each with the contracts it starts after,
-// and its State as DesignState derives it, read with queries.
+// its drafts in the order they were drafted, and its State as DesignState derives it, read with queries.
 func readDesignRows(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.Design) (DesignRecord, error) {
 	members, err := queries.ListDesignContracts(ctx, row.ID)
 	if err != nil {
@@ -531,6 +531,10 @@ func readDesignRows(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.D
 	edges, err := queries.ListDesignEdges(ctx, row.ID)
 	if err != nil {
 		return DesignRecord{}, fmt.Errorf("list edges of design %s: %w", row.ID, err)
+	}
+	draftRows, err := queries.ListDesignDrafts(ctx, row.ID)
+	if err != nil {
+		return DesignRecord{}, fmt.Errorf("list drafts of design %s: %w", row.ID, err)
 	}
 	afters := make(map[string][]string)
 	for _, edge := range edges {
@@ -556,6 +560,13 @@ func readDesignRows(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.D
 			ID: member.Contract, Title: member.Title, Repository: member.Repository, State: member.State,
 			Position: member.Position, After: afters[member.Contract], Epic: member.Epic, EpicPhase: member.EpicPhase,
 		})
+	}
+	for _, draftRow := range draftRows {
+		draft, convErr := contractDraftOf(draftRow)
+		if convErr != nil {
+			return DesignRecord{}, fmt.Errorf("read draft %s of design %s: %w", draftRow.ID, row.ID, convErr)
+		}
+		record.Drafts = append(record.Drafts, draft)
 	}
 	record.State = DesignState(record)
 	return record, nil
