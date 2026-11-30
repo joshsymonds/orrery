@@ -1179,7 +1179,7 @@ test("Enter in the composer sends the text to the pane with Panes.SendText", (t)
     await typeInto(box, "keep going");
     await pressIn(box, "Enter");
     await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", text: "keep going" });
+    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => box.value === "", "the sent draft cleared");
   }));
 
@@ -1194,7 +1194,7 @@ test("a click on the send button sends the cursor's text once with Panes.SendTex
     await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
     await settle();
     assert.equal(fake.callsTo(sendTextPath).length, 1, "the click sent once");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", text: "keep going" });
+    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => box.value === "", "the sent draft cleared");
   }));
 
@@ -1424,7 +1424,7 @@ test("a message sent from the pinned composer draws as a sending row in the pinn
     });
     await pressIn(pinnedComposer(container), "Enter");
     await untilTurn(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", text: "keep going" });
+    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
     assert.equal(sendingRows(container, "pinned reader").length, 1, "the pinned reader draws the sending row");
     assert.equal(sendingRows(container).length, 0, "the cursor's reader on d draws none");
 
@@ -1657,7 +1657,7 @@ test("ComposerFocus: Enter on the cursor's pane row focuses its reply box, with 
     assert.equal(document.activeElement === box, true, "Enter focuses the cursor's reply box");
     assert.equal(box.selectionStart, box.value.length, "the caret is at the end of the draft");
     await untilTurn(t.signal, () => fake.callsTo(markPanePath).length === 1, "the seen write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
   }));
 
 test("ComposerFocus: a click or Enter on an epic line or a step focuses no reply box", (t) =>
@@ -1845,7 +1845,7 @@ test("Enter on the list writes Panes.MarkSeen for the cursor's pane row", (t) =>
   withApp(t.signal, {}, async (container, fake) => {
     await press("Enter");
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the seen write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
     assert.equal(cursorKey(container), "a");
   }));
 
@@ -1853,7 +1853,7 @@ test("x on the list writes Panes.MarkSeen for a pane row and Control.Seen for a 
   withApp(t.signal, { rows: [paneRow, sessionRow] }, async (container, fake) => {
     await press("x");
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the pane write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
     await press("j");
     assert.equal(cursorKey(container), "s1");
     await press("x");
@@ -1866,7 +1866,7 @@ test("InboxTree: e writes seen for the cursor's row, then rests on the next unse
     assert.equal(cursorKey(container), "a");
     await press("e");
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the seen write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
     assert.equal(cursorKey(container), "c");
   }));
 
@@ -1892,7 +1892,7 @@ test("resting one second on an unseen row with recent input writes seen once", (
     assert.equal(fake.callsTo(markPanePath).length, 0, "not yet a second");
     fake.seen.advance(1);
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the dwell write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "a", host: "box" });
     fake.seen.advance(5000);
     await settle();
     assert.equal(fake.callsTo(markPanePath).length, 1, "the row is written once");
@@ -2010,7 +2010,7 @@ test("2 on a waiting pane row sends its digit with the row's question hash", (t)
   withApp(t.signal, { rows: [answerableRow] }, async (container, fake) => {
     await press("2");
     await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", keys: ["2"], expectQuestion: "qh-1" });
+    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
     assert.deepEqual(alertTexts(container), [], "no line shows for a sent answer");
   }));
 
@@ -2194,7 +2194,7 @@ test("a waiting pane row draws no option chips, and 2 still sends keys [\"2\"] t
     assert.deepEqual(chipTexts(container, "f"), [], "the row draws no option chips");
     await press("2");
     await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "f", keys: ["2"], expectQuestion: "qh-f" });
+    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "f", host: "box", keys: ["2"], expectQuestion: "qh-f" });
   }));
 
 test("a pane permission question draws no option chips on its row", (t) =>
@@ -2467,7 +2467,7 @@ test("the pinned column's draft survives the cursor's moves, and Enter sends it 
     });
     await pressIn(pinnedComposer(container), "Enter");
     await until(t.signal, () => fake.callsTo(sendTextPath).length === 1, "the send");
-    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", text: "keep going" });
+    assert.deepEqual(fake.callsTo(sendTextPath)[0].body, { pane: "a", host: "box", text: "keep going" });
     await until(t.signal, () => pinnedComposer(container).value === "", "the sent draft cleared");
     assert.equal(fake.callsTo(markPanePath).length, 0, "the send writes no seen for the cursor's row");
   }));
@@ -2601,7 +2601,7 @@ test("a waiting pane row shows its question's text, never its raw JSON, and a bu
       options[1].click();
     });
     await until(t.signal, () => fake.callsTo(sendKeysPath).length === 1, "the answer");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", keys: ["2"], expectQuestion: "qh-2" });
+    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-2" });
   }));
 
 test("a session row's reader draws the question its stream holds, and a button click answers by request id", (t) =>
@@ -2679,7 +2679,7 @@ test("a double click on a row writes seen for that row, as Enter does for the cu
     });
     assert.equal(cursorKey(container), "c");
     await until(t.signal, () => fake.callsTo(markPanePath).length === 1, "the seen write");
-    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "c" });
+    assert.deepEqual(fake.callsTo(markPanePath)[0].body, { pane: "c", host: "laptop" });
   }));
 
 test("InboxTree: the list draws no view tabs, and v opens the archived view", (t) =>

@@ -400,7 +400,7 @@ class OrreryClientContractTest {
             val received = mutableListOf<ConversationDelta>()
 
             runBlocking {
-                OrreryClient(server.baseUrl).watchConversation("%3", "", 0L) { received.add(it) }
+                OrreryClient(server.baseUrl).watchConversation("%3", "example-host", "", 0L) { received.add(it) }
             }
 
             assertEquals("example-repo/example-contract", received.single().items.single().contract)

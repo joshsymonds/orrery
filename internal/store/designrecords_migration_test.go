@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// This file checks migration 00156_design_idea.sql, which adds the idea columns to designs. A store at version 155
+// This file checks migration 00157_design_idea.sql, which adds the idea columns to designs. A store at version 156
 // holds an invented design with one contract, a draft, a step whose steps row has ended and read that contract, and two
 // lines of the design's log. Open migrates it to the newest version, and the design, its contract, its draft, its step,
 // the step's read and its log read back as they were, with the idea empty.
@@ -35,12 +35,12 @@ const (
 	keptLineTwo    = 1700000520
 )
 
-// seedDesignRecordsStore writes a store at version 155 to path, holding the invented design keptDesign: its contract,
+// seedDesignRecordsStore writes a store at version 156 to path, holding the invented design keptDesign: its contract,
 // its draft, its step with the step's steps row ended and the read of its contract, and its two log lines.
 func seedDesignRecordsStore(t *testing.T, path string) {
 	t.Helper()
 	ctx := context.Background()
-	fixture := openStoreAtVersion(t, path, 155)
+	fixture := openStoreAtVersion(t, path, 156)
 	statements := []struct {
 		query string
 		args  []any
@@ -82,11 +82,11 @@ func seedDesignRecordsStore(t *testing.T, path string) {
 	}
 	for _, statement := range statements {
 		if _, err := fixture.ExecContext(ctx, statement.query, statement.args...); err != nil {
-			t.Fatalf("seed at version 155: %v\n%s", err, statement.query)
+			t.Fatalf("seed at version 156: %v\n%s", err, statement.query)
 		}
 	}
 	if err := fixture.Close(); err != nil {
-		t.Fatalf("close fixture at version 155: %v", err)
+		t.Fatalf("close fixture at version 156: %v", err)
 	}
 }
 
@@ -97,7 +97,7 @@ func openMigratedDesignRecords(t *testing.T, path string) *Store {
 	clock := &slowCallClock{now: time.Unix(1700000700, 0)}
 	s, err := Open(context.Background(), path, noSync(), withCallClock(clock.Now))
 	if err != nil {
-		t.Fatalf("Open at version 155: %v", err)
+		t.Fatalf("Open at version 156: %v", err)
 	}
 	t.Cleanup(func() {
 		if err := s.Close(); err != nil {
@@ -174,7 +174,7 @@ func keptLines() []DesignLogLine {
 	}
 }
 
-// TestDesignRecordsMigrateServesDesigns checks that a store from before 00156_design_idea.sql opens, migrates and
+// TestDesignRecordsMigrateServesDesigns checks that a store from before 00157_design_idea.sql opens, migrates and
 // serves its design through the Reader, both by Design and by Designs, as the design was before the migration, with
 // its idea empty.
 func TestDesignRecordsMigrateServesDesigns(t *testing.T) {
@@ -202,7 +202,7 @@ func TestDesignRecordsMigrateServesDesigns(t *testing.T) {
 	}
 }
 
-// TestDesignRecordsMigrateKeepsRecords checks that a store from before 00156_design_idea.sql opens, migrates and serves
+// TestDesignRecordsMigrateKeepsRecords checks that a store from before 00157_design_idea.sql opens, migrates and serves
 // the rows the design's steps, log, drafts and step reads hold, as they were before the migration.
 func TestDesignRecordsMigrateKeepsRecords(t *testing.T) {
 	t.Parallel()

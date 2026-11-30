@@ -551,18 +551,24 @@ read_stream() {
 # together. streamed is 1 when both connections ended as the box ended them.
 streamed=0
 stream_logs() {
-    local log first other status release failed=0
+    local log first other status failed=0 hold_out hold_err
     local -a readers=()
     local -A ssh_pid=()
     stream_pids=()
     for log in out err; do
         rm -f -- "$collect/$log.fifo" "$collect/$log.state"
         mkfifo "$collect/$log.fifo"
-        read_stream "$log" <"$collect/$log.fifo" &
+    done
+    # This shell holds each FIFO open for reading and writing while its connection runs, so neither the reader's open nor
+    # the connection's waits for the other, whichever of them the machine schedules first; each child closes both held
+    # descriptors, so they keep no FIFO open. Closing them once the connections have ended ends each reader's input.
+    exec {hold_out}<>"$collect/out.fifo" {hold_err}<>"$collect/err.fifo"
+    for log in out err; do
+        read_stream "$log" <"$collect/$log.fifo" {hold_out}>&- {hold_err}>&- &
         readers+=("$!")
         stream_pids+=("$!")
         "${ssh_cmd[@]}" "$dest" "$(remote_command "$(host_stream)" orrery-gate-stream "$sub" "$run_id" "$log" \
-            "$(stat -c %s "$collect/$log")")" </dev/null >"$collect/$log.fifo" &
+            "$(stat -c %s "$collect/$log")")" </dev/null >"$collect/$log.fifo" {hold_out}>&- {hold_err}>&- &
         ssh_pid[$log]=$!
         stream_pids+=("$!")
     done
@@ -577,12 +583,7 @@ stream_logs() {
     status=0
     wait "$other" || status=$?
     [ "$status" -eq 0 ] || failed=1
-    # A connection ended before it opened its FIFO leaves the reader waiting for a writer: opening the FIFO for reading
-    # and writing never blocks, and closing it again ends that reader's input.
-    for log in out err; do
-        exec {release}<>"$collect/$log.fifo"
-        exec {release}>&-
-    done
+    exec {hold_out}>&- {hold_err}>&-
     wait "${readers[@]}" || true
     stream_pids=()
     streamed=$((1 - failed))

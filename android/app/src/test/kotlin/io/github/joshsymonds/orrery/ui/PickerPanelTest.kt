@@ -178,7 +178,6 @@ class PickerPanelTest {
                 PaneListScreen(
                     client = OrreryClient(server.baseUrl),
                     onOpenPane = {},
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                 )

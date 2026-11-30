@@ -521,13 +521,6 @@ CREATE TABLE prompt_states (
 CREATE INDEX prompt_states_write ON prompt_states (session_id, write_id, seq);
 CREATE INDEX steps_epic_task ON steps (epic, task, started, id);
 CREATE INDEX steps_open ON steps (id) WHERE end_value = '';
-CREATE TABLE put_off_questions (
-    kind TEXT NOT NULL,
-    session_id TEXT NOT NULL,
-    question TEXT NOT NULL,
-    put_off_at INTEGER NOT NULL,
-    PRIMARY KEY (kind, session_id, question)
-);
 CREATE INDEX steps_unread ON steps (caller, ended, id) WHERE end_value <> '' AND caller <> '';
 CREATE TABLE epic_park_question_runs (
     epic TEXT NOT NULL,
@@ -1286,6 +1279,14 @@ CREATE TABLE archived_met_at_base_questions (
     archived INTEGER NOT NULL,
     PRIMARY KEY (epic, seq)
 );
+CREATE TABLE put_off_questions (
+    kind TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    put_off_at INTEGER NOT NULL,
+    host TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (kind, host, session_id, question)
+);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (100,99,1);
@@ -1338,6 +1339,7 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (142,14
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (143,146,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (144,155,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (145,156,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (146,157,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);

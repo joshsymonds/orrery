@@ -310,7 +310,7 @@ test("AskAnswer: a tap on a pane's option sends its digit with the question hash
     await click(optionsOf(container)[1]);
     await flush();
     assert.equal(fake.callsTo(sendKeysPath).length, 1, "the answer was sent");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", keys: ["2"], expectQuestion: "qh-1" });
+    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
   }));
 
 // namesOf is the option names the Ask draws, in order.
@@ -369,7 +369,7 @@ test("AskAnswer: a pane option ending (Recommended) draws its words verbatim wit
       await click(optionsOf(container)[0]);
       await flush();
       assert.equal(fake.callsTo(sendKeysPath).length, 1, "the answer was sent");
-      assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", keys: ["1"], expectQuestion: "qh-1" });
+      assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["1"], expectQuestion: "qh-1" });
     },
   ));
 
@@ -418,7 +418,7 @@ for (const digit of digits) {
       await flush();
       assert.deepEqual(
         fake.callsTo(sendKeysPath).map((call) => call.body),
-        [{ pane: "a", keys: [String(digit)], expectQuestion: "qh-1" }],
+        [{ pane: "a", host: "box", keys: [String(digit)], expectQuestion: "qh-1" }],
         "the digit was sent once with the question hash",
       );
     }));
@@ -466,7 +466,7 @@ for (const digit of digits) {
       await flush();
       assert.deepEqual(
         fake.callsTo(sendKeysPath).map((call) => call.body),
-        [{ pane: "a", keys: [String(digit)], expectQuestion: "qh-1" }],
+        [{ pane: "a", host: "box", keys: [String(digit)], expectQuestion: "qh-1" }],
         "the same digit answers once the page is gone",
       );
     }));
@@ -676,6 +676,7 @@ test("NotNow: Not now on a pane's question calls Control.NotNow with its kind, i
     assert.deepEqual(fake.callsTo(notNowPath)[0].body, {
       kind: "pane",
       id: "a",
+      host: "box",
       questionHash: "qh-1",
       changed: String(now - 60),
     });

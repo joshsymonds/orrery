@@ -125,7 +125,7 @@ function openersOf(): Openers {
 function Following({ clients, epicCalls }: { clients: Clients; epicCalls: EpicCalls }) {
   const [conversation, setConversation] = useState<Conversation | null>(null);
   useEffect(() => {
-    const followed = follow(clients, { kind: "session", id: sessionId }, setConversation);
+    const followed = follow(clients, { kind: "session", id: sessionId, host: "" }, setConversation);
     return followed.stop;
   }, [clients]);
   return <Reader conversation={conversation} seenAt={seenAt} open={false} epicCalls={epicCalls} />;

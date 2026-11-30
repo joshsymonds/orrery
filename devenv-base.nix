@@ -26,6 +26,8 @@ in
     pkgs.golangci-lint
     pkgs.goose
     pkgs.gopls
+    # inotifywait: scripts/gate-remote-test.sh waits on file events, never on a clock.
+    pkgs.inotify-tools
     pkgs.jq
     pkgs.just
     pkgs.nodejs

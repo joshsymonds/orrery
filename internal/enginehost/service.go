@@ -36,7 +36,7 @@ type Commands interface {
 	Answer(ctx context.Context, id, requestID, answer string) error
 	OwnerInterrupt(ctx context.Context, id string) ([]string, error)
 	Decline(ctx context.Context, id, requestID string) ([]string, error)
-	DeclinePane(ctx context.Context, pane, questionHash string) error
+	DeclinePane(ctx context.Context, host, pane, questionHash string) error
 	Stop(ctx context.Context, id string) error
 	Seen(ctx context.Context, id string) error
 	Resume(ctx context.Context, id string) error
@@ -350,7 +350,7 @@ func (s *service) Interrupt(
 	return connect.NewResponse(&v1.InterruptResponse{Texts: texts}), nil
 }
 
-// Decline routes by kind. A pane is declined by its question_hash with no step check, since a step is never a pane, and
+// Decline routes by kind. A pane is declined by its question_hash on its host with no step check, since a step is never a pane, and
 // answers no texts. A headless call, or one with an empty kind, is refused on a step id and otherwise declined by its
 // request_id. Any other kind is an InvalidArgument.
 func (s *service) Decline(
@@ -362,7 +362,12 @@ func (s *service) Decline(
 	}
 	switch kind := req.Msg.GetKind(); kind {
 	case store.PutOffPane:
-		if err := s.commands.DeclinePane(ctx, req.Msg.GetId(), req.Msg.GetQuestionHash()); err != nil {
+		if err := s.commands.DeclinePane(
+			ctx,
+			req.Msg.GetHost(),
+			req.Msg.GetId(),
+			req.Msg.GetQuestionHash(),
+		); err != nil {
 			return nil, commandError(err)
 		}
 		return connect.NewResponse(&v1.DeclineResponse{}), nil
@@ -469,6 +474,7 @@ func (s *service) NotNow(
 ) (*connect.Response[v1.NotNowResponse], error) {
 	put := PutOffRequest{
 		Kind:         req.Msg.GetKind(),
+		Host:         req.Msg.GetHost(),
 		ID:           req.Msg.GetId(),
 		RequestID:    req.Msg.GetRequestId(),
 		QuestionHash: req.Msg.GetQuestionHash(),
@@ -489,6 +495,7 @@ func (s *service) BringBack(
 ) (*connect.Response[v1.BringBackResponse], error) {
 	put := PutOffRequest{
 		Kind:         req.Msg.GetKind(),
+		Host:         req.Msg.GetHost(),
 		ID:           req.Msg.GetId(),
 		RequestID:    req.Msg.GetRequestId(),
 		QuestionHash: req.Msg.GetQuestionHash(),

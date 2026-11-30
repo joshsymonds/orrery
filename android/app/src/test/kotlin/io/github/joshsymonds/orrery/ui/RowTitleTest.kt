@@ -306,7 +306,7 @@ class RowTitleTest {
                 later = pagePane(label = TITLE, summary = LATER_SUMMARY),
             )
             val client = OrreryClient(server.baseUrl)
-            composeRule.setContent { PaneScreen(TMUX_PANE, client, clock = { NOW }) }
+            composeRule.setContent { PaneScreen(TMUX_PANE, host = "", client = client, clock = { NOW }) }
 
             composeRule.awaitUntil { countNodes("head-text") > 0 }
             composeRule.onNodeWithTag("head-text").assertTextEquals(TITLE)
@@ -339,7 +339,7 @@ class RowTitleTest {
             }
             servePane(server, first = stale(SUMMARY), later = stale(LATER_SUMMARY))
             val client = OrreryClient(server.baseUrl)
-            composeRule.setContent { PaneScreen(TMUX_PANE, client, clock = { NOW }) }
+            composeRule.setContent { PaneScreen(TMUX_PANE, host = "", client = client, clock = { NOW }) }
 
             composeRule.awaitUntil { countNodes("ask-archive") > 0 }
             composeRule.onNodeWithTag("ask-archive").performClick()

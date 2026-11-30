@@ -108,7 +108,8 @@ func TestTestRunSandboxHidesTheMachine(t *testing.T) {
 	}
 	for _, name := range strings.Fields(found["env"]) {
 		if !slices.ContainsFunc(sandbox.Environ, func(entry string) bool { return strings.HasPrefix(entry, name+"=") }) &&
-			name != "PWD" && name != "SHLVL" &&
+			name != "PWD" &&
+			name != "SHLVL" &&
 			name != "_" {
 			t.Errorf("the sandboxed run's environment holds %s, which the sandbox does not give it", name)
 		}

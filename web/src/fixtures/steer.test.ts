@@ -22,7 +22,7 @@ const rota = "lighthouse/rota-export";
 // paneFrame reads the first frame Panes.WatchConversation sends for a pane, then ends the call.
 async function paneFrame(fixture: FixtureTransport, pane: string): Promise<WatchConversationResponse> {
   const call = new AbortController();
-  const frames = fixture.clients.panes.watchConversation({ pane }, { signal: call.signal })[Symbol.asyncIterator]();
+  const frames = fixture.clients.panes.watchConversation({ pane, host: "halyard" }, { signal: call.signal })[Symbol.asyncIterator]();
   const frame = await frames.next();
   call.abort();
   assert.ok(!frame.done, `pane ${pane} sends its frame`);

@@ -294,7 +294,7 @@ test("DockQueue: a pane's Take all back calls Panes.PullQueued with the pane id 
     });
     await until(t.signal, () => composer(container).value === queuedText, "the pulled text");
     assert.equal(fake.callsTo(pullPath).length, 1, "one pull is called");
-    assert.deepEqual(fake.callsTo(pullPath)[0].body, { pane: "a" }, "the pull names the pane");
+    assert.deepEqual(fake.callsTo(pullPath)[0].body, { pane: "a", host: "box" }, "the pull names the pane");
   }));
 
 test("DockQueue: Send now calls Control.Interrupt, then Control.Say for each returned text in send order", (t) =>

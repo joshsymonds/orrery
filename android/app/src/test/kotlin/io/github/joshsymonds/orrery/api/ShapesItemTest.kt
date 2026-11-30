@@ -59,7 +59,7 @@ class ShapesItemTest {
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val item = requireNotNull(OrreryClient(server.baseUrl).conversation("%3")).items.single()
+            val item = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items.single()
 
             assertEquals("owner", item.sender)
             assertEquals(0, item.round)
@@ -112,7 +112,7 @@ class ShapesItemTest {
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val item = requireNotNull(OrreryClient(server.baseUrl).conversation("%3")).items.single()
+            val item = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items.single()
 
             assertNull(item.stepFacts)
         }
