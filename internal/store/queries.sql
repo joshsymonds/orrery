@@ -639,6 +639,9 @@ ON CONFLICT (account, reset) DO UPDATE SET claim = excluded.claim, choice = excl
 -- name: GetAccountLimitAnswer :one
 SELECT * FROM account_limit_answers WHERE account = ? AND reset = ?;
 
+-- name: ListAccountLimitAnswers :many
+SELECT * FROM account_limit_answers ORDER BY account, reset;
+
 -- name: DeleteAccountLimitAnswer :exec
 DELETE FROM account_limit_answers WHERE account = ? AND reset = ?;
 

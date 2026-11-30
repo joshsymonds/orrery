@@ -378,7 +378,7 @@ func registerEpicServices(mux *http.ServeMux, cfg Config, now func() time.Time) 
 // retries on the system clock.
 func registerAccountServices(mux *http.ServeMux, cfg Config, hostName string) (string, string, string, string) {
 	accountsPath, accountsService := newAccountsHandler(
-		cfg.Sessions, cfg.Ledger, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{},
+		cfg.Sessions, hostName, cfg.Ledger, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{},
 		cfg.HandlerOptions...,
 	)
 	mux.Handle(accountsPath, accountsService)

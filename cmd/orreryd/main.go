@@ -1064,6 +1064,10 @@ type sessionHost struct {
 	// runs (see startProbes).
 	stopProbes context.CancelFunc
 	probesDone chan struct{}
+	// stopQuestions cancels the limit questions' Run, which closes questionsDone when it returns. Both are nil when no
+	// watcher runs (see startLimitQuestions).
+	stopQuestions context.CancelFunc
+	questionsDone chan struct{}
 	// cron fires the cron jobs of the sessions. stopCron cancels its Run, which closes cronDone when it returns.
 	cron          *enginehost.CronScheduler
 	stopCron      context.CancelFunc
@@ -1133,6 +1137,7 @@ func newSessionHost(logger *slog.Logger) *sessionHost {
 		limitsDone:    make(chan struct{}),
 		dueDone:       make(chan struct{}),
 		probesDone:    make(chan struct{}),
+		questionsDone: make(chan struct{}),
 		cronDone:      make(chan struct{}),
 		summariesDone: make(chan struct{}),
 		reportsDone:   make(chan struct{}),
@@ -1261,8 +1266,8 @@ func startSessions(
 		host.startReports(ctx, st, haiku, logger)
 		host.startDue(ctx, st, opts.dueNow, logger)
 		host.startIdle(ctx)
-		// Every loop above is started, so a failed prober start shuts down what shutdown stops.
-		if err := host.startProbes(ctx, st, opts, getenv, logger); err != nil {
+		// Every loop above is started, so a failed watcher start shuts down what shutdown stops.
+		if err := host.startLimitWatchers(ctx, st, opts, router, hostName, getenv, logger); err != nil {
 			return nil, host.abortStart(err)
 		}
 	}
@@ -2282,6 +2287,57 @@ func (h *sessionHost) startProbes(
 	return nil
 }
 
+// startLimitWatchers starts the limit questions of host, then the limit prober, until stop. A start that fails returns its
+// error, and the questions start first, so a failed prober start leaves them for shutdown to stop.
+func (h *sessionHost) startLimitWatchers(
+	ctx context.Context,
+	st *store.Store,
+	opts options,
+	router enginehost.Router,
+	host string,
+	getenv func(string) string,
+	logger *slog.Logger,
+) error {
+	if err := h.startLimitQuestions(ctx, st, router, host, getenv, logger); err != nil {
+		return err
+	}
+	return h.startProbes(ctx, st, opts, getenv, logger)
+}
+
+// startLimitQuestions raises and withdraws, through router, the limit questions of the conversations of host, until stop.
+// It hands the Accounts service the watcher, so an answer is carried out through it. Its readings are the ledger beside
+// st's store file, which getenv locates, and its reads come from a reader of that file. It starts nothing and returns an
+// error when the store path does not resolve.
+func (h *sessionHost) startLimitQuestions(
+	ctx context.Context,
+	st *store.Store,
+	router enginehost.Router,
+	host string,
+	getenv func(string) string,
+	logger *slog.Logger,
+) error {
+	storePath, err := store.Path(getenv)
+	if err != nil {
+		return fmt.Errorf("limit questions: %w", err)
+	}
+	questions := enginehost.NewLimitQuestions(enginehost.LimitQuestionsConfig{
+		Host:     host,
+		Reader:   store.NewReader(storePath),
+		Readings: ledger.NewReader(ledger.Path(storePath)),
+		Answers:  st,
+		Route:    router,
+		Logger:   logger,
+	})
+	h.accounts.Questions = questions
+	var questionsCtx context.Context
+	questionsCtx, h.stopQuestions = context.WithCancel(ctx)
+	go func() {
+		defer close(h.questionsDone)
+		questions.Run(questionsCtx)
+	}()
+	return nil
+}
+
 // startSummaries writes the summary of each stored epic that has none, through haiku. It checks every epic at start,
 // then each epic the store stores, on the store's OnEpicStored hook, until stop.
 func (h *sessionHost) startSummaries(
@@ -2460,6 +2516,12 @@ func (h *sessionHost) shutdown() {
 			h.phase("limit probes", func() {
 				h.stopProbes()
 				<-h.probesDone
+			})
+		}
+		if h.stopQuestions != nil {
+			h.phase("limit questions", func() {
+				h.stopQuestions()
+				<-h.questionsDone
 			})
 		}
 		h.phase("cron fires", func() {

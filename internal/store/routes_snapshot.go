@@ -26,6 +26,10 @@ type RoutesSnapshot struct {
 	// Accounts maps the id of every stored account to its kind, seat and group.
 	Accounts map[string]AccountRouting
 
+	// LimitAnswers holds every standing answer to a limit question. A request whose account is limited on the claim an
+	// answer names runs on the answer's choice, or stays on its account when the choice is waiting.
+	LimitAnswers []LimitAnswer
+
 	// Directories maps the Claude session of each stored orrery session to the directory the session works in: the
 	// stored dir of a pane or headless session, and the workspace of a step session, never its worktree. A session with
 	// no directory is left out. A Claude session that several rows carry takes the first row in id order.
@@ -74,15 +78,19 @@ func readAccountRoutings(ctx context.Context, queries *sqlcgen.Queries) (map[str
 }
 
 // RoutesSnapshot reads the route registry, the default account, the pins, the kind and seat of each account, the tokens
-// of the accounts and the session directories, in one read transaction. It is the gateway's one token-bearing read, and
-// it is Go-only: nothing else
-// returns a token. It returns an error that matches ErrUnavailable when the file is missing or the database is busy. It
-// never creates the file or its directory, and it never writes the database.
+// of the accounts, the standing limit answers and the session directories, in one read transaction. It is the gateway's
+// one token-bearing read, and it is Go-only: nothing else returns a token. It returns an error that matches
+// ErrUnavailable when the file is missing or the database is busy. It never creates the file or its directory, and it
+// never writes the database.
 func (r *Reader) RoutesSnapshot(ctx context.Context) (RoutesSnapshot, error) {
 	var snap RoutesSnapshot
 	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
 		var readErr error
 		snap, readErr = readRoutesSnapshot(ctx, queries)
+		if readErr != nil {
+			return readErr
+		}
+		snap.LimitAnswers, readErr = readLimitAnswers(ctx, queries)
 		return readErr
 	})
 	snap.SessionDirectory = r.claudeSessionDirectory
