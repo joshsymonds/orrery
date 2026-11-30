@@ -79,7 +79,9 @@ func TestReaderQueryPlans(t *testing.T) {
 			"ListDesignApproachChoices", "GetDesign", "GetLoneContract", "ListDesignContracts", "ListDesignEdges",
 			"ListContractRowWrites", "ListContractStates",
 		},
-		"Close": {},
+		"HostReports": {"ListHostReports"},
+		"InboxStats":  {"InboxStats"},
+		"Close":       {},
 	}
 	checkReaderMethodsListed(t, readerQueries)
 

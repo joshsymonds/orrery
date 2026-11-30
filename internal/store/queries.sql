@@ -2692,3 +2692,29 @@ ORDER BY design, epic, contract, question, step;
 -- name: InsertDesignNoticeTold :exec
 INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
+
+-- name: UpsertHostReport :exec
+INSERT INTO host_reports (host, heard, heartbeat) VALUES (?, ?, ?)
+ON CONFLICT (host) DO UPDATE SET heard = excluded.heard, heartbeat = excluded.heartbeat;
+
+-- name: GetHostReport :one
+SELECT * FROM host_reports WHERE host = ?;
+
+-- name: ListHostReports :many
+SELECT * FROM host_reports ORDER BY host;
+
+-- name: InsertInboxItem :one
+INSERT INTO host_inbox (host, kind, work, queued) VALUES (?, ?, ?, ?) RETURNING id;
+
+-- name: ListUnsettledInbox :many
+SELECT * FROM host_inbox WHERE host = ? AND settled IS NULL ORDER BY id;
+
+-- name: MarkInboxTaken :exec
+UPDATE host_inbox SET taken = ? WHERE host = ? AND id = ?;
+
+-- name: SettleInboxItem :execrows
+UPDATE host_inbox SET settled = ?, result = ? WHERE host = ? AND id = ? AND settled IS NULL;
+
+-- name: InboxStats :many
+SELECT host, CAST(COUNT(*) AS INTEGER) AS untaken, CAST(MIN(queued) AS INTEGER) AS oldest
+FROM host_inbox WHERE taken IS NULL GROUP BY host ORDER BY host;

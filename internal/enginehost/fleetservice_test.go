@@ -178,11 +178,50 @@ func TestFleetServiceWatchDesk(t *testing.T) {
 	})
 }
 
-// TestFleetServiceTakeReportAndHostsUnimplemented checks that Take, Report and the Hosts RPCs answer as unimplemented,
-// since the host protocol is not served yet.
-func TestFleetServiceTakeReportAndHostsUnimplemented(t *testing.T) {
+// fakeKeeper is a Keeper that keeps the calls it receives. The Fleet and Hosts handlers call it on the server's
+// goroutine, so the calls are kept under a lock. hosts is what Hosts returns, and queuedID what QueueUpdate returns.
+type fakeKeeper struct {
+	mu          sync.Mutex
+	takeHost    string
+	reportHost  string
+	report      *fleetv1.ReportRequest
+	queueHost   string
+	queueTarget string
+	queueArgv   []string
+	hosts       []*fleetv1.HostRecord
+	queuedID    string
+}
+
+func (k *fakeKeeper) Report(_ context.Context, host string, req *fleetv1.ReportRequest) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.reportHost, k.report = host, req
+	return nil
+}
+
+func (k *fakeKeeper) Take(_ context.Context, host string, send func(*fleetv1.TakeResponse) error) error {
+	k.mu.Lock()
+	k.takeHost = host
+	k.mu.Unlock()
+	return send(&fleetv1.TakeResponse{Work: &fleetv1.Work{Id: k.queuedID}})
+}
+
+func (k *fakeKeeper) QueueUpdate(_ context.Context, host, target string, argv []string) (string, bool, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.queueHost, k.queueTarget, k.queueArgv = host, target, argv
+	return k.queuedID, true, nil
+}
+
+func (k *fakeKeeper) Hosts(_ context.Context) ([]*fleetv1.HostRecord, error) {
+	return k.hosts, nil
+}
+
+// TestFleetServiceTakeReportAndHostsWithoutKeeper checks that Take, Report and the Hosts RPCs answer as unavailable
+// when the Fleet has no keeper.
+func TestFleetServiceTakeReportAndHostsWithoutKeeper(t *testing.T) {
 	t.Parallel()
-	srv := httptest.NewServer(NewHandler(ServeConfig{}))
+	srv := httptest.NewServer(NewHandler(ServeConfig{Fleet: &Fleet{Router: &fleetRouter{}}}))
 	t.Cleanup(srv.Close)
 	fleet := fleetv1connect.NewFleetClient(srv.Client(), srv.URL)
 	hosts := fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
@@ -195,22 +234,92 @@ func TestFleetServiceTakeReportAndHostsUnimplemented(t *testing.T) {
 		if stream.Receive() {
 			t.Errorf("Take streamed %v, want none", stream.Msg())
 		}
-		wantConnectError(t, stream.Err(), connect.CodeUnimplemented, "orrery.fleet.v1.Fleet.Take is not implemented")
+		wantConnectError(t, stream.Err(), connect.CodeUnavailable, "fleet keeper unavailable")
 	})
 	t.Run("Report", func(t *testing.T) {
 		t.Parallel()
 		_, err := fleet.Report(t.Context(), connect.NewRequest(&fleetv1.ReportRequest{}))
-		wantConnectError(t, err, connect.CodeUnimplemented, "orrery.fleet.v1.Fleet.Report is not implemented")
+		wantConnectError(t, err, connect.CodeUnavailable, "fleet keeper unavailable")
 	})
 	t.Run("Hosts List", func(t *testing.T) {
 		t.Parallel()
 		_, err := hosts.List(t.Context(), connect.NewRequest(&fleetv1.HostsListRequest{}))
-		wantConnectError(t, err, connect.CodeUnimplemented, "orrery.fleet.v1.Hosts.List is not implemented")
+		wantConnectError(t, err, connect.CodeUnavailable, "fleet keeper unavailable")
 	})
 	t.Run("Hosts QueueUpdate", func(t *testing.T) {
 		t.Parallel()
 		req := connect.NewRequest(&fleetv1.HostsQueueUpdateRequest{Host: "b", TargetBuild: "abc123"})
 		_, err := hosts.QueueUpdate(t.Context(), req)
-		wantConnectError(t, err, connect.CodeUnimplemented, "orrery.fleet.v1.Hosts.QueueUpdate is not implemented")
+		wantConnectError(t, err, connect.CodeUnavailable, "fleet keeper unavailable")
 	})
+}
+
+// TestFleetServiceTakeReportAndHostsCallKeeper checks that Take, Report and the Hosts RPCs pass the caller's host and
+// the request to the keeper, and answer with what the keeper returns.
+func TestFleetServiceTakeReportAndHostsCallKeeper(t *testing.T) {
+	t.Parallel()
+	keeper := &fakeKeeper{
+		queuedID: "7",
+		hosts:    []*fleetv1.HostRecord{{Name: "b", Heard: 1700000000, Protocol: 1}},
+	}
+	srv := httptest.NewServer(NewHandler(ServeConfig{Fleet: &Fleet{Keeper: keeper}}))
+	t.Cleanup(srv.Close)
+	fleet := fleetv1connect.NewFleetClient(srv.Client(), srv.URL)
+	hosts := fleetv1connect.NewHostsClient(srv.Client(), srv.URL)
+
+	take := connect.NewRequest(&fleetv1.TakeRequest{})
+	take.Header().Set(protocol.HeaderHost, "b")
+	stream, err := fleet.Take(t.Context(), take)
+	if err != nil {
+		t.Fatalf("Take: %v", err)
+	}
+	if !stream.Receive() {
+		t.Fatalf("Take streamed no work: %v", stream.Err())
+	}
+	wantWork := &fleetv1.TakeResponse{Work: &fleetv1.Work{Id: "7"}}
+	if !proto.Equal(stream.Msg(), wantWork) {
+		t.Errorf("Take streamed %v, want %v", stream.Msg(), wantWork)
+	}
+
+	report := connect.NewRequest(&fleetv1.ReportRequest{Body: &fleetv1.ReportRequest_Heartbeat{
+		Heartbeat: &fleetv1.Heartbeat{Protocol: 1, Build: "abc123"},
+	}})
+	report.Header().Set(protocol.HeaderHost, "b")
+	if _, err := fleet.Report(t.Context(), report); err != nil {
+		t.Fatalf("Report: %v", err)
+	}
+
+	list, err := hosts.List(t.Context(), connect.NewRequest(&fleetv1.HostsListRequest{}))
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	wantList := &fleetv1.HostsListResponse{Hosts: keeper.hosts}
+	if !proto.Equal(list.Msg, wantList) {
+		t.Errorf("List = %v, want %v", list.Msg, wantList)
+	}
+
+	queue := connect.NewRequest(&fleetv1.HostsQueueUpdateRequest{
+		Host: "b", TargetBuild: "abc123", Argv: []string{"install", "{host}"},
+	})
+	queued, err := hosts.QueueUpdate(t.Context(), queue)
+	if err != nil {
+		t.Fatalf("QueueUpdate: %v", err)
+	}
+	if want := (&fleetv1.HostsQueueUpdateResponse{Id: "7", Queued: true}); !proto.Equal(queued.Msg, want) {
+		t.Errorf("QueueUpdate = %v, want %v", queued.Msg, want)
+	}
+
+	keeper.mu.Lock()
+	defer keeper.mu.Unlock()
+	if keeper.takeHost != "b" {
+		t.Errorf("Take host = %q, want b", keeper.takeHost)
+	}
+	if keeper.reportHost != "b" || !proto.Equal(keeper.report, report.Msg) {
+		t.Errorf("Report = host %q, %v, want host b, %v", keeper.reportHost, keeper.report, report.Msg)
+	}
+	wantArgv := []string{"install", "{host}"}
+	if keeper.queueHost != "b" || keeper.queueTarget != "abc123" || !reflect.DeepEqual(keeper.queueArgv, wantArgv) {
+		t.Errorf("QueueUpdate = host %q target %q argv %q, want b abc123 %q",
+			keeper.queueHost, keeper.queueTarget, keeper.queueArgv, wantArgv)
+	}
 }

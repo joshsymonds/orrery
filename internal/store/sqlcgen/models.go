@@ -1154,6 +1154,23 @@ type Hold struct {
 	Since  int64
 }
 
+type HostInbox struct {
+	ID      int64
+	Host    string
+	Kind    string
+	Work    []byte
+	Queued  int64
+	Taken   interface{}
+	Settled interface{}
+	Result  interface{}
+}
+
+type HostReport struct {
+	Host      string
+	Heard     int64
+	Heartbeat []byte
+}
+
 type IntegrateRound struct {
 	Epic        string
 	Path        string
