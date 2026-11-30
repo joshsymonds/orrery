@@ -695,6 +695,29 @@ function shortName(id: string): string {
   return id.slice(id.lastIndexOf("/") + 1);
 }
 
+// ideaTimeOf is when a design's idea was written, for its why line: the newest of the owner's messages it came from, or
+// the time it was written when it names no message.
+function ideaTimeOf(design: Design): bigint {
+  if (design.ideaMessages.length === 0) {
+    return design.ideaTime;
+  }
+  return design.ideaMessages.reduce((newest, time) => (time > newest ? time : newest));
+}
+
+// IdeaBlock draws a design's idea in the lede (round 8, the idea block): its label, what was asked as the summary
+// paragraph, drawn as Markdown text, and a why line that says the Director wrote it from this conversation, and when.
+function IdeaBlock({ design }: { design: Design }): JSX.Element {
+  return (
+    <div class="idea">
+      <span class="lbl">What you asked for</span>
+      <p class="summary">
+        <Inline text={design.idea} />
+      </p>
+      <span class="why">{`written by the Director from this conversation, ${noticeClock(ideaTimeOf(design))}`}</span>
+    </div>
+  );
+}
+
 // noGets is the empty map of Contracts.Get answers a page given none reads from.
 const noGets: ReadonlyMap<string, ContractsGetResponse> = new Map();
 
@@ -837,6 +860,7 @@ export function DesignPage(props: DesignPageProps): JSX.Element {
     <div class="design-page" ref={root}>
       <section class="lede" aria-label="what you asked for">
         <DelegatedBanner record={get} onDecided={() => goTo("decided")} />
+        {design.idea !== "" && <IdeaBlock design={design} />}
         {conversation !== undefined && (
           <div class="doors">
             <button type="button" class="door" onClick={conversation.onOpen}>
