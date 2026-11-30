@@ -23,7 +23,7 @@ type RoutesSnapshot struct {
 	// Pins holds every directory pin, ordered by directory. A request's directory is held by the longest pin holding it.
 	Pins []accountroute.Pin
 
-	// Accounts maps the id of every stored account to its kind and seat.
+	// Accounts maps the id of every stored account to its kind, seat and group.
 	Accounts map[string]AccountRouting
 
 	// Directories maps the Claude session of each stored orrery session to the directory the session works in: the
@@ -41,11 +41,36 @@ type RoutesSnapshot struct {
 	SessionDirectory func(ctx context.Context, claudeSession string) (string, bool, error)
 }
 
-// AccountRouting is what the gateway routes by for one stored account: its kind, and the seat it names. Seat is the
-// seat a billed account bills, and the empty string for a subscription account.
+// AccountRouting is what the gateway routes by for one stored account: its kind, the seat it names and the group it is
+// in. Seat is the seat a billed account bills, and the empty string for a subscription account. Group is the id of the
+// group the account is in, and the empty string for an account in none.
 type AccountRouting struct {
-	Kind string
-	Seat string
+	Kind  string
+	Seat  string
+	Group string
+}
+
+// FailoverAccounts returns what failover knows of each account in accounts: whether it is a subscription account, and
+// the group it is in.
+func FailoverAccounts(accounts map[string]AccountRouting) map[string]accountroute.Account {
+	known := make(map[string]accountroute.Account, len(accounts))
+	for id, acct := range accounts {
+		known[id] = accountroute.Account{Subscription: acct.Kind == KindSubscription, Group: acct.Group}
+	}
+	return known
+}
+
+// readAccountRoutings returns the kind, seat and group of every stored account, read with queries.
+func readAccountRoutings(ctx context.Context, queries *sqlcgen.Queries) (map[string]AccountRouting, error) {
+	rows, err := queries.ListLLMAccounts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list llm accounts: %w", err)
+	}
+	accounts := make(map[string]AccountRouting, len(rows))
+	for _, row := range rows {
+		accounts[row.ID] = AccountRouting{Kind: row.Kind, Seat: row.Seat, Group: row.GroupID}
+	}
+	return accounts, nil
 }
 
 // RoutesSnapshot reads the route registry, the default account, the pins, the kind and seat of each account, the tokens
@@ -83,13 +108,9 @@ func readRoutesSnapshot(ctx context.Context, queries *sqlcgen.Queries) (RoutesSn
 	for _, row := range rows {
 		accountTokens[row.ID] = row.Token
 	}
-	accountRows, err := queries.ListLLMAccounts(ctx)
+	accounts, err := readAccountRoutings(ctx, queries)
 	if err != nil {
-		return RoutesSnapshot{}, fmt.Errorf("list llm accounts: %w", err)
-	}
-	accounts := make(map[string]AccountRouting, len(accountRows))
-	for _, row := range accountRows {
-		accounts[row.ID] = AccountRouting{Kind: row.Kind, Seat: row.Seat}
+		return RoutesSnapshot{}, err
 	}
 	pinRows, err := queries.ListAccountPins(ctx)
 	if err != nil {

@@ -160,7 +160,7 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 			g.abort(r.Context(), capture, failure.status, failure.errType, failure.message, failure.err)
 			return
 		}
-		g.forward(capture, r, res.Seat, place.route.Account, snap.AccountTokens, pin, rewritten)
+		g.forward(capture, r, res.Seat, place.account, snap.AccountTokens, pin, rewritten)
 	case llmroutes.AuthInject:
 		g.inject(capture, r, res.Seat, body)
 	case llmroutes.AuthSigV4:
@@ -172,10 +172,12 @@ func (g *Gateway) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // routeRequest returns the seat a request is served through and where the request is placed: the directory it resolves
-// to, and the account that directory uses with the pin that holds it. A forward seat is served through the seat of its
-// account when that account is billed, since a billed account holds no token to send. A request that pins an account
-// itself keeps its forward seat, since the pinned account is the one it runs on. Any other request keeps the seat its
-// context chose. A failed directory read or a billed seat the registry does not define is an error.
+// to, the account that directory uses with the pin that holds it, and the account the request runs on. A forward request
+// with no header pin runs on the account a failover chooses when its resolved account is limited. A forward seat is
+// served through the seat of its account when that account is billed, since a billed account holds no token to send. A
+// request that pins an account itself keeps its forward seat, since the pinned account is the one it runs on. Any other
+// request keeps the seat its context chose. A failed directory read or a billed seat the registry does not define is an
+// error.
 func (g *Gateway) routeRequest(
 	r *http.Request,
 	snap *store.RoutesSnapshot,
@@ -186,13 +188,17 @@ func (g *Gateway) routeRequest(
 	if err != nil {
 		return res, placement{}, err
 	}
-	place := placement{
-		directory: dir,
-		route:     accountroute.Resolve(snap.Pins, snap.Default, dir),
+	route := accountroute.Resolve(snap.Pins, snap.Default, dir)
+	place := placement{directory: dir, route: route, account: route.Account}
+	pinned := len(r.Header.Values(accountPinHeader)) > 0
+	if res.Seat.AuthMode == llmroutes.AuthForward && !pinned {
+		if failover, ok := g.failoverFor(snap, route.Account); ok {
+			place.account = failover.Account
+			place.reason = accountroute.FailoverReason(failover.Claim, failover.Until)
+		}
 	}
 
-	acct := snap.Accounts[place.route.Account]
-	pinned := len(r.Header.Values(accountPinHeader)) > 0
+	acct := snap.Accounts[place.account]
 	if res.Seat.AuthMode != llmroutes.AuthForward || acct.Kind != store.KindBilled || pinned {
 		return res, place, nil
 	}

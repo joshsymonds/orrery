@@ -28,17 +28,21 @@ type ledgerRecord struct {
 }
 
 // placement is where one request is placed: the directory it resolves to, and the account that directory uses with the
-// pin that holds it. The directory is the empty string when the request resolves to none.
+// pin that holds it. The directory is the empty string when the request resolves to none. account is the account the
+// request runs on, which is route's account unless a failover moved it, and reason is the failover's reason, which is
+// empty when the request runs on its resolved account.
 type placement struct {
 	directory string
 	route     accountroute.Resolution
+	account   string
+	reason    string
 }
 
 // startRecord writes the Start of a request, before the seat serves it. The request's account is the one recordedAccount
 // names, given the subscription account whose token sentAccount says the request is sent with. Its directory, the pin
-// that held it and the account its directory resolved to are recorded as place says, except that a header pin, which is
-// pin when it was honored, leaves the pinned_by column empty. The caller's own account, which metadata.user_id names, is
-// recorded beside it, for the ledger to fall back on. A failed Start is logged with the
+// that held it, the account its directory resolved to and the failover reason are recorded as place says, except that a
+// header pin, which is pin when it was honored, leaves the pinned_by column empty. The caller's own account, which
+// metadata.user_id names, is recorded beside it, for the ledger to fall back on. A failed Start is logged with the
 // request's seat and context, and returns nil, so that the request is served all the same.
 func (g *Gateway) startRecord(
 	ctx context.Context,
@@ -64,6 +68,7 @@ func (g *Gateway) startRecord(
 		Directory:       place.directory,
 		PinnedBy:        pinnedBy,
 		ResolvedAccount: place.route.Account,
+		Reason:          place.reason,
 		StartedAt:       g.clock.Now().Unix(),
 	}
 	if observed := observeSubagent(header); observed != nil {
@@ -84,9 +89,9 @@ func (g *Gateway) startRecord(
 
 // sentAccount is the subscription account whose token a request is sent with, or the empty string when the request is
 // sent with no account's token. A header pin, which is pin when it was honored, sends the token of the account it names.
-// A forward seat that no header pin names sends the token of the account the request's directory resolved to, when that
-// account has a token. An inject or sigv4 seat sends its own key, and a refused header pin sends nothing, so neither
-// sends an account's token.
+// A forward seat that no header pin names sends the token of the account the request runs on, when that account has a
+// token. An inject or sigv4 seat sends its own key, and a refused header pin sends nothing, so neither sends an account's
+// token.
 func sentAccount(header http.Header, res Resolution, place placement, pin string, snap *store.RoutesSnapshot) string {
 	if pin != "" {
 		return header.Get(accountPinHeader)
@@ -94,11 +99,11 @@ func sentAccount(header http.Header, res Resolution, place placement, pin string
 	if res.Seat.AuthMode != llmroutes.AuthForward || len(header.Values(accountPinHeader)) > 0 {
 		return ""
 	}
-	if place.route.Account == "" || snap.AccountTokens[place.route.Account] == "" {
+	if place.account == "" || snap.AccountTokens[place.account] == "" {
 		return ""
 	}
 
-	return place.route.Account
+	return place.account
 }
 
 // recordedAccount is the account a request is recorded under, as the ledger's Start takes it. It is the billed account
