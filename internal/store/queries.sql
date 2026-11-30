@@ -2692,3 +2692,12 @@ ORDER BY design, epic, contract, question, step;
 -- name: InsertDesignNoticeTold :exec
 INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (design, epic, contract, question, step) DO NOTHING;
+
+-- name: InsertGateCost :exec
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: ExpectedGateCost :one
+SELECT cpu_usec, peak_bytes FROM gate_costs
+WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+ORDER BY argv = ?2 DESC, ended DESC, id DESC
+LIMIT 1;

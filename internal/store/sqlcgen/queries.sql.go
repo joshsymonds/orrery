@@ -1515,6 +1515,31 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 	return items, nil
 }
 
+const expectedGateCost = `-- name: ExpectedGateCost :one
+SELECT cpu_usec, peak_bytes FROM gate_costs
+WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
+ORDER BY argv = ?2 DESC, ended DESC, id DESC
+LIMIT 1
+`
+
+type ExpectedGateCostParams struct {
+	Project string
+	Argv    string
+	Kind    string
+}
+
+type ExpectedGateCostRow struct {
+	CpuUsec   int64
+	PeakBytes int64
+}
+
+func (q *Queries) ExpectedGateCost(ctx context.Context, arg ExpectedGateCostParams) (ExpectedGateCostRow, error) {
+	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Project, arg.Argv, arg.Kind)
+	var i ExpectedGateCostRow
+	err := row.Scan(&i.CpuUsec, &i.PeakBytes)
+	return i, err
+}
+
 const failIntegrateRound = `-- name: FailIntegrateRound :execrows
 UPDATE integrate_rounds SET outcome = 'failed', failure = ?1, signature = ?2
 WHERE epic = ?3 AND path = ?4 AND attempt = ?5
@@ -5508,6 +5533,33 @@ func (q *Queries) InsertEvidenceRun(ctx context.Context, arg InsertEvidenceRunPa
 		arg.Spec,
 		arg.Created,
 		arg.Retried,
+	)
+	return err
+}
+
+const insertGateCost = `-- name: InsertGateCost :exec
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertGateCostParams struct {
+	Project   string
+	Kind      string
+	Argv      string
+	CpuUsec   int64
+	PeakBytes int64
+	Killed    int64
+	Ended     int64
+}
+
+func (q *Queries) InsertGateCost(ctx context.Context, arg InsertGateCostParams) error {
+	_, err := q.db.ExecContext(ctx, insertGateCost,
+		arg.Project,
+		arg.Kind,
+		arg.Argv,
+		arg.CpuUsec,
+		arg.PeakBytes,
+		arg.Killed,
+		arg.Ended,
 	)
 	return err
 }
