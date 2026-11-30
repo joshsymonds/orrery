@@ -50,8 +50,8 @@ func (s *Service) Ask(
 		return nil, err
 	}
 	finding := req.Msg.GetFinding()
-	if err := s.checkFinding(ctx, design, finding); err != nil {
-		return nil, err
+	if findingErr := s.checkFinding(ctx, design, finding); findingErr != nil {
+		return nil, findingErr
 	}
 	asker, _, err := s.cfg.Store.CallerSession(ctx, callerOf(req.Header()))
 	if err != nil {
