@@ -184,7 +184,9 @@ func (r *Router) resumeLocked(ctx context.Context, ent *entry) {
 	case phaseDelayed:
 		r.dueLocked(ent, func() { r.decide(ctx, ent) })
 	case phaseDesk:
-		r.dueLocked(ent, func() { r.escalate(ctx, ent) })
+		if !isDesign(ent.n.Key) {
+			r.dueLocked(ent, func() { r.escalate(ctx, ent) })
+		}
 		r.startLocked(func() { r.showRestored(ctx, ent) })
 	case phaseSending:
 		r.resendLocked(ctx, ent)
@@ -230,7 +232,11 @@ func (r *Router) dueLocked(ent *entry, run func()) {
 
 // keyOf is the key of the notice row describes.
 func keyOf(row store.NoticeRow) notice.Key {
-	return notice.Key{Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Limit: row.Limit}
+	return notice.Key{
+		Host: row.Host, Pane: row.Pane, Session: row.Session, Epic: row.Epic, Limit: row.Limit,
+		Design: row.Design, DesignEpic: row.DesignEpic, DesignContract: row.DesignContract,
+		DesignQuestion: row.DesignQuestion, DesignStep: row.DesignStep,
+	}
 }
 
 // rowLocked writes ent's row. A notice without a source, and a Router without a store, have no row. The first write
@@ -354,21 +360,26 @@ func (r *Router) dueIn(d time.Duration) int64 {
 // it told too.
 func rowOf(ent *entry) store.NoticeRow {
 	return store.NoticeRow{
-		ID:          ent.row,
-		Host:        ent.n.Key.Host,
-		Pane:        ent.n.Key.Pane,
-		Session:     ent.n.Key.Session,
-		Epic:        ent.n.Key.Epic,
-		Limit:       ent.n.Key.Limit,
-		State:       ent.n.State,
-		Time:        ent.at,
-		Phase:       ent.phase,
-		Due:         ent.due,
-		DelayServed: ent.delayed,
-		WatchLogged: ent.watchLogged,
-		SourceKind:  ent.n.Source.Kind,
-		Source:      ent.n.Source.Data,
-		Silent:      ent.silent,
-		Told:        ent.n.Told,
+		ID:             ent.row,
+		Host:           ent.n.Key.Host,
+		Pane:           ent.n.Key.Pane,
+		Session:        ent.n.Key.Session,
+		Epic:           ent.n.Key.Epic,
+		Limit:          ent.n.Key.Limit,
+		Design:         ent.n.Key.Design,
+		DesignEpic:     ent.n.Key.DesignEpic,
+		DesignContract: ent.n.Key.DesignContract,
+		DesignQuestion: ent.n.Key.DesignQuestion,
+		DesignStep:     ent.n.Key.DesignStep,
+		State:          ent.n.State,
+		Time:           ent.at,
+		Phase:          ent.phase,
+		Due:            ent.due,
+		DelayServed:    ent.delayed,
+		WatchLogged:    ent.watchLogged,
+		SourceKind:     ent.n.Source.Kind,
+		Source:         ent.n.Source.Data,
+		Silent:         ent.silent,
+		Told:           ent.n.Told,
 	}
 }

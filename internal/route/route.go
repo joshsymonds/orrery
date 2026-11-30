@@ -254,12 +254,15 @@ func (r *Router) Changed(key notice.Key) {
 	}
 }
 
-// Seen forwards seen to the phone. It ends the pending notice for key when that notice was recorded at or before
-// seen. When key has an unread history row, it marks read the rows of key's history at or before seen.
+// Seen forwards seen to the phone, unless key is a design key, which the phone never holds. It ends the pending notice
+// for key when that notice was recorded at or before seen. When key has an unread history row, it marks read the rows
+// of key's history at or before seen.
 func (r *Router) Seen(ctx context.Context, key notice.Key, seen int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.cfg.Phone.Seen(ctx, key, seen)
+	if !isDesign(key) {
+		r.cfg.Phone.Seen(ctx, key, seen)
+	}
 	if ent := r.pending[key]; ent != nil && seen >= ent.at {
 		r.endLocked(ent, None, reasonSeen)
 	}
@@ -392,10 +395,15 @@ func (r *Router) judge(ctx context.Context, ent *entry) {
 	}
 }
 
-// unneeded sends ent to the desk quietly and to the phone silently, at once. Nothing escalates it.
+// unneeded sends ent to the desk quietly and to the phone silently, at once. Nothing escalates it. A design notice
+// goes to the desk quietly and to no phone.
 func (r *Router) unneeded(ctx context.Context, ent *entry, why string) {
 	dn, built := r.buildDesk(ctx, ent)
 	dn.Quiet = true
+	if isDesign(ent.n.Key) {
+		r.designDesk(ctx, ent, dn, built, reasonUnneeded+whyClause(why))
+		return
+	}
 	r.deliver(ctx, ent, dn, built, silent(ent.n.Push), true, reasonUnneeded+whyClause(why))
 }
 
@@ -416,15 +424,47 @@ func (r *Router) hold(ctx context.Context, ent *entry) {
 }
 
 // route sends ent to the desk when the desk is at hand, and away otherwise. clause is added to the reason of the
-// line route writes.
+// line route writes. A design notice is never sent away: it goes to the desk either way, and waits there.
 func (r *Router) route(ctx context.Context, ent *entry, clause string) {
 	atDesk := r.cfg.Desk.Desk() >= r.cfg.Now().Add(-DeskWindow).Unix()
 	dn, built := r.buildDesk(ctx, ent)
+	if isDesign(ent.n.Key) {
+		reason := reasonAway + clause
+		if atDesk {
+			reason = reasonAtDesk + clause
+		}
+		r.designDesk(ctx, ent, dn, built, reason)
+		return
+	}
 	if atDesk && built {
 		r.atDesk(ctx, ent, dn, clause)
 		return
 	}
 	r.deliver(ctx, ent, dn, built, ent.n.Push, false, reasonAway+clause)
+}
+
+// designDesk delivers a design notice: it posts dn to the desk, shows it on Pages and records it in the history, and
+// keeps ent pending until the owner sees it or it changes. It arms no timer, so nothing escalates it, and it hands no
+// push to the phone. A desk notice that failed to build ends ent with reason, and reaches no sink.
+func (r *Router) designDesk(ctx context.Context, ent *entry, dn deskstream.Notice, built bool, reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ent.ended {
+		return
+	}
+	if !built {
+		r.endLocked(ent, None, reason+"; "+reasonDeskFailed)
+		return
+	}
+	ent.phase, ent.due = phaseDesk, 0
+	r.rowLocked(ent)
+	r.cfg.Desk.Post(dn)
+	r.recordHistoryLocked(ctx, ent, dn)
+	if r.cfg.Pages != nil {
+		r.cfg.Pages.Show(ent.n.Key, dn)
+		ent.shown = true
+	}
+	r.lineLocked(ent.n.Key, ent.n.State, Desk, reason)
 }
 
 // atDesk posts the desk notice, shows it on Pages, and arms the escalation that pushes the phone if ent stays unseen.
@@ -558,6 +598,11 @@ func (r *Router) lineLocked(key notice.Key, state, routed, reason string) {
 	if err := r.cfg.Log.Write(line); err != nil {
 		r.cfg.Logger.Error("write notice line", "error", err)
 	}
+}
+
+// isDesign reports whether key is a design key, which names a design's epic, contract, question or step.
+func isDesign(key notice.Key) bool {
+	return key.Design != ""
 }
 
 // viewed reports whether the page views ent's key. Without a Config.Viewing nothing is viewed.

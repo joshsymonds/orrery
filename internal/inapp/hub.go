@@ -47,7 +47,10 @@ func NewHub() *Hub {
 func (h *Hub) Show(key notice.Key, n deskstream.Notice) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	shown := Notice{Key: key, State: n.State, Title: n.Title, Body: n.Body, Block: n.Block, BlockRef: n.BlockRef}
+	shown := Notice{
+		Key: key, State: n.State, Title: n.Title, Body: n.Body, Block: n.Block, BlockRef: n.BlockRef,
+		Message: n.Message,
+	}
 	if _, ok := h.notices[key]; !ok {
 		h.order = append(h.order, key)
 	}
