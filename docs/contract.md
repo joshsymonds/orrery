@@ -380,15 +380,15 @@ Subcommands:
     - `126`: `CMD` is on `PATH` but cannot start after the grant. The grant ends with the run.
     - `1`: the exit status of `CMD` cannot be read.
 - `run status` writes orreryd's pool status to stdout (see [Status](#pools)). It takes no argument and reads no pool files. The layout is these lines:
-  - Each pool in use is a line `NAME (cap N)`. Pools are separated by a blank line.
+  - Each pool in use is a line `NAME on HOST (cap N)`, where `HOST` is the host its definition names. Pools are separated by a blank line. The pools of two hosts that share a name are two pools, each with its own line (see [Pools](#pools)).
   - Each member is a line with its name, its state, and its status: `free`, `granted PROJECT pid PID COMMAND AGE`, `held AGE`, or the last two joined by `; `. `AGE` is the time since the grant or hold, in the largest whole unit: `Ns`, `Nm`, `Nh` or `Nd`. `COMMAND` is empty when the client sent none.
   - The CLI does not print `stopping`. A grant that a hold is stopping shows `granted` on each of its members, and the held member also shows `held`.
   - A `waiters` line introduces the requests waiting for the pool, each as `POSITION  PROJECT  COMMAND  count N  AGE`. The position counts over the whole queue.
-  - `holds outside pools in use` introduces each hold on a member of no pool in use, as `MEMBER held AGE`.
+  - `holds outside pools in use` introduces each hold on a member of no pool of its host in use, as `MEMBER HOST held AGE`. A hold on a member of one host is outside when only another host's pool in use has a member of that name.
   - With no pool in use, the first line is `no pools in use`.
   - Exit statuses: `0` after it writes; `1` when `orreryd` cannot be reached, answers an error, or the output cannot be written, with the reason on stderr; `2` for an argument.
-- `hold [--off] MEMBER` places an owner hold on `MEMBER` through `orreryd`, or with `--off` frees it (see [Owner holds](#owner-holds)). Flags come before `MEMBER`. Success writes nothing. `hold` reads no pool files: `orreryd` alone judges whether `MEMBER` is a name it accepts.
-  - Exit statuses: `0` on success; `1` when `orreryd` refuses or cannot be reached, with the reason on stderr. A refusal includes a malformed name and a `--off` of a member that is not held. `2` for a usage error: any argument count other than one `MEMBER`, or an unknown flag.
+- `hold [--off] [--host HOST] MEMBER` places an owner hold on `MEMBER` of `HOST`'s pools through `orreryd`, or with `--off` frees it (see [Owner holds](#owner-holds)). Without `--host`, the call names no host and the member is of the host the command runs on, which `orreryd` reads from the call (`cmd/orrery.runHoldWith`). Flags come before `MEMBER`. Success writes nothing. `hold` reads no pool files: `orreryd` alone judges whether `MEMBER` and `HOST` are names it accepts.
+  - Exit statuses: `0` on success; `1` when `orreryd` refuses or cannot be reached, with the reason on stderr. A refusal includes a malformed name, a host `orreryd` does not serve, and a `--off` of a member that is not held on that host. `2` for a usage error: any argument count other than one `MEMBER`, `--host` with no value, or an unknown flag.
   - A call that `orreryd` answers `Unavailable`, or that a restart cuts, is sent again for up to 60 seconds (`rpcretry.Window`, `rpcretry.Do`; `cmd/orrery.placeHold`, `cmd/orrery.freeHold`). A hold is idempotent, so a repeat is harmless. After a cut attempt, `--off` counts a later `not_found` answer that says `member not held` as freed (`cmd/orrery.freeHold`).
 - `step resume ID` resumes the step with id `ID` that a usage limit holds (see [Step lifecycle](#step-lifecycle), Usage limit). It calls `Steps.ResumeStep` on `sessions.sock`, beside the daemon socket (`cmd/orrery.runStepWith`). Success writes nothing.
   - Exit statuses: `0` on success; `1` when `orreryd` refuses or cannot be reached, with `orrery step: MESSAGE` on stderr, where `MESSAGE` is the Connect message, such as `failed_precondition: step is not limited` (`cmd/orrery.notLimitedMessage`, `cmd/orrery.isNotLimited`, `cmd/orrery.refuseStep`); `2` for a usage error, which is any argument list other than `resume ID`, `status ID` or the `check` form below (`cmd/orrery.runStepWith`, `cmd/orrery.parseStep`).
@@ -1949,6 +1949,8 @@ Each refusal is written `<file>: <test>: <rule>`, or `<file>: <rule>` when it na
 
 How members are chosen and granted is in [Pool members](#pool-members).
 
+Pools are kept per host. A pool is named by the host its definition names (its `host` key, see [Pool files](#pool-files)) and its name, so the pools of two hosts are two pools, each with its own members, grants, holds, member states and waiters, even when they share a name and member names. Each host's machine file defines its own pools, such as a `gate` pool on every host with members `gate-1` and up: the controller's `gate` and an agent's `gate` are two pools, and the member `gate-1` of one is not the `gate-1` of the other (`grants.Broker`, `grants.Member`). A request names each pool it needs by name alone, and the pool it gets is the one of that name among its own definitions, on the host that definition names.
+
 `Acquire` takes these fields:
 
 | Field | Meaning |
@@ -1970,7 +1972,7 @@ A new request, with no `grant_id`:
 
 | Connect code | When |
 |---|---|
-| `failed_precondition` | a needed pool whose host is not `orreryd`'s host; a needed pool defined differently from the pool of that name in use; a needed pool that shares a member with another pool in use |
+| `failed_precondition` | a needed pool on a host the request may not use: a request may use the pools of `orreryd`'s own host, and a request from a host that `hosts.toml` names may use that host's pools too (`grants.Broker.admitsLocked`); a needed pool defined differently from the pool of its host and name in use; a needed pool that shares a member with another pool of its host in use. A pool of another host refuses nothing, whatever its definition and members |
 | `invalid_argument` | a request with no needs; a need for a pool the request does not define; a need whose `count` is below 1, above the pool's cap, or above its member count; a `client_pid` below 1 |
 | `not_found` | a `grant_id` that `orreryd` did not keep for that `client_pid` |
 | `unavailable` | `orreryd` has no store; its restore at start failed; or `orreryd` is shutting down |
@@ -1989,24 +1991,24 @@ Status:
 
 `Status` reads the broker and changes nothing. Its answer has these parts:
 
-- `pools` holds each pool in use, sorted by name. A pool is in use while a request queues for it, a grant holds one of its members, or a member command runs for it. Each pool has its `cap`, its `members` in declared order, and its `waiters`.
-- Each member has its `name`, its `state` (see [Pool members](#pool-members)), its `holder` when a grant holds it, and `held_since`, the unix seconds of its owner hold, or 0. A held member reports its own state. Plan reads it as `unavailable`, as [Owner holds](#owner-holds) says.
+- `pools` holds each pool in use, sorted by name, then by host. A pool is in use while a request queues for it, a grant holds one of its members, or a member command runs for it. Each pool has its `host`, its `cap`, its `members` in declared order, and its `waiters`.
+- Each member has its `name`, its `state` (see [Pool members](#pool-members)), its `holder` when a grant holds it, and `held_since`, the unix seconds of its owner hold on its pool's host, or 0. A held member reports its own state. Plan reads it as `unavailable`, as [Owner holds](#owner-holds) says.
 - A `holder` has the grant's `grant_id`, `project`, `client_pid`, `command` (the argv, empty when none was sent), `since` (the unix seconds the grant was stored), and `stopping`, which is true while a hold stops the grant.
 - Each waiter has its `position` in the whole queue, counted from 1, its `project`, its `command`, its `count` of members for this pool, and its `since`, the unix seconds it first queued. A requeued request keeps its first `since`.
-- `holds` lists every owner hold, sorted by member, with `member` and `since`. It covers holds on members of no pool in use.
+- `holds` lists every owner hold, sorted by member, then by host, with `member`, `host` and `since`. It covers holds on members of no pool in use.
 
 The CLI (`orrery run status`), the tree's pools view and the phone's Pools calls show this answer. Their forms are in [orrery](#orrery), [Tree keys](#tree-keys) and [Phone API](#phone-api).
 
 Restart:
 
 - On shutdown, the Pools broker closes before the session socket closes. Each open `Acquire` ends `unavailable`, and each stored grant stays for the next start. Member commands in flight are cancelled.
-- At start, `orreryd` restores the holds, then the stored grants, before it serves Pools. A grant whose `client_pid` has no process, and which names no holder that is alive, is ended in the store at once (`grants.Broker.lasts`, `grants.Broker.Restore`). A process is gone when a signal 0 to its pid fails with ESRCH. Each other grant keeps its members, and waits for its client or its holder to reclaim it. Its pools come back into use, and the restore runs no status: a member's status runs once a request waits on its pool (`grants.Broker.startStatusesLocked`). `orreryd` gives the broker that holder check: a holder is alive while it holds its session lock, `holder.lock` in its directory, which it takes before it starts its child and keeps for its life, so a holder whose child has started before its pids record is written still counts (`cmd/orreryd.sessionHost.startBroker`, `cmd/orreryd.holderLives`). Member commands keep these rules: the ones in flight are cancelled at shutdown, and no status runs for a pool's members when the pool comes into use at start (`grants.Broker.Close`).
+- At start, `orreryd` restores the holds, then the stored grants, before it serves Pools. A hold stored before holds named a host (migration `00158_pool_hosts.sql`) held its member in every host's pool: the restore stores it as a hold on that member for `orreryd`'s own host and for each host `hosts.toml` names, with its first `since`, and removes it, so it keeps holding the member wherever the broker grants it (`grants.Broker.nameUnhostedHolds`, `store.Store.NameUnhostedHolds`). The restore writes nothing when no hold lacks a host. A grant whose `client_pid` has no process, and which names no holder that is alive, is ended in the store at once (`grants.Broker.lasts`, `grants.Broker.Restore`). A process is gone when a signal 0 to its pid fails with ESRCH. Each other grant keeps its members, and waits for its client or its holder to reclaim it. Its pools come back into use, and the restore runs no status: a member's status runs once a request waits on its pool (`grants.Broker.startStatusesLocked`). `orreryd` gives the broker that holder check: a holder is alive while it holds its session lock, `holder.lock` in its directory, which it takes before it starts its child and keeps for its life, so a holder whose child has started before its pids record is written still counts (`cmd/orreryd.sessionHost.startBroker`, `cmd/orreryd.holderLives`). Member commands keep these rules: the ones in flight are cancelled at shutdown, and no status runs for a pool's members when the pool comes into use at start (`grants.Broker.Close`).
 - A kept grant whose client has no process and which names no live holder ends when its client's or its holder's exit watch signals, and so does a stopped grant's requeued request that waits for its client and names no live holder. Neither waits for a tick (`grants.Broker.watchLocked`, `grants.Broker.endIfDeadLocked`).
 - If the restore fails, `orreryd` logs the error, and Pools refuses every call as `unavailable` until `orreryd` restarts. No grant is made from a partly restored broker.
 
 #### Pool members
 
-A pool in use has a state for each member:
+A pool in use has a state for each member. The pools of two hosts are two pools (see [Pools](#pools)), so a member of one host's pool has its own state, grant and hold apart from the member of its name on another host.
 
 | State | Meaning |
 |---|---|
@@ -2050,12 +2052,12 @@ A change to the broker runs the pass again: a request queues or leaves, a member
 
 #### Owner holds
 
-An owner hold keeps a member out of every grant until it is freed. A hold names a member only. It applies to that member wherever the member's pool is defined, and it can name a member of no pool in use.
+An owner hold keeps a member of a host out of every grant until it is freed. A hold names a member and the host whose pools it belongs to. It applies to that member in whichever pool of that host defines it, it leaves the member of its name on another host alone, and it can name a member of no pool in use.
 
-- `Hold` takes a member name of the form `[A-Za-z0-9][A-Za-z0-9._-]*`. Hold of a member that is already held succeeds and keeps the first hold's time.
-- `Free` ends the hold on a member. `Free` of a member that is not held is `not_found`.
-- A held member is never reserved or granted, in any pool in use. Plan reads it as `unavailable`, so the grant order passes it over (see [Pool members](#pool-members)). Its state in Status stays its own.
-- A hold on a member of no pool in use is accepted. It applies once that member's pool comes into use, and it outlives the pool's being forgotten.
+- `Hold` takes a member name of the form `[A-Za-z0-9][A-Za-z0-9._-]*`, and a `host`. An empty `host` names the host the call comes from: the host a hosts.toml agent forwards the call for, or `orreryd`'s own host for a call made on `orreryd`'s machine, which the session socket stamps with the controller's orrery name or none (`enginehost.poolService.holdHost`, `grants.Broker.Hold`). A `host` that is neither `orreryd`'s own nor one `hosts.toml` names is `invalid_argument`, since no pool of it is ever granted (`grants.ErrBadHost`). Hold of a member that is already held on that host succeeds and keeps the first hold's time.
+- `Free` ends the hold on a member of a host, which it names as `Hold` does. `Free` of a member that is not held on that host is `not_found`.
+- A held member is never reserved or granted, in any pool of its host in use. Plan reads it as `unavailable`, so the grant order passes it over (see [Pool members](#pool-members)). Its state in Status stays its own.
+- A hold on a member of no pool in use is accepted. It applies once that member's pool on its host comes into use, and it outlives the pool's being forgotten.
 - Each hold is stored in the `holds` table before it takes effect (see [Holds in the store](#holds-in-the-store)). At start, `orreryd` restores the holds before the grants, so a restored grant that holds a held member is stopping from its restore.
 
 | Call | Connect code | When |
@@ -2063,7 +2065,8 @@ An owner hold keeps a member out of every grant until it is freed. A hold names 
 | `Status` | `unavailable` | `orreryd` has no store, or its restore at start failed |
 | `Hold`, `Free` | `unavailable` | the same, or the broker has closed at shutdown |
 | `Hold`, `Free` | `invalid_argument` | a member name outside the pattern |
-| `Free` | `not_found` | the member is not held |
+| `Hold` | `invalid_argument` | a host that is neither `orreryd`'s own nor one `hosts.toml` names |
+| `Free` | `not_found` | the member is not held on that host |
 | `Hold`, `Free` | `internal` | a store write fails |
 
 A hold on a granted member stops that grant:
@@ -2391,14 +2394,14 @@ Each file holds `[pools.NAME]` tables. Every table has all nine keys below, and 
 
 | Key | Type | Meaning |
 |---|---|---|
-| `host` | string | the machine that owns the pool. `orreryd` refuses a pool whose `host` is not its own host name |
+| `host` | string | the machine that owns the pool. `orreryd` grants a pool of its own host name, and a pool of a host `hosts.toml` names to a request from that host, and refuses any other. The pools of two hosts are two pools, even when they share a name and member names (see [Pools](#pools)) |
 | `cap` | integer, 1 or more | the most members one project may hold from the pool at once |
 | `members` | array of strings | the member names. The list may not be empty, and may not repeat a name |
 | `wake`, `status`, `admit` | array of strings | the argv of each member command, run without a shell. The first element is the program and the rest are its arguments. The list may not be empty, and no element may be empty |
 | `wake_limit`, `status_limit`, `admit_limit` | integer seconds, 1 or more | how long the matching command may run |
 
 - A pool name matches `[a-z][a-z0-9_]*`. A member name matches `[A-Za-z0-9][A-Za-z0-9._-]*`.
-- A member belongs to one pool. `orrery run` refuses a run whose merged files put one member in two pools.
+- A member belongs to one pool of its host. `orrery run` refuses a run whose merged files put one member in two pools.
 - Keys match exactly. A file with an unknown key, an unknown table, or a missing required key is refused.
 - A project file may also hold a `[gates]` table, which [Gate files](#gate-files) defines. Here it is refused only when `gates` is not a table. The machine file's `[gates]` table is not read for gates. A project file may also hold `[[reviewers]]` tables, which [Reviewers](#reviewers) defines. The pool reader passes that table in either file, and only the project file's is read, by `reviewers.Project`. A project file may also hold a `[migrations]` table, whose `goose` key names the directory of the project's goose SQL migrations from the repository's root: a string that is not blank, relative, written clean and inside the repository. The pool and gate readers pass that table, and `enginehost.ParseProjectMigrations` refuses any other key under it and a value of any other form. It is read from a commit, never the working tree (see **Migration collisions.** under [Release](#release)).
 - `orrery run` merges the two files. A pool defined the same way in both is kept once. A pool defined differently in the two files refuses the run with exit 78.
@@ -2961,27 +2964,29 @@ The `grants` and `grant_members` tables (migration `00007_grants.sql`, and the `
 | `command` | `TEXT` | the argv of the grant's command as a JSON array, `[]` when the client sent none. Default `'[]'`, so a row added before migration `00008_holds.sql` reads `[]` |
 | `holder` | `TEXT` | the holder directory the grant lasts with, as its request named it; `""` when it names none. Default `''`, so a row added before migration `00015_step_readopt.sql` reads `""` |
 
-`grant_members` has these columns:
+`grant_members` (keyed by host since migration `00158_pool_hosts.sql`) has these columns:
 
 | Column | Type | Meaning |
 |---|---|---|
-| `member` | `TEXT`, primary key | the member's name |
+| `host` | `TEXT` | the host the member's pool definition names. A row stored before migration `00158_pool_hosts.sql` takes the host its grant's `pools` JSON gives its pool, or `''` when the JSON names no such pool |
+| `member` | `TEXT` | the member's name |
 | `grant_id` | `TEXT` | the grant the member belongs to |
 | `pool` | `TEXT` | the pool the member belongs to |
 | `position` | `INTEGER` | the member's place in its grant, counted from 0 |
 
-The primary key of `grant_members` is the member's name, so a member is in at most one stored grant. The store also refuses a grant that includes a member a live grant already has.
+The primary key of `grant_members` is the host and the member's name together, so a member of a host is in at most one stored grant, and the member of one name on two hosts, two members of two pools, can be in two (see [Pools](#pools)). The store also refuses a grant that includes a member of a host a live grant already has (`store.Store.AddGrant`). A restore reads each member's pool from its grant's `pools` JSON, by the member's `pool` name (`grants.Broker.holdRowLocked`).
 
 #### Holds in the store
 
-The `holds` table (migration `00008_holds.sql`) has one row per owner hold (see [Owner holds](#owner-holds)):
+The `holds` table (migration `00008_holds.sql`, keyed by host since `00158_pool_hosts.sql`) has one row per owner hold (see [Owner holds](#owner-holds)):
 
 | Column | Type | Meaning |
 |---|---|---|
-| `member` | `TEXT`, primary key | the held member's name |
+| `host` | `TEXT` | the host whose pool the member belongs to. `''` for a hold stored before migration `00158_pool_hosts.sql`, which held its member in every host's pool until the next start names it (see Restart under [Pools](#pools)) |
+| `member` | `TEXT` | the held member's name |
 | `since` | `INTEGER` | unix seconds when the hold was placed |
 
-`orreryd` reads the table at start, before it reads the grants. A hold is stored before it takes effect, and freeing one deletes its row.
+The primary key is the host and the member's name together. `orreryd` reads the table at start, before it reads the grants. A hold is stored before it takes effect, and freeing one deletes its row.
 
 #### Pending notices in the store
 
@@ -3557,12 +3562,12 @@ The tree lists the active projects first. A project is quiet when none of its pa
 
 `X` and `D` archive Claude panes before they close (see [Archive](#archive)).
 
-`p` replaces the tree with the pools view, which reads the same status as [Status](#pools). For each pool in use it shows the pool's name and cap, then each member in declared order, then the requests waiting for the pool under `waiting`. The holds on members of no pool in use follow under `holds`. A member row shows its name, its state, a status word, its holder's project and command, and the age of its hold or grant. The status word is `held` when a hold keeps the member, `free` when no grant holds it, `stopping` when its grant is being stopped by a hold on another member, and `granted` otherwise.
+`p` replaces the tree with the pools view, which reads the same status as [Status](#pools). For each pool in use it shows the pool's name, `on HOST` and its cap, then each member in declared order, then the requests waiting for the pool under `waiting`. The holds on members of no pool of their host in use follow, under `holds on HOST` for each host they hold a member of. A member row is the member of its pool's host, so the pools of two hosts that share member names show each member as its own row. A member row shows its name, its state, a status word, its holder's project and command, and the age of its hold or grant. The status word is `held` when a hold keeps the member, `free` when no grant holds it, `stopping` when its grant is being stopped by a hold on another member, and `granted` otherwise.
 
 In the pools view:
 
 - `j` and `k` (or `down` and `up`) move the cursor over the member rows and the hold rows.
-- `h` holds the member under the cursor, or frees it when it is held. A failed call shows its error on the status line.
+- `h` holds the member under the cursor on its row's host, or frees it when it is held. A failed call shows its error on the status line.
 - `p` returns to the tree. `?` shows help, and `q` or `Esc` closes the tree.
 - Every other key does nothing.
 
@@ -4053,8 +4058,8 @@ Example `Host.Status` answer, shown as JSON. Every value is synthetic:
   - A run whose action fails is `unavailable` with the failure's reason as the message, and records nothing, so a later run of the same token runs the action again.
   - A run whose action succeeded but whose pane lookup then failed is `unavailable` with the failure's reason as the message. It keeps the action's target, so a later run of the same token runs no action and looks the pane up again.
 - `PoolsStatusResponse` is the answer of `Pools.Status` (see [Status](#pools)): the same pools, members, waiters and holds, with one difference. A holder carries only `project`, `command`, `since` and `stopping`, and never a `grant_id` or `client_pid`. A member no grant holds has no `holder`.
-- `PoolsHoldResponse` and `PoolsFreeResponse` have no fields. `Pools.Hold` and `Pools.Free` answer as orreryd does (see [Owner holds](#owner-holds)), with the errors below. `Pools` has no `Acquire`, so the phone holds no grant. Each `Pools` call is forwarded to orreryd under the 10-second control deadline.
-- The pane list's `Pools` button opens the phone's Pools screen, and back returns to the pane list. The screen shows each pool: each member with its state, then `granted` with the project, command, age and, when set, `stopping`, or `held` with its age, or `free`, and a Hold or Free action for the member. Each waiter shows `#` and its position, project, command and `needs N`. The holds on members of no pool in use are listed under `Holds outside any pool`, each with a Free action. A failed read shows `could not load pools` with a Retry action, and a failed action shows `could not hold NAME` or `could not free NAME`.
+- `PoolsHoldRequest` and `PoolsFreeRequest` carry the `member` and its `host`, as each pool and hold of the Status answer names it. `serve` forwards both, and an empty `host` names `orreryd`'s own host, since `serve` calls from `orreryd`'s machine. `PoolsHoldResponse` and `PoolsFreeResponse` have no fields. `Pools.Hold` and `Pools.Free` answer as orreryd does (see [Owner holds](#owner-holds)), with the errors below. `Pools` has no `Acquire`, so the phone holds no grant. Each `Pools` call is forwarded to orreryd under the 10-second control deadline.
+- The pane list's `Pools` button opens the phone's Pools screen, and back returns to the pane list. The screen shows each pool, headed by its name with `on HOST` and its member count: each member with its state, then `granted` with the project, command, age and, when set, `stopping`, or `held` with its age, or `free`, and a Hold or Free action for the member of that pool's host. Each waiter shows `#` and its position, project, command and `needs N`. The holds on members of no pool of their host in use are listed under `Holds outside any pool`, each with `on HOST` and a Free action. A failed read shows `could not load pools` with a Retry action, and a failed action shows `could not hold NAME on HOST` or `could not free NAME on HOST`.
 
 #### Conversation stream
 
@@ -4698,3 +4703,5 @@ orrery migrations archive the history they remove, and this change is not additi
 orrery capture-file refusal names what is possible, and this change is not additive: the guard's refusal of a changed capture file reads `capture file changed: a Requirement's capture runs this file, so the task leaves it as it is; if the capture itself must change, the planner changes that Requirement's evidence with amend_evidence`, where it read `capture file changed` alone (see **The guard.** under [Task builds](#task-builds)). No table, column or wire name changes.
 
 orrery pane questions by host added, additively: `host` on `NotNowRequest` (6), `BringBackRequest` (6) and `DeclineRequest` (5) of `orrery.v1.Control` and of `orrery.engine.v1.Engine`, which names the host of a pane call, and empty the controller's own; migration `00156_put_off_host.sql`, which adds `host` to the primary key of `put_off_questions`; and the agent's `decline-pane` op, with its refusal codes `question-not-open` and `pane-in-mode` (see **Put-off calls** and **Decline.** under [Session control socket](#session-control-socket)). A call that names no host reads the controller's own panes, as every call did before. No existing name or value changes.
+
+orrery pools per host, and this change is not additive: the grants broker keeps a pool by the host its definition names and its name, so the pools of two hosts are two pools, each with its own members, grants, holds, states and waiters, where it kept one pool per name for every host and refused any request whose definition of that name differed from the one in use, such as the controller's `gate` while an agent's `gate` was in use (see [Pools](#pools)). Owner holds name a host: a hold holds the member of that host's pools alone, where it held the member of its name in every pool (see [Owner holds](#owner-holds)). `orrery run status` writes each pool as `NAME on HOST (cap N)` and each outside hold as `MEMBER HOST held AGE`, where it wrote `NAME (cap N)` and `MEMBER held AGE`, and the tree's pools view and the phone's Pools screen show each pool's host. Added additively: `host` on `PoolStatus` (5), `PoolHold` (3), `PoolsHoldRequest` (2) and `PoolsFreeRequest` (2) of `orrery.engine.v1.Pools` and of `orrery.v1.Pools`, and the `--host` flag of `orrery hold`. Migration `00158_pool_hosts.sql` adds `host` to the primary keys of `grant_members` and `holds`: a stored grant member takes the host its grant's pools give its pool, and a stored hold, which held its member everywhere, is held on `orreryd`'s own host and each `hosts.toml` host at the next start. A call that names no host holds a member of the host it comes from.

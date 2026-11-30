@@ -30,6 +30,7 @@ private const val PANES_PATH = "/orrery.v1.Panes/List"
 private const val EPICS_LIST_PATH = "/orrery.v1.Epics/List"
 private const val POOLS_STATUS_PATH = "/orrery.v1.Pools/Status"
 private const val POOL = "example-pool"
+private const val POOL_HOST = "example-host"
 private const val MEMBER = "example-member-1"
 
 @RunWith(RobolectricTestRunner::class)
@@ -61,6 +62,7 @@ class MainActivityPoolsTest {
                 .addPools(
                     PoolStatus.newBuilder()
                         .setName(POOL)
+                        .setHost(POOL_HOST)
                         .setCap(1)
                         .addMembers(PoolMemberStatus.newBuilder().setName(MEMBER).setState("awake")),
                 )
@@ -111,7 +113,7 @@ class MainActivityPoolsTest {
     private fun openPools() {
         awaitNode(hasTestTag("convo:pane:example-host:%1"))
         composeRule.tapInboxAction("open-pools")
-        awaitNode(hasTestTag("pool:$POOL"))
+        awaitNode(hasTestTag("pool:$POOL_HOST:$POOL"))
     }
 
     @Test
@@ -132,7 +134,7 @@ class MainActivityPoolsTest {
         controller.get().onBackPressedDispatcher.onBackPressed()
 
         awaitNode(hasTestTag("convo:pane:example-host:%1"))
-        assertAbsent(hasTestTag("pool:$POOL"))
+        assertAbsent(hasTestTag("pool:$POOL_HOST:$POOL"))
     }
 
     @Test
@@ -143,6 +145,6 @@ class MainActivityPoolsTest {
         composeRule.onNodeWithTag("title-back").performClick()
 
         awaitNode(hasTestTag("convo:pane:example-host:%1"))
-        assertAbsent(hasTestTag("pool:$POOL"))
+        assertAbsent(hasTestTag("pool:$POOL_HOST:$POOL"))
     }
 }
