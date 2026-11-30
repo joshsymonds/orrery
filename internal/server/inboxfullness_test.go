@@ -1,7 +1,10 @@
 package server_test
 
 import (
+	"context"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,27 +33,36 @@ type queuedItem struct {
 }
 
 // seedInbox writes a store at a temporary path with each of reports stored as its host's last report and each of items
-// queued, and returns the path.
+// queued, and returns the path. The store is a copy of an image that holds the same reports and items, which the test
+// binary makes once for each set.
 func seedInbox(t *testing.T, reports []storedReport, items []queuedItem) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	storetest.Seed(t, path)
-	s, err := store.Open(t.Context(), path, storetest.NoSync())
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	for _, report := range reports {
-		saveReport(t, s, report)
-	}
-	for _, item := range items {
-		if _, err = s.QueueWork(t.Context(), item.host, inboxKind, []byte("synthetic-work"), item.queued); err != nil {
-			t.Fatalf("QueueWork for %s: %v", item.host, err)
+	storetest.SeedFilled(t, path, inboxKey(t, reports, items), func(ctx context.Context, s *store.Store) error {
+		if err := reportFill(t, reports)(ctx, s); err != nil {
+			return err
 		}
-	}
-	if err = s.Close(); err != nil {
-		t.Fatalf("Close store: %v", err)
-	}
+		for _, item := range items {
+			if _, err := s.QueueWork(ctx, item.host, inboxKind, []byte("synthetic-work"), item.queued); err != nil {
+				return fmt.Errorf("QueueWork for %s: %w", item.host, err)
+			}
+		}
+		return nil
+	})
 	return path
+}
+
+// inboxKey returns the key of the store image of seedInbox: the reports, then each queued item's host and the unix
+// nanosecond it was queued at. Calls that store the same reports and items share a key.
+func inboxKey(t *testing.T, reports []storedReport, items []queuedItem) string {
+	t.Helper()
+	var key strings.Builder
+	key.WriteString("server inbox ")
+	key.WriteString(reportsKey(t, reports))
+	for _, item := range items {
+		fmt.Fprintf(&key, "\nqueued %s %d", item.host, item.queued.UnixNano())
+	}
+	return key.String()
 }
 
 // TestInboxFullnessHostEntryFields answers Host.Status over five hosts.toml hosts, against a store that holds their

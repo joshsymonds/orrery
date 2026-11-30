@@ -103,15 +103,21 @@ func saveReport(t *testing.T, s *store.Store, report storedReport) {
 func seedReports(t *testing.T, reports ...storedReport) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "orrery.db")
-	storetest.SeedFilled(t, path, reportsKey(t, reports), func(ctx context.Context, s *store.Store) error {
+	storetest.SeedFilled(t, path, reportsKey(t, reports), reportFill(t, reports))
+	return path
+}
+
+// reportFill returns the fill that stores each of reports as its host's last report, for storetest.SeedFilled.
+func reportFill(t *testing.T, reports []storedReport) func(context.Context, *store.Store) error {
+	t.Helper()
+	return func(ctx context.Context, s *store.Store) error {
 		for _, report := range reports {
 			if err := s.SaveHostReport(ctx, report.host, report.heard, heartbeatBytes(t, report)); err != nil {
 				return fmt.Errorf("SaveHostReport of %s: %w", report.host, err)
 			}
 		}
 		return nil
-	})
-	return path
+	}
 }
 
 // reportsKey returns the key of the store image of reports: each host, the unix nanosecond it was heard at, and the
