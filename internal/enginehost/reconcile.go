@@ -237,8 +237,8 @@ func (m *Manager) watchHost(ctx context.Context, held placedHost, changed <-chan
 	go m.watchReach(ctx, held, changed)
 }
 
-// watchReach waits for each change of held's reach, and reconciles the host whenever it reads reachable. It ends when ctx
-// ends.
+// watchReach waits for each change of held's reach, and reconciles the host whenever it reads reachable. Once that
+// reconcile is done, it resumes each row pending on the host (see resumeHostBacks). It ends when ctx ends.
 func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-chan struct{}) {
 	defer m.watchers.Done()
 	for {
@@ -251,6 +251,7 @@ func (m *Manager) watchReach(ctx context.Context, held placedHost, changed <-cha
 		reachable, changed = held.host.Reach()
 		if reachable {
 			m.reconcileReachable(ctx, held)
+			m.resumeHostBacks(ctx, held)
 		}
 	}
 }

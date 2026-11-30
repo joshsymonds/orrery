@@ -39,10 +39,25 @@ func (l lostExit) changes() store.EngineChanges {
 	return store.EngineChanges{State: &l.class.state, Question: &question, Reason: &l.class.reason}
 }
 
-// settleLoss tells the owner of row, the session of a lost exit, its state and reason in class. It is the one place a
-// loss notice is sent, so a recovery that replaces the notice is made here. A step is told nothing (see tellOwner).
-func (m *Manager) settleLoss(ctx context.Context, row store.EngineRow, class lossClass) {
-	m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
+// settleLoss tells the owner of row, the session of a lost exit that live ran, its state and reason in class. It is the
+// one place a loss notice is sent, so a recovery that replaces the notice is made here. A step is told nothing (see
+// tellOwner). A session whose turn was working, and that resumable accepts, is interrupted by its host's absence: when
+// the host reads reachable now, it is resumed once live's pump has ended. Otherwise it is held pending on the host
+// until the host's reach returns (see holdHostBack), and the owner is told of the interruption now.
+func (m *Manager) settleLoss(ctx context.Context, live *liveSession, row store.EngineRow, class lossClass) {
+	place, err := m.hostOf(row)
+	if class.state != stateInterrupted || err != nil || !m.resumable(ctx, row) {
+		m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
+		return
+	}
+	reachable, changed := place.host.Reach()
+	if !reachable {
+		m.holdHostBack(ctx, place, row, changed)
+		m.notify(ctx, row.ID, row.Dir, class.state, class.reason)
+		return
+	}
+	m.resumes.Add(1)
+	go m.resumeAfterPump(context.WithoutCancel(ctx), live.done, place, row)
 }
 
 // LossChoice is what a LossJudge decides to do with a lost session.
