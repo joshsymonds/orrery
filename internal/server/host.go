@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -113,9 +114,13 @@ func (s hostServer) Status(
 }
 
 // hostEntries returns the status of each host: the controller's first, then each of s.hosts in order, each remote host
-// from its stored report. No host is asked, so the answer waits on no host.
+// from its stored report and its untaken inbox items. No host is asked, so the answer waits on no host.
 func (s hostServer) hostEntries(ctx context.Context) ([]*v1.HostEntry, error) {
 	reports, err := hostReports(ctx, s.reader)
+	if err != nil {
+		return nil, err
+	}
+	inbox, err := hostInbox(ctx, s.reader)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +128,7 @@ func (s hostServer) hostEntries(ctx context.Context) ([]*v1.HostEntry, error) {
 	entries := make([]*v1.HostEntry, 0, len(s.hosts)+1)
 	entries = append(entries, s.controllerEntry())
 	for _, client := range s.hosts {
-		entries = append(entries, remoteEntry(client.Name(), reports, now))
+		entries = append(entries, remoteEntry(client.Name(), reports, inbox, now))
 	}
 	return entries, nil
 }
@@ -140,12 +145,25 @@ func (s hostServer) controllerEntry() *v1.HostEntry {
 	return entry
 }
 
-// remoteEntry returns the entry of the host named name from its stored report in reports, judged at now. A host with
-// no report has heard 0, is unreachable, and has both percents 0. Otherwise the entry carries the unix seconds the
-// host was heard at and the percents it last reported, which an offline host keeps. It is reachable while
-// fleetctl.Online counts the host as heard.
-func remoteEntry(name string, reports map[string]storedHost, now time.Time) *v1.HostEntry {
+// remoteEntry returns the entry of the host named name from its stored report in reports and its untaken inbox items
+// in inbox, judged at now. A host with no report has heard 0, is unreachable, and has both percents 0. Otherwise the
+// entry carries the unix seconds the host was heard at and the percents it last reported, which an offline host keeps.
+// It is reachable while fleetctl.Online counts the host as heard, and waiting while it is reachable and its oldest
+// untaken item was queued over fleetctl.WaitingAfter ago. Its queued count and oldest age come from inbox whether or
+// not the host has a report, and an offline host keeps them.
+func remoteEntry(
+	name string,
+	reports map[string]storedHost,
+	inbox map[string]store.InboxStat,
+	now time.Time,
+) *v1.HostEntry {
 	entry := &v1.HostEntry{Name: name}
+	var age time.Duration
+	if stat, ok := inbox[name]; ok {
+		age = inboxAge(stat, now)
+		entry.InboxQueued = untakenCount(stat.Untaken)
+		entry.InboxOldestAge = int64(age / time.Second)
+	}
 	report, ok := reports[name]
 	if !ok {
 		return entry
@@ -154,7 +172,42 @@ func remoteEntry(name string, reports map[string]storedHost, now time.Time) *v1.
 	entry.MemoryPercent = report.heartbeat.GetMemoryPercent()
 	entry.Heard = report.heard.Unix()
 	entry.Reachable = fleetctl.Online(report.heard, now)
+	entry.Waiting = entry.Reachable && age > fleetctl.WaitingAfter
 	return entry
+}
+
+// inboxAge returns how long before now the oldest untaken item of stat was queued. An item whose queue time is after
+// now, as after the clock steps back, is 0 old.
+func inboxAge(stat store.InboxStat, now time.Time) time.Duration {
+	return max(0, now.Sub(stat.FirstQueued))
+}
+
+// untakenCount returns n, a host's untaken item count, as the uint32 a HostEntry carries. A count above the uint32
+// range is the largest uint32.
+func untakenCount(n int) uint32 {
+	if n < 0 {
+		return 0
+	}
+	if int64(n) > math.MaxUint32 {
+		return math.MaxUint32
+	}
+	return uint32(n)
+}
+
+// hostInbox returns the untaken inbox items of each host that has any, by the host's name. A nil reader, and a store
+// that is unavailable, hold no items, as they hold no report. Any other failed read is an error.
+func hostInbox(ctx context.Context, reader *store.Reader) (map[string]store.InboxStat, error) {
+	if reader == nil {
+		return make(map[string]store.InboxStat), nil
+	}
+	stats, err := reader.InboxStats(ctx)
+	if errors.Is(err, store.ErrUnavailable) {
+		return make(map[string]store.InboxStat), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read inbox stats: %w", err)
+	}
+	return stats, nil
 }
 
 // hostReports returns the stored report of each host the store holds, by the host's name. A nil reader, and a store

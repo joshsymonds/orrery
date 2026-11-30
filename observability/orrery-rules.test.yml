@@ -172,3 +172,31 @@ tests:
               severity: "warning"
             exp_annotations:
               summary: "An orrery process (orrery-serve) has used 0.50 CPU cores for 15 minutes."
+
+  # The oldest untaken inbox item of gnomon is 301 s old and fires; kestrel's is 300 s old and does not, since the rule
+  # is over 300 s. Each host's series is observed only while the host is online.
+  - interval: 1m
+    input_series:
+      - series: 'orrery_host_inbox_oldest_age_seconds{job="orreryd", instance="gnomon:9464", host="gnomon"}'
+        values: '301x10'
+      - series: 'orrery_host_inbox_oldest_age_seconds{job="orreryd", instance="kestrel:9464", host="kestrel"}'
+        values: '300x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OrreryHostInboxBehind
+        exp_alerts:
+          - exp_labels:
+              job: "orreryd"
+              instance: "gnomon:9464"
+              host: "gnomon"
+              severity: "warning"
+            exp_annotations:
+              summary: "Host gnomon has had work waiting in its inbox for over 5 minutes."
+
+  # A host with no series raises nothing. An offline or never-heard host has no series, so none is given here.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OrreryHostInboxBehind
+        exp_alerts: []
