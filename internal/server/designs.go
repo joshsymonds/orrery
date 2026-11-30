@@ -28,10 +28,12 @@ const designStageUnavailable = "design stage service unavailable"
 
 // designsServer answers orrery.v1.Designs. List and Get read the store reader. A nil reader answers them unavailable.
 // Answer forwards to stage with no caller headers, so orreryd records the owner as the maker, and answers the answer
-// orreryd stored. Say forwards to stage with no caller headers, and answers the thread line orreryd stored. Continue
-// forwards to stage with no caller headers, and answers the design read from the reader with the session orreryd
-// names. A nil stage answers Answer, Say and Continue unavailable. Each forwarded call runs under
-// timeout and is retried only while rpcretry.NeverConnected accepts its error, as the contract commands are.
+// orreryd stored. Dispose forwards the owner's disposition of a ledger item to stage, as the owner through serve, with
+// no caller headers, and answers the item orreryd stored. Say forwards to stage with no caller headers, and answers the
+// thread line orreryd stored. Continue forwards to stage with no caller headers, and answers the design read from the
+// reader with the session orreryd names. A nil stage answers Answer, Dispose, Say and Continue unavailable. Each
+// forwarded call runs under timeout and is retried only while rpcretry.NeverConnected accepts its error, as the
+// contract commands are.
 type designsServer struct {
 	orreryv1connect.UnimplementedDesignsHandler
 	reader  *store.Reader
@@ -62,6 +64,30 @@ func (d designsServer) Answer(
 	}
 	return connect.NewResponse(&orreryv1.DesignsAnswerResponse{
 		Answer: reply.Msg.GetQuestion().GetAnswer(),
+	}), nil
+}
+
+// Dispose forwards the owner's disposition of a ledger item of a design to orreryd, as the owner through serve, with
+// the design, item, disposition, reason and boundary the request gives, and answers the item orreryd stored.
+func (d designsServer) Dispose(
+	ctx context.Context,
+	req *connect.Request[orreryv1.DesignsDisposeRequest],
+) (*connect.Response[orreryv1.DesignsDisposeResponse], error) {
+	var reply *connect.Response[enginev1.DisposeResponse]
+	err := d.forwardStage(ctx, func(ctx context.Context, stage enginev1connect.StageClient) error {
+		var err error
+		reply, err = stage.Dispose(ctx, connect.NewRequest(&enginev1.DisposeRequest{
+			Design: req.Msg.GetDesign(), Item: req.Msg.GetItem(), Disposition: req.Msg.GetDisposition(),
+			Reason: req.Msg.GetReason(), Boundary: req.Msg.GetBoundary(),
+			Maker: &enginev1.StageMaker{Kind: store.StageMakerOwnerServe},
+		}))
+		return wrapEngine("dispose", err)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&orreryv1.DesignsDisposeResponse{
+		Item: designLedgerMessages([]*enginev1.StageLedgerItem{reply.Msg.GetItem()})[0],
 	}), nil
 }
 

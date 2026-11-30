@@ -83,10 +83,14 @@ func (s *Service) Dispose(
 	if err = s.cfg.Store.AddDesignDisposition(ctx, stored); err != nil {
 		return nil, internalError(fmt.Errorf("store disposition of item %s of design %s: %w", itemID, design, err))
 	}
-	// A deferred item takes a boundary and no reason, so its words are the boundary.
-	words := reason
-	if words == "" {
-		words = boundary
+	// The line's words are the disposition, with the reason or else the boundary after it when one is given.
+	words := disposition
+	detail := reason
+	if detail == "" {
+		detail = boundary
+	}
+	if detail != "" {
+		words = disposition + ": " + detail
 	}
 	err = s.logCall(ctx, design, loggedCall{
 		Maker: maker, Session: session, What: "disposed", IDs: []string{itemID}, Words: words,
