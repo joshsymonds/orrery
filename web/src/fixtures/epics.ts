@@ -421,7 +421,7 @@ const rotaGetInit: Plain<MessageInitShape<typeof EpicsGetResponseSchema>> = {
   summary: rotaSummary,
   questions: [{
     id: "Q1", text: "Bump the embedded tz database? The pinned database lacks the 2026 Lisbon rule, so one fixture cannot pass. A bump changes go.mod, which is outside this unit’s owned files, and the contract says no dependency changes.",
-    turn: 4n, asked: at("@14:39"),
+    turn: 4n, asked: at("@14:39"), offersOther: true,
     choices: [
       { id: "Keep the pin", does: "Skip the Lisbon case. The contract holds: R5 is met for every port on today’s rota." },
       { id: "Allow the bump", does: "A contract change. Adds go.mod to this task and reruns the full gate." },
@@ -832,7 +832,7 @@ const noticesGet: EpicsGetResponse = create(EpicsGetResponseSchema, {
   questions: [{
     id: "Q1",
     text: "Requirement R5 is already met before any change. Its red check ran at the epic’s base and passed, so there is nothing to prove red. Run the check again with a fresh judge, drop R5 as already met, or end the epic.",
-    turn: 2n, asked: at("@-1d 09:41"),
+    turn: 2n, asked: at("@-1d 09:41"), offersOther: true,
     choices: [
       { id: "retry", does: "Run R5’s red check again with a fresh judge." },
       { id: "drop", does: "Record R5 as already met, as your decision, and go on without its red." },
@@ -925,7 +925,7 @@ const buoyGet: EpicsGetResponse = create(EpicsGetResponseSchema, {
   questions: [{
     id: "Q1",
     text: "Flag a gap at five minutes for every buoy, or at three for the storm buoys?",
-    turn: 2n, asked: at("@14:39"),
+    turn: 2n, asked: at("@14:39"), offersOther: true,
   } satisfies QuestionInit],
   summary:
     "Each buoy’s feed is read once a minute, gaps over five minutes are flagged, and the harbour page shows the newest " +

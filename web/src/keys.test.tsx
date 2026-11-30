@@ -323,7 +323,7 @@ async function questionPress(key: string, modifier: Modifier | null): Promise<Ou
         <NowSection
           detail={create(EpicsGetResponseSchema, {
             epic: create(EpicSchema, { id: "orrery/lanes", slug: "lanes", repository: "orrery", live: true }),
-            questions: [create(EpicQuestionSchema, { id: "Q1", text: "Which lane should it use?", choices: eightChoices })],
+            questions: [create(EpicQuestionSchema, { id: "Q1", text: "Which lane should it use?", choices: eightChoices, offersOther: true })],
           })}
           now={0}
           narrow={false}

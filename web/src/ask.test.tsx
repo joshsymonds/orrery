@@ -67,6 +67,7 @@ function epicModel(init: Partial<AskModel> = {}): AskModel {
     archive: null,
     target: null,
     epic: { id: "E1", questionId: "Q2" },
+    offersOther: true,
     ...init,
   };
 }

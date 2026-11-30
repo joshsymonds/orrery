@@ -49,6 +49,7 @@ fun NowAsk(
                         onAnswer(asking.question.id, choice, text)
                         ""
                     },
+                    offersOther = asking.question.offersOther,
                 )
             }
             is Asking.Park -> Column(

@@ -54,7 +54,8 @@ private const val RECORD_LABEL = "Will be recorded"
  * A session's or pane's Ask holds no answer of its own: [picked]
  * is the option in flight or refused, [note] its refusal, and a tap calls [onAnswer] with the option's number. An epic's
  * or park's pick and text live here: a tap picks, and [onConfirm] is called with the choice and the text only on
- * confirm, showing the words it returns. A control whose callback is null is not drawn.
+ * confirm, showing the words it returns. A control whose callback is null is not drawn. [offersOther] is whether
+ * the epic's question offers other: only then is Something else drawn, after its choices.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,10 +71,12 @@ internal fun Ask(
     onDecline: (() -> Unit)?,
     onArchive: (() -> Unit)?,
     onConfirm: (suspend (choice: String, text: String) -> String)?,
+    offersOther: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val epic = model.kind == AskKind.EPIC || model.kind == AskKind.PARK
-    val hasOther = model.kind == AskKind.EPIC
+    val epicQuestion = model.kind == AskKind.EPIC
+    val hasOther = epicQuestion && offersOther
     val otherIndex = model.options.size
     val scope = rememberCoroutineScope()
     var epicPick by remember(model) { mutableStateOf(initialPick(model)) }
@@ -292,7 +295,7 @@ internal fun Ask(
             if (sending) {
                 Text("sending…", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, modifier = Modifier.testTag("ask-sending"))
             }
-            if (hasOther && pick != null && recordText.isNotEmpty()) {
+            if (epicQuestion && pick != null && recordText.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().testTag("ask-record").semantics(mergeDescendants = true) {},
                     verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two),

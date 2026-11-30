@@ -36,8 +36,20 @@ private const val OTHER_TEXT_TAG = "ask-other-text"
 private const val CONFIRM_TAG = "ask-confirm"
 private const val PARK_STOP_TAG = "epic-park-stop"
 
-private val question = EpicQuestionRow(id = "Q1", text = "Which branch should it use?", turn = 0L, asked = 0L)
-private val laterQuestion = EpicQuestionRow(id = "Q2", text = "Which lane should it use?", turn = 0L, asked = 0L)
+private val question = EpicQuestionRow(
+    id = "Q1",
+    text = "Which branch should it use?",
+    turn = 0L,
+    asked = 0L,
+    offersOther = true,
+)
+private val laterQuestion = EpicQuestionRow(
+    id = "Q2",
+    text = "Which lane should it use?",
+    turn = 0L,
+    asked = 0L,
+    offersOther = true,
+)
 
 private fun step(held: Boolean = false): StepRow = StepRow(
     id = "S1",
