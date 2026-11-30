@@ -175,13 +175,26 @@ func hostArgv(run []string, host string) []string {
 	return out
 }
 
-// dialHosts returns the Hosts client of orreryd's session socket, the socket the orrery CLI's engine calls reach. The
-// daemon socket is the one protocol.SocketPath resolves from getenv, and the session socket lies beside it. The cli
-// package imports this package, so this dial is its own, to the same socket and in the same way.
-func dialHosts(getenv func(string) string) (fleetv1connect.HostsClient, error) {
+// hostsDialer returns the dial a hosts step makes for its Hosts client when it runs. The client reaches the Hosts service
+// on orreryd's session socket, the socket the orrery CLI's engine calls reach. The daemon socket is the one
+// protocol.SocketPath resolves from getenv, and the session socket lies beside it. The cli package imports this package,
+// so this dial is its own, to the same socket and in the same way.
+func hostsDialer(getenv func(string) string) func() (fleetv1connect.HostsClient, error) {
+	return func() (fleetv1connect.HostsClient, error) {
+		client, err := sessionHTTPClient(getenv)
+		if err != nil {
+			return nil, err
+		}
+		return fleetv1connect.NewHostsClient(client, sessionBaseURL), nil
+	}
+}
+
+// sessionHTTPClient returns an HTTP client whose every connection dials the session socket beside the daemon socket
+// that getenv resolves.
+func sessionHTTPClient(getenv func(string) string) (*http.Client, error) {
 	daemon, err := protocol.SocketPath("", getenv)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("resolve the daemon socket: %w", err)
 	}
 	socket := protocol.SessionSocketPath(daemon)
 	transport := &http.Transport{
@@ -190,5 +203,5 @@ func dialHosts(getenv func(string) string) (fleetv1connect.HostsClient, error) {
 			return dialer.DialContext(ctx, "unix", socket)
 		},
 	}
-	return fleetv1connect.NewHostsClient(&http.Client{Transport: transport}, sessionBaseURL), nil
+	return &http.Client{Transport: transport}, nil
 }

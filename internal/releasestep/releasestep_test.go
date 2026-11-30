@@ -30,8 +30,14 @@ func hostsParams() Params {
 	return Params{
 		Package: "./cmd/orrery",
 		Nix:     []string{"flake.nix", "flake.lock", "nix/web-node-modules.nix"},
-		Run: []string{"nixos-rebuild", "switch", "--flake", "git+ssh://git@github.com/joshsymonds/nix-config?ref=main#{host}",
-			"--refresh", "--sudo"},
+		Run: []string{
+			"nixos-rebuild",
+			"switch",
+			"--flake",
+			"git+ssh://git@github.com/joshsymonds/nix-config?ref=main#{host}",
+			"--refresh",
+			"--sudo",
+		},
 	}
 }
 
@@ -101,8 +107,13 @@ func TestProblemRefusesEachMalformedStep(t *testing.T) {
 			ParamNix, reasonBlank},
 		{"hosts with a flake it does not read", KindHosts, withHosts(func(p *Params) { p.Flake = "/f" }), ParamFlake,
 			"not a parameter of a hosts step"},
-		{"hosts with units it does not read", KindHosts, withHosts(func(p *Params) { p.Units = []string{"orrery-node"} }),
-			ParamUnits, "not a parameter of a hosts step"},
+		{
+			"hosts with units it does not read",
+			KindHosts,
+			withHosts(func(p *Params) { p.Units = []string{"orrery-node"} }),
+			ParamUnits,
+			"not a parameter of a hosts step",
+		},
 	}
 	for _, c := range cases {
 		field, reason := Problem(c.kind, c.params)

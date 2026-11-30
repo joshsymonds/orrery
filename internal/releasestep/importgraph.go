@@ -10,23 +10,19 @@ import (
 	"slices"
 )
 
-// moduleFiles are the files of the main module that every build of its packages reads beside their own: the module's
-// requirements and checksums, at the repository's root.
-var moduleFiles = []string{"go.mod", "go.sum"}
-
 // listedPackage is the part of one object of `go list -deps -json` the file set reads: the package's directory, its
-// source files, and the module it belongs to.
+// source files, and the module it belongs to. Its keys are matched without regard to case, as go list writes them.
 type listedPackage struct {
-	Dir        string
-	GoFiles    []string
-	CgoFiles   []string
-	EmbedFiles []string
-	Module     *listedModule
+	Dir        string        `json:"dir"`
+	GoFiles    []string      `json:"goFiles"`
+	CgoFiles   []string      `json:"cgoFiles"`
+	EmbedFiles []string      `json:"embedFiles"`
+	Module     *listedModule `json:"module"`
 }
 
 // listedModule is the module of a listed package, which is the main module when Main is set.
 type listedModule struct {
-	Main bool
+	Main bool `json:"main"`
 }
 
 // packageFileSet returns the files a build reads, as repository-relative slash paths, from listing: the output of
@@ -57,7 +53,8 @@ func packageFileSet(repo string, listing []byte, nix []string) (map[string]bool,
 			}
 		}
 	}
-	for _, name := range slices.Concat(moduleFiles, nix) {
+	// The module's requirements and checksums sit at the repository's root, beside every build's own files.
+	for _, name := range slices.Concat([]string{"go.mod", "go.sum"}, nix) {
 		files[filepath.ToSlash(filepath.Clean(name))] = true
 	}
 	return files, nil

@@ -77,7 +77,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		machine: osMachine{},
 		repo:    repo,
 		home:    home,
-		hosts:   func() (fleetv1connect.HostsClient, error) { return dialHosts(os.Getenv) },
+		hosts:   hostsDialer(os.Getenv),
 		stdout:  stdout,
 		stderr:  stderr,
 	}
@@ -216,9 +216,9 @@ func (s *step) run(ctx context.Context, inv invocation) error {
 	case KindTag:
 		return s.carry(ctx, &tagStep{s: s, candidate: candidate, prefix: params.Prefix, title: inv.title})
 	case KindHosts:
-		hosts, err := s.hosts()
-		if err != nil {
-			return err
+		hosts, hostsErr := s.hosts()
+		if hostsErr != nil {
+			return hostsErr
 		}
 		return s.carry(ctx, &updateHosts{
 			s: s, candidate: candidate, pkg: params.Package, nix: params.Nix, run: params.Run, hosts: hosts,

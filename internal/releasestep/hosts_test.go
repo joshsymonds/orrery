@@ -24,21 +24,28 @@ import (
 // files it is built with.
 const fixturePackage = "./cmd/app"
 
-var fixtureNix = []string{"flake.nix", "flake.lock"}
+func fixtureNix() []string {
+	return []string{"flake.nix", "flake.lock"}
+}
 
 // fixtureRun is the install argv the fixture's hosts queue, with {host} where each host's name goes.
-var fixtureRun = []string{"install-orrery", "--host", "{host}"}
+func fixtureRun() []string {
+	return []string{"install-orrery", "--host", "{host}"}
+}
 
 // fixtureFiles are the files of the fixture's first build: a Go module whose package fixturePackage imports
 // internal/lib, the nix files, and internal/other, which no build of the package reads.
-var fixtureFiles = [][2]string{
-	{"go.mod", "module example.test/fixture\n\ngo 1.21\n"},
-	{"go.sum", ""},
-	{"cmd/app/main.go", "package main\n\nimport \"example.test/fixture/internal/lib\"\n\nfunc main() { lib.Hello() }\n"},
-	{"internal/lib/lib.go", "package lib\n\n// Hello is called by the package.\nfunc Hello() {}\n"},
-	{"internal/other/other.go", "package other\n"},
-	{"flake.nix", "{}\n"},
-	{"flake.lock", "{}\n"},
+func fixtureFiles() [][2]string {
+	return [][2]string{
+		{"go.mod", "module example.test/fixture\n\ngo 1.21\n"},
+		{"go.sum", ""},
+		{"cmd/app/main.go", "package main\n\nimport \"example.test/fixture/internal/lib\"\n\n" +
+			"func main() { lib.Hello() }\n"},
+		{"internal/lib/lib.go", "package lib\n\n// Hello is called by the package.\nfunc Hello() {}\n"},
+		{"internal/other/other.go", "package other\n"},
+		{"flake.nix", "{}\n"},
+		{"flake.lock", "{}\n"},
+	}
 }
 
 // libChanged is the text of internal/lib/lib.go after a change to a file the package is built from.
@@ -53,7 +60,7 @@ func hostsRepo(t *testing.T) (*world, string) {
 	t.Helper()
 	w := newWorld(t)
 	var build string
-	for _, file := range fixtureFiles {
+	for _, file := range fixtureFiles() {
 		build = commitFile(t, w.repo, file[0], file[1])
 	}
 	return w, build
@@ -154,7 +161,7 @@ func (f *fakeHosts) queued() []*fleetv1.HostsQueueUpdateRequest {
 // with the fixture's package, nix files and install argv. It returns the command's result.
 func runHostsStep(t *testing.T, dir string, machine machine, hosts *fakeHosts, candidate string) result {
 	t.Helper()
-	params := Params{Package: fixturePackage, Nix: fixtureNix, Run: fixtureRun}
+	params := Params{Package: fixturePackage, Nix: fixtureNix(), Run: fixtureRun()}
 	argv := Argv("orrery", KindHosts, params, candidate, "the change")
 	var stdout, stderr bytes.Buffer
 	s := &step{
@@ -173,8 +180,9 @@ func runHostsStep(t *testing.T, dir string, machine machine, hosts *fakeHosts, c
 // the fixture's install argv and its own name.
 func wantQueued(t *testing.T, hosts *fakeHosts, target string, names ...string) {
 	t.Helper()
-	var got []string
-	for _, req := range hosts.queued() {
+	calls := hosts.queued()
+	got := make([]string, 0, len(calls))
+	for _, req := range calls {
 		got = append(got, req.GetHost())
 		want := []string{"install-orrery", "--host", req.GetHost()}
 		if req.GetTargetBuild() != target || !slices.Equal(req.GetArgv(), want) {

@@ -111,7 +111,9 @@ func TestProjectRelease_ReadsHostsPackageAndNix(t *testing.T) {
 	want := &v1.EpicReleaseStep{
 		Step: "Synthetic hosts step.", Target: "Synthetic hosts.", Undo: "Synthetic undo.", Kind: "hosts",
 		Params: &v1.EpicReleaseParams{
-			Package: "./cmd/synthetic", Nix: []string{"flake.nix", "nix/module.nix"}, Run: []string{"install", "{host}"},
+			Package: "./cmd/synthetic",
+			Nix:     []string{"flake.nix", "nix/module.nix"},
+			Run:     []string{"install", "{host}"},
 		},
 	}
 	if len(steps) != 1 || !proto.Equal(steps[0], want) {
