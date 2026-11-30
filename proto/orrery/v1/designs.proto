@@ -19,6 +19,10 @@ service Designs {
 
   // Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
   rpc Continue(DesignsContinueRequest) returns (DesignsContinueResponse);
+
+  // Dispose stores the owner's disposition of a ledger item of a design, and returns the item. serve forwards each call
+  // to orreryd.
+  rpc Dispose(DesignsDisposeRequest) returns (DesignsDisposeResponse);
 }
 
 // DesignsListRequest asks for every design.
@@ -233,6 +237,9 @@ message DesignStep {
   // The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
   // step runs.
   repeated DesignStepRead reads = 11;
+
+  // The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+  DesignSteelmanReturn steelman = 12;
 }
 
 // DesignStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
@@ -347,6 +354,139 @@ message DesignLedgerItem {
 
   // Closure's note on the item, empty until closure gives one.
   string closure_note = 12;
+
+  // The contract rows the item concerns; empty when it concerns none.
+  repeated DesignRowRef affects = 13;
+
+  // The question raised for the item, as the stage gave it; zero for none.
+  int64 question = 14;
+
+  // Every disposition the item was given, oldest first; empty while the item is open.
+  repeated DesignDisposition dispositions = 15;
+
+  // The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+  // disposition notes no revision, and while the item is open.
+  string revised = 16;
+
+  // When the newest disposition was given, in unix seconds; zero while the item is open.
+  int64 disposed = 17;
+}
+
+// DesignDisposition is one disposition a ledger item was given, with the maker it came from.
+message DesignDisposition {
+  // The disposition: adopted, rejected or deferred.
+  string disposition = 1;
+
+  // Why the item was rejected or deferred; empty otherwise.
+  string reason = 2;
+
+  // The boundary the item was deferred to; empty unless it was deferred.
+  string boundary = 3;
+
+  // The revision note of the disposition: what the contract was revised to for the item. Empty when none is noted.
+  string revised = 4;
+
+  // Who gave the disposition and the evidence it rests on.
+  RecordMaker maker = 5;
+
+  // When the disposition was given, in unix seconds.
+  int64 time = 6;
+}
+
+// DesignSteelmanReturn is the typed return of one steelman pass a design's stage kept: its verdict, its strongest case
+// and alternative, and the findings, ledger words and concerns the pass raised.
+message DesignSteelmanReturn {
+  // The pass's status: done, or blocked when the verdict is BLOCKED.
+  string status = 1;
+
+  // The pass the return is for: discovery or closure.
+  string pass = 2;
+
+  // The pass's verdict: READY, REVISE, NEEDS_DECISION, BLOCKED, STILL_OPEN or CHANGE_INDUCED_CONCERN.
+  string verdict = 3;
+
+  // The strongest case the pass makes for the contract.
+  string strongest_case = 4;
+
+  // The strongest alternative the pass sets against the contract.
+  string strongest_alternative = 5;
+
+  // The evidence the pass rests on and what it covered.
+  string evidence_and_coverage = 6;
+
+  // What the pass did not inspect: the areas it omitted, could not reach or deliberately bounded. Empty when none.
+  string not_inspected = 7;
+
+  // What the pass asks for from the owner or the conversation. Empty when it asks for none.
+  string asks_for = 8;
+
+  // What the pass is blocked on; set when the verdict is BLOCKED, and empty otherwise.
+  string blocked_on = 9;
+
+  // The findings a discovery pass raised, oldest first; empty for a closure pass.
+  repeated DesignSteelmanFinding findings = 10;
+
+  // The closure pass's word on each ledger item it checked; empty for a discovery pass.
+  repeated DesignSteelmanWord ledger = 11;
+
+  // The concerns a closure pass raised; empty for a discovery pass.
+  repeated DesignSteelmanConcern concerns = 12;
+}
+
+// DesignSteelmanFinding is one finding a discovery pass raised: the contract element it concerns, its impact, the
+// evidence for it, and the smallest contract change that resolves or records it.
+message DesignSteelmanFinding {
+  // The finding's id, as the pass gave it.
+  string id = 1;
+
+  // The id of the contract element the finding concerns.
+  string contract = 2;
+
+  // What the finding would change if it held.
+  string impact = 3;
+
+  // The evidence the finding rests on.
+  string evidence = 4;
+
+  // The smallest change to the contract that resolves or records the finding.
+  string change = 5;
+
+  // The contract rows the finding concerns; empty when it concerns none.
+  repeated DesignRowRef affects = 6;
+}
+
+// DesignSteelmanConcern is one concern a closure pass raised: the contract element it concerns, the text of the
+// concern, the evidence for it, and the smallest contract change that resolves it.
+message DesignSteelmanConcern {
+  // The concern's id, as the pass gave it.
+  string id = 1;
+
+  // The id of the contract element the concern concerns.
+  string contract = 2;
+
+  // The text of the concern.
+  string text = 3;
+
+  // The evidence the concern rests on.
+  string evidence = 4;
+
+  // The smallest change to the contract that resolves the concern.
+  string change = 5;
+
+  // The contract rows the concern concerns; empty when it concerns none.
+  repeated DesignRowRef affects = 6;
+}
+
+// DesignSteelmanWord is a closure pass's word on one ledger item it checked, with its note.
+message DesignSteelmanWord {
+  // The id of the ledger item the word is on.
+  string id = 1;
+
+  // The word: satisfied or not_satisfied.
+  string word = 2;
+
+  // The pass's note on the item.
+  string note = 3;
 }
 
 // DesignStage is the stage of one design: the steps it started, the questions it asked, the ledger of its findings and
@@ -544,4 +684,28 @@ message DesignsContinueResponse {
 
   // The sessions row id of the session that continues the stage.
   string session = 2;
+}
+
+// DesignsDisposeRequest asks for the owner's disposition of a ledger item of a design to be stored.
+message DesignsDisposeRequest {
+  // The design the item belongs to.
+  string design = 1;
+
+  // The id of the ledger item, as the stage gave it.
+  string item = 2;
+
+  // The disposition: adopted, rejected or deferred.
+  string disposition = 3;
+
+  // Why the item is rejected or deferred.
+  string reason = 4;
+
+  // The boundary the item is deferred to; set when disposition is deferred.
+  string boundary = 5;
+}
+
+// DesignsDisposeResponse carries the ledger item orreryd stored.
+message DesignsDisposeResponse {
+  // The ledger item, with its disposition.
+  DesignLedgerItem item = 1;
 }

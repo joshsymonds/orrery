@@ -28,6 +28,7 @@ public  final class DesignStep extends
     reason_ = "";
     reads_ = emptyProtobufList();
   }
+  private int bitField0_;
   public static final int STEP_FIELD_NUMBER = 1;
   private java.lang.String step_;
   /**
@@ -758,6 +759,73 @@ public  final class DesignStep extends
   private void removeReads(int index) {
     ensureReadsIsMutable();
     reads_.remove(index);
+  }
+
+  public static final int STEELMAN_FIELD_NUMBER = 12;
+  private io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn steelman_;
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  @java.lang.Override
+  public boolean hasSteelman() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn getSteelman() {
+    return steelman_ == null ? io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn.getDefaultInstance() : steelman_;
+  }
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  private void setSteelman(io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn value) {
+    java.util.Objects.requireNonNull(value);
+    steelman_ = value;
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeSteelman(io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn value) {
+    java.util.Objects.requireNonNull(value);
+    if (steelman_ != null &&
+        steelman_ != io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn.getDefaultInstance()) {
+      steelman_ =
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn.newBuilder(steelman_).mergeFrom(value).buildPartial();
+    } else {
+      steelman_ = value;
+    }
+    bitField0_ |= 0x00000001;
+  }
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   */
+  private void clearSteelman() {
+    steelman_ = null;
+    bitField0_ = (bitField0_ & ~0x00000001);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DesignStep parseFrom(
@@ -1626,6 +1694,77 @@ public  final class DesignStep extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    @java.lang.Override
+    public boolean hasSteelman() {
+      return instance.hasSteelman();
+    }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn getSteelman() {
+      return instance.getSteelman();
+    }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    public Builder setSteelman(io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn value) {
+      copyOnWrite();
+      instance.setSteelman(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    public Builder setSteelman(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn.Builder builderForValue) {
+      copyOnWrite();
+      instance.setSteelman(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    public Builder mergeSteelman(io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn value) {
+      copyOnWrite();
+      instance.mergeSteelman(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+     * </pre>
+     *
+     * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+     */
+    public Builder clearSteelman() {  copyOnWrite();
+      instance.clearSteelman();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DesignStep)
   }
   @java.lang.Override
@@ -1642,6 +1781,7 @@ public  final class DesignStep extends
       }
       case BUILD_MESSAGE_INFO: {
           java.lang.Object[] objects = new java.lang.Object[] {
+            "bitField0_",
             "step_",
             "kind_",
             "subject_",
@@ -1654,11 +1794,12 @@ public  final class DesignStep extends
             "reason_",
             "reads_",
             io.github.joshsymonds.orrery.gen.orrery.v1.DesignStepRead.class,
+            "steelman_",
           };
           java.lang.String info =
-              "\u0000\u000b\u0000\u0000\u0001\u000b\u000b\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0002\t\u0002\n\u0208" +
-              "\u000b\u001b";
+              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0001\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0007\b\u0002\t\u0002\n\u0208\u000b\u001b" +
+              "\f\u1009\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {
