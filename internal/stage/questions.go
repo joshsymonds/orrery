@@ -50,7 +50,7 @@ func (s *Service) Ask(
 		return nil, err
 	}
 	finding := req.Msg.GetFinding()
-	if err = s.checkFinding(ctx, design, finding); err != nil {
+	if err := s.checkFinding(ctx, design, finding); err != nil {
 		return nil, err
 	}
 	asker, _, err := s.cfg.Store.CallerSession(ctx, callerOf(req.Header()))
@@ -131,7 +131,8 @@ func (s *Service) checkFinding(ctx context.Context, design, finding string) erro
 		return internalError(err)
 	}
 	if _, found := findLedgerItem(ledger, finding); !found {
-		return refuse(connect.CodeInvalidArgument, fmt.Sprintf("finding: %s is not an item of design %s", finding, design))
+		return refuse(connect.CodeInvalidArgument,
+			fmt.Sprintf("finding: %s is not an item of design %s", finding, design))
 	}
 	return nil
 }
