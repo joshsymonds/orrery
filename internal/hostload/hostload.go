@@ -87,47 +87,71 @@ func ReadState(fsys fs.FS, sliceDir string, cpus int) (grants.HostState, error) 
 		return grants.HostState{}, fmt.Errorf("hostload: cpus %d, want at least 1", cpus)
 	}
 	state := grants.HostState{CPUs: cpus, Scopes: make(map[string]uint64)}
+	if err := readPressure(fsys, &state); err != nil {
+		return grants.HostState{}, err
+	}
+	if err := readMemory(fsys, &state); err != nil {
+		return grants.HostState{}, err
+	}
+	if err := readGateSlice(fsys, sliceDir, &state); err != nil {
+		return grants.HostState{}, err
+	}
+	return state, nil
+}
+
+// readPressure sets the memory pressure fields of state from proc/pressure/memory. A missing file leaves
+// PressureRead false and is not an error.
+func readPressure(fsys fs.FS, state *grants.HostState) error {
 	pressure, err := fs.ReadFile(fsys, pressureFile)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return grants.HostState{}, fmt.Errorf("hostload: read %s: %w", pressureFile, err)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	if err == nil {
-		avg10, parseErr := parsePressure(pressure)
-		if parseErr != nil {
-			return grants.HostState{}, parseErr
-		}
-		state.PressureSomeAvg10 = avg10
-		state.PressureRead = true
+	if err != nil {
+		return fmt.Errorf("hostload: read %s: %w", pressureFile, err)
 	}
+	avg10, err := parsePressure(pressure)
+	if err != nil {
+		return err
+	}
+	state.PressureSomeAvg10 = avg10
+	state.PressureRead = true
+	return nil
+}
+
+// readMemory sets MemTotal and MemAvailable of state, in bytes, from proc/meminfo.
+func readMemory(fsys fs.FS, state *grants.HostState) error {
 	meminfo, err := fs.ReadFile(fsys, "proc/meminfo")
 	if err != nil {
-		return grants.HostState{}, fmt.Errorf("hostload: read proc/meminfo: %w", err)
+		return fmt.Errorf("hostload: read proc/meminfo: %w", err)
 	}
 	total, available, err := parseMeminfo(meminfo)
 	if err != nil {
-		return grants.HostState{}, err
+		return err
 	}
 	state.MemTotal = total * bytesPerKB
 	state.MemAvailable = available * bytesPerKB
+	return nil
+}
 
-	_, err = fs.Stat(fsys, sliceDir)
+// readGateSlice sets the gate slice fields of state from the slice directory sliceDir. A slice directory that does not
+// exist leaves zero usage and no scopes.
+func readGateSlice(fsys fs.FS, sliceDir string, state *grants.HostState) error {
+	_, err := fs.Stat(fsys, sliceDir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return state, nil
+		return nil
 	}
 	if err != nil {
-		return grants.HostState{}, fmt.Errorf("hostload: stat %s: %w", sliceDir, err)
+		return fmt.Errorf("hostload: stat %s: %w", sliceDir, err)
 	}
-	state.GateSliceCPUUsec, err = readCPUUsec(fsys, path.Join(sliceDir, "cpu.stat"))
-	if err != nil {
-		return grants.HostState{}, err
+	if state.GateSliceCPUUsec, err = readCPUUsec(fsys, path.Join(sliceDir, "cpu.stat")); err != nil {
+		return err
 	}
-	state.GateSliceMemory, err = readBytes(fsys, path.Join(sliceDir, "memory.current"))
-	if err != nil {
-		return grants.HostState{}, err
+	if state.GateSliceMemory, err = readBytes(fsys, path.Join(sliceDir, "memory.current")); err != nil {
+		return err
 	}
 	entries, err := fs.ReadDir(fsys, sliceDir)
 	if err != nil {
-		return grants.HostState{}, fmt.Errorf("hostload: read directory %s: %w", sliceDir, err)
+		return fmt.Errorf("hostload: read directory %s: %w", sliceDir, err)
 	}
 	for _, entry := range entries {
 		if !entry.IsDir() || !strings.HasSuffix(entry.Name(), ".scope") {
@@ -135,11 +159,11 @@ func ReadState(fsys fs.FS, sliceDir string, cpus int) (grants.HostState, error) 
 		}
 		scope, scopeErr := readBytes(fsys, path.Join(sliceDir, entry.Name(), "memory.current"))
 		if scopeErr != nil {
-			return grants.HostState{}, scopeErr
+			return scopeErr
 		}
 		state.Scopes[entry.Name()] = scope
 	}
-	return state, nil
+	return nil
 }
 
 // readCPUUsec returns the usage_usec line of the cpu.stat file name, in microseconds.
