@@ -136,7 +136,7 @@ private fun OpenThread(
                 onPick = { typed = option },
             )
         }
-        if (messages.isNotEmpty()) Thread(messages)
+        if (messages.isNotEmpty()) ThreadMessages(messages)
         Foot(question, typed, { typed = it }, send, onAnswer, onAccept)
     }
 }
@@ -209,10 +209,10 @@ private fun OptionRow(tag: String, text: String, recommended: Boolean, onPick: (
     }
 }
 
-// Thread is a question's messages, oldest first (Thread in web/src/questionthread.tsx): each line's WhoTag, its time and
-// where it was said, and what was said at body size, the owner's on his rail. A line with no words says its what.
+// ThreadMessages is a question's messages, oldest first (Thread in web/src/questionthread.tsx): each line's WhoTag, its
+// time and where it was said, and what was said at body size, the owner's on his rail. A line with no words says its what.
 @Composable
-private fun Thread(messages: List<DesignLogRow>) {
+private fun ThreadMessages(messages: List<DesignLogRow>) {
     Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
         messages.forEach { line ->
             val who = whoOf(line.maker)
@@ -397,7 +397,7 @@ private fun SettledThread(question: DesignQuestionRow, messages: List<DesignLogR
                     color = OrreryTokens.Ink.three,
                 )
             }
-            if (open) Thread(messages)
+            if (open) ThreadMessages(messages)
         }
     }
 }
