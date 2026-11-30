@@ -6,10 +6,6 @@ import (
 	"github.com/joshsymonds/orrery/internal/node"
 )
 
-// stateLost is the state of an engine row whose session's process was lost with its host or its holder. A lost session
-// is interrupted, not failed.
-const stateLost = "lost"
-
 // LossChoice is what a LossJudge decides to do with a lost session.
 type LossChoice string
 
