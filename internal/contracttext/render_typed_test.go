@@ -18,7 +18,12 @@ func TestContractRowsTypedRenderWritesVerbAndSurvival(t *testing.T) {
 	contract.Failures[0].Verb = "reduce"
 	contract.Failures[0].Response = "Round-trip every field."
 	contract.Premises = []*v1.EpicPremise{
-		{Id: "P1", Text: "the contract describes the stage", IfWrong: "the rules are rewritten", Survives: boolOf(true)},
+		{
+			Id:       "P1",
+			Text:     "the contract describes the stage",
+			IfWrong:  "the rules are rewritten",
+			Survives: boolOf(true),
+		},
 		{Id: "P2", Text: "members have a device", IfWrong: "the rules are rewritten", Survives: boolOf(false)},
 	}
 	got := Render(contract, sampleDecisions())

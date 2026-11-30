@@ -32,7 +32,10 @@ func TestContractRowsTypedContractFileReadsVerbAndSurvives(t *testing.T) {
 	contract.Failures[0].Verb = "reduce"
 	contract.Premises[0].Survives = proto.Bool(false)
 	contract.Premises = append(contract.Premises, &v1.EpicPremise{
-		Id: "P2", Text: "Members keep their password.", IfWrong: "Passkeys are the only login.", Survives: proto.Bool(true),
+		Id:       "P2",
+		Text:     "Members keep their password.",
+		IfWrong:  "Passkeys are the only login.",
+		Survives: proto.Bool(true),
 	})
 	path := writeContractFixture(t, typedContractObject(t, contract), nil)
 
