@@ -54,6 +54,20 @@ enum class Glyph(val path: String, val filled: Boolean = false) {
     ),
     /** Round 8's chevronRight, as icons.js:13 and web/src/glyphs.tsx:21 draw it: the end of a line that opens its thing. */
     CHEVRON_RIGHT("M6 3l5 5-5 5"),
+    /** Round 8's back, as icons.js draws it: the raised Back that leads a phone's title row. */
+    BACK("M10 3 5 8l5 5"),
+    /** Round 8's doc, check, question and warn: the icons a notice of an epic no listed project holds leads with. */
+    DOC("M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 11h4"),
+    CHECK("M3.5 8.5l3 3 6-7"),
+    /** Round 8's close: the X at the right of a sheet's head. */
+    CLOSE("M4 4l8 8M12 4l-8 8"),
+    QUESTION("M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM6.3 6.4a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.3M8 11.3v.2"),
+    WARN("M8 2.5l6 10.5H2zM8 6.5v3M8 11.2v.3"),
+    /** Round 8's steelman pass, as icons.js draws it. */
+    STEEL("M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4zM5.8 8l1.6 1.6 2.9-3.2"),
+    /** Round 8's goal and clock: the heads of a running thing's "What it is for" and "What it is doing". */
+    GOAL("M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"),
+    CLOCK("M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3l2 1.5"),
     /** Round 8's design icon, as web/visual/wireframe/round8/js/icons.js draws it. */
     DESIGN(
         "M3.5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM3.5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z" +
@@ -96,6 +110,25 @@ fun IconButton(
     ) {
         GlyphIcon(glyph, OrreryTokens.Ink.two)
         badge()
+    }
+}
+
+/**
+ * Round 8's raised icon button on touch (D7: Back and More on the phone are raised): a square a touch control wide on the
+ * raised ground, its [glyph] in the first ink, named [description] for the reader since it shows no words.
+ */
+@Composable
+fun RaisedIconButton(glyph: Glyph, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(OrreryTokens.Size.controlTouch)
+            .clip(RoundedCornerShape(OrreryTokens.Radius.two))
+            .background(OrreryTokens.Surface.raised)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        GlyphIcon(glyph, OrreryTokens.Ink.one)
     }
 }
 

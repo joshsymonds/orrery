@@ -26,13 +26,14 @@ import io.github.joshsymonds.orrery.api.ConversationContext
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
 
 /**
- * A conversation's title row, after round 6's touch title row: back, then the project's name as the inbox draws a
- * project's name, with the [host]'s label inline after it, over the title in bold body type, one step down from the
- * title type, cut short at its second line, then the bare context meter when there is a figure, then the usage readout
- * when there is one, and More. The bare meter names the context and its tokens of the window to the reader, as the
- * web's tooltip does. It draws no Orrery icon and no count. More opens a menu holding Find and Hide the header. The
- * conversation's [work] links draw on the project's line, after the host's label. A non-empty [note] draws under the
- * row, in the crit colour. An empty [host] draws no label. A [unreachable] host's label carries the unreachable mark.
+ * A conversation's title row, as round 8 draws it on touch (D7, D9, shell.js titleRow): the raised Back, then the project
+ * line over the title, then the bare context meter when there is a figure, the usage readout when there is one, and the
+ * raised More. The project line is the project in small regular type in the place colour, then " · on" and the [host]
+ * while the head names it (it does not while the machine's band is drawn, which names the machine), with the unreachable
+ * mark after it for a [unreachable] host, then a "·" in ink 4 and the conversation's [work] links. The title is bold
+ * body type, cut short at its second line. The bare meter names the context and its tokens of the window to the reader,
+ * as the web's tooltip does. More opens a menu holding Find and then [items]. A non-empty [note] draws under the row, in
+ * the crit colour.
  *
  * [usage] is the conversation's list cost in nano US dollars, which the readout draws as "usage $x.xx"; null draws no
  * readout. A tap on the readout calls [onUsage]. The row draws the readout open or folded alike.
@@ -47,7 +48,7 @@ internal fun HeadTitleRow(
     onMore: () -> Unit,
     moreOpen: Boolean,
     onDismissMore: () -> Unit,
-    onHideHeader: () -> Unit,
+    items: List<MenuEntry>,
     host: String = "",
     unreachable: Boolean = false,
     onFind: () -> Unit = {},
@@ -62,39 +63,37 @@ internal fun HeadTitleRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                start = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
-                end = OrreryTokens.Space.twelve + OrreryTokens.Space.two,
-                top = OrreryTokens.Space.eight,
+                start = OrreryTokens.Space.four,
+                end = OrreryTokens.Space.four,
+                top = OrreryTokens.Space.four,
+                bottom = OrreryTokens.Space.four,
             ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().testTag("head-title"),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight + OrreryTokens.Space.two),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
         ) {
-            Text(
-                text = "‹",
-                modifier = Modifier.testTag("head-back").clickable(onClick = onBack),
-                color = OrreryTokens.Ink.two,
-                style = OrreryTokens.Type.title,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            RaisedIconButton(Glyph.BACK, "Back", onBack, Modifier.testTag("head-back"))
+            Column(modifier = Modifier.weight(1f).padding(horizontal = OrreryTokens.Space.four)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+                ) {
                     Text(
-                        text = buildAnnotatedString { withStyle(SpanStyle(color = OrreryTokens.Role.place)) { append(dir) } },
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = OrreryTokens.Role.place)) { append(if (host.isEmpty()) dir else "$dir · on $host") }
+                        },
                         modifier = Modifier.testTag("head-dir").weight(1f, fill = false),
-                        style = ProjectNameStyle,
+                        style = OrreryTokens.Type.small,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (host.isNotEmpty()) {
-                        HostLabel(
-                            name = host,
-                            unreachable = unreachable,
-                            modifier = Modifier.padding(start = OrreryTokens.Space.eight),
-                        )
+                    if (host.isNotEmpty() && unreachable) UnreachableMark()
+                    if (work.isNotEmpty()) {
+                        Text("·", modifier = Modifier.testTag("head-work-sep"), color = OrreryTokens.Ink.four, style = OrreryTokens.Type.small)
+                        WorkLinks(links = work, lit = workLit, onOpen = onOpenWork, onAll = onAllWork)
                     }
-                    WorkLinks(links = work, lit = workLit, onOpen = onOpenWork, onAll = onAllWork)
                 }
                 Text(
                     text = title,
@@ -123,20 +122,24 @@ internal fun HeadTitleRow(
                 )
             }
             MoreMenu(open = moreOpen, onMore = onMore, onDismiss = onDismissMore, onFind = onFind) {
-                DropdownMenuItem(
-                    text = { Text("Hide the header") },
-                    onClick = {
-                        onDismissMore()
-                        onHideHeader()
-                    },
-                    modifier = Modifier.testTag("head-menu-hide"),
-                )
+                items.forEach { item ->
+                    DropdownMenuItem(
+                        text = { Text(item.label) },
+                        onClick = {
+                            onDismissMore()
+                            item.run()
+                        },
+                        modifier = Modifier.testTag(item.tag),
+                    )
+                }
             }
         }
         if (note.isNotEmpty()) {
             Text(
                 text = note,
-                modifier = Modifier.padding(top = OrreryTokens.Space.four).testTag("head-note"),
+                modifier = Modifier
+                    .padding(start = OrreryTokens.Space.eight, end = OrreryTokens.Space.eight, top = OrreryTokens.Space.four)
+                    .testTag("head-note"),
                 color = OrreryTokens.Role.bad,
                 style = OrreryTokens.Type.small,
             )
@@ -145,8 +148,9 @@ internal fun HeadTitleRow(
 }
 
 /**
- * A title row's More: the ⋯ glyph, which opens a menu holding Find and then [items]. Find closes the menu, then calls
- * [onFind]; each of [items] closes it the same way through [onDismiss].
+ * A title row's More: the raised button with round 8's more icon (D7: Back and More on the phone are raised), which opens
+ * a menu holding Find and then [items]. Find closes the menu, then calls [onFind]; each of [items] closes it the same way
+ * through [onDismiss].
  */
 @Composable
 fun MoreMenu(
@@ -157,15 +161,7 @@ fun MoreMenu(
     items: @Composable ColumnScope.() -> Unit = {},
 ) {
     Box {
-        Text(
-            text = "⋯",
-            modifier = Modifier
-                .testTag("head-more")
-                .semantics { contentDescription = "More" }
-                .clickable(onClick = onMore),
-            color = OrreryTokens.Ink.two,
-            style = OrreryTokens.Type.title,
-        )
+        RaisedIconButton(Glyph.MORE, "More", onMore, Modifier.testTag("head-more"))
         DropdownMenu(
             expanded = open,
             onDismissRequest = onDismiss,

@@ -31,6 +31,7 @@ import io.github.joshsymonds.orrery.gen.orrery.v1.EpicsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.HeadlessSession
 import io.github.joshsymonds.orrery.gen.orrery.v1.SessionsWatchConversationResponse
 import io.github.joshsymonds.orrery.mainThreadComposeRule
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -38,7 +39,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.concurrent.atomic.AtomicBoolean
 
 // A proposed contract's page on the round 8 phone sheet: the contract's link opens the sheet on the page with its accept
 // bar, and a Keep on an addition sends the keep and reads the contract again. Read through the semantics tree alone, with
@@ -50,7 +50,6 @@ class ContractPageSheetTest {
     private companion object {
         const val NOW = 1_700_000_000L
         const val SESSION_ID = "synthetic-session"
-        const val LAMP_ID = "synthetic-lamp"
         const val CONTRACT_ID = "synthetic-owner/synthetic-contract"
         const val CONTRACT_NAME = "synthetic-contract"
         const val ADDITION_ID = "A1"
@@ -95,7 +94,12 @@ class ContractPageSheetTest {
         server.route(WATCH_PATH) { Reply.Stream(listOf(delta), StreamEnd.Open) }
     }
 
-    /** A design of one that the conversation works, whose one contract is [CONTRACT_ID], so the contract is a work link. */
+    /**
+     * The stand-in the server makes for the contract [CONTRACT_ID] the conversation proposed with no design, and that
+     * contract as Contracts.List lists it, so the contract is a work link. Round 8 (audit 1 H12, audit 3 G3): only the
+     * stand-in, whose id is its one contract's, gives way to its contract, and the link comes from Contracts.List; a real
+     * design of one contract, as this fixture once served, is linked as a design.
+     */
     private fun serveDesignOfOne(server: FakeOrreryServer) {
         val contract = DesignContract.newBuilder()
             .setId(CONTRACT_ID)
@@ -104,18 +108,26 @@ class ContractPageSheetTest {
             .setState("proposed")
             .setPosition(1L)
             .build()
-        val lamp = Design.newBuilder()
-            .setId(LAMP_ID)
-            .setTitle("Synthetic lamp")
+        val standIn = Design.newBuilder()
+            .setId(CONTRACT_ID)
+            .setTitle("Synthetic contract")
             .setConversation(SESSION_ID)
             .setCreated(NOW - 600)
             .setOfOne(true)
             .setState("0 of 1 accepted")
             .addContracts(contract)
             .build()
-        server.respond(DESIGNS_PATH, DesignsListResponse.newBuilder().addDesigns(lamp).build())
+        val listed = Contract.newBuilder()
+            .setId(CONTRACT_ID)
+            .setRepository("synthetic-owner")
+            .setTitle("Synthetic contract")
+            .setState("proposed")
+            .setVersion(1L)
+            .setConversation(SESSION_ID)
+            .build()
+        server.respond(DESIGNS_PATH, DesignsListResponse.newBuilder().addDesigns(standIn).build())
         server.respond(EPICS_PATH, EpicsListResponse.getDefaultInstance())
-        server.respond(CONTRACTS_PATH, ContractsListResponse.getDefaultInstance())
+        server.respond(CONTRACTS_PATH, ContractsListResponse.newBuilder().addContracts(listed).build())
     }
 
     /** The proposed contract, at its one version, with the addition [ADDITION_ID] that the owner is asked to keep or strike. */

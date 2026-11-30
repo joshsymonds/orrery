@@ -49,7 +49,10 @@ class WorkLinkScreenTest {
         const val SESSION_ID = "synthetic-session"
         const val PANE_ID = "%7"
         const val ORRERY_ID = "synthetic-orrery-id"
-        const val DESIGN_ID = "synthetic-design"
+        const val DESIGN_ID = "synthetic-owner/synthetic-design"
+        // Round 8 (D22, audit 1 H10, audit 3 G1): a design's link reads its short name, its id past the last slash, where it
+        // read the design's title.
+        const val DESIGN_SHORT_NAME = "synthetic-design"
         const val DESIGN_TITLE = "Synthetic design"
         const val CONTRACT_ID = "synthetic-owner/synthetic-contract"
         const val WATCH_PATH = "/orrery.v1.Sessions/WatchConversation"
@@ -212,7 +215,7 @@ class WorkLinkScreenTest {
 
             awaitNode(hasTestTag(DESIGN_LINK_TAG))
             assertInHeadTitle(DESIGN_LINK_TAG)
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_SHORT_NAME)
             assertNoTileStrip()
         }
     }
@@ -274,7 +277,7 @@ class WorkLinkScreenTest {
 
             awaitNode(hasTestTag(DESIGN_LINK_TAG))
             assertInHeadTitle(DESIGN_LINK_TAG)
-            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_TITLE)
+            composeRule.onNodeWithTag(DESIGN_LINK_TAG).assertTextEquals(DESIGN_SHORT_NAME)
             assertNoTileStrip()
         }
     }

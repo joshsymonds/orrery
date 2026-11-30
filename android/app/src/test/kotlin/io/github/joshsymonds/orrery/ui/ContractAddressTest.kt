@@ -204,26 +204,12 @@ class ContractAddressTest {
     }
 
     @Test
-    fun theBandLineOpensTheContractLiveAndBackReturnsToTheConversation() {
-        serveSession(state = "waiting")
-        val controller = launch()
-        awaitNode(hasTestTag("band-contract:$RECORD_ID"))
-
-        composeRule.onNodeWithTag("band-contract:$RECORD_ID").performClick()
-
-        awaitContractScreen()
-        awaitNode(hasTestTag("contract-talk:R1"))
-
-        controller.get().onBackPressedDispatcher.onBackPressed()
-        awaitConversationAgain()
-    }
-
-    @Test
     fun theTranscriptLineOpensTheContractLiveAndBackReturnsToTheConversation() {
         serveSession(state = "waiting")
         val controller = launch()
-        // The band line shows once the conversation's contracts are listed, which a transcript line needs to be live.
-        awaitNode(hasTestTag("band-contract:$RECORD_ID"))
+        // The contract's work link shows once the conversation's contracts are listed, which a transcript line needs to be
+        // live. (Round 8, D9: the band line that once said so is gone with the band.)
+        awaitNode(hasTestTag("work-link:contract:$RECORD_ID"))
         awaitNode(hasTestTag("contract-line:$RECORD_ID"))
 
         composeRule.onNodeWithTag("contract-line:$RECORD_ID").performClick()

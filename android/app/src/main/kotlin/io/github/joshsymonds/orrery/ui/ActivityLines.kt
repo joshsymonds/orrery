@@ -1,6 +1,7 @@
 package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.joshsymonds.orrery.api.BackgroundTask
@@ -27,7 +29,8 @@ private const val LINE_CAP = 3
 /**
  * The lines above the composer: one for each task that is running, in the order they started, naming who it is, what it
  * is for and how long, as round 8 draws it on touch. Tapping a line calls [onOpen] with its task; tapping the count
- * past [LINE_CAP] calls [onMore]. Nothing running draws nothing, and an ended, failed or stopped task has no line.
+ * past [LINE_CAP] calls [onMore]. Nothing running draws nothing, and an ended, failed or stopped task has no line. The
+ * line of the task whose sheet is open, [lit], is lit on the bracket's ground with a firm hairline (round 8, .act.on).
  */
 @Composable
 internal fun ActivityLines(
@@ -36,17 +39,18 @@ internal fun ActivityLines(
     onOpen: (BackgroundTask) -> Unit,
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
+    lit: String? = null,
 ) {
     val running = tasks.filter { it.status == "running" }.sortedBy { it.started }
     if (running.isEmpty()) return
     Column(modifier.fillMaxWidth().testTag("activity-lines")) {
-        running.take(LINE_CAP).forEach { task -> ActivityLine(task, now, onOpen) }
+        running.take(LINE_CAP).forEach { task -> ActivityLine(task, now, task.id == lit, onOpen) }
         if (running.size > LINE_CAP) ActivityMore(running.size - LINE_CAP, onMore)
     }
 }
 
 @Composable
-private fun ActivityLine(task: BackgroundTask, now: Long, onOpen: (BackgroundTask) -> Unit) {
+private fun ActivityLine(task: BackgroundTask, now: Long, isLit: Boolean, onOpen: (BackgroundTask) -> Unit) {
     val agent = task.type == "agent"
     val who = if (agent) task.subagentType.ifEmpty { "agent" } else "shell"
     val ground = RoundedCornerShape(OrreryTokens.Radius.two)
@@ -55,7 +59,9 @@ private fun ActivityLine(task: BackgroundTask, now: Long, onOpen: (BackgroundTas
             .fillMaxWidth()
             .heightIn(min = OrreryTokens.Size.controlTouch)
             .clip(ground)
-            .background(OrreryTokens.Surface.well, ground)
+            .background(if (isLit) OrreryTokens.Surface.raised else OrreryTokens.Surface.well, ground)
+            .then(if (isLit) Modifier.border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, ground) else Modifier)
+            .semantics { selected = isLit }
             .padding(horizontal = OrreryTokens.Space.eight)
             .testTag("activity:${task.id}")
             .clickable(role = Role.Button, onClick = { onOpen(task) })
