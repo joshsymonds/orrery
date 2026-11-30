@@ -215,11 +215,7 @@ func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane
 	}
 
 	changed := changedFields(current, pane.Fields)
-	// An empty Dir leaves the stored dir. A dir that differs is stored with no event, so the row changes without one.
-	dir := current.Dir
-	if pane.Fields.Dir != "" {
-		dir = pane.Fields.Dir
-	}
+	dir := storedDir(current, pane.Fields)
 	if len(changed) == 0 && dir == current.Dir {
 		return nil
 	}
@@ -243,8 +239,25 @@ func syncPane(ctx context.Context, queries *sqlcgen.Queries, server string, pane
 	if len(changed) == 0 {
 		return nil
 	}
+	return recordChanged(ctx, queries, pane, current, changed, now)
+}
+
+// storedDir returns the dir the store keeps for a pane after its sync: next's Dir when it is set, else current's, so an
+// update with an empty cwd leaves the stored dir.
+func storedDir(current, next Fields) string {
+	if next.Dir != "" {
+		return next.Dir
+	}
+	return current.Dir
+}
+
+// recordChanged starts the session at now when its Claude session changes to a new id, and appends its session_changed
+// event with the changed fields. It is the tail of syncPane for an update that changed a field.
+func recordChanged(
+	ctx context.Context, queries *sqlcgen.Queries, pane Pane, current Fields, changed map[string]string, now time.Time,
+) error {
 	if pane.Fields.ClaudeSession != "" && pane.Fields.ClaudeSession != current.ClaudeSession {
-		if err = queries.SetSessionStarted(ctx, sqlcgen.SetSessionStartedParams{
+		if err := queries.SetSessionStarted(ctx, sqlcgen.SetSessionStartedParams{
 			Started: now.Unix(), ID: pane.ID,
 		}); err != nil {
 			return fmt.Errorf("start session %s: %w", pane.ID, err)
