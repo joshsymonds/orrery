@@ -1516,7 +1516,7 @@ func (q *Queries) EventPageAfter(ctx context.Context, arg EventPageAfterParams) 
 }
 
 const expectedGateCost = `-- name: ExpectedGateCost :one
-SELECT cpu_usec, peak_bytes FROM gate_costs
+SELECT cpu_usec, peak_bytes, run_usec FROM gate_costs
 WHERE project = ?1 AND killed = 0 AND (argv = ?2 OR kind = ?3)
 ORDER BY argv = ?2 DESC, ended DESC, id DESC
 LIMIT 1
@@ -1531,12 +1531,13 @@ type ExpectedGateCostParams struct {
 type ExpectedGateCostRow struct {
 	CpuUsec   int64
 	PeakBytes int64
+	RunUsec   int64
 }
 
 func (q *Queries) ExpectedGateCost(ctx context.Context, arg ExpectedGateCostParams) (ExpectedGateCostRow, error) {
 	row := q.db.QueryRowContext(ctx, expectedGateCost, arg.Project, arg.Argv, arg.Kind)
 	var i ExpectedGateCostRow
-	err := row.Scan(&i.CpuUsec, &i.PeakBytes)
+	err := row.Scan(&i.CpuUsec, &i.PeakBytes, &i.RunUsec)
 	return i, err
 }
 
@@ -5543,7 +5544,7 @@ func (q *Queries) InsertEvidenceRun(ctx context.Context, arg InsertEvidenceRunPa
 }
 
 const insertGateCost = `-- name: InsertGateCost :exec
-INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO gate_costs (project, kind, argv, cpu_usec, peak_bytes, run_usec, killed, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertGateCostParams struct {
@@ -5552,6 +5553,7 @@ type InsertGateCostParams struct {
 	Argv      string
 	CpuUsec   int64
 	PeakBytes int64
+	RunUsec   int64
 	Killed    int64
 	Ended     int64
 }
@@ -5563,6 +5565,7 @@ func (q *Queries) InsertGateCost(ctx context.Context, arg InsertGateCostParams) 
 		arg.Argv,
 		arg.CpuUsec,
 		arg.PeakBytes,
+		arg.RunUsec,
 		arg.Killed,
 		arg.Ended,
 	)

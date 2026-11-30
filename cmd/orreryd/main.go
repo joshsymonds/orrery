@@ -1632,14 +1632,16 @@ func (h *sessionHost) startBroker(ctx context.Context, hostName string, st *stor
 			return client.HostState(ctx)
 		},
 		Expect: func(ctx context.Context, project string, kind grants.Kind, argv []string) (grants.Expectation, error) {
-			cost, measured, err := st.ExpectedGateCost(ctx, project, string(kind), argv)
+			cost, runUsec, measured, err := st.ExpectedGateCost(ctx, project, string(kind), argv)
 			if err != nil {
 				return grants.Expectation{}, fmt.Errorf("read expected cost: %w", err)
 			}
 			if !measured {
 				return grants.Expectation{}, nil
 			}
-			return grants.Expectation{PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, Measured: true}, nil
+			return grants.Expectation{
+				PeakBytes: cost.PeakBytes, CPUUsec: cost.CPUUsec, RunUsec: runUsec, Measured: true,
+			}, nil
 		},
 	})
 	context.AfterFunc(ctx, h.broker.Close)
