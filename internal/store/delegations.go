@@ -272,7 +272,8 @@ func contractDecisionsOf(ctx context.Context, queries *sqlcgen.Queries, contract
 			continue
 		}
 		decisions = append(decisions, DelegatedDecision{
-			Kind: DecisionAccept, Ref: contract, Text: row.Words, Reason: row.MakerReason, Contract: contract, At: row.At,
+			Kind: DecisionAccept, Ref: contract, Text: row.Words, Reason: row.MakerReason,
+			Contract: contract, At: row.At,
 		})
 	}
 	return decisions, nil
