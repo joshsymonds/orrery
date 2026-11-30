@@ -24,11 +24,11 @@ func TestDeclinePaneControlForwards(t *testing.T) {
 	control := controlClient(t, newControlHandler(t, newFakeOrreryd(t, fake), 0))
 
 	if _, err := control.Decline(t.Context(), connect.NewRequest(&orreryv1.DeclineRequest{
-		Kind: "pane", Id: synthPaneID, QuestionHash: synthPaneHash,
+		Kind: "pane", Id: synthPaneID, QuestionHash: synthPaneHash, Host: "vermissian",
 	})); err != nil {
 		t.Fatalf("Decline: %v", err)
 	}
-	want := &enginev1.DeclineRequest{Kind: "pane", Id: synthPaneID, QuestionHash: synthPaneHash}
+	want := &enginev1.DeclineRequest{Kind: "pane", Id: synthPaneID, QuestionHash: synthPaneHash, Host: "vermissian"}
 	calls := fake.recorded()
 	if len(calls) != 1 || !proto.Equal(calls[0], want) {
 		t.Fatalf("Decline forwarded %v, want one request %v", calls, want)

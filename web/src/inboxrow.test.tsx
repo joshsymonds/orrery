@@ -109,8 +109,8 @@ test("InboxTree: a waiting row leads its question with a question mark, and draw
     assert.equal(line?.textContent, "Which way?", "the question is the second line");
     assert.equal(line?.classList.contains("asks"), true, "the line is marked as a question");
     assert.ok(line?.querySelector("svg.icon"), "the line leads with the question mark");
-    assert.equal(container.querySelector(".opts"), null, "the row draws no option chips");
-    assert.equal(container.querySelector(".opt"), null, "the row draws no option chip");
+    assertNone(container.querySelector(".opts"), "the row draws no option chips");
+    assertNone(container.querySelector(".opt"), "the row draws no option chip");
   }));
 
 test("InboxTree: a waiting row with no question says it waits on you, with no question mark", () =>
@@ -118,7 +118,7 @@ test("InboxTree: a waiting row with no question says it waits on you, with no qu
     const line = container.querySelector(".l2");
     assert.equal(line?.textContent, "waits on you");
     assert.equal(line?.classList.contains("asks"), false);
-    assert.equal(line?.querySelector("svg"), null);
+    assertNone(line?.querySelector("svg"));
   }));
 
 test("InboxTree: a working pane draws its tool, its argument and a clock from the tool's start", () =>
@@ -137,7 +137,7 @@ test("InboxTree: a terminal pane with no state draws the idle glyph and no secon
 test("InboxTree: a session row's title is its label alone, and its second line is its conversation summary", () =>
   withRow(idleLine(sessionRow()), (container) => {
     assert.equal(container.querySelector(".title")?.textContent, "notes");
-    assert.equal(container.querySelector(".title-dir"), null, "the row draws no directory");
+    assertNone(container.querySelector(".title-dir"), "the row draws no directory");
     assert.equal(container.querySelector(".l2")?.textContent, "a guide to the build");
   }));
 
@@ -184,7 +184,7 @@ test("InboxTree: More's tip names what the menu holds, and the menu is drawn onl
     const more = container.querySelector<HTMLButtonElement>("button.more");
     assert.equal(more?.getAttribute("title"), "Open in a new window, Mark seen, Archive", "the tip names the items");
     assert.equal(more?.getAttribute("aria-expanded"), "false");
-    assert.equal(container.querySelector('[role="menu"]'), null, "the menu is shut");
+    assertNone(container.querySelector('[role="menu"]'), "the menu is shut");
   });
   await withRow(idleLine(sessionRow(), false, rowMore(true, false)), (container) => {
     assert.equal(container.querySelector("button.more")?.getAttribute("aria-expanded"), "true");
@@ -272,20 +272,20 @@ test("InboxTree: a double-click calls onSeen and a click calls onOpen, each only
 test("InboxTree: without the ask, More opens the popover and no sheet", () =>
   withRow(idleLine(waitingRow(), false, rowMore(true, true)), (container) => {
     assert.ok(container.querySelector('.row-menu-list [role="menu"]'), "the popover holds the menu");
-    assert.equal(container.querySelector(".sheet-scrim"), null, "no sheet is drawn");
+    assertNone(container.querySelector(".sheet-scrim"), "no sheet is drawn");
   }));
 
 test("InboxTree: with the ask, More opens a sheet headed by the row's title and the given line, with no key hints", () =>
   withRow(idleLine(waitingRow(), false, { ...rowMore(true, true), sheet: "tidepool · waiting on you · 4m" }), (container) => {
     const sheet = container.querySelector(".sheet-scrim > section.sheet");
     assert.equal(sheet?.getAttribute("role"), "dialog", "the sheet is a dialog in its scrim");
-    assert.equal(container.querySelector(".row-menu-list"), null, "the popover is not drawn");
+    assertNone(container.querySelector(".row-menu-list"), "the popover is not drawn");
     const head = container.querySelector(".sheet-head");
     assert.equal(head?.querySelector("b")?.textContent, "build", "the head's title is the row's title");
     assert.ok(head?.textContent?.endsWith("tidepool · waiting on you · 4m"), "the given line follows the title");
     const items = [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.querySelector("span")?.textContent);
     assert.deepEqual(items, ["Open in a new window", "Mark seen", "Archive"], "the sheet holds the row's items");
-    assert.equal(container.querySelector("kbd"), null, "the items carry no key hints");
+    assertNone(container.querySelector("kbd"), "the items carry no key hints");
   }));
 
 test("InboxTree: choosing an item in a sheet calls its own action once and then closes the sheet", async () => {

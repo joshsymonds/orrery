@@ -127,7 +127,7 @@ internal fun trackPartOf(phase: String, detail: EpicDetail): String? = when (pha
     "accepted" -> if (detail.buildTasks.isEmpty()) "planning" else "building"
     "built", "reviewing", "correcting" -> "building"
     "clean", "releasing", "stopped" -> RELEASING
-    "released", "done", "met_at_base", "ended_with_gaps", "closed_superseded", "closed_shipped", "closed_abandoned" ->
+    "released", "done", "ended_with_gaps", "closed_superseded", "closed_shipped", "closed_abandoned" ->
         "report"
     else -> null
 }

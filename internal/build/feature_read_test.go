@@ -92,6 +92,11 @@ func (featureReadStore) LabelledSteps(context.Context, string, string) ([]store.
 	return nil, nil
 }
 
+// StepNodeChecks returns no checks: the review step ran no test runs.
+func (featureReadStore) StepNodeChecks(context.Context, string) ([]store.NodeCheck, error) {
+	return nil, nil
+}
+
 // featureReadRunner returns a Runner whose role file names the orchestrator and verifier agents.
 func featureReadRunner(t *testing.T) *Runner {
 	t.Helper()
@@ -187,7 +192,7 @@ func TestFeatureReadTaskVerifierStartsAtTheTaskCommitOnTheCandidate(t *testing.T
 	epic := fx.epic(fx.candidate)
 	task := featureReadTask(epic, StageVerify, fx.taskOnCandidate)
 	task.Reviews = []store.TaskReview{{Attempt: 1, Position: 0, Findings: []store.TaskFinding{featureReadFinding()}}}
-	start, err := featureReadRunner(t).verifierStart(epic, View{Epic: epic.ID, Task: task}, "verify-3")
+	start, err := featureReadRunner(t).verifierStart(t.Context(), epic, View{Epic: epic.ID, Task: task}, "verify-3")
 	if err != nil {
 		t.Fatalf("verifierStart = %v, want nil", err)
 	}
@@ -201,6 +206,6 @@ func TestFeatureReadEpicVerifierStartsAtTheCandidate(t *testing.T) {
 	fx := newFeatureReadFixture(t)
 	epic := fx.epic(fx.candidate)
 	subject := Subject{Epic: epic, Base: fx.stored, Revision: fx.candidate}
-	start := VerifierStart(subject, featureReadFinding(), "verify-epic", "claude-verify")
+	start := VerifierStart(subject, featureReadFinding(), nil, "verify-epic", "claude-verify")
 	featureReadCheckStart(t, fx, start, fx.candidate)
 }

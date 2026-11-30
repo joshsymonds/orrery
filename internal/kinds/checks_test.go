@@ -270,7 +270,31 @@ func TestEvidenceDecide(t *testing.T) {
 					evidenceRun("R2", "green", false),
 				},
 			},
-			Action{Kind: ActEnd, Outcome: "failed", Output: "R1 red: passed\nR2 green: failed"},
+			Action{Kind: ActEnd, Outcome: "failed", Output: "R1 red: passed\nR2 green: failed: not judged"},
+		},
+		{
+			"a brief its gatherer left and an undetermined run end failed with the note and the judge's reason",
+			nodeWith(testRev, true),
+			Rows{
+				Epic: store.EpicRow{Requirements: []store.EpicRequirement{r1, r2}},
+				Evidence: []store.EvidenceRun{
+					{
+						ID: workID("R1"), Item: "R1", Phase: "green", State: "ended",
+						NotCaptured: "left without a capture by its gatherer: R1's evidence needs amending: no " +
+							"command at the commit runs TestMarker",
+					},
+					{
+						ID: workID("R2"), Item: "R2", Phase: "green", State: "ended",
+						Verdict: evidence.VerdictUndetermined, JudgeReason: "missing evidence: the lint log",
+					},
+				},
+			},
+			Action{
+				Kind: ActEnd, Outcome: "failed",
+				Output: "R1 green: failed: not captured: left without a capture by its gatherer: R1's evidence needs " +
+					"amending: no command at the commit runs TestMarker\n" +
+					"R2 green: failed: judged undetermined: missing evidence: the lint log",
+			},
 		},
 	}
 	checkDecisions(t, Evidence{}, cases)

@@ -148,14 +148,15 @@ func TestPlannerInfoPromptListsTheSpentLines(t *testing.T) {
 		syntheticTriggers(),
 		nil,
 		[]SpentLine{{Failed: []int64{17, 19}}},
-		store.BoundChain{},
+		store.ParkHistory{},
 	)
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
 	want := "## Spent lines\n- T19 failed after replacing a failed task, so its line has failed 2 times (T17, T19). " +
-		"A further try is your judgment: ask the owner a catastrophe question, or amend_evidence when the failure is " +
-		"in a Requirement's evidence item, or plan a try that changes what the failures point at.\n\n## Failed turns\n"
+		"A further try is your judgment: plan a try that changes what the failures point at, or amend_evidence when " +
+		"the failure is in a Requirement's evidence item. Ask the owner only to give up on the change or to change " +
+		"its scope.\n\n## Failed turns\n"
 	if !strings.Contains(prompt, want) {
 		t.Fatalf("prompt lacks %q; prompt:\n%s", want, prompt)
 	}

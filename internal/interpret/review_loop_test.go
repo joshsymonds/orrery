@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -63,13 +64,18 @@ const (
 	reviewLoopFindingLine   = "security-1 (security): claim: the claim; citation: a.go:1; location: a.go; evidence: the evidence; reason: a reason"
 	reviewLoopRoundOneCause = "ledger round 1: open findings to correct\n" + reviewLoopFindingLine
 	reviewLoopRoundTwoCause = "ledger round 2: open findings to correct\n" + reviewLoopFindingLine
-	reviewLoopGapCause      = "ledger round 1: no open findings; gaps to reconcile\n" +
-		"gap reviewer:security: reviewer security: reviewer 1 gave no verdict twice: failed: " + reviewLoopGapFailure
-	// The causes of the gap rounds the conclusion gives the gaps the epic still has: each gap's cause, with the
-	// review's verdicts and ledger, in each of its two rounds.
-	reviewLoopGapRoundCause = "gap reviewer:security: reviewer security: reviewer 1 gave no verdict twice: failed: " +
-		reviewLoopGapFailure + "\nverdicts:\n- security: gap: reviewer 1 gave no verdict twice: failed: " +
-		reviewLoopGapFailure + "\n- tests: holds\nledger: empty"
+	// reviewLoopCleanStallCause is the cause of the stall park of the clean epic: its workflow has no release node, so
+	// once it ends clean nothing runs, and the stall park wakes the planner.
+	reviewLoopCleanStallCause = "no progress since the last pass; phase clean; running node runs: none; " +
+		"no plan run was running\nno plan run is running, and none starts: every node run has ended without " +
+		"failing, so the walk is at the workflow's end\nopen tasks: none"
+	// reviewLoopCleanStallWakeCause is the cause of the one stall that wakes the planner holding that stall park, which
+	// nothing else wakes; the stall after it finds nothing changed and wakes it no more.
+	reviewLoopCleanStallWakeCause = "no progress since the last pass; phase clean; running node runs: none\nthe epic " +
+		"holds its stall park, which no pending trigger wakes: the turn that answered it took an action that did not " +
+		"end it; the park: no progress since the last pass; phase clean; running node runs: none; no plan run was " +
+		"running\nno plan run is running, and none starts: every node run has ended without failing, so the walk is " +
+		"at the workflow's end\nopen tasks: none"
 	reviewLoopOpenGapCause = "gap open:security-1: security-1: open after 2 rounds\nverdicts:\n- security: fails\n" +
 		"- tests: holds\nledger:\n- security-1 (security): confirmed: claim: the claim; reason: a reason\n" +
 		"  closure round 1: open: checked\n  closure round 2: open: checked"
@@ -181,8 +187,8 @@ func reviewLoopCloseEnd(round int, result string) reviewLoopEnd {
 	}
 }
 
-// reviewLoopCostlyScript returns the answers of a loop whose security reviewer's two tries both end failed, so it gives no
-// verdict, and whose tests reviewer holds.
+// reviewLoopCostlyScript returns the answers of a loop whose security reviewer's two tries both end failed the same way,
+// so it gives no verdict, and whose tests reviewer holds.
 func reviewLoopCostlyScript() []reviewLoopEnd {
 	return []reviewLoopEnd{
 		{path: reviewLoopReview, part: "reviewer 1", end: "failed", status: "failed", reason: reviewLoopGapFailure},
@@ -202,8 +208,9 @@ func reviewLoopCostlyScript() []reviewLoopEnd {
 func reviewLoopRestartScript() []reviewLoopEnd {
 	return []reviewLoopEnd{
 		{path: reviewLoopReview, part: "reviewer 1", end: "engine_restarted"},
-		{path: reviewLoopReview, part: "reviewer 1 try 2", end: "engine_restarted"},
-		{path: reviewLoopReview, part: "reviewer 1 try 3", end: "done", status: "done"},
+		{path: reviewLoopReview, part: "reviewer 1 try 2", end: "failed", status: "failed", reason: "exit 2"},
+		{path: reviewLoopReview, part: "reviewer 1 try 3", end: "engine_restarted"},
+		{path: reviewLoopReview, part: "reviewer 1 try 4", end: "done", status: "done"},
 		{path: reviewLoopReview, part: "reviewer 2", end: "done", status: "done"},
 	}
 }
@@ -276,7 +283,9 @@ func reviewLoopAnswer(t *testing.T, s *store.Store, script []reviewLoopEnd) {
 }
 
 // reviewLoopPlanTurn claims the planner turn the test epic waits on, if it waits on one, and completes it with a plan of
-// no task. It returns the cause of each trigger the turn claimed, and none when the epic waits on no turn.
+// no task. A turn a gap round woke declares each gap its gap triggers give it, as a planner that plans nothing for a gap
+// must (planner.checkGapCall). It returns the cause of each trigger the turn claimed, and none when the epic waits on no
+// turn.
 func reviewLoopPlanTurn(t *testing.T, s *store.Store) []string {
 	t.Helper()
 	ctx := context.Background()
@@ -292,14 +301,36 @@ func reviewLoopPlanTurn(t *testing.T, s *store.Store) []string {
 		t.Fatalf("TurnTriggers of turn %d: %v", turn.Seq, err)
 	}
 	causes := make([]string, 0, len(triggers))
+	plan := store.EpicPlan{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
 	for _, trigger := range triggers {
 		causes = append(causes, trigger.Cause)
+		if key, ok := reviewLoopGapKey(trigger); ok {
+			plan.Unresolvable = append(plan.Unresolvable, store.GapDeclaration{
+				Gap: key, Reason: reviewLoopDeclared, Recommended: store.ChoiceCorrect,
+			})
+		}
 	}
-	plan := store.EpicPlan{Decisions: []string{}, Outline: "no task", Outcome: "complete"}
 	if err = s.CompleteTurn(ctx, runEpic, turn.Seq, plan, runClock()); err != nil {
 		t.Fatalf("CompleteTurn of turn %d: %v", turn.Seq, err)
 	}
 	return causes
+}
+
+// reviewLoopDeclared is the reason reviewLoopPlanTurn declares each gap it is given with.
+const reviewLoopDeclared = "the test's planner declares the gap"
+
+// reviewLoopGapKey returns the key of the gap that trigger, a gap round's trigger, gives its turn: the text between
+// "gap " and the first ": " of its cause's first line. It reports false for any other trigger.
+func reviewLoopGapKey(trigger store.EpicTrigger) (string, bool) {
+	if !strings.HasPrefix(trigger.ID, gapTriggerPrefix) {
+		return "", false
+	}
+	rest, ok := strings.CutPrefix(trigger.Cause, "gap ")
+	if !ok {
+		return "", false
+	}
+	key, _, ok := strings.Cut(rest, ": ")
+	return key, ok
 }
 
 // reviewLoopTurn completes the planner turn the test epic waits on, if it waits on one, and returns the cause of each
@@ -426,7 +457,16 @@ func TestReviewLoopAllHoldsEndsCleanAfterOneRound(t *testing.T) {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}
 	reviewLoopWantStarts(t, got, []string{"security", "tests"})
-	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopEmptyCause})
+	reviewLoopWantCauses(
+		t,
+		got,
+		[]string{
+			reviewLoopCreatedCause,
+			reviewLoopEmptyCause,
+			reviewLoopCleanStallCause,
+			reviewLoopCleanStallWakeCause,
+		},
+	)
 	reviewLoopWantClean(t, got)
 }
 
@@ -474,13 +514,15 @@ func TestReviewLoopClosedFindingEndsCleanInRoundOne(t *testing.T) {
 	if got.review.Clean != runBase {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}
-	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopRoundOneCause})
+	reviewLoopWantCauses(t, got, []string{
+		reviewLoopCreatedCause, reviewLoopRoundOneCause, reviewLoopCleanStallCause, reviewLoopCleanStallWakeCause,
+	})
 	reviewLoopWantClean(t, got)
 }
 
 // TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps: a confirmed finding that its closure leaves open in both rounds
-// wakes a fix plan in each round. Once the rounds run out, the finding's gap gets a gap round of its own in each of two
-// rounds, and the epic ends ended_with_gaps, naming the finding.
+// wakes a fix plan in each round. Once the rounds run out, the finding's gap gets a gap round, whose turn declares it,
+// and the epic ends ended_with_gaps, naming the finding.
 func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopFindingScript("open", "open"))
@@ -504,20 +546,25 @@ func TestReviewLoopFindingOpenAfterTwoRoundsEndsWithGaps(t *testing.T) {
 	}
 	reviewLoopWantCauses(t, got, []string{
 		reviewLoopCreatedCause, reviewLoopRoundOneCause, reviewLoopRoundTwoCause, reviewLoopOpenGapCause,
-		reviewLoopOpenGapCause,
 	})
 	reviewLoopWantEnd(t, got, "ended_with_gaps",
 		kinds.EndingBody("ended_with_gaps", []string{"security-1: open after 2 rounds"}, nil))
 }
 
-// TestReviewLoopCostlyReviewerEndsWithGap: a reviewer whose two tries both end costly gives a gap, which the review keeps
-// as its verdict. The reviewer is started once more than the others, its second try is the last, and the gap gets two
-// gap rounds, after which the epic ends ended_with_gaps naming the reviewer.
+// TestReviewLoopCostlyReviewerEndsWithGap: a reviewer whose two tries end the same way in a row gives a gap, which the
+// review keeps as its verdict, with a reason that names both steps. The reviewer is started once more than the others,
+// its second try is the last, and the gap gets a gap round, whose turn declares it, after which the epic ends
+// ended_with_gaps naming the reviewer. The ledger trigger and each gap round's cause carry the gap's reason.
 func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopCostlyScript())
 
-	reason := "reviewer 1 gave no verdict twice: failed: " + reviewLoopGapFailure
+	reason := "reviewer 1 ended as an earlier try did, with no change: failed: " + reviewLoopGapFailure +
+		" (step " + workID(t, got.s, reviewLoopReview, "reviewer 1") + ", then step " +
+		workID(t, got.s, reviewLoopReview, "reviewer 1 try 2") + ")"
+	gapCause := "ledger round 1: no open findings; gaps to reconcile\ngap reviewer:security: reviewer security: " + reason
+	gapRoundCause := "gap reviewer:security: reviewer security: " + reason + "\nverdicts:\n- security: gap: " + reason +
+		"\n- tests: holds\nledger: empty"
 	want := []store.ReviewVerdict{
 		{
 			Position: 1, Reviewer: "security", Step: workID(t, got.s, reviewLoopReview, "reviewer 1 try 2"),
@@ -530,21 +577,22 @@ func TestReviewLoopCostlyReviewerEndsWithGap(t *testing.T) {
 	}
 	reviewLoopWantStarts(t, got, []string{"security", "security", "tests"})
 	reviewLoopWantCauses(t, got, []string{
-		reviewLoopCreatedCause, reviewLoopGapCause, reviewLoopGapRoundCause, reviewLoopGapRoundCause,
+		reviewLoopCreatedCause, gapCause, gapRoundCause,
 	})
 	reviewLoopWantEnd(t, got, "ended_with_gaps",
 		kinds.EndingBody("ended_with_gaps", []string{"reviewer security: " + reason}, nil))
 }
 
-// TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean: a reviewer step the engine restarts reruns without a cost. Two
-// restarts and then a holding third try still end the review with the reviewer holding, so the epic ends clean.
+// TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean: a reviewer step the engine restarts reruns without a cost. A
+// restart, a costly end, a second restart, which another end separates from the first, and then a holding fourth try
+// still end the review with the reviewer holding, so the epic ends clean.
 func TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean(t *testing.T) {
 	t.Parallel()
 	got := reviewLoopCase(t, reviewLoopRestartScript())
 
 	want := []store.ReviewVerdict{
 		{
-			Position: 1, Reviewer: "security", Step: workID(t, got.s, reviewLoopReview, "reviewer 1 try 3"),
+			Position: 1, Reviewer: "security", Step: workID(t, got.s, reviewLoopReview, "reviewer 1 try 4"),
 			Verdict: "holds",
 		},
 		{Position: 2, Reviewer: "tests", Step: workID(t, got.s, reviewLoopReview, "reviewer 2"), Verdict: "holds"},
@@ -552,10 +600,19 @@ func TestReviewLoopRestartedReviewerRerunsFreeAndEndsClean(t *testing.T) {
 	if !reflect.DeepEqual(got.review.Verdicts, want) {
 		t.Errorf("verdicts = %+v, want %+v", got.review.Verdicts, want)
 	}
-	reviewLoopWantStarts(t, got, []string{"security", "security", "security", "tests"})
+	reviewLoopWantStarts(t, got, []string{"security", "security", "security", "security", "tests"})
 	if got.review.Clean != runBase {
 		t.Errorf("clean revision = %q, want %q", got.review.Clean, runBase)
 	}
-	reviewLoopWantCauses(t, got, []string{reviewLoopCreatedCause, reviewLoopEmptyCause})
+	reviewLoopWantCauses(
+		t,
+		got,
+		[]string{
+			reviewLoopCreatedCause,
+			reviewLoopEmptyCause,
+			reviewLoopCleanStallCause,
+			reviewLoopCleanStallWakeCause,
+		},
+	)
 	reviewLoopWantClean(t, got)
 }

@@ -352,9 +352,9 @@ test("TileStrip: under 760px the head draws no band under it, with no strip, no 
   withPhone(t.signal, onSession, async ({ container, server }) => {
     await feed(t.signal, server, "s1", background);
     await settleLinks(t.signal, container);
-    assert.equal(container.querySelector("aside.rail"), null, "no rail is drawn");
-    assert.equal(container.querySelector("aside.rpanel"), null, "no side panel is drawn");
-    assert.equal(container.querySelector(".subject"), null, "no band is drawn under the head");
+    assertNone(container.querySelector("aside.rail"), "no rail is drawn");
+    assertNone(container.querySelector("aside.rpanel"), "no side panel is drawn");
+    assertNone(container.querySelector(".subject"), "no band is drawn under the head");
     assert.deepEqual(
       activityLines(container).map((line) => line.querySelector(".who")?.textContent),
       ["Explore", "agent", "shell"],

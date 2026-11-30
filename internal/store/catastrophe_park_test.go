@@ -46,14 +46,6 @@ func releaseOwnerStops(t *testing.T, s *Store, park string) {
 	}
 }
 
-// metAtBaseParks parks the red run of a new claimEpic, which has had no planner turn, as an evidence run that judged its
-// Requirement met at the base does.
-func metAtBaseParks(t *testing.T, s *Store, _ string) {
-	t.Helper()
-	createEpic(t, s, fullEpic(claimEpic))
-	parkRedMetAtBase(t, s)
-}
-
 // refMoveParks parks task T1 of a new claimEpic, planned by its one turn, when its implementer's refs check finds a move
 // of main the implementer made, as the ref guard does.
 func refMoveParks(t *testing.T, s *Store, park string) {
@@ -98,7 +90,6 @@ func TestCatastropheParkOpensItsParkQuestionAndTellsIt(t *testing.T) {
 		drive     func(t *testing.T, s *Store, park string)
 		turnEnded bool
 	}{
-		{name: "met_at_base", class: ParkClassMetAtBase, park: metAtBaseParkReason, drive: metAtBaseParks},
 		{
 			name: "ref_move", class: ParkClassRefMove,
 			park: "T1 implementer moved refs/heads/main (aaa to bbb)", drive: refMoveParks,

@@ -21,10 +21,11 @@ import (
 )
 
 // runGate runs `orrery gate [--gates FILE] NAME`. It resolves NAME from FILE, then from the project's gates, and reads
-// the pool files of the working directory. A gate that cannot run, because NAME is unknown, a file is refused, a need
-// names a pool no file declares, or NAME is an agent gate, exits with cli.ExitNoGrant and runs nothing. Otherwise the
-// gate's argv runs under a grant of its needs from orreryd, with the gate's limit, and the command's status is the exit
-// status. One line names the gate, its file, its argv, its needs and that status.
+// the pool files of the working directory. A gate that cannot run as configured, because NAME is unknown, a file is
+// refused, a need names a pool no file declares, or NAME is an agent gate, exits with cli.ExitConfig and runs nothing.
+// Otherwise the gate's argv runs under a grant of its needs from orreryd, with the gate's limit, and the command's
+// status is the exit status, cli.ExitNoGrant when the grant was not given. One line names the gate, its file, its argv,
+// its needs and that status.
 func runGate(
 	ctx context.Context,
 	opts globals,
@@ -117,8 +118,8 @@ func gateNeedsText(needs []gates.Need) string {
 	return strings.Join(parts, ",")
 }
 
-// refuseGate writes why the gate did not run and returns the error that exits cli.ExitNoGrant.
+// refuseGate writes why the gate cannot run as configured and returns the error that exits cli.ExitConfig.
 func refuseGate(stderr io.Writer, err error) error {
 	fmt.Fprintf(stderr, "orrery gate: %v\n", err)
-	return statusError{code: cli.ExitNoGrant}
+	return statusError{code: cli.ExitConfig}
 }

@@ -38,7 +38,7 @@ func TestGatewayServesInjectSeat(t *testing.T) {
 	getenv, _ := gatewayTestEnv(t, upstream)
 	run := startGatewayRun(t, getenv)
 
-	status, body := postGatewayMessages(t, run.addr, gatewayTestCallerKey)
+	status, body := postGatewayMessages(t, run.addr)
 	if status != http.StatusOK || body != gatewayTestAnswer {
 		t.Errorf("POST /v1/messages = %d %q, want 200 with the upstream's answer", status, body)
 	}
@@ -66,7 +66,7 @@ func TestGatewayServesWithoutLedger(t *testing.T) {
 	}
 	run := startGatewayRun(t, getenv)
 
-	status, body := postGatewayMessages(t, run.addr, gatewayTestCallerKey)
+	status, body := postGatewayMessages(t, run.addr)
 	if status != http.StatusOK || body != gatewayTestAnswer {
 		t.Errorf("POST /v1/messages = %d %q, want 200 with the upstream's answer", status, body)
 	}
@@ -81,12 +81,12 @@ func TestGatewayServesWithoutLedger(t *testing.T) {
 // TestGatewayServesDefaultListen checks that `orrery gateway` without --listen listens on 127.0.0.1:4110.
 func TestGatewayServesDefaultListen(t *testing.T) {
 	t.Parallel()
-	listen, err := parseGatewayFlags(nil)
+	parsed, err := parseGatewayFlags(nil)
 	if err != nil {
 		t.Fatalf("parseGatewayFlags(nil): %v", err)
 	}
-	if want := "127.0.0.1:4110"; listen != want || gateway.DefaultListen != want {
-		t.Errorf("default listen = %q, gateway.DefaultListen = %q, want %q", listen, gateway.DefaultListen, want)
+	if want := "127.0.0.1:4110"; parsed.listen != want || gateway.DefaultListen != want {
+		t.Errorf("default listen = %q, gateway.DefaultListen = %q, want %q", parsed.listen, gateway.DefaultListen, want)
 	}
 }
 
@@ -184,16 +184,17 @@ type gatewayRun struct {
 	done   chan error
 }
 
-// startGatewayRun runs the command on its own goroutine with --listen 127.0.0.1:0, and returns once the command has
-// bound its listener. It fails the test if the command returns before that.
-func startGatewayRun(t *testing.T, getenv func(string) string) *gatewayRun {
+// startGatewayRun runs the command on its own goroutine with --listen 127.0.0.1:0 and then flags, and returns once the
+// command has bound its listener. It fails the test if the command returns before that.
+func startGatewayRun(t *testing.T, getenv func(string) string, flags ...string) *gatewayRun {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	out := &gatewayOutput{bound: make(chan string, 1)}
 	done := make(chan error, 1)
+	args := append([]string{"--listen", "127.0.0.1:0"}, flags...)
 	go func() {
-		done <- runGateway(ctx, []string{"--listen", "127.0.0.1:0"}, out, getenv)
+		done <- runGateway(ctx, args, out, getenv)
 	}()
 
 	var run *gatewayRun
@@ -248,28 +249,16 @@ func (o *gatewayOutput) String() string {
 	return o.text.String()
 }
 
-// postGatewayMessages posts the test's messages request to /v1/messages at addr, presenting callerKey, and returns the
-// status and the body of the answer.
-func postGatewayMessages(t *testing.T, addr, callerKey string) (int, string) {
+// postGatewayMessages posts the test's messages request to /v1/messages at addr, presenting the caller key, and returns
+// the status and the body of the answer. It fails the test when the request cannot be made.
+func postGatewayMessages(t *testing.T, addr string) (int, string) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+addr+"/v1/messages",
-		strings.NewReader(gatewayTestMessages))
+	status, body, err := postMessages(t.Context(), addr)
 	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Patchbay-Key", callerKey)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("POST /v1/messages: %v", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read answer: %v", err)
+		t.Fatalf("%v", err)
 	}
 
-	return resp.StatusCode, string(body)
+	return status, body
 }
 
 // TestGatewaySignsSigV4SeatsWithTheAWSCLI serves a sigv4 seat with the aws CLI on PATH replaced by a script that logs
@@ -313,7 +302,7 @@ func TestGatewaySignsSigV4SeatsWithTheAWSCLI(t *testing.T) {
 		return getenv(name)
 	})
 
-	status, _ := postGatewayMessages(t, run.addr, gatewayTestCallerKey)
+	status, _ := postGatewayMessages(t, run.addr)
 	if status != http.StatusBadGateway {
 		t.Errorf("POST /v1/messages = %d, want 502 for credentials the aws CLI could not export", status)
 	}

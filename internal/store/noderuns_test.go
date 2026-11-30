@@ -226,6 +226,36 @@ func TestStartNodesAddsTriggerOnceAndNotAfterItIsClaimed(t *testing.T) {
 	}
 }
 
+// TestTriggerIDsNamesTheTriggersUnderAPrefix checks that TriggerIDs names each trigger of the epic whose id starts with
+// the prefix, pending or claimed, in creation order, and no trigger under another prefix or of another epic.
+func TestTriggerIDsNamesTheTriggersUnderAPrefix(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, raw := openNodeStore(t)
+	for _, id := range []string{"lost:b", "workflow:id-plan", "lost:a"} {
+		trigger := store.NodeTrigger{ID: id, Cause: "cause of " + id}
+		if err := s.StartNodes(ctx, nodeEpic, nil, &trigger, nodeStartedAt()); err != nil {
+			t.Fatalf("StartNodes of %s: %v", id, err)
+		}
+	}
+	setTriggerState(t, raw, nodeEpic, "lost:b", "claimed", 5)
+
+	got, err := s.TriggerIDs(ctx, nodeEpic, "lost:")
+	if err != nil {
+		t.Fatalf("TriggerIDs: %v", err)
+	}
+	if want := []string{"lost:a", "lost:b"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("TriggerIDs = %q, want %q", got, want)
+	}
+	other, err := s.TriggerIDs(ctx, "another-epic", "lost:")
+	if err != nil {
+		t.Fatalf("TriggerIDs of another epic: %v", err)
+	}
+	if len(other) != 0 {
+		t.Errorf("TriggerIDs of another epic = %q, want none", other)
+	}
+}
+
 // TestEndNodesEndsOnlyRunningRunsOnce checks that EndNodes ends a running run with its outcome and end second, that an
 // ended run keeps its first outcome and second, and that an epic's ends leave another epic's run at the same path.
 func TestEndNodesEndsOnlyRunningRunsOnce(t *testing.T) {

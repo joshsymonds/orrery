@@ -307,10 +307,6 @@ func (s *epicService) CreateEpic(
 	if err = applyProjectRelease(ctx, host, contract); err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, ".orrery/project.toml: "+err.Error())
 	}
-	warnings, err := contractLintWarnings(ctx, host, contract)
-	if err != nil {
-		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
-	}
 	merged, err := epicReviewers(ctx, host, contract, getenv)
 	if err != nil {
 		return nil, refuseEpic(connect.CodeInvalidArgument, err.Error())
@@ -350,7 +346,7 @@ func (s *epicService) CreateEpic(
 	if err != nil {
 		return nil, epicStoreError(err)
 	}
-	return connect.NewResponse(&v1.CreateEpicResponse{Epic: message, Warnings: warnings}), nil
+	return connect.NewResponse(&v1.CreateEpicResponse{Epic: message}), nil
 }
 
 // acceptedContract returns the body of the accepted version of the contract id, with its base set to base, the
@@ -1513,8 +1509,8 @@ func planRows(flow store.EpicFlow, plan store.NodeRun) ([]int64, []int64) {
 }
 
 // evidenceRunIDs returns, for run's attempt, the id of the evidence run that decides each Requirement, in the contract's
-// order: the first run, or the rerun a store.EnvironmentExit started, as kinds.EvidenceRunID walks them. A Requirement
-// with no stored run at that attempt is left out.
+// order: the first run, or the rerun a loss at a restart or a store.EnvironmentExit started, as kinds.EvidenceRunID
+// walks them. A Requirement with no stored run at that attempt is left out.
 func evidenceRunIDs(flow store.EpicFlow, run store.NodeRun) []string {
 	var ids []string
 	for _, requirement := range flow.Epic.Requirements {

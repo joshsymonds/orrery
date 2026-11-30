@@ -226,7 +226,7 @@ test("AskAnswer: an epic question's Ask in a transcript draws no key caps and a 
     await settle(t, () => container.querySelector(".ask") !== null, "the open question's Ask is drawn");
     assert.equal(container.querySelector(".ask .q")?.textContent, "Which index should it add?");
     assert.equal(options(container).length, 4, "three choices and Something else");
-    assert.equal(container.querySelector("kbd"), null, "the transcript draws a key cap");
+    assertNone(container.querySelector("kbd"), "the transcript draws a key cap");
     assert.equal(pickedName(container), "composite", "the recommended option starts picked");
 
     await act(() => {

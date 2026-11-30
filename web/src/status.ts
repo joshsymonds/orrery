@@ -39,7 +39,7 @@ export function trackPart(detail: EpicsGetResponse): TrackPart | undefined {
 const trackPhases = new Set(["accepted", "built", "reviewing", "correcting", "clean", "releasing"]);
 
 // partOf is the track part of an orreryd epic in its phase: planning or building while accepted, building while built,
-// reviewing or correcting, releasing while clean, releasing or stopped, and report once released, done, met_at_base,
+// reviewing or correcting, releasing while clean, releasing or stopped, and report once released, done,
 // ended_with_gaps or closed. Undefined for any other phase.
 function partOf(detail: EpicsGetResponse, phase: string): TrackPart | undefined {
   switch (phase) {
@@ -55,7 +55,6 @@ function partOf(detail: EpicsGetResponse, phase: string): TrackPart | undefined 
       return "releasing";
     case "released":
     case "done":
-    case "met_at_base":
     case "ended_with_gaps":
     case "closed_superseded":
     case "closed_shipped":

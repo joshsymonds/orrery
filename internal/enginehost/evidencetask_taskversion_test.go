@@ -32,7 +32,7 @@ func TestTaskVersionRunTaskRunsTheCheckingVersionsItemAtRed(t *testing.T) {
 	steps := &evidenceRunSteps{judges: []evidenceRunJudge{evidenceRunHolds(), evidenceRunHolds()}}
 	ev := evidenceRunNew(t, st, steps)
 
-	red, err := ev.RunTask(t.Context(), evidenceTaskRunID, evidenceRunEpic, 1, head, evidence.PhaseRed)
+	red, err := ev.RunTask(t.Context(), evidenceTaskRunID, evidenceRunEpic, 1, head, evidence.PhaseRed, false)
 	if err != nil {
 		t.Fatalf("red RunTask: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestTaskVersionRunTaskRunsTheCheckingVersionsItemAtRed(t *testing.T) {
 	evidenceRunAttach(t, ev, st, red)
 	evidenceRunSettled(t, engineOf(ev), st, evidenceTaskRunID)
 
-	green, err := ev.RunTask(t.Context(), evidenceTaskGreenRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen)
+	green, err := ev.RunTask(t.Context(), evidenceTaskGreenRunID, evidenceRunEpic, 1, head, evidence.PhaseGreen, false)
 	if err != nil {
 		t.Fatalf("green RunTask: %v", err)
 	}

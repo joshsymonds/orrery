@@ -15,7 +15,7 @@ import (
 )
 
 // gapTurnFailure is the reason each costly end of the test reviewer's tries gives, so its gap verdict reads
-// "reviewer 1 gave no verdict twice: failed: lint gate crashed".
+// "reviewer 1 ended as an earlier try did, with no change: failed: lint gate crashed (step <id>, then step <id>)".
 const gapTurnFailure = "lint gate crashed"
 
 // gapTurnReviewers stands in for the reviewers service with the reviewers it is given, enabled in order. Its starts are
@@ -41,8 +41,8 @@ func gapTurnRunner(t *testing.T, s *store.Store, steps *reviewLoopSteps, enabled
 	})
 }
 
-// gapTurnCostlyScript returns the answers of a loop whose one reviewer, test_parsimony, ends both its tries failed, so it
-// gives no verdict and the review keeps a gap.
+// gapTurnCostlyScript returns the answers of a loop whose one reviewer, test_parsimony, ends both its tries failed the
+// same way, so it gives no verdict and the review keeps a gap.
 func gapTurnCostlyScript() []reviewLoopEnd {
 	return []reviewLoopEnd{
 		{path: reviewLoopReview, part: "reviewer 1", end: "failed", status: "failed", reason: gapTurnFailure},
@@ -146,7 +146,7 @@ func gapTurnWantTurns(t *testing.T, s *store.Store, gap string) {
 	}
 }
 
-// TestGapTriggerHoldsReasonAndLedgerGapTurn: an epic whose test_parsimony reviewer gave no verdict twice reaches the
+// TestGapTriggerHoldsReasonAndLedgerGapTurn: an epic whose test_parsimony reviewer ended the same way twice reaches the
 // conclusion, which starts a gap round. The round's pending trigger for the gap holds the verdict's full reason, after
 // the gap's name, and the review's ledger.
 func TestGapTriggerHoldsReasonAndLedgerGapTurn(t *testing.T) {

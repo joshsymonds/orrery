@@ -65,7 +65,7 @@ CREATE TABLE steps (
     end_value TEXT NOT NULL,
     reason TEXT NOT NULL,
     ended INTEGER NOT NULL
-, model_limit INTEGER NOT NULL DEFAULT 0, doing TEXT NOT NULL DEFAULT '', verdicts TEXT NOT NULL DEFAULT '[]', epic TEXT NOT NULL DEFAULT '', task TEXT NOT NULL DEFAULT '', gate_name TEXT NOT NULL DEFAULT '', gate_source TEXT NOT NULL DEFAULT '', gate_needs TEXT NOT NULL DEFAULT '[]', loop_round INTEGER NOT NULL DEFAULT 0, loop_continues INTEGER NOT NULL DEFAULT 0, loop_nudge TEXT NOT NULL DEFAULT '', loop_owner_nudge TEXT NOT NULL DEFAULT '', loop_nudged BOOLEAN NOT NULL DEFAULT 0, loop_held BOOLEAN NOT NULL DEFAULT 0, loop_judge_sent BOOLEAN NOT NULL DEFAULT 0, loop_seq INTEGER NOT NULL DEFAULT 0, gate_grant TEXT NOT NULL DEFAULT '', gate_holder TEXT NOT NULL DEFAULT '', gate_round INTEGER NOT NULL DEFAULT 0, loop_limited BOOLEAN NOT NULL DEFAULT 0, loop_limit_kind TEXT NOT NULL DEFAULT '', loop_limit_resets INTEGER NOT NULL DEFAULT 0, loop_gate_from INTEGER NOT NULL DEFAULT 0, checkout_head TEXT NOT NULL DEFAULT '', checkout_hash TEXT NOT NULL DEFAULT '', loop_stage TEXT NOT NULL DEFAULT '', loop_stage_from INTEGER NOT NULL DEFAULT 0, agents TEXT NOT NULL DEFAULT '', unowned INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', lines_counted INTEGER NOT NULL DEFAULT 0, lines_files INTEGER NOT NULL DEFAULT 0, lines_added INTEGER NOT NULL DEFAULT 0, lines_removed INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '');
+, model_limit INTEGER NOT NULL DEFAULT 0, doing TEXT NOT NULL DEFAULT '', verdicts TEXT NOT NULL DEFAULT '[]', epic TEXT NOT NULL DEFAULT '', task TEXT NOT NULL DEFAULT '', gate_name TEXT NOT NULL DEFAULT '', gate_source TEXT NOT NULL DEFAULT '', gate_needs TEXT NOT NULL DEFAULT '[]', loop_round INTEGER NOT NULL DEFAULT 0, loop_nudge TEXT NOT NULL DEFAULT '', loop_owner_nudge TEXT NOT NULL DEFAULT '', loop_nudged BOOLEAN NOT NULL DEFAULT 0, loop_held BOOLEAN NOT NULL DEFAULT 0, loop_seq INTEGER NOT NULL DEFAULT 0, gate_grant TEXT NOT NULL DEFAULT '', gate_holder TEXT NOT NULL DEFAULT '', gate_round INTEGER NOT NULL DEFAULT 0, loop_limited BOOLEAN NOT NULL DEFAULT 0, loop_limit_kind TEXT NOT NULL DEFAULT '', loop_limit_resets INTEGER NOT NULL DEFAULT 0, loop_gate_from INTEGER NOT NULL DEFAULT 0, checkout_head TEXT NOT NULL DEFAULT '', checkout_hash TEXT NOT NULL DEFAULT '', loop_stage TEXT NOT NULL DEFAULT '', loop_stage_from INTEGER NOT NULL DEFAULT 0, agents TEXT NOT NULL DEFAULT '', unowned INTEGER NOT NULL DEFAULT 0, caller TEXT NOT NULL DEFAULT '', lines_counted INTEGER NOT NULL DEFAULT 0, lines_files INTEGER NOT NULL DEFAULT 0, lines_added INTEGER NOT NULL DEFAULT 0, lines_removed INTEGER NOT NULL DEFAULT 0, host TEXT NOT NULL DEFAULT '', purpose TEXT NOT NULL DEFAULT '', loop_failures TEXT NOT NULL DEFAULT '[]', loop_judged TEXT NOT NULL DEFAULT '[]', unjudged INTEGER NOT NULL DEFAULT 0, fault TEXT NOT NULL DEFAULT '');
 CREATE TABLE grants (
     id TEXT PRIMARY KEY,
     project TEXT NOT NULL,
@@ -96,7 +96,7 @@ CREATE TABLE pending_notices (
     watch_logged BOOLEAN NOT NULL,
     source_kind TEXT NOT NULL,
     source BLOB
-, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', limit_key TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
+, silent BOOLEAN NOT NULL DEFAULT FALSE, epic TEXT NOT NULL DEFAULT '', host TEXT NOT NULL DEFAULT '');
 CREATE TABLE pending_notice_ids (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     high INTEGER NOT NULL
@@ -139,7 +139,7 @@ CREATE TABLE epic_requirements (
     id TEXT NOT NULL,
     text TEXT NOT NULL,
     evidence TEXT NOT NULL,
-    kind TEXT NOT NULL, item TEXT NOT NULL DEFAULT '', dropped_by INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL, item TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, position)
 );
 CREATE TABLE epic_premises (
@@ -248,10 +248,6 @@ CREATE TABLE engine_rate_limits (
     resets_at INTEGER NOT NULL,
     at INTEGER NOT NULL
 );
-CREATE TABLE pushed_limit_notices (
-    limit_key TEXT PRIMARY KEY,
-    time INTEGER NOT NULL
-);
 CREATE TABLE pushed_epic_notices (
     epic TEXT PRIMARY KEY,
     time INTEGER NOT NULL
@@ -290,7 +286,7 @@ CREATE TABLE epic_tells (
     seq INTEGER NOT NULL,
     text TEXT NOT NULL,
     at INTEGER NOT NULL,
-    told INTEGER NOT NULL DEFAULT 0, question INTEGER NOT NULL DEFAULT 0, steerer_delivered INTEGER NOT NULL DEFAULT 0,
+    told INTEGER NOT NULL DEFAULT 0, question INTEGER NOT NULL DEFAULT 0, steerer_delivered INTEGER NOT NULL DEFAULT 0, audience TEXT NOT NULL DEFAULT 'owner' CHECK (audience IN ('owner', 'steerer', 'none')),
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE epic_workflow_nodes (
@@ -309,14 +305,9 @@ CREATE TABLE due_resumes (
     target TEXT NOT NULL,
     resets INTEGER NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('due', 'done'))
-);
+, probe INTEGER NOT NULL DEFAULT 0 CHECK (probe IN (0, 1)), since INTEGER NOT NULL DEFAULT 0, attempt INTEGER NOT NULL DEFAULT 0, blind INTEGER NOT NULL DEFAULT 0 CHECK (blind IN (0, 1)), stuck INTEGER NOT NULL DEFAULT 0 CHECK (stuck IN (0, 1)), told INTEGER NOT NULL DEFAULT 0 CHECK (told IN (0, 1)), account TEXT NOT NULL DEFAULT '', chain INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX due_resumes_target ON due_resumes (kind, target, resets);
 CREATE INDEX due_resumes_due ON due_resumes (resets, id) WHERE state = 'due';
-CREATE TABLE told_limit_steps (
-    limit_key TEXT NOT NULL,
-    step TEXT NOT NULL,
-    PRIMARY KEY (limit_key, step)
-);
 CREATE TABLE epic_node_runs (
     epic TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -353,7 +344,7 @@ CREATE TABLE epic_node_checks (
     stderr TEXT NOT NULL DEFAULT '',
     created INTEGER NOT NULL,
     ended INTEGER NOT NULL DEFAULT 0
-, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0);
+, key_lines TEXT NOT NULL DEFAULT '[]', on_controller INTEGER NOT NULL DEFAULT 0, step TEXT NOT NULL DEFAULT '');
 CREATE INDEX epic_node_checks_epic_created ON epic_node_checks (epic, created);
 CREATE TABLE pushed_alert_notices (
     alert TEXT PRIMARY KEY,
@@ -471,14 +462,6 @@ CREATE TABLE epic_seen (
     epic TEXT NOT NULL PRIMARY KEY,
     at INTEGER NOT NULL
 );
-CREATE TABLE epic_met_at_base (
-    epic TEXT NOT NULL,
-    question INTEGER NOT NULL,
-    path TEXT NOT NULL,
-    attempt INTEGER NOT NULL,
-    requirements TEXT NOT NULL,
-    PRIMARY KEY (epic, question)
-);
 CREATE TABLE planner_actions (
     epic TEXT NOT NULL,
     turn INTEGER NOT NULL,
@@ -501,7 +484,7 @@ CREATE TABLE epic_parks (
     subject TEXT NOT NULL,
     chain INTEGER NOT NULL,
     reason TEXT NOT NULL,
-    created INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'planner' CHECK (state IN ('planner', 'bound', 'owner')), stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL, stored_base TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE archived_rows (
@@ -538,13 +521,6 @@ CREATE TABLE prompt_states (
 CREATE INDEX prompt_states_write ON prompt_states (session_id, write_id, seq);
 CREATE INDEX steps_epic_task ON steps (epic, task, started, id);
 CREATE INDEX steps_open ON steps (id) WHERE end_value = '';
-CREATE TABLE put_off_questions (
-    kind TEXT NOT NULL,
-    session_id TEXT NOT NULL,
-    question TEXT NOT NULL,
-    put_off_at INTEGER NOT NULL,
-    PRIMARY KEY (kind, session_id, question)
-);
 CREATE INDEX steps_unread ON steps (caller, ended, id) WHERE end_value <> '' AND caller <> '';
 CREATE TABLE epic_park_question_runs (
     epic TEXT NOT NULL,
@@ -590,7 +566,6 @@ CREATE TABLE notice_history (
     pane TEXT NOT NULL DEFAULT '',
     session TEXT NOT NULL DEFAULT '',
     epic TEXT NOT NULL DEFAULT '',
-    limit_key TEXT NOT NULL DEFAULT '',
     alert TEXT NOT NULL DEFAULT '',
     state TEXT NOT NULL,
     title TEXT NOT NULL,
@@ -615,7 +590,7 @@ CREATE TABLE epic_gap_turns (
     gap TEXT NOT NULL,
     turn INTEGER NOT NULL,
     reason TEXT NOT NULL,
-    created INTEGER NOT NULL,
+    created INTEGER NOT NULL, base TEXT NOT NULL DEFAULT '', signature TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, gap, turn)
 );
 CREATE TABLE epic_review_reruns (
@@ -778,7 +753,6 @@ CREATE TABLE epic_tasks (
     base TEXT NOT NULL DEFAULT '',
     attempt INTEGER NOT NULL DEFAULT 0,
     rerun INTEGER NOT NULL DEFAULT 0,
-    no_verdict INTEGER NOT NULL DEFAULT 0,
     held TEXT NOT NULL DEFAULT '' CHECK (held IN ('', 'stopped', 'parked', 'waiting', 'asked')),
     step TEXT NOT NULL DEFAULT '',
     red_run TEXT NOT NULL DEFAULT '',
@@ -796,12 +770,12 @@ CREATE TABLE epic_tasks (
     after_tasks TEXT NOT NULL DEFAULT '',
     question INTEGER NOT NULL DEFAULT 0,
     gate_changes TEXT NOT NULL DEFAULT '[]',
-    rebriefs TEXT NOT NULL DEFAULT '',
+    decided TEXT NOT NULL DEFAULT '',
     notes TEXT NOT NULL DEFAULT '[]',
     generation INTEGER NOT NULL DEFAULT 0,
     depends_on TEXT NOT NULL DEFAULT '',
     kind TEXT NOT NULL DEFAULT '' CHECK (kind IN ('', 'design')),
-    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0,
+    revises INTEGER NOT NULL DEFAULT 0, split_from INTEGER NOT NULL DEFAULT 0, no_verdicts TEXT NOT NULL DEFAULT '', fault TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, seq)
 );
 CREATE TABLE llm_accounts (
@@ -861,21 +835,8 @@ CREATE TABLE integrate_rounds (
     explanation TEXT NOT NULL DEFAULT '',
     outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('', 'composed', 'failed', 'passed', 'skipped')),
     failure TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
+    created INTEGER NOT NULL, signature TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (epic, path, attempt, task, round)
-);
-CREATE TABLE epic_task_test_runs (
-    epic TEXT NOT NULL,
-    task INTEGER NOT NULL,
-    generation INTEGER NOT NULL,
-    attempt INTEGER NOT NULL,
-    review INTEGER NOT NULL,
-    position INTEGER NOT NULL,
-    command TEXT NOT NULL,
-    revision TEXT NOT NULL,
-    step TEXT NOT NULL DEFAULT '',
-    output TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (epic, task, generation, attempt, review, position)
 );
 CREATE TABLE designs (
     id TEXT PRIMARY KEY,
@@ -1078,7 +1039,6 @@ CREATE TABLE pushed_notices (
     host TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (host, pane, session)
 );
-CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, limit_key, alert, id);
 CREATE TABLE epic_stalls (
     epic TEXT NOT NULL,
     seq INTEGER NOT NULL,
@@ -1086,7 +1046,7 @@ CREATE TABLE epic_stalls (
     tasks INTEGER NOT NULL,
     runs INTEGER NOT NULL,
     actions INTEGER NOT NULL,
-    parked INTEGER NOT NULL DEFAULT 0,
+    parked INTEGER NOT NULL DEFAULT 0, park INTEGER NOT NULL DEFAULT 0, base TEXT NOT NULL DEFAULT '', halted INTEGER NOT NULL DEFAULT 0 CHECK (halted IN (0, 1)),
     PRIMARY KEY (epic, seq)
 );
 CREATE INDEX steps_epic_open ON steps (epic, started, id) WHERE end_value = '';
@@ -1141,36 +1101,6 @@ CREATE TABLE evidence_gatherers (
 );
 CREATE UNIQUE INDEX evidence_gatherers_step ON evidence_gatherers (step);
 CREATE UNIQUE INDEX evidence_gatherers_running ON evidence_gatherers (epic) WHERE ended = 0;
-CREATE TABLE evidence_runs (
-    id TEXT PRIMARY KEY,
-    epic TEXT NOT NULL,
-    item TEXT NOT NULL,
-    revision TEXT NOT NULL,
-    phase TEXT NOT NULL CHECK (phase IN ('red', 'green')),
-    source TEXT NOT NULL CHECK (source IN ('captured', 'supplied')),
-    state TEXT NOT NULL CHECK (state IN ('waiting', 'gathering', 'judging', 'ended')),
-    spec TEXT NOT NULL,
-    grant_id TEXT NOT NULL DEFAULT '',
-    holder TEXT NOT NULL DEFAULT '',
-    exit INTEGER NOT NULL DEFAULT 0,
-    timed_out INTEGER NOT NULL DEFAULT 0,
-    not_captured TEXT NOT NULL DEFAULT '',
-    log_hash TEXT NOT NULL DEFAULT '',
-    log_bytes INTEGER NOT NULL DEFAULT 0,
-    judge_step TEXT NOT NULL DEFAULT '',
-    judges INTEGER NOT NULL DEFAULT 0,
-    verdict TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('', 'holds', 'fails')),
-    judge_reason TEXT NOT NULL DEFAULT '',
-    passed INTEGER NOT NULL DEFAULT 0,
-    created INTEGER NOT NULL,
-    ended INTEGER NOT NULL DEFAULT 0,
-    stderr_hash TEXT NOT NULL DEFAULT '',
-    stderr_bytes INTEGER NOT NULL DEFAULT 0,
-    capture TEXT NOT NULL DEFAULT '',
-    gatherer TEXT NOT NULL DEFAULT '',
-    gatherers INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX evidence_runs_epic_created ON evidence_runs (epic, created);
 CREATE VIEW step_listings AS
 SELECT
     steps.id,
@@ -1207,16 +1137,6 @@ SELECT
     ), '') ELSE '' END AS TEXT) AS summary,
     steps.host
 FROM steps;
-CREATE TABLE repro_rulings (
-    epic TEXT NOT NULL,
-    repro_check TEXT NOT NULL,
-    judge INTEGER NOT NULL,
-    step TEXT NOT NULL DEFAULT '',
-    verdict TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('', 'holds', 'fails')),
-    reason TEXT NOT NULL DEFAULT '',
-    created INTEGER NOT NULL,
-    PRIMARY KEY (epic, repro_check, judge)
-);
 CREATE TABLE gate_triages (
     epic TEXT NOT NULL,
     check_id TEXT NOT NULL,
@@ -1236,6 +1156,136 @@ CREATE TABLE epic_question_calls (
     call TEXT NOT NULL CHECK (call IN ('stands', 'overtaken')),
     reason TEXT NOT NULL,
     PRIMARY KEY (epic, question, turn)
+);
+CREATE TABLE archived_notice_history_limits (
+    id INTEGER PRIMARY KEY,
+    pane TEXT NOT NULL,
+    session TEXT NOT NULL,
+    epic TEXT NOT NULL,
+    limit_key TEXT NOT NULL,
+    alert TEXT NOT NULL,
+    state TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    block TEXT NOT NULL,
+    block_ref TEXT NOT NULL,
+    time INTEGER NOT NULL,
+    read BOOLEAN NOT NULL,
+    host TEXT NOT NULL,
+    archived INTEGER NOT NULL
+);
+CREATE INDEX notice_history_key ON notice_history (host, pane, session, epic, alert, id);
+CREATE TABLE archived_release_integrator_rounds (
+    epic TEXT NOT NULL,
+    part TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    attempt INTEGER NOT NULL,
+    step TEXT NOT NULL,
+    start TEXT NOT NULL,
+    head TEXT NOT NULL,
+    finish TEXT NOT NULL,
+    commits TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    passed BOOLEAN NOT NULL,
+    reason TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, part, position, attempt)
+);
+CREATE TABLE evidence_brief_gatherers (
+    run TEXT NOT NULL,
+    step TEXT NOT NULL,
+    crash_end TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (run, step)
+);
+CREATE TABLE evidence_runs (
+    id TEXT PRIMARY KEY,
+    epic TEXT NOT NULL,
+    item TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    phase TEXT NOT NULL CHECK (phase IN ('red', 'green')),
+    source TEXT NOT NULL CHECK (source IN ('captured', 'supplied')),
+    state TEXT NOT NULL CHECK (state IN ('waiting', 'gathering', 'judging', 'ended')),
+    spec TEXT NOT NULL,
+    grant_id TEXT NOT NULL DEFAULT '',
+    holder TEXT NOT NULL DEFAULT '',
+    exit INTEGER NOT NULL DEFAULT 0,
+    timed_out INTEGER NOT NULL DEFAULT 0,
+    not_captured TEXT NOT NULL DEFAULT '',
+    log_hash TEXT NOT NULL DEFAULT '',
+    log_bytes INTEGER NOT NULL DEFAULT 0,
+    judge_step TEXT NOT NULL DEFAULT '',
+    judges INTEGER NOT NULL DEFAULT 0,
+    verdict TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('', 'holds', 'fails', 'undetermined')),
+    judge_reason TEXT NOT NULL DEFAULT '',
+    passed INTEGER NOT NULL DEFAULT 0,
+    created INTEGER NOT NULL,
+    ended INTEGER NOT NULL DEFAULT 0,
+    stderr_hash TEXT NOT NULL DEFAULT '',
+    stderr_bytes INTEGER NOT NULL DEFAULT 0,
+    capture TEXT NOT NULL DEFAULT '',
+    gatherer TEXT NOT NULL DEFAULT '',
+    retried INTEGER NOT NULL DEFAULT 0 CHECK (retried IN (0, 1))
+);
+CREATE INDEX evidence_runs_epic_created ON evidence_runs (epic, created);
+CREATE TABLE repro_rulings (
+    epic TEXT NOT NULL,
+    repro_check TEXT NOT NULL,
+    judge INTEGER NOT NULL,
+    step TEXT NOT NULL DEFAULT '',
+    verdict TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('', 'holds', 'fails', 'undetermined')),
+    reason TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL,
+    step_end TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (epic, repro_check, judge)
+);
+CREATE INDEX epic_node_checks_step ON epic_node_checks (step) WHERE step != '';
+CREATE TABLE archived_met_at_base (
+    epic TEXT NOT NULL,
+    question INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    requirements TEXT NOT NULL,
+    run_added INTEGER NOT NULL CHECK (run_added IN (0, 1)),
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, question)
+);
+CREATE TABLE archived_met_at_base_drops (
+    epic TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    requirement TEXT NOT NULL,
+    dropped_by INTEGER NOT NULL,
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, position)
+);
+CREATE TABLE archived_met_at_base_epics (
+    id TEXT PRIMARY KEY,
+    phase TEXT NOT NULL,
+    closed_by TEXT NOT NULL,
+    parked TEXT NOT NULL,
+    park_class TEXT NOT NULL,
+    paused INTEGER NOT NULL,
+    pause_source TEXT NOT NULL,
+    archived INTEGER NOT NULL
+);
+CREATE TABLE archived_met_at_base_questions (
+    epic TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    choices TEXT NOT NULL,
+    recommended TEXT NOT NULL,
+    why TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    archived INTEGER NOT NULL,
+    PRIMARY KEY (epic, seq)
+);
+CREATE TABLE put_off_questions (
+    kind TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    put_off_at INTEGER NOT NULL,
+    host TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (kind, host, session_id, question)
 );
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (1,0,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (10,9,1);
@@ -1270,9 +1320,26 @@ INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (125,12
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (126,125,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (127,126,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (128,127,1);
-INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,128,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (129,130,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (13,12,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (130,131,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (131,132,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (132,133,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (133,134,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (134,135,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (135,136,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (136,137,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (137,138,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (138,140,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (139,142,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (14,13,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (140,143,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (141,144,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (142,145,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (143,146,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (144,155,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (145,156,1);
+INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (146,157,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (15,14,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (16,15,1);
 INSERT INTO "goose_db_version" ("id", "version_id", "is_applied") VALUES (17,16,1);

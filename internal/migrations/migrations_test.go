@@ -124,6 +124,39 @@ func TestCheckMovesNewMigrationsPastAlsoAndKeepsTheirs(t *testing.T) {
 	}
 }
 
+// TestCheckFindsACollisionWithAlso: a task adds 00128_waits.sql, whose version origin leaves free, but the batch base it
+// lands in, also, already holds the epic's 00128_marks.sql from an earlier batch. Goose refuses a tree with two files of
+// one version, so it collides with the epic's file, and the task's new migration moves after the newest version origin
+// and also use.
+func TestCheckFindsACollisionWithAlso(t *testing.T) {
+	t.Parallel()
+	own := files("00127_main.sql", "00128_marks.sql", "00128_waits.sql")
+	origin := files("00127_main.sql", "00130_later.sql")
+	also := files("00127_main.sql", "00128_marks.sql")
+	plan := Check(own, origin, also)
+	want := Plan{
+		Collisions: []Collision{{Path: testDir + "/00128_waits.sql", Epic: testDir + "/00128_marks.sql", Version: 128}},
+		Renames:    []Rename{{From: testDir + "/00128_waits.sql", To: testDir + "/00131_waits.sql"}},
+	}
+	if !reflect.DeepEqual(plan, want) {
+		t.Fatalf("Check = %+v, want %+v", plan, want)
+	}
+	if got, wantSummary := plan.Summary("the task"),
+		"00128_waits.sql collides with the epic's 00128_marks.sql; renumber the task's new migrations to 00131 in order"; got != wantSummary {
+		t.Errorf("Summary = %q, want %q", got, wantSummary)
+	}
+	if lines := plan.Lines("the task"); !slices.Contains(
+		lines,
+		"- db/migrations/00128_waits.sql collides with the epic's db/migrations/00128_marks.sql: both are version 128",
+	) {
+		t.Errorf("Lines = %q, want the collision with the epic's file", lines)
+	}
+	if want := "migrations: db/migrations/00128_waits.sql collides with the epic's db/migrations/00128_marks.sql; " +
+		"renumber them as the prompt's Migration collisions says"; plan.Failure() != want {
+		t.Errorf("Failure = %q, want %q", plan.Failure(), want)
+	}
+}
+
 // TestCheckIgnoresCollisionsAlsoHolds: a migration the candidate already holds is not new, so its version taking one
 // origin uses is no collision of the task's.
 func TestCheckIgnoresCollisionsAlsoHolds(t *testing.T) {

@@ -422,14 +422,19 @@ bghang() {
 
 # leftover starts a task that never exits in a session of its own, as claude starts a background shell task, with its
 # stdio closed and the FIFO whose path the prompt names between LEFTOVER: (or LEFTOVERHOLD:) and the next colon open for
-# writing on descriptor 3, so the FIFO's reader gets its EOF only once the task has ended. It lists the task as a shell
-# task, as claude lists a Monitor's watch, and streams a text block. With no argument the turn then ends with a not-done
+# writing on descriptor 3, so the FIFO's reader gets its EOF only once the task has ended. It goes on only once the task
+# holds the FIFO, which the task reports on a second FIFO, so no stop of the step can end the task before it has opened
+# it. It lists the task as a shell task, as claude lists a Monitor's watch, and streams a text block. With no argument the turn then ends with a not-done
 # return, blocked, while the task runs, and the process reads stdin as after any turn, so nothing but a stop ends the task.
 # With hold set it opens a foreground Bash tool call instead and reads stdin until it ends, so the turn never ends.
 leftover() {
 	hold=$1
 	fifo=$(printf '%s\n' "$prompt" | sed -n 's/.*LEFTOVER[A-Z]*:\([^:"]*\):.*/\1/p')
-	setsid sh -c 'exec sleep 2147483647' 3>"$fifo" </dev/null >/dev/null 2>&1 &
+	ready="$fifo.ready"
+	mkfifo "$ready"
+	setsid sh -c 'exec 3>"$1"; printf "\n" >"$2"; exec sleep 2147483647' sh "$fifo" "$ready" </dev/null >/dev/null 2>&1 &
+	read -r _ <"$ready"
+	rm -f "$ready"
 	turn_open
 	printf '%s\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"task_fake_1","task_type":"local_bash","description":"fake watch"}],"session_id":"session_1","uuid":"uuid_t1"}'
 	text_block 0 "fake leftover $n" "fake leftover $n"

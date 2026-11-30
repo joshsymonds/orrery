@@ -248,7 +248,7 @@ func TestStageDraftRefusesAndStoresNothing(t *testing.T) {
 			name:    "caller resolves to no session",
 			headers: func(h http.Header) { h.Set(protocol.HeaderSession, "engine-missing") },
 			code:    connect.CodePermissionDenied,
-			message: "caller: resolves to no session",
+			message: ContractWriterRefusal,
 		},
 		{
 			name:    "design no one holds",

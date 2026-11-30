@@ -16,12 +16,14 @@ import (
 // expectedFlush is the failure git's ls-remote gave three epics' releases on 2026-11-24, which stopped each of them.
 const expectedFlush = "git ls-remote --symref origin HEAD: exit status 128: fatal: expected flush after ref listing"
 
-// flakyHost is a Host whose first failures runs of git ls-remote fail with failure, and which runs every other git call,
-// and every later ls-remote, on its Host. It counts the ls-remote runs.
+// flakyHost is a Host whose first failures runs of git ls-remote fail with failure, or with the run's own text of texts
+// when texts is set, and which runs every other git call, and every later ls-remote, on its Host. It counts the
+// ls-remote runs.
 type flakyHost struct {
 	hostexec.Host
 	failures int
 	failure  string
+	texts    []string
 
 	mu        sync.Mutex
 	lsRemotes int
@@ -33,8 +35,12 @@ func (h *flakyHost) Git(ctx context.Context, call hostexec.GitCall) ([]byte, err
 	if len(call.Args) > 0 && call.Args[0] == "ls-remote" {
 		h.mu.Lock()
 		h.lsRemotes++
-		fail := h.lsRemotes <= h.failures
+		run := h.lsRemotes
+		fail := run <= h.failures
 		h.mu.Unlock()
+		if fail && len(h.texts) >= run {
+			return nil, errors.New(h.texts[run-1])
+		}
 		if fail {
 			return nil, errors.New(h.failure)
 		}
@@ -95,11 +101,11 @@ func newFlakyRelease(t *testing.T, failures int, failure string) (*releaseWorld,
 	return w, host, waits, tip
 }
 
-// TestReleaseTransientLsRemoteFailureIsRetried checks that a release prepare whose ls-remote fails twice with git's
-// expected-flush failure runs it again after one second, then two, and decides the release from the third run.
-func TestReleaseTransientLsRemoteFailureIsRetried(t *testing.T) {
+// TestReleaseFailedLsRemoteIsRetried checks that a release prepare whose ls-remote fails once with git's expected-flush
+// failure runs it again after one second, and decides the release from the second run.
+func TestReleaseFailedLsRemoteIsRetried(t *testing.T) {
 	t.Parallel()
-	w, host, waits, tip := newFlakyRelease(t, 2, expectedFlush)
+	w, host, waits, tip := newFlakyRelease(t, 1, expectedFlush)
 
 	result, err := w.runner.decideRelease(t.Context(), epicOf(t, w.s))
 	if err != nil {
@@ -108,61 +114,94 @@ func TestReleaseTransientLsRemoteFailureIsRetried(t *testing.T) {
 	if result.Candidate != tip {
 		t.Errorf("decideRelease = %+v, want the tip %s as the candidate", result, tip)
 	}
-	if n := host.runs(); n != 3 {
-		t.Errorf("ls-remote runs = %d, want 3: two failures and the run that answered", n)
+	if n := host.runs(); n != 2 {
+		t.Errorf("ls-remote runs = %d, want 2: one failure and the run that answered", n)
 	}
-	if got, want := waits.recorded(), []time.Duration{time.Second, 2 * time.Second}; !reflect.DeepEqual(got, want) {
+	if got, want := waits.recorded(), []time.Duration{time.Second}; !reflect.DeepEqual(got, want) {
 		t.Errorf("waits = %v, want %v", got, want)
 	}
 }
 
-// TestReleaseTransientFailureThatLastsStopsAfterFourRuns checks that a candidate check whose ls-remote keeps failing with
-// git's expected-flush failure runs it four times, waiting one, two and four seconds between, and then fails with that
-// failure and how many times it ran.
-func TestReleaseTransientFailureThatLastsStopsAfterFourRuns(t *testing.T) {
+// TestReleaseFailuresThatChangeAreRetriedWithNoCount checks that a release prepare whose ls-remote fails six times, each
+// time in another way, keeps running it, past any count, waiting twice as long each time, and decides the release from
+// the seventh run.
+func TestReleaseFailuresThatChangeAreRetriedWithNoCount(t *testing.T) {
 	t.Parallel()
-	w, host, waits, tip := newFlakyRelease(t, 10, expectedFlush)
+	w, host, waits, tip := newFlakyRelease(t, 6, "")
+	host.texts = []string{
+		expectedFlush,
+		"git ls-remote: exit status 128: kex_exchange_identification: read: Connection reset by peer",
+		"git ls-remote: exit status 128: fatal: the remote end hung up unexpectedly",
+		"git ls-remote: exit status 128: ssh: Could not resolve hostname github.com: Temporary failure in name resolution",
+		"git ls-remote: exit status 128: ssh: connect to host github.com port 22: Connection timed out",
+		expectedFlush,
+	}
+
+	result, err := w.runner.decideRelease(t.Context(), epicOf(t, w.s))
+	if err != nil {
+		t.Fatalf("decideRelease: %v", err)
+	}
+	if result.Candidate != tip {
+		t.Errorf("decideRelease = %+v, want the tip %s as the candidate", result, tip)
+	}
+	if n := host.runs(); n != 7 {
+		t.Errorf("ls-remote runs = %d, want 7: six failures that changed, and the run that answered", n)
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second,
+		32 * time.Second}
+	if got := waits.recorded(); !reflect.DeepEqual(got, want) {
+		t.Errorf("waits = %v, want %v", got, want)
+	}
+}
+
+// TestReleaseFailureThatRepeatsStops checks that a candidate check whose ls-remote fails the same way twice, with only
+// its numbers changed, as failtext.Normalize reads them, runs it twice, waiting one second between, and then fails with
+// that failure, how many times it ran and that nothing changed, so the release stops for the planner.
+func TestReleaseFailureThatRepeatsStops(t *testing.T) {
+	t.Parallel()
+	w, host, waits, tip := newFlakyRelease(t, 10, "")
+	host.texts = []string{
+		"git fetch: exit status 128: error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly",
+		"git fetch: exit status 128: error: RPC failed; curl 92 HTTP/2 stream 7 was not closed cleanly",
+	}
 	flaky, err := w.runner.hostOf(epicOf(t, w.s))
 	if err != nil {
 		t.Fatalf("hostOf: %v", err)
 	}
 
 	_, err = w.runner.candidateContainsOrigin(t.Context(), flaky, epicOf(t, w.s), tip)
-	if err == nil || !strings.Contains(err.Error(), "expected flush") || !strings.Contains(err.Error(), "run 4 times") {
-		t.Errorf("candidateContainsOrigin error = %v, want the expected-flush failure after 4 runs", err)
+	if err == nil || !strings.Contains(err.Error(), "stream 7") ||
+		!strings.Contains(err.Error(), "run 2 times, failing the same way each time") {
+		t.Errorf("candidateContainsOrigin error = %v, want the stream failure after 2 runs that failed alike", err)
 	}
-	if n := host.runs(); n != remoteTries {
-		t.Errorf("ls-remote runs = %d, want %d", n, remoteTries)
+	if n := host.runs(); n != 2 {
+		t.Errorf("ls-remote runs = %d, want 2", n)
 	}
-	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
-	if got := waits.recorded(); !reflect.DeepEqual(got, want) {
+	if got, want := waits.recorded(), []time.Duration{time.Second}; !reflect.DeepEqual(got, want) {
 		t.Errorf("waits = %v, want %v", got, want)
 	}
 }
 
-// TestReleaseLastingGitFailureIsNotRetried checks that a release prepare whose ls-remote fails on a refused key runs it
-// once and waits on nothing, so the release stops on that failure at once.
-func TestReleaseLastingGitFailureIsNotRetried(t *testing.T) {
+// TestReleaseRefusedKeyStopsOnItsSecondRun checks that a release prepare whose ls-remote fails on a refused key, a
+// failure no later run clears, stops once it has failed the same way twice.
+func TestReleaseRefusedKeyStopsOnItsSecondRun(t *testing.T) {
 	t.Parallel()
 	const refused = "git ls-remote --symref origin HEAD: exit status 128: git@github.com: Permission denied " +
 		"(publickey).\nfatal: Could not read from remote repository."
-	w, host, waits, _ := newFlakyRelease(t, 1, refused)
+	w, host, _, _ := newFlakyRelease(t, 10, refused)
 
 	if _, err := w.runner.decideRelease(t.Context(), epicOf(t, w.s)); err == nil ||
 		!strings.Contains(err.Error(), "Permission denied") {
 		t.Errorf("decideRelease error = %v, want the refused key", err)
 	}
-	if n := host.runs(); n != 1 {
-		t.Errorf("ls-remote runs = %d, want 1: a lasting failure is not retried", n)
-	}
-	if got := waits.recorded(); len(got) != 0 {
-		t.Errorf("waits = %v, want none", got)
+	if n := host.runs(); n != 2 {
+		t.Errorf("ls-remote runs = %d, want 2: the refusal and the run that refused the same way", n)
 	}
 }
 
-// TestReleaseTransientRetryEndsWithItsContext checks that a retry whose context has ended runs git no more: the wait
-// ends with the context, and the failure is returned after the one run.
-func TestReleaseTransientRetryEndsWithItsContext(t *testing.T) {
+// TestReleaseRetryEndsWithItsContext checks that a retry whose context has ended runs git no more: the wait ends with
+// the context, and the failure is returned after the one run.
+func TestReleaseRetryEndsWithItsContext(t *testing.T) {
 	t.Parallel()
 	w, host, _, tip := newFlakyRelease(t, 10, expectedFlush)
 	flaky, err := w.runner.hostOf(epicOf(t, w.s))
@@ -179,34 +218,5 @@ func TestReleaseTransientRetryEndsWithItsContext(t *testing.T) {
 	}
 	if n := host.runs(); n != 1 {
 		t.Errorf("ls-remote runs = %d, want 1", n)
-	}
-}
-
-// TestTransientGitClassifiesTransportFailures checks which git failures transientGit counts as transient: the transport
-// failures a later run can clear, and not a refused credential, a missing remote or ref, or an unknown failure, even
-// when the refusal comes with a transport line.
-func TestTransientGitClassifiesTransportFailures(t *testing.T) {
-	t.Parallel()
-	cases := map[string]bool{
-		expectedFlush: true,
-		"git fetch: exit status 128: fetch-pack: unexpected disconnect while reading sideband packet\n" +
-			"fatal: early EOF\nfatal: fetch-pack: invalid index-pack output": true,
-		"git fetch: exit status 128: fatal: the remote end hung up unexpectedly":                                           true,
-		"git fetch: exit status 128: error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly":                    true,
-		"git ls-remote: exit status 128: kex_exchange_identification: read: Connection reset by peer":                      true,
-		"git ls-remote: exit status 128: ssh: connect to host github.com port 22: Connection timed out":                    true,
-		"git ls-remote: exit status 128: ssh: Could not resolve hostname github.com: Temporary failure in name resolution": true,
-		"git ls-remote: exit status 128: git@github.com: Permission denied (publickey).\n" +
-			"fatal: the remote end hung up unexpectedly": false,
-		"git ls-remote: exit status 128: remote: Repository not found.":                          false,
-		"git fetch: exit status 128: fatal: couldn't find remote ref main":                       false,
-		"git ls-remote: exit status 128: fatal: 'origin' does not appear to be a git repository": false,
-		"git ls-remote: exit status 128: fatal: Authentication failed for 'https://github.com/'": false,
-		"git fetch: exit status 1: fatal: bad object HEAD":                                       false,
-	}
-	for text, want := range cases {
-		if got := transientGit(errors.New(text)); got != want {
-			t.Errorf("transientGit(%q) = %t, want %t", text, got, want)
-		}
 	}
 }

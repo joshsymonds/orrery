@@ -16,7 +16,7 @@ import {
   EpicsGetResponseSchema,
 } from "./gen/orrery/v1/epics_pb";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn } from "./testwait";
 
 const now = 1000;
@@ -214,7 +214,7 @@ test("InboxFlyout: a step entry's page has the step as its page crumb, opening o
     const reader = 'section[aria-label="reader"] .title-row';
     assert.equal(container.querySelector(`${reader} .crumb.here`)?.textContent, "s1", "the cursor's step is the page");
     assert.equal(container.querySelector(`${reader} .crumbs`)?.firstElementChild?.classList.contains("crumb"), true);
-    assert.equal(container.querySelector(`${reader} .mark-crumb, ${reader} .needs`), null);
+    assertNone(container.querySelector(`${reader} .mark-crumb, ${reader} .needs`));
   });
 });
 
@@ -236,7 +236,7 @@ test("InboxFlyout: a click on the inbox's collapse control collapses it and the 
 
 test("InboxFlyout: the brand row holds no counts row", (t) =>
   withInbox(t.signal, {}, (container) => {
-    assert.equal(container.querySelector(".counts"), null);
+    assertNone(container.querySelector(".counts"));
   }));
 
 // escapeCallPaths are the calls an Escape on a working row makes to take its queued messages back and interrupt it: a
@@ -314,7 +314,7 @@ test("InboxRail: p opens a flyout over a working row's page, and Escape closes i
     const before = paths.length;
     await press("Escape");
     await settle();
-    assert.equal(container.querySelector(".pfly"), null, "Escape closes the flyout");
+    assertNone(container.querySelector(".pfly"), "Escape closes the flyout");
     assert.equal(paneState(container), "collapsed", "and leaves the inbox collapsed");
     assert.deepEqual(
       paths.slice(before).filter((path) => escapeCallPaths.includes(path)),

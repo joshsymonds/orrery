@@ -44,7 +44,7 @@ func newStaleWorld(t *testing.T, file string, before func(w *releaseWorld)) stal
 		"status": "blocked", "evidence": "the tag was refused",
 	})
 	w.pass()
-	if starts := w.integratorStarts(); len(starts) != 2 || starts[1].ID != w.generationID("integrator 1") {
+	if starts := w.integratorStarts(); len(starts) != 2 || starts[1].ID != w.generationID("integrator") {
 		t.Fatalf("integrator starts = %+v, want the round of generation 1", starts)
 	}
 	return staleWorld{releaseWorld: w, candidate: candidate, tip: tip, moved: moved, reviewer: reviewer}
@@ -53,7 +53,7 @@ func newStaleWorld(t *testing.T, file string, before func(w *releaseWorld)) stal
 // round returns the id of the release integrator's round of generation 1.
 func (w staleWorld) round() string {
 	w.t.Helper()
-	return w.generationID("integrator 1")
+	return w.generationID("integrator")
 }
 
 // reviewSaid returns the reviews entry of a return that says whether the release reviewer's verdict stands, and why.

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/joshsymonds/orrery/internal/hostexec"
@@ -22,23 +21,13 @@ const (
 	triageBaseLines = 15
 )
 
-// The lines of a gate's output a triage's prompt names: a failing Go test, a failing Go package, a source file and line,
-// a line that reports an error, a timeout or a kill, and a line scripts/gate-remote.sh prints about where the gate ran.
+// The lines of a gate's output a triage's prompt names besides its failure lines (keylines.Failure): a source file and
+// line, of any language, and a line that reports an error, a timeout or a kill.
 var (
-	triageFailingTest    = regexp.MustCompile(`^\s*--- FAIL: \S+`)
-	triageFailingPackage = regexp.MustCompile(`^FAIL\s+\S+`)
-	triageFileLine       = regexp.MustCompile(
-		`[\w./-]*[\w-]\.(?:go|ts|tsx|js|jsx|mjs|py|rs|kt|kts|java|swift|sh|nix|sql|proto|c|h|cc|cpp|rb):\d+`,
-	)
+	triageFileLine  = regexp.MustCompile(`[\w./-]*[\w-]\.[A-Za-z]\w*:\d+`)
 	triageErrorLine = regexp.MustCompile(
 		`(?i)(^\s*(error|fatal|panic)\b|level=error|timeout|timed out|exceeded|deadline|killed|out of memory|` +
 			`no space left)`,
-	)
-	triageGateRemote = regexp.MustCompile(`^\s*gate-remote: `)
-	// triageGateLoad matches the line scripts/gate-remote.sh prints as it starts the command: here, with its reason, or
-	// on a box, then the load averages over 1, 5 and 15 minutes and the CPU count of the machine that runs it.
-	triageGateLoad = regexp.MustCompile(
-		`^gate-remote: running .*? (here|on (\S+)) \(.*?load ([0-9.]+) ([0-9.]+) ([0-9.]+), nproc ([0-9]+)\)$`,
 	)
 )
 
@@ -168,9 +157,12 @@ func triagePrompt(facts triageFacts) string {
 	var prompt strings.Builder
 	prompt.WriteString("A gate failed, and you decide why: because of the change under test, because of the machine " +
 		"it ran on, or by chance. orreryd gathered the facts below; the judgement is yours.\n\n" +
-		"A verdict of environment or flake runs the gate again, within a small budget. A verdict of change fails the " +
-		"gate as it would fail with no triage, and for a Done gate that sends the work it checked back to be fixed. " +
-		"A wrong change costs a round of work, and a wrong environment or flake costs a rerun.\n\n")
+		"A verdict of environment or flake runs the gate again. A verdict of change fails the gate as it would fail " +
+		"with no triage, and the planner decides what to do with the failure: for a Done gate that sends the work it " +
+		"checked back to be fixed. A wrong change costs a round of work, and a wrong environment or flake costs a " +
+		"rerun. The earlier runs of this gate at this commit, and what their triages found, are listed below: judge " +
+		"from them whether another rerun can pass, or would fail the same way again. When a rerun is futile, answer " +
+		"change and say why in your reason, since only the planner can change what the gate runs on.\n\n")
 	facts.writeGate(&prompt)
 	facts.writeWhere(&prompt)
 	facts.writeChange(&prompt)
@@ -217,10 +209,11 @@ func (f triageFacts) writeGate(prompt *strings.Builder) {
 	prompt.WriteString("\n")
 }
 
-// writeWhere writes the Where it ran section: the host the epic lives on, and the lines scripts/gate-remote.sh printed
-// about where the gate ran, the load and CPU count there, and how long it took, from the key lines and the output tails,
-// so the line that gives the load is found when the tails have cut it off. The load is read from every such line, and
-// the list keeps the newest triageFactLines of them.
+// writeWhere writes the Where it ran section: the host the epic lives on, and the first lines the gate printed on each
+// stream, which a runner that wraps the gate tends to fill with where it ran the gate and the load there. They are the
+// key lines that name no failure (keylines.Failure), since after each stream's first keylines.HeadLines lines the key
+// lines keep only failure lines, and the tails may have cut them off. A check that kept no key lines gives the first
+// lines of its stderr and stdout tails instead, which may start part way.
 func (f triageFacts) writeWhere(prompt *strings.Builder) {
 	prompt.WriteString("## Where it ran\n")
 	if f.host == "" {
@@ -228,46 +221,47 @@ func (f triageFacts) writeWhere(prompt *strings.Builder) {
 	} else {
 		fmt.Fprintf(prompt, "The epic lives on host %s, as the store names it.\n", f.host)
 	}
-	lines := allMatching(f.check, triageGateRemote)
-	if len(lines) == 0 {
-		prompt.WriteString(
-			"Neither the output tails nor the key lines hold a gate-remote line, so where the gate ran and the " +
-				"load there are not known.\n\n",
-		)
+	keyed := strings.Join(f.check.KeyLines, "\n")
+	notFailure := func(line string) bool { return !keylines.Failure(line) }
+	if first := matchingLines([]string{keyed}, notFailure); len(first) > 0 {
+		prompt.WriteString("The first lines the gate printed on each stream, from the start of its output. A runner " +
+			"that wraps the gate may say in them where it ran the gate and the load there:\n")
+		writeList(prompt, first)
+		prompt.WriteString("\n")
 		return
 	}
-	prompt.WriteString("The gate's own lines about where it ran, the load average (1, 5 and 15 minutes) and CPU " +
-		"count there, and how long it took:\n")
-	writeList(prompt, newest(lines))
-	if load := gateLoad(lines); load != "" {
-		prompt.WriteString(load + "\n")
+	if strings.TrimSpace(keyed) != "" {
+		prompt.WriteString("Each line the gate printed first names a failure, so its output does not say where it " +
+			"ran.\n\n")
+		return
 	}
+	var first []string
+	for _, tail := range []string{f.check.Stderr, f.check.Stdout} {
+		first = append(first, firstLines(tail, keylines.HeadLines)...)
+	}
+	if len(first) == 0 {
+		prompt.WriteString("The gate printed nothing, so its output does not say where it ran.\n\n")
+		return
+	}
+	prompt.WriteString("The gate's output kept no key lines. The first lines of its stderr and stdout tails, which " +
+		"may start part way through the output; a runner that wraps the gate may say in them where it ran the gate " +
+		"and the load there:\n")
+	writeList(prompt, first)
 	prompt.WriteString("\n")
 }
 
-// gateLoad returns the sentence that states where the gate ran and the load there as the first of lines that
-// triageGateLoad matches gives them, with the load over the last minute as a multiple of the CPU count. It returns ""
-// when no line matches.
-func gateLoad(lines []string) string {
-	for _, line := range lines {
-		match := triageGateLoad.FindStringSubmatch(line)
-		if match == nil {
-			continue
+// firstLines returns the first n lines of text that are not blank, as kinds.TriageText reads it and trimmed.
+func firstLines(text string, n int) []string {
+	var lines []string
+	for raw := range strings.Lines(kinds.TriageText(text)) {
+		if line := strings.TrimSpace(raw); line != "" {
+			lines = append(lines, line)
+			if len(lines) == n {
+				break
+			}
 		}
-		where := "on the epic's host itself, not on a gate box"
-		if match[2] != "" {
-			where = "on the gate box " + match[2]
-		}
-		load := fmt.Sprintf("It ran %s. As it started, the load average there was %s, %s and %s over 1, 5 and 15 "+
-			"minutes, on %s CPUs", where, match[3], match[4], match[5], match[6])
-		one, oneErr := strconv.ParseFloat(match[3], 64)
-		cpus, cpusErr := strconv.ParseFloat(match[6], 64)
-		if oneErr == nil && cpusErr == nil && cpus > 0 {
-			load += fmt.Sprintf(": %.2f times the CPU count over the last minute", one/cpus)
-		}
-		return load + "."
 	}
-	return ""
+	return lines
 }
 
 // writeChange writes the Change section: the diff stat of the change under test from the base to the gate's commit, or
@@ -284,21 +278,22 @@ func (f triageFacts) writeChange(prompt *strings.Builder) {
 	}
 }
 
-// writeNamed writes the What the failure names section: the failing tests and packages, the files and lines, each with
-// whether the change touches its file, and the error lines the key lines and the output tails hold.
+// writeNamed writes the What the failure names section: the lines that say how the gate failed (keylines.Failure), the
+// files and lines, each with whether the change touches its file, and the other error, timeout and kill lines the key
+// lines and the output tails hold.
 func (f triageFacts) writeNamed(prompt *strings.Builder) {
 	prompt.WriteString("## What the failure names\n")
-	tests := matching(f.check, triageFailingTest)
-	packages := matching(f.check, triageFailingPackage)
+	failures := newest(allMatching(f.check, keylines.Failure))
 	files := fileLines(f.check)
-	reported := matching(f.check, triageErrorLine)
-	if len(tests)+len(packages)+len(files)+len(reported) == 0 {
-		prompt.WriteString("Neither the output tails nor the key lines name a failing test, package, file line or " +
-			"error line.\n\n")
+	reported := newest(slices.DeleteFunc(allMatching(f.check, triageErrorLine.MatchString), func(line string) bool {
+		return slices.Contains(failures, line)
+	}))
+	if len(failures)+len(files)+len(reported) == 0 {
+		prompt.WriteString("Neither the output tails nor the key lines hold a failure line, file line or error " +
+			"line.\n\n")
 		return
 	}
-	writeNamedList(prompt, "Failing tests", tests)
-	writeNamedList(prompt, "Failing packages", packages)
+	writeNamedList(prompt, "Failure lines", failures)
 	if len(files) > 0 {
 		prompt.WriteString("Files and lines:\n")
 		for _, ref := range files {
@@ -309,7 +304,7 @@ func (f triageFacts) writeNamed(prompt *strings.Builder) {
 			fmt.Fprintf(prompt, "- %s (%s)\n", ref, touched)
 		}
 	}
-	writeNamedList(prompt, "Error, timeout and kill lines", reported)
+	writeNamedList(prompt, "Other error, timeout and kill lines", reported)
 	prompt.WriteString("\n")
 }
 
@@ -365,11 +360,11 @@ func writeTails(prompt *strings.Builder, check store.NodeCheck) {
 // were cut, as kinds.TriageText reads them, which every quote is checked against with the tails.
 func writeKeyLines(prompt *strings.Builder, check store.NodeCheck) {
 	fmt.Fprintf(prompt, "## Key lines\norreryd keeps these lines of the gate's whole output, both streams, in the "+
-		"order the gate wrote them, before the tails above are cut: the first and last gate-remote lines, and the "+
+		"order the gate wrote them, before the tails above are cut: the first %d lines of each stream, and the "+
 		"newest lines that name a failure, such as a failing test, package or lint finding, a panic, a timeout or a "+
 		"failed task, at most %d lines and %d bytes in all. A line longer than %d bytes keeps its start and its end "+
-		"around \" ... \". A line here may be gone from the tails.\n", keylines.MaxLines, keylines.MaxBytes,
-		keylines.LineMax)
+		"around \" ... \". A line here may be gone from the tails.\n", keylines.HeadLines, keylines.MaxLines,
+		keylines.MaxBytes, keylines.LineMax)
 	text := strings.TrimRight(kinds.TriageText(strings.Join(check.KeyLines, "\n")), "\n")
 	if strings.TrimSpace(text) == "" {
 		prompt.WriteString("(none)\n\n")
@@ -382,7 +377,8 @@ func writeKeyLines(prompt *strings.Builder, check store.NodeCheck) {
 const triageGuide = `## How to decide
 - environment: the machine the gate ran on failed it, not the change. A lint or test run cut short by its own time
   budget or a timeout while the load was far above the CPU count, a lost connection or box, a full disk, or a killed
-  process are such failures, when nothing points at the change.
+  process are such failures, when nothing points at the change. An exit of 75 is the gate's own word that its
+  environment failed it, and its output says how; weigh it as such, with the earlier runs.
 - flake: the gate failed by chance and would pass if run again as it is: a test known to be timing-sensitive or racy
   failed, the change does not touch it or what it tests, and nothing in the change makes it fail.
 - change: the change under test failed the gate. A failing test, a lint finding or a build error in code the change
@@ -419,24 +415,26 @@ func checkEnding(check store.NodeCheck) string {
 	case check.TimedOut:
 		return fmt.Sprintf("ran past its limit and was killed (exit %d)", check.Exit)
 	case check.Exit == store.EnvironmentExit:
-		return fmt.Sprintf("exited %d, which says its environment failed it, and was rerun", check.Exit)
+		return fmt.Sprintf("exited %d, the exit by which a gate says by convention that its environment failed it, "+
+			"not the change: its box went away, its run was killed, or it found no slot or grant", check.Exit)
 	}
 	return fmt.Sprintf("exited %d without running past its limit", check.Exit)
 }
 
-// matching returns the newest triageFactLines of the lines allMatching returns.
-func matching(check store.NodeCheck, pattern *regexp.Regexp) []string {
-	return newest(allMatching(check, pattern))
+// allMatching returns the lines of check's key lines, then its stderr and then its stdout (checkTexts), that match
+// reports, as matchingLines reads them.
+func allMatching(check store.NodeCheck, match func(string) bool) []string {
+	return matchingLines(checkTexts(check), match)
 }
 
-// allMatching returns the lines of check's key lines, then its stderr and then its stdout (checkTexts), as
-// kinds.TriageText reads them and trimmed, that pattern matches, each once, in order.
-func allMatching(check store.NodeCheck, pattern *regexp.Regexp) []string {
+// matchingLines returns the lines of texts, in order, as kinds.TriageText reads them and trimmed, that are not blank
+// and that match reports of the line with its newline taken off, each once.
+func matchingLines(texts []string, match func(string) bool) []string {
 	var lines []string
-	for _, text := range checkTexts(check) {
+	for _, text := range texts {
 		for raw := range strings.Lines(kinds.TriageText(text)) {
 			line := strings.TrimSpace(raw)
-			if line != "" && pattern.MatchString(raw) && !slices.Contains(lines, line) {
+			if line != "" && match(strings.TrimSuffix(raw, "\n")) && !slices.Contains(lines, line) {
 				lines = append(lines, line)
 			}
 		}
@@ -444,23 +442,47 @@ func allMatching(check store.NodeCheck, pattern *regexp.Regexp) []string {
 	return lines
 }
 
-// fileLines returns the source files and lines check's output names, such as tmuxctl_test.go:533, each once, in the
-// order matching reads them, keeping the newest triageFactLines of them.
+// fileLines returns the source files and lines check's output names, such as tmuxctl_test.go:533 or FooSpec.scala:12,
+// each once, in the order allMatching reads them, keeping the newest triageFactLines of them.
 func fileLines(check store.NodeCheck) []string {
 	var refs []string
 	for _, text := range checkTexts(check) {
-		for _, ref := range triageFileLine.FindAllString(kinds.TriageText(text), -1) {
-			if !slices.Contains(refs, ref) {
-				refs = append(refs, ref)
+		read := kinds.TriageText(text)
+		for _, at := range triageFileLine.FindAllStringIndex(read, -1) {
+			ref := read[at[0]:at[1]]
+			if networkAddress(read, at[0], at[1]) || slices.Contains(refs, ref) {
+				continue
 			}
+			refs = append(refs, ref)
 		}
 	}
 	return newest(refs)
 }
 
+// networkAddresses are the words that put a network address after them in a tool's output, such as Go's dial tcp
+// proxy.golang.org:443 or a DNS lookup's lookup host:53.
+func networkAddresses() []string {
+	return []string{"tcp ", "udp ", "tcp4 ", "tcp6 ", "dial ", "lookup ", "connect to ", "://"}
+}
+
+// networkAddress reports whether the file and line text[start:end] matched is a host and port instead: it follows a word
+// networkAddresses names, or user@ or a URL's scheme, or a path follows it, as in a URL's host:port/path.
+func networkAddress(text string, start, end int) bool {
+	before := text[:start]
+	if strings.HasSuffix(before, "@") || strings.HasPrefix(text[end:], "/") {
+		return true
+	}
+	for _, word := range networkAddresses() {
+		if strings.HasSuffix(before, word) {
+			return true
+		}
+	}
+	return false
+}
+
 // checkTexts returns the texts of check's output that a triage's facts are drawn from, in the order they are read: its
-// key lines, which come from the whole output and so hold its first gate-remote lines, then its stderr and its stdout
-// tails, which hold its newest lines.
+// key lines, which come from the whole output and so hold its first lines, then its stderr and its stdout tails, which
+// hold its newest lines.
 func checkTexts(check store.NodeCheck) []string {
 	return []string{strings.Join(check.KeyLines, "\n"), check.Stderr, check.Stdout}
 }

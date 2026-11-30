@@ -123,7 +123,7 @@ func TestReleasePhases(t *testing.T) {
 }
 
 // TestReleaseIdlePhases checks the phases a release run waits in: Idle holds for the phases Decide gives no action in
-// whatever the rows, ended_with_gaps and met_at_base among them, and for no phase Decide acts in. Each idle phase is
+// whatever the rows, ended_with_gaps among them, and for no phase Decide acts in. Each idle phase is
 // decided over rows that would act in every other phase: release steps, a replan of the run's attempt and an ended
 // replan plan.
 func TestReleaseIdlePhases(t *testing.T) {
@@ -141,7 +141,7 @@ func TestReleaseIdlePhases(t *testing.T) {
 			}},
 		}
 	}
-	for _, phase := range []string{phaseEndedWithGaps, phaseMetAtBase, "accepted", "reviewing", ""} {
+	for _, phase := range []string{phaseEndedWithGaps, "accepted", "reviewing", ""} {
 		if !(Release{}).Idle(phase) {
 			t.Errorf("Idle(%q) = false, want a release run to wait in it", phase)
 		}

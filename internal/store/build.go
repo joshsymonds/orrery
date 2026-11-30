@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
@@ -15,21 +13,26 @@ import (
 // build the write expected, and so wrote nothing.
 var ErrTaskMoved = errors.New("task moved")
 
-// TaskBuild is the build state of one task. Stage is the unit the build is on, empty before its first, and Base is
-// the revision the task builds from. Attempt is the attempt the build is on, Rerun counts the restarts of the current
-// unit, and NoVerdict counts the units in a row that gave no verdict. Held is why the build stopped, empty while it
-// runs. Step is the step of the current unit, RedRun and GreenRun name its red and green evidence runs, and Revision
-// is the revision the current unit runs at. Failure is the reason of the last failed unit. Review is whether the
-// review gates have run, and Refs is the refs snapshot the implementer's step is checked against. GatePos and
-// FindingPos are the review gate and the finding the build is on. Guard is the text of the guard's last refusal of the
-// task's build, empty when it refused nothing. Decisions counts the orchestrator decisions carried out on the task.
-// After is the seqs of the tasks the build waits for an integrate batch to take, joined with commas, while it is held
-// waiting, and the tasks it last waited for once that hold ends; it is empty for a build that never waited. Question
-// is the seq of the owner question the build waits on, 0 while it waits on none. ReBriefs holds the first line of each
-// failure an orchestrator's re-brief answered on the task, each followed by a newline, which a climb keeps.
+// TaskBuild is the build state of one task. Stage is the unit the build is on, empty before its first, and Base is the
+// revision the task builds from. Attempt is the attempt the build is on, and Rerun counts the restarts of the current
+// unit. NoVerdicts holds the no verdicts the build's current unit gave since the build moved onto it or onto new input
+// for it, each a step or evidence run and its key, which the unit's next no verdict is compared with: one whose key is
+// one of theirs repeats it and hands the unit on (build.noVerdictRerun). It is empty when none stands. Held is why the
+// build stopped, empty while it runs. Step is the step of the current unit, RedRun and GreenRun name its red and green evidence runs, and Revision is
+// the revision the current unit runs at. Failure is the reason of the last failed unit. Review is whether the review
+// gates have run, and Refs is the refs snapshot the implementer's step is checked against. GatePos and FindingPos are
+// the review gate and the finding the build is on. Guard is the text of the guard's last refusal of the task's build,
+// empty when it refused nothing. Decisions counts the orchestrator decisions carried out on the task. After is the seqs
+// of the tasks the build waits for an integrate batch to take, joined with commas, while it is held waiting, and the
+// tasks it last waited for once that hold ends; it is empty for a build that never waited. Question is the seq of the
+// owner question the build waits on, 0 while it waits on none. Decided holds the reruns, grants and re-briefs orreryd
+// carried out on the task's requests since the build last parked, asked or climbed, each a decision's id and key, which
+// every such decision is compared with: one identical to any of them on the same state is handed to the planner instead
+// (build.decisionKey, build.repeatPark). It is empty when none stands.
 type TaskBuild struct {
 	Stage, Base                            string
-	Attempt, Rerun, NoVerdict              int64
+	Attempt, Rerun                         int64
+	NoVerdicts                             string
 	Held, Step, RedRun, GreenRun, Revision string
 	Failure, Review, Refs                  string
 	GatePos, FindingPos                    int64
@@ -37,27 +40,7 @@ type TaskBuild struct {
 	Decisions                              int64
 	After                                  string
 	Question                               int64
-	ReBriefs                               string
-}
-
-// ReBriefed reports whether the task's build has answered a re-brief on a failure whose first line is line.
-func (b TaskBuild) ReBriefed(line string) bool {
-	return slices.Contains(rebriefLines(b), line)
-}
-
-// WithReBrief returns b with line added to the first lines its re-briefs answered. line is the first line of a failure,
-// so it holds no newline.
-func (b TaskBuild) WithReBrief(line string) TaskBuild {
-	b.ReBriefs += line + "\n"
-	return b
-}
-
-// rebriefLines returns the first lines b's re-briefs answered, in the order they were added, or none.
-func rebriefLines(b TaskBuild) []string {
-	if b.ReBriefs == "" {
-		return nil
-	}
-	return strings.Split(strings.TrimSuffix(b.ReBriefs, "\n"), "\n")
+	Decided                                string
 }
 
 // GateChange is one gate-needed change a task's implementer declared: a file it changed beyond what the Deliverable
@@ -67,35 +50,25 @@ type GateChange struct {
 	Reason string `json:"reason"`
 }
 
-// TaskTestRun is one run of a task's test command: its position among the runs it belongs to, the command it ran, the
-// revision it ran at, and its step and output. Step is empty while the run has no result.
-type TaskTestRun struct {
-	Position                int64
-	Command, Revision, Step string
-	Output                  string
-}
-
 // TaskFinding is one finding a review raised: its position among the review's findings, its id, the claim it makes,
 // where it is cited and located, its evidence and how to verify it. Step, Result and Reason are its verification: the
 // step that checked it, whether it is confirmed, dropped or undecided, and why. Unverified is whether it was settled
-// as confirmed without a verification. TestRuns are the test runs that checked it, in position order.
+// as confirmed without a verification.
 type TaskFinding struct {
 	Position                                          int64
 	ID, Claim, Citation, Location, Evidence, VerifyBy string
 	Step, Result, Reason                              string
 	Unverified                                        bool
-	TestRuns                                          []TaskTestRun
 }
 
-// TaskReview is one review of a task: its attempt, its position among the review gates, the gate it ran, its step,
-// its verdict, the reason it gave no holds or fails verdict when its verdict is undetermined, the findings it raised
-// in position order, and the test runs it holds in position order.
+// TaskReview is one review of a task: its attempt, its position among the review gates, the gate it ran, its step, its
+// verdict, the reason it gave no holds or fails verdict when its verdict is undetermined, and the findings it raised in
+// position order.
 type TaskReview struct {
 	Attempt, Position   int64
 	Gate, Step, Verdict string
 	Reason              string
 	Findings            []TaskFinding
-	TestRuns            []TaskTestRun
 }
 
 // TaskFindingResult is the verification of one finding: the attempt, the position of its review and its own
@@ -105,13 +78,6 @@ type TaskFindingResult struct {
 	Step, Result, Reason      string
 }
 
-// TaskTestRunResult is the result of one test run: the attempt, the position of its review and its own position, with
-// the step that ran it and its output.
-type TaskTestRunResult struct {
-	Attempt, Review, Position int64
-	Step, Output              string
-}
-
 // EpicTell is one tell an epic holds for its owner: its seq, its text, when it was written, whether the owner has been
 // told it, and the question it belongs to, nil when it belongs to none.
 type EpicTell struct {
@@ -119,33 +85,63 @@ type EpicTell struct {
 	Text     string
 	At       time.Time
 	Told     bool
+	Audience TellAudience
 	Question *EpicQuestion
+}
+
+// Tell is a tell a write adds: its text and who it is for.
+type Tell struct {
+	Text     string
+	Audience TellAudience
+}
+
+// TellAudience is who a tell is for, which its writer records so that no route is read from the tell's text.
+type TellAudience string
+
+// The audiences of a tell. TellOwner is a tell the owner is told as a notice and the steerer as a tell event.
+// TellSteerer is a tell the steerer hears, which the owner is told only while no steering session hears the epic, such
+// as a failed planner turn. TellNone is a tell routed to no surface, the tell of a ref move that carries no park
+// question, which is kept in the epic's tells.
+const (
+	TellOwner   TellAudience = "owner"
+	TellSteerer TellAudience = "steerer"
+	TellNone    TellAudience = "none"
+)
+
+// OwnerTold reports whether a tell for a is routed to the owner of an epic that a steering session hears when heard is
+// set: a tell for the owner always is, one for the steerer only while no steering session hears the epic, and one for
+// no one never is.
+func (a TellAudience) OwnerTold(heard bool) bool {
+	switch a {
+	case TellOwner:
+		return true
+	case TellSteerer:
+		return !heard
+	case TellNone:
+		return false
+	}
+	return true
 }
 
 // buildOf returns the build state a stored task row holds.
 func buildOf(stored sqlcgen.EpicTask) TaskBuild {
 	return TaskBuild{
 		Stage: stored.Stage, Base: stored.Base, Attempt: stored.Attempt, Rerun: stored.Rerun,
-		NoVerdict: stored.NoVerdict, Held: stored.Held, Step: stored.Step, RedRun: stored.RedRun,
+		NoVerdicts: stored.NoVerdicts, Held: stored.Held, Step: stored.Step, RedRun: stored.RedRun,
 		GreenRun: stored.GreenRun, Revision: stored.Revision, Failure: stored.Failure, Review: stored.Review,
 		Refs: stored.Refs, GatePos: stored.GatePos, FindingPos: stored.FindingPos, Guard: stored.Guard,
-		Decisions: stored.Decisions, After: stored.AfterTasks, Question: stored.Question, ReBriefs: stored.Rebriefs,
+		Decisions: stored.Decisions, After: stored.AfterTasks, Question: stored.Question, Decided: stored.Decided,
 	}
 }
 
-// findingsKey names the review a finding or a test run belongs to: its task, its attempt and its review's position.
+// findingsKey names the review a finding belongs to: its task, its attempt and its review's position.
 type findingsKey struct {
 	task, attempt, review int64
 }
 
-// taskReviewsOf returns the reviews of every task keyed by task seq, each task's in attempt then position order, each
-// review's findings in position order, and each review's test runs in position order. Every finding of a review holds
-// the review's test runs. The rows come in the order the review, finding and test run queries give.
-func taskReviewsOf(
-	reviews []sqlcgen.EpicTaskReview,
-	findings []sqlcgen.EpicTaskFinding,
-	runs []sqlcgen.EpicTaskTestRun,
-) map[int64][]TaskReview {
+// taskReviewsOf returns the reviews of every task keyed by task seq, each task's in attempt then position order, and
+// each review's findings in position order. The rows come in the order the review and finding queries give.
+func taskReviewsOf(reviews []sqlcgen.EpicTaskReview, findings []sqlcgen.EpicTaskFinding) map[int64][]TaskReview {
 	findingsOf := make(map[findingsKey][]TaskFinding)
 	for _, f := range findings {
 		key := findingsKey{task: f.Task, attempt: f.Attempt, review: f.Review}
@@ -155,26 +151,13 @@ func taskReviewsOf(
 			Unverified: f.Unverified != 0,
 		})
 	}
-	runsOf := make(map[findingsKey][]TaskTestRun)
-	for _, run := range runs {
-		key := findingsKey{task: run.Task, attempt: run.Attempt, review: run.Review}
-		runsOf[key] = append(runsOf[key], TaskTestRun{
-			Position: run.Position, Command: run.Command, Revision: run.Revision, Step: run.Step, Output: run.Output,
-		})
-	}
 	out := make(map[int64][]TaskReview)
 	for _, review := range reviews {
 		key := findingsKey{task: review.Task, attempt: review.Attempt, review: review.Position}
-		testRuns := runsOf[key]
-		reviewFindings := findingsOf[key]
-		for i := range reviewFindings {
-			reviewFindings[i].TestRuns = testRuns
-		}
 		out[review.Task] = append(out[review.Task], TaskReview{
 			Attempt: review.Attempt, Position: review.Position, Gate: review.Gate, Step: review.Step,
 			Verdict: review.Verdict, Reason: review.Reason,
-			Findings: reviewFindings,
-			TestRuns: testRuns,
+			Findings: findingsOf[key],
 		})
 	}
 	return out
@@ -185,17 +168,18 @@ func taskReviewsOf(
 func setEpicTaskBuildParams(epic string, seq int64, from, to TaskBuild) sqlcgen.SetEpicTaskBuildParams {
 	return sqlcgen.SetEpicTaskBuildParams{
 		ToStage: to.Stage, ToBase: to.Base, ToAttempt: to.Attempt, ToRerun: to.Rerun,
-		ToNoVerdict: to.NoVerdict, ToHeld: to.Held, ToStep: to.Step, ToRedRun: to.RedRun,
+		ToNoVerdicts: to.NoVerdicts, ToHeld: to.Held, ToStep: to.Step, ToRedRun: to.RedRun,
 		ToGreenRun: to.GreenRun, ToRevision: to.Revision, ToFailure: to.Failure, ToReview: to.Review,
 		ToRefs: to.Refs, ToGatePos: to.GatePos, ToFindingPos: to.FindingPos, ToGuard: to.Guard,
-		ToDecisions: to.Decisions, ToAfterTasks: to.After, ToQuestion: to.Question, ToRebriefs: to.ReBriefs,
-		Epic: epic, Seq: seq,
+		ToDecisions: to.Decisions, ToAfterTasks: to.After, ToQuestion: to.Question,
+		ToDecided: to.Decided,
+		Epic:      epic, Seq: seq,
 		FromStage: from.Stage, FromBase: from.Base, FromAttempt: from.Attempt, FromRerun: from.Rerun,
-		FromNoVerdict: from.NoVerdict, FromHeld: from.Held, FromStep: from.Step, FromRedRun: from.RedRun,
+		FromNoVerdicts: from.NoVerdicts, FromHeld: from.Held, FromStep: from.Step, FromRedRun: from.RedRun,
 		FromGreenRun: from.GreenRun, FromRevision: from.Revision, FromFailure: from.Failure,
 		FromReview: from.Review, FromRefs: from.Refs, FromGatePos: from.GatePos, FromFindingPos: from.FindingPos,
 		FromGuard: from.Guard, FromDecisions: from.Decisions, FromAfterTasks: from.After, FromQuestion: from.Question,
-		FromRebriefs: from.ReBriefs,
+		FromDecided: from.Decided,
 	}
 }
 
@@ -261,8 +245,8 @@ func (s *Store) SetTaskBuildNotes(
 	})
 }
 
-// BuildEpics returns the ids, ordered by id, of the epics that have a base, are not in an ended phase (met_at_base,
-// clean, ended_with_gaps, released, done, stopped or one of the closed phases), and hold at least one open task.
+// BuildEpics returns the ids, ordered by id, of the epics that have a base, are not in an ended phase (clean,
+// ended_with_gaps, released, done, stopped or one of the closed phases), and hold at least one open task.
 func (s *Store) BuildEpics(ctx context.Context) ([]string, error) {
 	ids, err := sqlcgen.New(s.read).ListBuildEpics(ctx)
 	if err != nil {

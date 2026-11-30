@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { App } from "./app";
 import { createClients, createTransport } from "./client";
 import type { Row } from "./rows";
-import { installTestDom, removeTestDom, teardownOnce } from "./testdom";
+import { assertNone, installTestDom, removeTestDom, teardownOnce } from "./testdom";
 import { turn, until as waitUntil } from "./testwait";
 
 // now is the App's clock in unix seconds. It is far enough from zero that a question two days old has waited a day or
@@ -310,7 +310,7 @@ test("AskAnswer: a tap on a pane's option sends its digit with the question hash
     await click(optionsOf(container)[1]);
     await flush();
     assert.equal(fake.callsTo(sendKeysPath).length, 1, "the answer was sent");
-    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", keys: ["2"], expectQuestion: "qh-1" });
+    assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["2"], expectQuestion: "qh-1" });
   }));
 
 // namesOf is the option names the Ask draws, in order.
@@ -369,7 +369,7 @@ test("AskAnswer: a pane option ending (Recommended) draws its words verbatim wit
       await click(optionsOf(container)[0]);
       await flush();
       assert.equal(fake.callsTo(sendKeysPath).length, 1, "the answer was sent");
-      assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", keys: ["1"], expectQuestion: "qh-1" });
+      assert.deepEqual(fake.callsTo(sendKeysPath)[0].body, { pane: "a", host: "box", keys: ["1"], expectQuestion: "qh-1" });
     },
   ));
 
@@ -418,7 +418,7 @@ for (const digit of digits) {
       await flush();
       assert.deepEqual(
         fake.callsTo(sendKeysPath).map((call) => call.body),
-        [{ pane: "a", keys: [String(digit)], expectQuestion: "qh-1" }],
+        [{ pane: "a", host: "box", keys: [String(digit)], expectQuestion: "qh-1" }],
         "the digit was sent once with the question hash",
       );
     }));
@@ -466,7 +466,7 @@ for (const digit of digits) {
       await flush();
       assert.deepEqual(
         fake.callsTo(sendKeysPath).map((call) => call.body),
-        [{ pane: "a", keys: [String(digit)], expectQuestion: "qh-1" }],
+        [{ pane: "a", host: "box", keys: [String(digit)], expectQuestion: "qh-1" }],
         "the same digit answers once the page is gone",
       );
     }));
@@ -551,7 +551,7 @@ test("AskAnswer: with an epic question's Ask in the transcript, key 7 answers th
       "the conversation's question was answered with option 7",
     );
     assert.deepEqual(fake.callsTo(epicAnswerPath), [], "no epic answer was sent");
-    assert.equal(container.querySelector(".now-block .opt.picked"), null, "the epic's Ask picked nothing");
+    assertNone(container.querySelector(".now-block .opt.picked"), "the epic's Ask picked nothing");
   }));
 
 test("AskAnswer: a digit past the last option sends nothing", (t) =>
@@ -595,7 +595,7 @@ test("AskAnswer: a refused answer keeps the Ask open with the moved-on words, an
     assert.ok(errorNote(container) !== "", "the refusal's note is drawn");
     assert.equal(errorNote(container), refusedWords);
     assert.ok(askOf(container) !== null, "the Ask stays open");
-    assert.equal(container.querySelector(".ask .opt.picked"), null, "no option holds the focus ring");
+    assertNone(container.querySelector(".ask .opt.picked"), "no option holds the focus ring");
     await click(optionsOf(container)[0]);
     await flush();
     assert.equal(fake.callsTo(answerPath).length, 2, "the second answer was sent");
@@ -612,7 +612,7 @@ test("AskAnswer: the answered line draws only once the stream drops the question
     await flush();
     assert.equal(fake.callsTo(answerPath).length, 1, "the answer was sent");
     await flush();
-    assert.equal(container.querySelector(".ask.folded"), null, "the stream still holds the question");
+    assertNone(container.querySelector(".ask.folded"), "the stream still holds the question");
     fake.emit(stream, { transcript: "t1", seq: "2", items: [], state: {} });
     await flush();
     assert.ok(container.querySelector(".ask.folded") !== null, "the answered line is drawn");
@@ -634,7 +634,7 @@ test("AskAnswer: a stream that drops the question before the answer's reply land
     await flush();
     fake.emit(stream, { transcript: "t1", seq: "2", items: [], state: {} });
     await flush();
-    assert.equal(container.querySelector(".ask.folded"), null, "no answered line before the server took the answer");
+    assertNone(container.querySelector(".ask.folded"), "no answered line before the server took the answer");
     release();
     await flush();
     await flush();
@@ -676,6 +676,7 @@ test("NotNow: Not now on a pane's question calls Control.NotNow with its kind, i
     assert.deepEqual(fake.callsTo(notNowPath)[0].body, {
       kind: "pane",
       id: "a",
+      host: "box",
       questionHash: "qh-1",
       changed: String(now - 60),
     });

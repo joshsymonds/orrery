@@ -33,6 +33,9 @@ func openWorkStore(t *testing.T) (*store.Store, *sql.DB) {
 }
 
 // requireRefusalError fails unless err is a RefusalError whose text is want.
+// workNothing ends the refusal of a retry of a node on an epic with no run a retry reruns and no parked loop.
+const workNothing = ", and no run of the epic is parked or its node's latest failed integrate run, so no retry reruns anything"
+
 func requireRefusalError(t *testing.T, err error, want string) {
 	t.Helper()
 	var refusal store.RefusalError
@@ -174,16 +177,44 @@ func TestCheckNodeRefsOnlyAddsTellsOnce(t *testing.T) {
 		t.Fatalf("EndNodes: %v", err)
 	}
 
-	if err := s.CheckNodeRefs(ctx, workEpic, "check", 1, []string{"moved a"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"check",
+		1,
+		[]store.Tell{{Text: "moved a", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("CheckNodeRefs: %v", err)
 	}
-	if err := s.CheckNodeRefs(ctx, workEpic, "check", 1, []string{"moved b"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"check",
+		1,
+		[]store.Tell{{Text: "moved b", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("repeat CheckNodeRefs: %v", err)
 	}
-	if err := s.CheckNodeRefs(ctx, workEpic, "check", 2, []string{"moved c"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"check",
+		2,
+		[]store.Tell{{Text: "moved c", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("CheckNodeRefs at another attempt: %v", err)
 	}
-	if err := s.CheckNodeRefs(ctx, workEpic, "done", 1, []string{"moved d"}, loopParkedAt()); err != nil {
+	if err := s.CheckNodeRefs(
+		ctx,
+		workEpic,
+		"done",
+		1,
+		[]store.Tell{{Text: "moved d", Audience: store.TellNone}},
+		loopParkedAt(),
+	); err != nil {
 		t.Fatalf("CheckNodeRefs of an ended run: %v", err)
 	}
 
@@ -293,29 +324,31 @@ func TestParkNodeParksRunAndEpicWithOneTell(t *testing.T) {
 	}
 }
 
-// TestNodeOutputOverMaxIsCutOnARuneStart checks that the output EndNodesWaking and ParkNode store is cut to
-// NodeOutputMax bytes at a rune start: a multi-byte rune that would straddle the limit is dropped whole, and an output
-// that ends exactly at the limit is kept.
-func TestNodeOutputOverMaxIsCutOnARuneStart(t *testing.T) {
+// TestNodeOutputOverMaxKeepsItsFirstLineAndItsEnd checks that the output EndNodesWaking and ParkNode store is cut to
+// NodeOutputMax bytes keeping its first line and its end, where a failed run says how it failed: an output of the
+// limit is kept whole, and a longer one keeps its first line, a line counting the bytes cut, and its newest bytes, its
+// last rune whole. The cut used to keep the first NodeOutputMax bytes and drop the end.
+func TestNodeOutputOverMaxKeepsItsFirstLineAndItsEnd(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, _ := openWorkStore(t)
 
-	straddling := strings.Repeat("a", store.NodeOutputMax-1) + "é"
-	exact := strings.Repeat("a", store.NodeOutputMax) + "é"
+	whole := strings.Repeat("a", store.NodeOutputMax)
+	long := "release step 4 failed: exit 1\n" + strings.Repeat("a line of the step's output\n", 300) +
+		"the failing line é"
 	runs := []store.NodeRun{
-		{Path: "straddle", ID: "id-straddle", Node: "straddle", Kind: "gate", Attempt: 1},
-		{Path: "exact", ID: "id-exact", Node: "exact", Kind: "gate", Attempt: 1},
+		{Path: "whole", ID: "id-whole", Node: "whole", Kind: "gate", Attempt: 1},
+		{Path: "long", ID: "id-long", Node: "long", Kind: "gate", Attempt: 1},
 		{Path: "parked", ID: "id-parked", Node: "parked", Kind: "gate", Attempt: 1},
 	}
 	if err := s.StartNodes(ctx, workEpic, runs, nil, nodeStartedAt()); err != nil {
 		t.Fatalf("StartNodes: %v", err)
 	}
 
-	trigger := store.NodeTrigger{ID: "workflow:straddle", Cause: "workflow node straddle failed"}
+	trigger := store.NodeTrigger{ID: "workflow:long", Cause: "workflow node long failed"}
 	ends := []store.NodeEnd{
-		{Path: "straddle", Outcome: "passed", Output: straddling},
-		{Path: "exact", Outcome: "passed", Output: exact},
+		{Path: "whole", Outcome: "passed", Output: whole},
+		{Path: "long", Outcome: "failed", Output: long},
 	}
 	if err := s.EndNodesWaking(ctx, workEpic, ends, trigger, nodeEndedAt()); err != nil {
 		t.Fatalf("EndNodesWaking: %v", err)
@@ -326,7 +359,7 @@ func TestNodeOutputOverMaxIsCutOnARuneStart(t *testing.T) {
 		"parked",
 		1,
 		"failed",
-		straddling,
+		long,
 		store.ParkClassNode,
 		"parked reason",
 		nodeEndedAt(),
@@ -334,8 +367,6 @@ func TestNodeOutputOverMaxIsCutOnARuneStart(t *testing.T) {
 		t.Fatalf("ParkNode: %v", err)
 	}
 
-	cut := strings.Repeat("a", store.NodeOutputMax-1)
-	kept := strings.Repeat("a", store.NodeOutputMax)
 	got, err := s.NodeRuns(ctx, workEpic)
 	if err != nil {
 		t.Fatalf("NodeRuns: %v", err)
@@ -344,9 +375,21 @@ func TestNodeOutputOverMaxIsCutOnARuneStart(t *testing.T) {
 	for _, run := range got {
 		outputs[run.Path] = run.Output
 	}
-	want := map[string]string{"straddle": cut, "exact": kept, "parked": cut}
-	if !reflect.DeepEqual(outputs, want) {
-		t.Errorf("outputs of epic %s = %v, want %v", workEpic, outputs, want)
+	if outputs["whole"] != whole {
+		t.Errorf("output of a run of %d bytes is %d bytes, want it whole", len(whole), len(outputs["whole"]))
+	}
+	for _, path := range []string{"long", "parked"} {
+		output := outputs[path]
+		if len(output) != store.NodeOutputMax {
+			t.Errorf("output of %s is %d bytes, want %d", path, len(output), store.NodeOutputMax)
+		}
+		if !strings.HasPrefix(output, "release step 4 failed: exit 1\n") ||
+			!strings.Contains(output, " bytes cut]\n") {
+			t.Errorf("output of %s does not keep its leading lines, then the cut line:\n%s", path, output[:200])
+		}
+		if !strings.HasSuffix(output, "the failing line é") {
+			t.Errorf("output of %s does not keep its end:\n%s", path, output[len(output)-200:])
+		}
 	}
 }
 
@@ -491,7 +534,7 @@ func TestRetryNodeTurnsParkedRunRunningAtNextAttempt(t *testing.T) {
 	requireRefusalError(
 		t,
 		s.RetryNode(ctx, workEpic, "check", store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0)),
-		"node check of epic "+workEpic+" is not parked",
+		"node check of epic "+workEpic+" is not parked"+workNothing,
 	)
 	requireNodeRuns(t, s, workEpic, want)
 }
@@ -510,7 +553,7 @@ func TestRetryNodeWithoutParkedRunIsRefused(t *testing.T) {
 
 	for _, node := range []string{"check", "missing"} {
 		err := s.RetryNode(ctx, workEpic, node, store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0))
-		requireRefusalError(t, err, "node "+node+" of epic "+workEpic+" is not parked")
+		requireRefusalError(t, err, "node "+node+" of epic "+workEpic+" is not parked"+workNothing)
 	}
 	requireNodeRuns(t, s, workEpic, []store.NodeRun{
 		{Path: "check", ID: "id-check", Node: "check", Kind: "gate", Attempt: 1,
@@ -522,7 +565,7 @@ func TestRetryNodeWithoutParkedRunIsRefused(t *testing.T) {
 }
 
 // TestRetryNodeNamingAParkedLoopIsRefused checks that a parked loop is not retried as a node: the loop and the epic's
-// park stay as ParkLoop left them, since a loop takes its extra round from RetryEpic.
+// park stay as ParkLoop left them, since a loop takes its extra round from RetryEpic, which the refusal names.
 func TestRetryNodeNamingAParkedLoopIsRefused(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -538,7 +581,8 @@ func TestRetryNodeNamingAParkedLoopIsRefused(t *testing.T) {
 	}
 
 	err := s.RetryNode(ctx, workEpic, "r", store.Maker{By: store.MakerOwner}, time.Unix(1700000000, 0))
-	requireRefusalError(t, err, "node r of epic "+workEpic+" is not parked")
+	requireRefusalError(t, err, "node r of epic "+workEpic+" is not parked; a retry of the epic with no node "+
+		"grants one more round to the parked loop r")
 	requireNodeRuns(t, s, workEpic, []store.NodeRun{
 		{Path: "r", ID: "id-r", Node: "r", Kind: "loop", LoopRound: 1, State: store.NodeParked,
 			Started: nodeStartedAt()},

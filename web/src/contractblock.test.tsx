@@ -8,7 +8,7 @@ import { at } from "./fixtures/clock";
 import { type Contract, ContractSchema } from "./gen/orrery/v1/contracts_pb";
 import { ContractBlock } from "./contractblock";
 import { clock } from "./reader";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // withBlock renders the element into a fresh test DOM, runs the check on its container, and removes the DOM.
 async function withBlock(element: JSX.Element, check: (container: HTMLElement) => void): Promise<void> {
@@ -90,7 +90,7 @@ test("ContractLines: a title is drawn as text, never as markup", async () => {
     changed: at("@14:15"),
   });
   await withBlock(<ContractBlock id="tidepool/tide-alerts" contract={contract} onOpen={() => {}} />, (container) => {
-    assert.equal(container.querySelector(".body b"), null);
+    assertNone(container.querySelector(".body b"));
     assert.equal(textOf(container, ".body"), "<b>bold</b> title · serious care · waits for you");
   });
 });

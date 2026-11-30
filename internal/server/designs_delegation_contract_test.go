@@ -52,8 +52,9 @@ func TestDelegationNamesContractOfKeepAndStrike(t *testing.T) {
 		t.Fatalf("CreateDesign: %v", err)
 	}
 	seedContractSession(t, st, designSession)
+	// The design's working conversation proposes both contracts, as a proposal into a design must come from it.
 	for _, id := range []string{delegationNamesFirst, delegationNamesSecond} {
-		proposal := contractTestVersion(t, delegationNamesBody(id), 1, contractWriterA, "Synthetic proposal.",
+		proposal := contractTestVersion(t, delegationNamesBody(id), 1, designSession, "Synthetic proposal.",
 			delegationNamesTime, nil)
 		if err := st.ProposeContractInDesign(ctx, delegationNamesDesign, id, proposal); err != nil {
 			t.Fatalf("ProposeContractInDesign %s: %v", id, err)

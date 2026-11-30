@@ -30,16 +30,9 @@ const (
 // ChoiceOther is the choice orrery offers on every question. A question never declares it.
 const ChoiceOther = "other"
 
-// ChoiceRetry is the choice a park question that is not final declares: ending the park and starting a turn on the
-// waiting triggers. On a park question that a red run judged holding at base opens, it reruns the red run.
+// ChoiceRetry is the choice a park question declares: ending the park and starting a turn on the waiting triggers. On a
+// park question that a node run's park opened, it reruns that run.
 const ChoiceRetry = "retry"
-
-// ChoiceDrop and ChoiceEnd are the choices a park question for a red run judged holding at base declares beside retry:
-// dropping the Requirements the run found met, and ending the epic.
-const (
-	ChoiceDrop = "drop"
-	ChoiceEnd  = "end"
-)
 
 // ParkLabel is the label of the questions orrery asks when it parks an epic. A planner question never takes it.
 const ParkLabel = "park"
@@ -56,20 +49,12 @@ const (
 	ChoiceClose   = "close"
 )
 
-// The advice a park question that is not final gives its retry choice: what retry does, why orrery recommends it, and
-// how confident that recommendation is.
+// The advice a park question gives its retry choice: what retry does, why orrery recommends it, and how confident that
+// recommendation is.
 const (
 	parkRetryDoes  = "end the park and start a turn on the waiting triggers, as orrery epic retry does"
 	parkRetryWhy   = "no model judges a park; retry runs the epic again on its waiting triggers"
 	parkConfidence = "low"
-)
-
-// The advice a park question for a red run judged holding at base gives: why orrery recommends retry, and how confident
-// that recommendation is. A fresh judge is the check on a judgement that may have read the conclusion loosely.
-const (
-	metAtBaseWhy = "the judge read the conclusion as already holding at the base, " +
-		"and a fresh judge checks that reading before anything is dropped"
-	metAtBaseConfidence = "medium"
 )
 
 // EpicChoice is one declared choice of a question: its id, what choosing it does, and the ids of the confirmed ledger
@@ -231,34 +216,11 @@ func replaceQuestion(ctx context.Context, queries *sqlcgen.Queries, epic string,
 	return nil
 }
 
-// parkQuestion returns the question a park with reason asks. A park that is not final declares retry and recommends it.
-// A final park declares no choice and recommends none, so only other is offered.
-func parkQuestion(reason string, final bool) EpicQuestionInput {
-	question := EpicQuestionInput{Label: ParkLabel, Text: reason, Choices: []EpicChoice{}}
-	if !final {
-		question.Choices = []EpicChoice{{ID: ChoiceRetry, Does: parkRetryDoes}}
-		question.Recommended, question.Why, question.Confidence = ChoiceRetry, parkRetryWhy, parkConfidence
-	}
-	return question
-}
-
-// metAtBaseQuestion returns the question the park of an evidence run that judged the Requirements in met holding at base
-// asks. It offers retry, which reruns the run, drop, which marks the Requirements dropped as met, and end, which ends the
-// epic, and it recommends retry.
-func metAtBaseQuestion(reason string, met []string) EpicQuestionInput {
-	ids := strings.Join(met, ", ")
+// parkQuestion returns the question a park with reason asks: it declares retry and recommends it.
+func parkQuestion(reason string) EpicQuestionInput {
 	return EpicQuestionInput{
-		Label: ParkLabel,
-		Text:  reason,
-		Choices: []EpicChoice{
-			{ID: ChoiceRetry, Does: "run the red check of " + ids + " again with a fresh judge"},
-			{ID: ChoiceDrop, Does: "drop " + ids + " as already met, recorded as your decision, " +
-				"and go on without their red"},
-			{ID: ChoiceEnd, Does: "end the epic"},
-		},
-		Recommended: ChoiceRetry,
-		Why:         metAtBaseWhy,
-		Confidence:  metAtBaseConfidence,
+		Label: ParkLabel, Text: reason, Choices: []EpicChoice{{ID: ChoiceRetry, Does: parkRetryDoes}},
+		Recommended: ChoiceRetry, Why: parkRetryWhy, Confidence: parkConfidence,
 	}
 }
 

@@ -93,11 +93,11 @@ func TestContractRecordBodyRefusesReviewer(t *testing.T) {
 }
 
 // TestContractRecordBodyAcceptsBodies asserts that a body passes whose base is empty or names no commit, since the
-// body never reads the base; whose capture runs a go test whose -run pattern matches a test at the base, since the go
-// test check belongs to CreateEpic; and whose release step says merge, which a release step may do.
+// body never reads the base; whose capture runs a go test whose -run pattern matches a test at the base; and whose
+// release step says merge, which a release step may do.
 func TestContractRecordBodyAcceptsBodies(t *testing.T) {
 	t.Parallel()
-	repo := contractLintRunRepo(t)
+	repo := testXRepo(t)
 	for _, tc := range []struct {
 		name   string
 		mutate func(req *epicCreate)

@@ -94,6 +94,33 @@ func TestEndBatchBranchMergeSendsBackConflictedTaskOnTheCandidate(t *testing.T) 
 	}
 }
 
+// TestEndBatchSendsBackATaskLeftOutForItsBaseOnTheStoredBase checks that a task left out for its base, marked
+// OnStoredBase, is reopened on the stored base even while the epic keeps a candidate, so a candidate that does not
+// merge with the stored base cannot leave it out for its base again.
+func TestEndBatchSendsBackATaskLeftOutForItsBaseOnTheStoredBase(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openIntegrateStore(t)
+	startIntegrateRuns(t, s,
+		NodeRun{Path: branchMergePath, ID: "id-s1", Node: "integrate", Kind: "integrate", Attempt: 1})
+	addIntegrateTask(t, s, 1, "done", "")
+	addIntegrateTask(t, s, 2, "done", "")
+	if err := s.ClaimBatch(ctx, integrateEpic, branchMergePath, 1, "rev-1", "refs-1",
+		`{"composed":[{"task":2,"commit":"c2"}],"leftOut":[1]}`, []int64{1, 2}); err != nil {
+		t.Fatalf("ClaimBatch: %v", err)
+	}
+	if err := s.EndBatch(ctx, integrateEpic, BatchEnd{
+		Path: branchMergePath, Attempt: 1, Outcome: "failed", Output: "red", Candidate: "rev-cand",
+		Over: integrationBase, SendBacks: []BatchSendBack{{Seq: 1, Reason: branchMergeReason, OnStoredBase: true}},
+	}, nil, integrateEndedAt()); err != nil {
+		t.Fatalf("EndBatch: %v", err)
+	}
+	requireBranchMergeReopened(t, s, 1, integrationBase)
+	if got := integrateEpicRow(t, s).Candidate; got != "rev-cand" {
+		t.Errorf("candidate after the send back = %q, want rev-cand kept", got)
+	}
+}
+
 // TestEndBatchBranchMergeSendsBackOnTheStoredBaseWithNoCandidate checks that a passed batch with no candidate reopens
 // each task it left out for a merge conflict on the stored base the batch moved to, which is the run's revision.
 func TestEndBatchBranchMergeSendsBackOnTheStoredBaseWithNoCandidate(t *testing.T) {

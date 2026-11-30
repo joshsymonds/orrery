@@ -156,6 +156,7 @@ func NewCaptures(cfg CapturesConfig) *Captures {
 			gateStateDir: cfg.GateStateDir,
 			gateScope:    cfg.GateScope,
 			blobs:        evidenceBlobs{dir: filepath.Join(cfg.StateDir, "evidence", "blobs")},
+			logger:       logger,
 		},
 		hosts:    hosts,
 		newTimer: newTimer,

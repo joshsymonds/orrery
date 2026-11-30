@@ -53,11 +53,11 @@ class PaneListNoticesTest {
 
     private var opened = 0
 
-    /** A limit notice, which the home's bell counts as unread when [read] is false. */
-    private fun limit(index: Int, read: Boolean): ListedNotice = ListedNotice.newBuilder()
-        .setKey(NoticeKey.newBuilder().setLimit("five_hour@${NOW + index}"))
-        .setState("limited")
-        .setTitle("Limit reached")
+    /** An alert notice, which the home's bell counts as unread when [read] is false. */
+    private fun alert(index: Int, read: Boolean): ListedNotice = ListedNotice.newBuilder()
+        .setKey(NoticeKey.newBuilder().setAlert("disk-full-$index"))
+        .setState("firing")
+        .setTitle("Disk nearly full")
         .setBody("")
         .setBlock(NoticeBlock.getDefaultInstance())
         .setTime(NOW - index)
@@ -66,7 +66,7 @@ class PaneListNoticesTest {
 
     private fun noticesOf(vararg read: Boolean): NoticesListResponse {
         val response = NoticesListResponse.newBuilder()
-        read.forEachIndexed { index, isRead -> response.addNotices(limit(index, isRead)) }
+        read.forEachIndexed { index, isRead -> response.addNotices(alert(index, isRead)) }
         return response.build()
     }
 
@@ -87,7 +87,6 @@ class PaneListNoticesTest {
                 PaneListScreen(
                     client = client,
                     onOpenPane = {},
-                    onOpenPaneId = {},
                     onStartedSession = {},
                     onOpenSettings = {},
                     onOpenNotices = { opened++ },
@@ -153,7 +152,7 @@ class PaneListNoticesTest {
             setScreen(server)
             awaitUnread("1")
 
-            assertEquals(0, countNodes(hasText("Limit reached")))
+            assertEquals(0, countNodes(hasText("Disk nearly full")))
         }
     }
 

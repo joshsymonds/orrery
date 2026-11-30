@@ -14,7 +14,7 @@ const (
 	contractFieldsSecond = "orrery-0123456/contract-second"
 )
 
-// TestContractFieldsCompatibleMigrationReadsOldRows checks 00128_contract_fields.sql on rows stored before it. It opens
+// TestContractFieldsCompatibleMigrationReadsOldRows checks 00157_contract_fields.sql on rows stored before it. It opens
 // a store at version 127, stores in the old shape a design edge with no reason, an epic's failure with no verb and its
 // premise with no survival, and steps the store up to the newest migration. The edge then reads with an empty reason
 // beside its after id, the failure with an empty verb and its response unchanged, and the premise with an unset
@@ -64,7 +64,7 @@ func TestContractFieldsCompatibleMigrationReadsOldRows(t *testing.T) {
 		contractFieldsFirst, contractFieldsDesign, contractFieldsSecond, contractFieldsDesign); err != nil {
 		t.Fatalf("insert design contracts: %v", err)
 	}
-	// The edge names no reason, as an edge stored before 00128 names none.
+	// The edge names no reason, as an edge stored before 00157 names none.
 	if _, err := s.fixtureExec(ctx, `INSERT INTO design_edges (design, contract, after, created)
 		VALUES (?, ?, ?, 1700000400)`, contractFieldsDesign, contractFieldsSecond, contractFieldsFirst); err != nil {
 		t.Fatalf("insert design edge: %v", err)

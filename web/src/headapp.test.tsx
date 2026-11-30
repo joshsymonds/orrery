@@ -363,7 +363,7 @@ test("PhoneHead: an epic this conversation created but another steers is not ask
 test("HeadTitle: the title row draws no Orrery icon or count, and opens on the project's name in the inbox's project-name class", (t) =>
   withHead(t.signal, { rows: [row({ key: "api", label: "api", state: "waiting" })] }, ({ container }) => {
     const title = 'section[aria-label="reader"] .convo-head > header.title-row';
-    assert.equal(container.querySelector(`${title} .mark, ${title} .mark-crumb, ${title} .needs, ${title} svg.mark`), null, "no icon and no count");
+    assertNone(container.querySelector(`${title} .mark, ${title} .mark-crumb, ${title} .needs, ${title} svg.mark`), "no icon and no count");
     const first = container.querySelector(`${title} .crumbs`)?.firstElementChild;
     assert.equal(first?.textContent, "app", "the row opens on the project's name");
     assert.equal(first?.classList.contains("project-name"), true, "the project's name carries the inbox's project-name class");
@@ -376,8 +376,8 @@ test("HeadTitle: the title row has no pill or state, and its crumbs are the dire
     const title = 'section[aria-label="reader"] .convo-head > header.title-row';
     assert.equal(textOf(container, `${title} .crumb.place`), "app");
     assert.equal(textOf(container, `${title} .crumb.here`), "api");
-    assert.equal(container.querySelector(`${title} .state`), null, "the title row draws no state");
-    assert.equal(container.querySelector(`${title} .pill`), null, "the title row draws no pill");
+    assertNone(container.querySelector(`${title} .state`), "the title row draws no state");
+    assertNone(container.querySelector(`${title} .pill`), "the title row draws no pill");
   }));
 
 test("HeadTitle: a pane on another host reads its host alone, and draws no stats and no line about meters", (t) =>

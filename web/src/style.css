@@ -83,13 +83,12 @@ button.link.notices-more { justify-self: end; padding: 0 var(--o-space-12); colo
   margin: 0; padding: var(--o-space-12); border: 0; border-left: var(--o-size-rail) solid var(--rail); border-radius: 0; background: none; box-shadow: none;
   color: var(--o-ink-2); font: var(--o-type-small); text-align: left; cursor: pointer;
 }
-/* A notice's rail and its lead take its tone (round 8): attention while it waits on the owner, ok, bad, or live, and the firm
-   line with none. An epic's mark keeps its own tones. */
+/* A notice's rail and its lead take its tone (round 8): attention while it waits on the owner, ok or bad, and the firm line
+   with none. An epic's mark keeps its own tones. */
 .notice { --rail: var(--o-line-firm); }
 .notice[data-tone="attention"] { --rail: var(--o-role-attention); }
 .notice[data-tone="ok"] { --rail: var(--o-role-ok); }
 .notice[data-tone="bad"] { --rail: var(--o-role-bad); }
-.notice[data-tone="live"] { --rail: var(--o-role-live); }
 .notice[data-tone] > .icon, .notice[data-tone] > .glyph { color: var(--rail); }
 .notice > .icon, .notice > .epicmark, .notice > .glyph { margin-top: var(--o-space-4); }
 .notice .t { min-width: 0; overflow-wrap: anywhere; color: var(--o-ink-1); font: var(--o-type-body); font-weight: var(--o-font-weight-bold); }

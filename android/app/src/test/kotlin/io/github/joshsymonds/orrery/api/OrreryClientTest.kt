@@ -253,12 +253,12 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(SEND_TEXT, SendTextResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).sendText("%3", "echo hi")
+            OrreryClient(server.baseUrl).sendText("%3", "example-host", "echo hi")
 
             val request = server.requests.single()
             assertConnectRequest(SEND_TEXT, request)
             assertEquals(
-                SendTextRequest.newBuilder().setPane("%3").setText("echo hi").build(),
+                SendTextRequest.newBuilder().setPane("%3").setHost("example-host").setText("echo hi").build(),
                 SendTextRequest.parseFrom(request.body),
             )
         }
@@ -270,8 +270,8 @@ class OrreryClientTest {
             server.respond(SEND_TEXT, SendTextResponse.getDefaultInstance())
             val client = OrreryClient(server.baseUrl)
 
-            client.sendText("%3", "echo hi")
-            client.sendComposed("%3", "echo hi")
+            client.sendText("%3", "example-host", "echo hi")
+            client.sendComposed("%3", "example-host", "echo hi")
 
             val (plain, composed) = server.requests
             assertConnectRequest(SEND_TEXT, composed)
@@ -286,7 +286,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(SEND_TEXT, SendTextResponse.getDefaultInstance(), delayMillis = TIER_ANSWER_MILLIS)
 
-            tieredClient(server).sendComposed("%3", "echo hi")
+            tieredClient(server).sendComposed("%3", "example-host", "echo hi")
 
             assertEquals(1, server.requests.size)
         }
@@ -298,7 +298,7 @@ class OrreryClientTest {
             server.respond(SEND_TEXT, SendTextResponse.getDefaultInstance(), delayMillis = TIER_ANSWER_MILLIS)
 
             assertThrows(NoAnswerException::class.java) {
-                tieredClient(server).sendText("%3", "echo hi")
+                tieredClient(server).sendText("%3", "example-host", "echo hi")
             }
         }
     }
@@ -324,7 +324,7 @@ class OrreryClientTest {
             )
 
             assertThrows(NoAnswerException::class.java) {
-                OrreryClient(server.baseUrl, composeReadTimeoutMillis = 300).sendComposed("%3", "echo hi")
+                OrreryClient(server.baseUrl, composeReadTimeoutMillis = 300).sendComposed("%3", "example-host", "echo hi")
             }
 
             assertEquals(1, server.requests.size)
@@ -338,7 +338,7 @@ class OrreryClientTest {
         server.close()
 
         val error = assertThrows(IOException::class.java) {
-            OrreryClient(baseUrl).sendComposed("%3", "echo hi")
+            OrreryClient(baseUrl).sendComposed("%3", "example-host", "echo hi")
         }
 
         assertFalse(error is NoAnswerException)
@@ -350,7 +350,7 @@ class OrreryClientTest {
             server.fail(SEND_TEXT, Code.INTERNAL_ERROR, "boom")
 
             val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).sendComposed("%3", "echo hi")
+                OrreryClient(server.baseUrl).sendComposed("%3", "example-host", "echo hi")
             }
 
             assertEquals(Code.INTERNAL_ERROR, error.code)
@@ -363,13 +363,13 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(SEND_KEYS, SendKeysResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).sendKeys("%3", listOf("Enter", "Down"), null)
+            val result = OrreryClient(server.baseUrl).sendKeys("%3", "example-host", listOf("Enter", "Down"), null)
 
             assertEquals(KeysResult.Sent, result)
             val request = server.requests.single()
             assertConnectRequest(SEND_KEYS, request)
             assertEquals(
-                SendKeysRequest.newBuilder().setPane("%3").addKeys("Enter").addKeys("Down").build(),
+                SendKeysRequest.newBuilder().setPane("%3").setHost("example-host").addKeys("Enter").addKeys("Down").build(),
                 SendKeysRequest.parseFrom(request.body),
             )
         }
@@ -380,11 +380,11 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(SEND_KEYS, SendKeysResponse.getDefaultInstance())
 
-            val result = OrreryClient(server.baseUrl).sendKeys("%3", listOf("1"), "abc123")
+            val result = OrreryClient(server.baseUrl).sendKeys("%3", "example-host", listOf("1"), "abc123")
 
             assertEquals(KeysResult.Sent, result)
             assertEquals(
-                SendKeysRequest.newBuilder().setPane("%3").addKeys("1").setExpectQuestion("abc123").build(),
+                SendKeysRequest.newBuilder().setPane("%3").setHost("example-host").addKeys("1").setExpectQuestion("abc123").build(),
                 SendKeysRequest.parseFrom(server.requests.single().body),
             )
         }
@@ -395,7 +395,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.fail(SEND_KEYS, Code.ABORTED, "question refused")
 
-            val result = OrreryClient(server.baseUrl).sendKeys("%3", listOf("1"), "stale")
+            val result = OrreryClient(server.baseUrl).sendKeys("%3", "example-host", listOf("1"), "stale")
 
             assertEquals(KeysResult.PromptChanged, result)
         }
@@ -406,12 +406,12 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(MARK_SEEN, MarkSeenResponse.getDefaultInstance())
 
-            OrreryClient(server.baseUrl).markSeen("%3", 1_700_000_500L)
+            OrreryClient(server.baseUrl).markSeen("%3", "example-host", 1_700_000_500L)
 
             val request = server.requests.single()
             assertConnectRequest(MARK_SEEN, request)
             assertEquals(
-                MarkSeenRequest.newBuilder().setPane("%3").setReadUpTo(1_700_000_500L).build(),
+                MarkSeenRequest.newBuilder().setPane("%3").setHost("example-host").setReadUpTo(1_700_000_500L).build(),
                 MarkSeenRequest.parseFrom(request.body),
             )
         }
@@ -459,22 +459,22 @@ class OrreryClientTest {
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsSendSendText() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(SEND_TEXT) { it.sendText("%3", "echo hi") }
+        assertDroppedWriteIsNoAnswerAndSentOnce(SEND_TEXT) { it.sendText("%3", "example-host", "echo hi") }
     }
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsSendComposed() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(SEND_TEXT) { it.sendComposed("%3", "echo hi") }
+        assertDroppedWriteIsNoAnswerAndSentOnce(SEND_TEXT) { it.sendComposed("%3", "example-host", "echo hi") }
     }
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsSendKeys() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(SEND_KEYS) { it.sendKeys("%3", listOf("1"), null) }
+        assertDroppedWriteIsNoAnswerAndSentOnce(SEND_KEYS) { it.sendKeys("%3", "example-host", listOf("1"), null) }
     }
 
     @Test
     fun writeCallsNeverRetryAfterAConnectionDropsMarkSeen() {
-        assertDroppedWriteIsNoAnswerAndSentOnce(MARK_SEEN) { it.markSeen("%3", 1_700_000_500L) }
+        assertDroppedWriteIsNoAnswerAndSentOnce(MARK_SEEN) { it.markSeen("%3", "example-host", 1_700_000_500L) }
     }
 
     @Test
@@ -782,7 +782,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val conversation = OrreryClient(server.baseUrl).conversation("%3")
+            val conversation = OrreryClient(server.baseUrl).conversation("%3", "example-host")
 
             assertEquals(
                 Conversation(
@@ -799,7 +799,7 @@ class OrreryClientTest {
             val request = server.requests.single()
             assertConnectRequest(CONVERSATION, request)
             assertEquals(
-                ConversationRequest.newBuilder().setPane("%3").setLimit(50).build(),
+                ConversationRequest.newBuilder().setPane("%3").setHost("example-host").setLimit(50).build(),
                 ConversationRequest.parseFrom(request.body),
             )
         }
@@ -837,7 +837,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val items = requireNotNull(OrreryClient(server.baseUrl).conversation("%3")).items
+            val items = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items
 
             assertEquals(
                 listOf(
@@ -869,7 +869,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val conversation = requireNotNull(OrreryClient(server.baseUrl).conversation("%3"))
+            val conversation = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host"))
 
             assertEquals(
                 listOf(ConversationItem("compaction", 1700000070L, "Example summary.", "", "", "", false, "", "auto", 4200L)),
@@ -893,7 +893,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val conversation = requireNotNull(OrreryClient(server.baseUrl).conversation("%3"))
+            val conversation = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host"))
 
             assertEquals(
                 listOf(ConversationItem("notice", 1700000080L, "Example summary.", "", "", "", false, "compaction", "", 0L)),
@@ -906,7 +906,7 @@ class OrreryClientTest {
     private fun conversationGoal(goal: String): String =
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, ConversationResponse.newBuilder().setGoal(goal).build())
-            requireNotNull(OrreryClient(server.baseUrl).conversation("%3")).goal
+            requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).goal
         }
 
     @Test
@@ -922,7 +922,7 @@ class OrreryClientTest {
     private fun conversationWaiting(vararg rows: WaitingMessage): List<WaitingItem> =
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, ConversationResponse.newBuilder().addAllWaiting(rows.toList()).build())
-            requireNotNull(OrreryClient(server.baseUrl).conversation("%3")).waiting
+            requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).waiting
         }
 
     @Test
@@ -972,7 +972,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.respond(CONVERSATION, response)
 
-            val item = requireNotNull(OrreryClient(server.baseUrl).conversation("%3")).items.single()
+            val item = requireNotNull(OrreryClient(server.baseUrl).conversation("%3", "example-host")).items.single()
 
             assertEquals("", item.notice)
         }
@@ -983,7 +983,7 @@ class OrreryClientTest {
         FakeOrreryServer().use { server ->
             server.fail(CONVERSATION, Code.NOT_FOUND)
 
-            assertNull(OrreryClient(server.baseUrl).conversation("%3"))
+            assertNull(OrreryClient(server.baseUrl).conversation("%3", "example-host"))
         }
     }
 
@@ -993,7 +993,7 @@ class OrreryClientTest {
             server.fail(CONVERSATION, Code.INTERNAL_ERROR, "boom")
 
             val error = assertThrows(OrreryCallException::class.java) {
-                OrreryClient(server.baseUrl).conversation("%3")
+                OrreryClient(server.baseUrl).conversation("%3", "example-host")
             }
 
             assertEquals(Code.INTERNAL_ERROR, error.code)
@@ -1131,7 +1131,7 @@ class OrreryClientTest {
         val client = OrreryClient(address)
 
         assertThrows(IOException::class.java) { client.panes() }
-        assertThrows(IOException::class.java) { client.sendText("%3", "example") }
+        assertThrows(IOException::class.java) { client.sendText("%3", "example-host", "example") }
     }
 
     @Test

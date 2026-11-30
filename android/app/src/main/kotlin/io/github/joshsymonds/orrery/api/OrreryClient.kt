@@ -662,7 +662,7 @@ data class EpicRow(
 )
 
 /**
- * One notice in the notice history, from List. [pane], [session], [epic], [limit] and [alert] are the notice's key: exactly
+ * One notice in the notice history, from List. [pane], [session], [epic] and [alert] are the notice's key: exactly
  * one is set. [blockKind] and [blockRef] name the block of the epic's page the notice opens on, empty when it opens the
  * epic view. [time] is when the router delivered the notice, in unix seconds; [read] is whether the owner has read it.
  * [host] is the host the key's pane or session is on, empty for the controller's own.
@@ -671,7 +671,6 @@ data class NoticeRow(
     val pane: String,
     val session: String,
     val epic: String,
-    val limit: String,
     val alert: String,
     val state: String,
     val title: String,
@@ -1322,8 +1321,9 @@ class OrreryClient(
         return DesignAnswerResult.Done(answered)
     }
 
-    fun conversation(paneId: String): Conversation? {
-        val request = ConversationRequest.newBuilder().setPane(paneId).setLimit(50).build()
+    /** The conversation of the pane [paneId] on [host], the host every pane call names; null when it has none. */
+    fun conversation(paneId: String, host: String): Conversation? {
+        val request = ConversationRequest.newBuilder().setPane(paneId).setHost(host).setLimit(50).build()
         val response = notFoundAsNull { call(write = false) { standard.panes.conversation(request, CLIENT_HEADERS) } }
             ?: return null
         return Conversation(
@@ -1336,19 +1336,21 @@ class OrreryClient(
     }
 
     /**
-     * Opens the conversation stream of [paneId] after the seq [after] of [transcript], and hands each delta to
+     * Opens the conversation stream of [paneId] on [host] after the seq [after] of [transcript], and hands each delta to
      * [onDelta] in order. Returns when the server ends the stream without error. A Connect error end throws
      * [OrreryCallException]; a transport failure throws its IOException, and so does a stream with no message for
      * [streamReadTimeoutMillis]. Cancelling the caller closes the connection.
      */
     suspend fun watchConversation(
         paneId: String,
+        host: String,
         transcript: String,
         after: Long,
         onDelta: suspend (ConversationDelta) -> Unit,
     ) {
         val request = WatchConversationRequest.newBuilder()
             .setPane(paneId)
+            .setHost(host)
             .setLimit(50)
             .setTranscript(transcript)
             .setAfter(after)
@@ -1687,8 +1689,8 @@ class OrreryClient(
         }
     }
 
-    fun sendText(paneId: String, text: String) {
-        val request = textRequest(paneId, text)
+    fun sendText(paneId: String, host: String, text: String) {
+        val request = textRequest(paneId, host, text)
         call(write = true) { standard.panes.sendText(request, CLIENT_HEADERS) }
     }
 
@@ -1697,14 +1699,15 @@ class OrreryClient(
      * Throws [OrreryCallException] for an error answer, [NoAnswerException] when the request was
      * written and no answer came, and the transport's [IOException] when it never reached the server.
      */
-    fun sendComposed(paneId: String, text: String) {
-        val request = textRequest(paneId, text)
+    fun sendComposed(paneId: String, host: String, text: String) {
+        val request = textRequest(paneId, host, text)
         call(write = true) { compose.panes.sendText(request, CLIENT_HEADERS) }
     }
 
-    fun sendKeys(paneId: String, keys: List<String>, expectQuestion: String?): KeysResult {
+    fun sendKeys(paneId: String, host: String, keys: List<String>, expectQuestion: String?): KeysResult {
         val request = SendKeysRequest.newBuilder()
             .setPane(paneId)
+            .setHost(host)
             .addAllKeys(keys)
             .also { builder -> if (expectQuestion != null) builder.setExpectQuestion(expectQuestion) }
             .build()
@@ -1725,9 +1728,9 @@ class OrreryClient(
         }
     }
 
-    /** Reports the pane read through [readUpTo], unix seconds. */
-    fun markSeen(paneId: String, readUpTo: Long) {
-        val request = MarkSeenRequest.newBuilder().setPane(paneId).setReadUpTo(readUpTo).build()
+    /** Reports the pane [paneId] on [host] read through [readUpTo], unix seconds. */
+    fun markSeen(paneId: String, host: String, readUpTo: Long) {
+        val request = MarkSeenRequest.newBuilder().setPane(paneId).setHost(host).setReadUpTo(readUpTo).build()
         call(write = true) { standard.panes.markSeen(request, CLIENT_HEADERS) }
     }
 
@@ -1758,13 +1761,22 @@ class OrreryClient(
 
     /**
      * Takes the open question named here off the owner's list until [bringBack]. [kind] is "pane" for a tmux pane, with
-     * [questionHash] its question hash and [changed] when it started waiting; "headless" for a headless session, with
-     * [requestId] its open request. A refused not-now answers [StepCallResult.Refused].
+     * [host] the host it runs on, [questionHash] its question hash and [changed] when it started waiting; "headless" for
+     * a headless session, with [requestId] its open request and an empty [host]. A refused not-now answers
+     * [StepCallResult.Refused].
      */
-    fun notNow(kind: String, id: String, requestId: String, questionHash: String, changed: Long): StepCallResult {
+    fun notNow(
+        kind: String,
+        id: String,
+        host: String,
+        requestId: String,
+        questionHash: String,
+        changed: Long,
+    ): StepCallResult {
         val request = NotNowRequest.newBuilder()
             .setKind(kind)
             .setId(id)
+            .setHost(host)
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .setChanged(changed)
@@ -1776,10 +1788,18 @@ class OrreryClient(
      * Puts back the question [notNow] took off the owner's list, named the same way. A refused bring-back answers
      * [StepCallResult.Refused].
      */
-    fun bringBack(kind: String, id: String, requestId: String, questionHash: String, changed: Long): StepCallResult {
+    fun bringBack(
+        kind: String,
+        id: String,
+        host: String,
+        requestId: String,
+        questionHash: String,
+        changed: Long,
+    ): StepCallResult {
         val request = BringBackRequest.newBuilder()
             .setKind(kind)
             .setId(id)
+            .setHost(host)
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .setChanged(changed)
@@ -1791,10 +1811,11 @@ class OrreryClient(
      * Denies the open question named here and ends its turn, named as [notNow] names it, but with no changed time. A
      * refused decline answers [StepCallResult.Refused].
      */
-    fun decline(kind: String, id: String, requestId: String, questionHash: String): StepCallResult {
+    fun decline(kind: String, id: String, host: String, requestId: String, questionHash: String): StepCallResult {
         val request = DeclineRequest.newBuilder()
             .setKind(kind)
             .setId(id)
+            .setHost(host)
             .setRequestId(requestId)
             .setQuestionHash(questionHash)
             .build()
@@ -1816,9 +1837,12 @@ class OrreryClient(
         return call(write = true) { standard.control.withdraw(request, CLIENT_HEADERS) }.textsList.toList()
     }
 
-    /** Takes back the messages Claude Code's queue holds for the pane [paneId]. Returns the text the server answers. */
-    fun pullQueued(paneId: String): String {
-        val request = PullQueuedRequest.newBuilder().setPane(paneId).build()
+    /**
+     * Takes back the messages Claude Code's queue holds for the pane [paneId] on [host]. Returns the text the server
+     * answers.
+     */
+    fun pullQueued(paneId: String, host: String): String {
+        val request = PullQueuedRequest.newBuilder().setPane(paneId).setHost(host).build()
         return call(write = true) { standard.panes.pullQueued(request, CLIENT_HEADERS) }.text
     }
 
@@ -1868,7 +1892,6 @@ class OrreryClient(
                 .setPane(row.pane)
                 .setSession(row.session)
                 .setEpic(row.epic)
-                .setLimit(row.limit)
                 .setAlert(row.alert)
                 .setHost(row.host)
                 .build(),
@@ -2044,15 +2067,14 @@ class OrreryClient(
         call(write = true) { standard.push.unregister(request, CLIENT_HEADERS) }
     }
 
-    private fun textRequest(paneId: String, text: String): SendTextRequest =
-        SendTextRequest.newBuilder().setPane(paneId).setText(text).build()
+    private fun textRequest(paneId: String, host: String, text: String): SendTextRequest =
+        SendTextRequest.newBuilder().setPane(paneId).setHost(host).setText(text).build()
 
     private fun ListedNoticeProto.toNoticeRow(): NoticeRow =
         NoticeRow(
             pane = key.pane,
             session = key.session,
             epic = key.epic,
-            limit = key.limit,
             alert = key.alert,
             host = key.host,
             state = state,

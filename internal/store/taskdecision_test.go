@@ -93,9 +93,12 @@ func TestClimbTaskKeepsTheLongerFailureAndRecordsTheDecision(t *testing.T) {
 		t.Fatalf("ClimbTask: %v", err)
 	}
 	task := buildTaskOf(ctx, t, s)
-	if task.Status != "open" || task.Build.Failure != failure[:store.TaskDecisionMax] {
-		t.Fatalf("task %q failure of %d bytes, want open with %d bytes cut at a character", task.Status,
-			len(task.Build.Failure), store.TaskDecisionMax)
+	// The failure is one line of 8192 bytes: it keeps its first 2048 bytes and its newest 2030, 4096 in all with the
+	// cut line, and each cut falls between two runes.
+	want := strings.Repeat("é", 1024) + "\n[4114 bytes cut]\n" + strings.Repeat("é", 1015)
+	if task.Status != "open" || task.Build.Failure != want {
+		t.Fatalf("task %q failure of %d bytes, want open with %d bytes, its start and its end cut at a character",
+			task.Status, len(task.Build.Failure), store.TaskDecisionMax)
 	}
 	if !reflect.DeepEqual(task.NeedsFiles, []string{"b.go"}) {
 		t.Errorf("NeedsFiles = %v, want [b.go]", task.NeedsFiles)

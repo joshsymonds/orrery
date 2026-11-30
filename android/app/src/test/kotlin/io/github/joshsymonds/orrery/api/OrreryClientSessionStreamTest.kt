@@ -587,9 +587,11 @@ class OrreryClientSessionStreamTest {
         FakeOrreryServer().use { server ->
             server.respond(PANES_PULL_QUEUED, PullQueuedResponse.newBuilder().setText("Example pulled text.").build())
 
-            val text = OrreryClient(server.baseUrl).pullQueued("pane-1")
+            val text = OrreryClient(server.baseUrl).pullQueued("pane-1", "example-host")
 
-            assertEquals("pane-1", PullQueuedRequest.parseFrom(server.requests.single().body).pane)
+            val sent = PullQueuedRequest.parseFrom(server.requests.single().body)
+            assertEquals("pane-1", sent.pane)
+            assertEquals("example-host", sent.host)
             assertEquals("Example pulled text.", text)
         }
     }

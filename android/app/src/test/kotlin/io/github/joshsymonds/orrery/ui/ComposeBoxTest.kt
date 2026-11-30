@@ -68,7 +68,7 @@ class ComposeBoxTest {
         server.respond(HOST_PATH, HOST_BODY)
         val client = OrreryClient(server.baseUrl)
         composeRule.setContent {
-            MaterialTheme { PaneScreen(PANE_ID, client) }
+            MaterialTheme { PaneScreen(PANE_ID, host = "", client = client) }
         }
 
         composeRule.awaitUntil("the pane's dock takes its kept reply") { fieldText().isNotEmpty() }
@@ -216,7 +216,7 @@ class ComposeBoxTest {
                 if (shown.value) {
                     val draft = rememberDockDraft(PANE_ID)
                     JoinKeptReplies(draft = draft, host = HOST, kind = PANE, id = PANE_ID)
-                    DockBox(draft = draft, client = client, paneId = PANE_ID, send = send)
+                    DockBox(draft = draft, client = client, paneId = PANE_ID, paneHost = HOST, send = send)
                 }
             }
         }

@@ -23,7 +23,7 @@ import {
   DesignStartAfterSchema,
 } from "./gen/orrery/v1/designs_pb";
 import { EpicFailureSchema, EpicPremiseSchema, type EpicRequirement, EpicRequirementSchema } from "./gen/orrery/v1/epics_pb";
-import { installTestDom, removeTestDom } from "./testdom";
+import { assertNone, installTestDom, removeTestDom } from "./testdom";
 
 // drawn renders node into a fresh container, runs check on it, and removes it however the check ends.
 async function drawn(node: VNode, check: (container: HTMLElement) => Promise<void> | void): Promise<void> {
@@ -165,7 +165,7 @@ test("ContractFieldsWeb: a failure with a verb leads its response with the verb 
     assert.equal(textOf(f1), "prevent: the port is read from the table.");
     assert.equal(textOf(responseOf("F2")?.firstElementChild), "reduce:");
     const f3 = responseOf("F3");
-    assert.equal(f3?.querySelector("b"), null, "a failure with no verb draws a bold lead");
+    assertNone(f3?.querySelector("b"), "a failure with no verb draws a bold lead");
     assert.equal(textOf(f3), "watch: the logs.");
   });
 });
@@ -177,7 +177,7 @@ test("ContractFieldsWeb: a premise that survives draws the chip what you asked f
   return drawn(<ContractBody contract={body} requirements={officeRequirements()} />, (container) => {
     const row = one(container, '.tr[data-row="P1"]');
     assert.equal(textOf(one(row, ".chip.ok")), "what you asked for survives");
-    assert.equal(row.querySelector(".chip.bad"), null, "a premise that survives draws the bad chip");
+    assertNone(row.querySelector(".chip.bad"), "a premise that survives draws the bad chip");
   });
 });
 
@@ -191,8 +191,8 @@ test("ContractFieldsWeb: a premise that cannot survive draws cannot survive in t
   return drawn(<ContractBody contract={body} requirements={officeRequirements()} />, (container) => {
     const cannot = one(container, '.tr[data-row="P2"] .chip.bad');
     assert.equal(textOf(cannot), "cannot survive");
-    assert.equal(one(container, '.tr[data-row="P2"]').querySelector(".chip.ok"), null, "a premise that cannot survive draws the good chip");
-    assert.equal(container.querySelector('.tr[data-row="P3"] .chip'), null, "a premise the contract does not say draws a chip");
+    assertNone(one(container, '.tr[data-row="P2"]').querySelector(".chip.ok"), "a premise that cannot survive draws the good chip");
+    assertNone(container.querySelector('.tr[data-row="P3"] .chip'), "a premise the contract does not say draws a chip");
   });
 });
 

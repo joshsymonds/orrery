@@ -5336,9 +5336,11 @@ type EvidenceRun struct {
 	TimedOut bool `protobuf:"varint,6,opt,name=timed_out,json=timedOut,proto3" json:"timed_out,omitempty"`
 	// Why the capture has no result: could not start, killed at its limit, or lost at a restart. Empty otherwise.
 	NotCaptured string `protobuf:"bytes,7,opt,name=not_captured,json=notCaptured,proto3" json:"not_captured,omitempty"`
-	// The judge's verdict: holds, fails, or empty when the judge gave none.
+	// The judge's verdict: holds, fails, undetermined when the judge found the evidence shows neither, or empty when the
+	// judge gave none.
 	Verdict string `protobuf:"bytes,8,opt,name=verdict,proto3" json:"verdict,omitempty"`
-	// Why the judge gave no verdict. Empty otherwise.
+	// The judge's reasoning: what it found for holds or fails, what it found missing for undetermined, and how its step
+	// ended when it gave no verdict.
 	JudgeReason string `protobuf:"bytes,9,opt,name=judge_reason,json=judgeReason,proto3" json:"judge_reason,omitempty"`
 	// Whether the run passes its phase: red when the conclusion fails; green when it holds and the capture exited 0.
 	Passed bool `protobuf:"varint,10,opt,name=passed,proto3" json:"passed,omitempty"`
