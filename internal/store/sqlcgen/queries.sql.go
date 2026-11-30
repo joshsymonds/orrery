@@ -3550,6 +3550,32 @@ func (q *Queries) InsertDesignLogLine(ctx context.Context, arg InsertDesignLogLi
 	return err
 }
 
+const insertDesignNoticeTold = `-- name: InsertDesignNoticeTold :exec
+INSERT INTO design_notices_told (design, epic, contract, question, step, told) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (design, epic, contract, question, step) DO NOTHING
+`
+
+type InsertDesignNoticeToldParams struct {
+	Design   string
+	Epic     string
+	Contract string
+	Question string
+	Step     string
+	Told     int64
+}
+
+func (q *Queries) InsertDesignNoticeTold(ctx context.Context, arg InsertDesignNoticeToldParams) error {
+	_, err := q.db.ExecContext(ctx, insertDesignNoticeTold,
+		arg.Design,
+		arg.Epic,
+		arg.Contract,
+		arg.Question,
+		arg.Step,
+		arg.Told,
+	)
+	return err
+}
+
 const insertDesignQuestion = `-- name: InsertDesignQuestion :exec
 INSERT INTO design_questions (design, seq, contract, text, options, recommendation, asker, asked)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -7174,6 +7200,48 @@ func (q *Queries) ListDesignLog(ctx context.Context, design string) ([]DesignLog
 			&i.What,
 			&i.Ids,
 			&i.Words,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDesignNoticesTold = `-- name: ListDesignNoticesTold :many
+SELECT design, epic, contract, question, step FROM design_notices_told
+ORDER BY design, epic, contract, question, step
+`
+
+type ListDesignNoticesToldRow struct {
+	Design   string
+	Epic     string
+	Contract string
+	Question string
+	Step     string
+}
+
+func (q *Queries) ListDesignNoticesTold(ctx context.Context) ([]ListDesignNoticesToldRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDesignNoticesTold)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDesignNoticesToldRow
+	for rows.Next() {
+		var i ListDesignNoticesToldRow
+		if err := rows.Scan(
+			&i.Design,
+			&i.Epic,
+			&i.Contract,
+			&i.Question,
+			&i.Step,
 		); err != nil {
 			return nil, err
 		}
@@ -15117,6 +15185,48 @@ type SessionEventsBeforeParams struct {
 
 func (q *Queries) SessionEventsBefore(ctx context.Context, arg SessionEventsBeforeParams) ([]Event, error) {
 	rows, err := q.db.QueryContext(ctx, sessionEventsBefore, arg.SessionID, arg.Seq, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Event
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.Seq,
+			&i.SessionID,
+			&i.Kind,
+			&i.At,
+			&i.Payload,
+			&i.WriteID,
+			&i.Answered,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sessionEventsOfKind = `-- name: SessionEventsOfKind :many
+SELECT seq, session_id, kind, at, payload, write_id, answered FROM events
+WHERE session_id = ?1 AND kind = ?2
+ORDER BY seq DESC
+`
+
+type SessionEventsOfKindParams struct {
+	Session string
+	Kind    string
+}
+
+func (q *Queries) SessionEventsOfKind(ctx context.Context, arg SessionEventsOfKindParams) ([]Event, error) {
+	rows, err := q.db.QueryContext(ctx, sessionEventsOfKind, arg.Session, arg.Kind)
 	if err != nil {
 		return nil, err
 	}
