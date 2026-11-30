@@ -21,14 +21,15 @@ const (
 	dueKindEpic = "epic"
 )
 
-// DueStore reads the due rows and settles them, and reads the standing waits and checks each one that is due. *store.Store
-// satisfies it.
+// DueStore reads the due rows and settles them, and reads the standing waits, checks each one that is due and reaches the
+// deadline of each one that is due. *store.Store satisfies it.
 type DueStore interface {
 	DueResumes(ctx context.Context) ([]store.DueResume, error)
 	CloseDueResume(ctx context.Context, id string) error
 	ResumeDueEpic(ctx context.Context, id string) (bool, error)
 	StandingWaits(ctx context.Context) ([]store.Wait, error)
 	CheckWait(ctx context.Context, epic string, seq int64, at time.Time) (time.Time, bool, error)
+	ReachWaitDeadline(ctx context.Context, epic string, seq int64, at time.Time) error
 }
 
 // DueSteps resumes the limited step with id for the usage limit that resets at resets. *Steps satisfies it.
@@ -36,10 +37,11 @@ type DueSteps interface {
 	AutoResume(ctx context.Context, id string, resets time.Time) error
 }
 
-// DuePassConfig configures DuePass. Store reads and settles the due rows and checks the standing waits, Steps resumes the
-// limited steps, Now is the clock, NewTimer arms a timer that sends on its channel once, after a duration, and returns the
-// timer's stop, Checked is called with the epics whose waits a pass checked, and Logger logs a failed resume, close or
-// check. A nil NewTimer wraps time.NewTimer, a nil Checked does nothing, and a nil Logger discards.
+// DuePassConfig configures DuePass. Store reads and settles the due rows, checks the standing waits and reaches their
+// deadlines, Steps resumes the limited steps, Now is the clock, NewTimer arms a timer that sends on its channel once, after
+// a duration, and returns the timer's stop, Checked is called with the epics whose waits a pass checked, and Logger logs a
+// failed resume, close, check or deadline. A nil NewTimer wraps time.NewTimer, a nil Checked does nothing, and a nil Logger
+// discards.
 type DuePassConfig struct {
 	Store    DueStore
 	Steps    DueSteps
@@ -141,8 +143,8 @@ func (d *DuePass) Pass(ctx context.Context) {
 }
 
 // pass is Pass. It also returns the earliest moment a pass is next needed, and whether there is one: the moment of each
-// row still before its time, the next check of each standing wait (see checkWaits), and now plus dueRetry for each row it
-// leaves due on a gate or a logged error, or when the read fails.
+// row still before its time, the next check and the deadline of each standing wait (see checkWaits), and now plus dueRetry
+// for each row it leaves due on a gate or a logged error, or when the read fails.
 func (d *DuePass) pass(ctx context.Context) (time.Time, bool) {
 	defer d.calls.enter()()
 	now := d.cfg.Now()
@@ -175,10 +177,12 @@ func (d *DuePass) pass(ctx context.Context) (time.Time, bool) {
 	return next.at, next.set
 }
 
-// checkWaits checks each standing wait whose next check is not after now, and adds to next the moment each wait is next
-// checked. A check that the store makes is reported to Checked with its epic, once for the pass. A wait that ended or was
-// replaced before its check is not standing, so no check is made and nothing is added for it. A failed read or check is
-// logged, and adds now plus dueRetry, so the wait is checked again on the next pass.
+// checkWaits settles each standing wait whose deadline question is not yet recorded. A wait whose deadline is not after
+// now has its deadline reached (reachDeadline), and a wait not yet due for a check adds its next check and its deadline to
+// next. A wait due for a check is checked, and adds its next check and its deadline. A check that the store makes is
+// reported to Checked with its epic, once for the pass. A wait that ended or was replaced before its check is not
+// standing, so no check is made and nothing is added for it. A failed read or write is logged, and adds now plus dueRetry,
+// so the wait is settled again on the next pass.
 func (d *DuePass) checkWaits(ctx context.Context, now time.Time, next *dueMoment) {
 	waits, readErr := d.cfg.Store.StandingWaits(ctx)
 	if readErr != nil {
@@ -188,8 +192,16 @@ func (d *DuePass) checkWaits(ctx context.Context, now time.Time, next *dueMoment
 	}
 	var checked []string
 	for _, wait := range waits {
+		if wait.DeadlineQuestion != 0 {
+			continue
+		}
+		if !now.Before(wait.Deadline) {
+			d.reachDeadline(ctx, wait, now, next)
+			continue
+		}
 		if now.Before(wait.NextCheck) {
 			next.add(wait.NextCheck)
+			next.add(wait.Deadline)
 			continue
 		}
 		moment, fired, err := d.cfg.Store.CheckWait(ctx, wait.Epic, wait.Seq, now)
@@ -197,13 +209,24 @@ func (d *DuePass) checkWaits(ctx context.Context, now time.Time, next *dueMoment
 		case err != nil:
 			d.cfg.Logger.ErrorContext(ctx, "check wait", "epic", wait.Epic, "seq", wait.Seq, "error", err)
 			next.add(now.Add(dueRetry))
+			next.add(wait.Deadline)
 		case fired:
 			next.add(moment)
+			next.add(wait.Deadline)
 			checked = append(checked, wait.Epic)
 		}
 	}
 	if len(checked) > 0 {
 		d.cfg.Checked(checked)
+	}
+}
+
+// reachDeadline reaches the deadline of wait at now, which asks the owner (ReachWaitDeadline). A failed write is logged,
+// and adds now plus dueRetry, so the deadline is reached again on the next pass.
+func (d *DuePass) reachDeadline(ctx context.Context, wait store.Wait, now time.Time, next *dueMoment) {
+	if err := d.cfg.Store.ReachWaitDeadline(ctx, wait.Epic, wait.Seq, now); err != nil {
+		d.cfg.Logger.ErrorContext(ctx, "reach wait deadline", "epic", wait.Epic, "seq", wait.Seq, "error", err)
+		next.add(now.Add(dueRetry))
 	}
 }
 

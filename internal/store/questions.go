@@ -111,8 +111,8 @@ const (
 	kindGaps
 	// kindHeld is the question of a held epic. It does not offer other.
 	kindHeld
-	// kindPark is a park question, and the wait-deadline question a later change adds. It offers other only when the
-	// epic has a running plan run or holds a planner park (parkOffersOther).
+	// kindPark is a park question, and the wait-deadline question (ReachWaitDeadline). It offers other only when the epic
+	// has a running plan run or holds a planner park (parkOffersOther).
 	kindPark
 	// kindFinalPark is the park question of an epic in met_at_base. It declares no choice, so other is its one answer.
 	kindFinalPark

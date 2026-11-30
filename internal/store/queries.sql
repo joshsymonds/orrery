@@ -2649,3 +2649,12 @@ WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq);
 -- name: CheckEpicWait :exec
 UPDATE epic_waits SET checks = sqlc.arg(checks), next_check = sqlc.arg(next_check)
 WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';
+
+-- name: SetEpicWaitDeadlineQuestion :exec
+UPDATE epic_waits SET deadline_question = sqlc.arg(question)
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';
+
+-- name: RestartEpicWait :exec
+UPDATE epic_waits SET start = sqlc.arg(start), next_check = sqlc.arg(next_check), deadline = sqlc.arg(deadline),
+    deadline_question = 0
+WHERE epic = sqlc.arg(epic) AND seq = sqlc.arg(seq) AND state = 'standing';
