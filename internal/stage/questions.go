@@ -132,7 +132,7 @@ func (s *Service) Answer(
 	if err != nil {
 		return nil, err
 	}
-	if err := checkPlace(place); err != nil {
+	if err = checkPlace(place); err != nil {
 		return nil, err
 	}
 	question, err := s.cfg.Store.DesignQuestion(ctx, design, seq)
