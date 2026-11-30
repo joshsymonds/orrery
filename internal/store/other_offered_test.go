@@ -39,14 +39,13 @@ func otherQuestionOf(t *testing.T, s *Store, label string, offersOther bool) {
 	}
 }
 
-// openGapsOf returns a store whose claimEpic ended with gaps and holds the open gaps question, and the choices it
-// offers.
-func openGapsOf(t *testing.T) (*Store, string) {
+// openGapsOf returns a store whose claimEpic ended with gaps and holds the open gaps question.
+func openGapsOf(t *testing.T) *Store {
 	t.Helper()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
 	endClaimEpicWithGaps(t, s)
-	return s, "release, correct, close"
+	return s
 }
 
 // openHeldOf returns a store whose claimEpic is held and holds the open held question, and the choices it offers.
@@ -101,8 +100,8 @@ func TestOtherWhereReadOffered(t *testing.T) {
 
 	t.Run("gaps_question", func(t *testing.T) {
 		t.Parallel()
-		s, _ := openGapsOf(t)
-		otherQuestionOf(t, s, GapsLabel, false)
+		s := openGapsOf(t)
+		otherQuestionOf(t, s, GapsLabel, true)
 	})
 
 	t.Run("held_question", func(t *testing.T) {
@@ -166,7 +165,6 @@ func TestOtherWhereReadOffered(t *testing.T) {
 			name string
 			open func(t *testing.T) (*Store, string)
 		}{
-			{"gaps question", openGapsOf},
 			{"held question", openHeldOf},
 			{"branch park without plan run", openBranchParkOf},
 		}

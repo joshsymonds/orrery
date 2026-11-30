@@ -92,7 +92,8 @@ type questionKind int
 const (
 	// kindPlanner is a question a planner turn asks, or the question of an orchestrator's ask. It offers other.
 	kindPlanner questionKind = iota
-	// kindGaps is the question of an epic that ends with gaps. It does not offer other.
+	// kindGaps is the question of an epic that ends with gaps. It offers other, which correctGaps carries out as correct
+	// is: the owner's words go to the planner as the correction.
 	kindGaps
 	// kindHeld is the question of a held epic. It does not offer other.
 	kindHeld
@@ -106,9 +107,9 @@ const (
 // caller asks before it sets the park.
 func offersOther(ctx context.Context, queries *sqlcgen.Queries, epic string, kind questionKind) (bool, error) {
 	switch kind {
-	case kindPlanner:
+	case kindPlanner, kindGaps:
 		return true, nil
-	case kindGaps, kindHeld:
+	case kindHeld:
 		return false, nil
 	case kindPark:
 		return parkOffersOther(ctx, queries, epic)

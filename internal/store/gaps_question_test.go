@@ -44,7 +44,7 @@ func claimGapsOpen() EpicQuestion {
 		Recommended: "release",
 		Why:         "the open finding is minor and the check that did not run covers docs only",
 		Confidence:  "medium",
-		OffersOther: false,
+		OffersOther: true,
 	}
 }
 
@@ -199,28 +199,32 @@ func TestCorrectAnswerReturnsToCorrectingGapQuestion(t *testing.T) {
 	}
 }
 
-// TestOtherAnswerRefusedOnGapQuestion checks that other is refused on a gaps question, which offers no other (ErrNoChoice),
-// so the answer writes nothing: the epic stays ended with gaps and no correction trigger is written. The owner's words
-// reach the planner through correct, as TestCorrectAnswerReturnsToCorrectingGapQuestion checks.
-func TestOtherAnswerRefusedOnGapQuestion(t *testing.T) {
+// TestOtherAnswerReturnsToCorrectingGapQuestion checks that other, which orrery offers on every question, is carried
+// out on a gaps question as correct is: the epic returns to correcting, and the pending trigger gaps:<id> gives the
+// planner the owner's words as the correction, so its turn has a plan to build.
+func TestOtherAnswerReturnsToCorrectingGapQuestion(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openEpicStore(t)
 	createEpic(t, s, fullEpic(claimEpic))
 	endClaimEpicWithGaps(t, s)
-	before := triggersOf(t, s)
 
 	at := claimedAt().Add(time.Minute)
 	_, err := s.AnswerQuestion(ctx, claimEpic, "owner-other", "Rename the flag first", 1, ChoiceOther,
 		Maker{By: MakerOwner}, at)
-	if !errors.Is(err, ErrNoChoice) {
-		t.Fatalf("AnswerQuestion other = %v, want ErrNoChoice", err)
+	if err != nil {
+		t.Fatalf("AnswerQuestion other: %v", err)
 	}
-	if row := storedEpicRow(t, s); row.Phase != "ended_with_gaps" {
-		t.Errorf("phase after other = %q, want ended_with_gaps", row.Phase)
+	row := storedEpicRow(t, s)
+	if row.Phase != "correcting" {
+		t.Errorf("phase after other = %q, want correcting", row.Phase)
 	}
-	if got := triggersOf(t, s); !reflect.DeepEqual(got, before) {
-		t.Errorf("triggers after other = %+v, want %+v as before", got, before)
+	want := sqlcgen.EpicTrigger{
+		Epic: claimEpic, ID: "gaps:owner-other", Cause: "owner correction of the gaps: Rename the flag first",
+		State: "pending", Created: at.Unix(),
+	}
+	if got := triggersOf(t, s); !slices.Contains(got, want) {
+		t.Errorf("triggers after other = %+v, want %+v among them", got, want)
 	}
 }
 

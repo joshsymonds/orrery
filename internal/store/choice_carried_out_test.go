@@ -56,7 +56,7 @@ func carriedOutRows() []carriedOutRow {
 		{name: "gaps/release", label: GapsLabel, choice: ChoiceRelease, check: checkGapsRelease},
 		{name: "gaps/correct", label: GapsLabel, choice: ChoiceCorrect, check: checkGapsCorrect},
 		{name: "gaps/close", label: GapsLabel, choice: ChoiceClose, check: checkGapsClose},
-		{name: "gaps/other", label: GapsLabel, choice: ChoiceOther, check: checkGapsOtherRefused},
+		{name: "gaps/other", label: GapsLabel, choice: ChoiceOther, check: checkGapsOther},
 		{name: "held/start", label: HeldLabel, choice: ChoiceStart, check: checkHeldStart},
 		{name: "held/close", label: HeldLabel, choice: ChoiceClose, check: checkHeldClose},
 		{name: "orchestrator/ask/edit", choice: "edit", check: checkOrchestratorAsk("edit")},
@@ -638,23 +638,16 @@ func checkGapsClose(t *testing.T) {
 	requireEpicInPhase(t, s, PhaseClosedAbandoned)
 }
 
-// checkGapsOtherRefused answers other to the gaps question, which does not offer other. The answer is refused, and writes
-// nothing.
-func checkGapsOtherRefused(t *testing.T) {
+// checkGapsOther answers other with text, which the gaps question offers. As correct does, the epic returns to
+// correcting, and the text is the correction the planner is given.
+func checkGapsOther(t *testing.T) {
 	t.Helper()
 	s := gapsEpicOpen(t)
-	before := answerRowsOf(t, s)
+	answerAs(t, s, claimEpic, "owner-other", "Something else", 1, ChoiceOther, answeredAt())
 
-	_, err := s.AnswerQuestion(
-		context.Background(), claimEpic, "owner-words", "Something else", 1, ChoiceOther, Maker{By: MakerOwner},
-		answeredAt(),
-	)
-	if !errors.Is(err, ErrNoChoice) {
-		t.Fatalf("AnswerQuestion of other to a gaps question err = %v, want ErrNoChoice", err)
-	}
-	if got := answerRowsOf(t, s); !reflect.DeepEqual(got, before) {
-		t.Errorf("refused AnswerQuestion of other changed the store:\n got %v\nwant %v", got, before)
-	}
+	requireAnswered(t, s, claimEpic, 1, ChoiceOther)
+	requireEpicInPhase(t, s, phaseCorrecting)
+	requirePendingCause(t, s, claimEpic, gapsCausePrefix+"Something else")
 }
 
 // heldEpicOpen returns a store whose claimEpic is held, with its held question open at seq 1.
