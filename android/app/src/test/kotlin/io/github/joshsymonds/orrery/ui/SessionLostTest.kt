@@ -121,11 +121,11 @@ class SessionLostTest {
 
     @Test
     fun `SessionLost notice words say lost its process as the state's words`() {
-        val words = noticeWordsOf(noticeRow("lost"), null, NOW)
+        val (lead, dir, what) = noticeWordsOf(noticeRow("lost"), null, NOW)
 
-        assertEquals(NoticeLead.State("lost"), words.lead)
-        assertEquals("/home/user/gamma", words.name)
-        assertEquals(LOST_WORD, words.words)
+        assertEquals(NoticeLead.State("lost"), lead)
+        assertEquals("/home/user/gamma", dir)
+        assertEquals(LOST_WORD, what)
     }
 
     @Test
