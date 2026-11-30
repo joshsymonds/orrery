@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,7 +35,8 @@ var errGateNoCommand = errors.New("enginehost: gate names no command")
 // directory the holder directory lives under, and a directory under os.TempDir when empty. Scope, when set, is the
 // systemd-run scope the holder runs in. Started, when set, is called once the grant holds, with the grant's id and the
 // holder directory, before the gate launches; its error releases the grant and launches nothing. Tail is the number of
-// newest bytes the gate keeps of each of its stdout and stderr, and zero keeps gateTailDefault.
+// newest bytes the gate keeps of each of its stdout and stderr, and zero keeps gateTailDefault. Ledger is where the
+// gate's end is entered when it ends on its own with a measured cost, and the zero gateLedger enters nothing.
 type gateRun struct {
 	Argv     []string
 	Dir      string
@@ -46,6 +48,7 @@ type gateRun struct {
 	Scope    string
 	Started  func(ctx context.Context, grantID, dir string) error
 	Tail     int
+	Ledger   gateLedger
 	// launched is a test seam: when set, it runs once Launch has attached the gate's holder, just before the gate is
 	// watched, so a test acts on the watched gate. Production leaves it nil.
 	launched func()
@@ -70,6 +73,45 @@ type gateResult struct {
 	KeyLines    []string
 	Members     []grants.Member
 	Holder      string
+}
+
+// GateCostLedger is the ledger of gate runs that orreryd enters each gate's end in. The stores the engine's gates run
+// under satisfy it.
+type GateCostLedger interface {
+	RecordGateCost(ctx context.Context, run store.GateCostRun) error
+}
+
+// gateLedger is where a gate's end is entered: ledger, which takes the run of a gate that ends on its own with a
+// measured cost, and logger, which a failed write is logged to. The zero gateLedger enters nothing, and a nil logger
+// discards.
+type gateLedger struct {
+	ledger GateCostLedger
+	logger *slog.Logger
+}
+
+// record enters the gate that ran under req and ended with result in the ledger, when the gate ended on its own with a
+// measured cost. The entry holds req's project, kind and argv, the cost, whether the gate was killed at its limit or
+// its scope's memory cap killed any of its processes, and when it ended. A failed write is logged and changes nothing
+// about the gate's outcome.
+func (l gateLedger) record(ctx context.Context, req grants.Request, result gateResult) {
+	if l.ledger == nil || result.Cost == nil {
+		return
+	}
+	run := store.GateCostRun{
+		Project: req.Project,
+		Kind:    string(req.Kind),
+		Argv:    req.Command,
+		Cost:    *result.Cost,
+		Killed:  result.TimedOut || result.MemoryKills > 0,
+		Ended:   time.Now(),
+	}
+	if err := l.ledger.RecordGateCost(context.WithoutCancel(ctx), run); err != nil {
+		logger := l.logger
+		if logger == nil {
+			logger = slog.New(slog.DiscardHandler)
+		}
+		logger.WarnContext(ctx, "gate cost not recorded", "project", req.Project, "kind", req.Kind, "err", err)
+	}
 }
 
 // errGateNoPools reports a granted gate with no pool commands to queue it with.
@@ -113,8 +155,24 @@ const (
 // ends with errGateDetach, or a gate with a Scope has its grant's Acquire end with grants.ErrClosed. The holder then keeps
 // running, and the gate's outcome is left to its exit record. It returns an error when pools is nil, when the grant ends
 // without the gate ending, when the gate cannot start, or when ctx ends first, and an error matching errGateDetach when the
-// attempt detaches. Argv[0] is a path, absolute or relative to run.Dir; it is not looked up on PATH.
+// attempt detaches. Argv[0] is a path, absolute or relative to run.Dir; it is not looked up on PATH. A gate that ends
+// on its own is entered in run.Ledger (see gateLedger.record).
 func runGrantedGate(ctx context.Context, pools PoolCommands, req grants.Request, run gateRun) (gateResult, error) {
+	result, err := runGrantedGateAttempts(ctx, pools, req, run)
+	if err == nil {
+		run.Ledger.record(ctx, req, result)
+	}
+	return result, err
+}
+
+// runGrantedGateAttempts is runGrantedGate without the ledger: it runs the attempts, each stop's rerun among them,
+// until the gate ends. Its caller enters the gate in the ledger, once, when the gate ends.
+func runGrantedGateAttempts(
+	ctx context.Context,
+	pools PoolCommands,
+	req grants.Request,
+	run gateRun,
+) (gateResult, error) {
 	if pools == nil {
 		return gateResult{}, errGateNoPools
 	}
@@ -362,8 +420,24 @@ func gateWaitEnd(
 // ended, and a stop, which an owner hold makes, reruns the gate once on grantID. A holder that cannot be attached but
 // has written its record is read the same way. Any other outcome, and a reclaim the pools refuse, is errGateLost. The
 // gate's holder is then ended and cleared, so no later call reads a record that could rerun it. It returns
-// errGateNoPools when pools is nil.
+// errGateNoPools when pools is nil. A gate that ends on its own is entered in run.Ledger (see gateLedger.record).
 func readoptGrantedGate(
+	ctx context.Context,
+	pools PoolCommands,
+	req grants.Request,
+	run gateRun,
+	grantID string,
+) (gateResult, error) {
+	result, err := readoptGrantedGateEnd(ctx, pools, req, run, grantID)
+	if err == nil {
+		run.Ledger.record(ctx, req, result)
+	}
+	return result, err
+}
+
+// readoptGrantedGateEnd is readoptGrantedGate without the ledger: it takes the gate's outcome as readoptGrantedGate
+// does, and its caller enters the gate in the ledger, once, when the gate ends.
+func readoptGrantedGateEnd(
 	ctx context.Context,
 	pools PoolCommands,
 	req grants.Request,
@@ -485,7 +559,7 @@ func gateEndKept(
 }
 
 // gateRerun runs the gate again on grantID, the grant a stop ended, as runGrantedGate does after a stop. A grant the
-// pools no longer hold cannot be reclaimed, so the gate is lost.
+// pools no longer hold cannot be reclaimed, so the gate is lost. Its caller enters the gate in the ledger.
 func gateRerun(
 	ctx context.Context,
 	pools PoolCommands,
@@ -494,7 +568,7 @@ func gateRerun(
 	grantID string,
 ) (gateResult, error) {
 	req.GrantID = grantID
-	result, err := runGrantedGate(ctx, pools, req, run)
+	result, err := runGrantedGateAttempts(ctx, pools, req, run)
 	if errors.Is(err, grants.ErrNoGrant) {
 		return gateResult{}, errors.Join(errGateLost, err)
 	}
