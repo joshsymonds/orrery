@@ -16,6 +16,9 @@ The contract stage runs through Orrery's own tools, records and rules, so any co
   - owner_conversation: the owner answered in the conversation. The caller resolves to a session, and the maker quotes the owner's words.
   - conversation: the conversation decides for the owner. The caller resolves to a session, and the maker gives its reason and the delegation it rests on.
 - accept: true answers with the question's recommendation and takes no answer text. Otherwise the answer's words are required. A question already answered is refused.
+- The owner may say something in an open question's thread that is not an answer. The thread line reaches the conversation, and the question stays open.
+- design_reply replies in that thread, with words, as the conversation. The reply does not settle the question, and a settled question is refused.
+- To settle a question from a thread line, call design_answer as owner_conversation: quote the owner's words, give the answer or accept, and give line as the seq of the owner's said line. The line must be a said line of that question; any other line is refused.
 
 ## Drafts and contracts
 

@@ -68,13 +68,15 @@ func (s *Service) Ask(
 
 // Answer stores an answer to a question of a design, with the maker the request names, and returns the question as
 // stored. The maker is checked first, as checkMaker checks it. With accept the answer is the question's recommendation,
-// and the request's answer must then be empty; otherwise the answer's words are required. A question no design holds
-// is not found, and a question already answered is a failed precondition.
+// and the request's answer must then be empty; otherwise the answer's words are required. A line the request names
+// must be a said line of the question's thread, as checkSaidLine checks it. A question no design holds is not found,
+// and a question already answered is a failed precondition.
 func (s *Service) Answer(
 	ctx context.Context,
 	req *connect.Request[v1.StageAnswerRequest],
 ) (*connect.Response[v1.StageAnswerResponse], error) {
 	design, seq, answer, accept := req.Msg.GetDesign(), req.Msg.GetQuestion(), req.Msg.GetAnswer(), req.Msg.GetAccept()
+	line := req.Msg.GetLine()
 	maker, answerer, err := s.checkMaker(ctx, req.Header(), req.Msg.GetMaker())
 	if err != nil {
 		return nil, err
@@ -93,6 +95,11 @@ func (s *Service) Answer(
 		answer = question.Recommendation
 	} else if strings.TrimSpace(answer) == "" {
 		return nil, refuse(connect.CodeInvalidArgument, "answer: is required")
+	}
+	if line != 0 {
+		if err = s.checkSaidLine(ctx, design, seq, line); err != nil {
+			return nil, err
+		}
 	}
 	stored, err := s.cfg.Store.AnswerDesignQuestion(ctx, store.DesignQuestion{
 		Design: design, Seq: seq, Answer: answer, Accepted: accept, Maker: maker, Answerer: answerer,

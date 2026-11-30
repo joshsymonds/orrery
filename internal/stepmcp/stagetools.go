@@ -62,6 +62,14 @@ type designAnswerArgs struct {
 	Delegation string `json:"delegation,omitempty" jsonschema:"the owner's words it decides on, for conversation"`
 	Answer     string `json:"answer,omitempty"     jsonschema:"the answer's words; empty with accept"`
 	Accept     bool   `json:"accept,omitempty"     jsonschema:"true to answer with the recommendation"`
+	Line       int64  `json:"line,omitempty"       jsonschema:"the seq of a said line in the question's thread that the answer settles from, or 0"`
+}
+
+// designReplyArgs is the arguments of design_reply, described for its input schema.
+type designReplyArgs struct {
+	Design   string `json:"design"   jsonschema:"the design or contract the question is on"`
+	Question int64  `json:"question" jsonschema:"the question id design_ask gave"`
+	Words    string `json:"words"    jsonschema:"the conversation's reply to the owner's words in the question's thread"`
 }
 
 // designDisposeArgs is the arguments of design_dispose, described for its input schema. Reason is the item's reason
@@ -117,6 +125,10 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 	if err != nil {
 		return nil, err
 	}
+	reply, err := argumentSchema[designReplyArgs](nil)
+	if err != nil {
+		return nil, err
+	}
 	dispose, err := argumentSchema[designDisposeArgs](nil)
 	if err != nil {
 		return nil, err
@@ -167,10 +179,17 @@ func stageTools(stage enginev1connect.StageClient) ([]Tool, error) {
 			Name: "design_answer",
 			Description: "Store an answer to a question of design, with the maker it came from: owner_serve for the owner " +
 				"through serve, owner_conversation for the owner in the conversation with quote, or conversation for " +
-				"the owner with reason and delegation. accept answers with the recommendation. Returns the question with " +
-				"its answer.",
+				"the owner with reason and delegation. accept answers with the recommendation. line settles the " +
+				"question from a said line of its thread, by that line's seq. Returns the question with its answer.",
 			InputSchema: answer,
 			Handler:     designAnswerHandler(stage),
+		},
+		{
+			Name: "design_reply",
+			Description: "Store the conversation's reply in an open question's thread on design, to the owner's words " +
+				"there. It does not settle the question; design_answer does. Returns the thread line it logged.",
+			InputSchema: reply,
+			Handler:     designReplyHandler(stage),
 		},
 		{
 			Name: "design_dispose",
@@ -300,11 +319,31 @@ func designAnswerHandler(stage enginev1connect.StageClient) ToolHandler {
 			Maker: &v1.StageMaker{
 				Kind: args.Maker, Quote: args.Quote, Reason: args.Reason, Delegation: args.Delegation,
 			},
+			Line: args.Line,
 		}))
 		if err != nil {
 			return toolFailure(err), nil
 		}
 		return protoResult(answered.Msg)
+	}
+}
+
+func designReplyHandler(stage enginev1connect.StageClient) ToolHandler {
+	return func(ctx context.Context, call Call) (ToolResult, error) {
+		var args designReplyArgs
+		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return ToolResult{}, err
+		}
+		if stage == nil {
+			return stageUnavailable(), nil
+		}
+		replied, err := stage.Reply(ctx, connect.NewRequest(&v1.StageReplyRequest{
+			Design: args.Design, Question: args.Question, Words: args.Words,
+		}))
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		return protoResult(replied.Msg)
 	}
 }
 
