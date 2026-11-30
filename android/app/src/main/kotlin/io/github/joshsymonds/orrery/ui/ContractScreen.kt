@@ -63,9 +63,6 @@ data class DocMarks(
     val version: Long,
 )
 
-/** Semantics key: the id kind of an id chip, which is the id's first letter. */
-val IdKindKey = SemanticsPropertyKey<String>("IdKind")
-
 /** Semantics key: true on a row or section head that wears an attention mark. */
 val AttentionKey = SemanticsPropertyKey<Boolean>("Attention")
 
@@ -367,11 +364,6 @@ private fun ratingTone(rating: String): ChipTone = when (rating) {
     "serious" -> ChipTone.Live
     "severe" -> ChipTone.Bad
     else -> ChipTone.Neutral
-}
-
-@Composable
-internal fun IdChip(id: String) {
-    Chip(id, ChipTone.Neutral, modifier = Modifier.testTag("idc:$id").semantics { set(IdKindKey, id.take(1)) })
 }
 
 @Composable

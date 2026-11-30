@@ -2,10 +2,13 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -19,21 +22,42 @@ enum class ChipTone { Neutral, Ok, Bad, Attention, Live, Engine, New }
 /** Semantics key: the tone of a [Chip], on its text node. */
 val ChipToneKey = SemanticsPropertyKey<ChipTone>("ChipTone")
 
-/** A state as a small rounded label: its text in the tone's colour, on the tone's fill with its line. */
+/** Semantics key: the glyph a [Chip] leads with, on its node, when it has one. */
+val ChipGlyphKey = SemanticsPropertyKey<Glyph>("ChipGlyph")
+
+/**
+ * A state as a small rounded label: its text in the tone's colour, on the tone's fill with its line. With a [glyph] the
+ * chip leads with it in the same colour (round 8's chips with an icon: verdicts, dispositions, kept and struck, after
+ * chips, chosen), and the chip is one node that carries its text, its tone and its glyph.
+ */
 @Composable
-fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier) {
+fun Chip(text: String, tone: ChipTone, modifier: Modifier = Modifier, glyph: Glyph? = null) {
     val shape = RoundedCornerShape(OrreryTokens.Radius.round)
-    Text(
-        text,
-        modifier = modifier
-            .clip(shape)
-            .border(OrreryTokens.Size.hairline, chipLine(tone), shape)
-            .background(chipFill(tone))
-            .padding(horizontal = OrreryTokens.Space.eight)
-            .semantics { set(ChipToneKey, tone) },
-        color = chipInk(tone),
-        style = OrreryTokens.Type.small,
-    )
+    val framed = modifier
+        .clip(shape)
+        .border(OrreryTokens.Size.hairline, chipLine(tone), shape)
+        .background(chipFill(tone))
+        .padding(horizontal = OrreryTokens.Space.eight)
+    if (glyph == null) {
+        Text(
+            text,
+            modifier = framed.semantics { set(ChipToneKey, tone) },
+            color = chipInk(tone),
+            style = OrreryTokens.Type.small,
+        )
+        return
+    }
+    Row(
+        modifier = framed.semantics(mergeDescendants = true) {
+            set(ChipToneKey, tone)
+            set(ChipGlyphKey, glyph)
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+    ) {
+        GlyphIcon(glyph, chipInk(tone))
+        Text(text, color = chipInk(tone), style = OrreryTokens.Type.small)
+    }
 }
 
 private fun chipInk(tone: ChipTone): Color = when (tone) {
