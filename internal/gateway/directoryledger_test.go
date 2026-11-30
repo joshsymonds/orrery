@@ -140,14 +140,16 @@ func TestGatewayDirectoryLedgerRowRecordsAccountSeatAndDirectory(t *testing.T) {
 			},
 		},
 		{
-			name:           "header pin records the pinned account and no pin",
+			// The directory is one the work pin holds, so the pin that holds it exists and only the header pin keeps
+			// pinned_by empty.
+			name:           "header pin records the pinned account and no pin, though a pin holds its directory",
 			defaultAccount: dirAcctDefaultID,
-			session:        dirAcctPersonalPane,
+			session:        dirAcctAcmePane,
 			pin:            dirAcctAcmeID,
 			body:           plainBody,
 			want: dirLedgerRow{
-				account: dirAcctAcmeID, seat: "example-forward", directory: dirAcctPersonal,
-				resolvedAccount: dirAcctDefaultID,
+				account: dirAcctAcmeID, seat: "example-forward", directory: dirAcctAcme,
+				resolvedAccount: dirAcctWorkID,
 			},
 		},
 		{
