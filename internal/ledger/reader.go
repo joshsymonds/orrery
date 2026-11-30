@@ -11,14 +11,23 @@ import (
 )
 
 // Reader reads the ledger file at its path without writing it. Each read opens the file, reads it and closes it, so a
-// Reader holds no connection between reads.
+// Reader holds no connection between reads. A Reader names no account until WithAccounts gives it the seats and stored
+// accounts, so a read that groups by account puts every request on none until then.
 type Reader struct {
-	path string
+	path     string
+	accounts AccountMap
 }
 
 // NewReader returns a Reader for the ledger file at path. It opens nothing.
 func NewReader(path string) *Reader {
 	return &Reader{path: path}
+}
+
+// WithAccounts returns a Reader of the same ledger that names each request's account by accounts, which holds the
+// billed account that names each seat and the stored accounts, as usage.md section 4 gives them. The reads that group
+// by account use it: SessionTotals and EpicTotals.
+func (r *Reader) WithAccounts(accounts AccountMap) *Reader {
+	return &Reader{path: r.path, accounts: accounts}
 }
 
 // open opens the ledger file for one read, read-only, and never creates it. It returns ok false, with a nil error,
