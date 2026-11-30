@@ -38,6 +38,7 @@ type Notice struct {
 	State, Title, Body string
 	Quiet              bool
 	Block, BlockRef    string
+	Message            int64
 }
 
 // Line is one line of the stream. State, Title, Body and Quiet are omitted when empty or false.

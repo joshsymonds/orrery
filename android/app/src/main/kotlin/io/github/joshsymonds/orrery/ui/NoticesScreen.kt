@@ -1,20 +1,17 @@
 package io.github.joshsymonds.orrery.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,36 +24,35 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.joshsymonds.orrery.api.NoticeRow
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.inLabelCase
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.time.Instant
-import java.time.ZoneId
 
 /** How long the notice history waits between reads while the screen is started, in milliseconds. */
 private const val LIST_EVERY_MILLIS = 60_000L
-
-/** The view box the bell icon is drawn in, and its stroke, in those units. */
-private const val ICON_VIEW = 16f
-private const val ICON_STROKE = 1.5f
 
 private const val UNREAD_WORDS = "unread"
 private const val BELL_WORDS = "notice"
@@ -111,15 +107,16 @@ internal fun rememberNoticeRows(client: OrreryClient): NoticeRowsState {
 /**
  * The notice history by day: the head with Back, the title and Mark all read while any row is unread; then each day's
  * head and its rows, newest first, each led and worded as its notice says. A tap sends Seen for the row and hands it to
- * [onOpen], except an alert, which opens nothing. A read follows each Seen and ReadAll. [now] is in unix
- * seconds.
+ * [onOpen], except an alert, which opens nothing, and a design's notice, whose landing ([designLandingOf], read against
+ * the tree the leads come from) goes to [onOpenDesign]. A read follows each Seen and ReadAll. [now] is in unix seconds.
  */
 @Composable
-fun NoticesScreen(
+internal fun NoticesScreen(
     client: OrreryClient,
     onBack: () -> Unit,
     onOpen: (NoticeRow) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDesign: (DesignLanding) -> Unit = {},
     now: () -> Long = { System.currentTimeMillis() / 1000 },
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -135,14 +132,22 @@ fun NoticesScreen(
     val rows = notices.rows
     Column(modifier = modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
+            modifier = Modifier.fillMaxWidth().padding(
+                start = OrreryTokens.Space.four,
+                end = OrreryTokens.Space.eight,
+                top = OrreryTokens.Space.four,
+                bottom = OrreryTokens.Space.eight,
+            ),
             horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onBack, modifier = Modifier.testTag("notices-back")) {
-                Text("Back")
-            }
-            Text("Notices", modifier = Modifier.weight(1f), style = OrreryTokens.Type.title)
+            RaisedIconButton(Glyph.BACK, "Back", onBack, Modifier.testTag("notices-back"))
+            Text(
+                "Notices",
+                modifier = Modifier.weight(1f).testTag("notices-title"),
+                style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                color = OrreryTokens.Ink.one,
+            )
             if (notices.unread > 0) {
                 TextButton(
                     onClick = {
@@ -180,27 +185,36 @@ fun NoticesScreen(
                 val sorted = rows.sortedByDescending { it.time }
                 val keyed = sorted.zip(noticeKeys(sorted))
                 val days = keyed.groupBy { (row, _) -> Instant.ofEpochSecond(row.time).atZone(zone).toLocalDate() }
-                LazyColumn(
-                    modifier = Modifier.weight(1f).padding(horizontal = OrreryTokens.Space.sixteen),
-                ) {
+                LazyColumn(modifier = Modifier.weight(1f)) {
                     for ((day, dayRows) in days) {
                         item(key = "day:$day") {
                             Text(
-                                dayHeadOf(day, today),
-                                modifier = Modifier.padding(vertical = OrreryTokens.Space.eight),
-                                style = OrreryTokens.Type.small.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                                dayHeadOf(day, today).inLabelCase(),
+                                modifier = Modifier
+                                    .padding(
+                                        start = OrreryTokens.Space.sixteen,
+                                        end = OrreryTokens.Space.sixteen,
+                                        top = OrreryTokens.Space.eight,
+                                        bottom = OrreryTokens.Space.four,
+                                    )
+                                    .testTag("notices-day:$day"),
+                                style = OrreryTokens.Type.label,
                                 color = OrreryTokens.Ink.three,
                             )
                         }
-                        items(dayRows, key = { (_, key) -> key }) { (row, _) ->
+                        itemsIndexed(dayRows, key = { _, (_, key) -> key }) { index, (row, _) ->
                             NoticeRowItem(
                                 row = row,
                                 words = noticeWordsOf(row, tree, now()),
-                                clock = noticeClockOf(row.time, zone),
+                                clock = contractClock(row.time, zone),
+                                parted = index > 0,
                                 onTap = {
                                     scope.launch {
                                         answered { client.noticeRowSeen(row) }
-                                        if (row.alert.isEmpty()) onOpen(row)
+                                        when {
+                                            row.design.isNotEmpty() -> onOpenDesign(designLandingOf(row, tree))
+                                            row.alert.isEmpty() -> onOpen(row)
+                                        }
                                         notices.relist()
                                     }
                                 },
@@ -225,92 +239,110 @@ private suspend fun answered(write: () -> Unit) {
     }
 }
 
-/** One row of the history: its unread dot, its lead, its name and words, and its clock. */
+/** Semantics key: the tone a notice row's rail is drawn in, on the row's node. */
+internal val NoticeToneKey = SemanticsPropertyKey<NoticeTone>("NoticeTone")
+
+/**
+ * One row of the history, as round 8's flat notice draws it (components.css .notice.flat): a rail down its left in the
+ * notice's tone, the lead in that tone, then on the first line the directory in the place colour at regular weight and
+ * what it says in bold, with the new dot after the bold words while it is unread, and its clock at the right; under them
+ * the first line of its body. A hairline parts it from the row above when [parted].
+ */
 @Composable
-private fun NoticeRowItem(row: NoticeRow, words: NoticeWords, clock: String, onTap: () -> Unit) {
+private fun NoticeRowItem(row: NoticeRow, words: NoticeWords, clock: String, parted: Boolean, onTap: () -> Unit) {
     val unread = !row.read
+    val rail = railColourOf(words.tone)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag("notice-row")
+            .semantics(mergeDescendants = true) { set(NoticeToneKey, words.tone) }
             .clickable(onClick = onTap)
-            .padding(vertical = OrreryTokens.Space.eight),
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            .drawBehind {
+                drawRect(rail, size = Size(OrreryTokens.Size.rail.toPx(), size.height))
+                if (parted) {
+                    val edge = OrreryTokens.Size.hairline.toPx()
+                    drawLine(OrreryTokens.Line.soft, Offset(0f, edge / 2), Offset(size.width, edge / 2), edge)
+                }
+            }
+            .padding(start = OrreryTokens.Size.rail + OrreryTokens.Space.twelve, end = OrreryTokens.Space.twelve)
+            .padding(vertical = OrreryTokens.Space.twelve),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
         verticalAlignment = Alignment.Top,
     ) {
-        UnreadDot(unread)
-        NoticeLeadMark(words.lead, row.epic)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                words.name,
-                style = OrreryTokens.Type.body.copy(
-                    fontWeight = if (unread) OrreryTokens.Font.Weight.bold else OrreryTokens.Font.Weight.regular,
-                ),
-                color = if (words.lead is NoticeLead.State) OrreryTokens.Role.place else OrreryTokens.Ink.one,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (words.words.isNotEmpty()) {
+        NoticeLeadMark(words.lead, row.epic, leadColourOf(words.tone))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.two)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
                 Text(
-                    words.words,
+                    buildAnnotatedString {
+                        if (words.dir.isNotEmpty()) {
+                            withStyle(SpanStyle(color = OrreryTokens.Role.place, fontWeight = OrreryTokens.Font.Weight.regular)) {
+                                append(words.dir)
+                            }
+                            append(" ")
+                        }
+                        append(words.what)
+                    },
+                    modifier = Modifier.weight(1f, fill = false).testTag("notice-what"),
+                    style = OrreryTokens.Type.body.copy(fontWeight = OrreryTokens.Font.Weight.bold),
+                    color = OrreryTokens.Ink.one,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (unread) {
+                    Box(
+                        modifier = Modifier
+                            .size(OrreryTokens.Size.dot)
+                            .background(OrreryTokens.Role.new, CircleShape)
+                            .semantics { contentDescription = UNREAD_WORDS },
+                    )
+                }
+            }
+            if (words.body.isNotEmpty()) {
+                Text(
+                    words.body,
+                    modifier = Modifier.testTag("notice-body"),
                     style = OrreryTokens.Type.small,
-                    color = OrreryTokens.Ink.three,
+                    color = OrreryTokens.Ink.two,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Text(clock, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+        Text(clock, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1)
     }
 }
 
-// The new dot, as the inbox draws it: drawn only for an unread row, else a gap of the same width.
-@Composable
-private fun UnreadDot(unread: Boolean) {
-    if (unread) {
-        Box(
-            modifier = Modifier
-                .padding(top = OrreryTokens.Space.four + OrreryTokens.Space.two)
-                .size(OrreryTokens.Size.dot)
-                .background(OrreryTokens.Role.new, CircleShape)
-                .semantics { contentDescription = UNREAD_WORDS },
-        )
-    } else {
-        Spacer(modifier = Modifier.width(OrreryTokens.Size.dot))
-    }
+// The rail of a notice in its tone: attention, ok, bad, else the firm line.
+private fun railColourOf(tone: NoticeTone): Color = when (tone) {
+    NoticeTone.ATTENTION -> OrreryTokens.Role.attention
+    NoticeTone.OK -> OrreryTokens.Role.ok
+    NoticeTone.BAD -> OrreryTokens.Role.bad
+    NoticeTone.NONE -> OrreryTokens.Line.firm
 }
 
+// An icon lead takes the rail's tone; an untoned notice's icon is in the second ink.
+private fun leadColourOf(tone: NoticeTone): Color = if (tone == NoticeTone.NONE) OrreryTokens.Ink.two else railColourOf(tone)
+
+/**
+ * A notice's lead: an epic's mark, a state's glyph, each in its own colours, or an icon in [iconColour], named for the
+ * reader as a notice.
+ */
 @Composable
-internal fun NoticeLeadMark(lead: NoticeLead, epicId: String) {
+internal fun NoticeLeadMark(lead: NoticeLead, epicId: String, iconColour: Color = OrreryTokens.Ink.two) {
     when (lead) {
         is NoticeLead.Mark -> EpicMark(epicId, lead.mark, OrreryTokens.Size.gauge)
         is NoticeLead.State -> StateGlyph(lead.state, Modifier.padding(top = OrreryTokens.Space.four))
-        NoticeLead.Bell -> BellMark()
-    }
-}
-
-// A bell: a dome on a rim, with its clapper.
-@Composable
-private fun BellMark() {
-    Canvas(modifier = Modifier.size(OrreryTokens.Size.glyph).semantics { contentDescription = BELL_WORDS }) {
-        val stroke = Stroke(width = iconPx(ICON_STROKE), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawPath(
-            Path().apply {
-                moveTo(iconPx(3.5f), iconPx(11.5f))
-                lineTo(iconPx(3.5f), iconPx(7.5f))
-                cubicTo(iconPx(3.5f), iconPx(4.5f), iconPx(12.5f), iconPx(4.5f), iconPx(12.5f), iconPx(7.5f))
-                lineTo(iconPx(12.5f), iconPx(11.5f))
-                lineTo(iconPx(13.5f), iconPx(12.5f))
-                lineTo(iconPx(2.5f), iconPx(12.5f))
-                close()
-            },
-            OrreryTokens.Ink.two,
-            style = stroke,
+        is NoticeLead.Icon -> GlyphIcon(
+            lead.glyph,
+            iconColour,
+            Modifier
+                .padding(top = OrreryTokens.Space.four)
+                .testTag("notice-icon:${lead.glyph.name.lowercase()}")
+                .semantics { contentDescription = BELL_WORDS },
         )
-        drawCircle(OrreryTokens.Ink.two, iconPx(1f), Offset(iconPx(8f), iconPx(14f)))
     }
 }
-
-private fun DrawScope.iconPx(view: Float): Float = view * size.width / ICON_VIEW
 
 /**
  * One list key per notice row, in order: what the notice is about, its host and its time. The history keeps several rows
@@ -320,7 +352,9 @@ private fun DrawScope.iconPx(view: Float): Float = view * size.width / ICON_VIEW
 internal fun noticeKeys(rows: List<NoticeRow>): List<String> {
     val seen = HashMap<String, Int>()
     return rows.map { row ->
-        val base = listOf(row.host, row.pane, row.session, row.epic, row.alert).joinToString("|") + "@${row.time}"
+        val parts = listOf(row.host, row.pane, row.session, row.epic, row.alert) +
+            listOf(row.design, row.designEpic, row.designContract, row.designQuestion, row.designStep)
+        val base = parts.joinToString("|") + "@${row.time}"
         val occurrence = seen.getOrDefault(base, 0)
         seen[base] = occurrence + 1
         if (occurrence == 0) base else "$base#$occurrence"

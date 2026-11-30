@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -39,32 +40,51 @@ var ErrDesignCycle = errors.New("starts-after edges form a cycle")
 // ErrNotHeld reports that an epic a held-epic call names is not held.
 var ErrNotHeld = errors.New("epic not held")
 
+// DesignIdea is what was asked for a design, as the Director wrote it: Text, the owner's messages it came from as
+// Messages, the sessions row id of the session that wrote it as Writer, and when it was written as At. A design with no
+// idea holds the zero DesignIdea: Text "", Messages nil and At the zero time.
+type DesignIdea struct {
+	Text     string
+	Messages []time.Time
+	Writer   string
+	At       time.Time
+}
+
 // Design is one design as its record holds it: its id, its title, its working conversation, the orrery name of the host
-// its steps run on and when it was made. The working conversation is the session of the design's newest
+// its steps run on, when it was made and its idea. The working conversation is the session of the design's newest
 // design_conversations row, or else the sessions row that wrote the design, as DesignConversation names it. Host is ""
 // only for a design stored with no host, until NameUnhostedDesigns names it.
 type Design struct {
 	ID, Title, Conversation, Host string
 	Created                       time.Time
+	Idea                          DesignIdea
+}
+
+// DesignEdgeReason is one contract a contract starts after, with the reason it starts after it, "" when none is given.
+type DesignEdgeReason struct {
+	After, Reason string
 }
 
 // DesignContract is one contract of a design as the design's record shows it. Position is its place in the design's
-// order, and After names the contracts it starts after. Epic and EpicPhase name the epic the contract has, and are ""
-// when it has none.
+// order, and After names the contracts it starts after, with StartsAfter giving the same edges each with its reason, in
+// the same order. Epic and EpicPhase name the epic the contract has, and are "" when it has none.
 type DesignContract struct {
 	ID, Title, Repository, State string
 	Position                     int64
 	After                        []string
+	StartsAfter                  []DesignEdgeReason
 	Epic, EpicPhase              string
 }
 
 // DesignRecord is a design with its contracts in position order. OfOne reports whether the design has exactly one
-// contract, and State is the design's state as DesignState derives it from the record.
+// contract, and State is the design's state as DesignState derives it from the record. Drafts are the design's
+// drafts, ordered by created and then id, apart from its contracts.
 type DesignRecord struct {
 	Design
 	OfOne     bool
 	State     string
 	Contracts []DesignContract
+	Drafts    []ContractDraft
 }
 
 // HeldPredecessor is a contract that a held epic starts after: its id, its newest state and when that state was
@@ -91,9 +111,9 @@ type HeldEpic struct {
 	Question             HeldQuestion
 }
 
-// CreateDesign stores the design as a new design. It stores the design's ID, Title, Conversation, Host and Created, and
-// returns an error that matches ErrDesignExists, and stores nothing, when a design or a contract already has the
-// design's ID.
+// CreateDesign stores the design as a new design. It stores the design's ID, Title, Conversation, Host, Created and
+// Idea, and returns an error that matches ErrDesignExists, and stores nothing, when a design or a contract already has
+// the design's ID.
 func (s *Store) CreateDesign(ctx context.Context, design Design) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		held, err := designIDHeld(ctx, queries, design.ID)
@@ -103,11 +123,59 @@ func (s *Store) CreateDesign(ctx context.Context, design Design) error {
 		if held {
 			return fmt.Errorf("design %s: %w", design.ID, ErrDesignExists)
 		}
+		messages, err := encodeIdeaMessages(design.Idea.Messages)
+		if err != nil {
+			return fmt.Errorf("encode idea of design %s: %w", design.ID, err)
+		}
 		if err = queries.InsertDesign(ctx, sqlcgen.InsertDesignParams{
 			ID: design.ID, Title: design.Title, Conversation: design.Conversation, Created: design.Created.Unix(),
-			Host: design.Host,
+			Host: design.Host, Idea: design.Idea.Text, IdeaMessages: messages, IdeaWriter: design.Idea.Writer,
+			IdeaAt: ideaUnix(design.Idea.At),
 		}); err != nil {
 			return fmt.Errorf("insert design %s: %w", design.ID, err)
+		}
+		return nil
+	})
+}
+
+// encodeIdeaMessages returns messages as the JSON array of unix seconds the design's idea columns hold. It is "[]" for
+// no messages.
+func encodeIdeaMessages(messages []time.Time) (string, error) {
+	seconds := make([]int64, 0, len(messages))
+	for _, message := range messages {
+		seconds = append(seconds, message.Unix())
+	}
+	encoded, err := json.Marshal(seconds)
+	if err != nil {
+		return "", fmt.Errorf("marshal idea messages: %w", err)
+	}
+	return string(encoded), nil
+}
+
+// ideaUnix returns at in unix seconds, or 0 when at is the zero time, which the idea columns hold for no idea.
+func ideaUnix(at time.Time) int64 {
+	if at.IsZero() {
+		return 0
+	}
+	return at.Unix()
+}
+
+// SetDesignIdea replaces the idea of the design with the given id: its text, its messages, the sessions row that wrote
+// it and when it was written. It returns an error that matches ErrNoDesign when no design has the id, and stores
+// nothing then.
+func (s *Store) SetDesignIdea(ctx context.Context, id string, idea DesignIdea) error {
+	return s.write(ctx, func(queries *sqlcgen.Queries) error {
+		if err := requireDesign(ctx, queries, id); err != nil {
+			return err
+		}
+		messages, err := encodeIdeaMessages(idea.Messages)
+		if err != nil {
+			return fmt.Errorf("encode idea of design %s: %w", id, err)
+		}
+		if err = queries.UpdateDesignIdea(ctx, sqlcgen.UpdateDesignIdeaParams{
+			Idea: idea.Text, IdeaMessages: messages, IdeaWriter: idea.Writer, IdeaAt: ideaUnix(idea.At), ID: id,
+		}); err != nil {
+			return fmt.Errorf("update idea of design %s: %w", id, err)
 		}
 		return nil
 	})
@@ -219,12 +287,13 @@ func (s *Store) ProposeContractInDesign(ctx context.Context, designID, id string
 	})
 }
 
-// AddDesignEdge records at the given time that a contract starts after another, both contracts of one design. It
-// returns an error that matches ErrNoDesign when no design has the design id, ErrDesignMember when the contract is not
-// in the design or the after contract is in no design, ErrDesignAcross when the after contract is in another design,
-// and ErrDesignCycle when the edge would close a cycle of starts-after edges, a self edge included. An edge already
-// stored writes nothing and returns nil. It stores nothing on an error.
-func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after string, at time.Time) error {
+// AddDesignEdge records at the given time that a contract starts after another, both contracts of one design, with
+// reason as why. It returns an error that matches ErrNoDesign when no design has the design id, ErrDesignMember when
+// the contract is not in the design or the after contract is in no design, ErrDesignAcross when the after contract is
+// in another design, and ErrDesignCycle when the edge would close a cycle of starts-after edges, a self edge included.
+// An edge already stored has its reason replaced when reason is not empty, and writes nothing when it is empty; either
+// way it returns nil. It stores nothing on an error.
+func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after, reason string, at time.Time) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		if err := requireDesign(ctx, queries, designID); err != nil {
 			return err
@@ -254,19 +323,37 @@ func (s *Store) AddDesignEdge(ctx context.Context, designID, contract, after str
 			return fmt.Errorf("list edges of design %s: %w", designID, err)
 		}
 		if hasDesignEdge(edges, contract, after) {
-			return nil
+			return setDesignEdgeReason(ctx, queries, designID, contract, after, reason)
 		}
 		if path := startsAfterPath(edges, after, contract); path != nil {
 			cycle := append([]string{contract}, path...)
 			return fmt.Errorf("design %s: %s: %w", designID, strings.Join(cycle, " -> "), ErrDesignCycle)
 		}
 		if err = queries.InsertDesignEdge(ctx, sqlcgen.InsertDesignEdgeParams{
-			Design: designID, Contract: contract, After: after, Created: at.Unix(),
+			Design: designID, Contract: contract, After: after, Created: at.Unix(), Reason: reason,
 		}); err != nil {
 			return fmt.Errorf("insert edge of contract %s in design %s: %w", contract, designID, err)
 		}
 		return nil
 	})
+}
+
+// setDesignEdgeReason replaces the reason of the stored edge from contract to after of design designID with reason,
+// and writes nothing when reason is "". It returns an error that names the contract and the design when the write fails.
+func setDesignEdgeReason(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	designID, contract, after, reason string,
+) error {
+	if reason == "" {
+		return nil
+	}
+	if err := queries.SetDesignEdgeReason(ctx, sqlcgen.SetDesignEdgeReasonParams{
+		Reason: reason, Contract: contract, After: after,
+	}); err != nil {
+		return fmt.Errorf("set reason of edge of contract %s in design %s: %w", contract, designID, err)
+	}
+	return nil
 }
 
 // designIDHeld reports whether a design or a contract already holds id, read with queries.
@@ -481,7 +568,7 @@ func readDesigns(ctx context.Context, queries *sqlcgen.Queries) ([]DesignRecord,
 }
 
 // readDesignRows returns the design row with its contracts in position order, each with the contracts it starts after,
-// and its State as DesignState derives it, read with queries.
+// its drafts in the order they were drafted, and its State as DesignState derives it, read with queries.
 func readDesignRows(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.Design) (DesignRecord, error) {
 	members, err := queries.ListDesignContracts(ctx, row.ID)
 	if err != nil {
@@ -491,29 +578,67 @@ func readDesignRows(ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.D
 	if err != nil {
 		return DesignRecord{}, fmt.Errorf("list edges of design %s: %w", row.ID, err)
 	}
+	draftRows, err := queries.ListDesignDrafts(ctx, row.ID)
+	if err != nil {
+		return DesignRecord{}, fmt.Errorf("list drafts of design %s: %w", row.ID, err)
+	}
 	afters := make(map[string][]string)
+	startsAfter := make(map[string][]DesignEdgeReason)
 	for _, edge := range edges {
 		afters[edge.Contract] = append(afters[edge.Contract], edge.After)
+		startsAfter[edge.Contract] = append(
+			startsAfter[edge.Contract], DesignEdgeReason{After: edge.After, Reason: edge.Reason},
+		)
 	}
 	conversation, err := workingConversation(ctx, queries, row.ID, row.Conversation)
+	if err != nil {
+		return DesignRecord{}, err
+	}
+	idea, err := readIdea(row)
 	if err != nil {
 		return DesignRecord{}, err
 	}
 	record := DesignRecord{
 		Design: Design{
 			ID: row.ID, Title: row.Title, Conversation: conversation, Host: row.Host,
-			Created: time.Unix(row.Created, 0),
+			Created: time.Unix(row.Created, 0), Idea: idea,
 		},
 		OfOne: len(members) == 1,
 	}
 	for _, member := range members {
 		record.Contracts = append(record.Contracts, DesignContract{
 			ID: member.Contract, Title: member.Title, Repository: member.Repository, State: member.State,
-			Position: member.Position, After: afters[member.Contract], Epic: member.Epic, EpicPhase: member.EpicPhase,
+			Position: member.Position, After: afters[member.Contract], StartsAfter: startsAfter[member.Contract],
+			Epic: member.Epic, EpicPhase: member.EpicPhase,
 		})
+	}
+	for _, draftRow := range draftRows {
+		draft, convErr := contractDraftOf(draftRow)
+		if convErr != nil {
+			return DesignRecord{}, fmt.Errorf("read draft %s of design %s: %w", draftRow.ID, row.ID, convErr)
+		}
+		record.Drafts = append(record.Drafts, draft)
 	}
 	record.State = DesignState(record)
 	return record, nil
+}
+
+// readIdea returns the idea row holds in its idea columns. A design stored before those columns were added holds the
+// defaults, which read as the zero DesignIdea: its Messages nil and its At the zero time. It returns an error when the
+// stored messages are not a JSON array of unix seconds.
+func readIdea(row sqlcgen.Design) (DesignIdea, error) {
+	var seconds []int64
+	if err := json.Unmarshal([]byte(row.IdeaMessages), &seconds); err != nil {
+		return DesignIdea{}, fmt.Errorf("read idea messages of design %s: %w", row.ID, err)
+	}
+	idea := DesignIdea{Text: row.Idea, Writer: row.IdeaWriter}
+	for _, second := range seconds {
+		idea.Messages = append(idea.Messages, time.Unix(second, 0))
+	}
+	if row.IdeaAt != 0 {
+		idea.At = time.Unix(row.IdeaAt, 0)
+	}
+	return idea, nil
 }
 
 // designOfOne returns the design of one of the design and its only contract, at position 1, with its State as

@@ -202,16 +202,16 @@ private fun answerCall(client: OrreryClient, target: AskTarget, n: Int): Boolean
 }
 
 private fun notNowCall(client: OrreryClient, target: AskTarget): StepCallResult = when (target) {
-    is PaneTarget -> client.notNow("pane", target.id, "", target.questionHash, target.changed)
-    is HeadlessTarget -> client.notNow("headless", target.id, target.requestId, "", 0L)
+    is PaneTarget -> client.notNow("pane", target.id, target.host, "", target.questionHash, target.changed)
+    is HeadlessTarget -> client.notNow("headless", target.id, "", target.requestId, "", 0L)
 }
 
 private fun bringBackCall(client: OrreryClient, target: AskTarget): StepCallResult = when (target) {
-    is PaneTarget -> client.bringBack("pane", target.id, "", target.questionHash, target.changed)
-    is HeadlessTarget -> client.bringBack("headless", target.id, target.requestId, "", 0L)
+    is PaneTarget -> client.bringBack("pane", target.id, target.host, "", target.questionHash, target.changed)
+    is HeadlessTarget -> client.bringBack("headless", target.id, "", target.requestId, "", 0L)
 }
 
 private fun declineCall(client: OrreryClient, target: AskTarget): StepCallResult = when (target) {
-    is PaneTarget -> client.decline("pane", target.id, "", target.questionHash)
-    is HeadlessTarget -> client.decline("headless", target.id, target.requestId, "")
+    is PaneTarget -> client.decline("pane", target.id, target.host, "", target.questionHash)
+    is HeadlessTarget -> client.decline("headless", target.id, "", target.requestId, "")
 }

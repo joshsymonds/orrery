@@ -180,7 +180,7 @@ func TestStatusReportsStoppingHolderAndHeldMemberState(t *testing.T) {
 	awaitAwake(t, b, idle)
 
 	clock.advance(30)
-	if err := b.Hold(t.Context(), held); err != nil {
+	if err := b.Hold(t.Context(), "", held); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
 
@@ -200,7 +200,7 @@ func TestStatusReportsStoppingHolderAndHeldMemberState(t *testing.T) {
 	if idleMember := memberNamed(t, ps, idle); idleMember.Holder != nil {
 		t.Fatalf("free member %s has holder %+v, want none", idle, idleMember.Holder)
 	}
-	wantHolds(t, status, HoldStatus{Member: held, Since: at(30)})
+	wantHolds(t, status, HoldStatus{Host: testHost, Member: held, Since: at(30)})
 }
 
 // TestStatusReportsWaitersOfAPoolInQueueOrder checks two requests waiting for one pool. Each is reported with its
@@ -301,11 +301,11 @@ func TestStatusCountsPositionsOverTheWholeQueue(t *testing.T) {
 func TestStatusReportsOwnerHoldsSortedByMember(t *testing.T) {
 	clock := newStepClock()
 	b := statusBroker(t, openStore(t), clock, nil)
-	if err := b.Hold(t.Context(), "z9"); err != nil {
+	if err := b.Hold(t.Context(), "", "z9"); err != nil {
 		t.Fatalf("Hold z9: %v", err)
 	}
 	clock.advance(5)
-	if err := b.Hold(t.Context(), "m1"); err != nil {
+	if err := b.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold m1: %v", err)
 	}
 
@@ -327,7 +327,12 @@ func TestStatusReportsOwnerHoldsSortedByMember(t *testing.T) {
 	if held.State != Awake || held.Holder != nil || !held.HeldSince.Equal(at(5)) {
 		t.Fatalf("owner-held member = %+v, want awake with no holder, held since %v", held, at(5))
 	}
-	wantHolds(t, status, HoldStatus{Member: "m1", Since: at(5)}, HoldStatus{Member: "z9", Since: at(0)})
+	wantHolds(
+		t,
+		status,
+		HoldStatus{Host: testHost, Member: "m1", Since: at(5)},
+		HoldStatus{Host: testHost, Member: "z9", Since: at(0)},
+	)
 }
 
 // TestStatusReportsRestoredGrantWithItsOriginalSince checks a grant a restart restores. It is reported with the holder it
@@ -398,7 +403,7 @@ func TestStatusReportsRequeuedRestoredRequestSinceItsGrant(t *testing.T) {
 	if grant == nil {
 		t.Fatal("holder got no grant")
 	}
-	if err := first.Hold(t.Context(), "m1"); err != nil {
+	if err := first.Hold(t.Context(), "", "m1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
 	holder.next(t)

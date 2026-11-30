@@ -154,7 +154,10 @@ test("ContractPage: each open decision draws as a question's block: its question
           ["Alerts never", ""],
         ],
       );
-      assert.equal(one(thread, ".inote:last-child").textContent, "Say your answer to D1 in the conversation.");
+      assert.ok(
+        thread.querySelector('input[aria-label="answer D1"]') !== null,
+        "the open decision's thread draws its way to answer",
+      );
     },
   ));
 

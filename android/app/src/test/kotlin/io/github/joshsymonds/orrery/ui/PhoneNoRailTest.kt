@@ -183,13 +183,17 @@ class PhoneNoRailTest {
         }
     }
 
-    /** The design's tab is drawn with its title, and its well with each of [kids] under it. */
+    /**
+     * The design's tab is drawn with its short name and its summary with its title (D22: the tab holds the id past its last
+     * slash, the summary under it the title), and its well with each of [kids] under it.
+     */
     private fun assertDesignDrawnInFull(designId: String, title: String, kids: List<String>) {
         composeRule.onNodeWithTag("design-tab:$designId", useUnmergedTree = true).assertExists()
         composeRule.onNode(
-            hasText(title) and hasAnyAncestor(hasTestTag("design-tab:$designId")),
+            hasText(designId.substringAfterLast('/')) and hasAnyAncestor(hasTestTag("design-tab:$designId")),
             useUnmergedTree = true,
         ).assertExists()
+        composeRule.onNode(hasText(title) and hasTestTag("design-summary:$designId"), useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("design-well:$designId", useUnmergedTree = true).assertExists()
         for (key in kids) {
             composeRule.onNode(

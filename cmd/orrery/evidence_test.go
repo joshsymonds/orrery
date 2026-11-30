@@ -28,13 +28,14 @@ import (
 const fakeRefusal = "fake evidence refused the request"
 
 // fakeEvidence is an in-process Evidence service for the evidence tests. It records each call as its arguments and
-// answers with run, runs and data. Its calls take the codes in refusals in order: a call whose code is not 0 is refused
-// with it, and a call past the end of refusals is answered.
+// answers with run, runs, data and captures. Its calls take the codes in refusals in order: a call whose code is not 0
+// is refused with it, and a call past the end of refusals is answered.
 type fakeEvidence struct {
 	run      *v1.EvidenceRun
 	runs     []*v1.EvidenceRun
 	data     []byte
 	capture  string
+	captures []string
 	refusals []connect.Code
 
 	mu    sync.Mutex
@@ -123,6 +124,32 @@ func (f *fakeEvidence) AttachEvidence(
 		return nil, err
 	}
 	return connect.NewResponse(&v1.AttachEvidenceResponse{Runs: f.runs}), nil
+}
+
+// ListCaptures implements enginev1connect.EvidenceHandler. It records the listing at the commit, and answers with
+// captures.
+func (f *fakeEvidence) ListCaptures(
+	_ context.Context,
+	req *connect.Request[v1.ListCapturesRequest],
+) (*connect.Response[v1.ListCapturesResponse], error) {
+	if err := f.answer(fmt.Sprintf("captures commit=%q", req.Msg.GetCommit())); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1.ListCapturesResponse{Captures: f.captures}), nil
+}
+
+// LeaveEvidence implements enginev1connect.EvidenceHandler. It records the leave with the caller session its header
+// names, and answers with runs.
+func (f *fakeEvidence) LeaveEvidence(
+	_ context.Context,
+	req *connect.Request[v1.LeaveEvidenceRequest],
+) (*connect.Response[v1.LeaveEvidenceResponse], error) {
+	call := fmt.Sprintf("leave session=%q briefs=%q reason=%q",
+		req.Header().Get(protocol.HeaderSession), req.Msg.GetBriefs(), req.Msg.GetReason())
+	if err := f.answer(call); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&v1.LeaveEvidenceResponse{Runs: f.runs}), nil
 }
 
 // serveEvidence serves fake as Evidence on the session socket beside a daemon socket in a temporary directory. It

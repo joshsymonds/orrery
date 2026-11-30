@@ -134,6 +134,12 @@ function liveTone(detail: EpicsGetResponse): WordTone {
   return allLimited(detail) ? "quiet" : "live";
 }
 
+// releasedWordsOf is the words of an epic that released, or of a design's contract whose epic did: "released", and the
+// release tag its epic holds after it, exactly as stored, when it holds one.
+export function releasedWordsOf(releaseTag: string): string {
+  return releaseTag === "" ? "released" : `released ${releaseTag}`;
+}
+
 // The state word and tone of an orreryd epic, without its time.
 function orrerydPill(detail: EpicsGetResponse): Pill {
   if (detail.paused) {
@@ -158,7 +164,7 @@ function orrerydPill(detail: EpicsGetResponse): Pill {
     case "stopped":
       return { word: "stopped", tone: "bad" };
     case "released":
-      return { word: "released", tone: "ok" };
+      return { word: releasedWordsOf(detail.epic?.releaseTag ?? ""), tone: "ok" };
     case "done":
       return { word: "done", tone: "ok" };
     case "ended_with_gaps":

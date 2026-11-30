@@ -13,6 +13,7 @@ import type {
   DesignLedgerItem,
   DesignLogLine,
   DesignQuestion,
+  DesignRowRef,
   DesignStage,
   DesignStep,
   DesignsGetResponse,
@@ -63,6 +64,20 @@ export function listWords(names: readonly string[]): string {
 // clockOf is a step's running clock at now: m:ss from when it started.
 export function clockOf(step: DesignStep, now: number): string {
   return elapsed(now - Number(step.created));
+}
+
+// stepReadsWords is what a step read, as a steelman pass line says it once the pass returned (round 8's passline): the
+// drafts it read, "the two drafts: change-feed and office-alerts", or each contract with the version it read,
+// "change-feed v2 and office-alerts", a draft by its short name alone. Empty when the record holds no reads for it.
+export function stepReadsWords(step: DesignStep): string {
+  if (step.reads.length === 0) {
+    return "";
+  }
+  const names = step.reads.map((read) => (read.version === 0n ? contractSlug(read.contract) : `${contractSlug(read.contract)} v${read.version}`));
+  if (step.reads.some((read) => read.version !== 0n)) {
+    return listWords(names);
+  }
+  return names.length === 1 ? `the draft ${names[0]}` : `the ${countWord(names.length)} drafts: ${listWords(names)}`;
 }
 
 // ---------- the research steps ----------
@@ -351,6 +366,22 @@ export function closureItemsOf(stage: DesignStage): DesignLedgerItem[] {
   return stage.ledger.filter((item) => item.origin === "closure");
 }
 
+// AffectsGroup is the rows a finding affects in one contract.
+export interface AffectsGroup {
+  contract: string;
+  rows: string[];
+}
+
+// affectsGroupsOf groups the rows an item affects by their contract: each contract once, in the order the rows first name
+// it, with its rows in the order they are given.
+export function affectsGroupsOf(rows: readonly DesignRowRef[]): AffectsGroup[] {
+  const groups = new Map<string, string[]>();
+  for (const { contract, row } of rows) {
+    groups.set(contract, [...(groups.get(contract) ?? []), row]);
+  }
+  return [...groups].map(([contract, ids]) => ({ contract, rows: ids }));
+}
+
 // waitingFindingsOf are the findings that wait on the owner: open in a ledger that is not frozen.
 export function waitingFindingsOf(stage: DesignStage): DesignLedgerItem[] {
   return stage.frozen ? [] : stage.ledger.filter((item) => item.disposition === "open");
@@ -550,15 +581,17 @@ export function standOf(
   return { key, words, tone: look.tone, node: look.node, blocker };
 }
 
-// AfterChip is one contract a contract starts after: its name, and whether that line is met (it released) or broken (it
-// will not release).
+// AfterChip is one contract a contract starts after: its name, the reason it starts after it ("" when none is given), and
+// whether that line is met (it released) or broken (it will not release).
 export interface AfterChip {
   id: string;
   name: string;
+  reason: string;
   met: boolean;
   broken: boolean;
 }
 
+// afterChipsOf is what a contract starts after, as chips in its after's order, each with the reason its startsAfter gives.
 export function afterChipsOf(
   contract: DesignContract,
   contracts: readonly DesignContract[],
@@ -567,7 +600,8 @@ export function afterChipsOf(
   return contract.after.map((id) => {
     const predecessor = contracts.find((candidate) => candidate.id === id);
     const key = predecessor === undefined ? "proposed" : standKeyOf(predecessor, gets.get(predecessor.id));
-    return { id, name: contractSlug(id), met: key === "released", broken: brokenStands.includes(key) };
+    const reason = contract.startsAfter.find((starts) => starts.after === id)?.reason ?? "";
+    return { id, name: contractSlug(id), reason, met: key === "released", broken: brokenStands.includes(key) };
   });
 }
 

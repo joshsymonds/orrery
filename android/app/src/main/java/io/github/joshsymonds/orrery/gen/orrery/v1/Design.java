@@ -24,6 +24,10 @@ public  final class Design extends
     conversation_ = "";
     state_ = "";
     contracts_ = emptyProtobufList();
+    idea_ = "";
+    ideaMessages_ = emptyLongList();
+    ideaWriter_ = "";
+    drafts_ = emptyProtobufList();
   }
   public static final int ID_FIELD_NUMBER = 1;
   private java.lang.String id_;
@@ -505,6 +509,431 @@ public  final class Design extends
   private void removeContracts(int index) {
     ensureContractsIsMutable();
     contracts_.remove(index);
+  }
+
+  public static final int IDEA_FIELD_NUMBER = 8;
+  private java.lang.String idea_;
+  /**
+   * <pre>
+   * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+   * recorded, and for a design of one.
+   * </pre>
+   *
+   * <code>string idea = 8 [json_name = "idea"];</code>
+   * @return The idea.
+   */
+  @java.lang.Override
+  public java.lang.String getIdea() {
+    return idea_;
+  }
+  /**
+   * <pre>
+   * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+   * recorded, and for a design of one.
+   * </pre>
+   *
+   * <code>string idea = 8 [json_name = "idea"];</code>
+   * @return The bytes for idea.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getIdeaBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(idea_);
+  }
+  /**
+   * <pre>
+   * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+   * recorded, and for a design of one.
+   * </pre>
+   *
+   * <code>string idea = 8 [json_name = "idea"];</code>
+   * @param value The idea to set.
+   */
+  private void setIdea(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    idea_ = value;
+  }
+  /**
+   * <pre>
+   * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+   * recorded, and for a design of one.
+   * </pre>
+   *
+   * <code>string idea = 8 [json_name = "idea"];</code>
+   */
+  private void clearIdea() {
+
+    idea_ = getDefaultInstance().getIdea();
+  }
+  /**
+   * <pre>
+   * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+   * recorded, and for a design of one.
+   * </pre>
+   *
+   * <code>string idea = 8 [json_name = "idea"];</code>
+   * @param value The bytes for idea to set.
+   */
+  private void setIdeaBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    idea_ = value.toStringUtf8();
+
+  }
+
+  public static final int IDEA_MESSAGES_FIELD_NUMBER = 9;
+  private com.google.protobuf.Internal.LongList ideaMessages_;
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   * @return A list containing the ideaMessages.
+   */
+  @java.lang.Override
+  public java.util.List<java.lang.Long>
+      getIdeaMessagesList() {
+    return ideaMessages_;
+  }
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   * @return The count of ideaMessages.
+   */
+  @java.lang.Override
+  public int getIdeaMessagesCount() {
+    return ideaMessages_.size();
+  }
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   * @param index The index of the element to return.
+   * @return The ideaMessages at the given index.
+   */
+  @java.lang.Override
+  public long getIdeaMessages(int index) {
+    return ideaMessages_.getLong(index);
+  }
+  private int ideaMessagesMemoizedSerializedSize = -1;
+  private void ensureIdeaMessagesIsMutable() {
+    com.google.protobuf.Internal.LongList tmp = ideaMessages_;
+    if (!tmp.isModifiable()) {
+      ideaMessages_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   * @param index The index to set the value at.
+   * @param value The ideaMessages to set.
+   */
+  private void setIdeaMessages(
+      int index, long value) {
+    ensureIdeaMessagesIsMutable();
+    ideaMessages_.setLong(index, value);
+  }
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   * @param value The ideaMessages to add.
+   */
+  private void addIdeaMessages(long value) {
+    ensureIdeaMessagesIsMutable();
+    ideaMessages_.addLong(value);
+  }
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   * @param values The ideaMessages to add.
+   */
+  private void addAllIdeaMessages(
+      java.lang.Iterable<? extends java.lang.Long> values) {
+    ensureIdeaMessagesIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, ideaMessages_);
+  }
+  /**
+   * <pre>
+   * The unix seconds of the owner's messages the idea came from.
+   * </pre>
+   *
+   * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+   */
+  private void clearIdeaMessages() {
+    ideaMessages_ = emptyLongList();
+  }
+
+  public static final int IDEA_WRITER_FIELD_NUMBER = 10;
+  private java.lang.String ideaWriter_;
+  /**
+   * <pre>
+   * The sessions row id of the session that wrote the idea.
+   * </pre>
+   *
+   * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+   * @return The ideaWriter.
+   */
+  @java.lang.Override
+  public java.lang.String getIdeaWriter() {
+    return ideaWriter_;
+  }
+  /**
+   * <pre>
+   * The sessions row id of the session that wrote the idea.
+   * </pre>
+   *
+   * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+   * @return The bytes for ideaWriter.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getIdeaWriterBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(ideaWriter_);
+  }
+  /**
+   * <pre>
+   * The sessions row id of the session that wrote the idea.
+   * </pre>
+   *
+   * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+   * @param value The ideaWriter to set.
+   */
+  private void setIdeaWriter(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    ideaWriter_ = value;
+  }
+  /**
+   * <pre>
+   * The sessions row id of the session that wrote the idea.
+   * </pre>
+   *
+   * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+   */
+  private void clearIdeaWriter() {
+
+    ideaWriter_ = getDefaultInstance().getIdeaWriter();
+  }
+  /**
+   * <pre>
+   * The sessions row id of the session that wrote the idea.
+   * </pre>
+   *
+   * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+   * @param value The bytes for ideaWriter to set.
+   */
+  private void setIdeaWriterBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    ideaWriter_ = value.toStringUtf8();
+
+  }
+
+  public static final int IDEA_TIME_FIELD_NUMBER = 11;
+  private long ideaTime_;
+  /**
+   * <pre>
+   * The unix seconds the idea was written.
+   * </pre>
+   *
+   * <code>int64 idea_time = 11 [json_name = "ideaTime"];</code>
+   * @return The ideaTime.
+   */
+  @java.lang.Override
+  public long getIdeaTime() {
+    return ideaTime_;
+  }
+  /**
+   * <pre>
+   * The unix seconds the idea was written.
+   * </pre>
+   *
+   * <code>int64 idea_time = 11 [json_name = "ideaTime"];</code>
+   * @param value The ideaTime to set.
+   */
+  private void setIdeaTime(long value) {
+    
+    ideaTime_ = value;
+  }
+  /**
+   * <pre>
+   * The unix seconds the idea was written.
+   * </pre>
+   *
+   * <code>int64 idea_time = 11 [json_name = "ideaTime"];</code>
+   */
+  private void clearIdeaTime() {
+
+    ideaTime_ = 0L;
+  }
+
+  public static final int DRAFTS_FIELD_NUMBER = 12;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft> drafts_;
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft> getDraftsList() {
+    return drafts_;
+  }
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraftOrBuilder> 
+      getDraftsOrBuilderList() {
+    return drafts_;
+  }
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  @java.lang.Override
+  public int getDraftsCount() {
+    return drafts_.size();
+  }
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft getDrafts(int index) {
+    return drafts_.get(index);
+  }
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraftOrBuilder getDraftsOrBuilder(
+      int index) {
+    return drafts_.get(index);
+  }
+  private void ensureDraftsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft> tmp = drafts_;
+    if (!tmp.isModifiable()) {
+      drafts_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  private void setDrafts(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft value) {
+    java.util.Objects.requireNonNull(value);
+    ensureDraftsIsMutable();
+    drafts_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  private void addDrafts(io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft value) {
+    java.util.Objects.requireNonNull(value);
+    ensureDraftsIsMutable();
+    drafts_.add(value);
+  }
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  private void addDrafts(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft value) {
+    java.util.Objects.requireNonNull(value);
+    ensureDraftsIsMutable();
+    drafts_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  private void addAllDrafts(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft> values) {
+    ensureDraftsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, drafts_);
+  }
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  private void clearDrafts() {
+    drafts_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+   * are apart from contracts.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+   */
+  private void removeDrafts(int index) {
+    ensureDraftsIsMutable();
+    drafts_.remove(index);
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.Design parseFrom(
@@ -1114,6 +1543,448 @@ public  final class Design extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+     * recorded, and for a design of one.
+     * </pre>
+     *
+     * <code>string idea = 8 [json_name = "idea"];</code>
+     * @return The idea.
+     */
+    @java.lang.Override
+    public java.lang.String getIdea() {
+      return instance.getIdea();
+    }
+    /**
+     * <pre>
+     * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+     * recorded, and for a design of one.
+     * </pre>
+     *
+     * <code>string idea = 8 [json_name = "idea"];</code>
+     * @return The bytes for idea.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getIdeaBytes() {
+      return instance.getIdeaBytes();
+    }
+    /**
+     * <pre>
+     * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+     * recorded, and for a design of one.
+     * </pre>
+     *
+     * <code>string idea = 8 [json_name = "idea"];</code>
+     * @param value The idea to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIdea(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setIdea(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+     * recorded, and for a design of one.
+     * </pre>
+     *
+     * <code>string idea = 8 [json_name = "idea"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIdea() {
+      copyOnWrite();
+      instance.clearIdea();
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+     * recorded, and for a design of one.
+     * </pre>
+     *
+     * <code>string idea = 8 [json_name = "idea"];</code>
+     * @param value The bytes for idea to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIdeaBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setIdeaBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The unix seconds of the owner's messages the idea came from.
+     * </pre>
+     *
+     * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+     * @return A list containing the ideaMessages.
+     */
+    @java.lang.Override
+    public java.util.List<java.lang.Long>
+        getIdeaMessagesList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getIdeaMessagesList());
+    }
+    /**
+     * <pre>
+     * The unix seconds of the owner's messages the idea came from.
+     * </pre>
+     *
+     * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+     * @return The count of ideaMessages.
+     */
+    @java.lang.Override
+    public int getIdeaMessagesCount() {
+      return instance.getIdeaMessagesCount();
+    }
+    /**
+     * <pre>
+     * The unix seconds of the owner's messages the idea came from.
+     * </pre>
+     *
+     * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+     * @param index The index of the element to return.
+     * @return The ideaMessages at the given index.
+     */
+    @java.lang.Override
+    public long getIdeaMessages(int index) {
+      return instance.getIdeaMessages(index);
+    }
+    /**
+     * <pre>
+     * The unix seconds of the owner's messages the idea came from.
+     * </pre>
+     *
+     * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+     * @param value The ideaMessages to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIdeaMessages(
+        int index, long value) {
+      copyOnWrite();
+      instance.setIdeaMessages(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The unix seconds of the owner's messages the idea came from.
+     * </pre>
+     *
+     * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+     * @param value The ideaMessages to add.
+     * @return This builder for chaining.
+     */
+    public Builder addIdeaMessages(long value) {
+      copyOnWrite();
+      instance.addIdeaMessages(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The unix seconds of the owner's messages the idea came from.
+     * </pre>
+     *
+     * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+     * @param values The ideaMessages to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllIdeaMessages(
+        java.lang.Iterable<? extends java.lang.Long> values) {
+      copyOnWrite();
+      instance.addAllIdeaMessages(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The unix seconds of the owner's messages the idea came from.
+     * </pre>
+     *
+     * <code>repeated int64 idea_messages = 9 [json_name = "ideaMessages"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIdeaMessages() {
+      copyOnWrite();
+      instance.clearIdeaMessages();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The sessions row id of the session that wrote the idea.
+     * </pre>
+     *
+     * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+     * @return The ideaWriter.
+     */
+    @java.lang.Override
+    public java.lang.String getIdeaWriter() {
+      return instance.getIdeaWriter();
+    }
+    /**
+     * <pre>
+     * The sessions row id of the session that wrote the idea.
+     * </pre>
+     *
+     * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+     * @return The bytes for ideaWriter.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getIdeaWriterBytes() {
+      return instance.getIdeaWriterBytes();
+    }
+    /**
+     * <pre>
+     * The sessions row id of the session that wrote the idea.
+     * </pre>
+     *
+     * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+     * @param value The ideaWriter to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIdeaWriter(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setIdeaWriter(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The sessions row id of the session that wrote the idea.
+     * </pre>
+     *
+     * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIdeaWriter() {
+      copyOnWrite();
+      instance.clearIdeaWriter();
+      return this;
+    }
+    /**
+     * <pre>
+     * The sessions row id of the session that wrote the idea.
+     * </pre>
+     *
+     * <code>string idea_writer = 10 [json_name = "ideaWriter"];</code>
+     * @param value The bytes for ideaWriter to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIdeaWriterBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setIdeaWriterBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The unix seconds the idea was written.
+     * </pre>
+     *
+     * <code>int64 idea_time = 11 [json_name = "ideaTime"];</code>
+     * @return The ideaTime.
+     */
+    @java.lang.Override
+    public long getIdeaTime() {
+      return instance.getIdeaTime();
+    }
+    /**
+     * <pre>
+     * The unix seconds the idea was written.
+     * </pre>
+     *
+     * <code>int64 idea_time = 11 [json_name = "ideaTime"];</code>
+     * @param value The ideaTime to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIdeaTime(long value) {
+      copyOnWrite();
+      instance.setIdeaTime(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The unix seconds the idea was written.
+     * </pre>
+     *
+     * <code>int64 idea_time = 11 [json_name = "ideaTime"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIdeaTime() {
+      copyOnWrite();
+      instance.clearIdeaTime();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft> getDraftsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getDraftsList());
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    @java.lang.Override
+    public int getDraftsCount() {
+      return instance.getDraftsCount();
+    }/**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft getDrafts(int index) {
+      return instance.getDrafts(index);
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    public Builder setDrafts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft value) {
+      copyOnWrite();
+      instance.setDrafts(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    public Builder setDrafts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft.Builder builderForValue) {
+      copyOnWrite();
+      instance.setDrafts(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    public Builder addDrafts(io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft value) {
+      copyOnWrite();
+      instance.addDrafts(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    public Builder addDrafts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft value) {
+      copyOnWrite();
+      instance.addDrafts(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    public Builder addDrafts(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft.Builder builderForValue) {
+      copyOnWrite();
+      instance.addDrafts(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    public Builder addDrafts(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft.Builder builderForValue) {
+      copyOnWrite();
+      instance.addDrafts(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    public Builder addAllDrafts(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft> values) {
+      copyOnWrite();
+      instance.addAllDrafts(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    public Builder clearDrafts() {
+      copyOnWrite();
+      instance.clearDrafts();
+      return this;
+    }
+    /**
+     * <pre>
+     * The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+     * are apart from contracts.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDraft drafts = 12 [json_name = "drafts"];</code>
+     */
+    public Builder removeDrafts(int index) {
+      copyOnWrite();
+      instance.removeDrafts(index);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.Design)
   }
   @java.lang.Override
@@ -1138,10 +2009,17 @@ public  final class Design extends
             "state_",
             "contracts_",
             io.github.joshsymonds.orrery.gen.orrery.v1.DesignContract.class,
+            "idea_",
+            "ideaMessages_",
+            "ideaWriter_",
+            "ideaTime_",
+            "drafts_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.DesignDraft.class,
           };
           java.lang.String info =
-              "\u0000\u0007\u0000\u0000\u0001\u0007\u0007\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
-              "\u0003\u0208\u0004\u0002\u0005\u0007\u0006\u0208\u0007\u001b";
+              "\u0000\f\u0000\u0000\u0001\f\f\u0000\u0003\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
+              "\u0004\u0002\u0005\u0007\u0006\u0208\u0007\u001b\b\u0208\t%\n\u0208\u000b\u0002\f" +
+              "\u001b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

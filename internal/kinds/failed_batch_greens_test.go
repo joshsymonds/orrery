@@ -77,7 +77,7 @@ func batchCapture(run, id string, passed bool) store.EvidenceRun {
 func unattachedCapture(run, id string) store.EvidenceRun {
 	return store.EvidenceRun{
 		ID: store.NodeWorkID(run, 1, "capture "+id), Item: id, Phase: evidence.PhaseGreen, State: runEnded,
-		NotCaptured: "left without a capture by its gatherer: no command shows it",
+		NotCaptured: "left by evidence gatherer 4b1d7e2a9c3f: no capture of R2 was attached",
 	}
 }
 

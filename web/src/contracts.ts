@@ -524,23 +524,25 @@ function tallyWord(word: string): string {
   return word.startsWith("waits") ? "waits" : word;
 }
 
-// AfterChip is one contract another starts after: its short name, its reason when one is known, and whether the wait is
-// met (its epic shipped) or broken (it will not ship).
+// AfterChip is one contract another starts after: its short name, the reason it starts after it ("" when none is given),
+// and whether the wait is met (its epic shipped) or broken (it will not ship).
 export interface AfterChip {
   id: string;
   name: string;
+  reason: string;
   met: boolean;
   broken: boolean;
 }
 
-// afterChipsOf is what a contract of a design starts after, as chips in its after's order. A contract the design does
-// not hold is named by its id, neither met nor broken.
+// afterChipsOf is what a contract of a design starts after, as chips in its after's order, each with the reason its
+// startsAfter gives. A contract the design does not hold is named by its id, neither met nor broken.
 export function afterChipsOf(contract: DesignContract, design: Design): AfterChip[] {
   return contract.after.map((id) => {
     const predecessor = design.contracts.find((candidate) => candidate.id === id);
     return {
       id,
       name: contractSlug(id),
+      reason: contract.startsAfter.find((starts) => starts.after === id)?.reason ?? "",
       met: predecessor !== undefined && shippedPhases.includes(predecessor.epicPhase),
       broken: predecessor !== undefined && lost(predecessor),
     };

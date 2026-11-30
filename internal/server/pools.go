@@ -51,13 +51,16 @@ func (p poolsServer) Status(
 	return connect.NewResponse(poolsStatusMessage(status)), nil
 }
 
-// Hold forwards a hold of the member to the engine.
+// Hold forwards a hold of the member of the host the request names to the engine. A request that names no host holds
+// the member of orreryd's own host, since serve's calls come from orreryd's machine.
 func (p poolsServer) Hold(
 	ctx context.Context,
 	req *connect.Request[orreryv1.PoolsHoldRequest],
 ) (*connect.Response[orreryv1.PoolsHoldResponse], error) {
 	err := p.forward(ctx, func(ctx context.Context, engine enginev1connect.PoolsClient) error {
-		_, err := engine.Hold(ctx, connect.NewRequest(&enginev1.PoolsHoldRequest{Member: req.Msg.GetMember()}))
+		_, err := engine.Hold(ctx, connect.NewRequest(&enginev1.PoolsHoldRequest{
+			Member: req.Msg.GetMember(), Host: req.Msg.GetHost(),
+		}))
 		return wrapEngine("pools hold", err)
 	})
 	if err != nil {
@@ -66,13 +69,15 @@ func (p poolsServer) Hold(
 	return connect.NewResponse(&orreryv1.PoolsHoldResponse{}), nil
 }
 
-// Free forwards a free of the member to the engine.
+// Free forwards a free of the member of the host the request names to the engine, as Hold does.
 func (p poolsServer) Free(
 	ctx context.Context,
 	req *connect.Request[orreryv1.PoolsFreeRequest],
 ) (*connect.Response[orreryv1.PoolsFreeResponse], error) {
 	err := p.forward(ctx, func(ctx context.Context, engine enginev1connect.PoolsClient) error {
-		_, err := engine.Free(ctx, connect.NewRequest(&enginev1.PoolsFreeRequest{Member: req.Msg.GetMember()}))
+		_, err := engine.Free(ctx, connect.NewRequest(&enginev1.PoolsFreeRequest{
+			Member: req.Msg.GetMember(), Host: req.Msg.GetHost(),
+		}))
 		return wrapEngine("pools free", err)
 	})
 	if err != nil {
@@ -107,7 +112,10 @@ func poolsStatusMessage(status *enginev1.PoolsStatusResponse) *orreryv1.PoolsSta
 	}
 	holds := make([]*orreryv1.PoolHold, 0, len(status.GetHolds()))
 	for _, hold := range status.GetHolds() {
-		holds = append(holds, &orreryv1.PoolHold{Member: hold.GetMember(), Since: hold.GetSince()})
+		holds = append(
+			holds,
+			&orreryv1.PoolHold{Member: hold.GetMember(), Since: hold.GetSince(), Host: hold.GetHost()},
+		)
 	}
 	return &orreryv1.PoolsStatusResponse{Pools: pools, Holds: holds}
 }
@@ -128,7 +136,9 @@ func poolStatusMessage(pool *enginev1.PoolStatus) *orreryv1.PoolStatus {
 			Since:    waiter.GetSince(),
 		})
 	}
-	return &orreryv1.PoolStatus{Name: pool.GetName(), Cap: pool.GetCap(), Members: members, Waiters: waiters}
+	return &orreryv1.PoolStatus{
+		Name: pool.GetName(), Host: pool.GetHost(), Cap: pool.GetCap(), Members: members, Waiters: waiters,
+	}
 }
 
 // poolMemberMessage returns the phone answer for one member, its holder left unset when no grant holds it.

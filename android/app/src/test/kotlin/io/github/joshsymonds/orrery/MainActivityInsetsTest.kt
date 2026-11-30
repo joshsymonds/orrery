@@ -58,15 +58,14 @@ private const val PANE_ROW_TAG = "convo:pane:example-host:%1"
 private const val HEAD_TAG = "head"
 private const val HEAD_TITLE_TAG = "head-title"
 private const val HEAD_TEXT_TAG = "head-text"
-private const val BAND_GOAL_TAG = "band-goal"
-private const val BAND_HIDE_TAG = "band-hide"
-private const val HOST_LABEL_TAG = "host-label"
-private const val COMPACT_HEAD_TAG = "compact-head"
+private const val MACHINE_BAND_TAG = "machine-band"
+private const val HEAD_MORE_TAG = "head-more"
+private const val MENU_HIDE_TAG = "head-menu-hide"
 private const val HOST_PATH = "/orrery.v1.Host/Status"
 private const val EPICS_GET_PATH = "/orrery.v1.Epics/Get"
 private const val PANE_ORRERY_ID = "synthetic-orrery-id"
 private const val EPIC_ID = "example-repo/rota-export"
-private const val EPIC_LINE_TAG = "band-line:$EPIC_ID"
+private const val EPIC_LINK_TAG = "work-link:epic:$EPIC_ID"
 private const val STATUS_LINE_TAG = "dock-state"
 private const val DOCK_TAG = "dock"
 private const val DOCK_TRAY_TAG = "dock-tray"
@@ -82,17 +81,20 @@ private const val SESSION_GOAL = "synthetic goal"
 private const val REPLY_TEXT = "synthetic reply"
 private const val WAITING_TEXT = "synthetic waiting message"
 private const val QUEUED_TEXT = "synthetic queued prompt"
-/** The open header's parts: the title row, its host's label, the goal and an ask line. Each draws with the keyboard down. */
+/**
+ * The open header's parts (round 8, D7 and D9): the title row with the steered epic's work link, and the machine's band,
+ * which names the host the title row's label once named. The goal and the ask lines are gone. Each draws with the keyboard
+ * down.
+ */
 private val OPEN_HEADER = listOf(
     HEAD_TAG,
     HEAD_TITLE_TAG,
     HEAD_TEXT_TAG,
-    HOST_LABEL_TAG,
-    BAND_GOAL_TAG,
-    EPIC_LINE_TAG,
+    MACHINE_BAND_TAG,
+    EPIC_LINK_TAG,
 )
-/** The header folded to its line: the title row and the folded line. Each draws with the keyboard down. */
-private val FOLDED_HEADER = listOf(HEAD_TAG, HEAD_TITLE_TAG, HEAD_TEXT_TAG, COMPACT_HEAD_TAG)
+/** The header folded (round 8, audit 1 H2): the title row alone, with no line under it. Each draws with the keyboard down. */
+private val FOLDED_HEADER = listOf(HEAD_TAG, HEAD_TITLE_TAG, HEAD_TEXT_TAG)
 private const val PANE_GOAL = "synthetic pane goal"
 private val CONVERSATION_RESPONSE: ConversationResponse = ConversationResponse.newBuilder()
     .setOrigin("synthetic origin")
@@ -245,7 +247,7 @@ class MainActivityInsetsTest {
         server.respond(HOST_PATH, HOST_BODY)
     }
 
-    /** One live epic, [EPIC_ID], steered by [steering] with an open question: its band line asks and its tile draws. */
+    /** One live epic, [EPIC_ID], steered by [steering] with an open question: its work link draws in the head. */
     private fun serveAskingEpic(steering: String) {
         val epic = Epic.newBuilder()
             .setId(EPIC_ID)
@@ -311,10 +313,11 @@ class MainActivityInsetsTest {
         }
     }
 
-    /** Folds the open header with the band's hide control, once the band has drawn it. */
+    /** Folds the open header with More's Hide the header (round 8, audit 1 H13: no row of the head carries a hide control). */
     private fun foldHeader() {
-        assertDrawn(listOf(BAND_HIDE_TAG))
-        composeRule.onNodeWithTag(BAND_HIDE_TAG, useUnmergedTree = true).performClick()
+        assertDrawn(listOf(HEAD_MORE_TAG))
+        composeRule.onNodeWithTag(HEAD_MORE_TAG, useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag(MENU_HIDE_TAG, useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
     }
 

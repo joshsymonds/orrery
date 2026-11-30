@@ -67,6 +67,7 @@ private const val STATE_BROKEN = "broken"
 private const val STATE_UNREACHABLE = "unreachable"
 private const val UNSEEN_WORDS = "new since you looked"
 private const val CONTRACT_WORDS = "contract"
+private const val CONTRACT_PROPOSED = "proposed"
 
 /** Semantics key: the colour a state glyph is drawn in, on the glyph's node. */
 internal val GlyphColourKey = SemanticsPropertyKey<Color>("GlyphColour")
@@ -143,8 +144,9 @@ private const val FOLD_OPEN = "open"
 private const val FOLD_SHUT = "shut"
 
 /**
- * The fold line of a conversation's folded ended epics: their count in words, as a button whose state is open or shut.
- * A tap calls [onFold]. The epics it folds draw under the row, so the line itself is not indented.
+ * The fold line of a conversation's folded ended epics: a chevron that says whether it is open or shut, then their count
+ * in words, as a button whose state is open or shut. A tap calls [onFold]. The epics it folds draw under the row, so the
+ * line itself is not indented.
  */
 @Composable
 internal fun FoldLine(convo: Convo, open: Boolean, onFold: () -> Unit) {
@@ -155,20 +157,30 @@ internal fun FoldLine(convo: Convo, open: Boolean, onFold: () -> Unit) {
             .semantics { stateDescription = if (open) FOLD_OPEN else FOLD_SHUT }
             .clickable(role = Role.Button, onClick = onFold)
             .padding(vertical = OrreryTokens.Space.four),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        GlyphIcon(
+            if (open) Glyph.CHEVRON_DOWN else Glyph.CHEVRON_RIGHT,
+            OrreryTokens.Ink.three,
+            Modifier.testTag("fold-chevron:${convo.key}"),
+        )
         Text("${convo.folded.size} ended", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
     }
 }
 
+// A conversation's row. A row at rest whose design has questions open is drawn waiting, since the questions are asked in
+// it (asksThroughDesign): its glyph, its one line and its colour are a waiting row's.
 @Composable
 private fun ConvoLine(
     convo: Convo,
-    pane: Pane,
+    listed: Pane,
     now: Long,
     onOpen: (String) -> Unit,
     onLongPress: (SheetRow) -> Unit,
     moving: Boolean,
 ) {
+    val pane = drawnPaneOf(convo, listed)
     val unseen = pane.unread()
     Row(
         modifier = Modifier
@@ -176,7 +188,7 @@ private fun ConvoLine(
             .testTag("convo:${convo.key}")
             .then(if (moving) Modifier.semantics { this.moving = true } else Modifier)
             .arrival(moving)
-            .combinedClickable(onClick = { onOpen(convo.key) }, onLongClick = { onLongPress(SheetRow.Conversation(pane)) })
+            .combinedClickable(onClick = { onOpen(convo.key) }, onLongClick = { onLongPress(SheetRow.Conversation(listed)) })
             .padding(vertical = OrreryTokens.Space.eight),
         horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
         verticalAlignment = Alignment.Top,
@@ -195,7 +207,7 @@ private fun ConvoLine(
             )
             if (keepsOneLine(pane)) {
                 Text(
-                    convoLineText(convo, now),
+                    convoLineText(convo.copy(pane = pane), now),
                     style = OrreryTokens.Type.small,
                     color = if (pane.state == STATE_WAITING && !pane.unreachable) {
                         OrreryTokens.Role.attention
@@ -225,15 +237,26 @@ private fun ConvoLine(
     }
 }
 
-// A row keeps today's one second line when its host does not answer, its pane is unbound, it waits on you, it failed, or
-// it runs a tool. Every other row draws its stored conversation summary as its second line instead.
-private fun keepsOneLine(pane: Pane): Boolean =
+/**
+ * The pane a conversation's row draws: its listed pane, read as waiting while its design asks through it
+ * ([asksThroughDesign]).
+ */
+internal fun drawnPaneOf(convo: Convo, listed: Pane): Pane =
+    if (asksThroughDesign(convo)) listed.copy(state = STATE_WAITING) else listed
+
+/**
+ * Whether a row keeps today's one second line: its host does not answer, its pane is unbound, it waits on you, it failed,
+ * or it runs a tool. Every other row draws its stored conversation summary as its second line instead.
+ */
+internal fun keepsOneLine(pane: Pane): Boolean =
     pane.unreachable || pane.unbound || pane.state == STATE_WAITING || pane.state == "failed" ||
         (pane.state == STATE_WORKING && pane.currentTool()?.name?.isNotEmpty() == true)
 
-// A one-line row's second line; an unbound pane's command is set in the mono family. A pane whose host does not answer
-// says unreachable, since what it is doing is not known.
-private fun convoLineText(convo: Convo, now: Long): AnnotatedString {
+/**
+ * A one-line row's second line; an unbound pane's command is set in the mono family. A pane whose host does not answer
+ * says unreachable, since what it is doing is not known.
+ */
+internal fun convoLineText(convo: Convo, now: Long): AnnotatedString {
     if (convo.pane?.unreachable == true) return AnnotatedString(STATE_UNREACHABLE)
     val line = convoLineOf(convo, now)
     val command = if (convo.pane?.unbound == true) line.indexOf(UNBOUND_COMMAND) else -1
@@ -243,17 +266,19 @@ private fun convoLineText(convo: Convo, now: Long): AnnotatedString {
     }
 }
 
-// A conversation's glyph: unreachable for a pane whose host does not answer, broken for a session that failed or a pane
-// with no Claude session bound to it, else its state's.
-private fun glyphOfRow(pane: Pane): String = when {
+/**
+ * A conversation's glyph: unreachable for a pane whose host does not answer, broken for a session that failed or a pane
+ * with no Claude session bound to it, else its state's.
+ */
+internal fun glyphOfRow(pane: Pane): String = when {
     pane.unreachable -> STATE_UNREACHABLE
     pane.state == "failed" || pane.unbound -> STATE_BROKEN
     else -> pane.state
 }
 
-// The new dot: drawn only for a row unseen since its owner last looked, else a gap of the same width.
+/** The new dot: drawn only for a row unseen since its owner last looked, else a gap of the same width. */
 @Composable
-private fun NewDot(unseen: Boolean) {
+internal fun NewDot(unseen: Boolean) {
     if (unseen) {
         Box(
             modifier = Modifier
@@ -267,11 +292,15 @@ private fun NewDot(unseen: Boolean) {
     }
 }
 
-// A hung epic or contract: an epic's mark or a contract's mark, then three lines: its name with its count at the end (a
-// contract's count sits at the row's end, its version), its words, and its blocker in attention, else its newest
-// sentence, then, for an epic, the host it runs on as a HostLabel. An epic also draws its running steps, each naming
-// its own host. Under a design ([inDesign]) the name and the steps are in regular weight: the design's name is the only
-// bold one in its block.
+/**
+ * A hung epic or contract: an epic's mark or a contract's mark, then its lines: its name alone (a contract's version sits
+ * at the row's end); its words, with an epic's count after them; and, on up to two lines, its blocker in attention, else
+ * its newest sentence; then, for an epic, the host it runs on as a HostLabel. An epic also draws its running steps, each
+ * naming its own host. Under a design ([inDesign]) the name and the steps are in regular weight: the design's name is the
+ * only bold one in its block. [orderWait] is what the design's start order holds an epic for, which its second line says
+ * in place of its words, with a grey rim; [questions] counts the design's open questions about a contract, which its
+ * blocker names.
+ */
 @Composable
 internal fun HungRow(
     hung: Hung,
@@ -280,8 +309,10 @@ internal fun HungRow(
     onLongPress: (SheetRow) -> Unit,
     modifier: Modifier = Modifier,
     inDesign: Boolean = false,
+    orderWait: String = "",
+    questions: Int = 0,
 ) {
-    val words = epicRowWords(hung, now)
+    val words = epicRowWords(hung, now, questions, orderWait)
     val mark = words.mark
     val contract = mark == null
     val ended = hung is EpicNode && !hung.epic.live
@@ -301,11 +332,11 @@ internal fun HungRow(
             if (hung is EpicNode && mark != null) {
                 EpicMark(hung.epic.id, mark, OrreryTokens.Size.mark)
             } else {
-                ContractMark(hung.key)
+                ContractMark(hung.key, contractStateOf(hung))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    titleLineOf(words),
+                    words.name,
                     style = OrreryTokens.Type.body.copy(
                         fontWeight = if (ended) OrreryTokens.Font.Weight.regular else boldUnlessIn(inDesign),
                     ),
@@ -313,13 +344,19 @@ internal fun HungRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(words.words, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    secondLineOf(words),
+                    style = OrreryTokens.Type.small,
+                    color = OrreryTokens.Ink.three,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (third.isNotEmpty()) {
                     Text(
                         third,
                         style = OrreryTokens.Type.small,
                         color = if (words.blocker.isNotEmpty()) OrreryTokens.Role.attention else OrreryTokens.Ink.three,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -329,8 +366,8 @@ internal fun HungRow(
                     HostLabel(name = hung.host, unreachable = !reachableOf(hung.hosts, hung.host))
                 }
             }
-            if (contract && words.count.isNotEmpty()) {
-                Text(words.count, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
+            if (contract && words.version.isNotEmpty()) {
+                Text(words.version, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.three)
             }
         }
         if (hung is EpicNode) {
@@ -364,8 +401,9 @@ private fun EpicSteps(
     }
 }
 
-// A step reads as the Now rows do: its purpose, else its task, else its role, then what it is doing, then the pips of its
-// task when it has one. A step whose host does not answer draws unreachable, and its host carries the unreachable mark.
+// A step reads as the Now rows do, on one line a step further in: its glyph, its purpose, else its task, else its role,
+// then the pips of its task when it has one, then what it is doing. A step whose host does not answer draws the
+// unreachable glyph, and its host, under the line, carries the unreachable mark.
 @Composable
 private fun StepLine(
     step: StepRow,
@@ -375,42 +413,46 @@ private fun StepLine(
     unreachable: Boolean,
 ) {
     val key = "step:${step.id}"
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(key)
             .clickable { onOpen(key) }
             .padding(start = OrreryTokens.Space.twentyFour, top = OrreryTokens.Space.four, bottom = OrreryTokens.Space.four),
-        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
-        verticalAlignment = Alignment.Top,
     ) {
-        val state = when {
-            unreachable -> STATE_UNREACHABLE
-            step.held -> "held"
-            else -> "working"
-        }
-        StateGlyph(state, Modifier.padding(top = OrreryTokens.Space.two))
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val state = when {
+                unreachable -> STATE_UNREACHABLE
+                step.held -> "held"
+                else -> "working"
+            }
+            StateGlyph(state)
             Text(
                 stepHeadlineOf(step),
+                modifier = Modifier.weight(1f, fill = false),
                 style = OrreryTokens.Type.small.copy(fontWeight = boldUnlessIn(inDesign)),
                 color = OrreryTokens.Ink.one,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (step.task.isNotEmpty()) {
+                Pips(cells = cells)
+            }
             Text(
                 doingOf(step),
+                modifier = Modifier.weight(1f),
                 style = OrreryTokens.Type.small,
                 color = if (step.held) OrreryTokens.Role.attention else OrreryTokens.Ink.three,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (step.host.isNotEmpty()) {
-                HostLabel(name = step.host, unreachable = unreachable)
-            }
         }
-        if (step.task.isNotEmpty()) {
-            Pips(cells = cells)
+        if (step.host.isNotEmpty()) {
+            HostLabel(name = step.host, unreachable = unreachable)
         }
     }
 }
@@ -576,16 +618,55 @@ private fun DrawScope.glyphLine(color: Color, x1: Float, y1: Float, x2: Float, y
     )
 }
 
-// A contract's mark: a sheet of paper in attention, with three lines of text.
+/** The state of the contract a row draws as its mark: its own contract's, or an epic's proposed one. */
+internal fun contractStateOf(hung: Hung): String = when (hung) {
+    is ContractNode -> hung.contract.state
+    is EpicNode -> hung.contract?.state.orEmpty()
+}
+
+/**
+ * The state a draft's mark is drawn in: a contract its design's stage is writing and has not proposed, which is not a state
+ * the server gives a contract.
+ */
+internal const val CONTRACT_DRAFTING = "drafting"
+
+// The dash and the gap of a draft's outline, in the mark's view units.
+private const val DRAFT_DASH = 2f
+
+/**
+ * The colour a contract's mark is drawn in: attention while it is proposed and waits on you, the fourth ink while it is
+ * being drafted, the second ink otherwise.
+ */
+internal fun contractMarkColorOf(state: String): Color = when (state) {
+    CONTRACT_PROPOSED -> OrreryTokens.Role.attention
+    CONTRACT_DRAFTING -> OrreryTokens.Ink.four
+    else -> OrreryTokens.Ink.two
+}
+
+/**
+ * A contract's mark: a sheet of paper with three lines of text, in attention while the contract is proposed and in the
+ * second ink once it is not, so an accepted contract whose epic is not listed yet does not read as asking. A draft's sheet
+ * is dashed, in the fourth ink. Its colour is on [GlyphColourKey]. A mark given no [state] draws as a proposed contract's.
+ */
 @Composable
-internal fun ContractMark(key: String) {
+internal fun ContractMark(key: String, state: String = CONTRACT_PROPOSED) {
+    val color = contractMarkColorOf(state)
     Canvas(
         modifier = Modifier
             .size(OrreryTokens.Size.gauge)
             .testTag("mark:$key")
-            .semantics { contentDescription = CONTRACT_WORDS },
+            .semantics {
+                contentDescription = CONTRACT_WORDS
+                set(GlyphColourKey, color)
+            },
     ) {
         val stroke = Stroke(width = contractPx(CONTRACT_STROKE), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val outline = if (state == CONTRACT_DRAFTING) {
+            val dash = contractPx(DRAFT_DASH)
+            Stroke(stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash)))
+        } else {
+            stroke
+        }
         drawPath(
             Path().apply {
                 moveTo(contractPx(7f), contractPx(4f))
@@ -595,12 +676,12 @@ internal fun ContractMark(key: String) {
                 lineTo(contractPx(7f), contractPx(20f))
                 close()
             },
-            OrreryTokens.Role.attention,
-            style = stroke,
+            color,
+            style = outline,
         )
         for (y in listOf(10f, 13f, 16f)) {
             drawLine(
-                OrreryTokens.Role.attention,
+                color,
                 Offset(contractPx(10f), contractPx(y)),
                 Offset(contractPx(14f), contractPx(y)),
                 strokeWidth = stroke.width,

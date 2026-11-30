@@ -247,7 +247,7 @@ private fun renameCallOf(client: OrreryClient, pane: Pane, title: String): Strin
  * The kind and id Epics.Archive and Epics.Unarchive name for [row]: a tmux pane by its orrery_id, a headless session by
  * its id, and an epic by its id.
  */
-private fun archiveTargetOf(row: SheetRow): Pair<String, String> = when (row) {
+internal fun archiveTargetOf(row: SheetRow): Pair<String, String> = when (row) {
     is SheetRow.Conversation -> if (row.pane.headless) "headless" to row.pane.id else "session" to row.pane.orreryId
     is SheetRow.Epic -> "epic" to row.epic.id
 }

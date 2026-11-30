@@ -1,6 +1,7 @@
 package io.github.joshsymonds.orrery.ui
 
 import com.connectrpc.Code
+import io.github.joshsymonds.orrery.api.EpicRow
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
 import io.github.joshsymonds.orrery.api.Reply
@@ -41,16 +42,18 @@ class BandDataTest {
         }
     }
 
+    // Round 8 (audit 1 H11): an epic the conversation steered stays reachable from it once it has ended, as the web links
+    // it, so the ended one is held too, after the live ones, with its detail.
     @Test
-    fun headEpicsReturnsTheSteeredEpicsInListingOrderWithTheirDetails() {
+    fun headEpicsReturnsTheSteeredEpicsLiveFirstInListingOrderWithTheirDetails() {
         FakeOrreryServer().use { server ->
             server.respond(
                 EPICS_LIST,
                 listing(
+                    epic("example-repo/ended-epic", steering = CONVERSATION, live = false),
                     epic("example-repo/zeta-epic", steering = CONVERSATION),
                     epic("example-repo/other-epic", steering = "conversation-2"),
                     epic("example-repo/alpha-epic", steering = CONVERSATION),
-                    epic("example-repo/archived-epic", steering = CONVERSATION, live = false),
                 ),
             )
             answerGets(server)
@@ -58,21 +61,48 @@ class BandDataTest {
             val result = runBlocking { fetchHeadEpics(OrreryClient(server.baseUrl), CONVERSATION) }
 
             assertEquals(
-                listOf("example-repo/zeta-epic", "example-repo/alpha-epic"),
+                listOf("example-repo/zeta-epic", "example-repo/alpha-epic", "example-repo/ended-epic"),
                 result?.steered?.map { it.id },
             )
             assertEquals(
-                setOf("example-repo/zeta-epic", "example-repo/alpha-epic"),
+                setOf("example-repo/zeta-epic", "example-repo/alpha-epic", "example-repo/ended-epic"),
                 result?.details?.keys,
             )
             assertEquals("zeta-epic", result?.details?.get("example-repo/zeta-epic")?.epic?.slug)
             assertEquals("alpha-epic", result?.details?.get("example-repo/alpha-epic")?.epic?.slug)
             val fetched = server.requests.filter { it.rawPath == EPICS_GET }
                 .map { EpicsGetRequest.parseFrom(it.body).id }
-            assertEquals(setOf("example-repo/zeta-epic", "example-repo/alpha-epic"), fetched.toSet())
-            assertEquals(2, fetched.size)
+            assertEquals(setOf("example-repo/zeta-epic", "example-repo/alpha-epic", "example-repo/ended-epic"), fetched.toSet())
+            assertEquals(3, fetched.size)
         }
     }
+
+    @Test
+    fun steeredEpicsWithAnEmptyIdKeepsNone() {
+        val listed = listOf(epicRow("repo-a/free", steering = ""), epicRow("repo-a/rota", steering = "conv-1"))
+        assertEquals(emptyList<EpicRow>(), steeredEpics("", listed))
+    }
+
+    @Test
+    fun steeredEpicsKeepsOnlyTheIdsEpicsLiveOnesFirstEachInListingOrder() {
+        val orbit = epicRow("repo-a/orbit", steering = "conv-1")
+        val dead = epicRow("repo-a/dead", steering = "conv-1", live = false)
+        val rota = epicRow("repo-a/rota", steering = "conv-1")
+        val listed = listOf(orbit, epicRow("repo-a/other", steering = "conv-2"), dead, epicRow("repo-a/free"), rota)
+        assertEquals(listOf(orbit, rota, dead), steeredEpics("conv-1", listed))
+    }
+
+    private fun epicRow(id: String, steering: String = "", live: Boolean = true) = EpicRow(
+        id = id,
+        repository = "repo-a",
+        slug = id.substringAfter('/'),
+        outcome = "",
+        changed = 0L,
+        live = live,
+        runningSteps = emptyList(),
+        endedSteps = 0,
+        steering = steering,
+    )
 
     @Test
     fun headEpicsOfAnEmptyIdReadsNothing() {

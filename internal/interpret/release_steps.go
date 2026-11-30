@@ -349,8 +349,9 @@ const releaseCheckFailed = "failed"
 // recordKindStep records the release step at position of epic, which names a kind, once its check has ended. The step
 // passes when the check ran, did not time out and exited 0, which `orrery release-step` does only once it has checked
 // the step's postcondition in code and found it held. Its evidence is what the check wrote to its stdout, the facts that
-// show the postcondition. It added no commit, so its head is its start. Otherwise it is recorded failed with the reason
-// kindStepReason names. The first step's failure is handled as staleFirstStep does.
+// show the postcondition. A tag step that passed also records the tag its facts name (releasestep.ReleasedTag). It
+// added no commit, so its head is its start. Otherwise it is recorded failed with the reason kindStepReason names. The
+// first step's failure is handled as staleFirstStep does.
 func (r *Runner) recordKindStep(
 	ctx context.Context, epic store.EpicRow, act Action, position int64, step store.EpicReleaseStep, at time.Time,
 ) error {
@@ -377,6 +378,9 @@ func (r *Runner) recordKindStep(
 	run := store.ReleaseRun{
 		Part: store.ReleasePartStep, Position: position, Attempt: act.Run.Attempt, Step: step.Step, Start: start,
 		Head: start, End: end, Evidence: strings.TrimSpace(check.Stdout), Passed: reason == "", Reason: reason, At: at,
+	}
+	if step.Kind == releasestep.KindTag && run.Passed {
+		run.Tag = releasestep.ReleasedTag(check.Stdout)
 	}
 	if err = r.store.RecordRelease(ctx, epic.ID, run); err != nil {
 		return fmt.Errorf("record release step %d of epic %s: %w", position, epic.ID, err)

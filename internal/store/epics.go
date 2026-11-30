@@ -104,8 +104,11 @@ type EpicRow struct {
 	Summary      string
 	Steerer      string
 	Host         string
-	Report       EpicReport
-	Workflow     EpicWorkflow
+	// ReleaseTag is the tag the epic's release tag step named, whether it pushed it or found it already holding the
+	// candidate, and "" until such a step passed.
+	ReleaseTag string
+	Report     EpicReport
+	Workflow   EpicWorkflow
 
 	Failures     []EpicFailure
 	Additions    []EpicAddition
@@ -148,11 +151,14 @@ type EpicWorkflowNode struct {
 	Kind   string
 }
 
-// EpicFailure is one thing that could go wrong, with its level of care and its response.
+// EpicFailure is one thing that could go wrong, with its level of care, its verb and its response. Verb is how the
+// epic answers the failure: prevent, reduce, recover or accept. It is empty when the contract names none, and the
+// response then holds the whole answer.
 type EpicFailure struct {
 	ID       string
 	Text     string
 	Rating   string
+	Verb     string
 	Response string
 }
 
@@ -195,11 +201,13 @@ type EpicGateNeed struct {
 	Count int64  `json:"count"`
 }
 
-// EpicPremise is one assumption the contract rests on.
+// EpicPremise is one assumption the contract rests on. Survives says whether what the owner asked for survives the
+// assumption being wrong: true when it does, false when it cannot, nil when the contract does not say.
 type EpicPremise struct {
-	ID      string
-	Text    string
-	IfWrong string
+	ID       string
+	Text     string
+	IfWrong  string
+	Survives *bool
 }
 
 // EpicAlternative is one approach the contract considered and did not take, and why.
@@ -313,7 +321,8 @@ const (
 func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicRow) error {
 	if err := insertInOrder(row.Failures, func(position int64, f EpicFailure) error {
 		return queries.InsertEpicFailure(ctx, sqlcgen.InsertEpicFailureParams{
-			Epic: row.ID, Position: position, ID: f.ID, Text: f.Text, Rating: f.Rating, Response: f.Response,
+			Epic: row.ID, Position: position, ID: f.ID, Text: f.Text, Rating: f.Rating,
+			Verb: f.Verb, Response: f.Response,
 		})
 	}); err != nil {
 		return fmt.Errorf("failures: %w", err)
@@ -356,6 +365,7 @@ func insertEpicSections(ctx context.Context, queries *sqlcgen.Queries, row EpicR
 	if err := insertInOrder(row.Premises, func(position int64, p EpicPremise) error {
 		return queries.InsertEpicPremise(ctx, sqlcgen.InsertEpicPremiseParams{
 			Epic: row.ID, Position: position, ID: p.ID, Text: p.Text, IfWrong: p.IfWrong,
+			Survives: storedSurvives(p.Survives),
 		})
 	}); err != nil {
 		return fmt.Errorf("premises: %w", err)
@@ -643,6 +653,23 @@ func epicWorkflowNodeOf(n sqlcgen.EpicWorkflowNode) EpicWorkflowNode {
 	return EpicWorkflowNode{ID: n.ID, Parent: n.Parent, Kind: n.Kind}
 }
 
+// storedSurvives returns the stored form of a premise's survival: NULL when the contract does not say, else 1 or 0.
+func storedSurvives(survives *bool) sql.NullInt64 {
+	if survives == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: boolInt(*survives), Valid: true}
+}
+
+// survivesOf returns the survival a stored premise holds: nil when it is NULL, else whether it is 1.
+func survivesOf(stored sql.NullInt64) *bool {
+	if !stored.Valid {
+		return nil
+	}
+	survives := stored.Int64 != 0
+	return &survives
+}
+
 // loadEpicSections fills the ordered sections, decisions and planner sections of row from the rows stored under row.ID.
 func loadEpicSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRow) error {
 	failures, err := queries.ListEpicFailures(ctx, row.ID)
@@ -650,7 +677,7 @@ func loadEpicSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRo
 		return fmt.Errorf("list failures: %w", err)
 	}
 	row.Failures = mapInOrder(failures, func(f sqlcgen.EpicFailure) EpicFailure {
-		return EpicFailure{ID: f.ID, Text: f.Text, Rating: f.Rating, Response: f.Response}
+		return EpicFailure{ID: f.ID, Text: f.Text, Rating: f.Rating, Verb: f.Verb, Response: f.Response}
 	})
 
 	additions, err := queries.ListEpicAdditions(ctx, row.ID)
@@ -683,7 +710,7 @@ func loadEpicSections(ctx context.Context, queries *sqlcgen.Queries, row *EpicRo
 		return fmt.Errorf("list premises: %w", err)
 	}
 	row.Premises = mapInOrder(premises, func(p sqlcgen.EpicPremise) EpicPremise {
-		return EpicPremise{ID: p.ID, Text: p.Text, IfWrong: p.IfWrong}
+		return EpicPremise{ID: p.ID, Text: p.Text, IfWrong: p.IfWrong, Survives: survivesOf(p.Survives)}
 	})
 
 	exclusions, err := queries.ListEpicExclusions(ctx, row.ID)
@@ -807,8 +834,8 @@ func readEpics(ctx context.Context, queries *sqlcgen.Queries) ([]EpicRow, error)
 
 // EpicListings returns every stored epic ordered by id, with only the fields a listing of epics reads: its id,
 // repository, title, phase, phase time, created and changed times, revision, seen mark, steerer and whether it is
-// heard, pause and its source, park reason and open question count. Every other field is zero, and no workflow node is read. The rows come from one
-// query.
+// heard, pause and its source, park reason, release tag and open question count. Every other field is zero, and no
+// workflow node is read. The rows come from one query.
 func (s *Store) EpicListings(ctx context.Context) ([]EpicRow, error) {
 	return readEpicListings(ctx, sqlcgen.New(s.read))
 }
@@ -835,6 +862,7 @@ func epicListingOf(listed sqlcgen.ListEpicListingsRow) EpicRow {
 		PhaseAt:       time.Unix(listed.PhaseAt, 0),
 		Revision:      listed.Revision,
 		Steerer:       listed.Steerer,
+		ReleaseTag:    listed.ReleaseTag,
 		Paused:        listed.Paused != 0,
 		PauseSource:   listed.PauseSource,
 		Parked:        listed.Parked,
@@ -1219,6 +1247,7 @@ func epicHeadOf(head sqlcgen.Epic) EpicRow {
 		Summary:      head.Summary,
 		Steerer:      head.Steerer,
 		Host:         head.Host,
+		ReleaseTag:   head.ReleaseTag,
 		Workflow: EpicWorkflow{
 			Name: head.Workflow, Text: head.WorkflowText, SHA256: head.WorkflowSha256,
 		},

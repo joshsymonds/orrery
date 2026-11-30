@@ -351,4 +351,26 @@ public interface EpicOrBuilder extends
    * @return The created.
    */
   long getCreated();
+
+  /**
+   * <pre>
+   * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+   * a step passed.
+   * </pre>
+   *
+   * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+   * @return The releaseTag.
+   */
+  java.lang.String getReleaseTag();
+  /**
+   * <pre>
+   * The tag the epic's release tag step names, whether pushed or found already holding the candidate; empty until such
+   * a step passed.
+   * </pre>
+   *
+   * <code>string release_tag = 26 [json_name = "releaseTag"];</code>
+   * @return The bytes for releaseTag.
+   */
+  com.google.protobuf.ByteString
+      getReleaseTagBytes();
 }

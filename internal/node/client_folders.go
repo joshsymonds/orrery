@@ -48,6 +48,27 @@ func (c *Client) WakePane(ctx context.Context, server, pane, text string) (bool,
 	return resp.Woke, nil
 }
 
+// DeclinePane asks the host's agent to decline the question whose protocol.QuestionHash is questionHash on its pane
+// pane, as OpDeclinePane does. A refusal because the question is not open wraps ErrQuestionNotOpen, one because the pane
+// is in a tmux mode wraps ErrPaneInMode, and any other refusal wraps ErrRefused.
+func (c *Client) DeclinePane(ctx context.Context, pane, questionHash string) error {
+	req := Request{Version: Version, Op: OpDeclinePane, Pane: pane, QuestionHash: questionHash}
+	resp, err := c.request(ctx, req)
+	if err != nil {
+		return err
+	}
+	switch resp.Code {
+	case "":
+		return nil
+	case CodeQuestionNotOpen:
+		return c.opErr(req, fmt.Errorf("%w: %s", ErrQuestionNotOpen, resp.Message))
+	case CodePaneInMode:
+		return c.opErr(req, fmt.Errorf("%w: %s", ErrPaneInMode, resp.Message))
+	default:
+		return c.opErr(req, fmt.Errorf("%w: %s", ErrRefused, resp.Message))
+	}
+}
+
 // answer sends req within Bound, and returns the Response that answers it. A Response that carries a Code is an error that
 // wraps ErrRefused and holds the agent's message. A dial or read failure is an error that does not wrap ErrRefused.
 func (c *Client) answer(parent context.Context, req Request) (Response, error) {

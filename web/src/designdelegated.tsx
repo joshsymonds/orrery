@@ -134,7 +134,14 @@ function decidedRowOf(decision: DesignDecision, record: DesignsGetResponse): Dec
     }
     case "keep":
     case "strike":
-      return { id: decision.ref, what: "an added row", of: "", choice: decision.kind === "keep" ? "Kept" : "Struck", why, go: null };
+      return {
+        id: decision.ref,
+        what: "an added row",
+        of: decision.contract === "" ? "" : contractSlug(decision.contract),
+        choice: decision.kind === "keep" ? "Kept" : "Struck",
+        why,
+        go: null,
+      };
     case "accept":
       return {
         id: "",

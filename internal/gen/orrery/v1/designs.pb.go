@@ -549,7 +549,10 @@ type DesignLogLine struct {
 	// The ids the line touched.
 	Ids []string `protobuf:"bytes,6,rep,name=ids,proto3" json:"ids,omitempty"`
 	// The words the line was logged with.
-	Words         string `protobuf:"bytes,7,opt,name=words,proto3" json:"words,omitempty"`
+	Words string `protobuf:"bytes,7,opt,name=words,proto3" json:"words,omitempty"`
+	// Where the owner gave the words the line was logged with: design, contract or phone. Empty when no owner's words
+	// were given, or when they were given before places were recorded.
+	Place         string `protobuf:"bytes,8,opt,name=place,proto3" json:"place,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -629,6 +632,13 @@ func (x *DesignLogLine) GetIds() []string {
 func (x *DesignLogLine) GetWords() string {
 	if x != nil {
 		return x.Words
+	}
+	return ""
+}
+
+func (x *DesignLogLine) GetPlace() string {
+	if x != nil {
+		return x.Place
 	}
 	return ""
 }
@@ -737,7 +747,9 @@ type DesignDecision struct {
 	// Why the conversation decided.
 	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	// When the decision was made, in unix seconds.
-	Time          int64 `protobuf:"varint,5,opt,name=time,proto3" json:"time,omitempty"`
+	Time int64 `protobuf:"varint,5,opt,name=time,proto3" json:"time,omitempty"`
+	// The contract a keep, strike or accept was made on. Empty for other kinds.
+	Contract      string `protobuf:"bytes,6,opt,name=contract,proto3" json:"contract,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -807,6 +819,13 @@ func (x *DesignDecision) GetTime() int64 {
 	return 0
 }
 
+func (x *DesignDecision) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
 // DesignStep is a research, reproduction or steelman step a design's stage started, with its report once it returns.
 type DesignStep struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -825,7 +844,16 @@ type DesignStep struct {
 	// True when the step counts toward the design's budget of passes.
 	Counted bool `protobuf:"varint,7,opt,name=counted,proto3" json:"counted,omitempty"`
 	// When the step was started, in unix seconds.
-	Created       int64 `protobuf:"varint,8,opt,name=created,proto3" json:"created,omitempty"`
+	Created int64 `protobuf:"varint,8,opt,name=created,proto3" json:"created,omitempty"`
+	// When the step ended, in unix seconds; zero while it runs.
+	Ended int64 `protobuf:"varint,9,opt,name=ended,proto3" json:"ended,omitempty"`
+	// Why the step failed or ended without a return; empty while it runs, and when it returned.
+	Reason string `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The records the step read: the contracts its stage read the step over, with the version of each. Empty while the
+	// step runs.
+	Reads []*DesignStepRead `protobuf:"bytes,11,rep,name=reads,proto3" json:"reads,omitempty"`
+	// The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+	Steelman      *DesignSteelmanReturn `protobuf:"bytes,12,opt,name=steelman,proto3" json:"steelman,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -916,6 +944,199 @@ func (x *DesignStep) GetCreated() int64 {
 	return 0
 }
 
+func (x *DesignStep) GetEnded() int64 {
+	if x != nil {
+		return x.Ended
+	}
+	return 0
+}
+
+func (x *DesignStep) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *DesignStep) GetReads() []*DesignStepRead {
+	if x != nil {
+		return x.Reads
+	}
+	return nil
+}
+
+func (x *DesignStep) GetSteelman() *DesignSteelmanReturn {
+	if x != nil {
+		return x.Steelman
+	}
+	return nil
+}
+
+// DesignStepRead is a record a design step was read over: a contract, and the version of it the step was read over.
+type DesignStepRead struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The contract the step was read over.
+	Contract string `protobuf:"bytes,1,opt,name=contract,proto3" json:"contract,omitempty"`
+	// The contract's version the step was read over; 0 for a draft.
+	Version       int64 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignStepRead) Reset() {
+	*x = DesignStepRead{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignStepRead) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignStepRead) ProtoMessage() {}
+
+func (x *DesignStepRead) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignStepRead.ProtoReflect.Descriptor instead.
+func (*DesignStepRead) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *DesignStepRead) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
+func (x *DesignStepRead) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+// DesignOption is one option of a question, with what the option means for the design.
+type DesignOption struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The option's label, as the owner picks it.
+	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	// What the option means, in the planner's words; empty when the question gave the option no description.
+	Description   string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignOption) Reset() {
+	*x = DesignOption{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignOption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignOption) ProtoMessage() {}
+
+func (x *DesignOption) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignOption.ProtoReflect.Descriptor instead.
+func (*DesignOption) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *DesignOption) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *DesignOption) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+// DesignRowRef names one row of a contract's body, as a question concerns it.
+type DesignRowRef struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the contract the row belongs to.
+	Contract string `protobuf:"bytes,1,opt,name=contract,proto3" json:"contract,omitempty"`
+	// The row's id within the contract.
+	Row           string `protobuf:"bytes,2,opt,name=row,proto3" json:"row,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignRowRef) Reset() {
+	*x = DesignRowRef{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignRowRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignRowRef) ProtoMessage() {}
+
+func (x *DesignRowRef) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignRowRef.ProtoReflect.Descriptor instead.
+func (*DesignRowRef) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *DesignRowRef) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
+func (x *DesignRowRef) GetRow() string {
+	if x != nil {
+		return x.Row
+	}
+	return ""
+}
+
 // DesignQuestion is a question a design's stage asks, about one of its contracts, with its answer once one is given.
 type DesignQuestion struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -925,7 +1146,8 @@ type DesignQuestion struct {
 	Contract string `protobuf:"bytes,2,opt,name=contract,proto3" json:"contract,omitempty"`
 	// The question's text.
 	Text string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	// The options the owner may choose between.
+	// The options the owner may choose between, as labels. Kept with the labels for older clients, which read options
+	// and not choices; choices carries the same options with their descriptions.
 	Options []string `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
 	// The option the planner recommends.
 	Recommendation string `protobuf:"bytes,5,opt,name=recommendation,proto3" json:"recommendation,omitempty"`
@@ -938,14 +1160,24 @@ type DesignQuestion struct {
 	// Who answered the question and the evidence the answer rests on; empty while the question is open.
 	Maker *RecordMaker `protobuf:"bytes,9,opt,name=maker,proto3" json:"maker,omitempty"`
 	// When the question was answered, in unix seconds; zero while the question is open.
-	Answered      int64 `protobuf:"varint,10,opt,name=answered,proto3" json:"answered,omitempty"`
+	Answered int64 `protobuf:"varint,10,opt,name=answered,proto3" json:"answered,omitempty"`
+	// The options the owner may choose between, each with its description. Empty for a question asked with bare options,
+	// and for a question stored before choices were recorded.
+	Choices []*DesignOption `protobuf:"bytes,11,rep,name=choices,proto3" json:"choices,omitempty"`
+	// Why the planner recommends the recommendation; empty for a question stored before reasons were recorded.
+	Reason string `protobuf:"bytes,12,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The contract rows the question concerns; empty when it concerns none.
+	Concerns []*DesignRowRef `protobuf:"bytes,13,rep,name=concerns,proto3" json:"concerns,omitempty"`
+	// Where the answer was given: design, contract or phone. Empty while the question is open, and for an answer stored
+	// before places were recorded.
+	Place         string `protobuf:"bytes,14,opt,name=place,proto3" json:"place,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DesignQuestion) Reset() {
 	*x = DesignQuestion{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[11]
+	mi := &file_orrery_v1_designs_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -957,7 +1189,7 @@ func (x *DesignQuestion) String() string {
 func (*DesignQuestion) ProtoMessage() {}
 
 func (x *DesignQuestion) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[11]
+	mi := &file_orrery_v1_designs_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -970,7 +1202,7 @@ func (x *DesignQuestion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignQuestion.ProtoReflect.Descriptor instead.
 func (*DesignQuestion) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{11}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DesignQuestion) GetId() int64 {
@@ -1043,6 +1275,34 @@ func (x *DesignQuestion) GetAnswered() int64 {
 	return 0
 }
 
+func (x *DesignQuestion) GetChoices() []*DesignOption {
+	if x != nil {
+		return x.Choices
+	}
+	return nil
+}
+
+func (x *DesignQuestion) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *DesignQuestion) GetConcerns() []*DesignRowRef {
+	if x != nil {
+		return x.Concerns
+	}
+	return nil
+}
+
+func (x *DesignQuestion) GetPlace() string {
+	if x != nil {
+		return x.Place
+	}
+	return ""
+}
+
 // DesignLedgerItem is a finding a design's stage raised, with its disposition once one is given.
 type DesignLedgerItem struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1069,14 +1329,25 @@ type DesignLedgerItem struct {
 	// Closure's word on the item, empty until closure gives one.
 	ClosureWord string `protobuf:"bytes,11,opt,name=closure_word,json=closureWord,proto3" json:"closure_word,omitempty"`
 	// Closure's note on the item, empty until closure gives one.
-	ClosureNote   string `protobuf:"bytes,12,opt,name=closure_note,json=closureNote,proto3" json:"closure_note,omitempty"`
+	ClosureNote string `protobuf:"bytes,12,opt,name=closure_note,json=closureNote,proto3" json:"closure_note,omitempty"`
+	// The contract rows the item concerns; empty when it concerns none.
+	Affects []*DesignRowRef `protobuf:"bytes,13,rep,name=affects,proto3" json:"affects,omitempty"`
+	// The question raised for the item, as the stage gave it; zero for none.
+	Question int64 `protobuf:"varint,14,opt,name=question,proto3" json:"question,omitempty"`
+	// Every disposition the item was given, oldest first; empty while the item is open.
+	Dispositions []*DesignDisposition `protobuf:"bytes,15,rep,name=dispositions,proto3" json:"dispositions,omitempty"`
+	// The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+	// disposition notes no revision, and while the item is open.
+	Revised string `protobuf:"bytes,16,opt,name=revised,proto3" json:"revised,omitempty"`
+	// When the newest disposition was given, in unix seconds; zero while the item is open.
+	Disposed      int64 `protobuf:"varint,17,opt,name=disposed,proto3" json:"disposed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DesignLedgerItem) Reset() {
 	*x = DesignLedgerItem{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[12]
+	mi := &file_orrery_v1_designs_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1088,7 +1359,7 @@ func (x *DesignLedgerItem) String() string {
 func (*DesignLedgerItem) ProtoMessage() {}
 
 func (x *DesignLedgerItem) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[12]
+	mi := &file_orrery_v1_designs_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1101,7 +1372,7 @@ func (x *DesignLedgerItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignLedgerItem.ProtoReflect.Descriptor instead.
 func (*DesignLedgerItem) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{12}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DesignLedgerItem) GetId() string {
@@ -1188,6 +1459,526 @@ func (x *DesignLedgerItem) GetClosureNote() string {
 	return ""
 }
 
+func (x *DesignLedgerItem) GetAffects() []*DesignRowRef {
+	if x != nil {
+		return x.Affects
+	}
+	return nil
+}
+
+func (x *DesignLedgerItem) GetQuestion() int64 {
+	if x != nil {
+		return x.Question
+	}
+	return 0
+}
+
+func (x *DesignLedgerItem) GetDispositions() []*DesignDisposition {
+	if x != nil {
+		return x.Dispositions
+	}
+	return nil
+}
+
+func (x *DesignLedgerItem) GetRevised() string {
+	if x != nil {
+		return x.Revised
+	}
+	return ""
+}
+
+func (x *DesignLedgerItem) GetDisposed() int64 {
+	if x != nil {
+		return x.Disposed
+	}
+	return 0
+}
+
+// DesignDisposition is one disposition a ledger item was given, with the maker it came from.
+type DesignDisposition struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The disposition: adopted, rejected or deferred.
+	Disposition string `protobuf:"bytes,1,opt,name=disposition,proto3" json:"disposition,omitempty"`
+	// Why the item was rejected or deferred; empty otherwise.
+	Reason string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The boundary the item was deferred to; empty unless it was deferred.
+	Boundary string `protobuf:"bytes,3,opt,name=boundary,proto3" json:"boundary,omitempty"`
+	// The revision note of the disposition: what the contract was revised to for the item. Empty when none is noted.
+	Revised string `protobuf:"bytes,4,opt,name=revised,proto3" json:"revised,omitempty"`
+	// Who gave the disposition and the evidence it rests on.
+	Maker *RecordMaker `protobuf:"bytes,5,opt,name=maker,proto3" json:"maker,omitempty"`
+	// When the disposition was given, in unix seconds.
+	Time          int64 `protobuf:"varint,6,opt,name=time,proto3" json:"time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignDisposition) Reset() {
+	*x = DesignDisposition{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignDisposition) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignDisposition) ProtoMessage() {}
+
+func (x *DesignDisposition) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignDisposition.ProtoReflect.Descriptor instead.
+func (*DesignDisposition) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *DesignDisposition) GetDisposition() string {
+	if x != nil {
+		return x.Disposition
+	}
+	return ""
+}
+
+func (x *DesignDisposition) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *DesignDisposition) GetBoundary() string {
+	if x != nil {
+		return x.Boundary
+	}
+	return ""
+}
+
+func (x *DesignDisposition) GetRevised() string {
+	if x != nil {
+		return x.Revised
+	}
+	return ""
+}
+
+func (x *DesignDisposition) GetMaker() *RecordMaker {
+	if x != nil {
+		return x.Maker
+	}
+	return nil
+}
+
+func (x *DesignDisposition) GetTime() int64 {
+	if x != nil {
+		return x.Time
+	}
+	return 0
+}
+
+// DesignSteelmanReturn is the typed return of one steelman pass a design's stage kept: its verdict, its strongest case
+// and alternative, and the findings, ledger words and concerns the pass raised.
+type DesignSteelmanReturn struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The pass's status: done, or blocked when the verdict is BLOCKED.
+	Status string `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	// The pass the return is for: discovery or closure.
+	Pass string `protobuf:"bytes,2,opt,name=pass,proto3" json:"pass,omitempty"`
+	// The pass's verdict: READY, REVISE, NEEDS_DECISION, BLOCKED, STILL_OPEN or CHANGE_INDUCED_CONCERN.
+	Verdict string `protobuf:"bytes,3,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	// The strongest case the pass makes for the contract.
+	StrongestCase string `protobuf:"bytes,4,opt,name=strongest_case,json=strongestCase,proto3" json:"strongest_case,omitempty"`
+	// The strongest alternative the pass sets against the contract.
+	StrongestAlternative string `protobuf:"bytes,5,opt,name=strongest_alternative,json=strongestAlternative,proto3" json:"strongest_alternative,omitempty"`
+	// The evidence the pass rests on and what it covered.
+	EvidenceAndCoverage string `protobuf:"bytes,6,opt,name=evidence_and_coverage,json=evidenceAndCoverage,proto3" json:"evidence_and_coverage,omitempty"`
+	// What the pass did not inspect: the areas it omitted, could not reach or deliberately bounded. Empty when none.
+	NotInspected string `protobuf:"bytes,7,opt,name=not_inspected,json=notInspected,proto3" json:"not_inspected,omitempty"`
+	// What the pass asks for from the owner or the conversation. Empty when it asks for none.
+	AsksFor string `protobuf:"bytes,8,opt,name=asks_for,json=asksFor,proto3" json:"asks_for,omitempty"`
+	// What the pass is blocked on; set when the verdict is BLOCKED, and empty otherwise.
+	BlockedOn string `protobuf:"bytes,9,opt,name=blocked_on,json=blockedOn,proto3" json:"blocked_on,omitempty"`
+	// The findings a discovery pass raised, oldest first; empty for a closure pass.
+	Findings []*DesignSteelmanFinding `protobuf:"bytes,10,rep,name=findings,proto3" json:"findings,omitempty"`
+	// The closure pass's word on each ledger item it checked; empty for a discovery pass.
+	Ledger []*DesignSteelmanWord `protobuf:"bytes,11,rep,name=ledger,proto3" json:"ledger,omitempty"`
+	// The concerns a closure pass raised; empty for a discovery pass.
+	Concerns      []*DesignSteelmanConcern `protobuf:"bytes,12,rep,name=concerns,proto3" json:"concerns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignSteelmanReturn) Reset() {
+	*x = DesignSteelmanReturn{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignSteelmanReturn) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignSteelmanReturn) ProtoMessage() {}
+
+func (x *DesignSteelmanReturn) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignSteelmanReturn.ProtoReflect.Descriptor instead.
+func (*DesignSteelmanReturn) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *DesignSteelmanReturn) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *DesignSteelmanReturn) GetPass() string {
+	if x != nil {
+		return x.Pass
+	}
+	return ""
+}
+
+func (x *DesignSteelmanReturn) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
+}
+
+func (x *DesignSteelmanReturn) GetStrongestCase() string {
+	if x != nil {
+		return x.StrongestCase
+	}
+	return ""
+}
+
+func (x *DesignSteelmanReturn) GetStrongestAlternative() string {
+	if x != nil {
+		return x.StrongestAlternative
+	}
+	return ""
+}
+
+func (x *DesignSteelmanReturn) GetEvidenceAndCoverage() string {
+	if x != nil {
+		return x.EvidenceAndCoverage
+	}
+	return ""
+}
+
+func (x *DesignSteelmanReturn) GetNotInspected() string {
+	if x != nil {
+		return x.NotInspected
+	}
+	return ""
+}
+
+func (x *DesignSteelmanReturn) GetAsksFor() string {
+	if x != nil {
+		return x.AsksFor
+	}
+	return ""
+}
+
+func (x *DesignSteelmanReturn) GetBlockedOn() string {
+	if x != nil {
+		return x.BlockedOn
+	}
+	return ""
+}
+
+func (x *DesignSteelmanReturn) GetFindings() []*DesignSteelmanFinding {
+	if x != nil {
+		return x.Findings
+	}
+	return nil
+}
+
+func (x *DesignSteelmanReturn) GetLedger() []*DesignSteelmanWord {
+	if x != nil {
+		return x.Ledger
+	}
+	return nil
+}
+
+func (x *DesignSteelmanReturn) GetConcerns() []*DesignSteelmanConcern {
+	if x != nil {
+		return x.Concerns
+	}
+	return nil
+}
+
+// DesignSteelmanFinding is one finding a discovery pass raised: the contract element it concerns, its impact, the
+// evidence for it, and the smallest contract change that resolves or records it.
+type DesignSteelmanFinding struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The finding's id, as the pass gave it.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The id of the contract element the finding concerns.
+	Contract string `protobuf:"bytes,2,opt,name=contract,proto3" json:"contract,omitempty"`
+	// What the finding would change if it held.
+	Impact string `protobuf:"bytes,3,opt,name=impact,proto3" json:"impact,omitempty"`
+	// The evidence the finding rests on.
+	Evidence string `protobuf:"bytes,4,opt,name=evidence,proto3" json:"evidence,omitempty"`
+	// The smallest change to the contract that resolves or records the finding.
+	Change string `protobuf:"bytes,5,opt,name=change,proto3" json:"change,omitempty"`
+	// The contract rows the finding concerns; empty when it concerns none.
+	Affects       []*DesignRowRef `protobuf:"bytes,6,rep,name=affects,proto3" json:"affects,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignSteelmanFinding) Reset() {
+	*x = DesignSteelmanFinding{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignSteelmanFinding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignSteelmanFinding) ProtoMessage() {}
+
+func (x *DesignSteelmanFinding) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignSteelmanFinding.ProtoReflect.Descriptor instead.
+func (*DesignSteelmanFinding) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *DesignSteelmanFinding) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DesignSteelmanFinding) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
+func (x *DesignSteelmanFinding) GetImpact() string {
+	if x != nil {
+		return x.Impact
+	}
+	return ""
+}
+
+func (x *DesignSteelmanFinding) GetEvidence() string {
+	if x != nil {
+		return x.Evidence
+	}
+	return ""
+}
+
+func (x *DesignSteelmanFinding) GetChange() string {
+	if x != nil {
+		return x.Change
+	}
+	return ""
+}
+
+func (x *DesignSteelmanFinding) GetAffects() []*DesignRowRef {
+	if x != nil {
+		return x.Affects
+	}
+	return nil
+}
+
+// DesignSteelmanConcern is one concern a closure pass raised: the contract element it concerns, the text of the
+// concern, the evidence for it, and the smallest contract change that resolves it.
+type DesignSteelmanConcern struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The concern's id, as the pass gave it.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The id of the contract element the concern concerns.
+	Contract string `protobuf:"bytes,2,opt,name=contract,proto3" json:"contract,omitempty"`
+	// The text of the concern.
+	Text string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	// The evidence the concern rests on.
+	Evidence string `protobuf:"bytes,4,opt,name=evidence,proto3" json:"evidence,omitempty"`
+	// The smallest change to the contract that resolves the concern.
+	Change string `protobuf:"bytes,5,opt,name=change,proto3" json:"change,omitempty"`
+	// The contract rows the concern concerns; empty when it concerns none.
+	Affects       []*DesignRowRef `protobuf:"bytes,6,rep,name=affects,proto3" json:"affects,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignSteelmanConcern) Reset() {
+	*x = DesignSteelmanConcern{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignSteelmanConcern) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignSteelmanConcern) ProtoMessage() {}
+
+func (x *DesignSteelmanConcern) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignSteelmanConcern.ProtoReflect.Descriptor instead.
+func (*DesignSteelmanConcern) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *DesignSteelmanConcern) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DesignSteelmanConcern) GetContract() string {
+	if x != nil {
+		return x.Contract
+	}
+	return ""
+}
+
+func (x *DesignSteelmanConcern) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *DesignSteelmanConcern) GetEvidence() string {
+	if x != nil {
+		return x.Evidence
+	}
+	return ""
+}
+
+func (x *DesignSteelmanConcern) GetChange() string {
+	if x != nil {
+		return x.Change
+	}
+	return ""
+}
+
+func (x *DesignSteelmanConcern) GetAffects() []*DesignRowRef {
+	if x != nil {
+		return x.Affects
+	}
+	return nil
+}
+
+// DesignSteelmanWord is a closure pass's word on one ledger item it checked, with its note.
+type DesignSteelmanWord struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the ledger item the word is on.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The word: satisfied or not_satisfied.
+	Word string `protobuf:"bytes,2,opt,name=word,proto3" json:"word,omitempty"`
+	// The pass's note on the item.
+	Note          string `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignSteelmanWord) Reset() {
+	*x = DesignSteelmanWord{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignSteelmanWord) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignSteelmanWord) ProtoMessage() {}
+
+func (x *DesignSteelmanWord) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignSteelmanWord.ProtoReflect.Descriptor instead.
+func (*DesignSteelmanWord) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *DesignSteelmanWord) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DesignSteelmanWord) GetWord() string {
+	if x != nil {
+		return x.Word
+	}
+	return ""
+}
+
+func (x *DesignSteelmanWord) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
 // DesignStage is the stage of one design: the steps it started, the questions it asked, the ledger of its findings and
 // the counts of its passes.
 type DesignStage struct {
@@ -1212,7 +2003,7 @@ type DesignStage struct {
 
 func (x *DesignStage) Reset() {
 	*x = DesignStage{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[13]
+	mi := &file_orrery_v1_designs_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1224,7 +2015,7 @@ func (x *DesignStage) String() string {
 func (*DesignStage) ProtoMessage() {}
 
 func (x *DesignStage) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[13]
+	mi := &file_orrery_v1_designs_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1237,7 +2028,7 @@ func (x *DesignStage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignStage.ProtoReflect.Descriptor instead.
 func (*DesignStage) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{13}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *DesignStage) GetSteps() []*DesignStep {
@@ -1305,14 +2096,26 @@ type Design struct {
 	// The design's state phrase, given by the server.
 	State string `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
 	// The design's contracts, in position order.
-	Contracts     []*DesignContract `protobuf:"bytes,7,rep,name=contracts,proto3" json:"contracts,omitempty"`
+	Contracts []*DesignContract `protobuf:"bytes,7,rep,name=contracts,proto3" json:"contracts,omitempty"`
+	// The design's idea: what was asked, as the Director wrote it. Empty for a design created before the idea was
+	// recorded, and for a design of one.
+	Idea string `protobuf:"bytes,8,opt,name=idea,proto3" json:"idea,omitempty"`
+	// The unix seconds of the owner's messages the idea came from.
+	IdeaMessages []int64 `protobuf:"varint,9,rep,packed,name=idea_messages,json=ideaMessages,proto3" json:"idea_messages,omitempty"`
+	// The sessions row id of the session that wrote the idea.
+	IdeaWriter string `protobuf:"bytes,10,opt,name=idea_writer,json=ideaWriter,proto3" json:"idea_writer,omitempty"`
+	// The unix seconds the idea was written.
+	IdeaTime int64 `protobuf:"varint,11,opt,name=idea_time,json=ideaTime,proto3" json:"idea_time,omitempty"`
+	// The design's drafts, the contracts its stage is writing and has not yet proposed, ordered by created then id. They
+	// are apart from contracts.
+	Drafts        []*DesignDraft `protobuf:"bytes,12,rep,name=drafts,proto3" json:"drafts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Design) Reset() {
 	*x = Design{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[14]
+	mi := &file_orrery_v1_designs_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1324,7 +2127,7 @@ func (x *Design) String() string {
 func (*Design) ProtoMessage() {}
 
 func (x *Design) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[14]
+	mi := &file_orrery_v1_designs_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1337,7 +2140,7 @@ func (x *Design) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Design.ProtoReflect.Descriptor instead.
 func (*Design) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{14}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *Design) GetId() string {
@@ -1389,6 +2192,215 @@ func (x *Design) GetContracts() []*DesignContract {
 	return nil
 }
 
+func (x *Design) GetIdea() string {
+	if x != nil {
+		return x.Idea
+	}
+	return ""
+}
+
+func (x *Design) GetIdeaMessages() []int64 {
+	if x != nil {
+		return x.IdeaMessages
+	}
+	return nil
+}
+
+func (x *Design) GetIdeaWriter() string {
+	if x != nil {
+		return x.IdeaWriter
+	}
+	return ""
+}
+
+func (x *Design) GetIdeaTime() int64 {
+	if x != nil {
+		return x.IdeaTime
+	}
+	return 0
+}
+
+func (x *Design) GetDrafts() []*DesignDraft {
+	if x != nil {
+		return x.Drafts
+	}
+	return nil
+}
+
+// DesignDraft is a contract the design's stage is writing and has not yet proposed.
+type DesignDraft struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The draft's id.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The draft's title.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// The repository the draft changes.
+	Repository string `protobuf:"bytes,3,opt,name=repository,proto3" json:"repository,omitempty"`
+	// The draft's level of care: limited, serious or severe.
+	Care string `protobuf:"bytes,4,opt,name=care,proto3" json:"care,omitempty"`
+	// The EpicContract the draft holds, in protobuf JSON. It is a string because this file cannot import epics.proto,
+	// which imports this one.
+	Body string `protobuf:"bytes,5,opt,name=body,proto3" json:"body,omitempty"`
+	// The owner's words the draft was written with.
+	Words string `protobuf:"bytes,6,opt,name=words,proto3" json:"words,omitempty"`
+	// The sessions row id of the session that wrote the draft.
+	Writer string `protobuf:"bytes,7,opt,name=writer,proto3" json:"writer,omitempty"`
+	// The unix seconds the draft was first written.
+	Created int64 `protobuf:"varint,8,opt,name=created,proto3" json:"created,omitempty"`
+	// The unix seconds the draft was last written.
+	Updated       int64 `protobuf:"varint,9,opt,name=updated,proto3" json:"updated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignDraft) Reset() {
+	*x = DesignDraft{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignDraft) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignDraft) ProtoMessage() {}
+
+func (x *DesignDraft) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignDraft.ProtoReflect.Descriptor instead.
+func (*DesignDraft) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *DesignDraft) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DesignDraft) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *DesignDraft) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *DesignDraft) GetCare() string {
+	if x != nil {
+		return x.Care
+	}
+	return ""
+}
+
+func (x *DesignDraft) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *DesignDraft) GetWords() string {
+	if x != nil {
+		return x.Words
+	}
+	return ""
+}
+
+func (x *DesignDraft) GetWriter() string {
+	if x != nil {
+		return x.Writer
+	}
+	return ""
+}
+
+func (x *DesignDraft) GetCreated() int64 {
+	if x != nil {
+		return x.Created
+	}
+	return 0
+}
+
+func (x *DesignDraft) GetUpdated() int64 {
+	if x != nil {
+		return x.Updated
+	}
+	return 0
+}
+
+// DesignStartAfter is one contract a design's contract starts after, with the reason it starts after it.
+type DesignStartAfter struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the contract the design's contract starts after.
+	After string `protobuf:"bytes,1,opt,name=after,proto3" json:"after,omitempty"`
+	// Why the contract starts after it. Empty when none is given.
+	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignStartAfter) Reset() {
+	*x = DesignStartAfter{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignStartAfter) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignStartAfter) ProtoMessage() {}
+
+func (x *DesignStartAfter) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignStartAfter.ProtoReflect.Descriptor instead.
+func (*DesignStartAfter) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *DesignStartAfter) GetAfter() string {
+	if x != nil {
+		return x.After
+	}
+	return ""
+}
+
+func (x *DesignStartAfter) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 // DesignContract is a contract as its design holds it: its place in the start order and the contracts it starts after.
 type DesignContract struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1407,14 +2419,17 @@ type DesignContract struct {
 	// The id of the epic made from the contract, or empty when none has been made.
 	Epic string `protobuf:"bytes,7,opt,name=epic,proto3" json:"epic,omitempty"`
 	// The phase of that epic, or empty when none has been made.
-	EpicPhase     string `protobuf:"bytes,8,opt,name=epic_phase,json=epicPhase,proto3" json:"epic_phase,omitempty"`
+	EpicPhase string `protobuf:"bytes,8,opt,name=epic_phase,json=epicPhase,proto3" json:"epic_phase,omitempty"`
+	// The contracts this one starts after, each with its reason, in the order after lists them. Empty when ordered with
+	// none.
+	StartsAfter   []*DesignStartAfter `protobuf:"bytes,9,rep,name=starts_after,json=startsAfter,proto3" json:"starts_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DesignContract) Reset() {
 	*x = DesignContract{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[15]
+	mi := &file_orrery_v1_designs_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1426,7 +2441,7 @@ func (x *DesignContract) String() string {
 func (*DesignContract) ProtoMessage() {}
 
 func (x *DesignContract) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[15]
+	mi := &file_orrery_v1_designs_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1439,7 +2454,7 @@ func (x *DesignContract) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignContract.ProtoReflect.Descriptor instead.
 func (*DesignContract) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{15}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *DesignContract) GetId() string {
@@ -1498,6 +2513,13 @@ func (x *DesignContract) GetEpicPhase() string {
 	return ""
 }
 
+func (x *DesignContract) GetStartsAfter() []*DesignStartAfter {
+	if x != nil {
+		return x.StartsAfter
+	}
+	return nil
+}
+
 // DesignsAnswerRequest asks for the owner's answer to a question of a design's stage to be stored.
 type DesignsAnswerRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1508,14 +2530,16 @@ type DesignsAnswerRequest struct {
 	// The owner's answer's words.
 	Answer string `protobuf:"bytes,3,opt,name=answer,proto3" json:"answer,omitempty"`
 	// True when the owner accepts the question's recommendation as the answer.
-	Accept        bool `protobuf:"varint,4,opt,name=accept,proto3" json:"accept,omitempty"`
+	Accept bool `protobuf:"varint,4,opt,name=accept,proto3" json:"accept,omitempty"`
+	// Where the owner gave the answer: design, contract or phone. Empty when the place is not said.
+	Place         string `protobuf:"bytes,5,opt,name=place,proto3" json:"place,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DesignsAnswerRequest) Reset() {
 	*x = DesignsAnswerRequest{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[16]
+	mi := &file_orrery_v1_designs_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1527,7 +2551,7 @@ func (x *DesignsAnswerRequest) String() string {
 func (*DesignsAnswerRequest) ProtoMessage() {}
 
 func (x *DesignsAnswerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[16]
+	mi := &file_orrery_v1_designs_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1540,7 +2564,7 @@ func (x *DesignsAnswerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignsAnswerRequest.ProtoReflect.Descriptor instead.
 func (*DesignsAnswerRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{16}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DesignsAnswerRequest) GetDesign() string {
@@ -1571,6 +2595,13 @@ func (x *DesignsAnswerRequest) GetAccept() bool {
 	return false
 }
 
+func (x *DesignsAnswerRequest) GetPlace() string {
+	if x != nil {
+		return x.Place
+	}
+	return ""
+}
+
 // DesignsAnswerResponse carries the answer orreryd stored.
 type DesignsAnswerResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1582,7 +2613,7 @@ type DesignsAnswerResponse struct {
 
 func (x *DesignsAnswerResponse) Reset() {
 	*x = DesignsAnswerResponse{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[17]
+	mi := &file_orrery_v1_designs_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1594,7 +2625,7 @@ func (x *DesignsAnswerResponse) String() string {
 func (*DesignsAnswerResponse) ProtoMessage() {}
 
 func (x *DesignsAnswerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[17]
+	mi := &file_orrery_v1_designs_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1607,7 +2638,7 @@ func (x *DesignsAnswerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignsAnswerResponse.ProtoReflect.Descriptor instead.
 func (*DesignsAnswerResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{17}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DesignsAnswerResponse) GetAnswer() string {
@@ -1615,6 +2646,125 @@ func (x *DesignsAnswerResponse) GetAnswer() string {
 		return x.Answer
 	}
 	return ""
+}
+
+// DesignsSayRequest carries something the owner says in an open question's thread that is not an answer.
+type DesignsSayRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The design the question belongs to.
+	Design string `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
+	// The id of the question, as the stage gave it.
+	Question int64 `protobuf:"varint,2,opt,name=question,proto3" json:"question,omitempty"`
+	// The owner's words.
+	Words string `protobuf:"bytes,3,opt,name=words,proto3" json:"words,omitempty"`
+	// Where the owner said the words: design, contract or phone.
+	Place         string `protobuf:"bytes,4,opt,name=place,proto3" json:"place,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignsSayRequest) Reset() {
+	*x = DesignsSayRequest{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignsSayRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignsSayRequest) ProtoMessage() {}
+
+func (x *DesignsSayRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignsSayRequest.ProtoReflect.Descriptor instead.
+func (*DesignsSayRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *DesignsSayRequest) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *DesignsSayRequest) GetQuestion() int64 {
+	if x != nil {
+		return x.Question
+	}
+	return 0
+}
+
+func (x *DesignsSayRequest) GetWords() string {
+	if x != nil {
+		return x.Words
+	}
+	return ""
+}
+
+func (x *DesignsSayRequest) GetPlace() string {
+	if x != nil {
+		return x.Place
+	}
+	return ""
+}
+
+// DesignsSayResponse carries the line of the question's thread orreryd stored.
+type DesignsSayResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The line orreryd stored.
+	Line          *DesignLogLine `protobuf:"bytes,1,opt,name=line,proto3" json:"line,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignsSayResponse) Reset() {
+	*x = DesignsSayResponse{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignsSayResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignsSayResponse) ProtoMessage() {}
+
+func (x *DesignsSayResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignsSayResponse.ProtoReflect.Descriptor instead.
+func (*DesignsSayResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *DesignsSayResponse) GetLine() *DesignLogLine {
+	if x != nil {
+		return x.Line
+	}
+	return nil
 }
 
 // DesignsContinueRequest names the design whose stage continues.
@@ -1628,7 +2778,7 @@ type DesignsContinueRequest struct {
 
 func (x *DesignsContinueRequest) Reset() {
 	*x = DesignsContinueRequest{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[18]
+	mi := &file_orrery_v1_designs_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1640,7 +2790,7 @@ func (x *DesignsContinueRequest) String() string {
 func (*DesignsContinueRequest) ProtoMessage() {}
 
 func (x *DesignsContinueRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[18]
+	mi := &file_orrery_v1_designs_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1653,7 +2803,7 @@ func (x *DesignsContinueRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignsContinueRequest.ProtoReflect.Descriptor instead.
 func (*DesignsContinueRequest) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{18}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DesignsContinueRequest) GetId() string {
@@ -1676,7 +2826,7 @@ type DesignsContinueResponse struct {
 
 func (x *DesignsContinueResponse) Reset() {
 	*x = DesignsContinueResponse{}
-	mi := &file_orrery_v1_designs_proto_msgTypes[19]
+	mi := &file_orrery_v1_designs_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1688,7 +2838,7 @@ func (x *DesignsContinueResponse) String() string {
 func (*DesignsContinueResponse) ProtoMessage() {}
 
 func (x *DesignsContinueResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_orrery_v1_designs_proto_msgTypes[19]
+	mi := &file_orrery_v1_designs_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1701,7 +2851,7 @@ func (x *DesignsContinueResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesignsContinueResponse.ProtoReflect.Descriptor instead.
 func (*DesignsContinueResponse) Descriptor() ([]byte, []int) {
-	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{19}
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *DesignsContinueResponse) GetDesign() *Design {
@@ -1716,6 +2866,134 @@ func (x *DesignsContinueResponse) GetSession() string {
 		return x.Session
 	}
 	return ""
+}
+
+// DesignsDisposeRequest asks for the owner's disposition of a ledger item of a design to be stored.
+type DesignsDisposeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The design the item belongs to.
+	Design string `protobuf:"bytes,1,opt,name=design,proto3" json:"design,omitempty"`
+	// The id of the ledger item, as the stage gave it.
+	Item string `protobuf:"bytes,2,opt,name=item,proto3" json:"item,omitempty"`
+	// The disposition: adopted, rejected or deferred.
+	Disposition string `protobuf:"bytes,3,opt,name=disposition,proto3" json:"disposition,omitempty"`
+	// Why the item is rejected or deferred.
+	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The boundary the item is deferred to; set when disposition is deferred.
+	Boundary      string `protobuf:"bytes,5,opt,name=boundary,proto3" json:"boundary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignsDisposeRequest) Reset() {
+	*x = DesignsDisposeRequest{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignsDisposeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignsDisposeRequest) ProtoMessage() {}
+
+func (x *DesignsDisposeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignsDisposeRequest.ProtoReflect.Descriptor instead.
+func (*DesignsDisposeRequest) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *DesignsDisposeRequest) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *DesignsDisposeRequest) GetItem() string {
+	if x != nil {
+		return x.Item
+	}
+	return ""
+}
+
+func (x *DesignsDisposeRequest) GetDisposition() string {
+	if x != nil {
+		return x.Disposition
+	}
+	return ""
+}
+
+func (x *DesignsDisposeRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *DesignsDisposeRequest) GetBoundary() string {
+	if x != nil {
+		return x.Boundary
+	}
+	return ""
+}
+
+// DesignsDisposeResponse carries the ledger item orreryd stored.
+type DesignsDisposeResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The ledger item, with its disposition.
+	Item          *DesignLedgerItem `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesignsDisposeResponse) Reset() {
+	*x = DesignsDisposeResponse{}
+	mi := &file_orrery_v1_designs_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesignsDisposeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesignsDisposeResponse) ProtoMessage() {}
+
+func (x *DesignsDisposeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_orrery_v1_designs_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesignsDisposeResponse.ProtoReflect.Descriptor instead.
+func (*DesignsDisposeResponse) Descriptor() ([]byte, []int) {
+	return file_orrery_v1_designs_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *DesignsDisposeResponse) GetItem() *DesignLedgerItem {
+	if x != nil {
+		return x.Item
+	}
+	return nil
 }
 
 var File_orrery_v1_designs_proto protoreflect.FileDescriptor
@@ -1764,7 +3042,7 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\bapproach\x18\x01 \x01(\x03R\bapproach\x12\x14\n" +
 	"\x05words\x18\x02 \x01(\tR\x05words\x12,\n" +
 	"\x05maker\x18\x03 \x01(\v2\x16.orrery.v1.RecordMakerR\x05maker\x12\x12\n" +
-	"\x04time\x18\x04 \x01(\x03R\x04time\"\xb9\x01\n" +
+	"\x04time\x18\x04 \x01(\x03R\x04time\"\xcf\x01\n" +
 	"\rDesignLogLine\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\x03R\x04time\x12,\n" +
@@ -1772,20 +3050,22 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\asession\x18\x04 \x01(\tR\asession\x12\x12\n" +
 	"\x04what\x18\x05 \x01(\tR\x04what\x12\x10\n" +
 	"\x03ids\x18\x06 \x03(\tR\x03ids\x12\x14\n" +
-	"\x05words\x18\a \x01(\tR\x05words\"\xbb\x01\n" +
+	"\x05words\x18\a \x01(\tR\x05words\x12\x14\n" +
+	"\x05place\x18\b \x01(\tR\x05place\"\xbb\x01\n" +
 	"\x10DesignDelegation\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x14\n" +
 	"\x05kinds\x18\x02 \x03(\tR\x05kinds\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x18\n" +
 	"\asession\x18\x04 \x01(\tR\asession\x12\x12\n" +
 	"\x04time\x18\x05 \x01(\x03R\x04time\x127\n" +
-	"\tdecisions\x18\x06 \x03(\v2\x19.orrery.v1.DesignDecisionR\tdecisions\"v\n" +
+	"\tdecisions\x18\x06 \x03(\v2\x19.orrery.v1.DesignDecisionR\tdecisions\"\x92\x01\n" +
 	"\x0eDesignDecision\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x12\n" +
-	"\x04time\x18\x05 \x01(\x03R\x04time\"\xcc\x01\n" +
+	"\x04time\x18\x05 \x01(\x03R\x04time\x12\x1a\n" +
+	"\bcontract\x18\x06 \x01(\tR\bcontract\"\xe8\x02\n" +
 	"\n" +
 	"DesignStep\x12\x12\n" +
 	"\x04step\x18\x01 \x01(\tR\x04step\x12\x12\n" +
@@ -1795,7 +3075,21 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\x06report\x18\x05 \x01(\tR\x06report\x12\x18\n" +
 	"\averdict\x18\x06 \x01(\tR\averdict\x12\x18\n" +
 	"\acounted\x18\a \x01(\bR\acounted\x12\x18\n" +
-	"\acreated\x18\b \x01(\x03R\acreated\"\xa6\x02\n" +
+	"\acreated\x18\b \x01(\x03R\acreated\x12\x14\n" +
+	"\x05ended\x18\t \x01(\x03R\x05ended\x12\x16\n" +
+	"\x06reason\x18\n" +
+	" \x01(\tR\x06reason\x12/\n" +
+	"\x05reads\x18\v \x03(\v2\x19.orrery.v1.DesignStepReadR\x05reads\x12;\n" +
+	"\bsteelman\x18\f \x01(\v2\x1f.orrery.v1.DesignSteelmanReturnR\bsteelman\"F\n" +
+	"\x0eDesignStepRead\x12\x1a\n" +
+	"\bcontract\x18\x01 \x01(\tR\bcontract\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\"F\n" +
+	"\fDesignOption\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\"<\n" +
+	"\fDesignRowRef\x12\x1a\n" +
+	"\bcontract\x18\x01 \x01(\tR\bcontract\x12\x10\n" +
+	"\x03row\x18\x02 \x01(\tR\x03row\"\xbc\x03\n" +
 	"\x0eDesignQuestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x12\n" +
@@ -1807,7 +3101,11 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\baccepted\x18\b \x01(\bR\baccepted\x12,\n" +
 	"\x05maker\x18\t \x01(\v2\x16.orrery.v1.RecordMakerR\x05maker\x12\x1a\n" +
 	"\banswered\x18\n" +
-	" \x01(\x03R\banswered\"\xec\x02\n" +
+	" \x01(\x03R\banswered\x121\n" +
+	"\achoices\x18\v \x03(\v2\x17.orrery.v1.DesignOptionR\achoices\x12\x16\n" +
+	"\x06reason\x18\f \x01(\tR\x06reason\x123\n" +
+	"\bconcerns\x18\r \x03(\v2\x17.orrery.v1.DesignRowRefR\bconcerns\x12\x14\n" +
+	"\x05place\x18\x0e \x01(\tR\x05place\"\xb3\x04\n" +
 	"\x10DesignLedgerItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x16\n" +
@@ -1821,7 +3119,52 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\x05maker\x18\n" +
 	" \x01(\v2\x16.orrery.v1.RecordMakerR\x05maker\x12!\n" +
 	"\fclosure_word\x18\v \x01(\tR\vclosureWord\x12!\n" +
-	"\fclosure_note\x18\f \x01(\tR\vclosureNote\"\xbf\x02\n" +
+	"\fclosure_note\x18\f \x01(\tR\vclosureNote\x121\n" +
+	"\aaffects\x18\r \x03(\v2\x17.orrery.v1.DesignRowRefR\aaffects\x12\x1a\n" +
+	"\bquestion\x18\x0e \x01(\x03R\bquestion\x12@\n" +
+	"\fdispositions\x18\x0f \x03(\v2\x1c.orrery.v1.DesignDispositionR\fdispositions\x12\x18\n" +
+	"\arevised\x18\x10 \x01(\tR\arevised\x12\x1a\n" +
+	"\bdisposed\x18\x11 \x01(\x03R\bdisposed\"\xc5\x01\n" +
+	"\x11DesignDisposition\x12 \n" +
+	"\vdisposition\x18\x01 \x01(\tR\vdisposition\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1a\n" +
+	"\bboundary\x18\x03 \x01(\tR\bboundary\x12\x18\n" +
+	"\arevised\x18\x04 \x01(\tR\arevised\x12,\n" +
+	"\x05maker\x18\x05 \x01(\v2\x16.orrery.v1.RecordMakerR\x05maker\x12\x12\n" +
+	"\x04time\x18\x06 \x01(\x03R\x04time\"\xfe\x03\n" +
+	"\x14DesignSteelmanReturn\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\x12\x12\n" +
+	"\x04pass\x18\x02 \x01(\tR\x04pass\x12\x18\n" +
+	"\averdict\x18\x03 \x01(\tR\averdict\x12%\n" +
+	"\x0estrongest_case\x18\x04 \x01(\tR\rstrongestCase\x123\n" +
+	"\x15strongest_alternative\x18\x05 \x01(\tR\x14strongestAlternative\x122\n" +
+	"\x15evidence_and_coverage\x18\x06 \x01(\tR\x13evidenceAndCoverage\x12#\n" +
+	"\rnot_inspected\x18\a \x01(\tR\fnotInspected\x12\x19\n" +
+	"\basks_for\x18\b \x01(\tR\aasksFor\x12\x1d\n" +
+	"\n" +
+	"blocked_on\x18\t \x01(\tR\tblockedOn\x12<\n" +
+	"\bfindings\x18\n" +
+	" \x03(\v2 .orrery.v1.DesignSteelmanFindingR\bfindings\x125\n" +
+	"\x06ledger\x18\v \x03(\v2\x1d.orrery.v1.DesignSteelmanWordR\x06ledger\x12<\n" +
+	"\bconcerns\x18\f \x03(\v2 .orrery.v1.DesignSteelmanConcernR\bconcerns\"\xc2\x01\n" +
+	"\x15DesignSteelmanFinding\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x16\n" +
+	"\x06impact\x18\x03 \x01(\tR\x06impact\x12\x1a\n" +
+	"\bevidence\x18\x04 \x01(\tR\bevidence\x12\x16\n" +
+	"\x06change\x18\x05 \x01(\tR\x06change\x121\n" +
+	"\aaffects\x18\x06 \x03(\v2\x17.orrery.v1.DesignRowRefR\aaffects\"\xbe\x01\n" +
+	"\x15DesignSteelmanConcern\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bcontract\x18\x02 \x01(\tR\bcontract\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1a\n" +
+	"\bevidence\x18\x04 \x01(\tR\bevidence\x12\x16\n" +
+	"\x06change\x18\x05 \x01(\tR\x06change\x121\n" +
+	"\aaffects\x18\x06 \x03(\v2\x17.orrery.v1.DesignRowRefR\aaffects\"L\n" +
+	"\x12DesignSteelmanWord\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04word\x18\x02 \x01(\tR\x04word\x12\x12\n" +
+	"\x04note\x18\x03 \x01(\tR\x04note\"\xbf\x02\n" +
 	"\vDesignStage\x12+\n" +
 	"\x05steps\x18\x01 \x03(\v2\x15.orrery.v1.DesignStepR\x05steps\x127\n" +
 	"\tquestions\x18\x02 \x03(\v2\x19.orrery.v1.DesignQuestionR\tquestions\x123\n" +
@@ -1829,7 +3172,7 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\x06frozen\x18\x04 \x01(\bR\x06frozen\x12'\n" +
 	"\x0fclosure_skipped\x18\x05 \x01(\bR\x0eclosureSkipped\x12+\n" +
 	"\x11discovery_counted\x18\x06 \x01(\bR\x10discoveryCounted\x12'\n" +
-	"\x0fclosure_counted\x18\a \x01(\bR\x0eclosureCounted\"\xd2\x01\n" +
+	"\x0fclosure_counted\x18\a \x01(\bR\x0eclosureCounted\"\xf9\x02\n" +
 	"\x06Design\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\"\n" +
@@ -1837,7 +3180,29 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x15\n" +
 	"\x06of_one\x18\x05 \x01(\bR\x05ofOne\x12\x14\n" +
 	"\x05state\x18\x06 \x01(\tR\x05state\x127\n" +
-	"\tcontracts\x18\a \x03(\v2\x19.orrery.v1.DesignContractR\tcontracts\"\xd1\x01\n" +
+	"\tcontracts\x18\a \x03(\v2\x19.orrery.v1.DesignContractR\tcontracts\x12\x12\n" +
+	"\x04idea\x18\b \x01(\tR\x04idea\x12#\n" +
+	"\ridea_messages\x18\t \x03(\x03R\fideaMessages\x12\x1f\n" +
+	"\videa_writer\x18\n" +
+	" \x01(\tR\n" +
+	"ideaWriter\x12\x1b\n" +
+	"\tidea_time\x18\v \x01(\x03R\bideaTime\x12.\n" +
+	"\x06drafts\x18\f \x03(\v2\x16.orrery.v1.DesignDraftR\x06drafts\"\xdd\x01\n" +
+	"\vDesignDraft\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x03 \x01(\tR\n" +
+	"repository\x12\x12\n" +
+	"\x04care\x18\x04 \x01(\tR\x04care\x12\x12\n" +
+	"\x04body\x18\x05 \x01(\tR\x04body\x12\x14\n" +
+	"\x05words\x18\x06 \x01(\tR\x05words\x12\x16\n" +
+	"\x06writer\x18\a \x01(\tR\x06writer\x12\x18\n" +
+	"\acreated\x18\b \x01(\x03R\acreated\x12\x18\n" +
+	"\aupdated\x18\t \x01(\x03R\aupdated\"@\n" +
+	"\x10DesignStartAfter\x12\x14\n" +
+	"\x05after\x18\x01 \x01(\tR\x05after\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x91\x02\n" +
 	"\x0eDesignContract\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1e\n" +
@@ -1849,24 +3214,43 @@ const file_orrery_v1_designs_proto_rawDesc = "" +
 	"\x05after\x18\x06 \x03(\tR\x05after\x12\x12\n" +
 	"\x04epic\x18\a \x01(\tR\x04epic\x12\x1d\n" +
 	"\n" +
-	"epic_phase\x18\b \x01(\tR\tepicPhase\"z\n" +
+	"epic_phase\x18\b \x01(\tR\tepicPhase\x12>\n" +
+	"\fstarts_after\x18\t \x03(\v2\x1b.orrery.v1.DesignStartAfterR\vstartsAfter\"\x90\x01\n" +
 	"\x14DesignsAnswerRequest\x12\x16\n" +
 	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1a\n" +
 	"\bquestion\x18\x02 \x01(\x03R\bquestion\x12\x16\n" +
 	"\x06answer\x18\x03 \x01(\tR\x06answer\x12\x16\n" +
-	"\x06accept\x18\x04 \x01(\bR\x06accept\"/\n" +
+	"\x06accept\x18\x04 \x01(\bR\x06accept\x12\x14\n" +
+	"\x05place\x18\x05 \x01(\tR\x05place\"/\n" +
 	"\x15DesignsAnswerResponse\x12\x16\n" +
-	"\x06answer\x18\x01 \x01(\tR\x06answer\"(\n" +
+	"\x06answer\x18\x01 \x01(\tR\x06answer\"s\n" +
+	"\x11DesignsSayRequest\x12\x16\n" +
+	"\x06design\x18\x01 \x01(\tR\x06design\x12\x1a\n" +
+	"\bquestion\x18\x02 \x01(\x03R\bquestion\x12\x14\n" +
+	"\x05words\x18\x03 \x01(\tR\x05words\x12\x14\n" +
+	"\x05place\x18\x04 \x01(\tR\x05place\"B\n" +
+	"\x12DesignsSayResponse\x12,\n" +
+	"\x04line\x18\x01 \x01(\v2\x18.orrery.v1.DesignLogLineR\x04line\"(\n" +
 	"\x16DesignsContinueRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"^\n" +
 	"\x17DesignsContinueResponse\x12)\n" +
 	"\x06design\x18\x01 \x01(\v2\x11.orrery.v1.DesignR\x06design\x12\x18\n" +
-	"\asession\x18\x02 \x01(\tR\asession2\xb4\x02\n" +
+	"\asession\x18\x02 \x01(\tR\asession\"\x99\x01\n" +
+	"\x15DesignsDisposeRequest\x12\x16\n" +
+	"\x06design\x18\x01 \x01(\tR\x06design\x12\x12\n" +
+	"\x04item\x18\x02 \x01(\tR\x04item\x12 \n" +
+	"\vdisposition\x18\x03 \x01(\tR\vdisposition\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x1a\n" +
+	"\bboundary\x18\x05 \x01(\tR\bboundary\"I\n" +
+	"\x16DesignsDisposeResponse\x12/\n" +
+	"\x04item\x18\x01 \x01(\v2\x1b.orrery.v1.DesignLedgerItemR\x04item2\xc8\x03\n" +
 	"\aDesigns\x12E\n" +
 	"\x04List\x12\x1d.orrery.v1.DesignsListRequest\x1a\x1e.orrery.v1.DesignsListResponse\x12B\n" +
 	"\x03Get\x12\x1c.orrery.v1.DesignsGetRequest\x1a\x1d.orrery.v1.DesignsGetResponse\x12K\n" +
-	"\x06Answer\x12\x1f.orrery.v1.DesignsAnswerRequest\x1a .orrery.v1.DesignsAnswerResponse\x12Q\n" +
-	"\bContinue\x12!.orrery.v1.DesignsContinueRequest\x1a\".orrery.v1.DesignsContinueResponseB\xa1\x01\n" +
+	"\x06Answer\x12\x1f.orrery.v1.DesignsAnswerRequest\x1a .orrery.v1.DesignsAnswerResponse\x12B\n" +
+	"\x03Say\x12\x1c.orrery.v1.DesignsSayRequest\x1a\x1d.orrery.v1.DesignsSayResponse\x12Q\n" +
+	"\bContinue\x12!.orrery.v1.DesignsContinueRequest\x1a\".orrery.v1.DesignsContinueResponse\x12N\n" +
+	"\aDispose\x12 .orrery.v1.DesignsDisposeRequest\x1a!.orrery.v1.DesignsDisposeResponseB\xa1\x01\n" +
 	"\rcom.orrery.v1B\fDesignsProtoP\x01Z=github.com/joshsymonds/orrery/internal/gen/orrery/v1;orreryv1\xa2\x02\x03OXX\xaa\x02\tOrrery.V1\xca\x02\tOrrery\\V1\xe2\x02\x15Orrery\\V1\\GPBMetadata\xea\x02\n" +
 	"Orrery::V1b\x06proto3"
 
@@ -1882,7 +3266,7 @@ func file_orrery_v1_designs_proto_rawDescGZIP() []byte {
 	return file_orrery_v1_designs_proto_rawDescData
 }
 
-var file_orrery_v1_designs_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_orrery_v1_designs_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_orrery_v1_designs_proto_goTypes = []any{
 	(*DesignsListRequest)(nil),      // 0: orrery.v1.DesignsListRequest
 	(*DesignsListResponse)(nil),     // 1: orrery.v1.DesignsListResponse
@@ -1895,47 +3279,81 @@ var file_orrery_v1_designs_proto_goTypes = []any{
 	(*DesignDelegation)(nil),        // 8: orrery.v1.DesignDelegation
 	(*DesignDecision)(nil),          // 9: orrery.v1.DesignDecision
 	(*DesignStep)(nil),              // 10: orrery.v1.DesignStep
-	(*DesignQuestion)(nil),          // 11: orrery.v1.DesignQuestion
-	(*DesignLedgerItem)(nil),        // 12: orrery.v1.DesignLedgerItem
-	(*DesignStage)(nil),             // 13: orrery.v1.DesignStage
-	(*Design)(nil),                  // 14: orrery.v1.Design
-	(*DesignContract)(nil),          // 15: orrery.v1.DesignContract
-	(*DesignsAnswerRequest)(nil),    // 16: orrery.v1.DesignsAnswerRequest
-	(*DesignsAnswerResponse)(nil),   // 17: orrery.v1.DesignsAnswerResponse
-	(*DesignsContinueRequest)(nil),  // 18: orrery.v1.DesignsContinueRequest
-	(*DesignsContinueResponse)(nil), // 19: orrery.v1.DesignsContinueResponse
+	(*DesignStepRead)(nil),          // 11: orrery.v1.DesignStepRead
+	(*DesignOption)(nil),            // 12: orrery.v1.DesignOption
+	(*DesignRowRef)(nil),            // 13: orrery.v1.DesignRowRef
+	(*DesignQuestion)(nil),          // 14: orrery.v1.DesignQuestion
+	(*DesignLedgerItem)(nil),        // 15: orrery.v1.DesignLedgerItem
+	(*DesignDisposition)(nil),       // 16: orrery.v1.DesignDisposition
+	(*DesignSteelmanReturn)(nil),    // 17: orrery.v1.DesignSteelmanReturn
+	(*DesignSteelmanFinding)(nil),   // 18: orrery.v1.DesignSteelmanFinding
+	(*DesignSteelmanConcern)(nil),   // 19: orrery.v1.DesignSteelmanConcern
+	(*DesignSteelmanWord)(nil),      // 20: orrery.v1.DesignSteelmanWord
+	(*DesignStage)(nil),             // 21: orrery.v1.DesignStage
+	(*Design)(nil),                  // 22: orrery.v1.Design
+	(*DesignDraft)(nil),             // 23: orrery.v1.DesignDraft
+	(*DesignStartAfter)(nil),        // 24: orrery.v1.DesignStartAfter
+	(*DesignContract)(nil),          // 25: orrery.v1.DesignContract
+	(*DesignsAnswerRequest)(nil),    // 26: orrery.v1.DesignsAnswerRequest
+	(*DesignsAnswerResponse)(nil),   // 27: orrery.v1.DesignsAnswerResponse
+	(*DesignsSayRequest)(nil),       // 28: orrery.v1.DesignsSayRequest
+	(*DesignsSayResponse)(nil),      // 29: orrery.v1.DesignsSayResponse
+	(*DesignsContinueRequest)(nil),  // 30: orrery.v1.DesignsContinueRequest
+	(*DesignsContinueResponse)(nil), // 31: orrery.v1.DesignsContinueResponse
+	(*DesignsDisposeRequest)(nil),   // 32: orrery.v1.DesignsDisposeRequest
+	(*DesignsDisposeResponse)(nil),  // 33: orrery.v1.DesignsDisposeResponse
 }
 var file_orrery_v1_designs_proto_depIdxs = []int32{
-	14, // 0: orrery.v1.DesignsListResponse.designs:type_name -> orrery.v1.Design
-	14, // 1: orrery.v1.DesignsGetResponse.design:type_name -> orrery.v1.Design
+	22, // 0: orrery.v1.DesignsListResponse.designs:type_name -> orrery.v1.Design
+	22, // 1: orrery.v1.DesignsGetResponse.design:type_name -> orrery.v1.Design
 	5,  // 2: orrery.v1.DesignsGetResponse.approaches:type_name -> orrery.v1.DesignApproach
 	6,  // 3: orrery.v1.DesignsGetResponse.choice:type_name -> orrery.v1.DesignChoice
 	7,  // 4: orrery.v1.DesignsGetResponse.log:type_name -> orrery.v1.DesignLogLine
 	8,  // 5: orrery.v1.DesignsGetResponse.delegations:type_name -> orrery.v1.DesignDelegation
-	13, // 6: orrery.v1.DesignsGetResponse.stage:type_name -> orrery.v1.DesignStage
+	21, // 6: orrery.v1.DesignsGetResponse.stage:type_name -> orrery.v1.DesignStage
 	4,  // 7: orrery.v1.DesignChoice.maker:type_name -> orrery.v1.RecordMaker
 	4,  // 8: orrery.v1.DesignLogLine.maker:type_name -> orrery.v1.RecordMaker
 	9,  // 9: orrery.v1.DesignDelegation.decisions:type_name -> orrery.v1.DesignDecision
-	4,  // 10: orrery.v1.DesignQuestion.maker:type_name -> orrery.v1.RecordMaker
-	4,  // 11: orrery.v1.DesignLedgerItem.maker:type_name -> orrery.v1.RecordMaker
-	10, // 12: orrery.v1.DesignStage.steps:type_name -> orrery.v1.DesignStep
-	11, // 13: orrery.v1.DesignStage.questions:type_name -> orrery.v1.DesignQuestion
-	12, // 14: orrery.v1.DesignStage.ledger:type_name -> orrery.v1.DesignLedgerItem
-	15, // 15: orrery.v1.Design.contracts:type_name -> orrery.v1.DesignContract
-	14, // 16: orrery.v1.DesignsContinueResponse.design:type_name -> orrery.v1.Design
-	0,  // 17: orrery.v1.Designs.List:input_type -> orrery.v1.DesignsListRequest
-	2,  // 18: orrery.v1.Designs.Get:input_type -> orrery.v1.DesignsGetRequest
-	16, // 19: orrery.v1.Designs.Answer:input_type -> orrery.v1.DesignsAnswerRequest
-	18, // 20: orrery.v1.Designs.Continue:input_type -> orrery.v1.DesignsContinueRequest
-	1,  // 21: orrery.v1.Designs.List:output_type -> orrery.v1.DesignsListResponse
-	3,  // 22: orrery.v1.Designs.Get:output_type -> orrery.v1.DesignsGetResponse
-	17, // 23: orrery.v1.Designs.Answer:output_type -> orrery.v1.DesignsAnswerResponse
-	19, // 24: orrery.v1.Designs.Continue:output_type -> orrery.v1.DesignsContinueResponse
-	21, // [21:25] is the sub-list for method output_type
-	17, // [17:21] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	11, // 10: orrery.v1.DesignStep.reads:type_name -> orrery.v1.DesignStepRead
+	17, // 11: orrery.v1.DesignStep.steelman:type_name -> orrery.v1.DesignSteelmanReturn
+	4,  // 12: orrery.v1.DesignQuestion.maker:type_name -> orrery.v1.RecordMaker
+	12, // 13: orrery.v1.DesignQuestion.choices:type_name -> orrery.v1.DesignOption
+	13, // 14: orrery.v1.DesignQuestion.concerns:type_name -> orrery.v1.DesignRowRef
+	4,  // 15: orrery.v1.DesignLedgerItem.maker:type_name -> orrery.v1.RecordMaker
+	13, // 16: orrery.v1.DesignLedgerItem.affects:type_name -> orrery.v1.DesignRowRef
+	16, // 17: orrery.v1.DesignLedgerItem.dispositions:type_name -> orrery.v1.DesignDisposition
+	4,  // 18: orrery.v1.DesignDisposition.maker:type_name -> orrery.v1.RecordMaker
+	18, // 19: orrery.v1.DesignSteelmanReturn.findings:type_name -> orrery.v1.DesignSteelmanFinding
+	20, // 20: orrery.v1.DesignSteelmanReturn.ledger:type_name -> orrery.v1.DesignSteelmanWord
+	19, // 21: orrery.v1.DesignSteelmanReturn.concerns:type_name -> orrery.v1.DesignSteelmanConcern
+	13, // 22: orrery.v1.DesignSteelmanFinding.affects:type_name -> orrery.v1.DesignRowRef
+	13, // 23: orrery.v1.DesignSteelmanConcern.affects:type_name -> orrery.v1.DesignRowRef
+	10, // 24: orrery.v1.DesignStage.steps:type_name -> orrery.v1.DesignStep
+	14, // 25: orrery.v1.DesignStage.questions:type_name -> orrery.v1.DesignQuestion
+	15, // 26: orrery.v1.DesignStage.ledger:type_name -> orrery.v1.DesignLedgerItem
+	25, // 27: orrery.v1.Design.contracts:type_name -> orrery.v1.DesignContract
+	23, // 28: orrery.v1.Design.drafts:type_name -> orrery.v1.DesignDraft
+	24, // 29: orrery.v1.DesignContract.starts_after:type_name -> orrery.v1.DesignStartAfter
+	7,  // 30: orrery.v1.DesignsSayResponse.line:type_name -> orrery.v1.DesignLogLine
+	22, // 31: orrery.v1.DesignsContinueResponse.design:type_name -> orrery.v1.Design
+	15, // 32: orrery.v1.DesignsDisposeResponse.item:type_name -> orrery.v1.DesignLedgerItem
+	0,  // 33: orrery.v1.Designs.List:input_type -> orrery.v1.DesignsListRequest
+	2,  // 34: orrery.v1.Designs.Get:input_type -> orrery.v1.DesignsGetRequest
+	26, // 35: orrery.v1.Designs.Answer:input_type -> orrery.v1.DesignsAnswerRequest
+	28, // 36: orrery.v1.Designs.Say:input_type -> orrery.v1.DesignsSayRequest
+	30, // 37: orrery.v1.Designs.Continue:input_type -> orrery.v1.DesignsContinueRequest
+	32, // 38: orrery.v1.Designs.Dispose:input_type -> orrery.v1.DesignsDisposeRequest
+	1,  // 39: orrery.v1.Designs.List:output_type -> orrery.v1.DesignsListResponse
+	3,  // 40: orrery.v1.Designs.Get:output_type -> orrery.v1.DesignsGetResponse
+	27, // 41: orrery.v1.Designs.Answer:output_type -> orrery.v1.DesignsAnswerResponse
+	29, // 42: orrery.v1.Designs.Say:output_type -> orrery.v1.DesignsSayResponse
+	31, // 43: orrery.v1.Designs.Continue:output_type -> orrery.v1.DesignsContinueResponse
+	33, // 44: orrery.v1.Designs.Dispose:output_type -> orrery.v1.DesignsDisposeResponse
+	39, // [39:45] is the sub-list for method output_type
+	33, // [33:39] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_orrery_v1_designs_proto_init() }
@@ -1949,7 +3367,7 @@ func file_orrery_v1_designs_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_orrery_v1_designs_proto_rawDesc), len(file_orrery_v1_designs_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

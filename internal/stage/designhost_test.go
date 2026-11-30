@@ -131,7 +131,7 @@ func (fx designHostFixture) createDefaultDesign(t *testing.T) {
 		Designs: &enginehost.Designs{Store: fx.store, Now: stageResearchNow, Placement: placement},
 	}))
 	t.Cleanup(server.Close)
-	req := connect.NewRequest(&v1.CreateDesignRequest{Id: designHostID, Title: "Design one"})
+	req := connect.NewRequest(&v1.CreateDesignRequest{Id: designHostID, Title: "Design one", Idea: "Synthetic idea."})
 	req.Header().Set(protocol.HeaderSession, designHostWriter)
 	designs := enginev1connect.NewDesignsClient(server.Client(), server.URL)
 	if _, err := designs.CreateDesign(t.Context(), req); err != nil {

@@ -3,6 +3,8 @@ package stepmcp
 import (
 	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -15,9 +17,18 @@ const designUnavailableText = "orrery design tools have no orreryd connection"
 
 // designCreateArgs is the arguments of design_create, described for its input schema.
 type designCreateArgs struct {
-	ID    string `json:"id"             jsonschema:"the id the new design takes: no contract or design may hold it"`
-	Title string `json:"title"          jsonschema:"the design's title, on one line"`
-	Host  string `json:"host,omitempty" jsonschema:"the host the design runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused"`
+	ID       string   `json:"id"                 jsonschema:"the id the new design takes: no contract or design may hold it"`
+	Title    string   `json:"title"              jsonschema:"the design's title, on one line"`
+	Host     string   `json:"host,omitempty"     jsonschema:"the host the design runs on, a hosts.toml host or the controller; omitted, hosts.toml's default, else the controller; an unknown or unreachable host is refused"`
+	Idea     string   `json:"idea"               jsonschema:"what the owner asked for, in your own words, as you judge it now; write it yourself, not a copy of the first prompt"`
+	Messages []string `json:"messages,omitempty" jsonschema:"the RFC 3339 times of the owner's messages the idea came from; omitted when none"`
+}
+
+// designIdeaArgs is the arguments of design_idea, described for its input schema.
+type designIdeaArgs struct {
+	Design   string   `json:"design"             jsonschema:"the id of the design whose idea is revised"`
+	Idea     string   `json:"idea"               jsonschema:"what the owner asked for, in your own words, as you judge it now; it replaces the design's idea"`
+	Messages []string `json:"messages,omitempty" jsonschema:"the RFC 3339 times of the owner's messages the idea came from, which replace the design's; omitted when none"`
 }
 
 // designGetArgs is the arguments of design_get, described for its input schema.
@@ -30,14 +41,19 @@ type designListArgs struct{}
 
 // designOrderArgs is the arguments of design_order, described for its input schema.
 type designOrderArgs struct {
-	Design   string `json:"design"   jsonschema:"the id of the design both contracts belong to"`
-	Contract string `json:"contract" jsonschema:"the id of the contract that starts after the other"`
-	After    string `json:"after"    jsonschema:"the id of the contract that the contract starts after"`
+	Design   string `json:"design"           jsonschema:"the id of the design both contracts belong to"`
+	Contract string `json:"contract"         jsonschema:"the id of the contract that starts after the other"`
+	After    string `json:"after"            jsonschema:"the id of the contract that the contract starts after"`
+	Reason   string `json:"reason,omitempty" jsonschema:"why the contract starts after the other, optional; given on an edge already stored, it replaces that edge's reason"`
 }
 
 // designTools returns the design tools, each calling designs. A nil designs answers each call with a tool error.
 func designTools(designs enginev1connect.DesignsClient) ([]Tool, error) {
 	create, err := argumentSchema[designCreateArgs](nil)
+	if err != nil {
+		return nil, err
+	}
+	idea, err := argumentSchema[designIdeaArgs](nil)
 	if err != nil {
 		return nil, err
 	}
@@ -56,12 +72,22 @@ func designTools(designs enginev1connect.DesignsClient) ([]Tool, error) {
 	return []Tool{
 		{
 			Name: "design_create",
-			Description: "Create a design under id with title. host names the host the design runs on: omitted, " +
-				"hosts.toml's default, else the controller; an unknown or unreachable host is refused. A design " +
-				"holds the contracts one conversation works, in the order they start, and starts with none: " +
-				"contract_propose adds one with its design argument. Returns the design with its contracts and state.",
+			Description: "Create a design under id with title and idea. idea is what the owner asked for, in your own " +
+				"words as you judge it; messages are the RFC 3339 times of the owner's messages it came from. host " +
+				"names the host the design runs on: omitted, hosts.toml's default, else the controller; an unknown or " +
+				"unreachable host is refused. A design holds the contracts one conversation works, in the order they " +
+				"start, and starts with none: contract_propose adds one with its design argument. Returns the design " +
+				"with its contracts and state.",
 			InputSchema: create,
 			Handler:     designCreateHandler(designs),
+		},
+		{
+			Name: "design_idea",
+			Description: "Replace a design's idea with idea, what the owner asked for in your own words as you judge " +
+				"it now, and its messages, the RFC 3339 times of the owner's messages it came from. Use it when the " +
+				"owner's ask changes. Writes the design's log. Returns the design with its idea.",
+			InputSchema: idea,
+			Handler:     designIdeaHandler(designs),
 		},
 		{
 			Name: "design_get",
@@ -80,8 +106,9 @@ func designTools(designs enginev1connect.DesignsClient) ([]Tool, error) {
 		{
 			Name: "design_order",
 			Description: "Record that a contract of a design starts after another contract of the same design, given " +
-				"as contract and after. The edge takes effect when the contract's epic is created, and no tool removes " +
-				"an edge. Returns the design with the edge.",
+				"as contract and after, with reason, why it starts after it, when given. Ordering an edge that is " +
+				"already stored replaces its reason when reason is given. The edge takes effect when the contract's " +
+				"epic is created, and no tool removes an edge. Returns the design with the edge and its reason.",
 			InputSchema: order,
 			Handler:     designOrderHandler(designs),
 		},
@@ -102,14 +129,55 @@ func designCreateHandler(designs enginev1connect.DesignsClient) ToolHandler {
 		if designs == nil {
 			return designUnavailable(), nil
 		}
+		messages, err := messageSeconds(args.Messages)
+		if err != nil {
+			return toolFailure(err), nil
+		}
 		created, err := designs.CreateDesign(ctx, connect.NewRequest(&v1.CreateDesignRequest{
-			Id: args.ID, Title: args.Title, Host: args.Host,
+			Id: args.ID, Title: args.Title, Host: args.Host, Idea: args.Idea, Messages: messages,
 		}))
 		if err != nil {
 			return toolFailure(err), nil
 		}
 		return protoResult(created.Msg)
 	}
+}
+
+func designIdeaHandler(designs enginev1connect.DesignsClient) ToolHandler {
+	return func(ctx context.Context, call Call) (ToolResult, error) {
+		var args designIdeaArgs
+		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return ToolResult{}, err
+		}
+		if designs == nil {
+			return designUnavailable(), nil
+		}
+		messages, err := messageSeconds(args.Messages)
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		set, err := designs.SetDesignIdea(ctx, connect.NewRequest(&v1.SetDesignIdeaRequest{
+			Design: args.Design, Idea: args.Idea, Messages: messages,
+		}))
+		if err != nil {
+			return toolFailure(err), nil
+		}
+		return protoResult(set.Msg)
+	}
+}
+
+// messageSeconds returns the unix seconds of the RFC 3339 times messages holds, in order. A time that does not parse is
+// an error that names its place in messages.
+func messageSeconds(messages []string) ([]int64, error) {
+	var seconds []int64
+	for i, message := range messages {
+		at, err := time.Parse(time.RFC3339, message)
+		if err != nil {
+			return nil, fmt.Errorf("messages[%d]: %w", i, err)
+		}
+		seconds = append(seconds, at.Unix())
+	}
+	return seconds, nil
 }
 
 func designGetHandler(designs enginev1connect.DesignsClient) ToolHandler {
@@ -156,7 +224,7 @@ func designOrderHandler(designs enginev1connect.DesignsClient) ToolHandler {
 			return designUnavailable(), nil
 		}
 		ordered, err := designs.OrderDesign(ctx, connect.NewRequest(&v1.OrderDesignRequest{
-			Design: args.Design, Contract: args.Contract, After: []string{args.After},
+			Design: args.Design, Contract: args.Contract, After: []string{args.After}, Reason: args.Reason,
 		}))
 		if err != nil {
 			return toolFailure(err), nil

@@ -175,39 +175,16 @@ fun EpicFoot(
                 }
             }
         }
-        FootSheet.Stop -> ModalBottomSheet(sheetState = stopState, onDismissRequest = { sheet = null }) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-            ) {
-                Text(
-                    "Stop ${epic.slug}?",
-                    style = OrreryTokens.Type.small,
-                    modifier = Modifier.testTag("epic-stop-title"),
-                )
-                Text(
-                    "Its running steps are stopped. Nothing is released.",
-                    style = OrreryTokens.Type.small,
-                    color = OrreryTokens.Ink.three,
-                )
-                TextButton(
-                    onClick = {
-                        close(stopState)
-                        onStop()
-                    },
-                    modifier = Modifier.fillMaxWidth().testTag("epic-stop-confirm"),
-                ) {
-                    Text("Stop ${epic.slug}")
-                }
-                TextButton(
-                    onClick = { close(stopState) },
-                    modifier = Modifier.fillMaxWidth().testTag("epic-stop-keep"),
-                ) {
-                    Text("Keep it running")
-                }
-            }
-        }
+        FootSheet.Stop -> StopConfirm(
+            slug = epic.slug,
+            state = stopState,
+            onStop = {
+                close(stopState)
+                onStop()
+            },
+            onKeep = { close(stopState) },
+            onDismiss = { sheet = null },
+        )
         FootSheet.Steer -> SteerMenuSheet(
             client = client,
             epicId = epic.id,
@@ -218,6 +195,82 @@ fun EpicFoot(
             onDismiss = { sheet = null },
         )
         null -> Unit
+    }
+}
+
+/**
+ * The foot of an epic's body on the phone sheet (round 8, epic.js epicPage on touch with its record): its commands as a
+ * bar, Pause (or Resume while it is paused) and Stop…, which asks first as the screen's foot does; only its confirm calls
+ * [onStop], once. The conversation that steers the epic is under the sheet, so the foot has no Talk. An epic that offers
+ * none of the commands has no foot.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EpicSheetFoot(
+    detail: EpicDetail,
+    canPause: Boolean,
+    canResume: Boolean,
+    canStop: Boolean,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!canPause && !canResume && !canStop) return
+    var asking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val stopState = rememberModalBottomSheetState()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("epic-sheet-foot")
+            .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
+        horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (canPause) FootButton("Pause", "epic-foot-pause", Modifier, onPause)
+        if (canResume) FootButton("Resume", "epic-foot-resume", Modifier, onResume)
+        if (canStop) FootButton("Stop…", "epic-foot-stop", Modifier, onClick = { asking = true })
+    }
+    if (asking) {
+        // The confirm hides itself, then leaves the tree.
+        val close = { scope.launch { stopState.hide() }.invokeOnCompletion { asking = false } }
+        StopConfirm(
+            slug = detail.epic.slug,
+            state = stopState,
+            onStop = {
+                close()
+                onStop()
+            },
+            onKeep = { close() },
+            onDismiss = { asking = false },
+        )
+    }
+}
+
+// The confirm Stop… opens: what stopping does, then Stop and Keep it running. [onDismiss] hears the sheet dismissed.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StopConfirm(slug: String, state: SheetState, onStop: () -> Unit, onKeep: () -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(sheetState = state, onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
+        ) {
+            Text("Stop $slug?", style = OrreryTokens.Type.small, modifier = Modifier.testTag("epic-stop-title"))
+            Text(
+                "Its running steps are stopped. Nothing is released.",
+                style = OrreryTokens.Type.small,
+                color = OrreryTokens.Ink.three,
+            )
+            TextButton(onClick = onStop, modifier = Modifier.fillMaxWidth().testTag("epic-stop-confirm")) {
+                Text("Stop $slug")
+            }
+            TextButton(onClick = onKeep, modifier = Modifier.fillMaxWidth().testTag("epic-stop-keep")) {
+                Text("Keep it running")
+            }
+        }
     }
 }
 

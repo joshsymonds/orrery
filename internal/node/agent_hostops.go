@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -52,6 +53,50 @@ func (a *Agent) git(ctx context.Context, spec *GitSpec) Response {
 	default:
 		return Response{Git: &GitResult{Started: false}, Message: err.Error()}
 	}
+}
+
+// command answers with the result of the program run that spec describes, which the agent's Local runs inside its allowed
+// directories. A program that exits non-zero, or is killed, answers with its exit code, stdout and stderr. A program that
+// could not start answers with Started false, and Message says why.
+func (a *Agent) command(ctx context.Context, spec *CommandSpec) Response {
+	if spec == nil {
+		return Response{Code: CodeFailed, Message: "node: command op names no command"}
+	}
+	if err := a.checkPaths(spec.Dir); err != nil {
+		return refusal(err)
+	}
+	out, err := a.cfg.Local.Command(ctx, hostexec.CommandCall{Dir: spec.Dir, Argv: spec.Argv})
+	var cmdErr *hostexec.CommandError
+	switch {
+	case err == nil:
+		return Response{Command: &CommandResult{Started: true, Stdout: out}}
+	case errors.As(err, &cmdErr):
+		return Response{Command: &CommandResult{
+			Started:  true,
+			ExitCode: cmdErr.ExitCode,
+			Stdout:   cmdErr.Stdout,
+			Stderr:   cmdErr.Stderr,
+		}}
+	default:
+		return Response{Command: &CommandResult{Started: false}, Message: err.Error()}
+	}
+}
+
+// commandRun answers the command op req with the program run that command makes. The controller sends nothing after its
+// Request line, so a read of reader that ends, with EOF or an error, is the controller's connection closing. That ends the
+// run's ctx, which kills the program as Local's ctx does, so a program whose controller has gone does not outlive it.
+func (a *Agent) commandRun(ctx context.Context, conn net.Conn, reader *bufio.Reader, req Request) {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		defer cancel()
+		if _, err := io.Copy(io.Discard, reader); err != nil {
+			a.cfg.Logger.DebugContext(
+				ctx, "node: command's controller", "remote", conn.RemoteAddr().String(), "err", err,
+			)
+		}
+	}()
+	a.reply(ctx, conn, a.command(runCtx, req.Command))
 }
 
 // file answers with the result of the file-system method that spec names, which the agent's Local calls inside its

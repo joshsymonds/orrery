@@ -159,7 +159,8 @@ subcommands:
                                                 run CMD under a grant of pool members from orreryd
   run status                                    print the pools orreryd runs
   gate [--gates FILE] NAME                      run a named gate under a grant from orreryd
-  hold [--off] MEMBER                           place an owner hold on MEMBER through orreryd, or free it with --off
+  hold [--off] [--host HOST] MEMBER             place an owner hold on MEMBER of HOST, this host by default, through
+                                                orreryd, or free it with --off
   step resume ID                                resume a step a usage limit holds, through orreryd
   step status ID                                print a step as one line of JSON, through orreryd
   step check ID CHECK [--round N] [--lines N] [--before N] [--match TEXT]
@@ -172,6 +173,8 @@ subcommands:
                                                 as an epic's evidence gatherer, run ARGV at SHA as a capture of
                                                 the briefs; print its id, and attach it to them when it ends
   evidence attach CAPTURE RUN...                as an epic's evidence gatherer, attach a capture to its briefs
+  evidence captures --commit SHA                list the captures at a commit, one rendered line each
+  evidence leave RUN... --reason TEXT           leave evidence runs unattached for the reason; print each run left
   holder --session NAME [--state-dir DIR] -- PATH [ARGS...]
                                                 run PATH as one session's held child and serve its holder socket
                                                 until the child ends

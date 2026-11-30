@@ -20,11 +20,16 @@ import {
   DesignChoiceSchema,
   DesignDecisionSchema,
   DesignDelegationSchema,
+  DesignDispositionSchema,
+  type DesignDraft,
+  DesignDraftSchema,
   DesignLedgerItemSchema,
   DesignLogLineSchema,
   DesignQuestionSchema,
   DesignSchema,
   DesignStepSchema,
+  type DesignStep,
+  DesignSteelmanReturnSchema,
   DesignsGetResponseSchema,
   type DesignsGetResponse,
   RecordMakerSchema,
@@ -34,6 +39,8 @@ import { at } from "./clock";
 type ContractInit = MessageInitShape<typeof DesignSchema>["contracts"];
 type LedgerInit = MessageInitShape<typeof DesignLedgerItemSchema>;
 type QuestionInit = MessageInitShape<typeof DesignQuestionSchema>;
+// ConcernInit is a concern a closure pass raised, with the evidence and the smallest change it gives for it.
+type ConcernInit = { id: string; contract: string; text: string; evidence?: string; change?: string };
 
 // The design's id, its conversation's session, and its contracts' ids.
 export const designId = "tidepool/tide-alerts";
@@ -42,6 +49,8 @@ export const feed = "tidepool/change-feed";
 export const office = "tidepool/office-alerts";
 export const pilots = "tidepool/pilot-push";
 export const history = "tidepool/alert-history";
+export const portNames = "tidepool/port-names";
+export const quietHours = "tidepool/quiet-hours";
 
 // ContractState is how a fixture contract stands: its state, and its epic's phase once it has one.
 export interface ContractState {
@@ -58,9 +67,27 @@ const titles: Readonly<Record<string, string>> = {
 };
 const afters: Readonly<Record<string, string[]>> = { [feed]: [], [office]: [feed], [pilots]: [feed], [history]: [office, pilots] };
 
+type DesignInit = MessageInitShape<typeof DesignSchema>;
+type IdeaInit = Partial<Pick<DesignInit, "idea" | "ideaMessages" | "ideaWriter" | "ideaTime">>;
+
+// ideaOf is the idea the Director wrote from the owner's messages, as a design holds it once it is written: what was asked,
+// the owner's messages it came from (the newest is the later one), the session that wrote it and when. A design created
+// before the idea was recorded holds none, as designOf gives it with no idea.
+export const ideaOf: IdeaInit = {
+  idea: "Alert the harbour office and the pilots on shift when the publisher changes a tide table (`tables/publish.go`), so no pilot is shown yesterday’s table.",
+  ideaMessages: [at("@13:02"), at("@13:06")],
+  ideaWriter: conversationId,
+  ideaTime: at("@13:07"),
+};
+
 // designOf is the design as Designs.List and Designs.Get hold it, with the contracts given in start order, each in the
-// state given. With none it has no contract yet.
-export function designOf(states: Readonly<Record<string, ContractState>> = {}): Design {
+// state given, and the drafts given apart from them. With none it has no contract yet. With an idea given (ideaOf) it holds
+// that idea; with none it holds none.
+export function designOf(
+  states: Readonly<Record<string, ContractState>> = {},
+  drafts: readonly DesignDraft[] = [],
+  idea: IdeaInit = {},
+): Design {
   const contracts: ContractInit = Object.entries(states).map(([id, stand], index) => ({
     id,
     title: titles[id] ?? id,
@@ -78,7 +105,38 @@ export function designOf(states: Readonly<Record<string, ContractState>> = {}): 
     created: at("@13:02"),
     state: "drafting: 0 of 4 accepted",
     contracts,
+    drafts: [...drafts],
+    ...idea,
   });
+}
+
+// draftsOf are two contracts the design's stage is writing and has not yet proposed, as Designs.Get holds them, oldest
+// first: port-names, written at 13:33 with a level of care, and quiet-hours, written at 13:40 with none yet.
+export function draftsOf(): DesignDraft[] {
+  return [
+    create(DesignDraftSchema, {
+      id: portNames,
+      title: "Each port is named on an alert the way the harbour office spells it.",
+      repository: "tidepool",
+      care: "limited",
+      body: "",
+      words: "Name the ports the way the office spells them.",
+      writer: conversationId,
+      created: at("@13:33"),
+      updated: at("@13:38"),
+    }),
+    create(DesignDraftSchema, {
+      id: quietHours,
+      title: "Alerts held overnight are sent when the office opens, not at once.",
+      repository: "tidepool",
+      care: "",
+      body: "",
+      words: "",
+      writer: conversationId,
+      created: at("@13:40"),
+      updated: at("@13:40"),
+    }),
+  ];
 }
 
 // proposedAll is each contract proposed, and acceptedAll each accepted, with the epic phases given in contract order.
@@ -195,6 +253,47 @@ export const researchSteps = {
   }),
 };
 
+// endedSteps are research and reproduce steps as the server holds them once they end: a scout that returned, a
+// reproduction that ran, a scout that failed with its reason, and a scout that ended with no return and no reason. Each
+// carries when it ended.
+export const endedSteps = {
+  returned: create(DesignStepSchema, {
+    step: "step-ended-hash",
+    kind: "research",
+    subject: "How is a table published, and what identifies one?",
+    status: "done",
+    created: at("@13:03"),
+    ended: at("@13:06"),
+    report: researchSteps.hash.report,
+  }),
+  replayed: create(DesignStepSchema, {
+    step: "step-ended-replay",
+    kind: "reproduce",
+    subject: "go test ./tables -run StaleAfterPublish",
+    status: "done",
+    created: at("@13:12"),
+    ended: at("@13:13"),
+    report: researchSteps.replay.report,
+  }),
+  failed: create(DesignStepSchema, {
+    step: "step-ended-volume",
+    kind: "research",
+    subject: "How many tables change on a normal day?",
+    status: "failed",
+    created: at("@13:11"),
+    ended: at("@13:12"),
+    reason: "the API refused the request",
+  }),
+  noReturn: create(DesignStepSchema, {
+    step: "step-ended-office",
+    kind: "research",
+    subject: "Where does the harbour office receive data today?",
+    status: "",
+    created: at("@13:08"),
+    ended: at("@13:14"),
+  }),
+};
+
 // ---------- questions ----------
 
 // The design's questions, open as asked.
@@ -254,61 +353,114 @@ export function questionsOf(
 
 // ---------- the steelman ----------
 
-// discoveryReturn is discovery's return, as internal/stage/steelman.json gives it, with the verdict given.
-function discoveryReturn(verdict: string): string {
-  return JSON.stringify({
-    status: verdict === "BLOCKED" ? "blocked" : "done",
+// The steelman's words, as each pass's return gives them: its report says them in the report's fields and its kept record
+// in the typed fields, so the two hold the same words.
+const discoveryCase =
+  "Every alert starts from one record of one change, so the office and the pilots can never be told different things about the same table.";
+const discoveryAlternative =
+  "Polling each table once a minute needs no change record at all. It wins if the publisher’s write cannot be followed.";
+const discoveryCoverage = "Read tables/, config/office.toml and push/send.go, and the four drafts.";
+const blockedOn = "pilot-push has no rows under “What leaves this machine or can’t be undone”.";
+const closureCoverage = "Read the four drafts as revised, and the ledger as frozen.";
+
+// discoveryReturn is discovery's return with the verdict given, as the typed record holds it. A blocked pass examined
+// nothing, and names what blocked it (internal/stage/steelman.md).
+function discoveryReturn(verdict: string): MessageInitShape<typeof DesignSteelmanReturnSchema> {
+  const blocked = verdict === "BLOCKED";
+  return {
+    status: blocked ? "blocked" : "done",
     pass: "discovery",
     verdict,
-    strongest_case:
-      "Every alert starts from one record of one change, so the office and the pilots can never be told different things about the same table.",
-    strongest_alternative: "Polling each table once a minute needs no change record at all. It wins if the publisher’s write cannot be followed.",
+    strongestCase: discoveryCase,
+    strongestAlternative: discoveryAlternative,
+    evidenceAndCoverage: blocked ? "" : discoveryCoverage,
+    blockedOn: blocked ? blockedOn : "",
+  };
+}
+
+// discoveryReport is discovery's return as internal/stage/steelman.json names its fields: the report the step keeps.
+function discoveryReport(verdict: string): string {
+  const blocked = verdict === "BLOCKED";
+  return JSON.stringify({
+    status: blocked ? "blocked" : "done",
+    pass: "discovery",
+    verdict,
+    strongest_case: discoveryCase,
+    strongest_alternative: discoveryAlternative,
     findings: [],
-    // A blocked pass names in its coverage the part it could not evaluate (internal/stage/steelman.md).
-    evidence_and_coverage:
-      verdict === "BLOCKED"
-        ? "pilot-push has no rows under “What leaves this machine or can’t be undone”."
-        : "Read tables/, config/office.toml and push/send.go, and the four drafts.",
+    evidence_and_coverage: blocked ? "" : discoveryCoverage,
+    blocked_on: blocked ? blockedOn : "",
   });
 }
 
-// closureReturn is closure's return with the verdict and the ledger words given.
-function closureReturn(verdict: string, ledger: { id: string; word: string; note: string }[] = [], concerns: { id: string; contract: string; text: string }[] = []): string {
+// closureReturn is closure's return with the verdict, the ledger words and the concerns given, as the typed record holds it.
+function closureReturn(
+  verdict: string,
+  ledger: { id: string; word: string; note: string }[],
+  concerns: ConcernInit[],
+): MessageInitShape<typeof DesignSteelmanReturnSchema> {
+  return {
+    status: verdict === "BLOCKED" ? "blocked" : "done",
+    pass: "closure",
+    verdict,
+    evidenceAndCoverage: closureCoverage,
+    ledger: ledger.map(({ id, word, note }) => ({ id, word, note })),
+    concerns: concerns.map(({ id, contract, text, evidence = "", change = "" }) => ({ id, contract, text, evidence, change })),
+  };
+}
+
+// closureReport is closure's return as internal/stage/steelman.json names its fields: the report the step keeps.
+function closureReport(verdict: string, ledger: { id: string; word: string; note: string }[], concerns: ConcernInit[]): string {
   return JSON.stringify({
     status: verdict === "BLOCKED" ? "blocked" : "done",
     pass: "closure",
     verdict,
     ledger,
     concerns,
-    evidence_and_coverage: "Read the four drafts as revised, and the ledger as frozen.",
+    evidence_and_coverage: closureCoverage,
   });
 }
 
-// discoveryStep and closureStep are the steelman's steps: running, or returned with a verdict (counted unless blocked).
+// discoveryStep and closureStep are the steelman's steps: running, or returned with a verdict (counted unless blocked). A
+// returned step keeps its report and its typed return.
 export function discoveryStep(verdict: string | null, step = "step-discovery") {
+  const returned = verdict === null || verdict === "" ? undefined : create(DesignSteelmanReturnSchema, discoveryReturn(verdict));
   return create(DesignStepSchema, {
     step,
     kind: "discovery",
     subject: designId,
     status: verdict === null ? "running" : verdict === "BLOCKED" ? "blocked" : verdict === "" ? "" : "done",
-    report: verdict === null || verdict === "" ? "" : discoveryReturn(verdict),
+    report: verdict === null || verdict === "" ? "" : discoveryReport(verdict),
+    steelman: returned,
     verdict: verdict ?? "",
     counted: verdict !== null && verdict !== "" && verdict !== "BLOCKED",
     created: at("@14:08"),
   });
 }
 
-export function closureStep(verdict: string | null, ledger: { id: string; word: string; note: string }[] = [], concerns: { id: string; contract: string; text: string }[] = []) {
+export function closureStep(
+  verdict: string | null,
+  ledger: { id: string; word: string; note: string }[] = [],
+  concerns: ConcernInit[] = [],
+) {
+  const returned = verdict === null ? undefined : create(DesignSteelmanReturnSchema, closureReturn(verdict, ledger, concerns));
   return create(DesignStepSchema, {
     step: "step-closure",
     kind: "closure",
     subject: designId,
     status: verdict === null ? "running" : verdict === "BLOCKED" ? "blocked" : "done",
-    report: verdict === null ? "" : closureReturn(verdict, ledger, concerns),
+    report: verdict === null ? "" : closureReport(verdict, ledger, concerns),
+    steelman: returned,
     verdict: verdict ?? "",
     counted: verdict !== null && verdict !== "BLOCKED",
     created: at("@14:50"),
   });
+}
+
+// endedPass is a steelman pass's step as the server holds it once it ends at the time given: with the status given (its
+// own when none is), and, when it ended with no return, its reason. A pass that failed has the status failed.
+export function endedPass(step: DesignStep, ended: string, reason = "", status = step.status): DesignStep {
+  return create(DesignStepSchema, { ...step, status, ended: at(ended), reason });
 }
 
 // findings are discovery's six findings, open; ledgerOf settles them as given.
@@ -363,21 +515,23 @@ const findings: readonly LedgerInit[] = [
   },
 ];
 
-// Settle is how a finding is settled: its disposition, who settled it, why, and closure's word on it.
+// Settle is how a finding is settled: its disposition, who settled it, why, when (as the time notation, when the fixture
+// gives one) and closure's word on it.
 export interface Settle {
   disposition: "adopted" | "rejected" | "deferred";
   by: "you" | "director";
   reason?: string;
   boundary?: string;
   quote?: string;
+  at?: string;
   closure?: "satisfied" | "not_satisfied";
   note?: string;
 }
 
 // directorOnly is what the Director settled by itself when discovery returned: three adopted, one deferred; S4 and S5
-// wait on the owner.
+// wait on the owner. S1 is disposed at 14:20, when the log says so.
 export const directorOnly: Readonly<Record<string, Settle>> = {
-  S1: { disposition: "adopted", by: "director", reason: "The evidence is a line of code and the change is one row." },
+  S1: { disposition: "adopted", by: "director", reason: "The evidence is a line of code and the change is one row.", at: "@14:20" },
   S2: { disposition: "adopted", by: "director", reason: "It is what you asked for, said plainly." },
   S3: { disposition: "adopted", by: "director", reason: "A wrong port is the severe row." },
   S6: { disposition: "deferred", by: "director", boundary: "the history holds a year of rows", reason: "It adds a row nobody asked for." },
@@ -390,7 +544,8 @@ export const allSettled: Readonly<Record<string, Settle>> = {
   S5: { disposition: "rejected", by: "you", reason: "They asked for both devices.", quote: "Both, they asked for that." },
 };
 
-// ledgerOf is discovery's findings with the settlements given, and closure's concerns after them.
+// ledgerOf is discovery's findings with the settlements given, and closure's concerns after them. A settlement given a time
+// is disposed then, and its one disposition is its history; one given none is disposed with no time.
 export function ledgerOf(settled: Readonly<Record<string, Settle>>, concerns: LedgerInit[] = []): LedgerInit[] {
   return [
     ...findings.map((finding): LedgerInit => {
@@ -398,14 +553,20 @@ export function ledgerOf(settled: Readonly<Record<string, Settle>>, concerns: Le
       if (settle === undefined) {
         return { ...finding, disposition: "open" };
       }
+      const maker = settle.by === "director" ? director(settle.reason ?? "") : ownerSaid(settle.quote ?? "");
+      const reason = settle.disposition === "deferred" ? "" : (settle.reason ?? "");
+      const boundary = settle.boundary ?? "";
+      const disposedAt = settle.at === undefined ? 0n : at(settle.at);
       return {
         ...finding,
         disposition: settle.disposition,
-        reason: settle.disposition === "deferred" ? "" : (settle.reason ?? ""),
-        boundary: settle.boundary ?? "",
-        maker: settle.by === "director" ? director(settle.reason ?? "") : ownerSaid(settle.quote ?? ""),
+        reason,
+        boundary,
+        maker,
         closureWord: settle.closure ?? "",
         closureNote: settle.note ?? "",
+        disposed: disposedAt,
+        dispositions: [create(DesignDispositionSchema, { disposition: settle.disposition, reason, boundary, maker, time: disposedAt })],
       };
     }),
     ...concerns,
@@ -442,6 +603,24 @@ export const logLines = {
   proposed: line(11, "@15:03", "conversation", "proposed", [office]),
   accepted: line(12, "@15:04", "owner", "accepted", [feed], "Accept change-feed."),
   delegated: line(13, "@13:58", "owner", "delegated", ["G1"], "I’m going to bed. Decide the findings the way I would."),
+};
+
+// lifeLines are the log lines of a design's start and its returns, oldest first: the conversation started the design and
+// wrote its idea, a scout returned and another ended with its reason, a reproduction returned, the first two contracts were
+// ordered (the first with no contract before it), the first contract was ordered again, and the discovery and closure
+// passes returned. Their steps are the
+// endedSteps, discoveryStep and closureStep of this file.
+export const lifeLines = {
+  created: line(1, "@13:02", "conversation", "created", []),
+  scoutReturned: line(2, "@13:06", "conversation", "research returned", ["step-ended-hash"]),
+  idea: line(3, "@13:07", "conversation", "idea written", []),
+  scoutEnded: line(4, "@13:12", "conversation", "research ended", ["step-ended-volume"], "the API refused the request"),
+  reproduceReturned: line(5, "@13:13", "conversation", "reproduce returned", ["step-ended-replay"]),
+  first: line(6, "@13:20", "conversation", "ordered", [feed]),
+  second: line(7, "@13:21", "conversation", "ordered", [office, feed]),
+  discoveryReturned: line(8, "@14:16", "conversation", "discovery returned", ["step-discovery"]),
+  reordered: line(9, "@14:30", "conversation", "ordered", [feed]),
+  closureReturned: line(10, "@14:52", "conversation", "closure returned", ["step-closure"]),
 };
 
 // ---------- approaches ----------

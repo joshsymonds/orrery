@@ -16,6 +16,9 @@ import io.github.joshsymonds.orrery.api.Quiescence
 import io.github.joshsymonds.orrery.api.Reply
 import io.github.joshsymonds.orrery.api.StreamEnd
 import io.github.joshsymonds.orrery.gen.orrery.v1.ConversationState
+import io.github.joshsymonds.orrery.gen.orrery.v1.Design
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsGetResponse
+import io.github.joshsymonds.orrery.gen.orrery.v1.DesignsListResponse
 import io.github.joshsymonds.orrery.gen.orrery.v1.Epic
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicContract
 import io.github.joshsymonds.orrery.gen.orrery.v1.EpicQuestion
@@ -57,6 +60,9 @@ private const val NOTICES_LIST_PATH = "/orrery.v1.Notices/List"
 private const val NOTICES_SEEN_PATH = "/orrery.v1.Notices/Seen"
 private const val NOTICES_READ_ALL_PATH = "/orrery.v1.Notices/ReadAll"
 private const val NOTICES_WATCH_PATH = "/orrery.v1.Notices/Watch"
+private const val DESIGNS_LIST_PATH = "/orrery.v1.Designs/List"
+private const val DESIGNS_GET_PATH = "/orrery.v1.Designs/Get"
+private const val DESIGN_ID = "example-repo/example-design"
 private const val BELL = "open-notices"
 private const val NOTICES_BACK = "notices-back"
 private const val EPIC_ID = "example-repo/example-epic"
@@ -313,13 +319,15 @@ class MainActivityNoticesTest {
         awaitNone(hasTestTag(NOTICES_BACK))
     }
 
+    // Round 8 (audit 1 N1, N2): a notice row says its directory and its words as one line, so a row is found by the words
+    // within it.
     @Test
     fun aPaneRowOpensItsPaneAndBackReturnsToNotices() {
         serveNotices(paneNotice())
         val controller = openNoticesFromHome()
-        awaitNode(hasText("alpha"))
+        awaitNode(hasText("alpha", substring = true))
 
-        composeRule.onNodeWithText("alpha").performClick()
+        composeRule.onNodeWithText("alpha", substring = true).performClick()
         awaitNode(hasTestTag("head-back"))
         awaitNone(hasTestTag(NOTICES_BACK))
 
@@ -333,9 +341,9 @@ class MainActivityNoticesTest {
     fun aSessionRowOpensItsSessionAndBackReturnsToNotices() {
         serveNotices(sessionNotice())
         val controller = openNoticesFromHome()
-        awaitNode(hasText("beta"))
+        awaitNode(hasText("beta", substring = true))
 
-        composeRule.onNodeWithText("beta").performClick()
+        composeRule.onNodeWithText("beta", substring = true).performClick()
         awaitNode(hasTestTag("head-back"))
         awaitNone(hasTestTag(NOTICES_BACK))
 
@@ -350,9 +358,9 @@ class MainActivityNoticesTest {
         serveEpicDetail()
         serveNotices(epicNotice(block = "question"))
         val controller = openNoticesFromHome()
-        awaitNode(hasText(EPIC_SLUG))
+        awaitNode(hasText(EPIC_SLUG, substring = true))
 
-        composeRule.onNodeWithText(EPIC_SLUG).performClick()
+        composeRule.onNodeWithText(EPIC_SLUG, substring = true).performClick()
         awaitShown("ask-question")
         awaitNone(hasTestTag(NOTICES_BACK))
 
@@ -367,15 +375,15 @@ class MainActivityNoticesTest {
         serveEpicDetail()
         serveNotices(epicNotice(block = "contract"))
         val controller = openNoticesFromHome()
-        awaitNode(hasText(EPIC_SLUG))
+        awaitNode(hasText(EPIC_SLUG, substring = true))
 
-        composeRule.onNodeWithText(EPIC_SLUG).performClick()
-        awaitNode(hasTestTag("contract-body"))
+        composeRule.onNodeWithText(EPIC_SLUG, substring = true).performClick()
+        awaitNode(hasTestTag("contract-page"))
 
         controller.get().onBackPressedDispatcher.onBackPressed()
 
         awaitNode(hasTestTag(NOTICES_BACK))
-        awaitNone(hasTestTag("contract-body"))
+        awaitNone(hasTestTag("contract-page"))
     }
 
     @Test
@@ -383,9 +391,9 @@ class MainActivityNoticesTest {
         serveEpicDetail(epic = endedEpic(), questions = emptyList())
         serveNotices(epicNotice(block = "report"))
         val controller = openNoticesFromHome()
-        awaitNode(hasText(EPIC_SLUG))
+        awaitNode(hasText(EPIC_SLUG, substring = true))
 
-        composeRule.onNodeWithText(EPIC_SLUG).performClick()
+        composeRule.onNodeWithText(EPIC_SLUG, substring = true).performClick()
         awaitShown("epic-summary")
         awaitNone(hasTestTag(NOTICES_BACK))
 
@@ -400,9 +408,9 @@ class MainActivityNoticesTest {
         serveEpicDetail(questions = emptyList(), parked = "synthetic park")
         serveNotices(epicNotice(block = "release_step"))
         val controller = openNoticesFromHome()
-        awaitNode(hasText(EPIC_SLUG))
+        awaitNode(hasText(EPIC_SLUG, substring = true))
 
-        composeRule.onNodeWithText(EPIC_SLUG).performClick()
+        composeRule.onNodeWithText(EPIC_SLUG, substring = true).performClick()
         awaitShown("ask-option:1")
         awaitShown("epic-park-stop")
         awaitNone(hasTestTag(NOTICES_BACK))
@@ -428,13 +436,67 @@ class MainActivityNoticesTest {
         assertFalse(isShown("title-back"))
     }
 
+    /** Serves one design, [DESIGN_ID], that [conversation] works, with its record; "" for a design no conversation works. */
+    private fun serveDesign(conversation: String) {
+        val design = Design.newBuilder()
+            .setId(DESIGN_ID)
+            .setTitle("Synthetic design")
+            .setConversation(conversation)
+            .setCreated(NOW - 600)
+            .build()
+        server.respond(DESIGNS_LIST_PATH, DesignsListResponse.newBuilder().addDesigns(design).build())
+        server.respond(DESIGNS_GET_PATH, DesignsGetResponse.newBuilder().setDesign(design).build())
+    }
+
+    private fun designNotice(part: (NoticeKey.Builder) -> Unit, state: String, title: String): ListedNotice =
+        notice(NoticeKey.newBuilder().setDesign(DESIGN_ID).also(part), state, title, NOW - 200)
+
+    // Round 8 (audit 1 N5, flows.md): proposed contracts land on the design, as the sheet over the conversation that works
+    // it; the back gesture folds the sheet, and the next returns to the notices.
+    @Test
+    fun aDesignsProposedContractOpensItsConversationWithTheSheetOnTheDesign() {
+        serveDesign(conversation = SESSION_ID)
+        serveNotices(designNotice({ it.setDesignContract("example-repo/example-contract") }, "waiting", "Synthetic contract"))
+        val controller = openNoticesFromHome()
+        awaitNode(hasText("Synthetic contract", substring = true))
+
+        composeRule.onNodeWithText("Synthetic contract", substring = true).performClick()
+        awaitNode(hasTestTag("head-back"))
+        awaitNode(hasTestTag("sheet-body:design:$DESIGN_ID"))
+        awaitNone(hasTestTag(NOTICES_BACK))
+
+        controller.get().onBackPressedDispatcher.onBackPressed()
+        awaitNone(hasTestTag("sheet-body:design:$DESIGN_ID"))
+        controller.get().onBackPressedDispatcher.onBackPressed()
+
+        awaitNode(hasTestTag(NOTICES_BACK))
+        awaitNone(hasTestTag("head-back"))
+    }
+
+    // Round 8 (audit 1 N5): a design no listed conversation works opens on its own page, and back returns to the notices.
+    @Test
+    fun aDesignNoConversationWorksOpensTheDesignsPage() {
+        serveDesign(conversation = "")
+        serveNotices(designNotice({ it.setDesignStep("example-step") }, "waiting", "Synthetic design · steelman"))
+        val controller = openNoticesFromHome()
+        awaitNode(hasText("Synthetic design · steelman", substring = true))
+
+        composeRule.onNodeWithText("Synthetic design · steelman", substring = true).performClick()
+        awaitNode(hasTestTag("design-screen"))
+
+        controller.get().onBackPressedDispatcher.onBackPressed()
+
+        awaitNode(hasTestTag(NOTICES_BACK))
+        awaitNone(hasTestTag("design-screen"))
+    }
+
     @Test
     fun theAppHoldsNoNoticesWatchStream() {
         serveNotices(paneNotice(), sessionNotice())
         val controller = openNoticesFromHome()
-        awaitNode(hasText("alpha"))
+        awaitNode(hasText("alpha", substring = true))
 
-        composeRule.onNodeWithText("alpha").performClick()
+        composeRule.onNodeWithText("alpha", substring = true).performClick()
         awaitNode(hasTestTag("head-back"))
         controller.get().onBackPressedDispatcher.onBackPressed()
         awaitNode(hasTestTag(NOTICES_BACK))

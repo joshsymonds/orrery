@@ -1,39 +1,46 @@
 package io.github.joshsymonds.orrery.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import io.github.joshsymonds.orrery.api.ContractLeftRow
-import io.github.joshsymonds.orrery.api.ContractRow
-import io.github.joshsymonds.orrery.api.ContractStateRow
 import io.github.joshsymonds.orrery.ui.theme.OrreryTokens
+import io.github.joshsymonds.orrery.ui.theme.inLabelCase
 
 /** The tag of the accept bar's root node, the bar at a contract's foot (O.acceptBar in contract.js). */
 internal const val ACCEPT_BAR_TAG = "accept-bar"
 
+/** The tag of the bar's note: what is left, that nothing is, or what was done (O.acceptBar's note in contract.js). */
+internal const val ACCEPT_BAR_NOTE_TAG = "accept-bar-note"
+
+/** The tag of the bar's error, the reason a press was refused or did not land, drawn in place of its note. */
+internal const val ACCEPT_BAR_ERROR_TAG = "accept-bar-error"
+
+/** The tag of the bar's by-mark, who accepted or set the contract aside, which carries the maker as [MakerKey]. */
+internal const val ACCEPT_BAR_BY_TAG = "accept-bar-by"
+
 /** The tag of the bar's Accept control, which accepts the contract at its version (the Accept of O.acceptBar in contract.js). */
 internal const val ACCEPT_TAG = "accept-bar-accept"
 
-/** The tag of the bar's Set aside control, which opens the form that sets the contract aside (O.acceptBar in contract.js). */
+/** The tag of the bar's Set aside control, which opens the sheet that sets the contract aside (O.acceptBar in contract.js). */
 internal const val SET_ASIDE_TAG = "accept-bar-set-aside"
 
 /** The tag of the bar's Reopen control, which proposes a set-aside contract again (O.acceptBar in contract.js). */
@@ -45,296 +52,310 @@ internal const val TALK_TAG = "accept-bar-talk"
 /** The tag of the bar's Open its epic control, which opens the epic an accepted contract became (O.acceptBar in contract.js). */
 internal const val OPEN_EPIC_TAG = "accept-bar-open-epic"
 
-/** The tag of the who-tag that names who accepted or set the contract aside, carrying the maker as its semantics (O.who in design.js). */
-internal const val ACCEPT_BAR_WHO_TAG = "accept-bar-who"
+/** The tag of the bar's Read vN control, which draws the newer version Accept found (the newer state of O.acceptBar). */
+internal const val READ_NEWER_TAG = "accept-bar-read-newer"
 
-/** The tag of the set-aside form's words field, where the owner says why in his own words (O.asideSheet in contract.js). */
+/** The tag of the set-aside sheet's words box, where the owner says why in his own words (O.asideSheet in contract.js). */
 internal const val SET_ASIDE_WORDS_TAG = "accept-bar-set-aside-words"
 
-/** The tag of the set-aside form's Set aside control, enabled once words are typed (O.asideSheet in contract.js). */
+/** The tag of the set-aside sheet's Set aside control, enabled once words are typed (O.asideSheet in contract.js). */
 internal const val SET_ASIDE_CONFIRM_TAG = "accept-bar-set-aside-confirm"
 
-/** The tag of the set-aside form's Keep it proposed control, which closes the form (O.asideSheet in contract.js). */
+/** The tag of the set-aside sheet's Keep it proposed control, which closes the sheet (O.asideSheet in contract.js). */
 internal const val SET_ASIDE_KEEP_TAG = "accept-bar-set-aside-keep"
 
+/** The tag of the set-aside sheet's sentence, what setting the contract aside does (O.asideSheet in contract.js). */
+internal const val SET_ASIDE_SENTENCE_TAG = "accept-bar-set-aside-sentence"
+
 /**
- * What the accept bar's send is doing: [Idle] with nothing sent, [Sending] while the accept, set-aside or reopen goes to the
- * server, or [Failed] with the [reason] it did not land. The bar's "accepting…" line and its error line draw it (O.acceptBar's
- * sending and error states in contract.js).
+ * What the accept bar draws (O.acceptBar in contract.js). [Drafting]: no version is proposed yet. [Revising]: the
+ * Director writes the version after [Revising.version]. [Closed]: things are [Closed.left] to settle, or an older version
+ * is drawn when none are named. [Ready]: nothing is left. [Ended]: the contract's conversation has ended, and Accept is
+ * offered when it is [Ended.ready]. [Sending]: Accept was pressed and has not answered. [Newer]: Accept found a newer
+ * version than the one read. [Accepted] and [Aside]: what was done, by whom.
  */
-internal sealed interface BarSend {
-    /** Nothing is being sent. */
-    data object Idle : BarSend
+internal sealed interface FootState {
+    data object Drafting : FootState
 
-    /** An accept, set-aside or reopen is on its way to the server. */
-    data object Sending : BarSend
+    data class Revising(val version: Long) : FootState
 
-    /** The send did not land, for the [reason] given. */
-    data class Failed(val reason: String) : BarSend
+    data class Closed(val left: List<String>) : FootState
+
+    data class Ready(val version: Long) : FootState
+
+    data class Ended(val version: Long, val ready: Boolean) : FootState
+
+    data class Sending(val version: Long) : FootState
+
+    data class Newer(val read: Long, val newest: Long) : FootState
+
+    data class Accepted(val version: Long, val by: MadeBy?, val epic: Boolean) : FootState
+
+    data class Aside(val at: String, val by: MadeBy?) : FootState
 }
 
-private const val ACCEPTING = "accepting…"
-private const val READY_NOTE = "Nothing is left to settle. Accept here, or say so in the conversation."
-private const val LEFT_TAIL = "Each can be said in the conversation."
-private const val SET_ASIDE_WORDS_LABEL = "Why, in your words"
-private const val SET_ASIDE_NOTE = "Nothing is built from it. It keeps its versions and your words, and Reopen proposes it again."
+/** The set-aside sheet while it is open: the contract's [name], what setting it aside does, the [words] typed, and [sending]. */
+internal data class AsideForm(val name: String, val sentence: String, val words: String, val sending: Boolean)
 
 /**
- * The bar at a contract's foot (O.acceptBar in contract.js): what is still left to settle, with Accept, or what was done, with
- * Reopen. Accept is one press and the same as saying so in the conversation. [contract] is the contract and [left] what is
- * still to settle before it can be accepted; [states] are its states, oldest first. [send] is what the bar's last send is
- * doing. [onAccept], [onSetAside] (which takes the owner's words), and [onReopen] are its three controls; [onTalk], when
- * given, opens the conversation about the contract, and [onOpenEpic] opens the epic an accepted contract became. A contract
- * the bar does not know draws nothing but the root. The root node carries [ACCEPT_BAR_TAG].
+ * The bar's controls. Each is offered only when it is given: Talk about it, Set aside…, Accept, Read the newer version,
+ * Open its epic, Reopen; then the set-aside sheet's own: its words changed, Keep it proposed, and Set aside with the words.
+ */
+internal class FootActions(
+    val onTalk: (() -> Unit)? = null,
+    val onSetAside: (() -> Unit)? = null,
+    val onAccept: (() -> Unit)? = null,
+    val onReadNewer: (() -> Unit)? = null,
+    val onOpenEpic: (() -> Unit)? = null,
+    val onReopen: (() -> Unit)? = null,
+    val onAsideWords: (String) -> Unit = {},
+    val onAsideCancel: () -> Unit = {},
+    val onAsideSend: () -> Unit = {},
+)
+
+private const val ACCEPTING = "accepting…"
+private const val DRAFTING_NOTE = "Still being drafted. It can be accepted once it is proposed."
+private const val READY_NOTE = "Nothing is left to settle. Accept here, or say so in the conversation."
+private const val ENDED_NOTE =
+    "Its conversation has ended: you can accept it or set it aside, but nothing can change it until a conversation takes " +
+        "the design up."
+private const val OLDER_NOTE = "This is not the newest version. Read the newest to accept it."
+private const val ASIDE_TOUCH_NOTE = "Set aside: nothing is built from it, and it keeps its versions."
+private const val ASIDE_WORDS_LABEL = "Why, in your words"
+
+/**
+ * The bar at a contract's foot (O.acceptBar in contract.js and web/src/contractfoot.tsx): its note, then its controls in
+ * the order Talk about it, Set aside…, Accept. Accept reads "Accept vN" while it can be pressed and "Accept" while it
+ * cannot. An [error], a refusal or a note the last press drew, replaces the note in the bar with the warn mark, or shows
+ * in the set-aside sheet while the sheet is open. On the phone setting aside is a sheet over the page, [aside] while it is
+ * open. The root node carries [ACCEPT_BAR_TAG].
  */
 @Composable
 internal fun ContractAcceptBar(
-    contract: ContractRow,
-    left: List<ContractLeftRow>,
-    states: List<ContractStateRow>,
-    send: BarSend,
-    onAccept: () -> Unit,
-    onSetAside: (String) -> Unit,
-    onReopen: () -> Unit,
-    onTalk: (() -> Unit)?,
-    onOpenEpic: () -> Unit,
+    state: FootState,
+    actions: FootActions,
     modifier: Modifier = Modifier,
+    error: String = "",
+    aside: AsideForm? = null,
 ) {
-    var setAsideOpen by remember(contract.id, contract.state) { mutableStateOf(false) }
-    var words by remember(contract.id, contract.state) { mutableStateOf("") }
+    val barError = if (aside == null) error else ""
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight)
+            .background(OrreryTokens.Surface.raised, RoundedCornerShape(OrreryTokens.Radius.two))
+            .padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.eight)
             .testTag(ACCEPT_BAR_TAG),
+        verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
     ) {
-        when (contract.state) {
-            "proposed" -> ProposedBar(
-                contract = contract,
-                left = left,
-                send = send,
-                onAccept = onAccept,
-                onTalk = onTalk,
-                onSetAsideOpen = { setAsideOpen = true },
-            )
-            "accepted" -> AcceptedBar(
-                contract = contract,
-                states = states,
-                send = send,
-                onOpenEpic = onOpenEpic,
-            )
-            "set_aside" -> SetAsideBar(
-                states = states,
-                send = send,
-                onReopen = onReopen,
-            )
-        }
-    }
-    if (setAsideOpen) {
-        SetAsideSheet(
-            slug = contractSlug(contract.id),
-            words = words,
-            onWords = { words = it },
-            onKeep = {
-                setAsideOpen = false
-                words = ""
-            },
-            onConfirm = {
-                setAsideOpen = false
-                onSetAside(words)
-            },
-        )
-    }
-}
-
-/**
- * A proposed contract's bar: what is left to settle, or the send's line while one is out, then Talk about it when given,
- * Set aside…, and Accept. Accept is enabled once nothing is left, or after a failed send, and never while one is out.
- */
-@Composable
-private fun ProposedBar(
-    contract: ContractRow,
-    left: List<ContractLeftRow>,
-    send: BarSend,
-    onAccept: () -> Unit,
-    onTalk: (() -> Unit)?,
-    onSetAsideOpen: () -> Unit,
-) {
-    if (send == BarSend.Idle) {
-        if (left.isEmpty()) {
-            BarText(READY_NOTE, color = OrreryTokens.Role.ok)
+        if (barError.isNotEmpty()) {
+            InlineNote(barError, NoteTone.Error, Modifier.testTag(ACCEPT_BAR_ERROR_TAG), icon = true)
         } else {
-            BarText(leftNote(left))
+            BarNote(state, aside != null)
         }
-    } else {
-        SendLine(send)
-    }
-    val sending = send == BarSend.Sending
-    val acceptable = send is BarSend.Failed || (send == BarSend.Idle && left.isEmpty())
-    Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-        if (onTalk != null) {
-            BarButton(label = "Talk about it", tag = TALK_TAG, onClick = onTalk)
-        }
-        BarButton(label = "Set aside…", tag = SET_ASIDE_TAG, enabled = !sending, onClick = onSetAsideOpen)
-        Button(
-            onClick = onAccept,
-            enabled = acceptable,
-            modifier = Modifier.testTag(ACCEPT_TAG),
+        BarBy(state)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
         ) {
-            Text("Accept v${contract.version}", style = OrreryTokens.Type.small)
+            BarControls(state, actions)
         }
     }
+    if (aside != null) AsideSheet(aside, actions, error)
 }
 
-/** An accepted contract's bar: that it was accepted and frozen at its version, by whom and with what words, then Open its epic. */
+/** The bar's note for [state]; while the set-aside sheet is open over a closed or ready bar, what setting aside does. */
 @Composable
-private fun AcceptedBar(
-    contract: ContractRow,
-    states: List<ContractStateRow>,
-    send: BarSend,
-    onOpenEpic: () -> Unit,
-) {
-    BarText("Accepted, and frozen at v${contract.version}", color = OrreryTokens.Role.ok)
-    WhoLine(states.lastOrNull { it.state == "accepted" })
-    SendLine(send)
-    Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-        BarButton(label = "Open its epic", tag = OPEN_EPIC_TAG, onClick = onOpenEpic)
+private fun BarNote(state: FootState, asideOpen: Boolean) {
+    val tag = Modifier.testTag(ACCEPT_BAR_NOTE_TAG)
+    if (asideOpen && (state is FootState.Closed || state is FootState.Ready)) {
+        InlineNote(ASIDE_TOUCH_NOTE, NoteTone.Quiet, tag)
+        return
     }
-}
-
-/** A set-aside contract's bar: that it was set aside, by whom and with what words, then Reopen. */
-@Composable
-private fun SetAsideBar(
-    states: List<ContractStateRow>,
-    send: BarSend,
-    onReopen: () -> Unit,
-) {
-    BarText("Set aside")
-    WhoLine(states.lastOrNull { it.state == "set_aside" })
-    SendLine(send)
-    Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-        BarButton(label = "Reopen", tag = REOPEN_TAG, enabled = send != BarSend.Sending, onClick = onReopen)
-    }
-}
-
-/**
- * The change's who-tag and its words: the maker's name, carrying the maker as [MakerKey], then the words the change was made
- * with. Nothing is drawn when [change] is null.
- */
-@Composable
-private fun WhoLine(change: ContractStateRow?) {
-    if (change == null) return
-    val who = whoOf(change.maker)
-    Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-        Text(
-            text = whoName(who),
-            style = OrreryTokens.Type.small,
-            color = OrreryTokens.Ink.one,
-            modifier = Modifier
-                .testTag(ACCEPT_BAR_WHO_TAG)
-                .semantics { maker = who }
-                .border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, RoundedCornerShape(OrreryTokens.Radius.one))
-                .padding(horizontal = OrreryTokens.Space.eight, vertical = OrreryTokens.Space.two),
+    when (state) {
+        FootState.Drafting -> InlineNote(DRAFTING_NOTE, NoteTone.Quiet, tag)
+        is FootState.Revising -> InlineNote(
+            "The Director is revising v${state.version}. Accept opens again when v${state.version + 1} is proposed.",
+            NoteTone.Quiet,
+            tag,
         )
-        if (change.words.isNotEmpty()) {
-            Text(change.words, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
+        is FootState.Closed -> InlineNote(
+            if (state.left.isEmpty()) OLDER_NOTE else leftSentence(state.left),
+            NoteTone.Quiet,
+            tag,
+        )
+        is FootState.Ready -> InlineNote(READY_NOTE, NoteTone.Ok, tag, icon = true)
+        is FootState.Ended -> InlineNote(ENDED_NOTE, NoteTone.Quiet, tag)
+        is FootState.Sending -> InlineNote(ACCEPTING, NoteTone.Quiet, tag)
+        is FootState.Newer -> InlineNote(
+            "v${state.newest} arrived while you were reading v${state.read}. Nothing was accepted. Read what changed, " +
+                "then accept.",
+            NoteTone.Error,
+            tag,
+            icon = true,
+        )
+        is FootState.Accepted -> {
+            val via = state.by?.via.orEmpty()
+            InlineNote(
+                "Accepted, and frozen at v${state.version}${if (via.isEmpty()) "" else ", in $via"}.",
+                NoteTone.Ok,
+                tag,
+                icon = true,
+            )
+        }
+        is FootState.Aside -> {
+            // The bar names where it was set aside only when it was the conversation: in the app is what the bar is.
+            val via = state.by?.via?.takeIf { it == "the conversation" }.orEmpty()
+            InlineNote(
+                "Set aside ${state.at}${if (via.isEmpty()) "" else ", in $via"}. Nothing was built.",
+                NoteTone.Quiet,
+                tag,
+            )
         }
     }
 }
 
-/** The send's line while it is out or after it failed. [BarSend.Idle] draws nothing. */
+/** Who accepted or set the contract aside, under the note: the mark without where, and for a set-aside without when. */
 @Composable
-private fun SendLine(send: BarSend) {
-    when (send) {
-        BarSend.Idle -> Unit
-        BarSend.Sending -> BarText(ACCEPTING)
-        is BarSend.Failed -> BarText(send.reason, color = OrreryTokens.Role.bad)
+private fun BarBy(state: FootState) {
+    val mark = when (state) {
+        is FootState.Accepted -> state.by?.copy(where = "")
+        is FootState.Aside -> state.by?.copy(at = "", where = "")
+        else -> null
+    } ?: return
+    ByMark(mark.who, mark.verb, Modifier.testTag(ACCEPT_BAR_BY_TAG), at = mark.at, where = mark.where, words = mark.words)
+}
+
+/** The bar's controls for [state], each drawn only when its call is given. */
+@Composable
+private fun BarControls(state: FootState, actions: FootActions) {
+    val talk: @Composable () -> Unit = {
+        actions.onTalk?.let { Btn("Talk about it", it, Modifier.testTag(TALK_TAG), glyph = Glyph.CHAT) }
+    }
+    val setAside: @Composable () -> Unit = {
+        actions.onSetAside?.let { Btn("Set aside…", it, Modifier.testTag(SET_ASIDE_TAG), variant = BtnVariant.QUIET) }
+    }
+    // Accept at [version], or closed with no version; drawn only on a contract Accept can reach.
+    val accept: @Composable (Long?) -> Unit = { version ->
+        actions.onAccept?.let { press ->
+            Btn(
+                label = if (version == null) "Accept" else "Accept v$version",
+                onClick = press,
+                modifier = Modifier.testTag(ACCEPT_TAG),
+                variant = BtnVariant.PRIMARY,
+                enabled = version != null,
+            )
+        }
+    }
+    when (state) {
+        FootState.Drafting -> {
+            talk()
+            accept(null)
+        }
+        is FootState.Revising, is FootState.Closed -> {
+            talk()
+            setAside()
+            accept(null)
+        }
+        is FootState.Ready -> {
+            talk()
+            setAside()
+            accept(state.version)
+        }
+        is FootState.Ended -> {
+            setAside()
+            accept(if (state.ready) state.version else null)
+        }
+        is FootState.Sending -> {
+            talk()
+            if (actions.onAccept != null) {
+                Btn("Accept v${state.version}", {}, Modifier.testTag(ACCEPT_TAG), variant = BtnVariant.PRIMARY, enabled = false)
+            }
+        }
+        is FootState.Newer -> {
+            talk()
+            actions.onReadNewer?.let { Btn("Read v${state.newest}", it, Modifier.testTag(READ_NEWER_TAG), variant = BtnVariant.PRIMARY) }
+        }
+        is FootState.Accepted -> {
+            if (state.epic) {
+                actions.onOpenEpic?.let { Btn("Open its epic", it, Modifier.testTag(OPEN_EPIC_TAG), glyph = Glyph.POOLS) }
+            } else {
+                setAside()
+            }
+        }
+        is FootState.Aside -> actions.onReopen?.let { Btn("Reopen", it, Modifier.testTag(REOPEN_TAG), glyph = Glyph.RETRY) }
     }
 }
 
 /**
- * The set-aside form on a sheet (O.asideSheet in contract.js): what setting it aside does, the owner's words, Keep it proposed
- * and Set aside. Set aside is enabled once words are typed. Dismissing the sheet keeps the form shut, as Keep it proposed does.
+ * The set-aside sheet on the phone (O.asideSheet in contract.js): "Set ‹name› aside?", what follows, "Why, in your words"
+ * over the box, a refusal under it, then Keep it proposed, quiet, and Set aside in the danger role, which waits for words.
+ * Dismissing the sheet keeps the contract proposed, as Keep it proposed does.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SetAsideSheet(
-    slug: String,
-    words: String,
-    onWords: (String) -> Unit,
-    onKeep: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onKeep) {
+private fun AsideSheet(aside: AsideForm, actions: FootActions, error: String) {
+    ModalBottomSheet(onDismissRequest = actions.onAsideCancel, containerColor = OrreryTokens.Surface.page) {
         Column(
             modifier = Modifier.padding(horizontal = OrreryTokens.Space.sixteen, vertical = OrreryTokens.Space.eight),
-            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight),
+            verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.twelve),
         ) {
-            Text("Set $slug aside?", style = OrreryTokens.Type.small, color = OrreryTokens.Ink.one)
-            Text(SET_ASIDE_NOTE, style = OrreryTokens.Type.small, color = OrreryTokens.Ink.two)
-            Field(
-                value = words,
-                onValueChange = onWords,
-                label = SET_ASIDE_WORDS_LABEL,
-                modifier = Modifier.testTag(SET_ASIDE_WORDS_TAG),
+            Text("Set ${aside.name} aside?", style = OrreryTokens.Type.title, color = OrreryTokens.Ink.one)
+            Text(
+                aside.sentence,
+                style = OrreryTokens.Type.body,
+                color = OrreryTokens.Ink.two,
+                modifier = Modifier.testTag(SET_ASIDE_SENTENCE_TAG),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight)) {
-                BarButton(label = "Keep it proposed", tag = SET_ASIDE_KEEP_TAG, onClick = onKeep)
-                BarButton(
-                    label = "Set aside",
-                    tag = SET_ASIDE_CONFIRM_TAG,
-                    enabled = words.isNotBlank(),
-                    contentColor = OrreryTokens.Role.bad,
-                    onClick = onConfirm,
+            Column(verticalArrangement = Arrangement.spacedBy(OrreryTokens.Space.four)) {
+                Text(ASIDE_WORDS_LABEL.inLabelCase(), style = OrreryTokens.Type.label, color = OrreryTokens.Ink.two)
+                WordsArea(aside.words, enabled = !aside.sending, onWords = actions.onAsideWords)
+            }
+            if (error.isNotEmpty()) InlineNote(error, NoteTone.Error, Modifier.testTag(ACCEPT_BAR_ERROR_TAG), icon = true)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(OrreryTokens.Space.eight, Alignment.End),
+            ) {
+                Btn(
+                    "Keep it proposed",
+                    actions.onAsideCancel,
+                    Modifier.testTag(SET_ASIDE_KEEP_TAG),
+                    variant = BtnVariant.QUIET,
+                    enabled = !aside.sending,
+                )
+                Btn(
+                    "Set aside",
+                    actions.onAsideSend,
+                    Modifier.testTag(SET_ASIDE_CONFIRM_TAG),
+                    variant = BtnVariant.DANGER,
+                    enabled = !aside.sending && aside.words.isNotBlank(),
                 )
             }
         }
     }
 }
 
-/** A line of the bar's words, in the bar's small type. */
+/** The set-aside sheet's box: a few lines tall, on the well's ground with its hairline, named for the reader. */
 @Composable
-private fun BarText(text: String, color: Color = OrreryTokens.Ink.one) {
-    Text(
-        text = text,
-        style = OrreryTokens.Type.small,
-        color = color,
-        modifier = Modifier.padding(bottom = OrreryTokens.Space.eight),
+private fun WordsArea(words: String, enabled: Boolean, onWords: (String) -> Unit) {
+    val shape = RoundedCornerShape(OrreryTokens.Radius.two)
+    BasicTextField(
+        value = words,
+        onValueChange = onWords,
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = OrreryTokens.Space.fortyEight + OrreryTokens.Space.thirtyTwo)
+            .background(OrreryTokens.Surface.well, shape)
+            .border(OrreryTokens.Size.hairline, OrreryTokens.Line.firm, shape)
+            .testTag(SET_ASIDE_WORDS_TAG)
+            .semantics { contentDescription = ASIDE_WORDS_LABEL },
+        textStyle = OrreryTokens.Type.body.copy(color = OrreryTokens.Ink.one),
+        cursorBrush = SolidColor(OrreryTokens.Role.focus),
+        minLines = 3,
+        decorationBox = { inner ->
+            Box(Modifier.padding(horizontal = OrreryTokens.Space.twelve, vertical = OrreryTokens.Space.eight)) { inner() }
+        },
     )
 }
 
-/** A quiet control of the bar: raised, with a hairline edge, as the ended bar's buttons are drawn. */
-@Composable
-private fun BarButton(
-    label: String,
-    tag: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    contentColor: Color = OrreryTokens.Ink.one,
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.testTag(tag),
-        shape = RoundedCornerShape(OrreryTokens.Radius.two),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = OrreryTokens.Surface.raised,
-            contentColor = contentColor,
-        ),
-        border = BorderStroke(OrreryTokens.Size.hairline, OrreryTokens.Line.firm),
-        elevation = null,
-    ) {
-        Text(label, style = OrreryTokens.Type.small)
-    }
-}
-
-/** The bar's note for what is left: how many, each one, and that each can be said in the conversation. */
-private fun leftNote(left: List<ContractLeftRow>): String =
-    "${left.size} left: ${left.joinToString("; ") { it.text }}. $LEFT_TAIL"
-
-/** The name a who-tag shows for a maker [whoOf] names: you, the Director, or orreryd. */
-private fun whoName(who: String): String = when (who) {
-    "you" -> "you"
-    "director" -> "the Director"
-    else -> "orreryd"
-}

@@ -356,7 +356,7 @@ func TestBusyReportsOnlyBusyAndLockedResults(t *testing.T) {
 	if _, err = conn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
 		t.Fatalf("take write lock: %v", err)
 	}
-	locked := s.AddHold(context.Background(), HoldRow{Member: "m1", Since: time.Unix(1, 0)})
+	locked := s.AddHold(context.Background(), HoldRow{Host: "box", Member: "m1", Since: time.Unix(1, 0)})
 	if !Busy(locked) || !Busy(fmt.Errorf("wrapped: %w", locked)) {
 		t.Fatalf("Busy(%v) = false, want true for a write the held lock refused, wrapped or not", locked)
 	}

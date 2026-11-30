@@ -15,6 +15,7 @@ class AskDeclineClientTest {
             val result = OrreryClient(server.baseUrl).decline(
                 kind = "pane",
                 id = "example-pane",
+                host = "example-host",
                 requestId = "",
                 questionHash = "example-hash",
             )
@@ -25,6 +26,7 @@ class AskDeclineClientTest {
             val sent = DeclineRequest.parseFrom(request.body)
             assertEquals("pane", sent.kind)
             assertEquals("example-pane", sent.id)
+            assertEquals("example-host", sent.host)
             assertEquals("", sent.requestId)
             assertEquals("example-hash", sent.questionHash)
         }
@@ -38,6 +40,7 @@ class AskDeclineClientTest {
             val result = OrreryClient(server.baseUrl).decline(
                 kind = "headless",
                 id = SESSION_ID,
+                host = "",
                 requestId = "example-request",
                 questionHash = "",
             )
@@ -59,6 +62,7 @@ class AskDeclineClientTest {
             val result = OrreryClient(server.baseUrl).decline(
                 kind = "headless",
                 id = SESSION_ID,
+                host = "",
                 requestId = "example-request",
                 questionHash = "",
             )

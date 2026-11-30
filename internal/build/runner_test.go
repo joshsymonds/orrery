@@ -332,7 +332,7 @@ func (f *passFixture) addRun(id, phase, revision string, exit int, verdict strin
 		f.t.Fatalf("RecordEvidenceCapture: %v", err)
 	}
 	if err := f.store.RecordEvidenceVerdict(f.ctx, id, store.EvidenceVerdict{
-		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(phase, "", exit, verdict), At: at,
+		Verdict: verdict, Reason: "the judge read the log", Passed: evidence.Passed(phase, "", verdict), At: at,
 	}); err != nil {
 		f.t.Fatalf("RecordEvidenceVerdict: %v", err)
 	}

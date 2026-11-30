@@ -150,7 +150,7 @@ func seedActivity(t *testing.T, s *store.Store) {
 // research, discovery and reproduce step and a running agent task. The first delta serves the three steps as rows with
 // their design and words, oldest start first beside the agent row, and leaves out the step of design-other. Then the
 // reproduce step ends and the agent's progress is written, and the change feed says the session changed. The next delta
-// serves the other rows and no longer the ended step.
+// serves the other rows and no longer the ended step, and the ended step's log line as a design item.
 func TestSessionWatchRecordsActivityStepRowsServeThenLeave(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "orrery.db")
@@ -183,7 +183,13 @@ func TestSessionWatchRecordsActivityStepRowsServeThenLeave(t *testing.T) {
 	call.msgs <- &enginev1.ChangesWatchResponse{Seq: 3, Sessions: []string{eventEngine}}
 	wantStreamMessage(t, stream.nextDelta(t), &orreryv1.SessionsWatchConversationResponse{
 		Transcript: eventEngine,
-		Seq:        3,
+		Seq:        4,
+		Items: []*orreryv1.ConversationItem{{
+			Kind: "design", Time: at + 6, Text: "reproduce ended\nreturned",
+			Design: &orreryv1.EngineDesign{
+				Design: "design-activity", What: "reproduce ended", Ids: []string{"step-reproduce"},
+			},
+		}},
 		State: &orreryv1.ConversationState{
 			Session: engineSession("idle"),
 			Background: []*orreryv1.BackgroundTask{

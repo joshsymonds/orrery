@@ -108,7 +108,7 @@ func heldStartWorld(t *testing.T, s *store.Store, predecessors ...string) {
 	}
 	heldStartAccepted(t, s, heldStartEpic)
 	for _, predecessor := range predecessors {
-		if err := s.AddDesignEdge(ctx, heldStartDesign, heldStartEpic, predecessor, runClock()); err != nil {
+		if err := s.AddDesignEdge(ctx, heldStartDesign, heldStartEpic, predecessor, "", runClock()); err != nil {
 			t.Fatalf("AddDesignEdge after %s: %v", predecessor, err)
 		}
 	}

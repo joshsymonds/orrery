@@ -157,7 +157,8 @@ type paneJSON struct {
 }
 
 // List answers Panes.List with the panes listPanes gives, then the panes of each of s.hosts in order, as hostPanes
-// gives them.
+// gives them. Each pane's put_off is read from this controller's store, by the pane's host, so a host's pane reads put
+// off as the controller's own does.
 func (s panesServer) List(
 	ctx context.Context,
 	_ *connect.Request[v1.PanesListRequest],
@@ -170,10 +171,10 @@ func (s panesServer) List(
 	if err != nil {
 		return nil, connectError(err)
 	}
+	out = append(out, s.hostPanes(ctx)...)
 	if markErr := markPanePutOff(ctx, s.reader, out); markErr != nil {
 		return nil, markErr
 	}
-	out = append(out, s.hostPanes(ctx)...)
 	return connect.NewResponse(&v1.PanesListResponse{Panes: out}), nil
 }
 

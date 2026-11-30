@@ -37,6 +37,7 @@ import (
 	"github.com/joshsymonds/orrery/internal/cli"
 	"github.com/joshsymonds/orrery/internal/closurejudge"
 	"github.com/joshsymonds/orrery/internal/daemon"
+	"github.com/joshsymonds/orrery/internal/designnotice"
 	"github.com/joshsymonds/orrery/internal/deskstream"
 	"github.com/joshsymonds/orrery/internal/donejudge"
 	"github.com/joshsymonds/orrery/internal/enginehost"
@@ -1049,6 +1050,10 @@ type sessionHost struct {
 	evidence   *enginehost.Evidence
 	captures   *enginehost.Captures  // the capture runner over the store, the steps and the pools, nil without a store
 	gatherers  *enginehost.Gatherers // the gatherer runner over the store and the steps, nil without a store
+
+	// captureWorktrees publishes the capture runner once it is built, for the gatherers' runner states (see gathererWorktree).
+	captureWorktrees atomic.Pointer[enginehost.Captures]
+
 	checks     *enginehost.NodeChecks
 	stopWriter context.CancelFunc
 	writerDone chan struct{}
@@ -1060,6 +1065,10 @@ type sessionHost struct {
 	attentionDone chan struct{}
 	stopDue       context.CancelFunc
 	dueDone       chan struct{}
+
+	// designNoticesDone is closed when the design notice loop returns, and is nil when no loop runs.
+	designNoticesDone chan struct{}
+
 	// stopProbes cancels the limit prober's Run, which closes probesDone when it returns. Both are nil when no prober
 	// runs (see startProbes).
 	stopProbes context.CancelFunc
@@ -1208,7 +1217,7 @@ func startSessions(
 			Store:       st,
 			Logger:      logger,
 			Metrics:     opts.metrics,
-			CronWake:    host.cron.Wake, PutOffs: st, Panes: controllerPaneQuestions(opts, router),
+			CronWake:    host.cron.Wake, PutOffs: st, Panes: controllerPaneQuestions(opts, router, clients),
 			EventWake: host.callerEvents.Wake, Hosts: holderHosts(clients),
 			LossJudge: enginehost.NewLossJudge(haiku), HostLoad: hostLoadOf(opts.orrery, clients),
 		})
@@ -1463,9 +1472,12 @@ func (h *sessionHost) serveConfig(
 	if h.captures != nil {
 		cfg.Captures = h.captures
 	}
-	// A nil *Evidence in the interface would not refuse AttachEvidence as unavailable, so it stays unset without a store.
+	// A nil *Evidence in the interface would not refuse AttachEvidence, ListCaptures or LeaveEvidence as unavailable, so
+	// they stay unset without a store.
 	if h.evidence != nil {
 		cfg.Attacher = h.evidence
+		cfg.Lister = h.evidence
+		cfg.Leaver = h.evidence
 	}
 	return cfg
 }
@@ -1680,7 +1692,7 @@ func sessionState(ctx context.Context, getenv func(string) string, logger *slog.
 
 // startEvidence builds the evidence runner over st and the steps, with its blobs under stateDir, and takes up the open
 // evidence runs a previous run left. A failure to take them up is logged and serving goes on. Captured items are filed as
-// briefs for the gatherers, which startCaptures' captures answer, and the gatherer runner is built over the store and the
+// briefs for the gatherers, which buildCaptures' captures answer, and the gatherer runner is built over the store and the
 // steps, and takes up the gatherers a previous run left. The evidence runner wakes it for the epics whose briefs wait. Its
 // runs and captures run on the hosts of their epics, which hosts resolves.
 func (h *sessionHost) startEvidence(
@@ -1693,12 +1705,13 @@ func (h *sessionHost) startEvidence(
 	logger *slog.Logger,
 ) {
 	h.gatherers = enginehost.NewGatherers(enginehost.GatherersConfig{
-		Store:   st,
-		Steps:   h.steps,
-		Deliver: h.steps.DeliverChildEnd,
-		Hosts:   hosts,
-		Getenv:  os.Getenv,
-		Logger:  logger,
+		Store:    st,
+		Steps:    h.steps,
+		Deliver:  h.steps.DeliverChildEnd,
+		Hosts:    hosts,
+		Getenv:   os.Getenv,
+		Logger:   logger,
+		Worktree: h.gathererWorktree,
 	})
 	h.evidence = enginehost.NewEvidence(enginehost.EvidenceConfig{
 		Store:     st,
@@ -1709,22 +1722,39 @@ func (h *sessionHost) startEvidence(
 		Briefs:    st,
 		Gatherers: h.gatherers,
 	})
+	// The capture runner is built before the evidence runs resume, since a resumed run may wake a gatherer, and that gatherer's
+	// runners run their state argvs in the capture runner's worktrees.
+	h.buildCaptures(st, stateDir, opts, environ, hosts, logger)
 	if err := h.evidence.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume evidence runs, serving anyway", "error", err)
 	}
-	h.startCaptures(ctx, st, stateDir, opts, environ, hosts, logger)
+	h.resumeCaptures(ctx, logger)
 	if err := h.gatherers.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume gatherers, serving anyway", "error", err)
 	}
 }
 
-// startCaptures builds the capture runner over st, the steps and the pools, with its blobs and capture worktrees under stateDir
-// and its gates under stateDir/gates, and takes up the captures a previous run left. A failure to take them up is logged and
-// serving goes on. Its gates run in environ, under the holder scope that opts names, and each ended capture settles its
-// briefs through the evidence runner, then is delivered to the step that asked for it through the steps' DeliverChildEnd. Its captures run on the hosts of their epics, which hosts
-// resolves.
-func (h *sessionHost) startCaptures(
-	ctx context.Context,
+// gathererWorktree gives the gatherers the worktree of epic's repository at commit, as the capture runner's WorktreeAt does. The
+// gatherers are built before the capture runner, so a gatherer that asks before the capture runner is built is told so, and
+// its runners' states say why.
+func (h *sessionHost) gathererWorktree(ctx context.Context, epic, commit string) (string, func(), error) {
+	captures := h.captureWorktrees.Load()
+	if captures == nil {
+		return "", nil, errors.New("the capture runner is not built yet")
+	}
+	dir, release, err := captures.WorktreeAt(ctx, epic, commit)
+	if err != nil {
+		return "", nil, fmt.Errorf("gatherer worktree: %w", err)
+	}
+	return dir, release, nil
+}
+
+// buildCaptures builds the capture runner over st, the steps and the pools, with its blobs and capture worktrees under stateDir
+// and its gates under stateDir/gates. Its gates run in environ, under the holder scope that opts names, and each ended capture
+// settles its briefs through the evidence runner, then is delivered to the step that asked for it through the steps'
+// DeliverChildEnd. Its captures run on the hosts of their epics, which hosts resolves. It is published to the gatherers as soon
+// as it is built.
+func (h *sessionHost) buildCaptures(
 	st *store.Store,
 	stateDir string,
 	opts options,
@@ -1745,6 +1775,11 @@ func (h *sessionHost) startCaptures(
 		GateScope:    opts.holderScope,
 		Logger:       logger,
 	})
+	h.captureWorktrees.Store(h.captures)
+}
+
+// resumeCaptures takes up the captures a previous run left. A failure to take them up is logged and serving goes on.
+func (h *sessionHost) resumeCaptures(ctx context.Context, logger *slog.Logger) {
 	if err := h.captures.Resume(ctx); err != nil {
 		logger.ErrorContext(ctx, "resume captures, serving anyway", "error", err)
 	}
@@ -1801,7 +1836,7 @@ func (h *sessionHost) resumeNodeChecks(ctx context.Context, logger *slog.Logger)
 func (h *sessionHost) startFlow(
 	ctx context.Context,
 	st *store.Store,
-	router planner.Router,
+	router enginehost.Router,
 	attentionTicks <-chan time.Time,
 	flowTicks string,
 	getenv func(string) string,
@@ -1872,6 +1907,12 @@ func (h *sessionHost) startFlow(
 	go func() {
 		attention.Run(flowCtx)
 		close(h.attentionDone)
+	}()
+	designNotices := designnotice.NewPass(designnotice.Config{Store: st, Router: router, Logger: logger})
+	h.designNoticesDone = make(chan struct{})
+	go func() {
+		designNotices.Run(flowCtx)
+		close(h.designNoticesDone)
 	}()
 }
 
@@ -2458,6 +2499,9 @@ func (h *sessionHost) shutdown() {
 		if h.attentionDone != nil {
 			h.phase("attention", func() { <-h.attentionDone })
 		}
+		if h.designNoticesDone != nil {
+			h.phase("design notices", func() { <-h.designNoticesDone })
+		}
 		h.phase("due pass", func() {
 			h.stopDue()
 			<-h.dueDone
@@ -2944,12 +2988,13 @@ func routeConfig(in serveRouteInputs, viewing *viewTracker) route.Config {
 
 // newRelay returns hub with the router cfg builds, which hub routes its notices through. The router restores each
 // stored notice through the rebuild of its source kind: a session notice through enginehost.RestoreNotice, an epic
-// notice through planner.RestoreNotice, a pane notice through
+// notice through planner.RestoreNotice, a design notice through designnotice.RestoreNotice, a pane notice through
 // hub's rebuildPane. So hub is built first, and cfg's Rebuild is set here. A set webhook attaches to the router.
 func newRelay(cfg route.Config, hub *relay) *relay {
 	cfg.Rebuild = map[string]route.Rebuild{
 		enginehost.SessionSource: enginehost.RestoreNotice,
 		planner.EpicSource:       planner.RestoreNotice,
+		designnotice.SourceKind:  designnotice.RestoreNotice,
 		paneSourceKind:           hub.rebuildPane,
 	}
 	hub.router = route.New(cfg)

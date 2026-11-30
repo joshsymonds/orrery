@@ -128,8 +128,20 @@ func briefOpenAwaitStart(t *testing.T, steps *briefOpenSteps, n int) StepStart {
 	return steps.startedSteps()[n-1]
 }
 
-// briefOpenEnd ends step, a gatherer step, done with note as its return. It waits until the loop watches step, then
-// offers the step's end to its subscription.
+// briefOpenReportProgress waits until step is the running gatherer of the epic, which the store records after the step
+// starts, then records that the gatherer made progress.
+func briefOpenReportProgress(t *testing.T, st *store.Store, step string) {
+	t.Helper()
+	waittest.Until(t, nil, "gatherer "+step+" is recorded", func() bool {
+		running, found, err := st.RunningEvidenceGatherer(t.Context(), gathererTestEpic)
+		return err == nil && found && running.Step == step
+	})
+	if err := st.MarkEvidenceGathererProgress(t.Context(), step); err != nil {
+		t.Fatalf("MarkEvidenceGathererProgress %s: %v", step, err)
+	}
+}
+
+// briefOpenEnd ends step, a gatherer step, done with note as its return. An empty note is a return with none.
 func briefOpenEnd(t *testing.T, steps *briefOpenSteps, step, note string) {
 	t.Helper()
 	briefOpenEndAs(t, steps, store.StepRow{
@@ -186,51 +198,46 @@ func briefOpenRun(t *testing.T, st *store.Store) store.EvidenceRun {
 	return run
 }
 
-// TestBriefOpenDoneGathererEndsTheBriefItLeftWithItsNote ends a gatherer done with a note, holding the brief it was
-// given with no capture: it left the brief on purpose. The brief ends not captured at once, with the gatherer's note as
-// its reason, which the brief's reader acts on, and no second gatherer starts for it. The gatherer is recorded as
-// ended.
-func TestBriefOpenDoneGathererEndsTheBriefItLeftWithItsNote(t *testing.T) {
+// TestBriefOpenStaysWaitingWhenGathererEnds ends a gatherer that made progress and took a brief without attaching it. The
+// brief is waiting with no gatherer when the next gatherer starts, and the ended gatherer is recorded as ended.
+func TestBriefOpenStaysWaitingWhenGathererEnds(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	g.Wake(t.Context(), gathererTestEpic)
 	first := briefOpenAwaitStart(t, steps, 1)
-	briefOpenEnd(t, steps, first.ID, "R1's evidence needs amending: no command at the commit runs TestMarker")
+	briefOpenReportProgress(t, st, first.ID)
+	briefOpenEnd(t, steps, first.ID, "nothing attached")
+	briefOpenAwaitStart(t, steps, 2)
 
-	briefOpenWantEnded(
-		t,
-		st,
-		steps,
-		g,
-		"left without a capture by its gatherer: R1's evidence needs amending: no command at the commit runs TestMarker",
-		1,
-	)
+	open := steps.openAt(2)
+	if len(open) != 1 || open[0].ID != briefOpenRunID || open[0].State != store.RunWaiting ||
+		open[0].Gatherer != "" {
+		t.Fatalf("briefs open at the second start = %+v, want the brief waiting with no gatherer", open)
+	}
 	ended, found, err := st.EvidenceGathererOf(t.Context(), first.ID)
-	if err != nil || !found || !ended.Ended.Equal(briefOpenNow()) {
-		t.Fatalf("EvidenceGathererOf %s = %+v found %t err %v, want ended at %v", first.ID, ended, found, err,
-			briefOpenNow())
+	if err != nil || !found {
+		t.Fatalf("EvidenceGathererOf %s = found %t, err %v", first.ID, found, err)
+	}
+	if !ended.Ended.Equal(briefOpenNow()) {
+		t.Fatalf("first gatherer ended at %v, want %v", ended.Ended, briefOpenNow())
 	}
 }
 
-// TestBriefOpenCrashedGathererHandsTheBriefOn ends a gatherer failed while it holds the brief. It did not leave the
-// brief on purpose, so the brief goes back to waiting, and the next gatherer takes it: it is gathering, held by that
-// gatherer.
-func TestBriefOpenCrashedGathererHandsTheBriefOn(t *testing.T) {
+// TestBriefOpenLaterGathererTakesTheBriefsLeft ends a gatherer that made progress and left a brief unattached, then checks
+// the next gatherer takes the brief: it is gathering, held by that gatherer.
+func TestBriefOpenLaterGathererTakesTheBriefsLeft(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	g.Wake(t.Context(), gathererTestEpic)
 	first := briefOpenAwaitStart(t, steps, 1)
-	briefOpenEndAs(t, steps, store.StepRow{ID: first.ID, End: stepLoopEndFailed, Reason: "claude exited 1"})
+	briefOpenReportProgress(t, st, first.ID)
+	briefOpenEnd(t, steps, first.ID, "nothing attached")
 	second := briefOpenAwaitStart(t, steps, 2)
-
-	open := steps.openAt(2)
-	if len(open) != 1 || open[0].ID != briefOpenRunID || open[0].State != store.RunWaiting || open[0].Gatherer != "" {
-		t.Fatalf("briefs open at the second start = %+v, want the brief waiting with no gatherer", open)
-	}
 	waittest.Until(t, nil, "the second gatherer takes the brief", func() bool {
 		run := briefOpenRun(t, st)
 		return run.State == store.RunGathering && run.Gatherer == second.ID
 	})
+
 	running, found, err := st.RunningEvidenceGatherer(t.Context(), gathererTestEpic)
 	if err != nil || !found || running.Step != second.ID || running.Seq != 2 {
 		t.Fatalf("running gatherer = %+v found %t err %v, want step %s as gatherer 2",
@@ -238,32 +245,105 @@ func TestBriefOpenCrashedGathererHandsTheBriefOn(t *testing.T) {
 	}
 }
 
-// TestBriefOpenGatherersThatCrashDifferentlyHandItOnPastThree ends four gatherers in turn, each failing another way
-// than every gatherer before it, so each made progress over those before: the brief is handed on to a fifth with no
-// count of gatherers, which ends done leaving it, so the brief ends with that gatherer's note.
-func TestBriefOpenGatherersThatCrashDifferentlyHandItOnPastThree(t *testing.T) {
+// TestBriefOpenGathererWithoutProgressEndsBriefNotCaptured ends a gatherer that made no progress, having started, attached,
+// joined and left nothing. The brief it held ends not captured with a reason naming that gatherer and the note its return
+// gave, so the planner decides what comes of it: no further gatherer starts for it, and no judge starts for it either.
+func TestBriefOpenGathererWithoutProgressEndsBriefNotCaptured(t *testing.T) {
+	t.Parallel()
+	st, steps, g := briefOpenSetup(t, briefOpenRunID)
+	g.Wake(t.Context(), gathererTestEpic)
+	first := briefOpenAwaitStart(t, steps, 1)
+	briefOpenEnd(t, steps, first.ID, "nothing attached")
+	waittest.Until(t, nil, "the brief ends not captured", func() bool {
+		return briefOpenRun(t, st).State == briefOpenEnded
+	})
+	waittest.Until(t, nil, "the gatherer loop ends", g.idle)
+
+	starts := steps.startedSteps()
+	if len(starts) != 1 {
+		t.Fatalf("started %d steps, want the one gatherer and no judge", len(starts))
+	}
+	if starts[0].Task != gathererTask {
+		t.Fatalf("started a step of task %q, want only gatherers", starts[0].Task)
+	}
+	reason := fmt.Sprintf(
+		"evidence gatherer %s ended (done) having started, attached, joined or left no brief, and its note says: "+
+			"nothing attached", first.ID,
+	)
+	run := briefOpenRun(t, st)
+	if run.NotCaptured != reason || !run.Ended.Equal(briefOpenNow()) {
+		t.Fatalf("brief = not captured %q, ended %v; want %q at %v",
+			run.NotCaptured, run.Ended, reason, briefOpenNow())
+	}
+	if run.JudgeStep != "" || run.Judges != 0 || run.Gatherer != "" {
+		t.Fatalf("brief has judge step %q, %d judges, gatherer %q; want none",
+			run.JudgeStep, run.Judges, run.Gatherer)
+	}
+}
+
+// TestBriefOpenDoneGathererWithoutProgressEndsItsBriefWithoutANote ends a gatherer done with no note, having made no progress,
+// while it holds the brief it was given. The brief ends not captured at once, with a reason that names the gatherer's step
+// and how it ended, and no second gatherer starts for it.
+func TestBriefOpenDoneGathererWithoutProgressEndsItsBriefWithoutANote(t *testing.T) {
+	t.Parallel()
+	st, steps, g := briefOpenSetup(t, briefOpenRunID)
+	g.Wake(t.Context(), gathererTestEpic)
+	first := briefOpenAwaitStart(t, steps, 1)
+	briefOpenEnd(t, steps, first.ID, "")
+	reason := fmt.Sprintf(
+		"evidence gatherer %s ended (done) having started, attached, joined or left no brief", first.ID,
+	)
+	briefOpenWantEnded(t, st, steps, g, reason, 1)
+}
+
+// TestBriefOpenCrashedGathererWithoutProgressEndsItsBrief ends a gatherer failed while it holds the brief, having made no
+// progress. It was given the brief, so the brief ends not captured with a reason that names the step and how it ended, and
+// no second gatherer starts for it.
+func TestBriefOpenCrashedGathererWithoutProgressEndsItsBrief(t *testing.T) {
+	t.Parallel()
+	st, steps, g := briefOpenSetup(t, briefOpenRunID)
+	g.Wake(t.Context(), gathererTestEpic)
+	first := briefOpenAwaitStart(t, steps, 1)
+	briefOpenEndAs(t, steps, store.StepRow{ID: first.ID, End: stepLoopEndFailed, Reason: "claude exited 1"})
+	reason := fmt.Sprintf(
+		"evidence gatherer %s ended (failed: claude exited 1) having started, attached, joined or left no brief",
+		first.ID,
+	)
+	briefOpenWantEnded(t, st, steps, g, reason, 1)
+}
+
+// TestBriefOpenGatherersThatMadeProgressHandItOnPastThree has four gatherers in turn each make progress, then end, each
+// another way than the gatherers before it: the brief is handed on past three gatherers each time, with no count. A fifth
+// gatherer, which made no progress, ends done with a note, so the brief ends with that note.
+func TestBriefOpenGatherersThatMadeProgressHandItOnPastThree(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	g.Wake(t.Context(), gathererTestEpic)
 	ends := []string{stepLoopEndFailed, stepLoopEndChecksFailed, stepLoopEndGateFailed, stepStoppedEnd}
 	for n, end := range ends {
 		step := briefOpenAwaitStart(t, steps, n+1)
+		briefOpenReportProgress(t, st, step.ID)
 		briefOpenEndAs(t, steps, store.StepRow{ID: step.ID, End: end, Reason: "crash"})
 	}
 	fifth := briefOpenAwaitStart(t, steps, 5)
 	briefOpenEnd(t, steps, fifth.ID, "nothing shows it")
 
-	briefOpenWantEnded(t, st, steps, g, "left without a capture by its gatherer: nothing shows it", 5)
+	reason := fmt.Sprintf(
+		"evidence gatherer %s ended (done) having started, attached, joined or left no brief, "+
+			"and its note says: nothing shows it", fifth.ID,
+	)
+	briefOpenWantEnded(t, st, steps, g, reason, 5)
 }
 
-// TestBriefOpenGathererCrashingAsTheOneBeforeItEndsTheBrief ends two gatherers in turn, each failed while it holds the
-// brief. The second ended as the first did, whatever reason each gave, which made no progress on the brief, so the
-// brief ends not captured with the reason that says so and names both, and no third gatherer starts.
-func TestBriefOpenGathererCrashingAsTheOneBeforeItEndsTheBrief(t *testing.T) {
+// TestBriefOpenGathererWithoutProgressEndsTheBriefAfterAHandOn has a gatherer that made progress and failed hand the brief
+// on, then a second gatherer fail the same way without progress: the brief ends not captured with a reason that names the
+// second gatherer, and no third gatherer starts for it.
+func TestBriefOpenGathererWithoutProgressEndsTheBriefAfterAHandOn(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	g.Wake(t.Context(), gathererTestEpic)
 	first := briefOpenAwaitStart(t, steps, 1)
+	briefOpenReportProgress(t, st, first.ID)
 	briefOpenEndAs(t, steps, store.StepRow{ID: first.ID, End: stepLoopEndFailed, Reason: "claude exited 1"})
 	second := briefOpenAwaitStart(t, steps, 2)
 	waittest.Until(t, nil, "the second gatherer takes the brief", func() bool {
@@ -271,43 +351,49 @@ func TestBriefOpenGathererCrashingAsTheOneBeforeItEndsTheBrief(t *testing.T) {
 	})
 	briefOpenEndAs(t, steps, store.StepRow{ID: second.ID, End: stepLoopEndFailed, Reason: "claude exited 2"})
 
-	briefOpenWantEnded(t, st, steps, g, "its gatherer "+second.ID+" ended failed: claude exited 2 holding it with no "+
-		"capture, as gatherer "+first.ID+", given it before, crashed failed too, so the gatherers made no progress on "+
-		"it", 2)
+	reason := fmt.Sprintf(
+		"evidence gatherer %s ended (failed: claude exited 2) having started, attached, joined or left no brief",
+		second.ID,
+	)
+	briefOpenWantEnded(t, st, steps, g, reason, 2)
 }
 
-// TestBriefOpenGathererCrashingAsAnEarlierOneEndsTheBrief ends three gatherers in turn, each failing while it holds the
-// brief: the first failed, the second ran past its checks, and the third failed as the first did. The third repeats a
-// gatherer before the one before it, so the brief ends not captured naming the first, and no fourth gatherer starts.
-func TestBriefOpenGathererCrashingAsAnEarlierOneEndsTheBrief(t *testing.T) {
+// TestBriefOpenGathererWithoutProgressEndsTheBriefAfterTwoHandOns has two gatherers that made progress and ended hand the
+// brief on, one failing and one failing another way, then a third gatherer fails as the first did, without progress. The
+// brief ends not captured with a reason that names the third gatherer, and no fourth gatherer starts for it.
+func TestBriefOpenGathererWithoutProgressEndsTheBriefAfterTwoHandOns(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	g.Wake(t.Context(), gathererTestEpic)
 	ends := []string{stepLoopEndFailed, stepLoopEndChecksFailed, stepLoopEndFailed}
-	started := make([]StepStart, 0, len(ends))
+	var last StepStart
 	for n, end := range ends {
 		step := briefOpenAwaitStart(t, steps, n+1)
 		waittest.Until(t, nil, "the gatherer takes the brief", func() bool {
 			return briefOpenRun(t, st).Gatherer == step.ID
 		})
+		if n < len(ends)-1 {
+			briefOpenReportProgress(t, st, step.ID)
+		}
 		briefOpenEndAs(t, steps, store.StepRow{ID: step.ID, End: end, Reason: "crash"})
-		started = append(started, step)
+		last = step
 	}
 
-	briefOpenWantEnded(t, st, steps, g, "its gatherer "+started[2].ID+" ended failed: crash holding it with no "+
-		"capture, as gatherer "+started[0].ID+", given it before, crashed failed too, so the gatherers made no "+
-		"progress on it", 3)
+	reason := fmt.Sprintf(
+		"evidence gatherer %s ended (failed: crash) having started, attached, joined or left no brief", last.ID,
+	)
+	briefOpenWantEnded(t, st, steps, g, reason, 3)
 }
 
-// TestBriefOpenBriefFiledAfterACrashIsComparedOnlyWithItsGatherers crashes the first gatherer holding the first brief,
-// then files a second brief while the next gatherer runs, which is delivered to it as an event. That gatherer crashes
-// the same way as the first: the first brief ends, since a gatherer given it crashed so before, and the second, whose
-// first crash this was, goes on to a third gatherer.
-func TestBriefOpenBriefFiledAfterACrashIsComparedOnlyWithItsGatherers(t *testing.T) {
+// TestBriefOpenBriefFiledAfterAHandOnIsHandedOnAgain has the first gatherer of a brief make progress and fail, handing the
+// brief on. While the second gatherer runs, a second brief is filed and delivered to it. The second gatherer makes progress
+// and fails too, so both briefs are handed on, and a third gatherer takes each.
+func TestBriefOpenBriefFiledAfterAHandOnIsHandedOnAgain(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	g.Wake(t.Context(), gathererTestEpic)
 	first := briefOpenAwaitStart(t, steps, 1)
+	briefOpenReportProgress(t, st, first.ID)
 	briefOpenEndAs(t, steps, store.StepRow{ID: first.ID, End: stepLoopEndFailed, Reason: "claude exited 1"})
 	second := briefOpenAwaitStart(t, steps, 2)
 	waittest.Until(t, nil, "the second gatherer takes the first brief", func() bool {
@@ -320,19 +406,14 @@ func TestBriefOpenBriefFiledAfterACrashIsComparedOnlyWithItsGatherers(t *testing
 		lateRun, err := st.EvidenceRun(t.Context(), late)
 		return err == nil && lateRun.Gatherer == second.ID
 	})
+	briefOpenReportProgress(t, st, second.ID)
 	briefOpenEndAs(t, steps, store.StepRow{ID: second.ID, End: stepLoopEndFailed, Reason: "claude exited 2"})
 
 	third := briefOpenAwaitStart(t, steps, 3)
-	waittest.Until(t, nil, "the third gatherer takes the late brief", func() bool {
+	waittest.Until(t, nil, "the third gatherer takes both briefs", func() bool {
 		lateRun, err := st.EvidenceRun(t.Context(), late)
-		return err == nil && lateRun.State == store.RunGathering && lateRun.Gatherer == third.ID
+		return err == nil && lateRun.Gatherer == third.ID && briefOpenRun(t, st).Gatherer == third.ID
 	})
-	old := briefOpenRun(t, st)
-	want := "its gatherer " + second.ID + " ended failed: claude exited 2 holding it with no capture, as gatherer " +
-		first.ID + ", given it before, crashed failed too, so the gatherers made no progress on it"
-	if old.State != briefOpenEnded || old.NotCaptured != want {
-		t.Fatalf("first brief = %s not captured %q, want ended %q", old.State, old.NotCaptured, want)
-	}
 }
 
 // TestBriefOpenRestartedGatherersHandItOn ends two gatherers in turn as a restart ends them. A restart's end was not
@@ -352,21 +433,18 @@ func TestBriefOpenRestartedGatherersHandItOn(t *testing.T) {
 	})
 }
 
-// TestBriefOpenGathererWithNoStepHandsTheBriefOn starts a gatherer whose step has no row, so nothing will ever end it.
-// Its end is recorded at once as a crash, and the brief goes to the next gatherer, which takes it.
-func TestBriefOpenGathererWithNoStepHandsTheBriefOn(t *testing.T) {
+// TestBriefOpenGathererWithNoStepEndsTheBriefWithItsReason starts a gatherer whose step has no row, so nothing will ever end
+// it. Its end is recorded at once as failed, with no progress, so the brief it was given ends not captured with a reason
+// that names the step and how it ended, and no second gatherer starts for it.
+func TestBriefOpenGathererWithNoStepEndsTheBriefWithItsReason(t *testing.T) {
 	t.Parallel()
 	st, steps, g := briefOpenSetup(t, briefOpenRunID)
 	steps.unstored = true
 	g.Wake(t.Context(), gathererTestEpic)
 	first := briefOpenAwaitStart(t, steps, 1)
-	second := briefOpenAwaitStart(t, steps, 2)
-	waittest.Until(t, nil, "the second gatherer takes the brief", func() bool {
-		run := briefOpenRun(t, st)
-		return run.State == store.RunGathering && run.Gatherer == second.ID
-	})
-	ended, found, err := st.EvidenceGathererOf(t.Context(), first.ID)
-	if err != nil || !found || ended.Ended.IsZero() {
-		t.Fatalf("EvidenceGathererOf %s = %+v found %t err %v, want it ended", first.ID, ended, found, err)
-	}
+	reason := fmt.Sprintf(
+		"evidence gatherer %s ended (failed: its step is not stored) having started, attached, joined or left no brief",
+		first.ID,
+	)
+	briefOpenWantEnded(t, st, steps, g, reason, 1)
 }
