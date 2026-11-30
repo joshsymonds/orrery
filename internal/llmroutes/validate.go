@@ -41,11 +41,10 @@ var (
 	profilePattern = regexp.MustCompile(`^[a-z0-9._-]*$`)
 )
 
-// Validate reports whether reg is a route registry the gateway admits, given the ids of the accounts that exist. It
-// returns nil for a valid registry. Otherwise it returns an error naming the field and the seat or context id that
-// breaks a rule. The error never carries the value of a field holding a credential, and never quotes an upstream URL,
-// which may carry user information.
-func Validate(reg Registry, accounts []string) error {
+// Validate reports whether reg is a route registry the gateway admits. It returns nil for a valid registry. Otherwise it
+// returns an error naming the field and the seat or context id that breaks a rule. The error never carries the value of
+// a field holding a credential, and never quotes an upstream URL, which may carry user information.
+func Validate(reg Registry) error {
 	seats, err := seatIndex(reg.Seats)
 	if err != nil {
 		return err
@@ -59,7 +58,7 @@ func Validate(reg Registry, accounts []string) error {
 		return fmt.Errorf("default_context %q does not name a context", reg.DefaultContext)
 	}
 	for _, ctx := range reg.Contexts {
-		if err = validateContext(ctx, seats, accounts); err != nil {
+		if err = validateContext(ctx, seats); err != nil {
 			return fmt.Errorf("context %q: %w", ctx.ID, err)
 		}
 	}
@@ -276,8 +275,8 @@ func validateHTTPUpstream(host string, insecure bool) error {
 	return nil
 }
 
-// validateContext holds a context to its routing rules and to the accounts it may name.
-func validateContext(ctx Context, seats map[string]Seat, accounts []string) error {
+// validateContext holds a context to its routing rules.
+func validateContext(ctx Context, seats map[string]Seat) error {
 	if _, ok := seats[ctx.DefaultSeat]; !ok {
 		return fmt.Errorf("default_seat %q does not name a seat", ctx.DefaultSeat)
 	}
@@ -285,9 +284,6 @@ func validateContext(ctx Context, seats map[string]Seat, accounts []string) erro
 		if err := validateModelSelector(selector, ctx.Models[selector], seats); err != nil {
 			return err
 		}
-	}
-	if ctx.Account != "" && !slices.Contains(accounts, ctx.Account) {
-		return fmt.Errorf("account %q is not one of the accounts", ctx.Account)
 	}
 	if ctx.Subagents == nil {
 		return nil

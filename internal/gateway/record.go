@@ -24,17 +24,17 @@ type ledgerRecord struct {
 }
 
 // startRecord writes the Start of a request, before the seat serves it. The request's account is the one its pin names
-// when the pin applied, else its context's account, else empty; the caller's own account, which metadata.user_id names,
-// is recorded beside it. A failed Start is logged with the request's seat and context, and returns nil, so that the
-// request is served all the same.
+// when the pin applied, else the default account, which is empty for the caller's own login; the caller's own account,
+// which metadata.user_id names, is recorded beside it. A failed Start is logged with the request's seat and context, and
+// returns nil, so that the request is served all the same.
 func (g *Gateway) startRecord(
 	ctx context.Context,
 	header http.Header,
 	body []byte,
 	res Resolution,
-	pin string,
+	pin, defaultAccount string,
 ) *ledgerRecord {
-	account := res.Context.Account
+	account := defaultAccount
 	if pin != "" {
 		account = header.Get(accountPinHeader)
 	}

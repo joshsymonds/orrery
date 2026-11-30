@@ -329,20 +329,20 @@ func TestGatewayRoutesInjectMissingKeyFileRefused(t *testing.T) {
 	requireNoUpstream(t, fake)
 }
 
-// newAccountInjectGateway returns a loaded Gateway serving callerKeyRegistry with its default context naming
-// example-account, whose token accountGrant the route registry stores, so that an inject request is served beside a
-// stored account token. Its log is written to logs.
+// newAccountInjectGateway returns a loaded Gateway serving callerKeyRegistry with example-account as the default
+// account, whose token accountGrant the snapshot stores, so that an inject request is served beside a stored account
+// token. Its log is written to logs.
 func newAccountInjectGateway(t *testing.T, upstream string, logs *bytes.Buffer) *gateway.Gateway {
 	t.Helper()
 
 	registry := callerKeyRegistry(upstream)
-	registry.Contexts[0].Account = "example-account"
 	env := seatEnv(t)
 
 	gw, err := gateway.New(gateway.Config{
 		Routes: fakeRoutes{snapshot: store.RoutesSnapshot{
-			Routes: registry,
-			Tokens: map[string]string{"example-account": accountGrant},
+			Routes:        registry,
+			Default:       "example-account",
+			AccountTokens: map[string]string{"example-account": accountGrant},
 		}},
 		Ledger:            fakeRecorder{},
 		AnthropicUpstream: upstream,

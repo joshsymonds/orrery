@@ -1,13 +1,13 @@
 // Package llmroutes holds the route registry the gateway serves, which orrery stores. Its seats are the upstreams a
-// request may go through, its contexts choose among the seats, and each context names the account whose token its
-// forward seats send.
+// request may go through, and its contexts choose among the seats. Which account a forward seat sends is not part of
+// the registry: the default account and the directory pins choose it.
 package llmroutes
 
 // AuthMode says how a seat authenticates upstream.
 type AuthMode string
 
 const (
-	// AuthForward sends the context's account token, or the caller's own login when the context names no account.
+	// AuthForward sends the default account's token, or the caller's own login when no default is set.
 	AuthForward AuthMode = "forward"
 
 	// AuthInject sends the API key read from the seat's API key env file.
@@ -84,17 +84,13 @@ type Subagents struct {
 	Models map[string]string
 }
 
-// Context chooses the seats a request goes through, by the model it names and by the account it sends.
+// Context chooses the seats a request goes through, by the model it names and by its subagent identity.
 type Context struct {
 	// ID is the context's id.
 	ID string
 
 	// DefaultSeat is the seat id a request goes through when no entry below names another.
 	DefaultSeat string
-
-	// Account is the id of the account whose token the context's forward seats send; empty means the caller's own
-	// login.
-	Account string
 
 	// Models is the seat id by model name.
 	Models map[string]string

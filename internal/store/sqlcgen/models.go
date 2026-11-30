@@ -8,6 +8,24 @@ import (
 	"database/sql"
 )
 
+type AccountDefault struct {
+	ID      int64
+	Account string
+}
+
+type AccountGroup struct {
+	ID       string
+	Name     string
+	Colour   string
+	Position int64
+}
+
+type AccountPin struct {
+	Dir     string
+	Account string
+	Created int64
+}
+
 type ArchivedRow struct {
 	Kind         string
 	ID           string
@@ -1075,6 +1093,9 @@ type LlmAccount struct {
 	Token       string
 	Fingerprint string
 	Created     int64
+	Kind        string
+	Seat        string
+	GroupID     string
 }
 
 type NoticeHistory struct {
@@ -1212,7 +1233,6 @@ type RouteBinding struct {
 type RouteContext struct {
 	ID                  string
 	DefaultSeat         string
-	Account             string
 	HasSubagents        int64
 	SubagentDefaultSeat string
 }

@@ -10,17 +10,11 @@ import (
 )
 
 // TestRoutesRoundTripEveryLiveField replaces an invented route registry through serve, one that uses every field the
-// live routes use: forward, inject and sigv4 seats, and contexts with models, a default seat, subagent routing and an
-// account. The Replace answer and a following Get both carry the registry unchanged.
+// live routes use: forward, inject and sigv4 seats, and contexts with models, a default seat and subagent routing. The
+// Replace answer and a following Get both carry the registry unchanged.
 func TestRoutesRoundTripEveryLiveField(t *testing.T) {
 	t.Parallel()
 	h := newAccountsHarness(t)
-	added, err := h.Accounts.Add(t.Context(), connect.NewRequest(&orreryv1.AccountsAddRequest{
-		Name: "Synthetic route account", Provider: "anthropic", Plan: "synthetic-plan", Token: "sk-ant-oat01-routes",
-	}))
-	if err != nil {
-		t.Fatalf("Add: %v", err)
-	}
 
 	want := &orreryv1.RouteRegistry{
 		DefaultContext: "alpha",
@@ -97,7 +91,6 @@ func TestRoutesRoundTripEveryLiveField(t *testing.T) {
 				Id:          "gamma",
 				DefaultSeat: "fwd-seat",
 				Models:      map[string]string{"claude-example": "fwd-seat"},
-				Account:     added.Msg.GetAccount().GetId(),
 			},
 		},
 	}

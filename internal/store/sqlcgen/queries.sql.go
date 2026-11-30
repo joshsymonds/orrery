@@ -661,17 +661,6 @@ func (q *Queries) CountPendingEpicTriggers(ctx context.Context, epic string) (in
 	return column_1, err
 }
 
-const countRouteContext = `-- name: CountRouteContext :one
-SELECT CAST(COUNT(*) AS INTEGER) FROM route_contexts WHERE id = ?
-`
-
-func (q *Queries) CountRouteContext(ctx context.Context, id string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countRouteContext, id)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const countRunningCapturesOfBrief = `-- name: CountRunningCapturesOfBrief :one
 SELECT COUNT(*) FROM evidence_capture_briefs b JOIN evidence_captures c ON c.id = b.capture
 WHERE b.run = ? AND c.state = 'running'
@@ -1456,6 +1445,17 @@ func (q *Queries) FreezeEpicNodeRun(ctx context.Context, arg FreezeEpicNodeRunPa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getAccountDefault = `-- name: GetAccountDefault :one
+SELECT account FROM account_default WHERE id = 1
+`
+
+func (q *Queries) GetAccountDefault(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, getAccountDefault)
+	var account string
+	err := row.Scan(&account)
+	return account, err
 }
 
 const getActionAmendment = `-- name: GetActionAmendment :one
@@ -5689,13 +5689,12 @@ func (q *Queries) InsertRouteBinding(ctx context.Context, arg InsertRouteBinding
 }
 
 const insertRouteContext = `-- name: InsertRouteContext :exec
-INSERT INTO route_contexts (id, default_seat, account, has_subagents, subagent_default_seat) VALUES (?, ?, ?, ?, ?)
+INSERT INTO route_contexts (id, default_seat, has_subagents, subagent_default_seat) VALUES (?, ?, ?, ?)
 `
 
 type InsertRouteContextParams struct {
 	ID                  string
 	DefaultSeat         string
-	Account             string
 	HasSubagents        int64
 	SubagentDefaultSeat string
 }
@@ -5704,7 +5703,6 @@ func (q *Queries) InsertRouteContext(ctx context.Context, arg InsertRouteContext
 	_, err := q.db.ExecContext(ctx, insertRouteContext,
 		arg.ID,
 		arg.DefaultSeat,
-		arg.Account,
 		arg.HasSubagents,
 		arg.SubagentDefaultSeat,
 	)
@@ -10899,33 +10897,6 @@ func (q *Queries) ListKnownDirs(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
-const listLLMAccountIDs = `-- name: ListLLMAccountIDs :many
-SELECT id FROM llm_accounts ORDER BY id
-`
-
-func (q *Queries) ListLLMAccountIDs(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listLLMAccountIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listLLMAccountTokens = `-- name: ListLLMAccountTokens :many
 SELECT id, token FROM llm_accounts ORDER BY id
 `
@@ -12635,38 +12606,6 @@ func (q *Queries) ListRecentTurns(ctx context.Context, arg ListRecentTurnsParams
 	return items, nil
 }
 
-const listRouteAccountTokens = `-- name: ListRouteAccountTokens :many
-SELECT id, token FROM llm_accounts WHERE id IN (SELECT account FROM route_contexts WHERE account <> '') ORDER BY id
-`
-
-type ListRouteAccountTokensRow struct {
-	ID    string
-	Token string
-}
-
-func (q *Queries) ListRouteAccountTokens(ctx context.Context) ([]ListRouteAccountTokensRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRouteAccountTokens)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRouteAccountTokensRow
-	for rows.Next() {
-		var i ListRouteAccountTokensRow
-		if err := rows.Scan(&i.ID, &i.Token); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listRouteBindings = `-- name: ListRouteBindings :many
 SELECT context, scope, selector, seat FROM route_bindings ORDER BY context, scope, selector
 `
@@ -12700,7 +12639,7 @@ func (q *Queries) ListRouteBindings(ctx context.Context) ([]RouteBinding, error)
 }
 
 const listRouteContexts = `-- name: ListRouteContexts :many
-SELECT id, default_seat, account, has_subagents, subagent_default_seat FROM route_contexts ORDER BY id
+SELECT id, default_seat, has_subagents, subagent_default_seat FROM route_contexts ORDER BY id
 `
 
 func (q *Queries) ListRouteContexts(ctx context.Context) ([]RouteContext, error) {
@@ -12715,40 +12654,12 @@ func (q *Queries) ListRouteContexts(ctx context.Context) ([]RouteContext, error)
 		if err := rows.Scan(
 			&i.ID,
 			&i.DefaultSeat,
-			&i.Account,
 			&i.HasSubagents,
 			&i.SubagentDefaultSeat,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRouteContextsOfAccount = `-- name: ListRouteContextsOfAccount :many
-SELECT id FROM route_contexts WHERE account = ? AND account <> '' ORDER BY id
-`
-
-func (q *Queries) ListRouteContextsOfAccount(ctx context.Context, account string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listRouteContextsOfAccount, account)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -15833,20 +15744,6 @@ func (q *Queries) SetPlannerActionState(ctx context.Context, arg SetPlannerActio
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const setRouteContextAccount = `-- name: SetRouteContextAccount :exec
-UPDATE route_contexts SET account = ? WHERE id = ?
-`
-
-type SetRouteContextAccountParams struct {
-	Account string
-	ID      string
-}
-
-func (q *Queries) SetRouteContextAccount(ctx context.Context, arg SetRouteContextAccountParams) error {
-	_, err := q.db.ExecContext(ctx, setRouteContextAccount, arg.Account, arg.ID)
-	return err
 }
 
 const setSessionFirstPrompt = `-- name: SetSessionFirstPrompt :exec

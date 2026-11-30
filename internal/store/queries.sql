@@ -2398,9 +2398,6 @@ SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts WHERE id
 -- name: ListLLMAccounts :many
 SELECT id, name, provider, plan, fingerprint, created FROM llm_accounts ORDER BY created, id;
 
--- name: ListLLMAccountIDs :many
-SELECT id FROM llm_accounts ORDER BY id;
-
 -- name: CountLLMAccount :one
 SELECT CAST(COUNT(*) AS INTEGER) FROM llm_accounts WHERE id = ?;
 
@@ -2410,8 +2407,8 @@ UPDATE llm_accounts SET name = ? WHERE id = ?;
 -- name: DeleteLLMAccount :exec
 DELETE FROM llm_accounts WHERE id = ?;
 
--- name: ListRouteContextsOfAccount :many
-SELECT id FROM route_contexts WHERE account = ? AND account <> '' ORDER BY id;
+-- name: GetAccountDefault :one
+SELECT account FROM account_default WHERE id = 1;
 
 -- name: DeleteRouteBindings :exec
 DELETE FROM route_bindings;
@@ -2441,25 +2438,16 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 SELECT * FROM route_seats ORDER BY id;
 
 -- name: InsertRouteContext :exec
-INSERT INTO route_contexts (id, default_seat, account, has_subagents, subagent_default_seat) VALUES (?, ?, ?, ?, ?);
+INSERT INTO route_contexts (id, default_seat, has_subagents, subagent_default_seat) VALUES (?, ?, ?, ?);
 
 -- name: ListRouteContexts :many
 SELECT * FROM route_contexts ORDER BY id;
-
--- name: CountRouteContext :one
-SELECT CAST(COUNT(*) AS INTEGER) FROM route_contexts WHERE id = ?;
-
--- name: SetRouteContextAccount :exec
-UPDATE route_contexts SET account = ? WHERE id = ?;
 
 -- name: InsertRouteBinding :exec
 INSERT INTO route_bindings (context, scope, selector, seat) VALUES (?, ?, ?, ?);
 
 -- name: ListRouteBindings :many
 SELECT * FROM route_bindings ORDER BY context, scope, selector;
-
--- name: ListRouteAccountTokens :many
-SELECT id, token FROM llm_accounts WHERE id IN (SELECT account FROM route_contexts WHERE account <> '') ORDER BY id;
 
 -- name: ListLLMAccountTokens :many
 SELECT id, token FROM llm_accounts ORDER BY id;

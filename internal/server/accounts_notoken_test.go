@@ -56,14 +56,14 @@ func (l *noTokenLogs) String() string {
 }
 
 // noTokenRegistry returns the route registry the test replaces the stored one with: a forward seat, and the context
-// ctx-marker, which sends through that seat with account. An account of "" is the caller's own login.
-func noTokenRegistry(account string) llmroutes.Registry {
+// ctx-marker, which sends through that seat.
+func noTokenRegistry() llmroutes.Registry {
 	return llmroutes.Registry{
 		DefaultContext: "ctx-marker",
 		Seats: []llmroutes.Seat{
 			{ID: "seat-forward", AuthMode: llmroutes.AuthForward, Upstream: llmroutes.AnthropicUpstream},
 		},
-		Contexts: []llmroutes.Context{{ID: "ctx-marker", DefaultSeat: "seat-forward", Account: account}},
+		Contexts: []llmroutes.Context{{ID: "ctx-marker", DefaultSeat: "seat-forward"}},
 	}
 }
 
@@ -178,20 +178,20 @@ func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes 
 	noTokenWantRefusal(t, "serve Rename of an unknown account", err, connect.CodeNotFound, "account: unknown id")
 
 	replaced, err := routes.Replace(ctx, connect.NewRequest(&orreryv1.RoutesReplaceRequest{
-		Registry: llmroutes.ToProto(noTokenRegistry(id)),
+		Registry: llmroutes.ToProto(noTokenRegistry()),
 	}))
 	if err != nil {
 		t.Fatalf("Replace: %v", err)
 	}
 	noTokenCheckAnswer(t, "serve Replace", replaced.Msg)
-	if !proto.Equal(replaced.Msg.GetRegistry(), llmroutes.ToProto(noTokenRegistry(id))) {
-		t.Fatalf("Replace answered %v, want the registry naming the account", replaced.Msg.GetRegistry())
+	if !proto.Equal(replaced.Msg.GetRegistry(), llmroutes.ToProto(noTokenRegistry())) {
+		t.Fatalf("Replace answered %v, want the registry the test sent", replaced.Msg.GetRegistry())
 	}
 	_, err = routes.Replace(ctx, connect.NewRequest(&orreryv1.RoutesReplaceRequest{
 		Registry: llmroutes.ToProto(llmroutes.Registry{
 			DefaultContext: "ctx-missing",
-			Seats:          noTokenRegistry(id).Seats,
-			Contexts:       noTokenRegistry(id).Contexts,
+			Seats:          noTokenRegistry().Seats,
+			Contexts:       noTokenRegistry().Contexts,
 		}),
 	}))
 	noTokenWantRefusal(t, "serve Replace of an invalid registry", err, connect.CodeInvalidArgument,
@@ -202,39 +202,19 @@ func noTokenServe(t *testing.T, accounts orreryv1connect.AccountsClient, routes 
 		t.Fatalf("Get: %v", err)
 	}
 	noTokenCheckAnswer(t, "serve Get", got.Msg)
-	if !proto.Equal(got.Msg.GetRegistry(), llmroutes.ToProto(noTokenRegistry(id))) {
-		t.Fatalf("Get answered %v, want the registry naming the account", got.Msg.GetRegistry())
-	}
-
-	_, err = routes.SetContextAccount(ctx, connect.NewRequest(&orreryv1.RoutesSetContextAccountRequest{
-		Context: "ctx-unknown", Account: id,
-	}))
-	noTokenWantRefusal(t, "serve SetContextAccount of an unknown context", err, connect.CodeNotFound,
-		"context: unknown id")
-	_, err = accounts.Remove(ctx, connect.NewRequest(&orreryv1.AccountsRemoveRequest{Id: id}))
-	noTokenWantRefusal(t, "serve Remove of an account in use", err, connect.CodeFailedPrecondition,
-		"account: in use by context ctx-marker")
-
-	cleared, err := routes.SetContextAccount(ctx, connect.NewRequest(&orreryv1.RoutesSetContextAccountRequest{
-		Context: "ctx-marker",
-	}))
-	if err != nil {
-		t.Fatalf("SetContextAccount: %v", err)
-	}
-	noTokenCheckAnswer(t, "serve SetContextAccount", cleared.Msg)
-	if !proto.Equal(cleared.Msg.GetRegistry(), llmroutes.ToProto(noTokenRegistry(""))) {
-		t.Fatalf("SetContextAccount answered %v, want the context without an account", cleared.Msg.GetRegistry())
+	if !proto.Equal(got.Msg.GetRegistry(), llmroutes.ToProto(noTokenRegistry())) {
+		t.Fatalf("Get answered %v, want the registry the test sent", got.Msg.GetRegistry())
 	}
 
 	removed, err := accounts.Remove(ctx, connect.NewRequest(&orreryv1.AccountsRemoveRequest{Id: id}))
 	if err != nil {
-		t.Fatalf("Remove after clearing: %v", err)
+		t.Fatalf("Remove: %v", err)
 	}
 	noTokenCheckAnswer(t, "serve Remove", removed.Msg)
 }
 
 // noTokenEngine sends the marker through every Accounts RPC of orreryd's socket, accepted and refused, and checks every
-// answer and error for it. It runs on the store noTokenServe left, whose registry names no account.
+// answer and error for it. It runs on the store noTokenServe left.
 func noTokenEngine(t *testing.T, engine enginev1connect.AccountsClient) {
 	t.Helper()
 	ctx := t.Context()
@@ -278,48 +258,28 @@ func noTokenEngine(t *testing.T, engine enginev1connect.AccountsClient) {
 		"account: unknown id")
 
 	replaced, err := engine.ReplaceRoutes(ctx, connect.NewRequest(&enginev1.ReplaceRoutesRequest{
-		Registry: llmroutes.ToProto(noTokenRegistry(id)),
+		Registry: llmroutes.ToProto(noTokenRegistry()),
 	}))
 	if err != nil {
 		t.Fatalf("ReplaceRoutes: %v", err)
 	}
 	noTokenCheckAnswer(t, "engine ReplaceRoutes", replaced.Msg)
-	if !proto.Equal(replaced.Msg.GetRegistry(), llmroutes.ToProto(noTokenRegistry(id))) {
-		t.Fatalf("ReplaceRoutes answered %v, want the registry naming the account", replaced.Msg.GetRegistry())
+	if !proto.Equal(replaced.Msg.GetRegistry(), llmroutes.ToProto(noTokenRegistry())) {
+		t.Fatalf("ReplaceRoutes answered %v, want the registry the test sent", replaced.Msg.GetRegistry())
 	}
 	_, err = engine.ReplaceRoutes(ctx, connect.NewRequest(&enginev1.ReplaceRoutesRequest{
 		Registry: llmroutes.ToProto(llmroutes.Registry{
 			DefaultContext: "ctx-missing",
-			Seats:          noTokenRegistry(id).Seats,
-			Contexts:       noTokenRegistry(id).Contexts,
+			Seats:          noTokenRegistry().Seats,
+			Contexts:       noTokenRegistry().Contexts,
 		}),
 	}))
 	noTokenWantRefusal(t, "engine ReplaceRoutes of an invalid registry", err, connect.CodeInvalidArgument,
 		`routes: default_context "ctx-missing" does not name a context`)
 
-	_, err = engine.SetContextAccount(ctx, connect.NewRequest(&enginev1.SetContextAccountRequest{
-		Context: "ctx-unknown", Account: id,
-	}))
-	noTokenWantRefusal(t, "engine SetContextAccount of an unknown context", err, connect.CodeNotFound,
-		"context: unknown id")
-	_, err = engine.RemoveAccount(ctx, connect.NewRequest(&enginev1.RemoveAccountRequest{Id: id}))
-	noTokenWantRefusal(t, "engine RemoveAccount of an account in use", err, connect.CodeFailedPrecondition,
-		"account: in use by context ctx-marker")
-
-	cleared, err := engine.SetContextAccount(ctx, connect.NewRequest(&enginev1.SetContextAccountRequest{
-		Context: "ctx-marker",
-	}))
-	if err != nil {
-		t.Fatalf("SetContextAccount: %v", err)
-	}
-	noTokenCheckAnswer(t, "engine SetContextAccount", cleared.Msg)
-	if !proto.Equal(cleared.Msg.GetRegistry(), llmroutes.ToProto(noTokenRegistry(""))) {
-		t.Fatalf("SetContextAccount answered %v, want the context without an account", cleared.Msg.GetRegistry())
-	}
-
 	removed, err := engine.RemoveAccount(ctx, connect.NewRequest(&enginev1.RemoveAccountRequest{Id: id}))
 	if err != nil {
-		t.Fatalf("RemoveAccount after clearing: %v", err)
+		t.Fatalf("RemoveAccount: %v", err)
 	}
 	noTokenCheckAnswer(t, "engine RemoveAccount", removed.Msg)
 }

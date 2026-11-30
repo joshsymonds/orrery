@@ -7,19 +7,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/joshsymonds/orrery/internal/store/sqlcgen"
 )
 
 // ErrNoAccount reports that no LLM account has the id asked for.
 var ErrNoAccount = errors.New("no LLM account")
-
-// ErrAccountInUse reports that a route context names the account, so the account cannot be removed.
-var ErrAccountInUse = errors.New("LLM account in use")
-
-// ErrNoRouteContext reports that no route context has the id asked for.
-var ErrNoRouteContext = errors.New("no route context")
 
 // ErrRoutesRefused reports that the route registry failed llmroutes.Validate, so the store kept its routes as they were.
 var ErrRoutesRefused = errors.New("route registry refused")
@@ -100,9 +93,7 @@ func (s *Store) RenameAccount(ctx context.Context, id, name string) (Account, er
 	return account, nil
 }
 
-// RemoveAccount removes the account with id. It returns an error that matches ErrNoAccount when no account has id, and
-// an error that matches ErrAccountInUse, naming the route contexts that name the account, when a context names it. A
-// context that names no account, whose account is "", uses its caller's own login and never counts as using one.
+// RemoveAccount removes the account with id. It returns an error that matches ErrNoAccount when no account has id.
 func (s *Store) RemoveAccount(ctx context.Context, id string) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		held, err := queries.CountLLMAccount(ctx, id)
@@ -111,14 +102,6 @@ func (s *Store) RemoveAccount(ctx context.Context, id string) error {
 		}
 		if held == 0 {
 			return fmt.Errorf("account %s: %w", id, ErrNoAccount)
-		}
-		contexts, err := queries.ListRouteContextsOfAccount(ctx, id)
-		if err != nil {
-			return fmt.Errorf("list route contexts of account %s: %w", id, err)
-		}
-		if len(contexts) > 0 {
-			return fmt.Errorf("account %s is named by route contexts %s: %w",
-				id, strings.Join(contexts, ", "), ErrAccountInUse)
 		}
 		if err = queries.DeleteLLMAccount(ctx, id); err != nil {
 			return fmt.Errorf("delete account %s: %w", id, err)
@@ -168,4 +151,44 @@ func readAccounts(ctx context.Context, queries *sqlcgen.Queries) ([]Account, err
 		})
 	}
 	return accounts, nil
+}
+
+// Default returns the default account: the account a request uses when no pin holds its directory, or the empty
+// string for the caller's own login. It returns the empty string when no default is stored.
+func (s *Store) Default(ctx context.Context) (string, error) {
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return "", fmt.Errorf("begin default read: %w", err)
+	}
+	account, err := readDefault(ctx, sqlcgen.New(tx))
+	if err != nil {
+		return "", errors.Join(err, tx.Rollback())
+	}
+	if err = tx.Commit(); err != nil {
+		return "", fmt.Errorf("end default read: %w", err)
+	}
+	return account, nil
+}
+
+// Default returns the default account as Store.Default does, read without writing the store.
+func (r *Reader) Default(ctx context.Context) (string, error) {
+	var account string
+	err := r.readEngine(ctx, func(queries *sqlcgen.Queries) error {
+		var readErr error
+		account, readErr = readDefault(ctx, queries)
+		return readErr
+	})
+	return account, err
+}
+
+// readDefault returns the default account read with queries, or the empty string when no default is stored.
+func readDefault(ctx context.Context, queries *sqlcgen.Queries) (string, error) {
+	account, err := queries.GetAccountDefault(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read default account: %w", err)
+	}
+	return account, nil
 }
