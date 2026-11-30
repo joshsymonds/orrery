@@ -10,7 +10,9 @@ import (
 )
 
 // waitRoleNow is the fake clock the wait subtests prompt their turns at. Nothing in them reads the real time.
-var waitRoleNow = time.Date(2026, time.November, 30, 9, 0, 0, 0, time.UTC)
+func waitRoleNow() time.Time {
+	return time.Date(2026, time.November, 30, 9, 0, 0, 0, time.UTC)
+}
 
 // The sections and the park line the wait subtests look for in a prompt.
 const (
@@ -28,9 +30,9 @@ func waitRoleWait() store.Wait {
 			{Epic: "epic-2"},
 			{Repository: "/work/fixture-repo", Ref: "origin/release", Path: "VERSION"},
 		},
-		Decision: "decision-w4", Start: waitRoleNow.Add(-time.Hour),
+		Decision: "decision-w4", Start: waitRoleNow().Add(-time.Hour),
 		Check: store.DefaultWaitCheck, Max: store.DefaultWaitMax,
-		NextCheck: waitRoleNow.Add(12 * time.Minute), Deadline: waitRoleNow.Add(3 * time.Hour),
+		NextCheck: waitRoleNow().Add(12 * time.Minute), Deadline: waitRoleNow().Add(3 * time.Hour),
 		Checks: 6, Wakes: 2, State: "standing",
 		Seen: []string{"", store.NotHeldReading("origin/release at 9c1d2e3")},
 	}
@@ -38,7 +40,7 @@ func waitRoleWait() store.Wait {
 
 // waitRoleHeld returns what the subtests' epic holds when a turn is prompted with a wait standing.
 func waitRoleHeld() Held {
-	return Held{Wait: waitRoleWait(), Waiting: true, At: waitRoleNow}
+	return Held{Wait: waitRoleWait(), Waiting: true, At: waitRoleNow()}
 }
 
 // waitRolePrompt returns the prompt of turn of epic woken by triggers, holding held, and fails the test if it errs.
@@ -184,7 +186,7 @@ func TestWaitRoleText(t *testing.T) {
 		if strings.Contains(idle, waitRoleSectionWait) {
 			t.Errorf("a turn no wait woke has a Wait section")
 		}
-		none := waitRolePrompt(t, syntheticEpic(), triggers, Held{At: waitRoleNow})
+		none := waitRolePrompt(t, syntheticEpic(), triggers, Held{At: waitRoleNow()})
 		waitRoleAsserts(t, none, "No wait stands for this epic: the wait this turn was woken for has ended.")
 	})
 	t.Run("prompt_shows_planner_park", func(t *testing.T) {

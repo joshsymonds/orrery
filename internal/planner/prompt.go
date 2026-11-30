@@ -740,7 +740,8 @@ func waitSectionLines(held Held, triggers []store.EpicTrigger) []string {
 		return []string{"No wait stands for this epic: the wait this turn was woken for has ended."}
 	}
 	wait := held.Wait
-	lines := []string{"Waits for: " + wait.For + "."}
+	lines := make([]string, 0, 8)
+	lines = append(lines, "Waits for: "+wait.For+".")
 	lines = append(lines, ListLines("Conditions as last read", bulletItems(conditionReadings(wait)))...)
 	changed := waitWakeCauses(triggers)
 	if len(changed) == 0 {
