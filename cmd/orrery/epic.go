@@ -339,8 +339,12 @@ func epicAnswer(
 	id := flags.String("id", "", "the decision's id")
 	question := flags.String("question", "", "the Q<n> the decision answers; omit it for a note")
 	choice := flags.String("choice", "", "the choice the decision gives the question: a declared choice's id, or other")
-	check := flags.String("check", "", "how long the choice waits, as a Go duration; applies only to a choice that waits")
-	longest := flags.String("max", "", "the longest the choice waits, as a Go duration; applies only to a choice that waits")
+	check := flags.String(
+		"check", "", "how long the choice waits, as a Go duration; applies only to a choice that waits",
+	)
+	longest := flags.String(
+		"max", "", "the longest the choice waits, as a Go duration; applies only to a choice that waits",
+	)
 	if err := flags.Parse(rest[1:]); err != nil {
 		return epicFlagForm(epicAnswerForm, err)
 	}

@@ -41,21 +41,14 @@ func holdService(t *testing.T) (enginev1connect.EpicsClient, *store.Store) {
 	return client, st
 }
 
-// answerHold sends an answer with id to Q1 of epicServiceID through client, naming choice, check and longest. It returns
-// the reply's message, or the error the call returned.
-func answerHold(
-	t *testing.T,
-	client enginev1connect.EpicsClient,
-	id, choice, check, longest string,
-) (*v1.AnswerEpicResponse, error) {
+// answerHold sends the answer A1 to Q1 of epicServiceID through client, naming choice, check and longest. It returns the
+// error the call returned.
+func answerHold(t *testing.T, client enginev1connect.EpicsClient, choice, check, longest string) error {
 	t.Helper()
-	reply, err := client.AnswerEpic(t.Context(), connect.NewRequest(&v1.AnswerEpicRequest{
-		EpicId: epicServiceID, Id: id, Question: "Q1", Choice: choice, Check: check, Max: longest,
+	_, err := client.AnswerEpic(t.Context(), connect.NewRequest(&v1.AnswerEpicRequest{
+		EpicId: epicServiceID, Id: "A1", Question: "Q1", Choice: choice, Check: check, Max: longest,
 	}))
-	if err != nil {
-		return nil, err
-	}
-	return reply.Msg, nil
+	return err
 }
 
 // standingWaitOf returns the standing wait of epicServiceID, and fails the test when it holds none.
@@ -77,7 +70,7 @@ func TestWaitChoiceHoldsAnswerEpic(t *testing.T) {
 	t.Run("times_passed_through", func(t *testing.T) {
 		t.Parallel()
 		client, st := holdService(t)
-		if _, err := answerHold(t, client, "A1", "hold", "5m", "1h"); err != nil {
+		if err := answerHold(t, client, "hold", "5m", "1h"); err != nil {
 			t.Fatalf("AnswerEpic with check 5m and max 1h: %v", err)
 		}
 		wait := standingWaitOf(t, st)
@@ -89,7 +82,7 @@ func TestWaitChoiceHoldsAnswerEpic(t *testing.T) {
 	t.Run("defaults_without_times", func(t *testing.T) {
 		t.Parallel()
 		client, st := holdService(t)
-		if _, err := answerHold(t, client, "A1", "hold", "", ""); err != nil {
+		if err := answerHold(t, client, "hold", "", ""); err != nil {
 			t.Fatalf("AnswerEpic without times: %v", err)
 		}
 		wait := standingWaitOf(t, st)
@@ -102,9 +95,9 @@ func TestWaitChoiceHoldsAnswerEpic(t *testing.T) {
 		t.Parallel()
 		client, st := holdService(t)
 		want := "question 1 of epic " + epicServiceID + ": choice plain holds no wait, so its answer names no check or max"
-		_, err := answerHold(t, client, "A1", "plain", "5m", "")
+		err := answerHold(t, client, "plain", "5m", "")
 		wantConnectError(t, err, connect.CodeFailedPrecondition, want)
-		_, err = answerHold(t, client, "A1", "plain", "", "1h")
+		err = answerHold(t, client, "plain", "", "1h")
 		wantConnectError(t, err, connect.CodeFailedPrecondition, want)
 		if decisions := getEpicOK(t, client).GetDecisions(); len(decisions) != 3 {
 			t.Fatalf("decisions = %d after refused answers, want the three seeds", len(decisions))
@@ -124,7 +117,7 @@ func TestWaitChoiceHoldsAnswerEpic(t *testing.T) {
 			{"", "-1h", "max: not a positive Go duration"},
 		}
 		for _, tc := range cases {
-			_, err := answerHold(t, client, "A1", "hold", tc.check, tc.longest)
+			err := answerHold(t, client, "hold", tc.check, tc.longest)
 			wantConnectError(t, err, connect.CodeInvalidArgument, tc.want)
 		}
 		_, err := client.AnswerEpic(t.Context(), connect.NewRequest(&v1.AnswerEpicRequest{

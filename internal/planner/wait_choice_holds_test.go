@@ -80,7 +80,8 @@ func checkAnswered(t *testing.T, s *store.Store, seq int64, choice string) {
 	for _, question := range epicOf(t, s).Questions {
 		if question.Seq == seq {
 			if question.State != "answered" || question.Choice != choice {
-				t.Errorf("Q%d = state %q choice %q, want answered with %q", seq, question.State, question.Choice, choice)
+				t.Errorf("Q%d = state %q choice %q, want answered with %q",
+					seq, question.State, question.Choice, choice)
 			}
 			return
 		}
@@ -238,7 +239,7 @@ func TestWaitChoiceHolds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TurnTriggers: %v", err)
 	}
-	var ids []string
+	ids := make([]string, 0, len(triggers))
 	for _, trigger := range triggers {
 		ids = append(ids, trigger.ID)
 	}
