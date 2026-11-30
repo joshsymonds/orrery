@@ -147,6 +147,10 @@ func serveNode(ctx context.Context, cfg nodeConfig, stderr io.Writer, getenv fun
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	// The gate slice takes its weight before the holders start. A failure is logged and serving goes on.
+	if err := holderhost.SetGateSliceWeight(ctx); err != nil {
+		logger.ErrorContext(ctx, "set gate slice weight, serving anyway", "error", err)
+	}
 	agent, host, err := newNodeAgent(ctx, cfg, secret, logger, getenv)
 	if err != nil {
 		return err
