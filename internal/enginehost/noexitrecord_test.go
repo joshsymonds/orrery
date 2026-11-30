@@ -158,7 +158,8 @@ func waitEnded(t *testing.T, rig noExitRig, state, reason string) {
 			got = set.Changes
 		}
 	}
-	if gotState, gotReason := derefString(got.State), derefString(got.Reason); gotState != state || gotReason != reason {
+	gotState, gotReason := derefString(got.State), derefString(got.Reason)
+	if gotState != state || gotReason != reason {
 		t.Fatalf("exit of %s set state %q reason %q, want %q %q", chosenID, gotState, gotReason, state, reason)
 	}
 	if h := historyOf(t, rig.path, chosenID); h.State != state || h.Reason != reason {

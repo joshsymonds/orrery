@@ -42,7 +42,8 @@ func (m *Manager) classifyLoss(row store.EngineRow, ev session.Exited) lossClass
 	var noRecord holder.NoExitRecordError
 	hostGone := errors.As(ev.ExitErr, &noRecord) && noRecord.HostGone
 	if hostGone || !m.rowReachable(row) {
-		return lossClass{state: stateInterrupted, reason: fmt.Sprintf("the host %s went away during the turn", row.Host)}
+		reason := fmt.Sprintf("the host %s went away during the turn", row.Host)
+		return lossClass{state: stateInterrupted, reason: reason}
 	}
 	return lossClass{state: stateLost, reason: fmt.Sprintf("its holder ended with no exit record on %s", row.Host)}
 }
