@@ -4,7 +4,6 @@ package fleetctl
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -27,9 +26,6 @@ const OfflineAfter = 60 * time.Second
 
 // WaitingAfter is how long a host may hold an untaken inbox item before it is shown as waiting on its inbox.
 const WaitingAfter = 60 * time.Second
-
-// errKeeperNotYet is what the Keeper methods return until their bodies are written.
-var errKeeperNotYet = errors.New("fleet keeper: not implemented yet")
 
 // Online reports whether a host heard at heard is online at now: it has been heard, and not longer than OfflineAfter
 // before now.
@@ -56,20 +52,17 @@ type Keeper struct {
 	// queueMu serializes QueueUpdate's check for an unsettled update with its queueing, so two calls for one target
 	// cannot both queue it.
 	queueMu sync.Mutex
+	// reports serializes the reports a host sends, so a pane report that reads a host's stored heartbeat is not
+	// overwritten by a heartbeat stored meanwhile.
+	reports sync.Mutex
 }
 
-// New returns a Keeper that works over cfg.
+// New returns a Keeper that works over cfg. A nil cfg.Logger discards what the Keeper logs.
 func New(cfg Config) *Keeper {
-	return &Keeper{cfg: cfg, takes: make(map[string]*take)}
-}
-
-// Report records one report of host: its heartbeat, which renews its heard time, a pane report, which is passed to
-// Transitions, or the Result of one Work, which settles that item of its inbox.
-func (k *Keeper) Report(ctx context.Context, host string, req *fleetv1.ReportRequest) error {
-	if result := req.GetResult(); result != nil {
-		return k.settle(ctx, host, result)
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return errKeeperNotYet
+	return &Keeper{cfg: cfg, takes: make(map[string]*take)}
 }
 
 // Hosts returns each host with a stored report or an unsettled inbox item, in host order, with the state it last
