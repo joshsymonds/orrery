@@ -191,6 +191,10 @@ func holderCommand(cfg LaunchConfig, orrery, stateDir, unit string) (string, []s
 // conversations leave idle and give them back when a conversation works.
 const GateCPUWeight = 20
 
+// GateSlice is the name of the user slice the gates' share of the host is read from, beneath the user's service
+// manager's app.slice.
+const GateSlice = "app-orrerygates.slice"
+
 // gateSeconds returns limit in whole seconds, rounded up, as --gate-limit takes it.
 func gateSeconds(limit time.Duration) int64 {
 	seconds := int64(limit / time.Second)

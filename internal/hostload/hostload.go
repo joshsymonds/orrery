@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/joshsymonds/orrery/internal/grants"
+	"github.com/joshsymonds/orrery/internal/holder"
 	"github.com/joshsymonds/orrery/internal/node"
 )
 
@@ -48,6 +50,27 @@ func Read(fsys fs.FS, cpus int) (node.Load, error) {
 		LoadPercent:   load1 / float64(cpus) * 100,
 		MemoryPercent: float64(total-available) / float64(total) * 100,
 	}, nil
+}
+
+// LocalState reads the state of the running host: ReadState over the root of its filesystem, for the gate slice of the
+// running user, with runtime.NumCPU CPUs.
+func LocalState() (grants.HostState, error) {
+	return ReadState(os.DirFS("/"), GateSliceDir(os.Getuid()), runtime.NumCPU())
+}
+
+// GateSliceDir returns the directory of the gate slice of user uid, relative to the root of a host's filesystem: the
+// holder.GateSlice slice under the user's service manager.
+func GateSliceDir(uid int) string {
+	return fmt.Sprintf(
+		"sys/fs/cgroup/user.slice/user-%d.slice/user@%d.service/app.slice/%s",
+		uid, uid, holder.GateSlice,
+	)
+}
+
+// ReadState reads the state of a host from fsys: its memory pressure, its memory, its CPUs, and the gate slice whose
+// directory under fsys is sliceDir. It is not implemented yet and returns an error.
+func ReadState(_ fs.FS, _ string, _ int) (grants.HostState, error) {
+	return grants.HostState{}, errors.New("hostload: ReadState is not implemented")
 }
 
 // parseLoadavg returns the first field of a loadavg file, the one-minute load average. It must be a finite,

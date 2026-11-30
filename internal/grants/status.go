@@ -8,10 +8,22 @@ import (
 	"time"
 )
 
-// Status is a snapshot of the broker: the pools in use, and every owner hold.
+// Status is a snapshot of the broker: the pools in use, every owner hold, and the last sample of each host.
 type Status struct {
 	Pools []PoolStatus
 	Holds []HoldStatus
+	Hosts []HostSample
+}
+
+// HostSample is a host's state as the broker last sampled it, at At. Read and Unread say whether State was read and,
+// when it was not, why. GateSliceCPUPercent is the gate slice's share of the host's CPU, as a percent.
+type HostSample struct {
+	Host                string
+	At                  time.Time
+	Read                bool
+	Unread              string
+	State               HostState
+	GateSliceCPUPercent float64
 }
 
 // PoolStatus is a pool in use: the host its definition names, its name, its cap, its members in declared order, and the
@@ -45,13 +57,16 @@ type Holder struct {
 }
 
 // WaiterStatus is a request waiting for a pool. Position counts from 1 over the whole queue, Count is the members the
-// request needs from the pool, and Since is when the request queued.
+// request needs from the pool, and Since is when the request queued. Reason is why the request waits, and Expected is
+// what it is expected to cost.
 type WaiterStatus struct {
 	Position int
 	Project  string
 	Command  []string
 	Count    int
 	Since    time.Time
+	Reason   WaitReason
+	Expected Expectation
 }
 
 // HoldStatus is an owner hold on a member of a host, and when it was placed.

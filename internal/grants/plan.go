@@ -56,11 +56,16 @@ type Need struct {
 	Count int
 }
 
-// Waiting is a request for members from Project, made of Needs in order.
+// Waiting is a request for members from Project, made of Needs in order. Kind is what the request runs for, and Host is
+// the host its processes run on, empty or the broker's own host for a local request. Expected is what it is expected to
+// cost.
 type Waiting struct {
-	ID      string
-	Project string
-	Needs   []Need
+	ID       string
+	Project  string
+	Needs    []Need
+	Kind     Kind
+	Host     string
+	Expected Expectation
 }
 
 // Assignment grants Members to the request named Request.
@@ -69,10 +74,86 @@ type Assignment struct {
 	Members []Member
 }
 
-// Decision is the outcome of Plan: the requests granted members, and the members to wake for the rest.
+// Kind is what a request runs for. The empty Kind is a request orreryd did not launch, such as orrery run or orrery
+// gate from a shell; admission leaves it to the pool rules alone.
+type Kind string
+
+// KindCapture is a request for a capture.
+const KindCapture Kind = "capture"
+
+// KindNodeCheck is a request for a node check.
+const KindNodeCheck Kind = "node check"
+
+// KindStepGate is a request for a step gate.
+const KindStepGate Kind = "step gate"
+
+// Expectation is what a request's command is expected to cost: its peak memory in bytes and its CPU time in
+// microseconds. Measured reports whether PeakBytes and CPUUsec were measured.
+type Expectation struct {
+	PeakBytes int64
+	CPUUsec   int64
+	Measured  bool
+}
+
+// HostState is a host's state as its node agent samples it. PressureRead is false when the host has no
+// /proc/pressure/memory. MemTotal and MemAvailable are in bytes. GateSliceCPUUsec and GateSliceMemory are the gate
+// slice's cpu.stat usage_usec and memory.current, and Scopes holds each scope unit under the slice by name, with its
+// memory.current.
+type HostState struct {
+	PressureSomeAvg10 float64           `json:"pressureSomeAvg10"`
+	PressureRead      bool              `json:"pressureRead"`
+	MemTotal          uint64            `json:"memTotal"`
+	MemAvailable      uint64            `json:"memAvailable"`
+	CPUs              int               `json:"cpus"`
+	GateSliceCPUUsec  uint64            `json:"gateSliceCpuUsec"`
+	GateSliceMemory   uint64            `json:"gateSliceMemory"`
+	Scopes            map[string]uint64 `json:"scopes"`
+}
+
+// HostView is a host's state as the broker holds it. Read reports whether State was read, and Unread says why it was
+// not.
+type HostView struct {
+	Host   string
+	State  HostState
+	Read   bool
+	Unread string
+}
+
+// Settling is a grant whose memory is still settling on Host. Current is its memory now, Expected is what its command
+// is expected to cost, and Seen reports whether Current has been read.
+type Settling struct {
+	Host     string
+	Grant    string
+	Expected Expectation
+	Current  uint64
+	Seen     bool
+}
+
+// WaitReason is why a waiting request is not granted yet.
+type WaitReason string
+
+// Reasons a request waits.
+const (
+	WaitMemory      WaitReason = "memory"
+	WaitMemoryStall WaitReason = "memory stall"
+	WaitCap         WaitReason = "cap"
+	WaitSettling    WaitReason = "settling"
+	WaitMembers     WaitReason = "members"
+	WaitHostUnread  WaitReason = "host unread"
+)
+
+// Wait says why the request named Request waits.
+type Wait struct {
+	Request string
+	Reason  WaitReason
+}
+
+// Decision is the outcome of Plan: the requests granted members, the members to wake for the rest, and why requests
+// wait.
 type Decision struct {
 	Grants  []Assignment
 	Prepare []Member
+	Waits   []Wait
 }
 
 // poolProject keys the members one project has reserved from one pool during a Plan call.
@@ -95,8 +176,8 @@ type poolKey struct {
 // admitted, then waking or admitting, then awake, then asleep, declared order within each. A request whose every need
 // is covered by admitted members is granted all its members at once, in need order. Any other request prepares its
 // reserved awake and asleep members. Unknown and unavailable members are never reserved, and a pool absent from pools
-// has no members and a cap of zero.
-func Plan(pools []PoolView, waiting []Waiting) Decision {
+// has no members and a cap of zero. Plan does not read hosts or settling yet, and returns no Waits.
+func Plan(pools []PoolView, waiting []Waiting, _ []HostView, _ []Settling) Decision {
 	byKey := make(map[poolKey]PoolView, len(pools))
 	for _, p := range pools {
 		byKey[poolKey{host: p.Host, name: p.Name}] = p

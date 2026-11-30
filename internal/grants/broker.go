@@ -69,7 +69,9 @@ type HostProcesses interface {
 // the same way. A nil WatchClient or WatchHolder means the process or holder is watched through the OS. AfterFunc arms
 // the retry of store writes the store refused and the status deadline of each member a request waits on, to run its
 // function after the given delay, and nil means time.AfterFunc. Its stop ends an armed timer, as time.Timer.Stop does.
-// Hosts holds the hosts other than Host whose pools and processes the broker follows, by host name: a request from one of
+// Expect reports what the command argv of a request of kind from project is expected to cost, and nil means the
+// broker asks for no expectation. Sample reads the state of host, and nil means the broker reads no host state. Hosts
+// holds the hosts other than Host whose pools and processes the broker follows, by host name: a request from one of
 // them may use the pools that name it, and a grant of one of them follows its processes (see lastsOf).
 type Config struct {
 	Host        string
@@ -83,6 +85,8 @@ type Config struct {
 	WatchClient func(pid int, start int64) (exited <-chan struct{}, stop func())
 	WatchHolder func(dir string) (exited <-chan struct{}, stop func())
 	AfterFunc   func(d time.Duration, f func()) (stop func() bool)
+	Expect      func(ctx context.Context, project string, kind Kind, argv []string) (Expectation, error)
+	Sample      func(ctx context.Context, host string) (HostState, error)
 }
 
 // storeRetry is how long the broker waits before it settles again after the store refused a write.
@@ -103,7 +107,8 @@ const remoteAskBound = 15 * time.Second
 // holder directory the grant also lasts with, stored with the grant, and empty when the grant names none. GrantID
 // names a grant to reclaim. Command is the argv of the command the grant is for, stored with the grant. Host is the host
 // the request's processes run on, stored with the grant, and empty or the broker's own host for a local request. A
-// request from another host may use the pools that name that host, and its grant follows that host's processes.
+// request from another host may use the pools that name that host, and its grant follows that host's processes. Kind is
+// what the request runs for, and empty for a request orreryd did not launch.
 type Request struct {
 	Project   string
 	Pools     []pools.Pool
@@ -113,6 +118,7 @@ type Request struct {
 	GrantID   string
 	Command   []string
 	Host      string
+	Kind      Kind
 }
 
 // Grant holds Members until the Acquire that granted it returns.
@@ -1151,7 +1157,7 @@ func (b *Broker) settleLocked(ctx context.Context) {
 	}
 	b.endPendingLocked(ctx)
 	b.startStatusesLocked(ctx)
-	decision := Plan(b.poolViewsLocked(), b.waitingViewsLocked())
+	decision := Plan(b.poolViewsLocked(), b.waitingViewsLocked(), nil, nil)
 	for _, assignment := range decision.Grants {
 		b.grantLocked(ctx, assignment)
 	}
