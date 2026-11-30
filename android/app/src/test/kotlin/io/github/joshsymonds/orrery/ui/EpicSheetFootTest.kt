@@ -1,14 +1,17 @@
 package io.github.joshsymonds.orrery.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import io.github.joshsymonds.orrery.api.EpicDetail
 import io.github.joshsymonds.orrery.api.EpicRow
+import io.github.joshsymonds.orrery.awaitUntil
 import io.github.joshsymonds.orrery.mainThreadComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -92,29 +95,36 @@ class EpicSheetFootTest {
         assertEquals(1, pauses)
     }
 
+    // A control in a bottom sheet is pressed through its click action, as the epic's own foot tests press theirs.
+    private fun tap(tag: String) {
+        composeRule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+    }
+
+    // Waits until the confirm has left the tree: a closed sheet animates out before it is removed.
+    private fun awaitConfirmGone() {
+        composeRule.awaitUntil { composeRule.onAllNodesWithTag("epic-stop-title").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Test
     fun stopAsksFirstAndKeepStopsNothing() {
         setFoot()
 
-        composeRule.onNodeWithTag("epic-foot-stop").performClick()
-        composeRule.waitForIdle()
+        tap("epic-foot-stop")
         composeRule.onNodeWithTag("epic-stop-title").assertTextEquals("Stop tide-epic?")
         assertEquals(0, stops)
-        composeRule.onNodeWithTag("epic-stop-keep").performClick()
-        composeRule.waitForIdle()
+        tap("epic-stop-keep")
+        awaitConfirmGone()
 
         assertEquals(0, stops)
-        composeRule.onAllNodesWithTag("epic-stop-title").assertCountEquals(0)
     }
 
     @Test
     fun stopsConfirmStopsOnce() {
         setFoot()
 
-        composeRule.onNodeWithTag("epic-foot-stop").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("epic-stop-confirm").performClick()
-        composeRule.waitForIdle()
+        tap("epic-foot-stop")
+        tap("epic-stop-confirm")
+        awaitConfirmGone()
 
         assertEquals(1, stops)
     }

@@ -2,6 +2,7 @@ package io.github.joshsymonds.orrery.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import com.connectrpc.Code
 import io.github.joshsymonds.orrery.api.FakeOrreryServer
 import io.github.joshsymonds.orrery.api.OrreryClient
@@ -258,7 +260,7 @@ class WorkLinkScreenTest {
             composeRule.onAllNodes(hasTestTag("list-head"), useUnmergedTree = true).assertCountEquals(0)
             composeRule.onNodeWithTag("activity:synthetic-agent").assertIsSelected()
 
-            composeRule.onNodeWithTag(RUNNING_CLOSE_TAG).performClick()
+            composeRule.onNodeWithTag(RUNNING_CLOSE_TAG).performSemanticsAction(SemanticsActions.OnClick)
 
             composeRule.awaitUntil("the running sheet closes") {
                 composeRule.onAllNodes(hasTestTag(RUNNING_SHEET_TAG), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
