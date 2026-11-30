@@ -1037,7 +1037,7 @@ private fun Decisions(view: ContractView, body: DrawnBody, parts: PageParts) {
     Section(view, DECISIONS, count = if (open > 0) "$open" else "", attention = open > 0) {
         if (view.attending) {
             openDecisions.forEach { DecisionThread(it, attention = true) }
-            openQuestions.forEach { parts.thread(it) }
+            openQuestions.forEach { parts.thread.invoke(it) }
         }
         val settled = settledDecisions.size + settledQuestions.size
         if (open == 0) {
@@ -1051,7 +1051,7 @@ private fun Decisions(view: ContractView, body: DrawnBody, parts: PageParts) {
             InlineNote("Settled:", NoteTone.Quiet)
         }
         settledDecisions.forEach { DecisionThread(it, attention = false) }
-        settledQuestions.forEach { parts.thread(it) }
+        settledQuestions.forEach { parts.thread.invoke(it) }
     }
 }
 
