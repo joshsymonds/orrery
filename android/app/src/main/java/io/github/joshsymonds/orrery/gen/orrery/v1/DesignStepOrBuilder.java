@@ -208,4 +208,23 @@ public interface DesignStepOrBuilder extends
    * <code>repeated .orrery.v1.DesignStepRead reads = 11 [json_name = "reads"];</code>
    */
   int getReadsCount();
+
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   * @return Whether the steelman field is set.
+   */
+  boolean hasSteelman();
+  /**
+   * <pre>
+   * The typed kept return of a discovery or closure step, unset for other kinds and while no return is kept.
+   * </pre>
+   *
+   * <code>.orrery.v1.DesignSteelmanReturn steelman = 12 [json_name = "steelman"];</code>
+   * @return The steelman.
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.DesignSteelmanReturn getSteelman();
 }

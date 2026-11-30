@@ -248,4 +248,98 @@ public interface DesignLedgerItemOrBuilder extends
    */
   com.google.protobuf.ByteString
       getClosureNoteBytes();
+
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> 
+      getAffectsList();
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef getAffects(int index);
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  int getAffectsCount();
+
+  /**
+   * <pre>
+   * The question raised for the item, as the stage gave it; zero for none.
+   * </pre>
+   *
+   * <code>int64 question = 14 [json_name = "question"];</code>
+   * @return The question.
+   */
+  long getQuestion();
+
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition> 
+      getDispositionsList();
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition getDispositions(int index);
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  int getDispositionsCount();
+
+  /**
+   * <pre>
+   * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+   * disposition notes no revision, and while the item is open.
+   * </pre>
+   *
+   * <code>string revised = 16 [json_name = "revised"];</code>
+   * @return The revised.
+   */
+  java.lang.String getRevised();
+  /**
+   * <pre>
+   * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+   * disposition notes no revision, and while the item is open.
+   * </pre>
+   *
+   * <code>string revised = 16 [json_name = "revised"];</code>
+   * @return The bytes for revised.
+   */
+  com.google.protobuf.ByteString
+      getRevisedBytes();
+
+  /**
+   * <pre>
+   * When the newest disposition was given, in unix seconds; zero while the item is open.
+   * </pre>
+   *
+   * <code>int64 disposed = 17 [json_name = "disposed"];</code>
+   * @return The disposed.
+   */
+  long getDisposed();
 }

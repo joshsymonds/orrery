@@ -91,4 +91,20 @@ public class DesignsClient(
     ),
   )
 
+
+  /**
+   *  Dispose stores the owner's disposition of a ledger item of a design, and returns the item. serve forwards each call
+   *  to orreryd.
+   */
+  override suspend fun dispose(request: DesignsDisposeRequest, headers: Headers): ResponseMessage<DesignsDisposeResponse> = client.unary(
+    request,
+    headers,
+    MethodSpec(
+    "orrery.v1.Designs/Dispose",
+      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsDisposeRequest::class,
+      io.github.joshsymonds.orrery.gen.orrery.v1.DesignsDisposeResponse::class,
+      StreamType.UNARY,
+    ),
+  )
+
 }

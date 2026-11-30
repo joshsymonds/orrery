@@ -30,6 +30,9 @@ public  final class DesignLedgerItem extends
     boundary_ = "";
     closureWord_ = "";
     closureNote_ = "";
+    affects_ = emptyProtobufList();
+    dispositions_ = emptyProtobufList();
+    revised_ = "";
   }
   private int bitField0_;
   public static final int ID_FIELD_NUMBER = 1;
@@ -834,6 +837,430 @@ public  final class DesignLedgerItem extends
     checkByteStringIsUtf8(value);
     closureNote_ = value.toStringUtf8();
 
+  }
+
+  public static final int AFFECTS_FIELD_NUMBER = 13;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> affects_;
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> getAffectsList() {
+    return affects_;
+  }
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRefOrBuilder> 
+      getAffectsOrBuilderList() {
+    return affects_;
+  }
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  @java.lang.Override
+  public int getAffectsCount() {
+    return affects_.size();
+  }
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef getAffects(int index) {
+    return affects_.get(index);
+  }
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRefOrBuilder getAffectsOrBuilder(
+      int index) {
+    return affects_.get(index);
+  }
+  private void ensureAffectsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> tmp = affects_;
+    if (!tmp.isModifiable()) {
+      affects_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  private void setAffects(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+    java.util.Objects.requireNonNull(value);
+    ensureAffectsIsMutable();
+    affects_.set(index, value);
+  }
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  private void addAffects(io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+    java.util.Objects.requireNonNull(value);
+    ensureAffectsIsMutable();
+    affects_.add(value);
+  }
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  private void addAffects(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+    java.util.Objects.requireNonNull(value);
+    ensureAffectsIsMutable();
+    affects_.add(index, value);
+  }
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  private void addAllAffects(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> values) {
+    ensureAffectsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, affects_);
+  }
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  private void clearAffects() {
+    affects_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * The contract rows the item concerns; empty when it concerns none.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+   */
+  private void removeAffects(int index) {
+    ensureAffectsIsMutable();
+    affects_.remove(index);
+  }
+
+  public static final int QUESTION_FIELD_NUMBER = 14;
+  private long question_;
+  /**
+   * <pre>
+   * The question raised for the item, as the stage gave it; zero for none.
+   * </pre>
+   *
+   * <code>int64 question = 14 [json_name = "question"];</code>
+   * @return The question.
+   */
+  @java.lang.Override
+  public long getQuestion() {
+    return question_;
+  }
+  /**
+   * <pre>
+   * The question raised for the item, as the stage gave it; zero for none.
+   * </pre>
+   *
+   * <code>int64 question = 14 [json_name = "question"];</code>
+   * @param value The question to set.
+   */
+  private void setQuestion(long value) {
+    
+    question_ = value;
+  }
+  /**
+   * <pre>
+   * The question raised for the item, as the stage gave it; zero for none.
+   * </pre>
+   *
+   * <code>int64 question = 14 [json_name = "question"];</code>
+   */
+  private void clearQuestion() {
+
+    question_ = 0L;
+  }
+
+  public static final int DISPOSITIONS_FIELD_NUMBER = 15;
+  private com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition> dispositions_;
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  @java.lang.Override
+  public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition> getDispositionsList() {
+    return dispositions_;
+  }
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  public java.util.List<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignDispositionOrBuilder> 
+      getDispositionsOrBuilderList() {
+    return dispositions_;
+  }
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  @java.lang.Override
+  public int getDispositionsCount() {
+    return dispositions_.size();
+  }
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  @java.lang.Override
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition getDispositions(int index) {
+    return dispositions_.get(index);
+  }
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  public io.github.joshsymonds.orrery.gen.orrery.v1.DesignDispositionOrBuilder getDispositionsOrBuilder(
+      int index) {
+    return dispositions_.get(index);
+  }
+  private void ensureDispositionsIsMutable() {
+    com.google.protobuf.Internal.ProtobufList<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition> tmp = dispositions_;
+    if (!tmp.isModifiable()) {
+      dispositions_ =
+          com.google.protobuf.GeneratedMessageLite.mutableCopy(tmp);
+     }
+  }
+
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  private void setDispositions(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition value) {
+    java.util.Objects.requireNonNull(value);
+    ensureDispositionsIsMutable();
+    dispositions_.set(index, value);
+  }
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  private void addDispositions(io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition value) {
+    java.util.Objects.requireNonNull(value);
+    ensureDispositionsIsMutable();
+    dispositions_.add(value);
+  }
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  private void addDispositions(
+      int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition value) {
+    java.util.Objects.requireNonNull(value);
+    ensureDispositionsIsMutable();
+    dispositions_.add(index, value);
+  }
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  private void addAllDispositions(
+      java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition> values) {
+    ensureDispositionsIsMutable();
+    com.google.protobuf.AbstractMessageLite.addAll(
+        values, dispositions_);
+  }
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  private void clearDispositions() {
+    dispositions_ = emptyProtobufList();
+  }
+  /**
+   * <pre>
+   * Every disposition the item was given, oldest first; empty while the item is open.
+   * </pre>
+   *
+   * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+   */
+  private void removeDispositions(int index) {
+    ensureDispositionsIsMutable();
+    dispositions_.remove(index);
+  }
+
+  public static final int REVISED_FIELD_NUMBER = 16;
+  private java.lang.String revised_;
+  /**
+   * <pre>
+   * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+   * disposition notes no revision, and while the item is open.
+   * </pre>
+   *
+   * <code>string revised = 16 [json_name = "revised"];</code>
+   * @return The revised.
+   */
+  @java.lang.Override
+  public java.lang.String getRevised() {
+    return revised_;
+  }
+  /**
+   * <pre>
+   * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+   * disposition notes no revision, and while the item is open.
+   * </pre>
+   *
+   * <code>string revised = 16 [json_name = "revised"];</code>
+   * @return The bytes for revised.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getRevisedBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(revised_);
+  }
+  /**
+   * <pre>
+   * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+   * disposition notes no revision, and while the item is open.
+   * </pre>
+   *
+   * <code>string revised = 16 [json_name = "revised"];</code>
+   * @param value The revised to set.
+   */
+  private void setRevised(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    revised_ = value;
+  }
+  /**
+   * <pre>
+   * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+   * disposition notes no revision, and while the item is open.
+   * </pre>
+   *
+   * <code>string revised = 16 [json_name = "revised"];</code>
+   */
+  private void clearRevised() {
+
+    revised_ = getDefaultInstance().getRevised();
+  }
+  /**
+   * <pre>
+   * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+   * disposition notes no revision, and while the item is open.
+   * </pre>
+   *
+   * <code>string revised = 16 [json_name = "revised"];</code>
+   * @param value The bytes for revised to set.
+   */
+  private void setRevisedBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    revised_ = value.toStringUtf8();
+
+  }
+
+  public static final int DISPOSED_FIELD_NUMBER = 17;
+  private long disposed_;
+  /**
+   * <pre>
+   * When the newest disposition was given, in unix seconds; zero while the item is open.
+   * </pre>
+   *
+   * <code>int64 disposed = 17 [json_name = "disposed"];</code>
+   * @return The disposed.
+   */
+  @java.lang.Override
+  public long getDisposed() {
+    return disposed_;
+  }
+  /**
+   * <pre>
+   * When the newest disposition was given, in unix seconds; zero while the item is open.
+   * </pre>
+   *
+   * <code>int64 disposed = 17 [json_name = "disposed"];</code>
+   * @param value The disposed to set.
+   */
+  private void setDisposed(long value) {
+    
+    disposed_ = value;
+  }
+  /**
+   * <pre>
+   * When the newest disposition was given, in unix seconds; zero while the item is open.
+   * </pre>
+   *
+   * <code>int64 disposed = 17 [json_name = "disposed"];</code>
+   */
+  private void clearDisposed() {
+
+    disposed_ = 0L;
   }
 
   public static io.github.joshsymonds.orrery.gen.orrery.v1.DesignLedgerItem parseFrom(
@@ -1767,6 +2194,460 @@ public  final class DesignLedgerItem extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> getAffectsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getAffectsList());
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    @java.lang.Override
+    public int getAffectsCount() {
+      return instance.getAffectsCount();
+    }/**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef getAffects(int index) {
+      return instance.getAffects(index);
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    public Builder setAffects(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+      copyOnWrite();
+      instance.setAffects(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    public Builder setAffects(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef.Builder builderForValue) {
+      copyOnWrite();
+      instance.setAffects(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    public Builder addAffects(io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+      copyOnWrite();
+      instance.addAffects(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    public Builder addAffects(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef value) {
+      copyOnWrite();
+      instance.addAffects(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    public Builder addAffects(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef.Builder builderForValue) {
+      copyOnWrite();
+      instance.addAffects(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    public Builder addAffects(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef.Builder builderForValue) {
+      copyOnWrite();
+      instance.addAffects(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    public Builder addAllAffects(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef> values) {
+      copyOnWrite();
+      instance.addAllAffects(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    public Builder clearAffects() {
+      copyOnWrite();
+      instance.clearAffects();
+      return this;
+    }
+    /**
+     * <pre>
+     * The contract rows the item concerns; empty when it concerns none.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignRowRef affects = 13 [json_name = "affects"];</code>
+     */
+    public Builder removeAffects(int index) {
+      copyOnWrite();
+      instance.removeAffects(index);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The question raised for the item, as the stage gave it; zero for none.
+     * </pre>
+     *
+     * <code>int64 question = 14 [json_name = "question"];</code>
+     * @return The question.
+     */
+    @java.lang.Override
+    public long getQuestion() {
+      return instance.getQuestion();
+    }
+    /**
+     * <pre>
+     * The question raised for the item, as the stage gave it; zero for none.
+     * </pre>
+     *
+     * <code>int64 question = 14 [json_name = "question"];</code>
+     * @param value The question to set.
+     * @return This builder for chaining.
+     */
+    public Builder setQuestion(long value) {
+      copyOnWrite();
+      instance.setQuestion(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The question raised for the item, as the stage gave it; zero for none.
+     * </pre>
+     *
+     * <code>int64 question = 14 [json_name = "question"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearQuestion() {
+      copyOnWrite();
+      instance.clearQuestion();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    @java.lang.Override
+    public java.util.List<io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition> getDispositionsList() {
+      return java.util.Collections.unmodifiableList(
+          instance.getDispositionsList());
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    @java.lang.Override
+    public int getDispositionsCount() {
+      return instance.getDispositionsCount();
+    }/**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    @java.lang.Override
+    public io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition getDispositions(int index) {
+      return instance.getDispositions(index);
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    public Builder setDispositions(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition value) {
+      copyOnWrite();
+      instance.setDispositions(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    public Builder setDispositions(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition.Builder builderForValue) {
+      copyOnWrite();
+      instance.setDispositions(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    public Builder addDispositions(io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition value) {
+      copyOnWrite();
+      instance.addDispositions(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    public Builder addDispositions(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition value) {
+      copyOnWrite();
+      instance.addDispositions(index, value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    public Builder addDispositions(
+        io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition.Builder builderForValue) {
+      copyOnWrite();
+      instance.addDispositions(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    public Builder addDispositions(
+        int index, io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition.Builder builderForValue) {
+      copyOnWrite();
+      instance.addDispositions(index,
+          builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    public Builder addAllDispositions(
+        java.lang.Iterable<? extends io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition> values) {
+      copyOnWrite();
+      instance.addAllDispositions(values);
+      return this;
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    public Builder clearDispositions() {
+      copyOnWrite();
+      instance.clearDispositions();
+      return this;
+    }
+    /**
+     * <pre>
+     * Every disposition the item was given, oldest first; empty while the item is open.
+     * </pre>
+     *
+     * <code>repeated .orrery.v1.DesignDisposition dispositions = 15 [json_name = "dispositions"];</code>
+     */
+    public Builder removeDispositions(int index) {
+      copyOnWrite();
+      instance.removeDispositions(index);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+     * disposition notes no revision, and while the item is open.
+     * </pre>
+     *
+     * <code>string revised = 16 [json_name = "revised"];</code>
+     * @return The revised.
+     */
+    @java.lang.Override
+    public java.lang.String getRevised() {
+      return instance.getRevised();
+    }
+    /**
+     * <pre>
+     * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+     * disposition notes no revision, and while the item is open.
+     * </pre>
+     *
+     * <code>string revised = 16 [json_name = "revised"];</code>
+     * @return The bytes for revised.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getRevisedBytes() {
+      return instance.getRevisedBytes();
+    }
+    /**
+     * <pre>
+     * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+     * disposition notes no revision, and while the item is open.
+     * </pre>
+     *
+     * <code>string revised = 16 [json_name = "revised"];</code>
+     * @param value The revised to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRevised(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setRevised(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+     * disposition notes no revision, and while the item is open.
+     * </pre>
+     *
+     * <code>string revised = 16 [json_name = "revised"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRevised() {
+      copyOnWrite();
+      instance.clearRevised();
+      return this;
+    }
+    /**
+     * <pre>
+     * The revision note of the newest disposition: what the contract was revised to for the item. Empty when the
+     * disposition notes no revision, and while the item is open.
+     * </pre>
+     *
+     * <code>string revised = 16 [json_name = "revised"];</code>
+     * @param value The bytes for revised to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRevisedBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setRevisedBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * When the newest disposition was given, in unix seconds; zero while the item is open.
+     * </pre>
+     *
+     * <code>int64 disposed = 17 [json_name = "disposed"];</code>
+     * @return The disposed.
+     */
+    @java.lang.Override
+    public long getDisposed() {
+      return instance.getDisposed();
+    }
+    /**
+     * <pre>
+     * When the newest disposition was given, in unix seconds; zero while the item is open.
+     * </pre>
+     *
+     * <code>int64 disposed = 17 [json_name = "disposed"];</code>
+     * @param value The disposed to set.
+     * @return This builder for chaining.
+     */
+    public Builder setDisposed(long value) {
+      copyOnWrite();
+      instance.setDisposed(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * When the newest disposition was given, in unix seconds; zero while the item is open.
+     * </pre>
+     *
+     * <code>int64 disposed = 17 [json_name = "disposed"];</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearDisposed() {
+      copyOnWrite();
+      instance.clearDisposed();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:orrery.v1.DesignLedgerItem)
   }
   @java.lang.Override
@@ -1796,11 +2677,19 @@ public  final class DesignLedgerItem extends
             "maker_",
             "closureWord_",
             "closureNote_",
+            "affects_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.DesignRowRef.class,
+            "question_",
+            "dispositions_",
+            io.github.joshsymonds.orrery.gen.orrery.v1.DesignDisposition.class,
+            "revised_",
+            "disposed_",
           };
           java.lang.String info =
-              "\u0000\f\u0000\u0001\u0001\f\f\u0000\u0000\u0000\u0001\u0208\u0002\u0208\u0003\u0208" +
-              "\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u1009\u0000\u000b" +
-              "\u0208\f\u0208";
+              "\u0000\u0011\u0000\u0001\u0001\u0011\u0011\u0000\u0002\u0000\u0001\u0208\u0002\u0208" +
+              "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\u0208\u0007\u0208\b\u0208\t\u0208\n\u1009" +
+              "\u0000\u000b\u0208\f\u0208\r\u001b\u000e\u0002\u000f\u001b\u0010\u0208\u0011\u0002" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

@@ -36,4 +36,10 @@ public interface DesignsClientInterface {
    *  Continue returns a design and the session that continues its stage. serve forwards each call to orreryd.
    */
   public suspend fun `continue`(request: DesignsContinueRequest, headers: Headers = emptyMap()): ResponseMessage<DesignsContinueResponse>
+
+  /**
+   *  Dispose stores the owner's disposition of a ledger item of a design, and returns the item. serve forwards each call
+   *  to orreryd.
+   */
+  public suspend fun dispose(request: DesignsDisposeRequest, headers: Headers = emptyMap()): ResponseMessage<DesignsDisposeResponse>
 }
