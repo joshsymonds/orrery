@@ -34,7 +34,8 @@ private val DAY_HEAD: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MM
 
 /** What a notice row says at [now], in unix seconds, against the [tree] read, null when no tree was read. */
 internal fun noticeWordsOf(row: NoticeRow, tree: TreeData?, now: Long): NoticeWords = when {
-    row.limit.isNotEmpty() -> NoticeWords(NoticeLead.Clock, row.title, "")
+    // A limit, and an account's question about its limit, lead with the clock and say nothing more than the title.
+    row.limit.isNotEmpty() || row.account.isNotEmpty() -> NoticeWords(NoticeLead.Clock, row.title, "")
     row.alert.isNotEmpty() -> NoticeWords(NoticeLead.Bell, row.title, "")
     row.epic.isNotEmpty() -> epicNoticeWords(row, tree, now)
     else -> conversationNoticeWords(row, tree)

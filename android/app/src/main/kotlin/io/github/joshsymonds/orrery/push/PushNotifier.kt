@@ -41,6 +41,7 @@ data class PushEvent(
     val epic: String = "",
     val limit: String = "",
     val alert: String = "",
+    val account: String = "",
     val block: String = "",
     val blockRef: String = "",
     val time: Long = 0L,
@@ -65,7 +66,7 @@ class PushNotifier(private val context: Context) {
     fun show(event: PushEvent) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         ensureChannels()
-        val tag = tagOf(event.epic, event.session, event.pane, event.limit, event.alert)
+        val tag = tagOf(event.epic, event.session, event.pane, event.limit, event.alert, event.account)
         val id = notificationId(event.host, tag)
         val replacedChannelId = manager.activeNotifications.firstOrNull { it.id == id }?.notification?.channelId
         val notice = noticeOf(event)
@@ -107,8 +108,9 @@ class PushNotifier(private val context: Context) {
         epic: String = "",
         limit: String = "",
         alert: String = "",
+        account: String = "",
     ) {
-        val id = notificationId(host, tagOf(epic, session, pane, limit, alert))
+        val id = notificationId(host, tagOf(epic, session, pane, limit, alert, account))
         val notice = manager.activeNotifications.firstOrNull { it.id == id } ?: return
         if (notice.notification.extras.getLong(EXTRA_TIME) <= seen) manager.cancel(id)
     }
@@ -124,7 +126,7 @@ class PushNotifier(private val context: Context) {
 
     private fun noticeOf(event: PushEvent): PushNotice = when {
         event.epic.isNotEmpty() -> epicNotice(event)
-        event.limit.isNotEmpty() -> PushNotice(event.project, event.summary, SILENT_CHANNEL_ID)
+        event.limit.isNotEmpty() || event.account.isNotEmpty() -> PushNotice(event.project, event.summary, SILENT_CHANNEL_ID)
         event.alert.isNotEmpty() -> PushNotice(event.project, event.summary, CHANNEL_ID)
         else -> paneNotice(event)
     }
@@ -206,10 +208,18 @@ class PushNotifier(private val context: Context) {
 
     private fun stringOf(json: JSONObject, key: String): String = json.opt(key) as? String ?: ""
 
-    private fun tagOf(epic: String, session: String, pane: String, limit: String, alert: String): String = when {
+    private fun tagOf(
+        epic: String,
+        session: String,
+        pane: String,
+        limit: String,
+        alert: String,
+        account: String,
+    ): String = when {
         epic.isNotEmpty() -> epic
         session.isNotEmpty() -> session
         pane.isNotEmpty() -> pane
+        account.isNotEmpty() -> "$ACCOUNT_TAG_PREFIX$account"
         limit.isNotEmpty() -> limit
         alert.isNotEmpty() -> "$ALERT_TAG_PREFIX$alert"
         else -> ""
@@ -217,7 +227,7 @@ class PushNotifier(private val context: Context) {
 
     private fun actionsOf(event: PushEvent, tag: String, id: Int): List<Notification.Action> = when {
         event.epic.isNotEmpty() -> listOf(openAction(event, tag, id))
-        event.limit.isNotEmpty() || event.alert.isNotEmpty() -> emptyList()
+        event.limit.isNotEmpty() || event.alert.isNotEmpty() || event.account.isNotEmpty() -> emptyList()
         event.session.isEmpty() && event.pane.isEmpty() -> emptyList()
         else -> paneOrSessionActions(event, tag, id)
     }
@@ -359,6 +369,7 @@ class PushNotifier(private val context: Context) {
         const val EXTRA_ANSWER = "io.github.joshsymonds.orrery.extra.ANSWER"
         const val REMOTE_INPUT_KEY = "reply"
         private const val ALERT_TAG_PREFIX = "alert:"
+        private const val ACCOUNT_TAG_PREFIX = "account:"
         private val PERMISSION_ANSWERS = listOf("Yes", "Don't ask again", "No")
         private const val MAX_ANSWER_ACTIONS = 3
         private val ALERTING_STATES = setOf("waiting", "failed")

@@ -52,6 +52,9 @@ class NoticesScreenTest {
         const val EPIC_ID = "example-repo/example-epic"
         const val SESSION_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         const val LIMIT_KEY = "five_hour@1700000000"
+        const val ACCOUNT_KEY = "work-account@1700000000"
+        const val ACCOUNT_TITLE = "Work account"
+        const val LIMIT_WORDS = "limit"
         const val NOTICES_LIST = "/orrery.v1.Notices/List"
         const val NOTICES_SEEN = "/orrery.v1.Notices/Seen"
         const val NOTICES_READ_ALL = "/orrery.v1.Notices/ReadAll"
@@ -293,6 +296,33 @@ class NoticesScreenTest {
             settle()
 
             assertEquals(LIMIT_KEY, NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key.limit)
+            assertEquals(0, opened.size)
+        }
+    }
+
+    @Test
+    fun `an account question notice draws as a limit notice with no control`() {
+        val question = NoticesListResponse.newBuilder()
+            .addNotices(
+                notice({ it.setAccount(ACCOUNT_KEY) }, "waiting", ACCOUNT_TITLE, NOW - 600, read = false, blockKind = "question"),
+            )
+            .build()
+        FakeOrreryServer().use { server ->
+            serve(server, question)
+            setScreen(server)
+            awaitText(ACCOUNT_TITLE)
+
+            // It leads with the clock a limit leads with and says nothing more than its title: no state or question words.
+            assertEquals(1, countNodes(hasContentDescription(LIMIT_WORDS)))
+            assertEquals(0, countNodes(hasText("waiting on you")))
+            assertEquals(0, countNodes(hasText("asks you a question")))
+
+            // Its one action is the tap a limit takes: Seen for the account, and nothing opened to answer it from.
+            composeRule.onNodeWithText(ACCOUNT_TITLE).performClick()
+            composeRule.awaitUntil("the account is marked seen") { requestsTo(server, NOTICES_SEEN).isNotEmpty() }
+            settle()
+
+            assertEquals(ACCOUNT_KEY, NoticesSeenRequest.parseFrom(requestsTo(server, NOTICES_SEEN).single().body).key.account)
             assertEquals(0, opened.size)
         }
     }
