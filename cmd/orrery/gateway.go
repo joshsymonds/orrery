@@ -134,3 +134,8 @@ func (r failingRecorder) Start(context.Context, ledger.Start) (int64, error) {
 func (r failingRecorder) Finish(context.Context, int64, ledger.Finish) error {
 	return r.err
 }
+
+// RecordSeatKey fails with the error the ledger did not open with.
+func (r failingRecorder) RecordSeatKey(context.Context, string, string, int64) error {
+	return r.err
+}

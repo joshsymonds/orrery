@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -45,13 +46,18 @@ type RoutesReader interface {
 }
 
 // Recorder records each request the gateway resolves to a seat: Start before the seat serves it or the gateway refuses
-// it, and Finish once its answer has been served. *ledger.Ledger satisfies it.
+// it, and Finish once its answer has been served. It also records the key fingerprint an inject seat was read with.
+// *ledger.Ledger satisfies it.
 type Recorder interface {
 	// Start records the start of a request and returns the id the request is known by.
 	Start(ctx context.Context, start ledger.Start) (int64, error)
 
 	// Finish records the completion of the request id.
 	Finish(ctx context.Context, id int64, finish ledger.Finish) error
+
+	// RecordSeatKey records the fingerprint of the key the inject seat was read with, and the unix second it was read
+	// at. The fingerprint names the key; the key itself is never given to the Recorder.
+	RecordSeatKey(ctx context.Context, seat, fingerprint string, at int64) error
 }
 
 // Clock is the time source the gateway reads, so that the re-read loop can be driven without the wall clock.
@@ -133,6 +139,11 @@ type Gateway struct {
 	// loaded, and every such request is refused.
 	callerKey string
 
+	// seatFingerprints holds the fingerprint last recorded in the ledger for each inject seat, keyed by seat id. It is
+	// guarded by seatKeysMu, so that a key is recorded once however many requests read it at the same time.
+	seatKeysMu       sync.Mutex
+	seatFingerprints map[string]string
+
 	// snapshot is the route registry requests are served from. Load and Run set it. It stays nil, and every request is
 	// refused with 503, until a read has succeeded.
 	snapshot atomic.Pointer[store.RoutesSnapshot]
@@ -190,16 +201,17 @@ func New(cfg Config) (*Gateway, error) {
 	}
 
 	return &Gateway{
-		routes:    cfg.Routes,
-		ledger:    cfg.Ledger,
-		logger:    logger,
-		client:    client,
-		upstream:  upstream,
-		getenv:    getenv,
-		callerKey: callerKey,
-		clock:     clock,
-		interval:  interval,
-		admission: make(chan struct{}, requestAdmissionCapacity),
+		routes:           cfg.Routes,
+		ledger:           cfg.Ledger,
+		logger:           logger,
+		client:           client,
+		upstream:         upstream,
+		getenv:           getenv,
+		callerKey:        callerKey,
+		seatFingerprints: map[string]string{},
+		clock:            clock,
+		interval:         interval,
+		admission:        make(chan struct{}, requestAdmissionCapacity),
 
 		awsCredentials:  cfg.AWSCredentials,
 		bedrockEndpoint: cfg.BedrockEndpoint,

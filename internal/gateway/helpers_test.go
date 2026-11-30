@@ -79,6 +79,11 @@ func (fakeRecorder) Finish(context.Context, int64, ledger.Finish) error {
 	return nil
 }
 
+// RecordSeatKey records nothing and returns no error.
+func (fakeRecorder) RecordSeatKey(context.Context, string, string, int64) error {
+	return nil
+}
+
 // seenRequest is what a fake Anthropic received of one request.
 type seenRequest struct {
 	method string

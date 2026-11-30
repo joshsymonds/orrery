@@ -197,6 +197,12 @@ func (l *recordingLedger) Finish(_ context.Context, id int64, finish ledger.Fini
 	return l.finishErr
 }
 
+// RecordSeatKey keeps no seat key and answers with nil: these ledger tests are about requests, not the keys inject
+// seats were read with.
+func (*recordingLedger) RecordSeatKey(context.Context, string, string, int64) error {
+	return nil
+}
+
 // startsSeen returns the Starts the ledger has been given, in order.
 func (l *recordingLedger) startsSeen() []ledger.Start {
 	l.mu.Lock()

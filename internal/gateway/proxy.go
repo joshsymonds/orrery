@@ -176,13 +176,15 @@ func (g *Gateway) forward(
 }
 
 // inject sends the request to the upstream the inject seat names, with the API key the seat's key file holds in place
-// of the caller's credential. The key file is read for this request, so that a rotated key takes effect at once.
+// of the caller's credential. The key file is read for this request, so that a rotated key takes effect at once, and
+// the fingerprint of the key read is recorded in the ledger when it differs from the one last recorded for the seat.
 func (g *Gateway) inject(w http.ResponseWriter, r *http.Request, seat llmroutes.Seat, body []byte) {
 	key, err := readAPIKey(g.getenv, seat.APIKeyEnvFile)
 	if err != nil {
 		g.abort(r.Context(), w, http.StatusInternalServerError, errorTypeAPI, msgAPIKeyUnavailable, err)
 		return
 	}
+	g.recordSeatKey(context.WithoutCancel(r.Context()), seat.ID, key)
 
 	upstream, err := url.Parse(seat.Upstream)
 	if err != nil || (upstream.Scheme != "http" && upstream.Scheme != "https") || upstream.Host == "" {
