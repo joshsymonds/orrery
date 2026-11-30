@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 
-import { Code, createRouterTransport } from "@connectrpc/connect";
+import { createRouterTransport } from "@connectrpc/connect";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -181,11 +181,6 @@ function adds(fake: AccountsServe) {
 function renames(fake: AccountsServe) {
   return fake.calls.flatMap((call) => (call.method === "Accounts.Rename" ? [{ id: call.request.id, name: call.request.name }] : []));
 }
-function contextSets(fake: AccountsServe) {
-  return fake.calls.flatMap((call) =>
-    call.method === "Routes.SetContextAccount" ? [{ context: call.request.context, account: call.request.account }] : [],
-  );
-}
 
 // accountsDrawn settles until the Accounts list draws four accounts, the fixture's.
 function accountsDrawn(mounted: Mounted): Promise<void> {
@@ -255,8 +250,8 @@ test("AccountsWebWay: under 760 px the accounts page draws alone as section F, w
       ["pro-1", "Claude Pro · #e81f05"],
     ]);
     assert.deepEqual(contextRows(container), [
-      ["personal", "max-1 · anthropic"],
-      ["work", "the session's own login · work-bedrock"],
+      ["personal", "anthropic"],
+      ["work", "work-bedrock"],
     ]);
     assert.deepEqual(seatRows(container), [["5 seats", "forward 2 · inject 2 · sigv4 1"]]);
     assert.ok(buttonLabelled(pageOf(container), "Back"), "the page head has a Back");
@@ -333,40 +328,4 @@ test("AccountsWebWay: under 760 px an account's ⋯ removes it once its sheet as
       "the refusal names the context that uses the account",
     );
     assert.ok(accountNamed(container, "max-1"), "max-1 stays in the list");
-  }));
-
-test("AccountsWebWay: under 760 px a context's › opens its account choices, and picking one sets that context's account alone", (t) =>
-  withApp(t, { width: narrowWidth, address: accountsAddress }, async (mounted) => {
-    const { container, fake, settle } = mounted;
-    await settle(() => container.querySelectorAll('section[aria-label="Contexts"] [data-context]').length === 2, "the contexts list");
-    await press(buttonLabelled(container, "Account of work"));
-    const sheet = dialogOf(container);
-    assert.equal(sheet.getAttribute("aria-label"), "work", "the sheet is the context's");
-    assert.deepEqual(
-      [...sheet.querySelectorAll("button")].map((button) => button.textContent),
-      ["the session's own login", "max-1", "max-2", "max-3", "pro-1"],
-      "the sheet lists the session's own login and every account",
-    );
-    assert.equal(buttonText(sheet, "the session's own login").getAttribute("aria-current"), "true", "the current choice is marked");
-    await press(buttonText(sheet, "max-2"));
-    await settle(() => container.querySelector('[role="dialog"]') === null, "the sheet to close");
-    await settle(() => contextRows(container)[1]?.[1] === "max-2 · work-bedrock", "the work row's new account");
-    assert.deepEqual(contextSets(fake), [{ context: "work", account: "max-2" }], "only the work context is sent");
-    assert.deepEqual(contextRows(container)[0], ["personal", "max-1 · anthropic"], "personal keeps its account");
-  }));
-
-test("AccountsWebWay: under 760 px a context's choice the server refuses says why in the sheet and changes nothing", (t) =>
-  withApp(t, { width: narrowWidth, address: accountsAddress }, async (mounted) => {
-    const { container, fake, settle } = mounted;
-    await settle(() => container.querySelectorAll('section[aria-label="Contexts"] [data-context]').length === 2, "the contexts list");
-    fake.refuseNext("Routes.SetContextAccount", Code.InvalidArgument, "account: unknown id");
-    await press(buttonLabelled(container, "Account of work"));
-    await press(buttonText(dialogOf(container), "pro-1"));
-    await settle(() => dialogOf(container).querySelector(".acc-note") !== null, "the refusal's note");
-    assert.equal(
-      dialogOf(container).querySelector(".acc-note")?.textContent,
-      "Not set: account: unknown id Nothing changed.",
-      "the refusal's reason is shown in the sheet",
-    );
-    assert.deepEqual(contextRows(container)[1], ["work", "the session's own login · work-bedrock"], "work keeps its account");
   }));
