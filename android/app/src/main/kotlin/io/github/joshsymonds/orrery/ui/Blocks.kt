@@ -434,14 +434,16 @@ private fun BoxScope.Rail(tone: BlockTone, pending: Boolean = false) {
 internal fun DesignRecordBlock(look: RecordLook, onOpen: ((RecordLink) -> Unit)?) {
     val ink = inkOf(look.tone)
     val tint = tintOf(look.tone)
+    // The ground is drawn in its shape rather than clipped to it: a hit test against a clip's non-uniform outline misses in
+    // Robolectric, and the link is a control inside it. The rail sits on the square side.
+    val shape = RoundedCornerShape(topEnd = OrreryTokens.Radius.two, bottomEnd = OrreryTokens.Radius.two)
     Box(
         modifier = Modifier
             .testTag("block:design-record")
             .fillMaxWidth()
             .padding(top = OrreryTokens.Space.eight + OrreryTokens.Space.two, bottom = OrreryTokens.Space.twelve)
-            .clip(RoundedCornerShape(topEnd = OrreryTokens.Radius.two, bottomEnd = OrreryTokens.Radius.two))
-            .background(OrreryTokens.Surface.well)
-            .then(if (tint != null) Modifier.background(tint) else Modifier),
+            .background(OrreryTokens.Surface.well, shape)
+            .then(if (tint != null) Modifier.background(tint, shape) else Modifier),
     ) {
         Rail(look.tone)
         Row(
