@@ -110,6 +110,7 @@ func (f *storeFixture) paneRow(t *testing.T, db *sql.DB, pane string) (got, want
 		Tool:          readOption(t, f.client, pane, protocol.OptionTool),
 		ClaudeSession: readOption(t, f.client, pane, protocol.OptionClaudeSession),
 		Transcript:    readOption(t, f.client, pane, protocol.OptionTranscript),
+		Dir:           readOption(t, f.client, pane, protocol.OptionCwd),
 	}
 	return got, want, true
 }
@@ -281,8 +282,14 @@ func TestStoreMirrorsHooksIntoRowsAndEvents(t *testing.T) {
 		if row.Host != f.host {
 			t.Fatalf("store row %s has host %q, want %q", row.ID, row.Host, f.host)
 		}
-		// Events name no host, so a replayed row has none: the rest of the row must still replay exactly.
+		// Events name no host, so a replayed row has none: the rest of the row must still replay exactly. Events name no
+		// dir either (store.Fields keeps it out of a session_changed payload), so the dir is held to the session's
+		// directory instead.
+		if row.Dir != f.project {
+			t.Fatalf("store row %s has dir %q, want the session's directory %q", row.ID, row.Dir, f.project)
+		}
 		row.Host = ""
+		row.Dir = ""
 		if got, ok := rebuilt[row.ID]; !ok || got != row {
 			t.Fatalf("replayed session %+v (found %t), store row %+v", got, ok, row)
 		}

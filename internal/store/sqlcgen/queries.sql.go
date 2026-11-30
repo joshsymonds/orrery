@@ -16257,7 +16257,7 @@ const updateSessionFields = `-- name: UpdateSessionFields :exec
 UPDATE sessions
 SET state = ?, changed = ?, seen = ?, question = ?, summary = ?,
     label = ?, context = ?, tool = ?, claude_session = ?, transcript = ?,
-    conversation_summary = ?
+    conversation_summary = ?, dir = ?
 WHERE id = ?
 `
 
@@ -16273,6 +16273,7 @@ type UpdateSessionFieldsParams struct {
 	ClaudeSession       string
 	Transcript          string
 	ConversationSummary string
+	Dir                 string
 	ID                  string
 }
 
@@ -16289,6 +16290,7 @@ func (q *Queries) UpdateSessionFields(ctx context.Context, arg UpdateSessionFiel
 		arg.ClaudeSession,
 		arg.Transcript,
 		arg.ConversationSummary,
+		arg.Dir,
 		arg.ID,
 	)
 	return err
