@@ -164,7 +164,9 @@ func (s *Store) RenameAccount(ctx context.Context, id, name string) (Account, er
 	return account, nil
 }
 
-// RemoveAccount removes the account with id. It returns an error that matches ErrNoAccount when no account has id.
+// RemoveAccount removes the account with id. It returns an error that matches ErrNoAccount when no account has id. It
+// refuses an account the default account names, with an error that matches ErrAccountDefault, and an account a pin
+// names, with a *PinNamesError naming that pin. A refusal removes nothing.
 func (s *Store) RemoveAccount(ctx context.Context, id string) error {
 	return s.write(ctx, func(queries *sqlcgen.Queries) error {
 		held, err := queries.CountLLMAccount(ctx, id)
@@ -173,6 +175,20 @@ func (s *Store) RemoveAccount(ctx context.Context, id string) error {
 		}
 		if held == 0 {
 			return fmt.Errorf("account %s: %w", id, ErrNoAccount)
+		}
+		defaultAccount, err := readDefault(ctx, queries)
+		if err != nil {
+			return err
+		}
+		if defaultAccount == id {
+			return fmt.Errorf("account %s: %w", id, ErrAccountDefault)
+		}
+		pin, err := queries.GetAccountPinNaming(ctx, id)
+		if err == nil {
+			return &PinNamesError{Dir: pin.Dir}
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("read pins of account %s: %w", id, err)
 		}
 		if err = queries.DeleteLLMAccount(ctx, id); err != nil {
 			return fmt.Errorf("delete account %s: %w", id, err)

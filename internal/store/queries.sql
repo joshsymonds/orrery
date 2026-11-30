@@ -2472,6 +2472,29 @@ DELETE FROM account_groups WHERE id = ?;
 -- name: GetAccountDefault :one
 SELECT account FROM account_default WHERE id = 1;
 
+-- name: UpsertAccountDefault :exec
+INSERT INTO account_default (id, account) VALUES (1, ?)
+ON CONFLICT (id) DO UPDATE SET account = excluded.account;
+
+-- name: ListAccountPins :many
+SELECT dir, account, created FROM account_pins ORDER BY dir;
+
+-- name: GetAccountPin :one
+SELECT dir, account, created FROM account_pins WHERE dir = ?;
+
+-- name: GetAccountPinNaming :one
+SELECT dir, account, created FROM account_pins WHERE account = ? ORDER BY dir LIMIT 1;
+
+-- name: UpsertAccountPin :exec
+INSERT INTO account_pins (dir, account, created) VALUES (?, ?, ?)
+ON CONFLICT (dir) DO UPDATE SET account = excluded.account, created = excluded.created;
+
+-- name: DeleteAccountPin :execrows
+DELETE FROM account_pins WHERE dir = ?;
+
+-- name: ListConversationDirs :many
+SELECT dir FROM sessions WHERE host = ? AND kind IN ('', 'engine') AND dir <> '' ORDER BY id;
+
 -- name: DeleteRouteBindings :exec
 DELETE FROM route_bindings;
 

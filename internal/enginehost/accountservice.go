@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/joshsymonds/orrery/internal/accountroute"
 	v1 "github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1"
 	"github.com/joshsymonds/orrery/internal/gen/orrery/engine/v1/enginev1connect"
 	orreryv1 "github.com/joshsymonds/orrery/internal/gen/orrery/v1"
@@ -31,6 +32,8 @@ const (
 	accountNotSetupMessage    = "That is not a setup-token. A setup-token starts sk-ant-oat."
 	accountBilledProviderMsg  = "provider: empty"
 	accountUnknownMessage     = "account: unknown id"
+	accountDefaultMessage     = "account: is the default account. Unset or move the default first."
+	pinUnknownMessage         = "pin: no pin on that directory"
 	routesRefusedPrefix       = "routes: "
 	groupColourMessage        = "colour: want blue, teal, green, lavender, maroon or rosewater"
 	groupUnknownMessage       = "group: unknown id"
@@ -44,7 +47,8 @@ const accountProvider = "anthropic"
 // accountIDBytes is how many bytes of a digest a minted account id keeps. Hex encoding them gives 32 digits.
 const accountIDBytes = 16
 
-// AccountStore is the set of account and route operations the Accounts service answers with. *store.Store satisfies it.
+// AccountStore is the set of account, pin, default and route operations the Accounts service answers with.
+// *store.Store satisfies it.
 type AccountStore interface {
 	AddAccount(ctx context.Context, account store.NewAccount) (store.Account, error)
 	RenameAccount(ctx context.Context, id, name string) (store.Account, error)
@@ -55,6 +59,9 @@ type AccountStore interface {
 	OrderAccountGroups(ctx context.Context, ids []string) ([]store.AccountGroup, error)
 	RemoveAccountGroup(ctx context.Context, id string) error
 	SetAccountGroup(ctx context.Context, id, group string) (store.Account, error)
+	PutPin(ctx context.Context, pin accountroute.Pin, from string) (accountroute.Pin, error)
+	RemovePin(ctx context.Context, dir string) error
+	SetDefault(ctx context.Context, account string) error
 	ReplaceRoutes(ctx context.Context, reg llmroutes.Registry) error
 	Routes(ctx context.Context) (llmroutes.Registry, error)
 }
@@ -68,9 +75,8 @@ type Accounts struct {
 	NewID func() string
 }
 
-// accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable. The pin,
-// default and limit RPCs are not served, so the embedded Unimplemented handler answers each of them CodeUnimplemented,
-// naming the rpc.
+// accountService implements the Accounts RPCs over accounts. A nil accounts answers every RPC as unavailable. The limit
+// RPCs are not served, so the embedded Unimplemented handler answers each of them CodeUnimplemented, naming the rpc.
 type accountService struct {
 	enginev1connect.UnimplementedAccountsHandler
 	accounts *Accounts
@@ -279,6 +285,67 @@ func (s *accountService) SetAccountGroup(
 	return connect.NewResponse(&v1.SetAccountGroupResponse{Account: accountOf(account)}), nil
 }
 
+// SetDefault makes the request's account the default account, or unsets the default when the account is empty, which
+// makes the caller's own login the default. An id that names no account is refused.
+func (s *accountService) SetDefault(
+	ctx context.Context,
+	req *connect.Request[v1.SetDefaultRequest],
+) (*connect.Response[v1.SetDefaultResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := s.accounts.Store.SetDefault(ctx, req.Msg.GetAccount()); err != nil {
+		return nil, accountStoreError(err)
+	}
+	return connect.NewResponse(&v1.SetDefaultResponse{}), nil
+}
+
+// PutPin pins the request's directory to the request's account. With a from, the pin on that directory moves to the
+// request's directory, and the request's directory must hold no pin of its own. The directory and from must be
+// absolute, clean paths. The pin answers without its conversations, which the serving host counts.
+func (s *accountService) PutPin(
+	ctx context.Context,
+	req *connect.Request[v1.PutPinRequest],
+) (*connect.Response[v1.PutPinResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := checkPinDir(req.Msg.GetDir()); err != nil {
+		return nil, err
+	}
+	if from := req.Msg.GetFrom(); from != "" {
+		if err := checkPinDir(from); err != nil {
+			return nil, err
+		}
+	}
+	pin, err := s.accounts.Store.PutPin(ctx, accountroute.Pin{
+		Dir:     req.Msg.GetDir(),
+		Account: req.Msg.GetAccount(),
+		Created: s.accounts.Now().Unix(),
+	}, req.Msg.GetFrom())
+	if err != nil {
+		return nil, pinStoreError(err)
+	}
+	return connect.NewResponse(&v1.PutPinResponse{Pin: pinOf(pin)}), nil
+}
+
+// RemovePin deletes the pin of the request's directory, which must be an absolute, clean path.
+func (s *accountService) RemovePin(
+	ctx context.Context,
+	req *connect.Request[v1.RemovePinRequest],
+) (*connect.Response[v1.RemovePinResponse], error) {
+	if err := s.ready(); err != nil {
+		return nil, err
+	}
+	if err := checkPinDir(req.Msg.GetDir()); err != nil {
+		return nil, err
+	}
+	if err := s.accounts.Store.RemovePin(ctx, req.Msg.GetDir()); err != nil {
+		return nil, pinStoreError(err)
+	}
+	return connect.NewResponse(&v1.RemovePinResponse{}), nil
+}
+
 // ReplaceRoutes stores the request's route registry in place of the one stored, and answers the registry as stored. A
 // registry the gateway refuses is an InvalidArgument that carries the validation error.
 func (s *accountService) ReplaceRoutes(
@@ -345,18 +412,50 @@ func checkAccountName(name string) error {
 }
 
 // accountStoreError maps an error from the account store to its refusal: NotFound for an account the store does not
-// hold, InvalidArgument with the store's refusal for a billed account the store refuses, and otherwise Internal with a
-// fixed message, so the store's text is never sent.
+// hold, InvalidArgument with the store's refusal for a billed account the store refuses, FailedPrecondition for an
+// account the default or a pin names, and otherwise Internal with a fixed message, so the store's text is never sent.
 func accountStoreError(err error) error {
-	if errors.Is(err, store.ErrNoAccount) {
+	var named *store.PinNamesError
+	switch {
+	case errors.Is(err, store.ErrNoAccount):
 		return refuseEpic(connect.CodeNotFound, accountUnknownMessage)
-	}
-	if errors.Is(err, store.ErrAccountRefused) {
+	case errors.Is(err, store.ErrAccountDefault):
+		return refuseEpic(connect.CodeFailedPrecondition, accountDefaultMessage)
+	case errors.As(err, &named):
+		return refuseEpic(connect.CodeFailedPrecondition,
+			fmt.Sprintf("account: is named by the pin on %s. Move or remove that pin first.", named.Dir))
+	case errors.Is(err, store.ErrAccountRefused):
 		// The store wraps the refusal after ErrAccountRefused and a colon, so the rest of its text names the seat.
 		detail := strings.TrimPrefix(err.Error(), store.ErrAccountRefused.Error()+": ")
 		return refuseEpic(connect.CodeInvalidArgument, detail)
+	default:
+		return refuseEpic(connect.CodeInternal, accountStoreMessage)
 	}
-	return refuseEpic(connect.CodeInternal, accountStoreMessage)
+}
+
+// pinStoreError maps an error from the pin store to its refusal: NotFound for an unknown account or a directory with no
+// pin, FailedPrecondition naming the account of the pin a directory holds of its own, and otherwise accountStoreError.
+func pinStoreError(err error) error {
+	var held *store.PinHeldError
+	switch {
+	case errors.As(err, &held):
+		return refuseEpic(connect.CodeFailedPrecondition, fmt.Sprintf(
+			"dir: %s already has a pin to account %s (%s). Remove or move that pin first.",
+			held.Dir, held.AccountName, held.Account))
+	case errors.Is(err, store.ErrNoPin):
+		return refuseEpic(connect.CodeNotFound, pinUnknownMessage)
+	default:
+		return accountStoreError(err)
+	}
+}
+
+// checkPinDir refuses a directory a pin may not name: one accountroute.Clean refuses, which is a relative or unclean
+// path.
+func checkPinDir(dir string) error {
+	if err := accountroute.Clean(dir); err != nil {
+		return refuseEpic(connect.CodeInvalidArgument, err.Error())
+	}
+	return nil
 }
 
 // checkGroupColour refuses a colour that is not one of the six a group may have.
@@ -411,4 +510,9 @@ func groupsOf(groups []store.AccountGroup) []*orreryv1.AccountGroup {
 		out = append(out, groupOf(group))
 	}
 	return out
+}
+
+// pinOf returns the protobuf form of pin. It holds no conversations: the serving host counts those.
+func pinOf(pin accountroute.Pin) *orreryv1.Pin {
+	return &orreryv1.Pin{Dir: pin.Dir, Account: pin.Account, Created: pin.Created}
 }

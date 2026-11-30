@@ -228,8 +228,8 @@ type Config struct {
 	// StageCommands is orreryd's Stage client, which Designs.Answer and Designs.Continue forward to and Contracts.Keep,
 	// Strike and Shown forward to, or nil, which answers unavailable.
 	StageCommands enginev1connect.StageClient
-	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename and Remove and Routes.Replace forward the
-	// owner's commands to, or nil, which answers unavailable.
+	// AccountCommands is orreryd's Accounts client, which Accounts.Add, Rename, Remove and SetDefault, Pins.Put and
+	// Remove, and Routes.Replace forward the owner's commands to, or nil, which answers unavailable.
 	AccountCommands enginev1connect.AccountsClient
 	// Ledger is the reader of the LLM ledger the Usage API answers from, or nil, which answers every Usage read
 	// unavailable.
@@ -296,7 +296,7 @@ func New(cfg Config) (http.Handler, error) {
 	)
 	mux.Handle(controlPath, control)
 	epicsPath, evidencePath, contractsPath, designsPath := registerEpicServices(mux, cfg, now)
-	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg)
+	accountsPath, pinsPath, routesPath, usagePath := registerAccountServices(mux, cfg, hostName)
 	stepsPath, stepsService := newStepsHandler(
 		cfg.Steps, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
 	)
@@ -371,17 +371,20 @@ func registerEpicServices(mux *http.ServeMux, cfg Config, now func() time.Time) 
 	return epicsPath, evidencePath, contractsPath, designsPath
 }
 
-// registerAccountServices mounts the Accounts service, the Pins service and the Routes service on mux, reading the store
-// reader of cfg and forwarding their commands to cfg.AccountCommands, and the Usage service, reading cfg.Ledger and the
-// store reader of cfg, and returns their paths. Accounts reads cfg.Ledger for each billed account's fingerprint.
-// Accounts and Routes time their retries on the system clock.
-func registerAccountServices(mux *http.ServeMux, cfg Config) (string, string, string, string) {
+// registerAccountServices mounts the Accounts service, the Pins service and the Routes service on mux, reading the
+// store reader of cfg and forwarding their commands to cfg.AccountCommands, and the Usage service, reading cfg.Ledger
+// and the store reader of cfg, and returns their paths. Accounts reads cfg.Ledger for each billed account's
+// fingerprint. Pins counts the conversations of the controller named hostName. Accounts, Pins and Routes time their
+// retries on the system clock.
+func registerAccountServices(mux *http.ServeMux, cfg Config, hostName string) (string, string, string, string) {
 	accountsPath, accountsService := newAccountsHandler(
 		cfg.Sessions, cfg.Ledger, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{},
 		cfg.HandlerOptions...,
 	)
 	mux.Handle(accountsPath, accountsService)
-	pinsPath, pinsService := newPinsHandler(cfg.HandlerOptions...)
+	pinsPath, pinsService := newPinsHandler(
+		cfg.Sessions, hostName, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,
+	)
 	mux.Handle(pinsPath, pinsService)
 	routesPath, routesService := newRoutesHandler(
 		cfg.Sessions, cfg.AccountCommands, cfg.ControlTimeout, rpcretry.SystemClock{}, cfg.HandlerOptions...,

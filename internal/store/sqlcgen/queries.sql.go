@@ -789,6 +789,18 @@ func (q *Queries) DeleteAccountLimitAnswer(ctx context.Context, arg DeleteAccoun
 	return err
 }
 
+const deleteAccountPin = `-- name: DeleteAccountPin :execrows
+DELETE FROM account_pins WHERE dir = ?
+`
+
+func (q *Queries) DeleteAccountPin(ctx context.Context, dir string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAccountPin, dir)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteContractDraft = `-- name: DeleteContractDraft :exec
 DELETE FROM contract_drafts WHERE id = ?
 `
@@ -1538,6 +1550,28 @@ func (q *Queries) GetAccountLimitAnswer(ctx context.Context, arg GetAccountLimit
 		&i.Choice,
 		&i.Answered,
 	)
+	return i, err
+}
+
+const getAccountPin = `-- name: GetAccountPin :one
+SELECT dir, account, created FROM account_pins WHERE dir = ?
+`
+
+func (q *Queries) GetAccountPin(ctx context.Context, dir string) (AccountPin, error) {
+	row := q.db.QueryRowContext(ctx, getAccountPin, dir)
+	var i AccountPin
+	err := row.Scan(&i.Dir, &i.Account, &i.Created)
+	return i, err
+}
+
+const getAccountPinNaming = `-- name: GetAccountPinNaming :one
+SELECT dir, account, created FROM account_pins WHERE account = ? ORDER BY dir LIMIT 1
+`
+
+func (q *Queries) GetAccountPinNaming(ctx context.Context, account string) (AccountPin, error) {
+	row := q.db.QueryRowContext(ctx, getAccountPinNaming, account)
+	var i AccountPin
+	err := row.Scan(&i.Dir, &i.Account, &i.Created)
 	return i, err
 }
 
@@ -6141,6 +6175,33 @@ func (q *Queries) ListAccountGroups(ctx context.Context) ([]ListAccountGroupsRow
 	return items, nil
 }
 
+const listAccountPins = `-- name: ListAccountPins :many
+SELECT dir, account, created FROM account_pins ORDER BY dir
+`
+
+func (q *Queries) ListAccountPins(ctx context.Context) ([]AccountPin, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountPins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AccountPin
+	for rows.Next() {
+		var i AccountPin
+		if err := rows.Scan(&i.Dir, &i.Account, &i.Created); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAddressedEpicActions = `-- name: ListAddressedEpicActions :many
 SELECT epic_actions.epic, epic_actions.seq, epic_actions.kind, epic_actions.maker, epic_actions.maker_session, epic_actions.from_session, epic_actions.to_session, epic_actions.recipient, epic_actions.at, epics.title FROM epic_actions
 JOIN epics ON epics.id = epic_actions.epic
@@ -6945,6 +7006,33 @@ func (q *Queries) ListContractVersions(ctx context.Context, contract string) ([]
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listConversationDirs = `-- name: ListConversationDirs :many
+SELECT dir FROM sessions WHERE host = ? AND kind IN ('', 'engine') AND dir <> '' ORDER BY id
+`
+
+func (q *Queries) ListConversationDirs(ctx context.Context, host string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listConversationDirs, host)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var dir string
+		if err := rows.Scan(&dir); err != nil {
+			return nil, err
+		}
+		items = append(items, dir)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -16748,6 +16836,16 @@ func (q *Queries) UpdateUnreadNoticeHistory(ctx context.Context, arg UpdateUnrea
 	return result.RowsAffected()
 }
 
+const upsertAccountDefault = `-- name: UpsertAccountDefault :exec
+INSERT INTO account_default (id, account) VALUES (1, ?)
+ON CONFLICT (id) DO UPDATE SET account = excluded.account
+`
+
+func (q *Queries) UpsertAccountDefault(ctx context.Context, account string) error {
+	_, err := q.db.ExecContext(ctx, upsertAccountDefault, account)
+	return err
+}
+
 const upsertAccountLimitAnswer = `-- name: UpsertAccountLimitAnswer :exec
 INSERT INTO account_limit_answers (account, reset, claim, choice, answered) VALUES (?, ?, ?, ?, ?)
 ON CONFLICT (account, reset) DO UPDATE SET claim = excluded.claim, choice = excluded.choice,
@@ -16770,6 +16868,22 @@ func (q *Queries) UpsertAccountLimitAnswer(ctx context.Context, arg UpsertAccoun
 		arg.Choice,
 		arg.Answered,
 	)
+	return err
+}
+
+const upsertAccountPin = `-- name: UpsertAccountPin :exec
+INSERT INTO account_pins (dir, account, created) VALUES (?, ?, ?)
+ON CONFLICT (dir) DO UPDATE SET account = excluded.account, created = excluded.created
+`
+
+type UpsertAccountPinParams struct {
+	Dir     string
+	Account string
+	Created int64
+}
+
+func (q *Queries) UpsertAccountPin(ctx context.Context, arg UpsertAccountPinParams) error {
+	_, err := q.db.ExecContext(ctx, upsertAccountPin, arg.Dir, arg.Account, arg.Created)
 	return err
 }
 
