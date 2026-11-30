@@ -231,7 +231,7 @@ func TestHKeyNamesTheHostOfTheRowsPool(t *testing.T) {
 
 	m = press(t, m, "h")
 	m = press(t, m, "j")
-	m = press(t, m, "h")
+	press(t, m, "h")
 	if !slices.Equal(fake.holds, []string{"gate-1 on box"}) || !slices.Equal(fake.frees, []string{"gate-1 on desk"}) {
 		t.Fatalf("h on box's then desk's gate-1: holds %v, frees %v; want holds [gate-1 on box] and frees "+
 			"[gate-1 on desk]", fake.holds, fake.frees)

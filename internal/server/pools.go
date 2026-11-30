@@ -112,7 +112,10 @@ func poolsStatusMessage(status *enginev1.PoolsStatusResponse) *orreryv1.PoolsSta
 	}
 	holds := make([]*orreryv1.PoolHold, 0, len(status.GetHolds()))
 	for _, hold := range status.GetHolds() {
-		holds = append(holds, &orreryv1.PoolHold{Member: hold.GetMember(), Since: hold.GetSince(), Host: hold.GetHost()})
+		holds = append(
+			holds,
+			&orreryv1.PoolHold{Member: hold.GetMember(), Since: hold.GetSince(), Host: hold.GetHost()},
+		)
 	}
 	return &orreryv1.PoolsStatusResponse{Pools: pools, Holds: holds}
 }

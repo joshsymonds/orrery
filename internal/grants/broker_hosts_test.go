@@ -34,9 +34,9 @@ func onHost(def pools.Pool, host string) pools.Pool {
 	return def
 }
 
-// fromHost returns a request of project for count members of def, sent from host.
-func fromHost(project string, def pools.Pool, count int, host string) Request {
-	req := request(project, def, count)
+// fromHost returns a request of project for one member of def, sent from host.
+func fromHost(project string, def pools.Pool, host string) Request {
+	req := request(project, def, 1)
 	req.Host = host
 	return req
 }
@@ -64,8 +64,8 @@ func TestControllersPoolIsGrantedWhileAnotherHostsPoolOfItsNameIsInUse(t *testin
 	s := openStore(t)
 	b := hostsBroker(t, s)
 	gate := awakePool(t, "gate", 1, "gate-1")
-	epicGate, _ := grantOf(t, b, fromHost("epic", onHost(gate, otherHost), 1, otherHost))
-	release, _ := grantOf(t, b, fromHost("release", onHost(gate, testHost), 1, ""))
+	epicGate, _ := grantOf(t, b, fromHost("epic", onHost(gate, otherHost), otherHost))
+	release, _ := grantOf(t, b, fromHost("release", onHost(gate, testHost), ""))
 	if want := []Member{{Host: otherHost, Pool: "gate", Name: "gate-1"}}; !slices.Equal(epicGate.Members, want) {
 		t.Fatalf("epic gate's grant = %+v, want %+v", epicGate.Members, want)
 	}
@@ -98,16 +98,16 @@ func TestControllersPoolIsGrantedWhileAnotherHostsPoolOfItsNameIsInUse(t *testin
 func TestSecondDefinitionOfOneHostsPoolIsRefused(t *testing.T) {
 	b := hostsBroker(t, openStore(t))
 	gate := awakePool(t, "gate", 2, "gate-1", "gate-2")
-	grantOf(t, b, fromHost("epic", onHost(gate, otherHost), 1, otherHost))
-	grantOf(t, b, fromHost("release", onHost(gate, testHost), 1, ""))
+	grantOf(t, b, fromHost("epic", onHost(gate, otherHost), otherHost))
+	grantOf(t, b, fromHost("release", onHost(gate, testHost), ""))
 	resized := gate
 	resized.Cap = 1
 	cases := []struct {
 		name string
 		req  Request
 	}{
-		{"other host's gate", fromHost("b", onHost(resized, otherHost), 1, otherHost)},
-		{"own host's gate", fromHost("b", onHost(resized, testHost), 1, "")},
+		{"other host's gate", fromHost("b", onHost(resized, otherHost), otherHost)},
+		{"own host's gate", fromHost("b", onHost(resized, testHost), "")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,13 +128,13 @@ func TestSecondDefinitionOfOneHostsPoolIsRefused(t *testing.T) {
 func TestMembersOfOneNameOnTwoHostsAreTwoMembers(t *testing.T) {
 	b := hostsBroker(t, openStore(t))
 	builds := onHost(awakePool(t, "builds", 1, "m1"), otherHost)
-	grantOf(t, b, fromHost("a", builds, 1, otherHost))
+	grantOf(t, b, fromHost("a", builds, otherHost))
 	lint := awakePool(t, "lint", 1, "m1")
-	own, _ := grantOf(t, b, fromHost("b", onHost(lint, testHost), 1, ""))
+	own, _ := grantOf(t, b, fromHost("b", onHost(lint, testHost), ""))
 	if want := []Member{{Host: testHost, Pool: "lint", Name: "m1"}}; !slices.Equal(own.Members, want) {
 		t.Fatalf("grant of the own host's lint = %+v, want %+v", own.Members, want)
 	}
-	err := b.Acquire(t.Context(), fromHost("c", onHost(lint, otherHost), 1, otherHost), func(e Event) error {
+	err := b.Acquire(t.Context(), fromHost("c", onHost(lint, otherHost), otherHost), func(e Event) error {
 		t.Errorf("refused request sent %+v", e)
 		return nil
 	})
@@ -150,8 +150,8 @@ func TestHoldStopsTheGrantOfItsHostsMemberAlone(t *testing.T) {
 	s := openStore(t)
 	b := hostsBroker(t, s)
 	gate := awakePool(t, "gate", 1, "gate-1")
-	_, deskCall := grantOf(t, b, fromHost("epic", onHost(gate, otherHost), 1, otherHost))
-	boxGrant, _ := grantOf(t, b, fromHost("release", onHost(gate, testHost), 1, ""))
+	_, deskCall := grantOf(t, b, fromHost("epic", onHost(gate, otherHost), otherHost))
+	boxGrant, _ := grantOf(t, b, fromHost("release", onHost(gate, testHost), ""))
 
 	if err := b.Hold(t.Context(), otherHost, "gate-1"); err != nil {
 		t.Fatalf("Hold: %v", err)
@@ -190,12 +190,12 @@ func TestMemberHeldOnOneHostIsGrantedOnAnother(t *testing.T) {
 	if err := b.Hold(t.Context(), otherHost, "gate-1"); err != nil {
 		t.Fatalf("Hold: %v", err)
 	}
-	own, _ := grantOf(t, b, fromHost("release", onHost(gate, testHost), 1, ""))
+	own, _ := grantOf(t, b, fromHost("release", onHost(gate, testHost), ""))
 	if want := []Member{{Host: testHost, Pool: "gate", Name: "gate-1"}}; !slices.Equal(own.Members, want) {
 		t.Fatalf("own host's grant = %+v, want %+v", own.Members, want)
 	}
 
-	waiter := start(t.Context(), b, fromHost("epic", onHost(gate, otherHost), 1, otherHost))
+	waiter := start(t.Context(), b, fromHost("epic", onHost(gate, otherHost), otherHost))
 	if e := waiter.next(t); e.Position != 1 {
 		t.Fatalf("other host's request event = %+v, want position 1", e)
 	}
@@ -258,7 +258,7 @@ func TestRestoreHoldsAnUnhostedHoldOnEachHost(t *testing.T) {
 	}
 	gate := awakePool(t, "gate", 2, "gate-1", "gate-2")
 	for _, host := range []string{testHost, otherHost} {
-		granted, _ := grantOf(t, b, fromHost("p-"+host, onHost(gate, host), 1, host))
+		granted, _ := grantOf(t, b, fromHost("p-"+host, onHost(gate, host), host))
 		if want := []Member{{Host: host, Pool: "gate", Name: "gate-2"}}; !slices.Equal(granted.Members, want) {
 			t.Fatalf("grant on %s = %+v, want %+v around the held gate-1", host, granted.Members, want)
 		}

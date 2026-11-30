@@ -327,7 +327,12 @@ func TestStatusReportsOwnerHoldsSortedByMember(t *testing.T) {
 	if held.State != Awake || held.Holder != nil || !held.HeldSince.Equal(at(5)) {
 		t.Fatalf("owner-held member = %+v, want awake with no holder, held since %v", held, at(5))
 	}
-	wantHolds(t, status, HoldStatus{Host: testHost, Member: "m1", Since: at(5)}, HoldStatus{Host: testHost, Member: "z9", Since: at(0)})
+	wantHolds(
+		t,
+		status,
+		HoldStatus{Host: testHost, Member: "m1", Since: at(5)},
+		HoldStatus{Host: testHost, Member: "z9", Since: at(0)},
+	)
 }
 
 // TestStatusReportsRestoredGrantWithItsOriginalSince checks a grant a restart restores. It is reported with the holder it

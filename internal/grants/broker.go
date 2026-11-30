@@ -98,7 +98,8 @@ const statusDeadline = 60 * time.Second
 const remoteAskBound = 15 * time.Second
 
 // Request asks for members of pools for Project. Pools holds the pool definitions the client's merged files give,
-// and every needed pool must be among them. ClientPID is the process the grant lasts with. Holder is the absolute
+// and every needed pool must be among them. A need names its pool by name alone: it is the pool of that name in Pools,
+// on the host that definition names, and the broker sets each need's Host so. ClientPID is the process the grant lasts with. Holder is the absolute
 // holder directory the grant also lasts with, stored with the grant, and empty when the grant names none. GrantID
 // names a grant to reclaim. Command is the argv of the command the grant is for, stored with the grant. Host is the host
 // the request's processes run on, stored with the grant, and empty or the broker's own host for a local request. A

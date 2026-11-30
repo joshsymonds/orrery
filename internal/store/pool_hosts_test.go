@@ -48,10 +48,16 @@ func TestAddGrantGrantsOneMemberNameOnEachHost(t *testing.T) {
 	ctx := t.Context()
 	s := openSyncStore(t)
 	t0 := engineNowAt()
-	if err := s.AddGrant(ctx, grantRowOf("g1", t0, GrantMember{Host: "desk", Pool: "gate", Member: "gate-1"})); err != nil {
+	if err := s.AddGrant(
+		ctx,
+		grantRowOf("g1", t0, GrantMember{Host: "desk", Pool: "gate", Member: "gate-1"}),
+	); err != nil {
 		t.Fatalf("AddGrant on desk: %v", err)
 	}
-	if err := s.AddGrant(ctx, grantRowOf("g2", t0, GrantMember{Host: "box", Pool: "gate", Member: "gate-1"})); err != nil {
+	if err := s.AddGrant(
+		ctx,
+		grantRowOf("g2", t0, GrantMember{Host: "box", Pool: "gate", Member: "gate-1"}),
+	); err != nil {
 		t.Fatalf("AddGrant of the member of that name on box: %v", err)
 	}
 	err := s.AddGrant(ctx, grantRowOf("g3", t0, GrantMember{Host: "box", Pool: "gate", Member: "gate-1"}))
