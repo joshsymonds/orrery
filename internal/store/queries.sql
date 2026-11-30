@@ -185,6 +185,7 @@ ORDER BY MAX(known.at) DESC, known.dir;
 SELECT
     sessions.id, sessions.dir, sessions.state, sessions.changed, sessions.seen, sessions.question, sessions.reason,
     sessions.title, sessions.headline, sessions.conversation_summary, sessions.host, sessions.started,
+    sessions.claude_session,
     sessions.latest_reply AS reply,
     sessions.newest_reply_at AS newest_reply,
     sessions.first_prompt_text AS first_prompt,
