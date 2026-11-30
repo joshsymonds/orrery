@@ -452,7 +452,7 @@ export function designWaits(node: DesignNode): boolean {
 
 // restingStates are the states of a row whose conversation is at rest: it is not working, and has neither failed nor
 // stopped, so the owner can answer it.
-const restingStates: ReadonlySet<string> = new Set(["", "done", "idle", "waiting", "interrupted"]);
+const restingStates: ReadonlySet<string> = new Set(["", "done", "idle", "waiting", "interrupted", "lost"]);
 
 // asksThroughDesign says whether a conversation's row turns to waiting because a design it works has questions open (round 8,
 // section 4): its row is drawn and at rest, and is not archived, put off or ended, and one of its designs waits. The design's
