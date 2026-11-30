@@ -177,7 +177,7 @@ type poolKey struct {
 // is covered by admitted members is granted all its members at once, in need order. Any other request prepares its
 // reserved awake and asleep members. Unknown and unavailable members are never reserved, and a pool absent from pools
 // has no members and a cap of zero. Plan does not read hosts or settling yet, and returns no Waits.
-func Plan(pools []PoolView, waiting []Waiting, hosts []HostView, settling []Settling) Decision {
+func Plan(pools []PoolView, waiting []Waiting, _ []HostView, _ []Settling) Decision {
 	byKey := make(map[poolKey]PoolView, len(pools))
 	for _, p := range pools {
 		byKey[poolKey{host: p.Host, name: p.Name}] = p
