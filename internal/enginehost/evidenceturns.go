@@ -45,7 +45,7 @@ type captureTurns struct {
 	lanes map[captureTurnKey]*captureLane
 }
 
-// captureLane is the state of one worktree while anything uses it: the captures queued for its turn in stored order, the
+// captureLane is the state of one worktree while anything uses it: the captures queued for its turn in queue order, the
 // id of the capture holding the turn, and how many holds (see Captures.WorktreeAt) keep it. A lane exists only while one of
 // those is set.
 type captureLane struct {
@@ -54,11 +54,12 @@ type captureLane struct {
 	holds  int
 }
 
-// captureTurnEntry is a capture queued for a turn: its id, when it was created, and granted, which closes once the turn is
-// its.
+// captureTurnEntry is a capture queued for a turn: its id, when it was created, whether it is ahead, which queues a readopted
+// capture before the captures that were not readopted, and granted, which closes once the turn is its.
 type captureTurnEntry struct {
 	id      string
 	created time.Time
+	ahead   bool
 	granted chan struct{}
 }
 
@@ -67,29 +68,51 @@ func newCaptureTurns() *captureTurns {
 	return &captureTurns{lanes: map[captureTurnKey]*captureLane{}}
 }
 
-// before reports whether a comes before b in stored order: by creation, then by id.
-func (a *captureTurnEntry) before(b *captureTurnEntry) bool {
-	if !a.created.Equal(b.created) {
-		return a.created.Before(b.created)
+// before reports whether a comes before b in the queue: an ahead capture before one that is not, then by creation, then by id.
+func (a *captureTurnEntry) before(other *captureTurnEntry) bool {
+	if a.ahead != other.ahead {
+		return a.ahead
 	}
-	return a.id < b.id
+	if !a.created.Equal(other.created) {
+		return a.created.Before(other.created)
+	}
+	return a.id < other.id
 }
 
 // take queues capture id, created at created, for the turn in the worktree at key, and waits until it holds the turn. It
 // returns the function that gives the turn up. A capture whose ctx ends before it holds the turn leaves the queue, and take
 // returns an error that wraps the cause of ctx, so that capture holds no gate pool member.
 func (t *captureTurns) take(ctx context.Context, key captureTurnKey, id string, created time.Time) (func(), error) {
-	entry := &captureTurnEntry{id: id, created: created, granted: make(chan struct{})}
+	return t.wait(ctx, key, t.queue(key, id, created, false))
+}
+
+// queue queues capture id, created at created, for the turn in the worktree at key, and grants the turn at once when nothing
+// holds it. An ahead capture is queued before the captures that are not ahead. The caller then waits for the turn with wait,
+// or takes the capture out of the queue with leave.
+func (t *captureTurns) queue(key captureTurnKey, id string, created time.Time, ahead bool) *captureTurnEntry {
+	entry := &captureTurnEntry{id: id, created: created, ahead: ahead, granted: make(chan struct{})}
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	lane := t.laneLocked(key)
 	lane.enqueue(entry)
 	lane.grant()
-	t.mu.Unlock()
+	return entry
+}
+
+// wait waits until entry holds the turn at key, and returns the function that gives the turn up. When ctx ends first, the
+// capture leaves the turn (see leave), and wait returns an error that wraps the cause of ctx.
+func (t *captureTurns) wait(ctx context.Context, key captureTurnKey, entry *captureTurnEntry) (func(), error) {
 	select {
 	case <-entry.granted:
 		return func() { t.release(key) }, nil
 	case <-ctx.Done():
 	}
+	t.leave(key, entry)
+	return nil, fmt.Errorf("wait for the turn of capture %s: %w", entry.id, context.Cause(ctx))
+}
+
+// leave takes entry out of the turns at key: it leaves the queue, or gives up the turn when it holds it.
+func (t *captureTurns) leave(key captureTurnKey, entry *captureTurnEntry) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	select {
@@ -99,7 +122,6 @@ func (t *captureTurns) take(ctx context.Context, key captureTurnKey, id string, 
 		t.lanes[key].dequeue(entry)
 		t.dropIfIdleLocked(key)
 	}
-	return nil, fmt.Errorf("wait for the turn of capture %s: %w", id, context.Cause(ctx))
 }
 
 // release gives up the turn held at key and grants it to the next queued capture.

@@ -127,17 +127,42 @@ func (c evidenceCapture) run(
 	return c.end(ctx, worktree, item, &result, ""), nil
 }
 
-// readopt keeps the capture a restart left running as run id under grant, in the worktree of its own at the path run
-// gave it before worktrees were shared by commit. It re-adds the worktree when a restart removed it, re-adopts the gate, and
-// keeps what the capture left, then removes the worktree. A gate that cannot be re-adopted is lost, and its holder is ended.
-// As run does, it returns the zero capture and an error matching errGateDetach when the gate detaches again.
+// readopt keeps the capture a restart left running as run id under grant, in the worktree of its own at the path run gave it
+// before worktrees were shared by commit. It re-adds the worktree when a restart removed it, re-adopts the gate, and keeps what
+// the capture left, then removes the worktree. A gate that cannot be re-adopted is lost, and its holder is ended. As run does, it
+// returns the zero capture and an error matching errGateDetach when the gate detaches again.
 func (c evidenceCapture) readopt(
 	ctx context.Context,
 	repo, revision, id string,
 	item evidence.Item,
 	grant string,
 ) (store.EvidenceCapture, error) {
-	worktree := filepath.Join(c.worktrees, id)
+	return c.readoptIn(ctx, repo, revision, filepath.Join(c.worktrees, id), id, item, grant, true)
+}
+
+// readoptShared keeps the capture a restart left running as run id under grant, in the worktree of its commit that the captures at
+// that commit share (see captureWorktreePath). It re-adds that worktree when a restart removed it, re-adopts the gate, and keeps
+// what the capture left. The worktree is not removed, since the captures at its commit still use it: Captures.retireWorktree
+// removes it once nothing needs it. The caller holds the turn in the worktree while readoptShared lasts. A gate that cannot be
+// re-adopted is lost, as readopt loses it, and a gate that detaches again returns errGateDetach, as readopt does.
+func (c evidenceCapture) readoptShared(
+	ctx context.Context,
+	repo, revision, id string,
+	item evidence.Item,
+	grant string,
+) (store.EvidenceCapture, error) {
+	return c.readoptIn(ctx, repo, revision, captureWorktreePath(c.worktrees, repo, revision), id, item, grant, false)
+}
+
+// readoptIn keeps the capture a restart left running as run id under grant, in worktree, as readopt and readoptShared describe.
+// It removes worktree at the end only when own is set, which is when the capture is the only one that uses it.
+func (c evidenceCapture) readoptIn(
+	ctx context.Context,
+	repo, revision, worktree, id string,
+	item evidence.Item,
+	grant string,
+	own bool,
+) (store.EvidenceCapture, error) {
 	req, err := c.readoptRequest(ctx, repo, revision, worktree, id, item)
 	var result gateResult
 	if err == nil {
@@ -148,32 +173,33 @@ func (c evidenceCapture) readopt(
 		// The gate keeps running under its holder in worktree, so neither is removed: the next readopt re-adopts it.
 		return store.EvidenceCapture{}, err
 	case err == nil:
-		return c.endOwn(ctx, repo, worktree, item, &result, ""), nil
+		return c.endAt(ctx, repo, worktree, item, &result, "", own), nil
 	}
-	return c.readoptLost(ctx, repo, worktree, item, id), nil
+	return c.readoptLost(ctx, repo, worktree, item, id, own), nil
 }
 
-// readoptRequest re-adds run id's worktree when a restart removed it, and returns the grant request its capture queues in it.
+// readoptRequest re-adds the worktree at worktree when a restart removed it, at revision of repo, and returns the grant request
+// its capture queues in it. The worktree is added under the turns' lock, as a run adds one.
 func (c evidenceCapture) readoptRequest(
 	ctx context.Context, repo, revision, worktree, id string, item evidence.Item,
 ) (grants.Request, error) {
-	if err := captureEnsureWorktree(ctx, c.hostOf(), repo, revision, worktree); err != nil {
+	if err := c.turns.addWorktree(ctx, c.hostOf(), repo, revision, worktree); err != nil {
 		return grants.Request{}, err
 	}
 	return c.captureGrantRequest(ctx, worktree, id, item)
 }
 
-// readoptLost ends the capture of a gate that readopt cannot re-adopt, so the gate is lost at a restart. Nothing reads its
-// holder again, so the holder is stopped and cleared before the worktree is removed. A failure to do so is kept as not
-// finished.
+// readoptLost ends the capture of a gate that readoptIn cannot re-adopt, so the gate is lost at a restart. Nothing reads its
+// holder again, so the holder is stopped and cleared before the worktree is removed when own is set. A failure to do so is kept
+// as not finished.
 func (c evidenceCapture) readoptLost(
-	ctx context.Context, repo, worktree string, item evidence.Item, id string,
+	ctx context.Context, repo, worktree string, item evidence.Item, id string, own bool,
 ) store.EvidenceCapture {
 	plan, err := planGate(c.captureGate(worktree, id, item, nil))
 	if err == nil {
 		err = gateClear(ctx, c.hostOf(), plan.dir)
 	}
-	return captureFinished(c.endOwn(ctx, repo, worktree, item, nil, store.LostAtRestart), err)
+	return captureFinished(c.endAt(ctx, repo, worktree, item, nil, store.LostAtRestart, own), err)
 }
 
 // captureGrantRequest returns the grant request run id's capture queues in worktree: one member of the default gate pool.
@@ -243,16 +269,20 @@ func (c evidenceCapture) end(
 	return captureFinished(capture, errors.Join(keepErr, clearErr))
 }
 
-// endOwn ends a capture that ran in a worktree of its own at worktree, which is the worktree of repo that only that capture
-// uses, as readopt runs one. It ends as end does, then removes the worktree. A failure to remove it is added to NotCaptured.
-func (c evidenceCapture) endOwn(
+// endAt ends a capture whose gate ran in worktree, the worktree of repo, as end does. When own is set, the worktree is one of its
+// own, which only that capture uses, as readopt runs one, so it is removed too. A failure to remove it is added to NotCaptured.
+func (c evidenceCapture) endAt(
 	ctx context.Context,
 	repo, worktree string,
 	item evidence.Item,
 	result *gateResult,
 	reason string,
+	own bool,
 ) store.EvidenceCapture {
 	capture := c.end(ctx, worktree, item, result, reason)
+	if !own {
+		return capture
+	}
 	return captureFinished(capture, removeStepWorktree(context.WithoutCancel(ctx), c.hostOf(), repo, worktree))
 }
 
